@@ -9,7 +9,7 @@ async function createNewsDeskAuthor(api, origin, collection) {
   const policy = await api('/policies', json('POST', {name:'News desk', admin_access:false}));
   const role = await api('/roles', json('POST', {name:'Desk editor', policies:[{policy:policy.id}]}));
   for (const action of ['read','update']) {
-    await api('/permissions', json('POST', {policy:policy.id, collection, action, fields:['id','body','credit']}));
+    await api('/permissions', json('POST', {policy:policy.id, collection, action, fields:['*'], permissions:{}}));
   }
   const credentials = {email:'desk@example.org', password:randomBytes(24).toString('base64url')};
   const author = await api('/users', json('POST', {...credentials, role:role.id}));
