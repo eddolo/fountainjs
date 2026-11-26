@@ -12,6 +12,7 @@ const marks = {
   strikethrough: ['Strikethrough', 'strikethrough_s', 'strike'],
   subscript: ['Subscript', 'subscript', 'subscript'],
   superscript: ['Superscript', 'superscript', 'superscript'],
+  customInlineCode: ['Inline code', 'code', 'code'],
 };
 const actions = new Map(Object.entries(marks).map(([key, [label, icon, mark]]) => [key, {
   label, icon, run: editor => toggleMark(editor, mark), pressed: editor => isMarkActive(editor, mark),

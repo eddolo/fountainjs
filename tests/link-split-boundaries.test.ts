@@ -7,6 +7,24 @@ const schema = new Schema(kit.schema);
 const leaf = (document: Node, path: readonly number[]) => path.reduce((node, index) => node.child(index), document);
 const markedText = () => schema.text('Linked', [schema.mark('strong'), schema.mark('link', { href: '/target', title: 'Original' })]);
 
+it.each([3, 7])('continues inline code only when splitting inside the span at offset %i', offset => {
+  const source = schema.text('publish', [schema.mark('code'), schema.mark('strong')]);
+  const doc = schema.node('doc', {}, [schema.node('paragraph', {}, [source])]);
+  const editor = createEditor({ schema: kit.schema, plugins: kit.plugins, content: doc.toJSON() });
+  try {
+    editor.dispatch(editor.createTransaction().setSelection(Selection.cursor([0, 0], offset)));
+    expect(splitBlock(editor)).toBe(true);
+    expect(insertText(editor, 'Next')).toBe(true);
+    const [left, right] = editor.state.doc.content;
+    expect(left.child(0).marks).toEqual(source.marks);
+    expect(right.textContent).toBe('Next' + 'publish'.slice(offset));
+    for (const run of right.content) {
+      expect(run.marks.some(mark => mark.type.name === 'code')).toBe(offset < 7);
+      expect(run.marks.some(mark => mark.type.name === 'strong')).toBe(true);
+    }
+  } finally { editor.destroy(); }
+});
+
 describe('Enter at the end of a link', () => {
   for (const container of ['paragraph', 'heading', 'quote', 'list', 'task', 'table']) {
     it(`starts unlinked text after a terminal link in a ${container}, retaining emphasis and history`, () => {

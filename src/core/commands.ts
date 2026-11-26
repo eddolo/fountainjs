@@ -1330,9 +1330,9 @@ export function splitBlock(editor: Editor): boolean {
       };
   const following = block.content.slice(textIndex + 1);
   const atBlockEnd = rightText.length === 0 && following.every(node => node.isText && !node.text?.length);
-  // Keep emphasis for continued typing, but an empty new block is outside the
-  // preceding hyperlink. Nonempty linked text on the right keeps its marks.
-  const rightTextNode = atBlockEnd ? text.withText(rightText).withMarks(text.marks.filter(mark => mark.type.name !== 'link'))
+  // A new paragraph continues emphasis but ends a hyperlink or inline code span.
+  // Splitting inside existing content preserves its marks on both sides.
+  const rightTextNode = atBlockEnd ? text.withText(rightText).withMarks(text.marks.filter(mark => mark.type.name !== 'link' && mark.type.name !== 'code'))
     : text.withText(rightText);
   const right = nextType.create(nextAttrs, [rightTextNode, ...following]);
   const itemPath = blockPath.slice(0, -1);

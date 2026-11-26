@@ -9,10 +9,11 @@ const formats = [
   ['strikethrough', 'Strikethrough', 'strikethrough_s', 's'],
   ['subscript', 'Subscript', 'subscript', 'sub'],
   ['superscript', 'Superscript', 'superscript', 'sup'],
-];
-const buttons = ['undo', 'redo', ...formats.map(([key]) => key)];
-const source = formats.map(([, label]) => '<p>Keep ' + label + '</p>').join('');
-const expected = formats.map(([, label,, tag]) => '<p>Keep <' + tag + '>' + label + '</' + tag + '></p>').join('');
+  ['customInlineCode', 'Inline code', 'code', 'code', 'publish'],
+].map(([key, label, icon, tag, word = label]) => ({ key, label, icon, tag, word }));
+const buttons = ['undo', 'redo', ...formats.map(format => format.key)];
+const source = formats.map(({ word }) => '<p>Keep ' + word + '</p>').join('');
+const expected = formats.map(({ word, tag }) => '<p>Keep <' + tag + '>' + word + '</' + tag + '></p>').join('');
 
 export async function auditToolbar({ side, api, collection, selectInterface, openItem, out, report }) {
   const name = side === 'stock' ? 'input-rich-text-html' : 'fountain-rich-text-html';
@@ -27,22 +28,28 @@ export async function auditToolbar({ side, api, collection, selectInterface, ope
     : group.getByRole('button', { name: label, exact: true });
   await expect(group.locator('button')).toHaveCount(buttons.length);
   await expect(button('Undo', 'undo')).toBeDisabled();
-  for (const [index, [, label, icon, tag]] of formats.entries()) {
+  for (const [index, { label, icon, tag, word }] of formats.entries()) {
     report.stage = side + ' toolbar: select and apply ' + label;
     const paragraph = editor.locator('p').nth(index);
     await paragraph.click();
     await page.keyboard.press('End');
     await page.keyboard.press('Control+Shift+ArrowLeft');
-    await expect.poll(() => page.evaluate(() => window.getSelection().toString())).toBe(label);
+    await expect.poll(() => page.evaluate(() => window.getSelection().toString())).toBe(word);
     await button(label, icon).click();
-    await expect(paragraph.locator(tag)).toHaveText(label);
+    await expect(paragraph.locator(tag)).toHaveText(word);
     if (side === 'fountain') await expect(button(label, icon)).toHaveAttribute('aria-pressed', 'true');
+    if (tag === 'code') {
+      await button(label, icon).click();
+      await expect(paragraph.locator(tag)).toHaveCount(0);
+      await button(label, icon).click();
+      await expect(paragraph.locator(tag)).toHaveText(word);
+    }
   }
   report.stage = side + ' toolbar: undo and redo';
   await button('Undo', 'undo').click();
-  await expect(editor.locator('sup')).toHaveCount(0);
+  await expect(editor.locator('code')).toHaveCount(0);
   await button('Redo', 'redo').click();
-  await expect(editor.locator('sup')).toHaveText('Superscript');
+  await expect(editor.locator('code')).toHaveText('publish');
   assert.equal((await api(path)).body, source);
   await group.screenshot({ path: join(out, side + '-toolbar.png') });
   await page.keyboard.press('Control+s');
@@ -53,7 +60,26 @@ export async function auditToolbar({ side, api, collection, selectInterface, ope
   await selectInterface(name, { toolbar: [] });
   const empty = await openItem(side, route);
   await expect(empty.editor.locator('sup')).toHaveText('Superscript');
+  const code = empty.editor.locator('p code');
+  await expect(code).toHaveText('publish');
+  await empty.editor.screenshot({ path: join(out, side + '-reopened-formatting.png') });
+  const inlineCodeStyle = await code.evaluate(element => {
+    const { fontFamily, backgroundColor, padding, borderRadius, overflowWrap } = getComputedStyle(element);
+    return { fontFamily, backgroundColor, padding, borderRadius, overflowWrap };
+  });
   await expect(empty.page.locator(side === 'stock' ? '.wysiwyg .toolbar button' : '.fountain-directus-toolbar button')).toHaveCount(0);
+  report.stage = side + ' toolbar: continue in plain text after inline code';
+  await code.click();
+  await empty.page.keyboard.press('End');
+  await expect.poll(() => code.evaluate(element => {
+    const point = document.getSelection()?.focusNode;
+    return point && element.closest('p').contains(point);
+  })).toBe(true);
+  await empty.page.keyboard.press('Enter');
+  await empty.page.keyboard.insertText('Continue.');
+  const continued = expected.replace('<code>publish</code></p>', '<code>publish</code></p><p>Continue.</p>');
+  await empty.page.keyboard.press('Control+s');
+  await expect.poll(async () => (await api(path)).body).toBe(continued);
   let adminConfiguration;
   if (side === 'fountain') {
     const settings = empty.page;
@@ -83,12 +109,12 @@ export async function auditToolbar({ side, api, collection, selectInterface, ope
     await author.page.keyboard.press('Space');
     await expect(paragraph.locator('em')).toHaveCount(0);
     await expect(author.editor).toBeFocused();
-    const saved = expected.replace('<em>Italic</em>', 'Italic');
+    const saved = continued.replace('<em>Italic</em>', 'Italic');
     await author.page.keyboard.press('Control+s');
     await expect.poll(async () => (await api(path)).body).toBe(saved);
     adminConfiguration = { toolbar: ['italic'], keyboardSaved: saved };
     await author.context.close();
   }
   await empty.context.close();
-  return { adminConfiguration, item: record.id, configured: buttons, saved: expected, emptyConfigurationButtons: 0 };
+  return { adminConfiguration, item: record.id, configured: buttons, saved: expected, continued, inlineCodeStyle, emptyConfigurationButtons: 0 };
 }

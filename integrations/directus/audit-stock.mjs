@@ -33,7 +33,8 @@ const imagesOnly = process.argv.includes('--images');
 const stockImages = process.argv.includes('--stock-images');
 const presetsOnly = process.argv.includes('--image-presets');
 const inlineOnly = process.argv.includes('--inline-images');
-const paired = inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly || process.argv.includes('--paired');
+const toolbarOnly = process.argv.includes('--toolbar');
+const paired = toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly || process.argv.includes('--paired');
 const extension = fileURLToPath(new URL('../../artifacts/directus-extension/', import.meta.url));
 const candidate = paired ? JSON.parse(await readFile(join(extension,'identity.json'),'utf8')) : null;
 const out = fileURLToPath(new URL('../../artifacts/directus-'+(paired?'handover':'stock')+'/' + id + '/', import.meta.url));
@@ -268,6 +269,13 @@ try {
     report.structure.rollback = { item: id, saved: continued };
     await stock.context.close();
   }
+  async function checkToolbar() {
+    report.toolbar = {};
+    for (const side of ['stock', 'fountain']) {
+      report.toolbar[side] = await auditToolbar({ side, api, collection, selectInterface, openItem, out, report });
+    }
+    assert.deepEqual(report.toolbar.fountain.inlineCodeStyle, report.toolbar.stock.inlineCodeStyle);
+  }
   async function checkSavedItem() {
     const {context,page,editor} = await openItem();
     await expect(editor.locator('h2')).toHaveText('Publication brief');
@@ -307,10 +315,7 @@ try {
       await checkImages();
       await checkInlineImages({ api,collection,selectInterface,openItem,out,report });
       await checkImagePresets({ api,collection,selectInterface,openItem,origin,out,report });
-      report.toolbar = {};
-      for (const side of ['stock', 'fountain']) {
-        report.toolbar[side] = await auditToolbar({ side, api, collection, selectInterface, openItem, out, report });
-      }
+      await checkToolbar();
       await selectInterface('input-rich-text-html');
       report.optionalField = { stock: await checkOptionalField('stock') };
       await selectInterface('fountain-rich-text-html');
@@ -361,7 +366,8 @@ try {
       report.handover={itemId:item.id,saved:finalHTML,rollbackSaved:rollbackHTML};
     }
   }
-  if (inlineOnly) await checkInlineImages({ api,collection,selectInterface,openItem,out,report });
+  if (toolbarOnly) await checkToolbar();
+  else if (inlineOnly) await checkInlineImages({ api,collection,selectInterface,openItem,out,report });
   else if (presetsOnly) await checkImagePresets({ api,collection,selectInterface,openItem,origin,out,report });
   else if (imagesOnly || stockImages) await checkImages();
   else if (linksOnly || stockLinks) await checkLinks();

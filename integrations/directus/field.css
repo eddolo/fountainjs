@@ -38,6 +38,13 @@
   border-radius: var(--theme--border-radius);
 }
 .fountain-directus-field .fountain-editor a { color: var(--theme--primary); text-decoration: underline; }
+.fountain-directus-field .fountain-editor :not(pre) > code {
+  padding: 0.125rem 0.25rem;
+  font-family: var(--theme--fonts--monospace--font-family), monospace;
+  background-color: var(--theme--background-normal);
+  border-radius: var(--theme--border-radius);
+  overflow-wrap: break-word;
+}
 .fountain-directus-image-form {
   display: grid;
   gap: 1rem;
