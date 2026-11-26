@@ -58,8 +58,16 @@ export async function checkFullscreen({ api, collection, selectInterface, openIt
     await expect(field).not.toHaveClass(expanded);
     await page.keyboard.insertText('.');
     await expect(editor.getByText('Release Friday.', { exact: true })).toBeVisible();
-    await toggle.click();
+    await toggle.focus();
+    await page.keyboard.press('Space');
     await expect(field).toHaveClass(expanded);
+    if (!stock) {
+      await expect(editor).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(source).toBeFocused();
+      await page.keyboard.press('Shift+Tab');
+      await expect(editor).toBeFocused();
+    }
     await toggle.click();
     await expect(field).not.toHaveClass(expanded);
     assert.equal((await api(path)).body, initial);

@@ -34,9 +34,15 @@ In the default desktop theme, the reopened heading, body, bold text and paragrap
 
 ## Configure an HTML field toolbar
 
-In Data Studio, open **Settings → Data Model**, select the collection and open its Fountain HTML field. On the **Interface** tab, use **Toolbar** to select controls, then save. The default includes Bold, Italic, Underline, Heading 1–3, numbered lists, bulleted lists, Clear formatting, Block quote, Link, Image, Horizontal rule and Edit HTML source. Administrators can also enable Heading 4–6, Strikethrough, Subscript, Superscript, Inline code, Unlink, Undo and Redo. An empty selection of controls leaves the field editable.
+In Data Studio, open **Settings → Data Model**, select the collection and open its Fountain HTML field. On the **Interface** tab, use **Toolbar** to select controls, then save. The default includes Bold, Italic, Underline, Heading 1–3, numbered lists, bulleted lists, Clear formatting, Block quote, Link, Image, Horizontal rule, Edit HTML source and Full screen. Administrators can also enable Heading 4–6, Strikethrough, Subscript, Superscript, Inline code, Unlink, Undo and Redo. An empty selection of controls leaves the field editable.
 
 The [paired Chromium workflow](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/report.json) applied each mark to a selected word, used the toolbar to undo and redo, and checked the complete stored HTML on both editors. In the [administrator screen](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/toolbar-settings.png), the administrator then enabled only Italic. An author reopened the item, removed that mark with the keyboard, regained editor focus and saved the remaining formatting intact. [Fountain toolbar](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/fountain-toolbar.png) · [Stock toolbar](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/stock-toolbar.png).
+
+### Full-screen editing
+
+Choose **Full screen** to expand the field. The toolbar stays visible while the document scrolls. Press **Escape** to return to the item and continue typing at the same caret. **Save** on the item writes the draft. In Fountain, if the HTML source drawer is open, the first Escape closes the drawer and keeps the field expanded.
+
+Build the extension and run `node integrations/directus/audit-stock.mjs --fullscreen`. In local desktop Chromium, both editors covered the 1280 × 900 viewport, retained the word selected before expanding, accepted its replacement, and saved identical HTML. Stock reopened the Fountain-edited item. In this run, Escape in the stock source drawer also exited full screen. The Fountain test additionally cycled keyboard focus between the toolbar and document. [Build and results](../../artifacts/directus-handover/b4eb8f25-3edc-4b17-8296-02416295a40f/report.json) · [Fountain](../../artifacts/directus-handover/b4eb8f25-3edc-4b17-8296-02416295a40f/fountain-fullscreen.png) · [Stock](../../artifacts/directus-handover/b4eb8f25-3edc-4b17-8296-02416295a40f/stock-fullscreen.png)
 
 ### Inline code
 

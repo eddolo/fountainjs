@@ -1,0 +1,44 @@
+{
+  "passed": true,
+  "version": "12.7.0",
+  "revision": "3e3bdddd20bc5f80200452d2b1aad4e3029c95e4",
+  "image": "directus/directus@sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "source": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review.</p>",
+  "expected": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved.</p>",
+  "imageId": "sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "fieldInterface": "input-rich-text-html",
+  "browser": "151.0.7922.34",
+  "fountain": {
+    "buildId": "5d7755c831c012c465666d249d912728ba295991b1fd72050d9a02ee8d32df15",
+    "bundleSHA256": "f2dae9218ade369c6d7d1a429900e227f4aa110b1a6aea9e42794a4165f238a0",
+    "repositoryHead": "fa5752d71159cb35f855f3d840fd2f41dcfeb7b6"
+  },
+  "fullscreen": {
+    "stock": {
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 900
+      },
+      "drawerEscapeKeptFullscreen": false,
+      "saved": "<h2>Launch review</h2><p>Owner: <strong>Ada</strong></p><p>Release Friday.</p><p>Review item 1</p><p>Review item 2</p><p>Review item 3</p><p>Review item 4</p><p>Review item 5</p><p>Review item 6</p><p>Review item 7</p><p>Review item 8</p><p>Review item 9</p><p>Review item 10</p><p>Review item 11</p><p>Review item 12</p><p>Review item 13</p><p>Review item 14</p><p>Review item 15</p><p>Review item 16</p><p>Review item 17</p><p>Review item 18</p><p>Review item 19</p><p>Review item 20</p><p>Review item 21</p><p>Review item 22</p><p>Review item 23</p><p>Review item 24</p><p>Review item 25</p><p>Review item 26</p><p>Review item 27</p><p>Review item 28</p><p>Review item 29</p><p>Review item 30</p><p>Review item 31</p><p>Review item 32</p>"
+    },
+    "fountain": {
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 900
+      },
+      "drawerEscapeKeptFullscreen": true,
+      "saved": "<h2>Launch review</h2><p>Owner: <strong>Ada</strong></p><p>Release Friday.</p><p>Review item 1</p><p>Review item 2</p><p>Review item 3</p><p>Review item 4</p><p>Review item 5</p><p>Review item 6</p><p>Review item 7</p><p>Review item 8</p><p>Review item 9</p><p>Review item 10</p><p>Review item 11</p><p>Review item 12</p><p>Review item 13</p><p>Review item 14</p><p>Review item 15</p><p>Review item 16</p><p>Review item 17</p><p>Review item 18</p><p>Review item 19</p><p>Review item 20</p><p>Review item 21</p><p>Review item 22</p><p>Review item 23</p><p>Review item 24</p><p>Review item 25</p><p>Review item 26</p><p>Review item 27</p><p>Review item 28</p><p>Review item 29</p><p>Review item 30</p><p>Review item 31</p><p>Review item 32</p>"
+    },
+    "reopenedInStock": true
+  },
+  "stage": "complete",
+  "editorChunk": {
+    "path": "/admin/assets/input-rich-text-html-BYwQ77hj.js",
+    "sha256": "edf141a4f2da3f48b12a590b78a32039579a6183cfa78632b33a6ed5f7aaf9f2"
+  }
+}
