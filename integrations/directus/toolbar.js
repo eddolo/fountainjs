@@ -76,8 +76,9 @@ actions.set('unlink', {
 actions.set('code', { label: 'Edit HTML source', icon: 'html' });
 actions.set('hr', { label: 'Horizontal rule', icon: 'horizontal_rule', run: insertHorizontalRule });
 actions.set('removeformat', { label: 'Clear formatting', icon: 'format_clear', run: clearFormatting });
+actions.set('fullscreen', { label: 'Full screen', icon: 'zoom_out_map' });
 
-export const defaultToolbar = ['bold', 'italic', 'underline', 'h1', 'h2', 'h3', 'numlist', 'bullist', 'removeformat', 'blockquote', 'customLink', 'customImage', 'hr', 'code'];
+export const defaultToolbar = ['bold', 'italic', 'underline', 'h1', 'h2', 'h3', 'numlist', 'bullist', 'removeformat', 'blockquote', 'customLink', 'customImage', 'hr', 'code', 'fullscreen'];
 export const toolbarOption = {
   field: 'toolbar', name: 'Toolbar', type: 'json', schema: { default_value: defaultToolbar },
   meta: {
@@ -88,8 +89,8 @@ export const toolbarOption = {
 
 export const FieldToolbar = defineComponent({
   name: 'FountainDirectusToolbar',
-  props: { editor: Object, buttons: Array, disabled: Boolean },
-  emits: ['refocus', 'source', 'link', 'image'],
+  props: { editor: Object, buttons: Array, disabled: Boolean, fullscreen: Boolean },
+  emits: ['refocus', 'source', 'link', 'image', 'fullscreen'],
   setup(props, { emit }) {
     const icon = resolveComponent('v-icon');
     const state = useFountainState(() => props.editor);
@@ -103,12 +104,13 @@ export const FieldToolbar = defineComponent({
       return h('div', { class: 'fountain-directus-toolbar', role: 'group', 'aria-label': 'Rich text formatting' },
         keys.map(key => {
           const action = actions.get(key);
-          const pressed = action.pressed?.(props.editor, structures.value);
+          const pressed = key === 'fullscreen' ? props.fullscreen : action.pressed?.(props.editor, structures.value);
           return h('button', {
             key, type: 'button', title: action.label, 'aria-label': action.label,
             'aria-pressed': pressed, disabled: props.disabled || (action.available && !action.available(props.editor)),
             onMousedown: event => event.preventDefault(),
             onClick: () => {
+              if (key === 'fullscreen') { emit('fullscreen'); return; }
               if (key === 'code') { emit('source'); return; }
               if (key === 'customImage') { emit('image'); return; }
               if (key === 'customLink') { emit('link'); return; }

@@ -1,4 +1,4 @@
-import { computed, defineComponent, h, nextTick, resolveComponent, shallowRef } from 'vue';
+import { computed, defineComponent, h, nextTick, resolveComponent, shallowRef, watch, watchEffect } from 'vue';
 import { HTMLImporter, Schema, StarterKit } from '../../src/index';
 import { FountainDocumentField } from '../../src/vue';
 import { defaultToolbar, FieldToolbar, toolbarOption } from './toolbar';
@@ -58,6 +58,22 @@ export default {
         if (canEdit.value) selectedImage.value = imageTarget(field.value?.editor);
       }
       const linkRange = shallowRef(null);
+      const fullscreen = shallowRef(false);
+      watch(() => [props.collection, props.primaryKey, props.field], () => { fullscreen.value = false; });
+      watchEffect(() => {
+        if (!canEdit.value || !incoming.value || !(props.toolbar ?? defaultToolbar).includes('fullscreen')) fullscreen.value = false;
+      });
+      watchEffect(onCleanup => {
+        if (!fullscreen.value) return;
+        const escape = event => {
+          if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.target.closest?.('.v-drawer, [role="dialog"]') ||
+              draft.value !== null || linkRange.value || selectedImage.value) return;
+          fullscreen.value = false;
+          field.value?.focus();
+        };
+        window.addEventListener('keydown', escape);
+        onCleanup(() => window.removeEventListener('keydown', escape));
+      });
       function openLink() {
         if (canEdit.value) linkRange.value = linkSelection(field.value?.editor);
       }
@@ -110,11 +126,19 @@ export default {
         lastEmission = { html, doc: value };
         emit('input', html);
       }
-      return () => h('div', { class: 'fountain-directus-field', ...options.attributes,
+      return () => h('div', { class: ['fountain-directus-field', { 'fountain-directus-fullscreen': fullscreen.value }], ...options.attributes,
         onClick: event => {
           if (canEdit.value && event.target.closest?.('.fountain-editor a[href] img')) event.preventDefault();
         },
         onKeydown: event => {
+          if (fullscreen.value && event.key === 'Tab' && !event.defaultPrevented && draft.value === null && !linkRange.value && !selectedImage.value) {
+            const controls = event.currentTarget.querySelectorAll('.fountain-directus-toolbar button:enabled, .fountain-editor[contenteditable="true"]');
+            const first = controls[0], last = controls[controls.length - 1];
+            if (first && (event.shiftKey ? event.target === first : event.target === last)) {
+              event.preventDefault();
+              (event.shiftKey ? last : first).focus();
+            }
+          }
           if (canEdit.value && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' &&
               event.target.closest('.fountain-editor') && (props.toolbar ?? defaultToolbar).includes('customLink')) {
             event.preventDefault();
@@ -129,7 +153,8 @@ export default {
         ] : incoming.value ? [
           !props.nonEditable && h(FieldToolbar, {
             key: JSON.stringify([props.collection, props.primaryKey, props.field]),
-            editor: field.value?.editor, buttons: props.toolbar, disabled: !canEdit.value,
+            editor: field.value?.editor, buttons: props.toolbar, disabled: !canEdit.value, fullscreen: fullscreen.value,
+            onFullscreen: () => { fullscreen.value = !fullscreen.value; nextTick(() => field.value?.focus()); },
             onRefocus: () => field.value?.focus(), onSource: openSource, onLink: openLink, onImage: openImage,
           }),
           h(FountainDocumentField, {

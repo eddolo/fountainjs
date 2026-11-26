@@ -6,6 +6,22 @@
 }
 
 .fountain-directus-stored, .fountain-directus-source { padding: var(--content-padding, 1rem); }
+.fountain-directus-field.fountain-directus-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 490; /* Data Studio drawers open above the field. */
+  display: flex;
+  flex-direction: column;
+  border-radius: 0;
+  background: var(--theme--background);
+}
+.fountain-directus-fullscreen > [data-fountain-root] {
+  flex: 1;
+  min-block-size: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.fountain-directus-field.fountain-directus-fullscreen .fountain-editor { min-block-size: 100%; }
 .fountain-directus-stored pre, .fountain-directus-source textarea {
   font-family: var(--theme--fonts--monospace--font-family), monospace;
   white-space: pre-wrap;
