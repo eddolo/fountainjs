@@ -105,6 +105,7 @@ export async function checkAssetAccess({ api, collection, selectInterface, openI
     if (filteredAssets) await checkRestricted(illustration(permitted));
     else await expect.poll(() => illustration(permitted).evaluate(el => el.naturalWidth)).toBe(400);
     await expect(permitted.editor.locator('p').first()).toHaveText('Release note. Reviewed.');
+    if (!stock) await expect(permitted.page.getByRole('group', { name: 'Rich text formatting' })).toHaveCount(0);
     const paragraph = permitted.editor.locator('p').first();
     await paragraph.click({ clickCount: 3, position: { x: 12, y: 8 } });
     const selectedText = await paragraph.evaluate(el => el.ownerDocument.getSelection()?.toString().trim());

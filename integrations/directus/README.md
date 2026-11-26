@@ -86,6 +86,8 @@ Run `node integrations/directus/audit-stock.mjs --linked-images` after building 
 
 ### Non-admin authors and read-only users
 
+A reader who opens a Fountain field with read-only item permissions sees the formatted content without a formatting toolbar. The reader can select the text for copying. Typing leaves the saved HTML intact. [Read-only browser check on the two-author build](../../artifacts/directus-handover/177cfdea-cd42-419e-bad3-89a6cb93e336/report.json).
+
 Build the extension and run `node integrations/directus/audit-stock.mjs --asset-access` to compare both fields with the same non-admin account, item and two files. On Directus 12.7.0, revoking file read access produced HTTP 403 for both images. An author could still edit a paragraph and save the original image references and alternative text intact. Restoring file read access made both images visible again.
 
 With item update permission removed, the reader could select the full revised paragraph in either editor. Typing over the selection left both the displayed text and saved HTML intact. After switching back to the stock field, an administrator reopened both images and saved another edit. [Comparison receipt](../../artifacts/directus-handover/c9193fc0-d5f9-44a3-b8af-8a7286c3b1db/report.json) · [Fountain reader](../../artifacts/directus-handover/c9193fc0-d5f9-44a3-b8af-8a7286c3b1db/fountain-restored-access.png) · [Stock reader](../../artifacts/directus-handover/c9193fc0-d5f9-44a3-b8af-8a7286c3b1db/stock-restored-access.png)
@@ -114,4 +116,10 @@ If another author updates the published item after the comparison opens, Directu
 
 Build the extension and run `node integrations/directus/audit-stock.mjs --versions`. The run covers creating the named draft, autosaving, reopening in a fresh browser session, canceling review, recovery after a competing update and reopening the published item after switching back to stock. [Comparison receipt](../../artifacts/directus-handover/a39cac45-a598-4814-8ec0-aa0aba470913/report.json) · [Fountain review after the competing edit](../../artifacts/directus-handover/a39cac45-a598-4814-8ec0-aa0aba470913/fountain-refreshed-version.png) · [Stock review](../../artifacts/directus-handover/a39cac45-a598-4814-8ec0-aa0aba470913/stock-refreshed-version.png)
 
-Visual editing of extension-defined HTML, stock’s markup-normalization comparison and confirmation, further media controls, other stock toolbar actions, additional permission scenarios, simultaneous edits in two Data Studio forms and the broader item lifecycle remain open.
+## Edit one item from two Data Studio forms
+
+With Directus collaborative editing enabled, two authors can open the same item and edit different fields. When one author focuses the body, the other sees their changes and can keep typing in the section field. The formatting buttons stay in place and become available again when the body unlocks. Saving from the first form writes both field values. The second author can then take over the body, edit it and save.
+
+Build with `node integrations/directus/build.mjs`, then run `node integrations/directus/audit-stock.mjs --two-authors`. On Directus 12.7.0, two admin-role accounts used separate Chromium sessions. The test checked the visible drafts against the still-unchanged database before Save, then compared the exact stored HTML and section in both editors. The section input moved zero pixels when the body locked. Stock reopened both saved fields after rollback. This exercises Directus’s WebSocket field locking and handoff. [Build and results](../../artifacts/directus-handover/1691696a-b484-428b-913d-b956f6d1f8c2/report.json) · [Fountain form](../../artifacts/directus-handover/1691696a-b484-428b-913d-b956f6d1f8c2/fountain-shared-draft.png) · [Stock form](../../artifacts/directus-handover/1691696a-b484-428b-913d-b956f6d1f8c2/stock-shared-draft.png)
+
+Visual editing of extension-defined HTML, stock’s markup-normalization comparison and confirmation, further media controls, other stock toolbar actions, additional permission scenarios and the broader item lifecycle remain open.

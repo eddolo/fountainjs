@@ -1,0 +1,48 @@
+{
+  "passed": true,
+  "version": "12.7.0",
+  "revision": "3e3bdddd20bc5f80200452d2b1aad4e3029c95e4",
+  "image": "directus/directus@sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "source": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review.</p>",
+  "expected": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved.</p>",
+  "imageId": "sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "fieldInterface": "input-rich-text-html",
+  "browser": "151.0.7922.34",
+  "fountain": {
+    "buildId": "8bb89c081246f7d5ae23054a427f13493559e86db7e3a0197a4fa0a11dfc61bb",
+    "bundleSHA256": "4cd0a0319cae53c48eb7b4d628c0f5b56b3333bc0f027b5d1e92634dd1a04482",
+    "repositoryHead": "a45a95473a87156dca17266335d3577e14d43ab2"
+  },
+  "stage": "complete",
+  "concurrentForms": {
+    "item": 2,
+    "authors": [
+      "b7fa4cb8-2320-4677-ae5c-7f87e6dd8a0d",
+      "b6744dce-65e2-4ba6-afcc-9d5423d25fa1"
+    ],
+    "initial": "<h2>Publication brief</h2><p><strong>Release</strong> confirmed.</p>",
+    "stock": {
+      "peers": 2,
+      "sectionTopBeforeLock": 381.484375,
+      "sectionTopDuringLock": 381.484375,
+      "sharedDraft": "<h2>Publication brief</h2><p><strong>Release</strong> confirmed. Ready for review.</p>",
+      "firstSave": "<h2>Publication brief</h2><p><strong>Release</strong> confirmed. Ready for review.</p>",
+      "secondSave": "<h2>Publication brief</h2><p><strong>Release</strong> confirmed. Ready for review. Approved.</p>",
+      "section": "Technology"
+    },
+    "fountain": {
+      "peers": 2,
+      "sectionTopBeforeLock": 381.484375,
+      "sectionTopDuringLock": 381.484375,
+      "sharedDraft": "<h2>Publication brief</h2><p><strong>Release</strong> confirmed. Ready for review.</p>",
+      "firstSave": "<h2>Publication brief</h2><p><strong>Release</strong> confirmed. Ready for review.</p>",
+      "secondSave": "<h2>Publication brief</h2><p><strong>Release</strong> confirmed. Ready for review. Approved.</p>",
+      "section": "Technology"
+    },
+    "reopenedInStock": true
+  },
+  "editorChunk": {
+    "path": "/admin/assets/input-rich-text-html-BYwQ77hj.js",
+    "sha256": "edf141a4f2da3f48b12a590b78a32039579a6183cfa78632b33a6ed5f7aaf9f2"
+  }
+}
