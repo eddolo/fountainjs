@@ -73,6 +73,12 @@ Choose the alignment options in the field’s Toolbar settings. They appear toge
 
 Build the extension and run `node integrations/directus/audit-stock.mjs --alignment` to reproduce the stock and Fountain comparison. The workflow checks all five choices, a backward selection across two paragraphs, undo and redo, saved HTML, and editing after rollback. [Builds and results](../../artifacts/directus-handover/33e58e31-7338-4ae4-8bd9-80650e86ae20/report.json) · [Fountain field](../../artifacts/directus-handover/33e58e31-7338-4ae4-8bd9-80650e86ae20/fountain-alignment.png) · [Stock field](../../artifacts/directus-handover/33e58e31-7338-4ae4-8bd9-80650e86ae20/stock-alignment.png)
 
+### Reading direction
+
+Enable **Right-to-left text** and **Left-to-right text** in the field toolbar to edit a bilingual brief. Direction controls the reading order. A centered heading stays centered when its reading direction changes. Paragraphs with no explicit alignment follow their reading direction. Inside a nested list, the surrounding list and quote can also acquire a direction, as in stock Data Studio.
+
+Build the extension and run `node integrations/directus/audit-stock.mjs --direction` for the matched desktop Chromium workflow. It switches a backward selection across two paragraphs, inserts an Arabic numeral in a nested list, and checks saved HTML, reopening, and continued editing after rollback. Both fields saved the same HTML in Directus 12.7.0. [Build IDs and stored HTML](../../artifacts/directus-handover/fe67895b-5e3f-4f1b-991c-46a1af8d5403/report.json) · [Fountain field](../../artifacts/directus-handover/fe67895b-5e3f-4f1b-991c-46a1af8d5403/fountain-direction.png) · [Stock field](../../artifacts/directus-handover/fe67895b-5e3f-4f1b-991c-46a1af8d5403/stock-direction.png)
+
 ### Clear formatting
 
 Select text and choose **Clear formatting**. In a heading this makes the block a paragraph and removes marks from the selected text. Selecting the last word of a bold link, for example, leaves the preceding words bold and linked. In a list or quote, the selected paragraph moves out of its wrapper. The text stays selected so you can type a replacement immediately.

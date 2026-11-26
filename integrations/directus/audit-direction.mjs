@@ -37,7 +37,7 @@ export async function checkDirection({ api, collection, selectInterface, openIte
     for (const [dir, control] of [['rtl', rtl], ['ltr', ltr]]) {
       await control.click();
       for (const text of ['Editorial desk', 'Field notes']) {
-        await expect(editor.getByText(text, { exact: true })).toHaveAttribute('dir', dir);
+        await expect(editor.locator('p').filter({ hasText: text })).toHaveAttribute('dir', dir);
       }
       await expect.poll(() => page.evaluate(() => {
         const selection = window.getSelection();
@@ -57,7 +57,7 @@ export async function checkDirection({ api, collection, selectInterface, openIte
     await page.keyboard.insertText('١');
     const text = 'القاهرة'.slice(0, offset) + '١' + 'القاهرة'.slice(offset);
     await expect(editor.locator('ul ul p').first()).toHaveText(text);
-    await expect(editor.getByText('Owner: Ava.', { exact: true })).not.toHaveAttribute('dir');
+    await expect(editor.locator('p').filter({ hasText: 'Owner: Ava.' })).not.toHaveAttribute('dir');
     await expect.poll(async () => (await api(resource)).body).toBe(initial);
     await page.keyboard.press('Control+s');
     await expect.poll(async () => (await api(resource)).body).toContain(text);
