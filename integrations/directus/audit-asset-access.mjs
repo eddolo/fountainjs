@@ -105,13 +105,16 @@ export async function checkAssetAccess({ api, collection, selectInterface, openI
     if (filteredAssets) await checkRestricted(illustration(permitted));
     else await expect.poll(() => illustration(permitted).evaluate(el => el.naturalWidth)).toBe(400);
     await expect(permitted.editor.locator('p').first()).toHaveText('Release note. Reviewed.');
-    await permitted.editor.locator('p').first().click();
+    const paragraph = permitted.editor.locator('p').first();
+    await paragraph.click({ clickCount: 3, position: { x: 12, y: 8 } });
+    const selectedText = await paragraph.evaluate(el => el.ownerDocument.getSelection()?.toString().trim());
+    assert.equal(selectedText, 'Release note. Reviewed.');
     await permitted.page.keyboard.type('Reader input');
     await expect(permitted.editor.locator('p').first()).toHaveText('Release note. Reviewed.');
     assert.equal((await api(path)).body,revised);
     await permitted.editor.screenshot({path:join(out,side + '-restored-access.png')});
     await permitted.context.close();
-    receipt[side] = {deniedStatus, saved, revised, reopenedReadOnly:true};
+    receipt[side] = {deniedStatus, saved, revised, reopenedReadOnly:true, selectedText};
     editGrant = await allow(collection,'update');
   }
   assert.equal(receipt.stock.saved,receipt.fountain.saved);

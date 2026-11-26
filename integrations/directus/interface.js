@@ -126,7 +126,7 @@ export default {
             editor: field.value?.editor, buttons: props.toolbar, onRefocus: () => field.value?.focus(), onSource: openSource, onLink: openLink, onImage: openImage,
           }),
           h(FountainDocumentField, {
-            ref: field, config, options, modelValue: incoming.value, disabled: !canEdit.value, 'onUpdate:modelValue': publish,
+            ref: field, config, options, modelValue: incoming.value, readOnly: !canEdit.value, 'onUpdate:modelValue': publish,
           }),
         ] : [
           h('div', { class: 'fountain-directus-stored' }, [

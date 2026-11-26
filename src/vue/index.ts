@@ -82,6 +82,7 @@ export const FountainDocumentField = defineComponent({
     config: { type: Object as PropType<Pick<EditorConfig, 'schema' | 'plugins'>>, required: true },
     options: { type: Object as PropType<EditorViewOptions>, default: undefined },
     disabled: Boolean,
+    readOnly: Boolean,
   },
   emits: {
     'update:modelValue': (_value: NodeJSON) => true,
@@ -89,14 +90,16 @@ export const FountainDocumentField = defineComponent({
   },
   setup(props, { attrs, emit, expose }) {
     const surface = shallowRef<FountainEditorHandle | null>(null);
+    const editable = computed(() => !props.disabled && !props.readOnly);
     let lastPublished: NodeJSON | undefined;
     let replacing = false;
     const editor = useFountain(() => {
       const { schema, plugins = [] } = toRaw(props.config);
-      const guard = new Plugin({ filterTransaction: tx => replacing || !props.disabled
+      const guard = new Plugin({ filterTransaction: tx => replacing || editable.value
         || !tx.docChanged || tx.getMeta(COLLABORATION_REMOTE_META) === true });
       return {
         schema,
+        editable: editable.value,
         content: props.modelValue ?? undefined,
         plugins: [guard, ...plugins],
         onUpdate: (state, transaction) => {
@@ -107,6 +110,7 @@ export const FountainDocumentField = defineComponent({
         },
       };
     });
+    watch(editable, value => editor.value?.setEditable(value), { flush: 'sync' });
     watch(() => props.modelValue, (value) => {
       const current = editor.value;
       const reflected = toRaw(value) === lastPublished;
@@ -126,10 +130,17 @@ export const FountainDocumentField = defineComponent({
         replacing = false;
       }
     });
-    const viewOptions = computed(() => props.disabled ? {
-      ...props.options,
-      attributes: { ...props.options?.attributes, contenteditable: 'false', tabindex: '-1', 'aria-disabled': 'true' },
-    } : props.options);
+    const viewOptions = computed(() => {
+      const options = props.options;
+      if (props.disabled) return { ...options, attributes: {
+        ...options?.attributes, contenteditable: 'false', tabindex: '-1', 'aria-disabled': 'true',
+      } };
+      const attributes = options?.attributes;
+      if (props.readOnly && attributes && ('contenteditable' in attributes || 'aria-readonly' in attributes)) {
+        return { ...options, attributes: { ...attributes, contenteditable: 'false', 'aria-readonly': 'true' } };
+      }
+      return options;
+    });
     const focusOut = (event: FocusEvent) => {
       const host = event.currentTarget as HTMLElement;
       const NodeClass = host.ownerDocument.defaultView?.Node;

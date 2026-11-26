@@ -118,6 +118,7 @@ focus leaves the entire field, and its template ref exposes the owned editor
 and `focus()` through `FountainDocumentFieldHandle`.
 
 Bind `:disabled` to make the field inert and block local document changes.
+Use `:read-only` when readers should be able to focus the field, select text and copy it. The field still accepts updates from the parent or collaboration provider.
 Parent updates and provider-designated remote changes still apply. Re-enabling
 keeps the same editor and its history. The host owns validation and submission.
 The runbook's Release review form shows how to include the JSON in native

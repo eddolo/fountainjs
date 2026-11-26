@@ -59,16 +59,16 @@ describe('Vue first-party lifecycle', () => {
     expect(update).toHaveBeenCalledTimes(3);
   });
 
-  it('blocks local document writes while disabled and retains host replacements and remote changes', async () => {
+  it.each(['disabled', 'readOnly'] as const)('blocks local writes in %s mode and retains host replacements and remote changes', async mode => {
     const config = { schema: StarterKit.schema, plugins: StarterKit.plugins };
-    const disabled = shallowRef(false);
+    const restricted = shallowRef(mode === 'readOnly');
     const model = shallowRef<NodeJSON | null>(null);
     const field = shallowRef<FountainDocumentFieldHandle | null>(null);
     const update = vi.fn((value: NodeJSON) => { model.value = value; });
     const blur = vi.fn();
     const Harness = defineComponent({ setup: () => () => h('section', [
       h(FountainDocumentField, {
-        config, modelValue: model.value, disabled: disabled.value, 'onUpdate:modelValue': update, onBlur: blur, ref: field,
+        config, modelValue: model.value, [mode]: restricted.value, 'onUpdate:modelValue': update, onBlur: blur, ref: field,
       }),
       h('button', 'Outside'),
     ]) });
@@ -78,9 +78,11 @@ describe('Vue first-party lifecycle', () => {
     expect(document.activeElement).toBe(element.querySelector('[role=textbox]'));
     element.querySelector('button')!.focus();
     expect(blur).toHaveBeenCalledTimes(1);
-    disabled.value = true; await nextTick();
-    expect(element.querySelector('[data-fountain-root]')?.hasAttribute('inert')).toBe(true);
-    expect(element.querySelector('[role=textbox]')?.getAttribute('contenteditable')).toBe('false');
+    restricted.value = true; await nextTick();
+    expect(element.querySelector('[data-fountain-root]')?.hasAttribute('inert')).toBe(mode === 'disabled');
+    expect(element.querySelector<HTMLElement>('[role=textbox]')?.contentEditable).toBe('false');
+    expect(editor.editable).toBe(false);
+    if (mode === 'readOnly') expect(element.querySelector('[role=textbox]')?.getAttribute('aria-readonly')).toBe('true');
     expect(insertText(editor, 'Blocked')).toBe(false);
     expect(update).not.toHaveBeenCalled();
     const saved: NodeJSON = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Saved' }] }] };
@@ -94,10 +96,13 @@ describe('Vue first-party lifecycle', () => {
     expect(editor.dispatch(editor.createTransaction().replaceDocument(remote).setMeta(COLLABORATION_REMOTE_META, true))).toBe(true);
     await nextTick();
     expect(model.value).toEqual(editor.getJSON());
-    disabled.value = false; await nextTick();
+    restricted.value = false; await nextTick();
     expect(field.value!.editor).toBe(editor);
     expect(element.querySelector('[role=textbox]')?.textContent).toBe('Remote review');
     expect(element.querySelector<HTMLElement>('[role=textbox]')?.contentEditable).toBe('true');
+    expect(insertText(editor, ' allowed')).toBe(true);
+    restricted.value = true; await nextTick();
+    expect(editor.editable).toBe(false);
   });
 
   it('reports an invalid parent value through Vue and retains the last accepted document', async () => {
