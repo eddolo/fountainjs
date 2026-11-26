@@ -3,6 +3,8 @@ import type { Editor } from './editor';
 import type { Node } from './schema';
 import { ReplaceDocumentStep } from './transaction/replace-document-step';
 
+export const FOUNTAIN_CLIPBOARD_MIME = 'application/x-fountainjs+json';
+
 /** Internal observers of plain text written by the editor’s copy and cut handlers. */
 export const clipboardTextObservers = new WeakMap<Editor, (text: string) => void>();
 

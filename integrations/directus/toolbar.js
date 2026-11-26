@@ -1,5 +1,6 @@
-import { computed, defineComponent, h, resolveComponent } from 'vue';
-import { canRedo, canUndo, indentListItem, isMarkActive, outdentListItem, redo, setBlockType, toggleList, toggleMark, toggleQuote, undo } from '../../src/index';
+import { computed, defineComponent, h, ref, resolveComponent } from 'vue';
+import { canRedo, canUndo, deleteSelection, indentListItem, isMarkActive, outdentListItem, redo, selectAll, setBlockType, toggleList, toggleMark, toggleQuote, undo } from '../../src/index';
+import { clipboardAction } from './clipboard';
 import { selectedBlockPaths } from '../../src/core/block-range';
 import { alignmentChoices, alignmentKey, applyAlignment, selectedAlignmentBlocks } from './alignment';
 import { applyDirection } from './direction';
@@ -29,6 +30,12 @@ actions.set('blockquote', {
 });
 actions.set('undo', { label: 'Undo', icon: 'undo', run: undo, available: canUndo });
 actions.set('redo', { label: 'Redo', icon: 'redo', run: redo, available: canRedo });
+const hasSelection = editor => !editor.state.selection.isCollapsed;
+for (const [key, label] of [['copy', 'Copy'], ['cut', 'Cut'], ['paste', 'Paste']]) {
+  actions.set(key, { label, icon: 'content_' + key, clipboard: true, available: key === 'paste' ? undefined : hasSelection });
+}
+actions.set('selectall', { label: 'Select all', icon: 'select_all', run: selectAll });
+actions.set('remove', { label: 'Delete selection', icon: 'delete', run: deleteSelection, available: hasSelection });
 
 for (let level = 1; level <= 6; level++) {
   const key = 'h' + level;
@@ -124,6 +131,7 @@ export const FieldToolbar = defineComponent({
   setup(props, { emit }) {
     const icon = resolveComponent('v-icon');
     const state = useFountainState(() => props.editor);
+    const clipboardStatus = ref('');
     const structures = computed(() => state.value && selectedStructures(state.value));
     const alignedBlocks = computed(() => selectedAlignmentBlocks(state.value));
     // A peer can temporarily lock this field. Keep an author's existing tools
@@ -134,7 +142,7 @@ export const FieldToolbar = defineComponent({
       const alignKeys = keys.filter(key => Object.hasOwn(alignmentChoices, key));
       if (!showToolbar.value || !keys.length || !state.value) return null;
       return h('div', { class: 'fountain-directus-toolbar', role: 'group', 'aria-label': 'Rich text formatting' },
-        keys.map(key => {
+        [...keys.map(key => {
           if (alignKeys.includes(key)) {
             if (key !== alignKeys[0]) return null;
             const current = new Set(alignedBlocks.value.map(({ node }) => alignmentKey(node)));
@@ -151,7 +159,14 @@ export const FieldToolbar = defineComponent({
             key, type: 'button', title: action.label, 'aria-label': action.label,
             'aria-pressed': pressed, disabled: props.disabled || (action.available && !action.available(props.editor, structures.value)),
             onMousedown: event => event.preventDefault(),
-            onClick: () => {
+            onClick: async event => {
+              clipboardStatus.value = '';
+              if (action.clipboard) {
+                const surface = event.currentTarget.closest('.fountain-directus-field')?.querySelector('.fountain-editor');
+                emit('refocus');
+                clipboardStatus.value = await clipboardAction(key, props.editor, surface);
+                return;
+              }
               if (key === 'fullscreen') { emit('fullscreen'); return; }
               if (key === 'code') { emit('source'); return; }
               if (key === 'customImage') { emit('image'); return; }
@@ -161,7 +176,7 @@ export const FieldToolbar = defineComponent({
               emit('refocus');
             },
           }, [h(icon, { name: action.icon, small: true })]);
-        }));
+        }), clipboardStatus.value && h('span', { role: 'status' }, clipboardStatus.value)]);
     };
   },
 });

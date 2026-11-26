@@ -32,7 +32,7 @@ import {
   RangeSelection,
 } from '../core';
 import { isCompositionKey } from '../core/composition-key';
-import { clipboardTextObservers, forgetClipboardCut, getClipboardCut, rememberClipboardCut, type ClipboardCutTransfer } from '../core/clipboard-write';
+import { clipboardTextObservers, FOUNTAIN_CLIPBOARD_MIME, forgetClipboardCut, getClipboardCut, rememberClipboardCut, type ClipboardCutTransfer } from '../core/clipboard-write';
 import { HTMLExporter } from '../core/exporters/html-exporter';
 import { HTMLImporter } from '../core/importers/html-importer';
 import { comparePaths, getNodeAtPath } from '../core/transaction/path';
@@ -63,7 +63,6 @@ import {
   type ExternalPasteReport,
 } from './paste';
 
-const FOUNTAIN_CLIPBOARD_MIME = 'application/x-fountainjs+json';
 const MAX_FOUNTAIN_CLIPBOARD_CHARACTERS = 5_000_000;
 
 interface FountainClipboardPayload {

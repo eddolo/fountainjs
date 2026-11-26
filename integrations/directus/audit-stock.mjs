@@ -30,6 +30,7 @@ import { checkListDepth } from './audit-list-depth.mjs';
 import { checkAlignment } from './audit-alignment.mjs';
 import { checkDirection } from './audit-direction.mjs';
 import { checkPageBreak } from './audit-page-break.mjs';
+import { checkClipboard } from './audit-clipboard.mjs';
 import { auditToolbar } from './audit-toolbar.mjs';
 
 const pin = {
@@ -45,6 +46,7 @@ const listDepthOnly = process.argv.includes('--list-depth');
 const alignmentOnly = process.argv.includes('--alignment');
 const directionOnly = process.argv.includes('--direction');
 const pageBreakOnly = process.argv.includes('--page-break');
+const clipboardOnly = process.argv.includes('--clipboard');
 const quoteOnly = process.argv.includes('--quote');
 const sourceOnly = process.argv.includes('--source');
 const linksOnly = process.argv.includes('--links');
@@ -68,7 +70,7 @@ const normalizationOnly = process.argv.includes('--normalization');
 const runPaired = process.argv.includes('--paired');
 const mediaOnly = process.argv.includes('--media');
 const embedOnly = process.argv.includes('--media-embed');
-const paired = pageBreakOnly || directionOnly || alignmentOnly || listDepthOnly || embedOnly || mediaOnly || autoDraftOnly || normalizationOnly || fullscreenOnly || clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly || runPaired;
+const paired = clipboardOnly || pageBreakOnly || directionOnly || alignmentOnly || listDepthOnly || embedOnly || mediaOnly || autoDraftOnly || normalizationOnly || fullscreenOnly || clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly || runPaired;
 const extension = fileURLToPath(new URL('../../artifacts/directus-extension/', import.meta.url));
 const candidate = paired ? JSON.parse(await readFile(join(extension,'identity.json'),'utf8')) : null;
 const out = fileURLToPath(new URL('../../artifacts/directus-'+(paired?'handover':'stock')+'/' + id + '/', import.meta.url));
@@ -351,6 +353,7 @@ try {
       await checkAlignment({ api, collection, selectInterface, openItem, out, report });
       await checkDirection({ api, collection, selectInterface, openItem, out, report });
       await checkPageBreak({ api, collection, selectInterface, openItem, out, report });
+      await checkClipboard({ api, collection, selectInterface, openItem, out, report });
       await checkQuotes();
       await checkSource();
       await checkLinks();
@@ -421,7 +424,8 @@ try {
       await checkAutoDraft({ api, collection, selectInterface, openItem, out, report });
     }
   }
-  if (pageBreakOnly) await checkPageBreak({ api, collection, selectInterface, openItem, out, report });
+  if (clipboardOnly) await checkClipboard({ api, collection, selectInterface, openItem, out, report });
+  else if (pageBreakOnly) await checkPageBreak({ api, collection, selectInterface, openItem, out, report });
   else if (directionOnly) await checkDirection({ api, collection, selectInterface, openItem, out, report });
   else if (alignmentOnly) await checkAlignment({ api, collection, selectInterface, openItem, out, report });
   else if (listDepthOnly) await checkListDepth({ api, collection, selectInterface, openItem, out, report });
