@@ -84,7 +84,13 @@ Click the image, then choose **Link**. Set the destination, tooltip and **New Ta
 
 Run `node integrations/directus/audit-stock.mjs --linked-images` after building the extension. In Directus 12.7.0 and desktop Chromium, stock and Fountain saved identical HTML for linked standalone images, inline images and captioned figures. The comparison edited a reopened figure link, removed it, exercised undo and redo, and moved a linked 160 × 24 image inline and back. After switching the same field back to stock, an author edited the remaining inline link and saved the item. Both editors outlined the selected figure. Chromium also drew a selection tint over the Fountain image. [Matched report and build IDs](../../artifacts/directus-handover/9c297f54-9d0b-4d63-b927-ebd4a7217c8b/report.json) · [Fountain](../../artifacts/directus-handover/9c297f54-9d0b-4d63-b927-ebd4a7217c8b/fountain-linked-images.png) · [Stock](../../artifacts/directus-handover/9c297f54-9d0b-4d63-b927-ebd4a7217c8b/stock-linked-images.png)
 
-The image comparisons used an administrator account. Restricted-account asset access and other media types still need qualification.
+### Non-admin authors and read-only users
+
+Build the extension and run `node integrations/directus/audit-stock.mjs --asset-access` to compare both fields with the same non-admin account, item and two files. On Directus 12.7.0, revoking file read access produced HTTP 403 for both images. An author could still edit a paragraph and save the original image references and alternative text intact. Restoring file read access made both images visible again.
+
+With item update permission removed, the reader could select the full revised paragraph in either editor. Typing over the selection left both the displayed text and saved HTML intact. After switching back to the stock field, an administrator reopened both images and saved another edit. [Comparison receipt](../../artifacts/directus-handover/c9193fc0-d5f9-44a3-b8af-8a7286c3b1db/report.json) · [Fountain reader](../../artifacts/directus-handover/c9193fc0-d5f9-44a3-b8af-8a7286c3b1db/fountain-restored-access.png) · [Stock reader](../../artifacts/directus-handover/c9193fc0-d5f9-44a3-b8af-8a7286c3b1db/stock-restored-access.png)
+
+Per-file filtering still needs verification. The `--filtered-assets` comparison requests a custom permission rule during setup. The local installation rejected that request before either editor opened. [Recorded setup response](../../artifacts/directus-handover/32379063-94aa-4d4b-ae4c-45b7cdb65801/report.json)
 
 ### Edit HTML source
 
@@ -94,4 +100,4 @@ If an existing fragment would change during visual editing, the field displays i
 
 After building the extension, run `node integrations/directus/audit-stock.mjs --source`. The [Data Studio comparison](../../artifacts/directus-handover/a2f533a8-91ea-4b84-abad-7d65ac5ecb29/report.json) saved and reopened a legacy tag and its single-quoted attribute in both editors. In Fountain, typing into a fragment with mixed CRLF, LF and CR line endings preserved each existing separator in the saved field. On reopening, Backspace between an adjacent CRLF and LF removed the CRLF and retained the LF. The audit checked the saved HTML through the Directus API after each edit. After rollback, stock Directus reopened and edited the item that Fountain had returned to visual mode. [Source drawer](../../artifacts/directus-handover/a2f533a8-91ea-4b84-abad-7d65ac5ecb29/source-drawer.png)
 
-Visual editing of extension-defined HTML, stock’s markup-normalization comparison and confirmation, revision comparison, further media controls, other stock toolbar actions, non-admin permissions, concurrent authors and the broader item lifecycle remain open.
+Visual editing of extension-defined HTML, stock’s markup-normalization comparison and confirmation, revision comparison, further media controls, other stock toolbar actions, additional permission scenarios, concurrent authors and the broader item lifecycle remain open.
