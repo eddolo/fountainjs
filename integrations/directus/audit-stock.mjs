@@ -11,6 +11,7 @@ import { checkInlineImages } from './audit-inline-images.mjs';
 import { checkLinkedImages } from './audit-linked-images.mjs';
 import { checkAssetAccess } from './audit-asset-access.mjs';
 import { checkRevisions } from './audit-revisions.mjs';
+import { checkVersions } from './audit-versions.mjs';
 import { checkImagePresets } from './audit-image-presets.mjs';
 import { auditImages } from './audit-images.mjs';
 import { auditLinks } from './audit-links.mjs';
@@ -41,7 +42,8 @@ const linkedImagesOnly = process.argv.includes('--linked-images');
 const filteredAssets = process.argv.includes('--filtered-assets');
 const assetAccessOnly = filteredAssets || process.argv.includes('--asset-access');
 const revisionsOnly = process.argv.includes('--revisions');
-const paired = revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly || process.argv.includes('--paired');
+const versionsOnly = process.argv.includes('--versions');
+const paired = versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly || process.argv.includes('--paired');
 const extension = fileURLToPath(new URL('../../artifacts/directus-extension/', import.meta.url));
 const candidate = paired ? JSON.parse(await readFile(join(extension,'identity.json'),'utf8')) : null;
 const out = fileURLToPath(new URL('../../artifacts/directus-'+(paired?'handover':'stock')+'/' + id + '/', import.meta.url));
@@ -377,9 +379,12 @@ try {
       await expect(stockReopened.editor.locator('p').last()).toHaveText('Ready for review. Approved. Scheduled. Published.');
       await stockReopened.editor.screenshot({path:join(out,'stock-rollback.png')});
       report.handover={itemId:item.id,saved:finalHTML,rollbackSaved:rollbackHTML};
+      await stockReopened.context.close();
+      await checkVersions({ api, collection, selectInterface, openItem, out, report });
     }
   }
-  if (revisionsOnly) await checkRevisions({ api,collection,selectInterface,openItem,out,report });
+  if (versionsOnly) await checkVersions({ api,collection,selectInterface,openItem,out,report });
+  else if (revisionsOnly) await checkRevisions({ api,collection,selectInterface,openItem,out,report });
   else if (assetAccessOnly) await checkAssetAccess({ api,collection,selectInterface,openItem,out,report,filteredAssets });
   else if (linkedImagesOnly) await checkLinkedImages({ api,collection,selectInterface,openItem,out,report });
   else if (toolbarOnly) await checkToolbar();
