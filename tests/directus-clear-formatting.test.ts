@@ -7,6 +7,8 @@ import { directedTextBlocks, serializeField } from '../integrations/directus/fie
 import { directusLink } from '../integrations/directus/links.js';
 // @ts-expect-error The standalone Directus adapter is authored in JavaScript.
 import { clearFormatting } from '../integrations/directus/clear-formatting.js';
+// @ts-expect-error The standalone Directus adapter is authored in JavaScript.
+import { applyDirection } from '../integrations/directus/direction.js';
 
 it('clears a selection in imported Directus markup while retaining its neighbouring link text', () => {
   const spec = { ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...directedTextBlocks }, marks: { ...StarterKit.schema.marks, link: directusLink } };
@@ -29,6 +31,23 @@ it('reopens stock alignment alongside compact formatting without rewriting eithe
   const schema = new Schema({ ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...directedTextBlocks } });
   const html = '<h2 style="text-align: left;" dir="rtl">عنوان</h2><p style="text-align: center;"><strong>Intro</strong></p><p style="text-align:right">Notes</p>';
   expect(serializeField(HTMLImporter.parse(html, schema))).toBe(html);
+});
+
+it('reopens both stock attribute orders without giving either field a pending edit', () => {
+  const schema = new Schema({ ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...directedTextBlocks } });
+  const html = '<p dir="rtl" style="text-align: center;">One</p><p style="text-align: center;" dir="rtl">Two</p>';
+  expect(serializeField(HTMLImporter.parse(html, schema))).toBe(html);
+});
+
+it('preserves paragraph spacing once when changing the reading direction of a laid-out heading', () => {
+  const spec = { ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...directedTextBlocks } };
+  const schema = new Schema(spec);
+  const block = schema.node('heading', { level: 2, layout: { unit: 'pt', spacingGroup: 'report', spacingBefore: 12 } }, [schema.text('Abstract')]);
+  const editor = createEditor({ schema: spec, content: schema.node('doc', {}, [block]).toJSON() });
+  editor.dispatch(editor.createTransaction().setSelection(Selection.cursor([0, 0], 1)));
+  expect(applyDirection(editor, 'rtl')).toBe(true);
+  const expected = HTMLExporter.export(editor.state.doc, { document: false }).replace(';text-align:start', '');
+  expect(serializeField(editor.state.doc)).toBe(expected);
 });
 
 it('keeps Fountain layout and explicit emphasis when an author aligns a richer imported block', () => {

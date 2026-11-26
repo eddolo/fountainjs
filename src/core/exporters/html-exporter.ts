@@ -246,6 +246,7 @@ function mergeAdjacentMarks(value: string): string {
  */
 export interface HTMLSourceProjection {
   render(node: Node, path: readonly number[], children: () => string): string | undefined;
+  textBlockAttributes?(node: Node, attrs: Attributes): Attributes;
   opaque(node: Node): boolean;
   omitMarkdownCaretHosts?: boolean;
 }
@@ -307,8 +308,16 @@ function renderNodeContent(node: Node, document: Node, path: readonly number[], 
       return separator + renderNode(child, document, [index], projection);
     }).join('');
     case 'html_flow': return children();
-    case 'paragraph': return `<p${node.childCount === 0 ? ' data-fountain-empty="block"' : ''}${renderDOMAttributes(textBlockDOMAttributes(node.attrs))}>${children()}</p>`;
-    case 'heading': return `<h${Number(node.attrs.level) || 1}${node.childCount === 1 && node.child(0).isText && node.child(0).text === '' ? ' data-fountain-empty="text"' : ''}${renderDOMAttributes(textBlockDOMAttributes(node.attrs))}>${children()}</h${Number(node.attrs.level) || 1}>`;
+    case 'paragraph':
+    case 'heading': {
+      const heading = node.type.name === 'heading';
+      const tag = heading ? 'h' + (Number(node.attrs.level) || 1) : 'p';
+      const empty = heading ? node.childCount === 1 && node.child(0).isText && node.child(0).text === ''
+        : node.childCount === 0;
+      const attrs = textBlockDOMAttributes(node.attrs);
+      const marker = empty ? ` data-fountain-empty="${heading ? 'text' : 'block'}"` : '';
+      return `<${tag}${marker}${renderDOMAttributes(projection?.textBlockAttributes?.(node, attrs) ?? attrs)}>${children()}</${tag}>`;
+    }
     case 'blockquote': return `<blockquote${renderDOMAttributes(quoteDOMAttributes(node.attrs))}>${children()}</blockquote>`;
     case 'bullet_list': return `<ul${listAttributes(node)}>${children()}</ul>`;
     case 'ordered_list': return `<ol${node.attrs.start !== 1 ? ` start="${node.attrs.start}"` : ''}${listAttributes(node)}>${children()}</ol>`;

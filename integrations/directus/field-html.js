@@ -1,5 +1,5 @@
 import { StarterKit } from '../../src/index';
-import { HTMLExporter, renderHTMLSourceFragment } from '../../src/core/exporters/html-exporter';
+import { renderHTMLSourceFragment } from '../../src/core/exporters/html-exporter';
 import { storedMediaFrame } from './media';
 
 // Directus stores an explicit direction independently of CSS alignment.
@@ -22,6 +22,7 @@ function directedBlock(type, tags) {
       if (!match || (dir !== null && !['ltr', 'rtl', 'auto'].includes(dir))
           || element.attributes.length !== (dir === null ? 1 : 2)) return false;
       return { align: match[1], alignExplicit: match[1] === 'left' || undefined, directusAlignment: true,
+        ...(dir && element.attributes[0].name === 'dir' && { directusDirectionFirst: true }),
         ...(dir && { dir }), ...(type === 'heading' && { level: Number(tag[1]) }) };
     },
   })), ...(spec.parseDOM ?? [])] };
@@ -36,23 +37,16 @@ const directusProjection = {
   opaque: () => false,
   render(node) {
     if (node.type.name === 'directus_media' && node.attrs.tag === 'iframe') return storedMediaFrame(node.attrs);
-    if (node.attrs.directusAlignment && !node.attrs.layout && !node.attrs.emphasis && !node.attrs.directionGroup
-        && ['paragraph', 'heading'].includes(node.type.name)) {
-      // Keep the CSS spelling and attribute order emitted by the stock field.
-      return HTMLExporter.export(node, { document: false }).replace(/^[^>]+>/, tag => tag
-        .replace(' data-fountain-align-explicit="true"', '')
-        .replace(/style="text-align:(left|center|right|justify)"/, 'style="text-align: $1;"')
-        .replace(/( dir="(?:rtl|ltr|auto)")( style="[^"]*")/, '$2$1'));
+  },
+  textBlockAttributes(node, attrs) {
+    if (node.attrs.directusAlignment && !node.attrs.layout && !node.attrs.emphasis && !node.attrs.directionGroup) {
+      const { dir, style, 'data-fountain-align-explicit': explicit, ...rest } = attrs;
+      const css = { style: style?.replace(/^text-align:(left|center|right|justify)$/, 'text-align: $1;') };
+      return node.attrs.directusDirectionFirst ? { ...rest, dir, ...css } : { ...rest, ...css, dir };
     }
-    if (!node.attrs.directusImplicitAlignment || node.attrs.align !== 'start' || node.attrs.alignExplicit ||
-        !['paragraph', 'heading'].includes(node.type.name)) return;
-    // The ordinary exporter owns all escaping, element names and other styles.
-    // Rewrite only the generated opening tag, leaving the children untouched.
-    return HTMLExporter.export(node, { document: false })
-      .replace(/^[^>]+>/, tag => tag.replace(/ style="([^"]*)"/, (_style, value) => {
-        const rest = value.split(';').filter(part => part !== 'text-align:start').join(';');
-        return rest ? ' style="' + rest + '"' : '';
-      }));
+    if (!node.attrs.directusImplicitAlignment || node.attrs.align !== 'start' || node.attrs.alignExplicit) return attrs;
+    const rest = attrs.style?.split(';').filter(part => part !== 'text-align:start').join(';');
+    return { ...attrs, style: rest || undefined };
   },
 };
 

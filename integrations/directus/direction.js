@@ -37,6 +37,7 @@ export function applyDirection(editor, dir) {
     const node = getNodeAtPath(doc, path);
     if (node.attrs.dir === dir && !node.attrs.directionGroup) continue;
     const attrs = { ...node.attrs, dir, directionGroup: undefined };
+    if (attrs.directusAlignment) attrs.directusDirectionFirst = true;
     if (['paragraph', 'heading'].includes(node.type.name) && alignmentKey(node) === 'alignnone') {
       attrs.align = 'start';
       attrs.directusImplicitAlignment = true;

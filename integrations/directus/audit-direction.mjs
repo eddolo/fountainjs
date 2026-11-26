@@ -63,7 +63,7 @@ export async function checkDirection({ api, collection, selectInterface, openIte
     await expect.poll(async () => (await api(resource)).body).toContain(text);
     const saved = (await api(resource)).body;
     results[side] = { item: rec.id, saved, caretOffset: offset };
-    expect(saved).toContain('<h2 style="text-align: center;" dir="rtl">Regional edition</h2>');
+    expect(saved).toContain('<h2 dir="rtl" style="text-align: center;">Regional edition</h2>');
     expect(saved).toContain('<p dir="ltr">Editorial desk</p><p dir="ltr">Field notes</p>');
     expect(saved).toContain('<blockquote dir="rtl">');
     if (side === 'fountain') expect(saved).toBe(results.stock.saved);
