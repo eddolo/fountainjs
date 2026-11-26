@@ -1,5 +1,6 @@
 import { StarterKit } from '../../src/index';
 import { HTMLExporter, renderHTMLSourceFragment } from '../../src/core/exporters/html-exporter';
+import { storedMediaFrame } from './media';
 
 // Directus stores an explicit direction independently of CSS alignment.
 // Retain that distinction when importing bare directed paragraphs and headings.
@@ -23,6 +24,7 @@ export const directedTextBlocks = {
 const directusProjection = {
   opaque: () => false,
   render(node) {
+    if (node.type.name === 'directus_media' && node.attrs.tag === 'iframe') return storedMediaFrame(node.attrs);
     if (!node.attrs.directusImplicitAlignment || node.attrs.align !== 'start' || node.attrs.alignExplicit ||
         !['paragraph', 'heading'].includes(node.type.name)) return;
     // The ordinary exporter owns all escaping, element names and other styles.

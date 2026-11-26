@@ -9,6 +9,51 @@ export function isMediaSource(value) {
   catch { return false; }
 }
 
+const frameOptions = new Set(['title', 'sandbox', 'allow', 'allowfullscreen', 'loading', 'referrerpolicy']);
+const validFrameOptions = options => options !== null && typeof options === 'object' && !Array.isArray(options)
+  && Object.entries(options).every(([key, value]) => frameOptions.has(key) && typeof value === 'string');
+
+function readMediaElement(element) {
+  const tag = element.localName;
+  const frame = tag === 'iframe';
+  const source = frame ? null : element.querySelector(':scope > source');
+  const src = source?.getAttribute('src') ?? element.getAttribute('src');
+  if (!isMediaSource(src)) return false;
+  const dimension = name => {
+    const value = element.getAttribute(name);
+    return value === null || value === '' ? null : Number(value);
+  };
+  const width = dimension('width'), height = dimension('height');
+  if (!isDimension(width) || !isDimension(height)) return false;
+  const options = {};
+  if (frame) {
+    for (const { name, value } of element.attributes) {
+      if (frameOptions.has(name)) options[name] = value;
+      else if (!['src','width','height','frameborder'].includes(name)) return false;
+    }
+  }
+  return {tag, src, width, height, type:source?.getAttribute('type') ?? null, frameOptions:options,
+    controls:!frame && element.hasAttribute('controls'), loop:!frame && element.hasAttribute('loop')};
+}
+
+export function parseMediaEmbed(markup) {
+  const template = document.createElement('template');
+  template.innerHTML = markup;
+  const element = template.content.querySelector('audio,video,iframe');
+  return element && readMediaElement(element);
+}
+
+// Only the Directus HTML field writes this representation. The generic exporter
+// keeps its existing iframe policy, and previews use a separate sandboxed frame.
+export function storedMediaFrame(attrs) {
+  if (!isMediaSource(attrs.src) || !validFrameOptions(attrs.frameOptions)) return '';
+  const frame = document.createElement('iframe');
+  for (const [key, value] of Object.entries({src:attrs.src, width:attrs.width, height:attrs.height, ...attrs.frameOptions})) {
+    if (value !== null) frame.setAttribute(key, String(value));
+  }
+  return frame.outerHTML;
+}
+
 // Authors must be able to select and edit a clip even when its published player hides controls.
 class MediaPlayerView {
   constructor(node, view) {
@@ -17,10 +62,17 @@ class MediaPlayerView {
     this.dom = document.createElement('div');
     this.dom.className = 'fountain-directus-player ' + tag;
     const player = document.createElement(tag);
-    player.controls = view.editor.editable || controls;
-    player.loop = loop;
+    if (tag === 'iframe') {
+      player.setAttribute('sandbox', '');
+      player.referrerPolicy = 'no-referrer';
+      player.title = node.attrs.frameOptions.title || 'Embedded media';
+      player.tabIndex = -1;
+    } else {
+      player.controls = view.editor.editable || controls;
+      player.loop = loop;
+    }
     player.src = src;
-    if (tag === 'video') {
+    if (tag !== 'audio') {
       if (width !== null) player.width = width;
       if (height !== null) player.height = height;
     }
@@ -32,25 +84,18 @@ export const mediaNode = {
   group: 'block', atom: true, selectable: true,
   nodeView: MediaPlayerView,
   attrs: {
-    tag: { validate: value => value === 'audio' || value === 'video' },
+    tag: { validate: value => ['audio','video','iframe'].includes(value) },
     src: { validate: isMediaSource },
     type: { default: null, validate: value => value === null || typeof value === 'string' },
+    frameOptions: { default: {}, validate: validFrameOptions },
     width: { default: null, validate: isDimension }, height: { default: null, validate: isDimension },
     controls: { default: true, validate: value => typeof value === 'boolean' },
     loop: { default: false, validate: value => typeof value === 'boolean' },
   },
-  parseDOM: ['audio', 'video'].map(tag => ({
-    tag: tag + ':has(> source[src]:only-child)', priority: 70,
-    getAttrs: el => {
-      const source = el.firstElementChild;
-      const src = source.getAttribute('src');
-      if (!isMediaSource(src)) return false;
-      const dimension = name => el.hasAttribute(name) ? Number(el.getAttribute(name)) : null;
-      return { tag, src, type: source.getAttribute('type'), width: dimension('width'), height: dimension('height'),
-        controls: el.hasAttribute('controls'), loop: el.hasAttribute('loop') };
-    },
-  })),
-  toDOM: ({attrs}) => [attrs.tag, {width:attrs.width, height:attrs.height, loop:attrs.loop ? '' : null,
+  parseDOM: ['audio:has(> source[src]:only-child)', 'video:has(> source[src]:only-child)', 'iframe[src]']
+    .map(tag => ({tag, priority:70, getAttrs:readMediaElement})),
+  toDOM: ({attrs}) => attrs.tag === 'iframe' ? ['a', {href:attrs.src}, attrs.frameOptions.title || attrs.src]
+    : [attrs.tag, {width:attrs.width, height:attrs.height, loop:attrs.loop ? '' : null,
     controls:attrs.controls ? '' : null}, ['source', {src:attrs.src, type:attrs.type}]],
 };
 

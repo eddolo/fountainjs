@@ -113,6 +113,9 @@
 .fountain-directus-player.audio { padding: 0.5rem; }
 .fountain-directus-player :is(audio, video) { display: block; max-inline-size: 100%; }
 .fountain-directus-player video { block-size: auto; border-radius: var(--theme--border-radius); }
+.fountain-directus-player iframe { display: block; max-inline-size: 100%; pointer-events: none; border: 0; border-radius: var(--theme--border-radius); }
+.fountain-directus-media-modes { display: grid; gap: 0.5rem; padding: 1rem; }
+.fountain-directus-image-form textarea { padding: 0.75rem; font-family: var(--theme--fonts--monospace--font-family); border: var(--theme--border-width) solid var(--theme--form--field--input--border-color); border-radius: var(--theme--border-radius); resize: vertical; }
 .fountain-directus-field [data-fountain-node="directus_media"][data-fountain-selected-node] {
   outline: 2px solid var(--theme--primary);
 }

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect } from '@playwright/test';
 
 // One second of 440 Hz mono PCM, generated locally so playback needs no external host or codec.
-function recording() {
+export function recording() {
   const rate = 8000;
   const bytes = Buffer.alloc(44 + rate * 2);
   bytes.write('RIFF');

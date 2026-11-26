@@ -14,6 +14,7 @@ import { checkRevisions } from './audit-revisions.mjs';
 import { checkVersions } from './audit-versions.mjs';
 import { checkAutoDraft } from './audit-auto-draft.mjs';
 import { checkMedia } from './audit-media.mjs';
+import { checkMediaEmbed } from './audit-media-embed.mjs';
 import { checkTwoAuthors } from './audit-two-authors.mjs';
 import { checkDividers } from './audit-dividers.mjs';
 import { checkClearFormatting } from './audit-clear-formatting.mjs';
@@ -58,7 +59,8 @@ const fullscreenOnly = process.argv.includes('--fullscreen');
 const normalizationOnly = process.argv.includes('--normalization');
 const runPaired = process.argv.includes('--paired');
 const mediaOnly = process.argv.includes('--media');
-const paired = mediaOnly || autoDraftOnly || normalizationOnly || fullscreenOnly || clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly || runPaired;
+const embedOnly = process.argv.includes('--media-embed');
+const paired = embedOnly || mediaOnly || autoDraftOnly || normalizationOnly || fullscreenOnly || clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly || runPaired;
 const extension = fileURLToPath(new URL('../../artifacts/directus-extension/', import.meta.url));
 const candidate = paired ? JSON.parse(await readFile(join(extension,'identity.json'),'utf8')) : null;
 const out = fileURLToPath(new URL('../../artifacts/directus-'+(paired?'handover':'stock')+'/' + id + '/', import.meta.url));
@@ -342,6 +344,7 @@ try {
       await checkLinks();
       await checkImages();
       await checkMedia({ api, collection, selectInterface, openItem, out, report });
+      await checkMediaEmbed({ api, collection, selectInterface, openItem, out, report });
       await checkInlineImages({ api,collection,selectInterface,openItem,out,report });
       await checkLinkedImages({ api,collection,selectInterface,openItem,out,report });
       await checkAssetAccess({ api,collection,selectInterface,openItem,out,report });
@@ -406,7 +409,8 @@ try {
       await checkAutoDraft({ api, collection, selectInterface, openItem, out, report });
     }
   }
-  if (mediaOnly) await checkMedia({ api,collection,selectInterface,openItem,out,report });
+  if (embedOnly) await checkMediaEmbed({ api,collection,selectInterface,openItem,out,report });
+  else if (mediaOnly) await checkMedia({ api,collection,selectInterface,openItem,out,report });
   else if (autoDraftOnly) await checkAutoDraft({ api,collection,selectInterface,openItem,out,report });
   else if (normalizationOnly) await checkNormalization({ api,collection,selectInterface,openItem,out,report });
   else if (fullscreenOnly) await checkFullscreen({ api,collection,selectInterface,openItem,out,report });
