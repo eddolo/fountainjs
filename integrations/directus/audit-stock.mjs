@@ -26,6 +26,7 @@ import { auditLinks } from './audit-links.mjs';
 import { auditSource } from './audit-source.mjs';
 import { auditQuote } from './audit-quote.mjs';
 import { auditStructure } from './audit-structure.mjs';
+import { checkListDepth } from './audit-list-depth.mjs';
 import { auditToolbar } from './audit-toolbar.mjs';
 
 const pin = {
@@ -37,6 +38,7 @@ const source = '<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</
 const expected = source.replace('Ready for review.', 'Ready for review. Approved.');
 const id = randomUUID();
 const structureOnly = process.argv.includes('--structure');
+const listDepthOnly = process.argv.includes('--list-depth');
 const quoteOnly = process.argv.includes('--quote');
 const sourceOnly = process.argv.includes('--source');
 const linksOnly = process.argv.includes('--links');
@@ -60,7 +62,7 @@ const normalizationOnly = process.argv.includes('--normalization');
 const runPaired = process.argv.includes('--paired');
 const mediaOnly = process.argv.includes('--media');
 const embedOnly = process.argv.includes('--media-embed');
-const paired = embedOnly || mediaOnly || autoDraftOnly || normalizationOnly || fullscreenOnly || clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly || runPaired;
+const paired = listDepthOnly || embedOnly || mediaOnly || autoDraftOnly || normalizationOnly || fullscreenOnly || clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly || runPaired;
 const extension = fileURLToPath(new URL('../../artifacts/directus-extension/', import.meta.url));
 const candidate = paired ? JSON.parse(await readFile(join(extension,'identity.json'),'utf8')) : null;
 const out = fileURLToPath(new URL('../../artifacts/directus-'+(paired?'handover':'stock')+'/' + id + '/', import.meta.url));
@@ -339,6 +341,7 @@ try {
       report.layout = { stock: await measureContent(reopened.editor) };
       await reopened.context.close();
       await checkStructure();
+      await checkListDepth({ api, collection, selectInterface, openItem, out, report });
       await checkQuotes();
       await checkSource();
       await checkLinks();
@@ -409,7 +412,8 @@ try {
       await checkAutoDraft({ api, collection, selectInterface, openItem, out, report });
     }
   }
-  if (embedOnly) await checkMediaEmbed({ api,collection,selectInterface,openItem,out,report });
+  if (listDepthOnly) await checkListDepth({ api, collection, selectInterface, openItem, out, report });
+  else if (embedOnly) await checkMediaEmbed({ api,collection,selectInterface,openItem,out,report });
   else if (mediaOnly) await checkMedia({ api,collection,selectInterface,openItem,out,report });
   else if (autoDraftOnly) await checkAutoDraft({ api,collection,selectInterface,openItem,out,report });
   else if (normalizationOnly) await checkNormalization({ api,collection,selectInterface,openItem,out,report });

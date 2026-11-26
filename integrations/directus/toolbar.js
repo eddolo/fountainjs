@@ -1,5 +1,5 @@
 import { computed, defineComponent, h, resolveComponent } from 'vue';
-import { canRedo, canUndo, isMarkActive, redo, setBlockType, toggleList, toggleMark, toggleQuote, undo } from '../../src/index';
+import { canRedo, canUndo, indentListItem, isMarkActive, outdentListItem, redo, setBlockType, toggleList, toggleMark, toggleQuote, undo } from '../../src/index';
 import { selectedBlockPaths } from '../../src/core/block-range';
 import { imageTarget } from './images';
 import { mediaTarget } from './media';
@@ -41,6 +41,17 @@ for (const [key, label, kind, icon] of [
 ]) {
   actions.set(key, {
     label, icon, run: editor => toggleList(editor, kind, 'list'), pressed: (_editor, blocks) => blocks.has(key),
+  });
+}
+
+for (const [key, label, icon, command] of [
+  ['indent', 'Indent list items', 'format_indent_increase', indentListItem],
+  ['outdent', 'Outdent list items', 'format_indent_decrease', outdentListItem],
+]) {
+  actions.set(key, {
+    label, icon, run: editor => command(editor),
+    available: (editor, blocks) => (blocks.has('numlist') || blocks.has('bullist'))
+      && editor.runCommandBatch(() => command(editor), { dryRun: true }),
   });
 }
 
@@ -110,7 +121,7 @@ export const FieldToolbar = defineComponent({
           const pressed = key === 'fullscreen' ? props.fullscreen : action.pressed?.(props.editor, structures.value);
           return h('button', {
             key, type: 'button', title: action.label, 'aria-label': action.label,
-            'aria-pressed': pressed, disabled: props.disabled || (action.available && !action.available(props.editor)),
+            'aria-pressed': pressed, disabled: props.disabled || (action.available && !action.available(props.editor, structures.value)),
             onMousedown: event => event.preventDefault(),
             onClick: () => {
               if (key === 'fullscreen') { emit('fullscreen'); return; }
