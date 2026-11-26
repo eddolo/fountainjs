@@ -1,0 +1,77 @@
+{
+  "passed": true,
+  "version": "12.7.0",
+  "revision": "3e3bdddd20bc5f80200452d2b1aad4e3029c95e4",
+  "image": "directus/directus@sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "source": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review.</p>",
+  "expected": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved.</p>",
+  "imageId": "sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "fieldInterface": "input-rich-text-html",
+  "browser": "151.0.7922.34",
+  "fountain": {
+    "buildId": "02b86369e337ca8b4d5933434ae33bfed8379a4671fbf3fda230fa65661e14cd",
+    "bundleSHA256": "d131eba3e555bc66fc2cdc4db880a97c7f8f1505db8f65a3022f27ff0a2d3097",
+    "repositoryHead": "85a077f2e1cecdb892f1adfd85ff94f8b9121f54"
+  },
+  "toolbar": {
+    "stock": {
+      "item": 2,
+      "configured": [
+        "undo",
+        "redo",
+        "bold",
+        "italic",
+        "underline",
+        "strikethrough",
+        "subscript",
+        "superscript",
+        "customInlineCode"
+      ],
+      "saved": "<p>Keep <strong>Bold</strong></p><p>Keep <em>Italic</em></p><p>Keep <u>Underline</u></p><p>Keep <s>Strikethrough</s></p><p>Keep <sub>Subscript</sub></p><p>Keep <sup>Superscript</sup></p><p>Keep <code>publish</code></p>",
+      "continued": "<p>Keep <strong>Bold</strong></p><p>Keep <em>Italic</em></p><p>Keep <u>Underline</u></p><p>Keep <s>Strikethrough</s></p><p>Keep <sub>Subscript</sub></p><p>Keep <sup>Superscript</sup></p><p>Keep <code>publish</code></p><p>Continue.</p>",
+      "inlineCodeStyle": {
+        "fontFamily": "\"Fira Mono\", monospace, monospace",
+        "backgroundColor": "rgb(240, 244, 249)",
+        "padding": "2px 4px",
+        "borderRadius": "6px",
+        "overflowWrap": "break-word"
+      },
+      "emptyConfigurationButtons": 0
+    },
+    "fountain": {
+      "adminConfiguration": {
+        "toolbar": [
+          "italic"
+        ],
+        "keyboardSaved": "<p>Keep <strong>Bold</strong></p><p>Keep Italic</p><p>Keep <u>Underline</u></p><p>Keep <s>Strikethrough</s></p><p>Keep <sub>Subscript</sub></p><p>Keep <sup>Superscript</sup></p><p>Keep <code>publish</code></p><p>Continue.</p>"
+      },
+      "item": 3,
+      "configured": [
+        "undo",
+        "redo",
+        "bold",
+        "italic",
+        "underline",
+        "strikethrough",
+        "subscript",
+        "superscript",
+        "customInlineCode"
+      ],
+      "saved": "<p>Keep <strong>Bold</strong></p><p>Keep <em>Italic</em></p><p>Keep <u>Underline</u></p><p>Keep <s>Strikethrough</s></p><p>Keep <sub>Subscript</sub></p><p>Keep <sup>Superscript</sup></p><p>Keep <code>publish</code></p>",
+      "continued": "<p>Keep <strong>Bold</strong></p><p>Keep <em>Italic</em></p><p>Keep <u>Underline</u></p><p>Keep <s>Strikethrough</s></p><p>Keep <sub>Subscript</sub></p><p>Keep <sup>Superscript</sup></p><p>Keep <code>publish</code></p><p>Continue.</p>",
+      "inlineCodeStyle": {
+        "fontFamily": "\"Fira Mono\", monospace, monospace",
+        "backgroundColor": "rgb(240, 244, 249)",
+        "padding": "2px 4px",
+        "borderRadius": "6px",
+        "overflowWrap": "break-word"
+      },
+      "emptyConfigurationButtons": 0
+    }
+  },
+  "stage": "complete",
+  "editorChunk": {
+    "path": "/admin/assets/input-rich-text-html-BYwQ77hj.js",
+    "sha256": "edf141a4f2da3f48b12a590b78a32039579a6183cfa78632b33a6ed5f7aaf9f2"
+  }
+}

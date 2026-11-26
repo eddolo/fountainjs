@@ -34,9 +34,15 @@ In the default desktop theme, the reopened heading, body, bold text and paragrap
 
 ## Configure an HTML field toolbar
 
-In Data Studio, open **Settings → Data Model**, select the collection and open its Fountain HTML field. On the **Interface** tab, use **Toolbar** to select controls, then save. The default includes Bold, Italic, Underline, Heading 1–3, numbered lists, bulleted lists, Block quote, Link, Image and Edit HTML source. Administrators can also enable Heading 4–6, Strikethrough, Subscript, Superscript, Unlink, Undo and Redo. An empty selection of controls leaves the field editable.
+In Data Studio, open **Settings → Data Model**, select the collection and open its Fountain HTML field. On the **Interface** tab, use **Toolbar** to select controls, then save. The default includes Bold, Italic, Underline, Heading 1–3, numbered lists, bulleted lists, Block quote, Link, Image and Edit HTML source. Administrators can also enable Heading 4–6, Strikethrough, Subscript, Superscript, Inline code, Unlink, Undo and Redo. An empty selection of controls leaves the field editable.
 
 The [paired Chromium workflow](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/report.json) applied each mark to a selected word, used the toolbar to undo and redo, and checked the complete stored HTML on both editors. In the [administrator screen](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/toolbar-settings.png), the administrator then enabled only Italic. An author reopened the item, removed that mark with the keyboard, regained editor focus and saved the remaining formatting intact. [Fountain toolbar](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/fountain-toolbar.png) · [Stock toolbar](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/stock-toolbar.png).
+
+### Inline code
+
+Enable **Inline code** in the field toolbar. Select a command or identifier and click the control to format it. Clicking it again removes the formatting. After a save and reopen, pressing Enter at the end of the code span starts a plain-text paragraph. Splitting inside a code span keeps the existing source on both sides formatted.
+
+Build the extension and run `node integrations/directus/audit-stock.mjs --toolbar` for the matched toolbar workflow. It checks the saved HTML, undo and redo, the reopened code styling, and the ordinary text saved in the next paragraph. [Directus 12.7.0 receipt](../../artifacts/directus-handover/6a86e135-ec9f-441b-953c-2f53d2853958/report.json) · [Fountain field](../../artifacts/directus-handover/6a86e135-ec9f-441b-953c-2f53d2853958/fountain-reopened-formatting.png) · [Stock field](../../artifacts/directus-handover/6a86e135-ec9f-441b-953c-2f53d2853958/stock-reopened-formatting.png)
 
 ### Headings and lists
 

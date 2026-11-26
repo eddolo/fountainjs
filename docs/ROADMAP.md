@@ -1,6 +1,6 @@
 # FountainJS roadmap
 
-Updated 2026-11-22.
+Updated 2026-11-26.
 
 **GitLab has passed local qualification.** The six gates passed on `1f16e1b0`, including two-node deployment and rollback. Physical mobile devices and hosted staging still need verification when those environments become available. [Final acceptance ledger](../integrations/gitlab/COMPATIBILITY_SUITE_PLAN.md#frozen-release-decision-for-gitlab-ce-1953).
 
@@ -8,10 +8,10 @@ The next flagship under development is [Directus Data Studio](../integrations/di
 Keep unrelated chart and diagram expansion queued. When an application workflow
 exposes an engine defect, fix it, add coverage at the engine or public editor surface, and return to the application workflow for verification. Use the strongest behavior Fountain can deliver as its own product target. Keep host-specific constraints in the adapter and its compatibility report.
 
-FountainJS 0.5.0-beta.1 is available on GitHub and npm from commit `b1161fd5`.
-On November 18 the public `latest` tag installed this version. A clean Node
-consumer applied document edits through both ESM and CommonJS. The website
-reports its own deployment revision. [Release verification](RELEASE_0_5_0_BETA_1.md#npm-publication) ·
+On November 26, the npm `latest` tag installed **0.5.0-beta.5**. Its package
+metadata and the GitHub tag both identify commit `530085f6`. The website
+reports its own deployment revision. [npm package](https://www.npmjs.com/package/fountainjs-editor/v/0.5.0-beta.5) ·
+[GitHub tag](https://github.com/eddolo/fountainjs/tree/v0.5.0-beta.5) · [Beta release notes](RELEASE_0_5_0_BETA_5.md) ·
 [Website build](https://eddolo.github.io/fountainjs/build-info.json).
 
 Native mode retention (2026-11-17): the real GitLab integration keeps the same
