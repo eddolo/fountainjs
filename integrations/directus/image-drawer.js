@@ -1,6 +1,6 @@
 import { computed, defineComponent, h, inject, ref, resolveComponent } from 'vue';
 import { isSafeURL } from '../../src/index';
-import { saveImage } from './images';
+import { canMoveInlineImageToBlock, saveImage } from './images';
 
 export const ImageDrawer = defineComponent({
   name:'FountainDirectusImageDrawer',
@@ -94,7 +94,7 @@ export const ImageDrawer = defineComponent({
             value:model.value.preset,onChange:event => selectPreset(event.target.value),
           },[h('option',{value:''},'None'),...presets.value.map(preset => h('option',{value:preset.key},preset.key))])]),
           h('label',[h('input',{type:'checkbox',checked:model.value.inline,
-            disabled:!!props.target.figure || !!model.value.caption.trim() || Boolean(props.target.inline && props.target.image.marks.length),
+            disabled:!!props.target.figure || !!model.value.caption.trim() || (props.target.inline && !canMoveInlineImageToBlock(props.target.image)),
             onChange:event => { model.value.inline = event.target.checked; },
           }),'Show in the line of text']),
           h('label',[h('input',{type:'checkbox',checked:model.value.lazy,onChange:event => { model.value.lazy = event.target.checked; }}),'Enable Lazy Loading']),

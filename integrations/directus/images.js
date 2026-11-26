@@ -6,23 +6,42 @@ const inlineAsset = 'directus_inline_asset';
 const figure = 'directus_figure';
 const caption = 'directus_caption';
 const isAsset = el => el?.matches('img[src][alt]') &&
-  el.getAttributeNames().every(name => ['src','alt','loading'].includes(name));
+  el.getAttributeNames().every(name => ['src','alt','title','loading'].includes(name));
+const linkedImageSelector = 'a[href]:has(> img:only-child)';
+const linkedImage = el => el?.matches(linkedImageSelector) && el.childNodes.length === 1 &&
+  isAsset(el.firstElementChild) && isSafeURL(el.getAttribute('href'));
 const isFigure = el => el?.matches('figure') && el.attributes.length === 0 && el.children.length === 2 &&
-  isAsset(el.firstElementChild) && el.lastElementChild.matches('figcaption') && el.lastElementChild.attributes.length === 0;
+  (isAsset(el.firstElementChild) || linkedImage(el.firstElementChild)) &&
+  el.lastElementChild.matches('figcaption') && el.lastElementChild.attributes.length === 0;
+
+const imageAttrs = el => ({ src:el.getAttribute('src'), alt:el.alt, title:el.getAttribute('title'), loading:el.getAttribute('loading') });
+const imageDOM = ({src, alt, title, loading}) => ['img', {title, src, alt, loading}];
 
 const assetSpec = {
   group:'block', atom:true, selectable:true,
   attrs:{
     src:{ validate: value => typeof value === 'string' && isSafeURL(value) },
     alt:{ default:'', validate: value => typeof value === 'string' },
+    title:{ default:null, validate: value => value === null || typeof value === 'string' },
     loading:{ default:null, validate: value => value === null || value === 'lazy' || value === 'eager' },
   },
-  parseDOM:[{tag:'img[src]', getAttrs:el => isAsset(el) ? {src:el.getAttribute('src'),alt:el.alt,loading:el.getAttribute('loading')} : false}],
-  toDOM: node => ['img', {src:node.attrs.src, alt:node.attrs.alt, loading:node.attrs.loading}],
+  parseDOM:[{tag:'img[src]', getAttrs:el => isAsset(el) ? imageAttrs(el) : false}],
+  toDOM: node => imageDOM(node.attrs),
 };
 
 export const imageNodes = {
-  [asset]: assetSpec,
+  [asset]: {
+    ...assetSpec,
+    attrs: { ...assetSpec.attrs,
+      href: { default:null, validate: value => value === null || (typeof value === 'string' && isSafeURL(value)) },
+      target: { default:null, validate: value => value === null || ['_blank','_self'].includes(value) },
+      rel: { default:null, validate: value => value === null || typeof value === 'string' },
+    },
+    parseDOM: [...assetSpec.parseDOM, {tag:linkedImageSelector, getAttrs:el => linkedImage(el) && {
+      ...imageAttrs(el.firstElementChild), href:el.getAttribute('href'), target:el.getAttribute('target'), rel:el.getAttribute('rel'),
+    }}],
+    toDOM: ({attrs}) => attrs.href ? ['a', {href:attrs.href,target:attrs.target,rel:attrs.rel}, imageDOM(attrs)] : imageDOM(attrs),
+  },
   [inlineAsset]: { ...assetSpec, inline: true, group: 'inline' },
   [figure]: {
     group:'block', content:asset + ' ' + caption,
@@ -31,6 +50,22 @@ export const imageNodes = {
   },
   [caption]: { content:'inline*', parseDOM:[{tag:'figcaption',getAttrs:el => isFigure(el.parentElement) ? {} : false}], toDOM:() => ['figcaption',{},0] },
 };
+
+export function selectedImageLink(doc, selection) {
+  if (selection.kind !== 'node') return null;
+  const path = selection.nodePath;
+  const image = getNodeAtPath(doc, path);
+  if (image.type.name === inlineAsset) return { doc, path, image, inline: true, active: image.marks.find(mark => mark.type.name === 'link') };
+  if (image.type.name === asset) return { doc, path, image, active: image.attrs.href ? image : null };
+  return null;
+}
+
+export function canMoveInlineImageToBlock(image) {
+  const link = image.marks.find(mark => mark.type.name === 'link');
+  // A block image has one tooltip and has no representation for other inline marks.
+  return image.marks.every(mark => mark === link) &&
+    (!image.attrs.title || !link?.attrs.title || image.attrs.title === link.attrs.title);
+}
 
 export function imageTarget(editor) {
   if (!editor?.editable) return null;
@@ -60,10 +95,16 @@ export function saveImage(editor, target, attrs, captionText, inline = false) {
   const schema = editor.state.schema;
   const text = captionText.trim();
   if (inline && (target.figure || text)) return false;
-  // Block nodes cannot carry the inline image’s formatting and link marks.
-  if (!inline && target.inline && target.image.marks.length) return false;
-  const image = schema.node(inline ? inlineAsset : asset, attrs, [], undefined,
-    inline && target.image ? target.image.marks : []);
+  if (!inline && target.inline && !canMoveInlineImageToBlock(target.image)) return false;
+  const previous = target.image?.attrs;
+  const existingMark = target.image?.marks.find(mark => mark.type.name === 'link');
+  // Directus stores the link on block images and as a mark around inline images.
+  const link = target.inline ? existingMark?.attrs : previous;
+  const linkAttrs = { href: link?.href ?? null, target: link?.target ?? null, rel: link?.rel ?? null };
+  const title = previous?.title ?? (!inline ? existingMark?.attrs.title : null) ?? null;
+  const marks = target.inline ? target.image.marks : linkAttrs.href ? [schema.mark('link', linkAttrs)] : [];
+  const image = inline ? schema.node(inlineAsset, { ...attrs, title }, [], undefined, marks)
+    : schema.node(asset, { ...attrs, title, ...linkAttrs });
   if (target.richCaption && captionText !== target.caption) return false;
   const captionNode = target.figure && target.caption === captionText
     ? target.figure.child(1) : text && schema.node(caption,{},[schema.text(text)]);

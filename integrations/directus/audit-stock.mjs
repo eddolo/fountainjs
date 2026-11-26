@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, expect } from '@playwright/test';
 
 import { checkInlineImages } from './audit-inline-images.mjs';
+import { checkLinkedImages } from './audit-linked-images.mjs';
 import { checkImagePresets } from './audit-image-presets.mjs';
 import { auditImages } from './audit-images.mjs';
 import { auditLinks } from './audit-links.mjs';
@@ -34,7 +35,8 @@ const stockImages = process.argv.includes('--stock-images');
 const presetsOnly = process.argv.includes('--image-presets');
 const inlineOnly = process.argv.includes('--inline-images');
 const toolbarOnly = process.argv.includes('--toolbar');
-const paired = toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly || process.argv.includes('--paired');
+const linkedImagesOnly = process.argv.includes('--linked-images');
+const paired = linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly || process.argv.includes('--paired');
 const extension = fileURLToPath(new URL('../../artifacts/directus-extension/', import.meta.url));
 const candidate = paired ? JSON.parse(await readFile(join(extension,'identity.json'),'utf8')) : null;
 const out = fileURLToPath(new URL('../../artifacts/directus-'+(paired?'handover':'stock')+'/' + id + '/', import.meta.url));
@@ -314,6 +316,7 @@ try {
       await checkLinks();
       await checkImages();
       await checkInlineImages({ api,collection,selectInterface,openItem,out,report });
+      await checkLinkedImages({ api,collection,selectInterface,openItem,out,report });
       await checkImagePresets({ api,collection,selectInterface,openItem,origin,out,report });
       await checkToolbar();
       await selectInterface('input-rich-text-html');
@@ -366,7 +369,8 @@ try {
       report.handover={itemId:item.id,saved:finalHTML,rollbackSaved:rollbackHTML};
     }
   }
-  if (toolbarOnly) await checkToolbar();
+  if (linkedImagesOnly) await checkLinkedImages({ api,collection,selectInterface,openItem,out,report });
+  else if (toolbarOnly) await checkToolbar();
   else if (inlineOnly) await checkInlineImages({ api,collection,selectInterface,openItem,out,report });
   else if (presetsOnly) await checkImagePresets({ api,collection,selectInterface,openItem,origin,out,report });
   else if (imagesOnly || stockImages) await checkImages();

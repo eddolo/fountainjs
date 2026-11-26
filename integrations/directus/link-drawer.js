@@ -33,7 +33,7 @@ export const LinkDrawer = defineComponent({
       onApply: () => apply(), onCancel: close, 'onUpdate:modelValue': open => { if (!open) close(); },
     }, {
       default: () => h('div', { class: 'fountain-directus-link-form' }, [
-        input('URL', 'href'), input('Display text', 'label'), input('Tooltip', 'title'),
+        input('URL', 'href'), !props.range.image && input('Display text', 'label'), input('Tooltip', 'title'),
         h('label', [h('input', {type:'checkbox', checked:form.newTab, onChange:event => { form.newTab = event.target.checked; }}), 'New Tab']),
         form.href && !valid.value && h('p', {role:'alert'}, 'Enter a supported link destination.'),
         message.value && h('p', {role:'alert'}, message.value),

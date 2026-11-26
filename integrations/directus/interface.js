@@ -109,6 +109,9 @@ export default {
         emit('input', html);
       }
       return () => h('div', { class: 'fountain-directus-field', ...options.attributes,
+        onClick: event => {
+          if (canEdit.value && event.target.closest?.('.fountain-editor a[href] img')) event.preventDefault();
+        },
         onKeydown: event => {
           if (canEdit.value && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' &&
               event.target.closest('.fountain-editor') && (props.toolbar ?? defaultToolbar).includes('customLink')) {

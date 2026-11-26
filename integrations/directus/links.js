@@ -1,5 +1,6 @@
-import { Selection, StarterKit, isSafeURL } from '../../src/index';
+import { NodeSelection, Selection, StarterKit, isSafeURL } from '../../src/index';
 import { getNodeAtPath } from '../../src/core/transaction/path';
+import { selectedImageLink } from './images';
 
 const link = StarterKit.schema.marks.link;
 const attributeNames = ['target', 'rel', 'href', 'title'];
@@ -32,6 +33,7 @@ const linkOf = node => node.marks.find(mark => mark.type.name === 'link');
 export function linkSelection(editor) {
   if (!editor?.editable) return null;
   const { doc, selection } = editor.state;
+  if (selection.kind === 'node') return selectedImageLink(doc, selection);
   if (!['text', 'range'].includes(selection.kind)) return null;
   const { path, endPath } = selection;
   const parentPath = path.slice(0, -1);
@@ -41,8 +43,9 @@ export function linkSelection(editor) {
   if (last >= parent.childCount || !parent.content.slice(first, last + 1).every(node => node.isText)) return null;
   const mark = linkOf(parent.child(first));
   if (mark && parent.content.slice(first, last + 1).every(node => linkOf(node)?.eq(mark))) {
-    while (first > 0 && linkOf(parent.child(first - 1))?.eq(mark)) first--;
-    while (last + 1 < parent.childCount && linkOf(parent.child(last + 1))?.eq(mark)) last++;
+    const sameTextLink = node => node.isText && linkOf(node)?.eq(mark);
+    while (first > 0 && sameTextLink(parent.child(first - 1))) first--;
+    while (last + 1 < parent.childCount && sameTextLink(parent.child(last + 1))) last++;
     from = 0;
     to = parent.child(last).text.length;
   }
@@ -54,6 +57,20 @@ export function linkSelection(editor) {
 
 export function writeLink(editor, range, attrs, label) {
   if (!range || !editor?.editable || editor.state.doc !== range.doc) return false;
+  if (attrs && !isSafeURL(attrs.href)) return false;
+  if (range.image) {
+    let updated;
+    if (range.inline) {
+      const marks = range.image.marks.filter(mark => mark.type.name !== 'link');
+      if (attrs) marks.unshift(editor.state.schema.mark('link', attrs));
+      updated = range.image.withMarks(marks);
+    } else {
+      updated = range.image.withAttrs({ ...range.image.attrs,
+        href: attrs?.href ?? null, target: attrs?.target ?? null, rel: attrs?.rel ?? null, title: attrs?.title || null });
+    }
+    const transaction = editor.createTransaction().replaceNode(range.path, [updated]);
+    return editor.dispatch(transaction.setSelection(new NodeSelection(transaction.doc, range.path)));
+  }
   const { parent, parentPath, first, last, from, to, text, runs } = range;
   const mark = attrs && editor.state.schema.mark('link', attrs);
   const start = parent.child(first), end = parent.child(last);

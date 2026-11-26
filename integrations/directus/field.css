@@ -65,6 +65,9 @@
   block-size: auto;
   border-radius: var(--theme--border-radius);
 }
+.fountain-directus-field .fountain-editor :is(img[data-fountain-selected-node], a[data-fountain-selected-node] > img) {
+  outline: 2px solid var(--theme--primary);
+}
 .fountain-directus-field .fountain-editor figure { display: table; margin: 0.8125rem auto; }
 .fountain-directus-field .fountain-editor figcaption {
   display: block;
