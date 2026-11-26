@@ -1,0 +1,57 @@
+{
+  "passed": true,
+  "version": "12.7.0",
+  "revision": "3e3bdddd20bc5f80200452d2b1aad4e3029c95e4",
+  "image": "directus/directus@sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "source": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review.</p>",
+  "expected": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved.</p>",
+  "imageId": "sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "fieldInterface": "input-rich-text-html",
+  "browser": "151.0.7922.34",
+  "fountain": {
+    "buildId": "779759d8c05dd3bdb0f0acdcb5a217e65bbca8e9e434bb4fa9d5fcf5e99ab208",
+    "bundleSHA256": "5c9ba28eea459f928f09a0570a06b486b2baee331c06476d4e50cd8ae092de69",
+    "repositoryHead": "a972ae02248dd0eb618272cf725cd24cbc70efe2"
+  },
+  "listDepth": {
+    "stock": {
+      "item": 2,
+      "saved": "<p>Release</p><ul><li><p>Plan</p><ul><li><p><strong>Research</strong></p></li></ul></li><li><p>Re!view</p><ul><li><p>Publish</p></li></ul></li><li><p>Archive</p></li></ul><p>Owner: Ava.</p>",
+      "selectionAfterIndent": {
+        "text": "Review Publish",
+        "direction": "backward"
+      },
+      "markers": [
+        "disc",
+        "circle",
+        "disc",
+        "circle",
+        "disc"
+      ]
+    },
+    "fountain": {
+      "item": 3,
+      "saved": "<p>Release</p><ul><li><p>Plan</p><ul><li><p><strong>Research</strong></p></li></ul></li><li><p>Re!view</p><ul><li><p>Publish</p></li></ul></li><li><p>Archive</p></li></ul><p>Owner: Ava.</p>",
+      "selectionAfterIndent": {
+        "text": "Review Publish",
+        "direction": "backward"
+      },
+      "markers": [
+        "disc",
+        "circle",
+        "disc",
+        "circle",
+        "disc"
+      ]
+    },
+    "rollback": {
+      "item": 3,
+      "saved": "<p>Release</p><ul><li><p>Plan</p><ul><li><p><strong>Research</strong></p></li></ul></li><li><p>Re!view</p><ul><li><p>Publish today</p></li></ul></li><li><p>Archive</p></li></ul><p>Owner: Ava.</p>"
+    }
+  },
+  "stage": "complete",
+  "editorChunk": {
+    "path": "/admin/assets/input-rich-text-html-BYwQ77hj.js",
+    "sha256": "edf141a4f2da3f48b12a590b78a32039579a6183cfa78632b33a6ed5f7aaf9f2"
+  }
+}
