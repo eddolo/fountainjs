@@ -45,7 +45,6 @@ export default {
       // adjacent text runs and look like an external replacement, clearing undo.
       let lastEmission;
       const incoming = computed(() => {
-        if (props.comparisonMode) return null;
         if (lastEmission && props.value === lastEmission.html) return lastEmission.doc;
         lastEmission = undefined;
         return exactDocument(props.value ?? '')?.toJSON();
