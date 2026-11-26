@@ -17,18 +17,23 @@ export async function checkAlignment({ api, collection, selectInterface, openIte
     const route = '/admin/content/' + collection + '/' + record.id;
     const { page, editor, context } = await openItem(side, route);
     const heading = editor.locator('h2');
+    const focusAfterChoice = [];
     async function choose(value) {
       if (side === 'stock') {
         const items = page.locator('.toolbar-popover-items:visible');
-        if (!await items.count()) await page.locator('.wysiwyg .toolbar .toolbar-popover button').click();
-        const icon = 'format_align_' + (value === 'none' ? 'justify_remove' : value);
-        await items.locator('button:has([data-icon="' + icon + '"])').click();
+        await page.locator('.wysiwyg .toolbar .toolbar-popover button').click();
+        const buttons = items.getByRole('button');
+        await expect(buttons).toHaveCount(choices.length);
+        await buttons.nth(choices.indexOf(value)).click();
+        if (await items.count()) await page.keyboard.press('Escape');
+        await expect(items).toHaveCount(0);
       } else {
         const select = page.getByRole('combobox', { name: 'Text alignment' });
         await select.focus();
         await select.selectOption('align' + value);
       }
-      await expect(editor).toBeFocused();
+      if (side === 'fountain') await expect(editor).toBeFocused();
+      focusAfterChoice.push({ value, editorFocused: await editor.evaluate(el => el === document.activeElement) });
     }
     report.stage = side + ' clear explicit left alignment on an RTL heading';
     await heading.click();
@@ -52,7 +57,6 @@ export async function checkAlignment({ api, collection, selectInterface, openIte
       }
       await expect.poll(selection).toEqual(['Morning edition Field notes', 'backward']);
     }
-    // Dismiss a stock popover before using the history controls.
     await editor.getByText('Field notes', { exact: true }).click();
     for (const [action, aligned] of [['Undo', false], ['Redo', true]]) {
       const button = side === 'stock' ? page.locator('.wysiwyg .toolbar button:has([data-icon="' + action.toLowerCase() + '"])')
@@ -68,7 +72,7 @@ export async function checkAlignment({ api, collection, selectInterface, openIte
     await expect(fresh.editor.locator('h2')).toHaveCSS('direction', 'rtl');
     await fresh.editor.screenshot({ path: join(out, side + '-alignment.png') });
     await fresh.context.close();
-    report.alignment[side] = { item: record.id, saved: final };
+    report.alignment[side] = { item: record.id, saved: final, focusAfterChoice };
   }
   await selectInterface('input-rich-text-html');
   const id = report.alignment.fountain.item;

@@ -36,7 +36,8 @@ const directusProjection = {
   opaque: () => false,
   render(node) {
     if (node.type.name === 'directus_media' && node.attrs.tag === 'iframe') return storedMediaFrame(node.attrs);
-    if (node.attrs.directusAlignment && ['paragraph', 'heading'].includes(node.type.name)) {
+    if (node.attrs.directusAlignment && !node.attrs.layout && !node.attrs.emphasis && !node.attrs.directionGroup
+        && ['paragraph', 'heading'].includes(node.type.name)) {
       // Keep the CSS spelling and attribute order emitted by the stock field.
       return HTMLExporter.export(node, { document: false }).replace(/^[^>]+>/, tag => tag
         .replace(' data-fountain-align-explicit="true"', '')

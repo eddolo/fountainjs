@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest';
-import { createEditor, HTMLImporter, Schema, Selection, StarterKit } from '../src';
+import { createEditor, HTMLExporter, HTMLImporter, Schema, Selection, StarterKit } from '../src';
 // @ts-expect-error The standalone Directus adapter is authored in JavaScript.
 import { directedTextBlocks, serializeField } from '../integrations/directus/field-html.js';
 // @ts-expect-error The standalone Directus adapter is authored in JavaScript.
@@ -29,6 +29,14 @@ it('reopens stock alignment alongside compact formatting without rewriting eithe
   const schema = new Schema({ ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...directedTextBlocks } });
   const html = '<h2 style="text-align: left;" dir="rtl">عنوان</h2><p style="text-align: center;"><strong>Intro</strong></p><p style="text-align:right">Notes</p>';
   expect(serializeField(HTMLImporter.parse(html, schema))).toBe(html);
+});
+
+it('keeps Fountain layout and explicit emphasis when an author aligns a richer imported block', () => {
+  const schema = new Schema({ ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...directedTextBlocks } });
+  const block = schema.node('heading', { level: 2, align: 'left', alignExplicit: true, directusAlignment: true,
+    emphasis: 'explicit', layout: { unit: 'pt', spacingBefore: 12 } }, [schema.text('Abstract')]);
+  const doc = schema.node('doc', {}, [block]);
+  expect(serializeField(doc)).toBe(HTMLExporter.export(doc, { document: false }));
 });
 
 it('retains the numbers of unselected ordered list items after clearing the middle item', () => {
