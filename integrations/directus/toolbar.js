@@ -2,6 +2,7 @@ import { computed, defineComponent, h, resolveComponent } from 'vue';
 import { canRedo, canUndo, indentListItem, isMarkActive, outdentListItem, redo, setBlockType, toggleList, toggleMark, toggleQuote, undo } from '../../src/index';
 import { selectedBlockPaths } from '../../src/core/block-range';
 import { alignmentChoices, alignmentKey, applyAlignment, selectedAlignmentBlocks } from './alignment';
+import { applyDirection } from './direction';
 import { imageTarget } from './images';
 import { mediaTarget } from './media';
 import { insertHorizontalRule } from './horizontal-rule';
@@ -56,6 +57,14 @@ for (const [key, label, icon, command] of [
   });
 }
 
+for (const [key, label, icon] of [
+  ['ltr', 'Left-to-right text', 'format_textdirection_l_to_r'],
+  ['rtl', 'Right-to-left text', 'format_textdirection_r_to_l'],
+]) {
+  actions.set(key, { label, icon, run: editor => applyDirection(editor, key),
+    pressed: (_editor, blocks) => blocks.has(key) });
+}
+
 // Intersect the structures covering the selection. A caret only needs its own ancestors.
 function selectedStructures({ doc, selection }) {
   const paths = selection.kind === 'text' && selection.isCollapsed
@@ -64,13 +73,16 @@ function selectedStructures({ doc, selection }) {
   for (const path of paths) {
     const keys = new Set();
     let node = doc;
+    let direction;
     for (const index of path) {
       node = node.child(index);
+      if (node.type.isBlock && node.attrs.dir) direction = node.attrs.dir;
       if (node.type.name === 'blockquote') keys.add('blockquote');
       if (node.type.name === 'heading') keys.add('h' + node.attrs.level);
       if (node.type.name === 'ordered_list') keys.add('numlist');
       if (node.type.name === 'bullet_list') keys.add('bullist');
     }
+    if (direction) keys.add(direction);
     common = common ? new Set([...common].filter(key => keys.has(key))) : keys;
     if (!common.size) break;
   }
