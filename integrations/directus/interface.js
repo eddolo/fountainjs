@@ -63,17 +63,6 @@ export default {
       watchEffect(() => {
         if (!canEdit.value || !incoming.value || !(props.toolbar ?? defaultToolbar).includes('fullscreen')) fullscreen.value = false;
       });
-      watchEffect(onCleanup => {
-        if (!fullscreen.value) return;
-        const escape = event => {
-          if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.target.closest?.('.v-drawer, [role="dialog"]') ||
-              draft.value !== null || linkRange.value || selectedImage.value) return;
-          fullscreen.value = false;
-          field.value?.focus();
-        };
-        window.addEventListener('keydown', escape);
-        onCleanup(() => window.removeEventListener('keydown', escape));
-      });
       function openLink() {
         if (canEdit.value) linkRange.value = linkSelection(field.value?.editor);
       }
@@ -91,7 +80,10 @@ export default {
         draft.value = original ?? '';
         error.value = '';
       }
-      function cancelSource() { draft.value = null; }
+      function cancelSource() {
+        draft.value = null;
+        if (fullscreen.value) nextTick(() => field.value?.focus());
+      }
       function applySource() {
         if (!canEdit.value || draft.value === null) return;
         if (props.value !== original) {
@@ -131,6 +123,13 @@ export default {
           if (canEdit.value && event.target.closest?.('.fountain-editor a[href] img')) event.preventDefault();
         },
         onKeydown: event => {
+          if (fullscreen.value && event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) {
+            event.preventDefault();
+            event.stopPropagation();
+            fullscreen.value = false;
+            field.value?.focus();
+            return;
+          }
           if (fullscreen.value && event.key === 'Tab' && !event.defaultPrevented && draft.value === null && !linkRange.value && !selectedImage.value) {
             const controls = event.currentTarget.querySelectorAll('.fountain-directus-toolbar button:enabled, .fountain-editor[contenteditable="true"]');
             const first = controls[0], last = controls[controls.length - 1];
