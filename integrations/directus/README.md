@@ -91,6 +91,12 @@ Place the caret where two sections should separate and choose **Horizontal rule*
 
 Build the extension and run `node integrations/directus/audit-stock.mjs --dividers`. Stock Directus 12.7.0 and Fountain saved identical HTML for rules inserted at the beginning, middle and end of paragraphs in desktop Chromium. Both rendered the rules one CSS pixel high, and stock reopened the Fountain-edited item after rollback. [Matched results](../../artifacts/directus-handover/70bf462b-ca28-4c0f-b485-77edc140773d/report.json) · [Fountain](../../artifacts/directus-handover/70bf462b-ca28-4c0f-b485-77edc140773d/fountain-dividers.png) · [Stock](../../artifacts/directus-handover/70bf462b-ca28-4c0f-b485-77edc140773d/stock-dividers.png)
 
+### Page breaks
+
+Enable **Page break** in the field’s Toolbar settings. Place the caret between two words and choose **Page break** to split the paragraph there. The field shows a dashed line labeled **Page break**. Click the line and press Delete to remove it. Saving writes the Directus storage marker `<!-- pagebreak -->`, which the stock editor can reopen. The application that publishes the field determines how to paginate that content.
+
+Build the extension and run `node integrations/directus/audit-stock.mjs --page-break` to reproduce insertion, typing, undo and redo, deletion after reopening, and continued editing after switching back to stock. On Directus 12.7.0 in desktop Chromium, both editors put the next keystroke after the new break and saved identical HTML. [Builds and results](../../artifacts/directus-handover/d425bd39-f6ba-4072-b8bb-77aa8d4b073f/report.json) · [Fountain field](../../artifacts/directus-handover/d425bd39-f6ba-4072-b8bb-77aa8d4b073f/fountain-page-break.png) · [Stock field](../../artifacts/directus-handover/d425bd39-f6ba-4072-b8bb-77aa8d4b073f/stock-page-break.png)
+
 ### Block quotes
 
 Select paragraphs and click **Block quote** to quote them. To remove quoting from only one paragraph, place the caret there and click the button again. Other quoted paragraphs keep their formatting. At the end of the last quoted paragraph, pressing Enter twice starts an ordinary paragraph after the quote.
