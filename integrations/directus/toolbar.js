@@ -2,6 +2,7 @@ import { computed, defineComponent, h, resolveComponent } from 'vue';
 import { canRedo, canUndo, isMarkActive, redo, setBlockType, toggleList, toggleMark, toggleQuote, undo } from '../../src/index';
 import { selectedBlockPaths } from '../../src/core/block-range';
 import { imageTarget } from './images';
+import { mediaTarget } from './media';
 import { insertHorizontalRule } from './horizontal-rule';
 import { clearFormatting } from './clear-formatting';
 import { linkSelection, writeLink } from './links';
@@ -65,6 +66,8 @@ function selectedStructures({ doc, selection }) {
 }
 
 actions.set('customImage', { label:'Image', icon:'image', available:editor => !!imageTarget(editor) });
+actions.set('customMedia', { label:'Media', icon:'slideshow', available:editor => !!mediaTarget(editor),
+  pressed:editor => !!mediaTarget(editor)?.attrs });
 actions.set('customLink', {
   label: 'Link', icon: 'link', available: editor => !!linkSelection(editor),
   pressed: editor => !!linkSelection(editor)?.active,
@@ -78,7 +81,7 @@ actions.set('hr', { label: 'Horizontal rule', icon: 'horizontal_rule', run: inse
 actions.set('removeformat', { label: 'Clear formatting', icon: 'format_clear', run: clearFormatting });
 actions.set('fullscreen', { label: 'Full screen', icon: 'zoom_out_map' });
 
-export const defaultToolbar = ['bold', 'italic', 'underline', 'h1', 'h2', 'h3', 'numlist', 'bullist', 'removeformat', 'blockquote', 'customLink', 'customImage', 'hr', 'code', 'fullscreen'];
+export const defaultToolbar = ['bold', 'italic', 'underline', 'h1', 'h2', 'h3', 'numlist', 'bullist', 'removeformat', 'blockquote', 'customLink', 'customImage', 'customMedia', 'hr', 'code', 'fullscreen'];
 export const toolbarOption = {
   field: 'toolbar', name: 'Toolbar', type: 'json', schema: { default_value: defaultToolbar },
   meta: {
@@ -90,7 +93,7 @@ export const toolbarOption = {
 export const FieldToolbar = defineComponent({
   name: 'FountainDirectusToolbar',
   props: { editor: Object, buttons: Array, disabled: Boolean, fullscreen: Boolean },
-  emits: ['refocus', 'source', 'link', 'image', 'fullscreen'],
+  emits: ['refocus', 'source', 'link', 'image', 'media', 'fullscreen'],
   setup(props, { emit }) {
     const icon = resolveComponent('v-icon');
     const state = useFountainState(() => props.editor);
@@ -113,6 +116,7 @@ export const FieldToolbar = defineComponent({
               if (key === 'fullscreen') { emit('fullscreen'); return; }
               if (key === 'code') { emit('source'); return; }
               if (key === 'customImage') { emit('image'); return; }
+              if (key === 'customMedia') { emit('media'); return; }
               if (key === 'customLink') { emit('link'); return; }
               action.run(props.editor, pressed);
               emit('refocus');

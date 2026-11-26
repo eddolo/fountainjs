@@ -5,6 +5,8 @@ import { defaultToolbar, FieldToolbar, toolbarOption } from './toolbar';
 import { directusLink, linkSelection } from './links';
 import { imageNodes, imageTarget } from './images';
 import { ImageDrawer } from './image-drawer';
+import { mediaNode, mediaTarget } from './media';
+import { MediaDrawer } from './media-drawer';
 import { LinkDrawer } from './link-drawer';
 import { updateSourceText } from './source';
 import { changedRegion } from './source-comparison';
@@ -12,7 +14,7 @@ import { RevisionField } from './revision-field';
 import fieldCss from './field.css?inline';
 import { directedTextBlocks, serializeField as serialize } from './field-html';
 
-const fieldSchema = { ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...directedTextBlocks, ...imageNodes }, marks: { ...StarterKit.schema.marks, link: directusLink } };
+const fieldSchema = { ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...directedTextBlocks, ...imageNodes, directus_media:mediaNode }, marks: { ...StarterKit.schema.marks, link: directusLink } };
 const schema = new Schema(fieldSchema);
 const config = { schema: fieldSchema, plugins: StarterKit.plugins };
 const options = { ariaLabel: 'Rich text', attributes: { 'data-fountain-directus-build': __FOUNTAIN_DIRECTUS_BUILD__ } };
@@ -71,6 +73,7 @@ export default {
       });
       const draft = shallowRef(null);
       const selectedImage = shallowRef(null);
+      const selectedMedia = shallowRef(null);
       function openImage() {
         if (canEdit.value) selectedImage.value = imageTarget(field.value?.editor);
       }
@@ -149,7 +152,7 @@ export default {
             field.value?.focus();
             return;
           }
-          if (fullscreen.value && event.key === 'Tab' && !event.defaultPrevented && draft.value === null && !linkRange.value && !selectedImage.value) {
+          if (fullscreen.value && event.key === 'Tab' && !event.defaultPrevented && draft.value === null && !linkRange.value && !selectedImage.value && !selectedMedia.value) {
             const controls = event.currentTarget.querySelectorAll('.fountain-directus-toolbar button:enabled, .fountain-editor[contenteditable="true"]');
             const first = controls[0], last = controls[controls.length - 1];
             if (first && (event.shiftKey ? event.target === first : event.target === last)) {
@@ -174,6 +177,7 @@ export default {
             editor: field.value?.editor, buttons: props.toolbar, disabled: !canEdit.value, fullscreen: fullscreen.value,
             onFullscreen: () => { fullscreen.value = !fullscreen.value; nextTick(() => field.value?.focus()); },
             onRefocus: () => field.value?.focus(), onSource: openSource, onLink: openLink, onImage: openImage,
+            onMedia: () => { if (canEdit.value) selectedMedia.value = mediaTarget(field.value?.editor); },
           }),
           h(FountainDocumentField, {
             ref: field, config, options, modelValue: incoming.value, readOnly: !canEdit.value, 'onUpdate:modelValue': publish,
@@ -208,6 +212,10 @@ export default {
         canEdit.value && selectedImage.value && h(ImageDrawer, {
           editor:field.value?.editor, target:selectedImage.value, folder:props.folder,
           onClose:() => { selectedImage.value = null; nextTick(() => field.value?.focus()); },
+        }),
+        canEdit.value && selectedMedia.value && h(MediaDrawer, {
+          editor:field.value?.editor, target:selectedMedia.value, folder:props.folder,
+          onClose:() => { selectedMedia.value = null; nextTick(() => field.value?.focus()); },
         }),
         canEdit.value && linkRange.value && h(LinkDrawer, {
           editor: field.value?.editor, range: linkRange.value, onClose: closeLink,

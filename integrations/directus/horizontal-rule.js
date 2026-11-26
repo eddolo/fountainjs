@@ -2,11 +2,14 @@ import { Selection, deleteSelection, insertDocument } from '../../src/index';
 import { getNodeAtPath, getTextLeaves } from '../../src/core/transaction/path';
 
 export function insertHorizontalRule(editor) {
+  return insertStandaloneBlock(editor, editor.state.schema.node('horizontal_rule'));
+}
+
+export function insertStandaloneBlock(editor, node) {
   if (!editor.editable) return false;
   const { schema, selection } = editor.state;
-  const rule = schema.node('horizontal_rule');
-  if (selection.kind !== 'text') return insertDocument(editor, schema.topNodeType.create({}, [rule]));
-  if (!selection.isCollapsed) return editor.runCommandBatch(() => deleteSelection(editor) && insertHorizontalRule(editor));
+  if (selection.kind !== 'text') return insertDocument(editor, schema.topNodeType.create({}, [node]));
+  if (!selection.isCollapsed) return editor.runCommandBatch(() => deleteSelection(editor) && insertStandaloneBlock(editor, node));
 
   const { doc } = editor.state;
   const blockPath = selection.path.slice(0, -1);
@@ -21,7 +24,7 @@ export function insertHorizontalRule(editor) {
 
   const replacement = [];
   if (left.some(node => !node.isText || node.text.length)) replacement.push(block.copy(left));
-  replacement.push(rule);
+  replacement.push(node);
   const containerPath = blockPath.slice(0, -1);
   const index = blockPath.at(-1);
   const followingIndex = index + replacement.length;
