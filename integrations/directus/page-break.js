@@ -1,7 +1,8 @@
 import { HTMLImporter } from '../../src/core/importers/html-importer';
+import { isHTMLCommentData } from '../../src/core/html-comment';
 import { insertStandaloneBlock } from './horizontal-rule';
 
-const isMarker = data => typeof data === 'string' && /^\s*pagebreak\s*$/u.test(data);
+const isMarker = data => isHTMLCommentData(data) && /^\s*pagebreak\s*$/u.test(data);
 export const pageBreakNode = {
   group: 'block', atom: true, selectable: true,
   attrs: { marker: { default: ' pagebreak ', validate: isMarker } },
