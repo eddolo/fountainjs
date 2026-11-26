@@ -6,8 +6,9 @@ const list = (...items) => '<ul>' + items.join('') + '</ul>';
 const research = item('<strong>Research</strong>');
 const publish = item('Publish');
 const archive = item('Archive');
-const initial = '<p>Release</p>' + list(item('Plan', list(research)), item('Review'), publish, archive);
-const final = '<p>Release</p>' + list(item('Plan', list(research)), item('Re!view', list(publish)), archive);
+const outline = (...items) => '<p>Release</p>' + list(...items) + '<p>Owner: Ava.</p>';
+const initial = outline(item('Plan', list(research)), item('Review'), publish, archive);
+const final = outline(item('Plan', list(research)), item('Re!view', list(publish)), archive);
 
 export async function checkListDepth({ api, collection, selectInterface, openItem, out, report }) {
   report.listDepth = {};
@@ -47,6 +48,7 @@ export async function checkListDepth({ api, collection, selectInterface, openIte
     await indent.click();
     await expect(nested).toHaveText(['Research', 'Review', 'Publish']);
     await expect.poll(selection).toEqual(expectedSelection);
+    const selectionAfterIndent = await selection();
     await button('Undo', 'undo').click();
     await expect(nested).toHaveText(['Research']);
     await button('Redo', 'redo').click();
@@ -69,9 +71,12 @@ export async function checkListDepth({ api, collection, selectInterface, openIte
     const fresh = await openItem(side, route);
     await expect(fresh.editor.locator('ul ul > li > p')).toHaveText(['Research', 'Publish']);
     await expect(fresh.editor.locator('li strong')).toHaveText('Research');
+    const markers = await fresh.editor.locator('li').evaluateAll(items =>
+      items.map(li => getComputedStyle(li).listStyleType));
+    expect(markers).toEqual(['disc', 'circle', 'disc', 'circle', 'disc']);
     await fresh.editor.screenshot({ path: join(out, side + '-list-depth.png') });
     await fresh.context.close();
-    report.listDepth[side] = { item: record.id, saved: final, selectionAfterIndent: expectedSelection };
+    report.listDepth[side] = { item: record.id, saved: final, selectionAfterIndent, markers };
   }
   const id = report.listDepth.fountain.item;
   await selectInterface('input-rich-text-html');
