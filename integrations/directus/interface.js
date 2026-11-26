@@ -128,8 +128,10 @@ export default {
           h(RevisionField, { doc: revision.value, side: props.comparisonSide, options,
             fieldKey: JSON.stringify([props.collection, props.primaryKey, props.field]) }),
         ] : incoming.value ? [
-          canEdit.value && h(FieldToolbar, {
-            editor: field.value?.editor, buttons: props.toolbar, onRefocus: () => field.value?.focus(), onSource: openSource, onLink: openLink, onImage: openImage,
+          !props.nonEditable && h(FieldToolbar, {
+            key: JSON.stringify([props.collection, props.primaryKey, props.field]),
+            editor: field.value?.editor, buttons: props.toolbar, disabled: !canEdit.value,
+            onRefocus: () => field.value?.focus(), onSource: openSource, onLink: openLink, onImage: openImage,
           }),
           h(FountainDocumentField, {
             ref: field, config, options, modelValue: incoming.value, readOnly: !canEdit.value, 'onUpdate:modelValue': publish,

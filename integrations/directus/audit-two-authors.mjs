@@ -34,17 +34,26 @@ export async function checkTwoAuthors({ api, collection, selectInterface, openIt
     }
     const surface = side === 'stock' ? '.tiptap.ProseMirror' : '.fountain-editor';
     const peerBody = peer.page.locator(surface);
+    const section = peer.page.getByPlaceholder('Desk section');
+    const initialTop = (await section.boundingBox()).y;
     report.stage = side + ' share two unsaved fields and respect the other author’s focus';
     await author.editor.locator('p').click();
     await expect(peerBody).toHaveAttribute('contenteditable','false');
     await author.page.keyboard.press('End');
     await author.page.keyboard.insertText(' Ready for review.');
     await expect(peerBody.locator('p')).toHaveText('Release confirmed. Ready for review.');
-    await peer.page.getByPlaceholder('Desk section').fill('Technology');
+    const lockedTop = (await section.boundingBox()).y;
+    assert.ok(Math.abs(initialTop - lockedTop) <= 1, `Lock shifted the section input from ${initialTop} to ${lockedTop}`);
+    const bold = side === 'stock' ? peer.page.locator('.wysiwyg .toolbar button:has([data-icon="format_bold"])')
+      : peer.page.getByRole('button', {name:'Bold', exact:true});
+    await expect(bold).toBeVisible();
+    await expect(bold).toBeDisabled();
+    await section.fill('Technology');
     await expect(author.page.getByPlaceholder('Desk section')).toHaveValue('Technology');
     const beforeSave = await api(path);
     assert.equal(beforeSave.body, initial);
     assert.equal(beforeSave.section_name, 'News');
+    await expect(peer.page.getByRole('button', {name:'Save', exact:true})).toBeEnabled();
     await peer.page.screenshot({ path:join(out, side + '-shared-draft.png') });
 
     report.stage = side + ' save both fields and hand the body to the second author';
@@ -54,6 +63,7 @@ export async function checkTwoAuthors({ api, collection, selectInterface, openIt
       return [saved.body, saved.section_name];
     }).toEqual([proposed, 'Technology']);
     await expect(peerBody).toHaveAttribute('contenteditable','true');
+    await expect(bold).toBeEnabled();
     await peerBody.locator('p').click();
     await peer.page.keyboard.press('End');
     await peer.page.keyboard.insertText(' Approved.');
@@ -61,7 +71,8 @@ export async function checkTwoAuthors({ api, collection, selectInterface, openIt
     await expect.poll(async () => (await api(path)).body).toBe(approved);
     const final = await api(path);
     assert.equal(final.section_name, 'Technology');
-    receipt[side] = { peers:2, sharedDraft:proposed, firstSave:proposed, secondSave:final.body, section:final.section_name };
+    receipt[side] = { peers:2, sectionTopBeforeLock:initialTop, sectionTopDuringLock:lockedTop,
+      sharedDraft:proposed, firstSave:proposed, secondSave:final.body, section:final.section_name };
     await author.context.close();
     await peer.context.close();
   }

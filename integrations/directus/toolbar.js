@@ -84,22 +84,25 @@ export const toolbarOption = {
 
 export const FieldToolbar = defineComponent({
   name: 'FountainDirectusToolbar',
-  props: { editor: Object, buttons: Array },
+  props: { editor: Object, buttons: Array, disabled: Boolean },
   emits: ['refocus', 'source', 'link', 'image'],
   setup(props, { emit }) {
     const icon = resolveComponent('v-icon');
     const state = useFountainState(() => props.editor);
     const structures = computed(() => state.value && selectedStructures(state.value));
+    // A peer can temporarily lock this field. Keep an author's existing tools
+    // in place, while a field opened read-only starts without a toolbar.
+    const showToolbar = computed(previous => !props.disabled || previous === true);
     return () => {
       const keys = [...new Set(props.buttons ?? defaultToolbar)].filter(key => actions.has(key));
-      if (!keys.length || !state.value) return null;
+      if (!showToolbar.value || !keys.length || !state.value) return null;
       return h('div', { class: 'fountain-directus-toolbar', role: 'group', 'aria-label': 'Rich text formatting' },
         keys.map(key => {
           const action = actions.get(key);
           const pressed = action.pressed?.(props.editor, structures.value);
           return h('button', {
             key, type: 'button', title: action.label, 'aria-label': action.label,
-            'aria-pressed': pressed, disabled: action.available && !action.available(props.editor),
+            'aria-pressed': pressed, disabled: props.disabled || (action.available && !action.available(props.editor)),
             onMousedown: event => event.preventDefault(),
             onClick: () => {
               if (key === 'code') { emit('source'); return; }
