@@ -380,10 +380,10 @@ try {
       await stockReopened.editor.screenshot({path:join(out,'stock-rollback.png')});
       report.handover={itemId:item.id,saved:finalHTML,rollbackSaved:rollbackHTML};
       await stockReopened.context.close();
-      await checkVersions({ api, collection, selectInterface, openItem, out, report });
+      await checkVersions({ api, origin, collection, selectInterface, openItem, out, report });
     }
   }
-  if (versionsOnly) await checkVersions({ api,collection,selectInterface,openItem,out,report });
+  if (versionsOnly) await checkVersions({ api,origin,collection,selectInterface,openItem,out,report });
   else if (revisionsOnly) await checkRevisions({ api,collection,selectInterface,openItem,out,report });
   else if (assetAccessOnly) await checkAssetAccess({ api,collection,selectInterface,openItem,out,report,filteredAssets });
   else if (linkedImagesOnly) await checkLinkedImages({ api,collection,selectInterface,openItem,out,report });
