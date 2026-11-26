@@ -115,6 +115,8 @@ Place the caret where the clip belongs and open **Media**. Upload a recording or
 
 The field stores the Directus asset URL and MIME type in a child `<source>` element. Authors can also configure looping and reader playback controls. The stock editor’s separate **Embed** tab for pasted markup is still open work.
 
+Build the extension and run `node integrations/directus/audit-stock.mjs --media` to reproduce the desktop Chromium comparison. It uploads a one-second WAV and a two-second WebM through the stock editor, selects the same assets from Fountain’s library, clicks each native player, compares downloaded bytes and saved HTML, then reopens the Fountain items in stock. For video it also resizes the clip, undoes and redoes the change, and compares the players’ rendered dimensions and corner radius. [Report and build identities](../../artifacts/directus-handover/87a2d192-8885-4ffb-a599-be4feb7f1c6e/report.json) · [Fountain video](../../artifacts/directus-handover/87a2d192-8885-4ffb-a599-be4feb7f1c6e/fountain-video.png) · [Stock video](../../artifacts/directus-handover/87a2d192-8885-4ffb-a599-be4feb7f1c6e/stock-video.png)
+
 ### Non-admin authors and read-only users
 
 A reader who opens a Fountain field with read-only item permissions sees the formatted content without a formatting toolbar. The reader can select the text for copying. Typing leaves the saved HTML intact. [Read-only browser check on the two-author build](../../artifacts/directus-handover/177cfdea-cd42-419e-bad3-89a6cb93e336/report.json).
