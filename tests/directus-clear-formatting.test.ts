@@ -33,3 +33,12 @@ it('retains the numbers of unselected ordered list items after clearing the midd
   expect(clearFormatting(editor)).toBe(true);
   expect(serializeField(editor.state.doc)).toBe('<ol start="3"><li><p>Three</p></li></ol><p>Four</p><ol start="5"><li><p>Five</p></li></ol>');
 });
+
+it('retains the editing selection when its paragraph leaves the end of a wrapper', () => {
+  const schema = new Schema(StarterKit.schema);
+  const html = '<blockquote><p>Keep</p><p><strong>Lift this</strong></p></blockquote>';
+  const editor = createEditor({ schema: StarterKit.schema, content: HTMLImporter.parse(html, schema).toJSON() });
+  editor.dispatch(editor.createTransaction().setSelection(new Selection([0, 1, 0], 0, 9)));
+  expect(clearFormatting(editor)).toBe(true);
+  expect(editor.state.selection.eq(new Selection([1, 0], 0, 9))).toBe(true);
+});

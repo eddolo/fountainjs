@@ -20,8 +20,10 @@ function liftSelected(node, selected, ancestors) {
   let start = 0;
   function flush() {
     if (!kept.length) return;
-    const fragment = start && node.type.name === 'ordered_list'
-      ? node.type.create({ ...node.attrs, start: node.attrs.start + start }, kept) : node.copy(kept);
+    // A partial wrapper has a new closing boundary. Reusing its old lineage
+    // maps the lifted text behind that boundary and collapses the selection.
+    const attrs = start && node.type.name === 'ordered_list' ? { ...node.attrs, start: node.attrs.start + start } : node.attrs;
+    const fragment = node.type.create(attrs, kept, undefined, node.marks);
     parts.push({ node: fragment, lift: false });
     kept = [];
   }

@@ -44,8 +44,14 @@ export async function checkClearFormatting({ api, collection, selectInterface, o
       await clear.click();
       await expect(editor.locator(':scope > p').filter({ hasText: text })).toHaveText(text);
       await expect(editor.locator(wrapper + ' p')).toHaveCount(1);
+      await expect(editor).toBeFocused();
+      await expect.poll(() => page.evaluate(() => window.getSelection().toString())).toBe(text);
     }
     await editor.screenshot({ path: join(out, side + '-clear-formatting.png') });
+    await page.keyboard.insertText('Reviewed');
+    await expect(editor.locator(':scope > p').filter({ hasText: /^Reviewed$/ })).toHaveCount(1);
+    await page.keyboard.press('Control+z');
+    await expect(editor.locator(':scope > p').filter({ hasText: /^Lift this$/ })).toHaveCount(1);
     assert.equal((await api(path)).body, initial);
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect.poll(async () => (await api(path)).body).toContain('<p>Lift this</p>');
