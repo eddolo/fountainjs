@@ -28,6 +28,18 @@
   overflow-wrap: anywhere;
 }
 .fountain-directus-stored pre { margin-block: 1rem; }
+.fountain-directus-source pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--theme--fonts--monospace--font-family), monospace;
+  padding: 0.75rem;
+  background: var(--theme--background-subdued);
+}
+.fountain-directus-source h3 { margin-block-start: 1.5rem; }
+.fountain-directus-source mark { color: inherit; }
+.fountain-directus-source .fountain-source-before { background-color: var(--theme--danger-background); }
+.fountain-directus-source .fountain-source-after { background-color: var(--theme--success-background); }
+.fountain-directus-source pre + .v-button { margin-block-start: 1.5rem; }
 .fountain-directus-source textarea {
   display: block;
   inline-size: 100%;

@@ -7,6 +7,7 @@ import { imageNodes, imageTarget } from './images';
 import { ImageDrawer } from './image-drawer';
 import { LinkDrawer } from './link-drawer';
 import { updateSourceText } from './source';
+import { changedRegion } from './source-comparison';
 import { RevisionField } from './revision-field';
 import fieldCss from './field.css?inline';
 import { directedTextBlocks, serializeField as serialize } from './field-html';
@@ -16,13 +17,20 @@ const schema = new Schema(fieldSchema);
 const config = { schema: fieldSchema, plugins: StarterKit.plugins };
 const options = { ariaLabel: 'Rich text', attributes: { 'data-fountain-directus-build': __FOUNTAIN_DIRECTUS_BUILD__ } };
 
-function exactDocument(html, targetSchema = schema) {
+function inspectDocument(html, targetSchema = schema) {
   try {
     const doc = HTMLImporter.parse(html, targetSchema);
-    return !html || serialize(doc) === html ? doc : null;
+    const output = serialize(doc);
+    return { doc, output, exact: !html || output === html };
   } catch {
     return null;
   }
+}
+
+function fieldValue(doc, output) {
+  const sole = doc.childCount === 1 ? doc.child(0) : null;
+  const empty = sole?.type.name === 'paragraph' && sole.content.every(child => child.isText && child.text === '');
+  return empty ? null : output ?? serialize(doc);
 }
 
 export default {
@@ -45,12 +53,21 @@ export default {
       // Directus echoes each input as HTML. Parsing our own echo can coalesce
       // adjacent text runs and look like an external replacement, clearing undo.
       let lastEmission;
-      const revision = computed(() => props.comparisonMode ? exactDocument(props.value ?? '') : null);
+      const projection = computed(() => inspectDocument(props.value ?? ''));
+      const revision = computed(() => props.comparisonMode && projection.value?.exact ? projection.value.doc : null);
+      const reviewing = shallowRef(null);
+      const accepted = shallowRef(null);
+      const difference = computed(() => reviewing.value && changedRegion(props.value ?? '', fieldValue(reviewing.value.doc, reviewing.value.output) ?? ''));
+      watch([() => props.collection, () => props.primaryKey, () => props.field, () => props.value, canEdit], () => {
+        accepted.value = null;
+        reviewing.value = null;
+      }, { flush: 'sync' });
       const incoming = computed(() => {
         if (props.comparisonMode) return null;
         if (lastEmission && props.value === lastEmission.html) return lastEmission.doc;
         lastEmission = undefined;
-        return exactDocument(props.value ?? '')?.toJSON();
+        const result = projection.value;
+        return result && (result.exact || accepted.value === result) ? result.doc.toJSON() : null;
       });
       const draft = shallowRef(null);
       const selectedImage = shallowRef(null);
@@ -75,6 +92,7 @@ export default {
 
       function openSource() {
         if (!canEdit.value) return;
+        reviewing.value = null;
         original = props.value;
         beforeSourceInput = undefined;
         draft.value = original ?? '';
@@ -93,7 +111,8 @@ export default {
         if (draft.value !== (original ?? '')) {
           const value = draft.value || null;
           const editor = field.value?.editor;
-          const next = editor && exactDocument(value ?? '', editor.state.schema);
+          const result = editor && inspectDocument(value ?? '', editor.state.schema);
+          const next = result?.exact && result.doc;
           if (next && !next.eq(editor.state.doc)) {
             applying = true;
             try {
@@ -111,10 +130,7 @@ export default {
       function publish(value) {
         if (applying || !canEdit.value) return;
         const doc = schema.nodeFromJSON(value);
-        const sole = doc.childCount === 1 ? doc.child(0) : null;
-        const empty = sole?.type.name === 'paragraph' &&
-          sole.content.every(child => child.isText && child.text === '');
-        const html = empty ? null : serialize(doc);
+        const html = fieldValue(doc);
         lastEmission = { html, doc: value };
         emit('input', html);
       }
@@ -164,8 +180,28 @@ export default {
             canEdit.value && h('p', 'This HTML contains markup that the visual editor cannot preserve.'),
             h('pre', props.value ?? ''),
             canEdit.value && h(button, { small: true, onClick: openSource }, () => 'Edit HTML source'),
+            canEdit.value && projection.value && h(button, { small: true, secondary: true,
+              onClick: () => { reviewing.value = projection.value; } }, () => 'Review visual editing changes'),
           ]),
         ]),
+        canEdit.value && reviewing.value && h(drawer, {
+          title: 'Review visual editing changes', icon: 'difference', modelValue: true,
+          onCancel: () => { reviewing.value = null; },
+          'onUpdate:modelValue': open => { if (!open) reviewing.value = null; },
+        }, {
+          default: () => h('div', { class: 'fountain-directus-source' }, [
+            h('p', 'Switching to visual editing uses the HTML shown below. The original stays stored until you edit and save the item.'),
+            h('h3', 'Stored HTML'), h('pre', [difference.value.prefix, h('mark', { class: 'fountain-source-before' }, difference.value.original), difference.value.suffix]),
+            h('h3', 'HTML for visual editing'), h('pre', [difference.value.prefix, h('mark', { class: 'fountain-source-after' }, difference.value.replacement), difference.value.suffix]),
+            !fieldValue(reviewing.value.doc, reviewing.value.output) && h('p', 'The resulting field will be empty.'),
+            h(button, { secondary: true, onClick: openSource }, () => 'Edit HTML source'),
+          ]),
+          'actions:primary': () => h(button, { small: true, onClick: () => {
+            if (canEdit.value && reviewing.value === projection.value) accepted.value = reviewing.value;
+            reviewing.value = null;
+            nextTick(() => field.value?.focus());
+          } }, () => 'Use visual editor'),
+        }),
         canEdit.value && selectedImage.value && h(ImageDrawer, {
           editor:field.value?.editor, target:selectedImage.value, folder:props.folder,
           onClose:() => { selectedImage.value = null; nextTick(() => field.value?.focus()); },

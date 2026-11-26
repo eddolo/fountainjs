@@ -16,6 +16,7 @@ import { checkTwoAuthors } from './audit-two-authors.mjs';
 import { checkDividers } from './audit-dividers.mjs';
 import { checkClearFormatting } from './audit-clear-formatting.mjs';
 import { checkFullscreen } from './audit-fullscreen.mjs';
+import { checkNormalization } from './audit-normalization.mjs';
 import { checkImagePresets } from './audit-image-presets.mjs';
 import { auditImages } from './audit-images.mjs';
 import { auditLinks } from './audit-links.mjs';
@@ -51,8 +52,9 @@ const twoAuthorsOnly = process.argv.includes('--two-authors');
 const dividersOnly = process.argv.includes('--dividers');
 const clearOnly = process.argv.includes('--clear-formatting');
 const fullscreenOnly = process.argv.includes('--fullscreen');
+const normalizationOnly = process.argv.includes('--normalization');
 const runPaired = process.argv.includes('--paired');
-const paired = fullscreenOnly || clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly || runPaired;
+const paired = normalizationOnly || fullscreenOnly || clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly || runPaired;
 const extension = fileURLToPath(new URL('../../artifacts/directus-extension/', import.meta.url));
 const candidate = paired ? JSON.parse(await readFile(join(extension,'identity.json'),'utf8')) : null;
 const out = fileURLToPath(new URL('../../artifacts/directus-'+(paired?'handover':'stock')+'/' + id + '/', import.meta.url));
@@ -394,10 +396,12 @@ try {
       await checkDividers({ api, collection, selectInterface, openItem, out, report });
       await checkClearFormatting({ api, collection, selectInterface, openItem, out, report });
       await checkFullscreen({ api, collection, selectInterface, openItem, out, report });
+      await checkNormalization({ api, collection, selectInterface, openItem, out, report });
       await checkVersions({ api, origin, collection, selectInterface, openItem, out, report });
     }
   }
-  if (fullscreenOnly) await checkFullscreen({ api,collection,selectInterface,openItem,out,report });
+  if (normalizationOnly) await checkNormalization({ api,collection,selectInterface,openItem,out,report });
+  else if (fullscreenOnly) await checkFullscreen({ api,collection,selectInterface,openItem,out,report });
   else if (clearOnly) await checkClearFormatting({ api,collection,selectInterface,openItem,out,report });
   else if (dividersOnly) await checkDividers({ api,collection,selectInterface,openItem,out,report });
   else if (twoAuthorsOnly) await checkTwoAuthors({ api,collection,selectInterface,openItem,out,report });
