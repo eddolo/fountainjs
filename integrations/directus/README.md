@@ -34,7 +34,7 @@ In the default desktop theme, the reopened heading, body, bold text and paragrap
 
 ## Configure an HTML field toolbar
 
-In Data Studio, open **Settings → Data Model**, select the collection and open its Fountain HTML field. On the **Interface** tab, use **Toolbar** to select controls, then save. The default includes Bold, Italic, Underline, Heading 1–3, numbered lists, bulleted lists, Block quote, Link, Image and Edit HTML source. Administrators can also enable Heading 4–6, Strikethrough, Subscript, Superscript, Inline code, Unlink, Undo and Redo. An empty selection of controls leaves the field editable.
+In Data Studio, open **Settings → Data Model**, select the collection and open its Fountain HTML field. On the **Interface** tab, use **Toolbar** to select controls, then save. The default includes Bold, Italic, Underline, Heading 1–3, numbered lists, bulleted lists, Clear formatting, Block quote, Link, Image, Horizontal rule and Edit HTML source. Administrators can also enable Heading 4–6, Strikethrough, Subscript, Superscript, Inline code, Unlink, Undo and Redo. An empty selection of controls leaves the field editable.
 
 The [paired Chromium workflow](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/report.json) applied each mark to a selected word, used the toolbar to undo and redo, and checked the complete stored HTML on both editors. In the [administrator screen](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/toolbar-settings.png), the administrator then enabled only Italic. An author reopened the item, removed that mark with the keyboard, regained editor focus and saved the remaining formatting intact. [Fountain toolbar](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/fountain-toolbar.png) · [Stock toolbar](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/stock-toolbar.png).
 
@@ -49,6 +49,12 @@ Build the extension and run `node integrations/directus/audit-stock.mjs --toolba
 Select paragraphs and choose a heading level. Choosing the same level again returns them to paragraphs. The numbered and bulleted list buttons wrap selected paragraphs or lift selected items out of an active list. Switching list type from a caret changes the containing list and leaves the caret in the same item, as in stock Data Studio.
 
 Run `node integrations/directus/audit-stock.mjs --structure` after building the extension to reproduce the [structural editing comparison](../../artifacts/directus-handover/fa43cade-3094-4d38-8396-db0eb01428b2/report.json). Both editors produced the same HTML for a release note containing two headings, two list items and inline bold text. The reopened numbered lists had 40 px indentation. After switching the field back, stock Directus edited and saved the same list created in Fountain. [Fountain field](../../artifacts/directus-handover/fa43cade-3094-4d38-8396-db0eb01428b2/fountain-structure.png) · [Stock field](../../artifacts/directus-handover/fa43cade-3094-4d38-8396-db0eb01428b2/stock-structure.png).
+
+### Clear formatting
+
+Select text and choose **Clear formatting**. In a heading this makes the block a paragraph and removes marks from the selected text. Selecting the last word of a bold link, for example, leaves the preceding words bold and linked. In a list or quote, the selected paragraph moves out of its wrapper. The text stays selected so you can type a replacement immediately.
+
+Build the extension and run `node integrations/directus/audit-stock.mjs --clear-formatting`. The Chromium comparison covers a directed heading, a partial link, a list item, a quoted paragraph, undo, redo, saving and reopening the item in stock Data Studio. [Build and saved HTML](../../artifacts/directus-handover/d7cce221-2f83-485e-b4ac-cf386c3af940/report.json) · [Fountain selection](../../artifacts/directus-handover/d7cce221-2f83-485e-b4ac-cf386c3af940/fountain-clear-formatting.png) · [Stock selection](../../artifacts/directus-handover/d7cce221-2f83-485e-b4ac-cf386c3af940/stock-clear-formatting.png)
 
 ### Horizontal rules
 
