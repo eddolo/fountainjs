@@ -1,5 +1,5 @@
 import { computed, defineComponent, h, nextTick, resolveComponent, shallowRef } from 'vue';
-import { HTMLExporter, HTMLImporter, Schema, StarterKit } from '../../src/index';
+import { HTMLImporter, Schema, StarterKit } from '../../src/index';
 import { FountainDocumentField } from '../../src/vue';
 import { defaultToolbar, FieldToolbar, toolbarOption } from './toolbar';
 import { directusLink, linkSelection } from './links';
@@ -9,13 +9,12 @@ import { LinkDrawer } from './link-drawer';
 import { updateSourceText } from './source';
 import { RevisionField } from './revision-field';
 import fieldCss from './field.css?inline';
+import { directedTextBlocks, serializeField as serialize } from './field-html';
 
-const fieldSchema = { ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...imageNodes }, marks: { ...StarterKit.schema.marks, link: directusLink } };
+const fieldSchema = { ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...directedTextBlocks, ...imageNodes }, marks: { ...StarterKit.schema.marks, link: directusLink } };
 const schema = new Schema(fieldSchema);
 const config = { schema: fieldSchema, plugins: StarterKit.plugins };
 const options = { ariaLabel: 'Rich text', attributes: { 'data-fountain-directus-build': __FOUNTAIN_DIRECTUS_BUILD__ } };
-// Directus joins top-level elements directly. Keep whitespace inside each block intact.
-const serialize = doc => doc.content.map(block => HTMLExporter.export(block, { document: false })).join('');
 
 function exactDocument(html, targetSchema = schema) {
   try {

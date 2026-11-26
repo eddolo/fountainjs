@@ -1,0 +1,35 @@
+// @vitest-environment jsdom
+import { expect, it } from 'vitest';
+import { createEditor, HTMLImporter, Schema, Selection, StarterKit } from '../src';
+// @ts-expect-error The standalone Directus adapter is authored in JavaScript.
+import { directedTextBlocks, serializeField } from '../integrations/directus/field-html.js';
+// @ts-expect-error The standalone Directus adapter is authored in JavaScript.
+import { directusLink } from '../integrations/directus/links.js';
+// @ts-expect-error The standalone Directus adapter is authored in JavaScript.
+import { clearFormatting } from '../integrations/directus/clear-formatting.js';
+
+it('clears a selection in imported Directus markup while retaining its neighbouring link text', () => {
+  const spec = { ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...directedTextBlocks }, marks: { ...StarterKit.schema.marks, link: directusLink } };
+  const html = '<h2 dir="ltr"><em>Release</em> <a href="/guide"><strong>field guide</strong></a></h2>';
+  const doc = HTMLImporter.parse(html, new Schema(spec));
+  expect(serializeField(doc)).toBe(html);
+  const editor = createEditor({ schema: spec, content: doc.toJSON() });
+  editor.dispatch(editor.createTransaction().setSelection(new Selection([0, 2], 6, 11)));
+  expect(clearFormatting(editor)).toBe(true);
+  expect(serializeField(editor.state.doc)).toBe('<p><em>Release</em> <a href="/guide"><strong>field </strong></a>guide</p>');
+});
+
+it('preserves separately authored implicit and explicit alignments within one document', () => {
+  const schema = new Schema({ ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...directedTextBlocks } });
+  const html = '<blockquote><h2 dir="rtl">عنوان</h2><p dir="ltr" style="text-align:start">Left</p></blockquote>';
+  expect(serializeField(HTMLImporter.parse(html, schema))).toBe(html);
+});
+
+it('retains the numbers of unselected ordered list items after clearing the middle item', () => {
+  const schema = new Schema(StarterKit.schema);
+  const html = '<ol start="3"><li><p>Three</p></li><li><p>Four</p></li><li><p>Five</p></li></ol>';
+  const editor = createEditor({ schema: StarterKit.schema, content: HTMLImporter.parse(html, schema).toJSON() });
+  editor.dispatch(editor.createTransaction().setSelection(Selection.cursor([0, 1, 0, 0], 2)));
+  expect(clearFormatting(editor)).toBe(true);
+  expect(serializeField(editor.state.doc)).toBe('<ol start="3"><li><p>Three</p></li></ol><p>Four</p><ol start="5"><li><p>Five</p></li></ol>');
+});

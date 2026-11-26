@@ -6,26 +6,36 @@ import { RestructureChildrenStep } from '../../src/core/transaction/restructure-
 
 const textBlocks = new Set(['paragraph', 'heading', 'code_block']);
 const wrappers = new Set(['blockquote', 'bullet_list', 'ordered_list', 'list_item']);
+const presentation = new Set(['align', 'alignExplicit', 'dir', 'directionGroup', 'emphasis', 'layout', 'directusImplicitAlignment']);
 
 // Lift formatted paragraphs through list/quote wrappers. Keep tables and custom
 // containers in place, including when the selection spans their children.
 function liftSelected(node, selected, ancestors) {
   if (selected.has(node)) return [{ node, lift: true }];
   if (!ancestors.has(node)) return [{ node, lift: false }];
-  const children = node.content.flatMap(child => liftSelected(child, selected, ancestors));
-  if (!wrappers.has(node.type.name)) return [{ node: node.copy(children.map(part => part.node)), lift: false }];
+  const groups = node.content.map(child => liftSelected(child, selected, ancestors));
+  if (!wrappers.has(node.type.name)) return [{ node: node.copy(groups.flat().map(part => part.node)), lift: false }];
   const parts = [];
   let kept = [];
+  let start = 0;
   function flush() {
-    if (kept.length) parts.push({ node: node.copy(kept), lift: false });
+    if (!kept.length) return;
+    const fragment = start && node.type.name === 'ordered_list'
+      ? node.type.create({ ...node.attrs, start: node.attrs.start + start }, kept) : node.copy(kept);
+    parts.push({ node: fragment, lift: false });
     kept = [];
   }
-  for (const part of children) {
-    if (part.lift) {
-      flush();
-      parts.push(part);
-    } else kept.push(part.node);
-  }
+  groups.forEach((group, index) => {
+    for (const part of group) {
+      if (part.lift) {
+        flush();
+        parts.push(part);
+      } else {
+        if (!kept.length) start = index;
+        kept.push(part.node);
+      }
+    }
+  });
   flush();
   return parts;
 }
@@ -49,7 +59,9 @@ export function clearFormatting(editor) {
     });
     for (const path of paths) {
       const block = getNodeAtPath(transaction.doc, path);
-      const plain = paragraph.create({}, block.content);
+      const metadata = Object.fromEntries(Object.entries(block.attrs).filter(([key]) =>
+        !presentation.has(key) && !Object.hasOwn(block.type.spec.attrs ?? {}, key)));
+      const plain = paragraph.create(metadata, block.content);
       if (!block.eq(plain)) transaction.step(new SetBlockTypeStep(path, plain));
     }
     const selected = new Set();
