@@ -921,6 +921,14 @@ export function unsetMark(editor: Editor, markName: string): boolean {
   return true;
 }
 
+/** Removes the marks present in the selected text in one undoable edit. */
+export function unsetAllMarks(editor: Editor): boolean {
+  if (!editor.editable || editor.state.selection.isCollapsed) return false;
+  const marks = new Set(selectedTextSegments(editor.state.doc, editor.state.selection)
+    .flatMap(segment => segment.node.marks.map(mark => mark.type.name)));
+  return marks.size > 0 && editor.runCommandBatch(() => [...marks].every(name => unsetMark(editor, name)));
+}
+
 export function setTextAlignment(editor: Editor, align: 'left' | 'center' | 'right' | 'justify' | 'start' | 'end'): boolean {
   return typeof align === 'string' && textAlignmentAttribute.validate(align) && setTextBlockAttribute(editor, 'align', align);
 }

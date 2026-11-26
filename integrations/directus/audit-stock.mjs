@@ -14,6 +14,7 @@ import { checkRevisions } from './audit-revisions.mjs';
 import { checkVersions } from './audit-versions.mjs';
 import { checkTwoAuthors } from './audit-two-authors.mjs';
 import { checkDividers } from './audit-dividers.mjs';
+import { checkClearFormatting } from './audit-clear-formatting.mjs';
 import { checkImagePresets } from './audit-image-presets.mjs';
 import { auditImages } from './audit-images.mjs';
 import { auditLinks } from './audit-links.mjs';
@@ -47,8 +48,9 @@ const revisionsOnly = process.argv.includes('--revisions');
 const versionsOnly = process.argv.includes('--versions');
 const twoAuthorsOnly = process.argv.includes('--two-authors');
 const dividersOnly = process.argv.includes('--dividers');
+const clearOnly = process.argv.includes('--clear-formatting');
 const runPaired = process.argv.includes('--paired');
-const paired = dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly || runPaired;
+const paired = clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly || runPaired;
 const extension = fileURLToPath(new URL('../../artifacts/directus-extension/', import.meta.url));
 const candidate = paired ? JSON.parse(await readFile(join(extension,'identity.json'),'utf8')) : null;
 const out = fileURLToPath(new URL('../../artifacts/directus-'+(paired?'handover':'stock')+'/' + id + '/', import.meta.url));
@@ -388,10 +390,12 @@ try {
       await stockReopened.context.close();
       await checkTwoAuthors({ api, collection, selectInterface, openItem, out, report });
       await checkDividers({ api, collection, selectInterface, openItem, out, report });
+      await checkClearFormatting({ api, collection, selectInterface, openItem, out, report });
       await checkVersions({ api, origin, collection, selectInterface, openItem, out, report });
     }
   }
-  if (dividersOnly) await checkDividers({ api,collection,selectInterface,openItem,out,report });
+  if (clearOnly) await checkClearFormatting({ api,collection,selectInterface,openItem,out,report });
+  else if (dividersOnly) await checkDividers({ api,collection,selectInterface,openItem,out,report });
   else if (twoAuthorsOnly) await checkTwoAuthors({ api,collection,selectInterface,openItem,out,report });
   else if (versionsOnly) await checkVersions({ api,origin,collection,selectInterface,openItem,out,report });
   else if (revisionsOnly) await checkRevisions({ api,collection,selectInterface,openItem,out,report });
