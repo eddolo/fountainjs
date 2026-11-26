@@ -67,6 +67,12 @@ Build the extension and run `node integrations/directus/audit-stock.mjs --list-d
 
 Run `node integrations/directus/audit-stock.mjs --structure` after building the extension to reproduce the [structural editing comparison](../../artifacts/directus-handover/fa43cade-3094-4d38-8396-db0eb01428b2/report.json). Both editors produced the same HTML for a release note containing two headings, two list items and inline bold text. The reopened numbered lists had 40 px indentation. After switching the field back, stock Directus edited and saved the same list created in Fountain. [Fountain field](../../artifacts/directus-handover/fa43cade-3094-4d38-8396-db0eb01428b2/fountain-structure.png) · [Stock field](../../artifacts/directus-handover/fa43cade-3094-4d38-8396-db0eb01428b2/stock-structure.png).
 
+### Text alignment
+
+Choose the alignment options in the field’s Toolbar settings. They appear together in the **Text alignment** menu. An author can align a heading, a paragraph, or multiple selected paragraphs left, center, right or justified. **Clear alignment** returns the text to its natural alignment and keeps its reading direction. For example, clearing explicit left alignment on an Arabic heading with `dir="rtl"` moves the heading back to the right.
+
+Build the extension and run `node integrations/directus/audit-stock.mjs --alignment` to reproduce the stock and Fountain comparison. The workflow checks all five choices, a backward selection across two paragraphs, undo and redo, saved HTML, and editing after rollback. [Builds and results](../../artifacts/directus-handover/33e58e31-7338-4ae4-8bd9-80650e86ae20/report.json) · [Fountain field](../../artifacts/directus-handover/33e58e31-7338-4ae4-8bd9-80650e86ae20/fountain-alignment.png) · [Stock field](../../artifacts/directus-handover/33e58e31-7338-4ae4-8bd9-80650e86ae20/stock-alignment.png)
+
 ### Clear formatting
 
 Select text and choose **Clear formatting**. In a heading this makes the block a paragraph and removes marks from the selected text. Selecting the last word of a bold link, for example, leaves the preceding words bold and linked. In a list or quote, the selected paragraph moves out of its wrapper. The text stays selected so you can type a replacement immediately.
