@@ -109,6 +109,12 @@
   block-size: auto;
   border-radius: var(--theme--border-radius);
 }
+.fountain-directus-player { display: inline-block; max-inline-size: 100%; }
+.fountain-directus-player.audio { padding: 0.5rem; }
+.fountain-directus-player :is(audio, video) { display: block; max-inline-size: 100%; }
+.fountain-directus-field [data-fountain-node="directus_media"][data-fountain-selected-node] {
+  outline: 2px solid var(--theme--primary);
+}
 .fountain-directus-field .fountain-editor :is(img[data-fountain-selected-node], a[data-fountain-selected-node] > img) {
   outline: 2px solid var(--theme--primary);
 }

@@ -109,6 +109,12 @@ Click the image, then choose **Link**. Set the destination, tooltip and **New Ta
 
 Run `node integrations/directus/audit-stock.mjs --linked-images` after building the extension. In Directus 12.7.0 and desktop Chromium, stock and Fountain saved identical HTML for linked standalone images, inline images and captioned figures. The comparison edited a reopened figure link, removed it, exercised undo and redo, and moved a linked 160 × 24 image inline and back. After switching the same field back to stock, an author edited the remaining inline link and saved the item. Both editors outlined the selected figure. Chromium also drew a selection tint over the Fountain image. [Matched report and build IDs](../../artifacts/directus-handover/9c297f54-9d0b-4d63-b927-ebd4a7217c8b/report.json) · [Fountain](../../artifacts/directus-handover/9c297f54-9d0b-4d63-b927-ebd4a7217c8b/fountain-linked-images.png) · [Stock](../../artifacts/directus-handover/9c297f54-9d0b-4d63-b927-ebd4a7217c8b/stock-linked-images.png)
 
+### Audio and video files
+
+Place the caret where the clip belongs and open **Media**. Upload a recording or use the folder button to choose a file from the Directus library. Play the preview, adjust the dimensions, then choose **Save Media**. The recording appears in the form. Use the item’s **Save** to persist it. To resize an existing video, select it and open **Media** again.
+
+The field stores the Directus asset URL and MIME type in a child `<source>` element. Authors can also configure looping and reader playback controls. The stock editor’s separate **Embed** tab for pasted markup is still open work.
+
 ### Non-admin authors and read-only users
 
 A reader who opens a Fountain field with read-only item permissions sees the formatted content without a formatting toolbar. The reader can select the text for copying. Typing leaves the saved HTML intact. [Read-only browser check on the two-author build](../../artifacts/directus-handover/177cfdea-cd42-419e-bad3-89a6cb93e336/report.json).

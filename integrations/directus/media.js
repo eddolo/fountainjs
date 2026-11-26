@@ -9,8 +9,28 @@ export function isMediaSource(value) {
   catch { return false; }
 }
 
+// Authors must be able to select and edit a clip even when its published player hides controls.
+class MediaPlayerView {
+  constructor(node, view) {
+    const {tag, src, width, height, loop, controls} = node.attrs;
+    const document = view.dom.ownerDocument;
+    this.dom = document.createElement('div');
+    this.dom.className = 'fountain-directus-player ' + tag;
+    const player = document.createElement(tag);
+    player.controls = view.editor.editable || controls;
+    player.loop = loop;
+    player.src = src;
+    if (tag === 'video') {
+      if (width !== null) player.width = width;
+      if (height !== null) player.height = height;
+    }
+    this.dom.append(player);
+  }
+}
+
 export const mediaNode = {
   group: 'block', atom: true, selectable: true,
+  nodeView: MediaPlayerView,
   attrs: {
     tag: { validate: value => value === 'audio' || value === 'video' },
     src: { validate: isMediaSource },
