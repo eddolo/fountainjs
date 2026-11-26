@@ -13,6 +13,13 @@ The second flagship is under development against [Directus v12.7.0](https://gith
 
 The separately registered Markdown field and Editor.js JSON block field have different storage contracts. This integration starts with the HTML field. [Other Directus interfaces](https://github.com/directus/directus/tree/3e3bdddd20bc5f80200452d2b1aad4e3029c95e4/app/src/interfaces)
 
+## Try the interface on an existing HTML field
+
+1. From the FountainJS checkout, run `node integrations/directus/build.mjs`. The build writes the interface package to `artifacts/directus-extension/`. Its `identity.json` records the source commit, build ID and SHA-256 of `index.js`.
+2. On a local Directus 12.7.0 instance, mount that directory read-only at `/directus/extensions/directus-extension-fountain-html` and start the container with the mount in place.
+3. On a test `text` field using `input-rich-text-html`, record the original interface and its options. Set `meta.interface` to `fountain-rich-text-html` using the Directus fields API. Open the item in Data Studio. The mounted field’s `data-fountain-directus-build` attribute should match `identity.json`’s `buildId`.
+4. To roll back, restore the field’s original interface and options. Reopen the item in Data Studio and check the saved HTML. For a versioned collection, open an existing draft too. The switch changes field metadata and uses the same stored items and versions.
+
 ## Reproduce the first workflow
 
 With the FountainJS checkout's dependencies, Docker and Playwright Chromium installed, run from the repository root. The audit uses a disposable container bound to loopback, generates its own credentials, and removes the container on exit.
@@ -131,6 +138,14 @@ Build the extension and run `node integrations/directus/audit-stock.mjs --normal
 Open **Revisions** on the item and select its creation entry to compare it with the latest saved value. Supported HTML appears as formatted text in both panes. Fountain marks removed words with strikethrough and added words with underline. A revision containing HTML outside the visual schema displays its source. **Apply** copies the selected historical field into the item form. **Save** writes it to Directus.
 
 Build the extension and run `node integrations/directus/audit-stock.mjs --revisions`. In the matched Chromium run, both editors highlighted Monday and Friday in a publication schedule, preserved the current item after Cancel, then restored the earlier heading and bold text exactly. A second item retained its abbreviation, title attribute and HTML comment through restoration. Stock Directus reopened the schedule after switching back. The run covers the item revision dialog on Directus 12.7.0. [Comparison receipt](../../artifacts/directus-handover/fe6aeac0-3074-460a-b28d-c6bc08f8e79a/report.json) · [Fountain screenshot](../../artifacts/directus-handover/fe6aeac0-3074-460a-b28d-c6bc08f8e79a/fountain-revision-comparison.png) · [Stock screenshot](../../artifacts/directus-handover/fe6aeac0-3074-460a-b28d-c6bc08f8e79a/stock-revision-comparison.png)
+
+## Start a draft by editing a published item
+
+When a versioned item is eligible for automatic draft switching, start typing in the published body. Data Studio switches to **Draft** and autosaves there. You can keep typing at the same position. Reopen the draft and choose **Publish**, then **Apply** to update the published body.
+
+For stored HTML that requires source editing, opening **Edit HTML source** in Fountain also starts the draft. Applying a source change saves it to that draft and leaves the published markup intact. Switching the field back to the stock editor lets the author reopen the same draft in **Edit Raw HTML**.
+
+After building the extension, run `node integrations/directus/audit-stock.mjs --auto-draft` to compare the two editors on Directus 12.7.0 in local Chromium. The test checks consecutive edits inside a word, the exact published and draft HTML through the API, and source preservation after rollback. [Builds and results](../../artifacts/directus-handover/e32a9611-f981-4d4f-a276-b75f0a460655/report.json) · [Fountain draft](../../artifacts/directus-handover/e32a9611-f981-4d4f-a276-b75f0a460655/fountain-automatic-draft.png) · [Stock draft](../../artifacts/directus-handover/e32a9611-f981-4d4f-a276-b75f0a460655/stock-automatic-draft.png)
 
 ## Publish a named content version
 

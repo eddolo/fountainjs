@@ -10,7 +10,14 @@ export async function checkAutoDraft({ api, collection, selectInterface, openIte
   const collectionPath = '/items/' + collection;
   async function record(body) {
     const item = await api(collectionPath, { method: 'POST', body: JSON.stringify({ body }) });
-    return { path: collectionPath + '/' + item.id, route: '/admin/content/' + collection + '/' + item.id };
+    return { id: item.id, path: collectionPath + '/' + item.id, route: '/admin/content/' + collection + '/' + item.id };
+  }
+  async function waitForDraft(item, expected) {
+    const query = new URLSearchParams({ 'filter[collection][_eq]': collection,
+      'filter[item][_eq]': String(item.id), 'filter[key][_eq]': 'draft', fields: 'id' });
+    // Data Studio can enter the draft route before the first autosave creates its version.
+    await expect.poll(async () => (await api('/versions?' + query)).length, {timeout:15000}).toBe(1);
+    await expect.poll(async () => (await api(item.path + '?version=draft')).body, {timeout:15000}).toBe(expected);
   }
   const receipt = report.autoDraft = { initial, originalRaw };
   for (const side of ['stock', 'fountain']) {
@@ -26,22 +33,16 @@ export async function checkAutoDraft({ api, collection, selectInterface, openIte
     await expect(page).toHaveURL(url => url.searchParams.get('version') === 'draft');
     await expect(editor.locator('p')).toHaveText('S!hip Friday.');
     const firstEdit = initial.replace('Ship', 'S!hip');
-    const draftPath = item.path + '?version=draft';
-    await expect.poll(async () => (await api(draftPath)).body, {timeout:15000}).toBe(firstEdit);
+    await waitForDraft(item, firstEdit);
     assert.equal((await api(item.path)).body, initial);
     const caret = await editor.evaluate(el => {
       const s = el.ownerDocument.getSelection();
       return { focused: el === el.ownerDocument.activeElement, inside: el.contains(s.focusNode), offset: s.focusOffset };
     });
-    if (!caret.focused || !caret.inside) {
-      await editor.locator('p').click();
-      await page.keyboard.press('Home');
-      await page.keyboard.press('ArrowRight');
-      await page.keyboard.press('ArrowRight');
-    }
+    assert.ok(caret.focused && caret.inside, side + ' lost the typing position on entering the draft');
     await page.keyboard.insertText('?');
     const continued = initial.replace('Ship', 'S!?hip');
-    await expect.poll(async () => (await api(draftPath)).body, {timeout:15000}).toBe(continued);
+    await waitForDraft(item, continued);
     await page.screenshot({path:join(out,side + '-automatic-draft.png')});
     await context.close();
     const reopened = await openItem(side, item.route + '?version=draft');
@@ -71,7 +72,7 @@ export async function checkAutoDraft({ api, collection, selectInterface, openIte
       await input.fill(updatedRaw);
       await source.page.getByRole('button', {name:'Apply source'}).click();
     }
-    await expect.poll(async () => (await api(raw.path + '?version=draft')).body, {timeout:15000}).toBe(updatedRaw);
+    await waitForDraft(raw, updatedRaw);
     assert.equal((await api(raw.path)).body, originalRaw);
     await source.context.close();
     receipt[side] = { firstEdit, caret, continued, rawDraft:updatedRaw, publishedRaw:originalRaw };
