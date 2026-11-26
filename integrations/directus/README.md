@@ -62,7 +62,7 @@ Select text in a paragraph and choose **Link**, or place the caret in an existin
 
 Build the extension and run `node integrations/directus/audit-stock.mjs --links` to compare against the stock HTML field. In the [paired Chromium run](../../artifacts/directus-handover/9b23455d-4a18-4054-9393-147954b3fa52/report.json), the two editors saved identical HTML for creating a new-tab link, changing its label and destination, unlinking it, editing a partly bold link with an author-supplied `nofollow` relationship, and inserting a URL at an empty caret with Ctrl+K. Stock Directus then edited the tooltip on that same Fountain-authored link after rollback. [Fountain drawer](../../artifacts/directus-handover/9b23455d-4a18-4054-9393-147954b3fa52/fountain-link.png) · [Stock drawer](../../artifacts/directus-handover/9b23455d-4a18-4054-9393-147954b3fa52/stock-link.png)
 
-The text-link workflow uses Fountain’s URL policy. Image links, field-specific additional protocols and selections spanning multiple blocks still need separate integration work.
+The text-link workflow uses Fountain’s URL policy. Field-specific additional protocols and text selections spanning multiple blocks still need qualification.
 
 ### File-library images and captions
 
@@ -74,11 +74,17 @@ When the project allows only named transformations, choose a preset in the image
 
 Build the extension and run `node integrations/directus/audit-stock.mjs --image-presets` to reproduce this workflow. The [paired comparison](../../artifacts/directus-handover/ba1efef5-0d41-4328-92d6-959f65e5f63b/report.json) checked the loaded PNG at 240 × 36, 120 × 18 and its original 400 × 60. Both editors saved identical HTML for both presets, the manual size and the restored original. After rollback, stock Directus reopened the same Fountain-edited item, changed its preset and kept the caption. [Fountain preset drawer](../../artifacts/directus-handover/ba1efef5-0d41-4328-92d6-959f65e5f63b/fountain-preset.png) · [Stock preset drawer](../../artifacts/directus-handover/ba1efef5-0d41-4328-92d6-959f65e5f63b/stock-preset.png)
 
-To place an image inside a sentence, put the caret between the words, choose **Image**, select the file, and enable **Show in the line of text**. Click **Apply image**, then save the item. To move an existing inline image onto its own line, select it and clear the same option. Returning it to inline puts it in its own paragraph, as in stock Data Studio. Captioned figures stay on their own line. An inline image carrying formatting or a link keeps its inline placement when you edit its properties. Edit formatted captions directly in the document to keep their inline images and formatting.
+To place an image inside a sentence, put the caret between the words, choose **Image**, select the file, and enable **Show in the line of text**. Click **Apply image**, then save the item. To move an existing inline image onto its own line, select it and clear the same option. Returning it to inline puts it in its own paragraph, as in stock Data Studio. Captioned figures stay on their own line. A linked image can move between inline and block placement. Inline images with additional formatting or distinct image and link tooltips keep their inline placement to preserve those attributes. Edit formatted captions directly in the document to keep their inline images and formatting.
 
 Run `node integrations/directus/audit-stock.mjs --inline-images` after building the extension. The [paired Chromium comparison](../../artifacts/directus-handover/febd6b32-84d2-460f-9777-8f18ad5e6a0e/report.json) checked insertion between two parentheses, the adjacent bold text, alt-text undo and redo, moving the image onto its own line and back, and a further edit after rollback. The reopened paragraph screenshots were byte-identical. A separate Fountain edit changed the main figure’s alt text and retained its caption’s inline image and bold text. [Fountain paragraph](../../artifacts/directus-handover/febd6b32-84d2-460f-9777-8f18ad5e6a0e/fountain-inline.png) · [Stock paragraph](../../artifacts/directus-handover/febd6b32-84d2-460f-9777-8f18ad5e6a0e/stock-inline.png)
 
-The image comparisons used an administrator account. Linked images, restricted-account asset access and other media types still need qualification.
+### Link an image
+
+Click the image, then choose **Link**. Set the destination, tooltip and **New Tab** preference. Click **Apply link**, then save the item. To update the destination, select the image and reopen **Link**. **Unlink** leaves the image and its caption in place.
+
+Run `node integrations/directus/audit-stock.mjs --linked-images` after building the extension. In Directus 12.7.0 and desktop Chromium, stock and Fountain saved identical HTML for linked standalone images, inline images and captioned figures. The comparison edited a reopened figure link, removed it, exercised undo and redo, and moved a linked 160 × 24 image inline and back. After switching the same field back to stock, an author edited the remaining inline link and saved the item. Both editors outlined the selected figure. Chromium also drew a selection tint over the Fountain image. [Matched report and build IDs](../../artifacts/directus-handover/9c297f54-9d0b-4d63-b927-ebd4a7217c8b/report.json) · [Fountain](../../artifacts/directus-handover/9c297f54-9d0b-4d63-b927-ebd4a7217c8b/fountain-linked-images.png) · [Stock](../../artifacts/directus-handover/9c297f54-9d0b-4d63-b927-ebd4a7217c8b/stock-linked-images.png)
+
+The image comparisons used an administrator account. Restricted-account asset access and other media types still need qualification.
 
 ### Edit HTML source
 
