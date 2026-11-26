@@ -2,6 +2,7 @@ import { computed, defineComponent, h, resolveComponent } from 'vue';
 import { canRedo, canUndo, isMarkActive, redo, setBlockType, toggleList, toggleMark, toggleQuote, undo } from '../../src/index';
 import { selectedBlockPaths } from '../../src/core/block-range';
 import { imageTarget } from './images';
+import { insertHorizontalRule } from './horizontal-rule';
 import { linkSelection, writeLink } from './links';
 import { useFountainState } from '../../src/vue';
 
@@ -72,8 +73,9 @@ actions.set('unlink', {
   run: editor => writeLink(editor, linkSelection(editor), null),
 });
 actions.set('code', { label: 'Edit HTML source', icon: 'html' });
+actions.set('hr', { label: 'Horizontal rule', icon: 'horizontal_rule', run: insertHorizontalRule });
 
-export const defaultToolbar = ['bold', 'italic', 'underline', 'h1', 'h2', 'h3', 'numlist', 'bullist', 'blockquote', 'customLink', 'customImage', 'code'];
+export const defaultToolbar = ['bold', 'italic', 'underline', 'h1', 'h2', 'h3', 'numlist', 'bullist', 'blockquote', 'customLink', 'customImage', 'hr', 'code'];
 export const toolbarOption = {
   field: 'toolbar', name: 'Toolbar', type: 'json', schema: { default_value: defaultToolbar },
   meta: {

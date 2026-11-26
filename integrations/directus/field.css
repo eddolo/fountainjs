@@ -38,6 +38,12 @@
   border-radius: var(--theme--border-radius);
 }
 .fountain-directus-field .fountain-editor a { color: var(--theme--primary); text-decoration: underline; }
+.fountain-directus-field .fountain-editor hr {
+  background: var(--theme--form--field--input--border-color);
+  block-size: 0.0625rem;
+  border: 0;
+  margin-block: 2em;
+}
 .fountain-directus-field .comparison-diff--removed {
   color: var(--theme--danger);
   background: var(--theme--danger-background);
