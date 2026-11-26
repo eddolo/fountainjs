@@ -9,7 +9,7 @@ export function isMediaSource(value) {
   catch { return false; }
 }
 
-const frameOptions = new Set(['title', 'sandbox', 'allow', 'allowfullscreen', 'loading', 'referrerpolicy']);
+const frameOptions = new Set(['title', 'sandbox', 'allow', 'allowfullscreen', 'loading', 'referrerpolicy', 'frameborder']);
 const validFrameOptions = options => options !== null && typeof options === 'object' && !Array.isArray(options)
   && Object.entries(options).every(([key, value]) => frameOptions.has(key) && typeof value === 'string');
 
@@ -29,7 +29,7 @@ function readMediaElement(element) {
   if (frame) {
     for (const { name, value } of element.attributes) {
       if (frameOptions.has(name)) options[name] = value;
-      else if (!['src','width','height','frameborder'].includes(name)) return false;
+      else if (!['src','width','height'].includes(name)) return false;
     }
   }
   return {tag, src, width, height, type:source?.getAttribute('type') ?? null, frameOptions:options,
@@ -40,7 +40,15 @@ export function parseMediaEmbed(markup) {
   const template = document.createElement('template');
   template.innerHTML = markup;
   const element = template.content.querySelector('audio,video,iframe');
-  return element && readMediaElement(element);
+  if (!element) return null;
+  if (element.localName !== 'iframe') {
+    const source = element.firstElementChild;
+    if (element.children.length > 1 || element.textContent.trim() ||
+        element.getAttributeNames().some(name => !['src','width','height','controls','loop'].includes(name)) ||
+        (source && (source.localName !== 'source' || element.hasAttribute('src') ||
+          source.getAttributeNames().some(name => !['src','type'].includes(name))))) return null;
+  }
+  return readMediaElement(element);
 }
 
 // Only the Directus HTML field writes this representation. The generic exporter
@@ -66,6 +74,7 @@ class MediaPlayerView {
       player.setAttribute('sandbox', '');
       player.referrerPolicy = 'no-referrer';
       player.title = node.attrs.frameOptions.title || 'Embedded media';
+      if (node.attrs.frameOptions.frameborder !== undefined) player.setAttribute('frameborder', node.attrs.frameOptions.frameborder);
       player.tabIndex = -1;
     } else {
       player.controls = view.editor.editable || controls;

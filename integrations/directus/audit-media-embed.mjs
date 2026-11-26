@@ -65,6 +65,7 @@ export async function checkMediaEmbed({api, collection, selectInterface, openIte
     }
     const frame = fresh.editor.locator('iframe');
     await expect(frame).toHaveAttribute('src', figure + '?v=1&view=figure');
+    await expect.poll(() => frame.contentFrame().locator('img').evaluate(el => [el.naturalWidth, el.naturalHeight])).toEqual([400,60]);
     if (!stock) await expect(frame).toHaveAttribute('sandbox','');
     const wrapper = fresh.editor.locator(stock ? '.media-node.iframe' : '.fountain-directus-player.iframe');
     await wrapper.click();
@@ -96,4 +97,42 @@ export async function checkMediaEmbed({api, collection, selectInterface, openIte
       results.reopenedInStock = true;
     }
   }
+  await selectInterface('fountain-rich-text-html', {toolbar:['customMedia']});
+  const custom = '<iframe src="' + figure + '" width="280" title="Report &amp; figures" sandbox="allow-forms" referrerpolicy="no-referrer"></iframe>';
+  const {id} = await api('/items/' + collection, {method:'POST', body:JSON.stringify({body:initial})});
+  const path = '/items/' + collection + '/' + id, route = '/admin/content/' + collection + '/' + id;
+  const author = await openItem('fountain', route);
+  report.stage = 'keep caption tracks in source and preserve authored frame options';
+  await author.editor.locator('p').click();
+  await author.page.keyboard.press('End');
+  await author.page.getByRole('button', {name:'Media', exact:true}).click();
+  await author.page.getByRole('button', {name:'Embed', exact:true}).click();
+  const input = author.page.getByRole('textbox', {name:'Embed markup'});
+  await input.fill('<video src="' + video + '"><track kind="captions" src="briefing.vtt"></video>');
+  await author.page.getByRole('button', {name:'Save Media'}).click();
+  await expect(author.page.getByRole('alert').filter({hasText:'captions'})).toBeVisible();
+  await expect(author.editor.locator('video')).toHaveCount(0);
+  await input.fill(custom);
+  await author.page.locator('.v-drawer').last().screenshot({path:join(out,'fountain-embed-drawer.png')});
+  await author.page.getByRole('button', {name:'Save Media'}).click();
+  await expect(author.editor.locator('iframe')).toHaveAttribute('title','Report & figures');
+  await author.page.keyboard.press('Control+s');
+  const withOptions = initial + custom + '<p></p>';
+  await expect.poll(async () => (await api(path)).body).toBe(withOptions);
+  await author.context.close();
+  const next = await openItem('fountain', route);
+  const preview = next.editor.locator('iframe');
+  await expect(preview).toHaveAttribute('sandbox','');
+  await expect(preview).toHaveAttribute('referrerpolicy','no-referrer');
+  await next.editor.locator('.fountain-directus-player.iframe').click();
+  await next.page.getByRole('button',{name:'Media', exact:true}).click();
+  await next.page.getByRole('spinbutton',{name:'Width',exact:true}).fill('320');
+  await next.page.getByRole('button',{name:'Save Media'}).click();
+  await expect(preview).toHaveAttribute('width','320');
+  await next.page.keyboard.press('Control+s');
+  const resized = withOptions.replace('width="280"', 'width="320"');
+  await expect.poll(async () => (await api(path)).body).toBe(resized);
+  await next.context.close();
+  results.fountainFrameOptions = {saved:withOptions, resized};
+  await selectInterface('input-rich-text-html');
 }

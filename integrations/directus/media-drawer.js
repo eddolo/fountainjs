@@ -25,7 +25,7 @@ export const MediaDrawer = defineComponent({
     function apply() {
       const attrs = mode.value === 'Embed' ? parseMediaEmbed(markup.value) : form.value;
       if (mode.value === 'Embed' && !attrs) {
-        message.value = 'Paste an audio, video or iframe element with a supported source and dimensions.';
+        message.value = 'Paste an audio, video or iframe with a supported source and dimensions. For additional sources, captions or other markup, use Edit HTML source.';
         return;
       }
       if (attrs && saveMedia(props.editor, props.target, attrs)) close();
