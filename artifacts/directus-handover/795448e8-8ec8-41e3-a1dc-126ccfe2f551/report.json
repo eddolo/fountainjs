@@ -1,0 +1,36 @@
+{
+  "passed": true,
+  "version": "12.7.0",
+  "revision": "3e3bdddd20bc5f80200452d2b1aad4e3029c95e4",
+  "image": "directus/directus@sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "source": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review.</p>",
+  "expected": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved.</p>",
+  "imageId": "sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "fieldInterface": "input-rich-text-html",
+  "browser": "151.0.7922.34",
+  "fountain": {
+    "buildId": "07989d08b0c44500bc3492f215e13b25303d710678f45befbb63533d4f3b1d41",
+    "bundleSHA256": "31dba1b5a0731bb63f4c53bcc897abe9185a6c9d7dab506b9f07b140ce9ed9d7",
+    "repositoryHead": "b19fc7807debe4e83e8ab46fb2fd155d7c0abeaf"
+  },
+  "embed": {
+    "stock": {
+      "saved": "<p><strong>Briefing</strong> media</p><audio controls=\"\"><source src=\"/assets/78dd76bf-c3c2-4010-b4f2-4a55e0856954\"></audio><video width=\"160\" height=\"90\" controls=\"\"><source src=\"/assets/973798ed-4b6a-4b94-a307-bfc9ef69e399\" type=\"video/webm\"></video><iframe src=\"/assets/fba78f6a-4269-4bb2-97ea-f4362bbeb614?v=1&amp;view=figure\" width=\"280\" height=\"100\"></iframe><p></p>",
+      "edited": "<p><strong>Briefing</strong> media</p><audio controls=\"\"><source src=\"/assets/78dd76bf-c3c2-4010-b4f2-4a55e0856954\"></audio><video width=\"160\" height=\"90\" controls=\"\"><source src=\"/assets/973798ed-4b6a-4b94-a307-bfc9ef69e399\" type=\"video/webm\"></video><iframe src=\"/assets/fba78f6a-4269-4bb2-97ea-f4362bbeb614?v=1&amp;view=figure\" width=\"320\" height=\"100\"></iframe><p></p>"
+    },
+    "fountain": {
+      "saved": "<p><strong>Briefing</strong> media</p><audio controls=\"\"><source src=\"/assets/78dd76bf-c3c2-4010-b4f2-4a55e0856954\"></audio><video width=\"160\" height=\"90\" controls=\"\"><source src=\"/assets/973798ed-4b6a-4b94-a307-bfc9ef69e399\" type=\"video/webm\"></video><iframe src=\"/assets/fba78f6a-4269-4bb2-97ea-f4362bbeb614?v=1&amp;view=figure\" width=\"280\" height=\"100\"></iframe><p></p>",
+      "edited": "<p><strong>Briefing</strong> media</p><audio controls=\"\"><source src=\"/assets/78dd76bf-c3c2-4010-b4f2-4a55e0856954\"></audio><video width=\"160\" height=\"90\" controls=\"\"><source src=\"/assets/973798ed-4b6a-4b94-a307-bfc9ef69e399\" type=\"video/webm\"></video><iframe src=\"/assets/fba78f6a-4269-4bb2-97ea-f4362bbeb614?v=1&amp;view=figure\" width=\"320\" height=\"100\"></iframe><p></p>"
+    },
+    "reopenedInStock": true,
+    "fountainFrameOptions": {
+      "saved": "<p><strong>Briefing</strong> media</p><iframe src=\"/assets/fba78f6a-4269-4bb2-97ea-f4362bbeb614\" width=\"280\" title=\"Report &amp; figures\" sandbox=\"allow-forms\" referrerpolicy=\"no-referrer\"></iframe><p></p>",
+      "resized": "<p><strong>Briefing</strong> media</p><iframe src=\"/assets/fba78f6a-4269-4bb2-97ea-f4362bbeb614\" width=\"320\" title=\"Report &amp; figures\" sandbox=\"allow-forms\" referrerpolicy=\"no-referrer\"></iframe><p></p>"
+    }
+  },
+  "stage": "complete",
+  "editorChunk": {
+    "path": "/admin/assets/input-rich-text-html-BYwQ77hj.js",
+    "sha256": "edf141a4f2da3f48b12a590b78a32039579a6183cfa78632b33a6ed5f7aaf9f2"
+  }
+}

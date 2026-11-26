@@ -113,9 +113,17 @@ Run `node integrations/directus/audit-stock.mjs --linked-images` after building 
 
 Place the caret where the clip belongs and open **Media**. Upload a recording or use the folder button to choose a file from the Directus library. Play the preview, adjust the dimensions, then choose **Save Media**. The recording appears in the form. Use the item’s **Save** to persist it. To resize an existing video, select it and open **Media** again.
 
-The field stores the Directus asset URL and MIME type in a child `<source>` element. Authors can also configure looping and reader playback controls. The stock editor’s separate **Embed** tab for pasted markup is still open work.
+The field stores the Directus asset URL and MIME type in a child `<source>` element. Authors can also configure looping and reader playback controls.
 
 Build the extension and run `node integrations/directus/audit-stock.mjs --media` to reproduce the desktop Chromium comparison. It uploads a one-second WAV and a two-second WebM through the stock editor, selects the same assets from Fountain’s library, clicks each native player, compares downloaded bytes and saved HTML, then reopens the Fountain items in stock. For video it also resizes the clip, undoes and redoes the change, and compares the players’ rendered dimensions and corner radius. [Report and build identities](../../artifacts/directus-handover/87a2d192-8885-4ffb-a599-be4feb7f1c6e/report.json) · [Fountain video](../../artifacts/directus-handover/87a2d192-8885-4ffb-a599-be4feb7f1c6e/fountain-video.png) · [Stock video](../../artifacts/directus-handover/87a2d192-8885-4ffb-a599-be4feb7f1c6e/stock-video.png)
+
+### Paste media embed markup
+
+Open **Media**, choose **Embed**, and paste markup containing an `<audio>`, `<video>` or `<iframe>`. **Save Media** inserts the first media element into the draft. Select the inserted frame and reopen **Media** to edit its source or dimensions. For audio and video snippets with multiple sources or caption tracks, use **Edit HTML source** to retain the full markup.
+
+Fountain previews frames with scripts disabled and a no-referrer policy. Providers that require scripts can display differently in Data Studio. The saved field keeps supported authored frame attributes, including the title, sandbox and referrer policy.
+
+After building the extension, run `node integrations/directus/audit-stock.mjs --media-embed`. The local Chromium comparison uses a real WAV, WebM and framed PNG from Directus, checks the stored HTML after resizing, undo and redo, and reopens the field after switching back to stock. [Comparison and build identities](../../artifacts/directus-handover/795448e8-8ec8-41e3-a1dc-126ccfe2f551/report.json) · [Embed drawer](../../artifacts/directus-handover/795448e8-8ec8-41e3-a1dc-126ccfe2f551/fountain-embed-drawer.png) · [Fountain item](../../artifacts/directus-handover/795448e8-8ec8-41e3-a1dc-126ccfe2f551/fountain-embeds.png) · [Stock item](../../artifacts/directus-handover/795448e8-8ec8-41e3-a1dc-126ccfe2f551/stock-embeds.png)
 
 ### Non-admin authors and read-only users
 
