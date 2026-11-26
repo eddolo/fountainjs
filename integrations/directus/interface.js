@@ -42,9 +42,9 @@ export default {
   options: [toolbarOption],
   component: defineComponent({
     name: 'FountainDirectusHTML',
-    props: { toolbar: Array, folder: String, value: String, disabled: Boolean, nonEditable: Boolean, comparisonMode: Boolean,
+    props: { toolbar: Array, folder: String, value: String, disabled: Boolean, nonEditable: Boolean, comparisonMode: Boolean, autoSwitchToDraft: Boolean,
       comparisonSide: String, collection: String, primaryKey: [String, Number], field: String },
-    emits: ['input'],
+    emits: ['input', 'setFieldValue'],
     setup(props, { emit }) {
       const drawer = resolveComponent('v-drawer');
       const button = resolveComponent('v-button');
@@ -97,6 +97,9 @@ export default {
         beforeSourceInput = undefined;
         draft.value = original ?? '';
         error.value = '';
+        if (!incoming.value && props.autoSwitchToDraft && props.field) {
+          emit('setFieldValue', { field: props.field, value: original });
+        }
       }
       function cancelSource() {
         draft.value = null;
