@@ -108,9 +108,12 @@ async function checkClip({ tag, title, filename, type, seconds, bytes }, { api, 
       finalHTML = saved.replace(/<video width="\d+"/, '<video width="240"');
       assert.notEqual(finalHTML, saved);
       await expect.poll(async () => (await api(path)).body).toBe(finalHTML);
+      await expect.poll(() => player.evaluate(el => [el.offsetWidth, el.offsetHeight])).toEqual([240,135]);
     }
     await reopened.editor.screenshot({path:join(out, side + '-' + tag + '.png')});
-    result[side] = { saved, finalHTML, durationSeconds:seconds, verifiedBytes:bytes.length };
+    const layout = await player.evaluate(el => ({width:el.offsetWidth, height:el.offsetHeight, radius:getComputedStyle(el).borderRadius}));
+    if (!stock) assert.deepEqual(layout, result.stock.layout);
+    result[side] = { saved, finalHTML, durationSeconds:seconds, verifiedBytes:bytes.length, layout };
     await reopened.context.close();
     if (!stock) {
       await selectInterface('input-rich-text-html');
