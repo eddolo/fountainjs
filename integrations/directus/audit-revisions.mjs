@@ -31,8 +31,9 @@ export async function checkRevisions({ api, collection, selectInterface, openIte
       removed: await base.locator('.comparison-diff--removed').allTextContents(),
       added: await incoming.locator('.comparison-diff--added').allTextContents(),
     };
+    assert.deepEqual(highlights, { removed: ['Monday'], added: ['Friday'] });
     await modal.screenshot({ path: join(out, side + '-revision-comparison.png') });
-    await modal.getByRole('button', {name:'Cancel', exact:true}).click();
+    await modal.locator('button').filter({hasText:'Cancel'}).click();
     assert.equal((await api(path)).body, latest);
     await expect(editor.locator('strong')).toHaveText('Monday');
 

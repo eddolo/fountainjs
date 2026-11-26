@@ -38,6 +38,16 @@
   border-radius: var(--theme--border-radius);
 }
 .fountain-directus-field .fountain-editor a { color: var(--theme--primary); text-decoration: underline; }
+.fountain-directus-field .comparison-diff--removed {
+  color: var(--theme--danger);
+  background: var(--theme--danger-background);
+  text-decoration: line-through;
+}
+.fountain-directus-field .comparison-diff--added {
+  color: var(--theme--success);
+  background: var(--theme--success-background);
+  text-decoration: underline;
+}
 .fountain-directus-field .fountain-editor :not(pre) > code {
   padding: 0.125rem 0.25rem;
   font-family: var(--theme--fonts--monospace--font-family), monospace;

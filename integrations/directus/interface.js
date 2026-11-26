@@ -7,6 +7,7 @@ import { imageNodes, imageTarget } from './images';
 import { ImageDrawer } from './image-drawer';
 import { LinkDrawer } from './link-drawer';
 import { updateSourceText } from './source';
+import { RevisionField } from './revision-field';
 import fieldCss from './field.css?inline';
 
 const fieldSchema = { ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...imageNodes }, marks: { ...StarterKit.schema.marks, link: directusLink } };
@@ -34,7 +35,8 @@ export default {
   options: [toolbarOption],
   component: defineComponent({
     name: 'FountainDirectusHTML',
-    props: { toolbar: Array, folder: String, value: String, disabled: Boolean, nonEditable: Boolean, comparisonMode: Boolean },
+    props: { toolbar: Array, folder: String, value: String, disabled: Boolean, nonEditable: Boolean, comparisonMode: Boolean,
+      comparisonSide: String, collection: String, primaryKey: [String, Number], field: String },
     emits: ['input'],
     setup(props, { emit }) {
       const drawer = resolveComponent('v-drawer');
@@ -44,7 +46,9 @@ export default {
       // Directus echoes each input as HTML. Parsing our own echo can coalesce
       // adjacent text runs and look like an external replacement, clearing undo.
       let lastEmission;
+      const revision = computed(() => props.comparisonMode ? exactDocument(props.value ?? '') : null);
       const incoming = computed(() => {
+        if (props.comparisonMode) return null;
         if (lastEmission && props.value === lastEmission.html) return lastEmission.doc;
         lastEmission = undefined;
         return exactDocument(props.value ?? '')?.toJSON();
@@ -120,7 +124,10 @@ export default {
         },
       }, [
         h('style', fieldCss),
-        ...(incoming.value ? [
+        ...(revision.value ? [
+          h(RevisionField, { doc: revision.value, side: props.comparisonSide, options,
+            fieldKey: JSON.stringify([props.collection, props.primaryKey, props.field]) }),
+        ] : incoming.value ? [
           canEdit.value && h(FieldToolbar, {
             editor: field.value?.editor, buttons: props.toolbar, onRefocus: () => field.value?.focus(), onSource: openSource, onLink: openLink, onImage: openImage,
           }),
