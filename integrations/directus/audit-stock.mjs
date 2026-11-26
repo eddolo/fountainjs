@@ -9,6 +9,7 @@ import { chromium, expect } from '@playwright/test';
 
 import { checkInlineImages } from './audit-inline-images.mjs';
 import { checkLinkedImages } from './audit-linked-images.mjs';
+import { checkAssetAccess } from './audit-asset-access.mjs';
 import { checkImagePresets } from './audit-image-presets.mjs';
 import { auditImages } from './audit-images.mjs';
 import { auditLinks } from './audit-links.mjs';
@@ -36,7 +37,9 @@ const presetsOnly = process.argv.includes('--image-presets');
 const inlineOnly = process.argv.includes('--inline-images');
 const toolbarOnly = process.argv.includes('--toolbar');
 const linkedImagesOnly = process.argv.includes('--linked-images');
-const paired = linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly || process.argv.includes('--paired');
+const filteredAssets = process.argv.includes('--filtered-assets');
+const assetAccessOnly = filteredAssets || process.argv.includes('--asset-access');
+const paired = assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly || process.argv.includes('--paired');
 const extension = fileURLToPath(new URL('../../artifacts/directus-extension/', import.meta.url));
 const candidate = paired ? JSON.parse(await readFile(join(extension,'identity.json'),'utf8')) : null;
 const out = fileURLToPath(new URL('../../artifacts/directus-'+(paired?'handover':'stock')+'/' + id + '/', import.meta.url));
@@ -76,8 +79,11 @@ try {
   let token = await login();
   const api = async (path, options = {}) => {
     const res = await fetch(origin + path, { ...options, headers: { authorization: 'Bearer ' + token, ...(options.body instanceof FormData ? {} : {'content-type':'application/json'}) } });
-    assert.ok(res.ok, path + ' returned ' + res.status);
-    return (await res.json()).data;
+    if (!res.ok) {
+      const failure = await res.json().catch(() => ({}));
+      throw new Error(path + ' returned ' + res.status + ': ' + (failure.errors?.map(e => e.message).join(', ') || res.statusText));
+    }
+    return res.status === 204 ? null : (await res.json()).data;
   };
   const collection = 'publication_briefs';
   await api('/collections', { method: 'POST', body: JSON.stringify({ collection, schema: {}, meta: {},
@@ -91,14 +97,14 @@ try {
   report.fieldInterface = field.meta.interface;
   browser = await chromium.launch({headless:true});
   report.browser = browser.version();
-  async function openItem(side = 'stock', route = itemRoute, { protectedSource = false } = {}) {
+  async function openItem(side = 'stock', route = itemRoute, { protectedSource = false, readOnly = false, account = credentials } = {}) {
     const context = await browser.newContext({viewport:{width:1280,height:900}});
     const page = await context.newPage();
     activePage = page;
     report.stage = 'sign in to Data Studio';
     await page.goto(origin + '/admin/login');
-    await page.locator('input[type=email]').fill(credentials.email);
-    await page.locator('input[type=password]').fill(credentials.password);
+    await page.locator('input[type=email]').fill(account.email);
+    await page.locator('input[type=password]').fill(account.password);
     await page.locator('button[type=submit]').click();
     await page.waitForURL(u => !u.pathname.includes('login'));
     for (const name of ['Remind Later','Skip']) {
@@ -108,7 +114,7 @@ try {
     report.stage = 'open item form';
     await page.goto(origin + route);
     const selector = side === 'stock' ? '.tiptap.ProseMirror' : (protectedSource ? '.fountain-directus-field' : '.fountain-editor');
-    const editor = page.locator(selector + (protectedSource ? '' : '[contenteditable=true]'));
+    const editor = page.locator(selector + (protectedSource ? '' : '[contenteditable=' + !readOnly + ']'));
     if (side==='fountain') {
       await expect(editor).toHaveAttribute('data-fountain-directus-build',candidate.buildId,{timeout:30000});
       return {context,page,editor};
@@ -317,6 +323,7 @@ try {
       await checkImages();
       await checkInlineImages({ api,collection,selectInterface,openItem,out,report });
       await checkLinkedImages({ api,collection,selectInterface,openItem,out,report });
+      await checkAssetAccess({ api,collection,selectInterface,openItem,out,report });
       await checkImagePresets({ api,collection,selectInterface,openItem,origin,out,report });
       await checkToolbar();
       await selectInterface('input-rich-text-html');
@@ -369,7 +376,8 @@ try {
       report.handover={itemId:item.id,saved:finalHTML,rollbackSaved:rollbackHTML};
     }
   }
-  if (linkedImagesOnly) await checkLinkedImages({ api,collection,selectInterface,openItem,out,report });
+  if (assetAccessOnly) await checkAssetAccess({ api,collection,selectInterface,openItem,out,report,filteredAssets });
+  else if (linkedImagesOnly) await checkLinkedImages({ api,collection,selectInterface,openItem,out,report });
   else if (toolbarOnly) await checkToolbar();
   else if (inlineOnly) await checkInlineImages({ api,collection,selectInterface,openItem,out,report });
   else if (presetsOnly) await checkImagePresets({ api,collection,selectInterface,openItem,origin,out,report });
