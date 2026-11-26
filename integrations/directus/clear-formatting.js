@@ -6,7 +6,7 @@ import { RestructureChildrenStep } from '../../src/core/transaction/restructure-
 
 const textBlocks = new Set(['paragraph', 'heading', 'code_block']);
 const wrappers = new Set(['blockquote', 'bullet_list', 'ordered_list', 'list_item']);
-const presentation = new Set(['align', 'alignExplicit', 'dir', 'directionGroup', 'emphasis', 'layout', 'directusImplicitAlignment']);
+const presentation = new Set(['align', 'alignExplicit', 'dir', 'directionGroup', 'emphasis', 'layout', 'directusImplicitAlignment', 'directusAlignment']);
 
 // Lift formatted paragraphs through list/quote wrappers. Keep tables and custom
 // containers in place, including when the selection spans their children.

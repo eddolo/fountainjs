@@ -1,6 +1,7 @@
 import { computed, defineComponent, h, resolveComponent } from 'vue';
 import { canRedo, canUndo, indentListItem, isMarkActive, outdentListItem, redo, setBlockType, toggleList, toggleMark, toggleQuote, undo } from '../../src/index';
 import { selectedBlockPaths } from '../../src/core/block-range';
+import { alignmentChoices, alignmentKey, applyAlignment, selectedAlignmentBlocks } from './alignment';
 import { imageTarget } from './images';
 import { mediaTarget } from './media';
 import { insertHorizontalRule } from './horizontal-rule';
@@ -97,7 +98,8 @@ export const toolbarOption = {
   field: 'toolbar', name: 'Toolbar', type: 'json', schema: { default_value: defaultToolbar },
   meta: {
     interface: 'select-multiple-dropdown',
-    options: { choices: Array.from(actions, ([value, action]) => ({ value, text: action.label })) },
+    options: { choices: [...Array.from(actions, ([value, action]) => ({ value, text: action.label })),
+      ...Object.entries(alignmentChoices).map(([value, text]) => ({ value, text }))] },
   },
 };
 
@@ -109,14 +111,26 @@ export const FieldToolbar = defineComponent({
     const icon = resolveComponent('v-icon');
     const state = useFountainState(() => props.editor);
     const structures = computed(() => state.value && selectedStructures(state.value));
+    const alignedBlocks = computed(() => selectedAlignmentBlocks(state.value));
     // A peer can temporarily lock this field. Keep an author's existing tools
     // in place, while a field opened read-only starts without a toolbar.
     const showToolbar = computed(previous => !props.disabled || previous === true);
     return () => {
-      const keys = [...new Set(props.buttons ?? defaultToolbar)].filter(key => actions.has(key));
+      const keys = [...new Set(props.buttons ?? defaultToolbar)].filter(key => actions.has(key) || Object.hasOwn(alignmentChoices, key));
+      const alignKeys = keys.filter(key => Object.hasOwn(alignmentChoices, key));
       if (!showToolbar.value || !keys.length || !state.value) return null;
       return h('div', { class: 'fountain-directus-toolbar', role: 'group', 'aria-label': 'Rich text formatting' },
         keys.map(key => {
+          if (alignKeys.includes(key)) {
+            if (key !== alignKeys[0]) return null;
+            const current = new Set(alignedBlocks.value.map(({ node }) => alignmentKey(node)));
+            const value = current.size === 1 ? [...current][0] : '';
+            return h('select', { key: 'alignment', 'aria-label': 'Text alignment', title: 'Text alignment',
+              value: alignKeys.includes(value) ? value : '', disabled: props.disabled || !alignedBlocks.value.length,
+              onChange: event => { applyAlignment(props.editor, event.target.value); emit('refocus'); },
+            }, [h('option', { value: '', disabled: true }, 'Alignment'),
+              ...alignKeys.map(value => h('option', { key: value, value }, alignmentChoices[value]))]);
+          }
           const action = actions.get(key);
           const pressed = key === 'fullscreen' ? props.fullscreen : action.pressed?.(props.editor, structures.value);
           return h('button', {

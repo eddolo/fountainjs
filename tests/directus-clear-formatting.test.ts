@@ -25,6 +25,12 @@ it('preserves separately authored implicit and explicit alignments within one do
   expect(serializeField(HTMLImporter.parse(html, schema))).toBe(html);
 });
 
+it('reopens stock alignment alongside compact formatting without rewriting either block', () => {
+  const schema = new Schema({ ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...directedTextBlocks } });
+  const html = '<h2 style="text-align: left;" dir="rtl">عنوان</h2><p style="text-align: center;"><strong>Intro</strong></p><p style="text-align:right">Notes</p>';
+  expect(serializeField(HTMLImporter.parse(html, schema))).toBe(html);
+});
+
 it('retains the numbers of unselected ordered list items after clearing the middle item', () => {
   const schema = new Schema(StarterKit.schema);
   const html = '<ol start="3"><li><p>Three</p></li><li><p>Four</p></li><li><p>Five</p></li></ol>';

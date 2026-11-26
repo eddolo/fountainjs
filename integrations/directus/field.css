@@ -152,6 +152,14 @@
 }
 .fountain-directus-toolbar button:focus-visible { outline: 2px solid var(--theme--primary); }
 .fountain-directus-toolbar button:disabled { opacity: 0.45; }
+.fountain-directus-toolbar select {
+  min-height: 32px;
+  padding-inline: 0.5rem;
+  color: var(--theme--form--field--input--foreground);
+  background: var(--theme--form--field--input--background);
+  border: var(--theme--border-width) solid var(--theme--form--field--input--border-color);
+  border-radius: var(--theme--border-radius);
+}
 
 .fountain-directus-field:focus-within {
   outline: var(--focus-ring-width) solid var(--theme--form--field--input--focus-ring-color);
