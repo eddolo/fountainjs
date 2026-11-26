@@ -1,0 +1,40 @@
+import { HTMLImporter } from '../../src/core/importers/html-importer';
+import { insertStandaloneBlock } from './horizontal-rule';
+
+const isMarker = data => typeof data === 'string' && /^\s*pagebreak\s*$/u.test(data);
+export const pageBreakNode = {
+  group: 'block', atom: true, selectable: true,
+  attrs: { marker: { default: ' pagebreak ', validate: isMarker } },
+  parseDOM: [{ tag: 'div[data-page-break]', getAttrs: el => {
+    if (el.childNodes.length) return false;
+    const marker = el.getAttribute('data-directus-marker') ?? ' pagebreak ';
+    return isMarker(marker) ? { marker } : false;
+  } }],
+  toDOM: () => ['div', { 'data-page-break': 'true', class: 'directus-page-break', role: 'separator', 'aria-label': 'Page break', contenteditable: 'false' }],
+};
+
+export function parseFieldHTML(html, schema) {
+  if (!html.includes('<!--') || !html.includes('pagebreak')) return HTMLImporter.parse(html, schema);
+  // Directus values are fragments. Start in the body so a leading marker
+  // stays in the field. Inspect comment nodes, never attribute or code text.
+  const body = new DOMParser().parseFromString('<body>' + html, 'text/html').body;
+  const doc = body.ownerDocument;
+  const walker = doc.createTreeWalker(body, NodeFilter.SHOW_COMMENT);
+  const markers = [];
+  for (let comment = walker.nextNode(); comment; comment = walker.nextNode()) {
+    if (isMarker(comment.data) && comment.parentElement?.namespaceURI === body.namespaceURI &&
+        !comment.parentElement.closest('pre,code,template,textarea,script,style')) markers.push(comment);
+  }
+  if (!markers.length) return HTMLImporter.parse(html, schema);
+  for (const comment of markers) {
+    const placeholder = doc.createElement('div');
+    placeholder.setAttribute('data-page-break', 'true');
+    placeholder.setAttribute('data-directus-marker', comment.data);
+    comment.replaceWith(placeholder);
+  }
+  return HTMLImporter.parseBody(body, schema);
+}
+
+export function insertPageBreak(editor) {
+  return insertStandaloneBlock(editor, editor.state.schema.node('directus_page_break'));
+}

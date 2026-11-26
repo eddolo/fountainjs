@@ -3,6 +3,7 @@ import { canRedo, canUndo, indentListItem, isMarkActive, outdentListItem, redo, 
 import { selectedBlockPaths } from '../../src/core/block-range';
 import { alignmentChoices, alignmentKey, applyAlignment, selectedAlignmentBlocks } from './alignment';
 import { applyDirection } from './direction';
+import { insertPageBreak } from './page-break';
 import { imageTarget } from './images';
 import { mediaTarget } from './media';
 import { insertHorizontalRule } from './horizontal-rule';
@@ -102,6 +103,7 @@ actions.set('unlink', {
 });
 actions.set('code', { label: 'Edit HTML source', icon: 'html' });
 actions.set('hr', { label: 'Horizontal rule', icon: 'horizontal_rule', run: insertHorizontalRule });
+actions.set('pagebreak', { label: 'Page break', icon: 'insert_page_break', run: insertPageBreak });
 actions.set('removeformat', { label: 'Clear formatting', icon: 'format_clear', run: clearFormatting });
 actions.set('fullscreen', { label: 'Full screen', icon: 'zoom_out_map' });
 

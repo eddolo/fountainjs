@@ -1,5 +1,6 @@
 import { computed, defineComponent, h, nextTick, resolveComponent, shallowRef, watch, watchEffect } from 'vue';
-import { HTMLImporter, Schema, StarterKit } from '../../src/index';
+import { Schema, StarterKit } from '../../src/index';
+import { pageBreakNode, parseFieldHTML } from './page-break';
 import { FountainDocumentField } from '../../src/vue';
 import { defaultToolbar, FieldToolbar, toolbarOption } from './toolbar';
 import { directusLink, linkSelection } from './links';
@@ -14,14 +15,14 @@ import { RevisionField } from './revision-field';
 import fieldCss from './field.css?inline';
 import { directedTextBlocks, serializeField as serialize } from './field-html';
 
-const fieldSchema = { ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...directedTextBlocks, ...imageNodes, directus_media:mediaNode }, marks: { ...StarterKit.schema.marks, link: directusLink } };
+const fieldSchema = { ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...directedTextBlocks, ...imageNodes, directus_media:mediaNode, directus_page_break:pageBreakNode }, marks: { ...StarterKit.schema.marks, link: directusLink } };
 const schema = new Schema(fieldSchema);
 const config = { schema: fieldSchema, plugins: StarterKit.plugins };
 const options = { ariaLabel: 'Rich text', attributes: { 'data-fountain-directus-build': __FOUNTAIN_DIRECTUS_BUILD__ } };
 
 function inspectDocument(html, targetSchema = schema) {
   try {
-    const doc = HTMLImporter.parse(html, targetSchema);
+    const doc = parseFieldHTML(html, targetSchema);
     const output = serialize(doc);
     return { doc, output, exact: !html || output === html };
   } catch {

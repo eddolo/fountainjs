@@ -384,6 +384,11 @@ export class HTMLImporter {
   parse(html: string, schema: Schema): FountainNode {
     if (typeof DOMParser === 'undefined') throw new Error('HTMLImporter requires a browser DOMParser (or a DOM shim in Node.js).');
     const body = new DOMParser().parseFromString(html, 'text/html').body;
+    return HTMLImporter.parseBody(body, schema);
+  }
+
+  /** Import an already parsed HTML body, including host-specific DOM adaptations. */
+  static parseBody(body: HTMLElement, schema: Schema): FountainNode {
     const { pageSettings } = readHTMLDocumentPageSettings(body);
     const htmlSourceEnvelope = readHTMLDocumentEnvelope(body);
     const blocks = blockChildren(body, schema);
