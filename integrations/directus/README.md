@@ -50,6 +50,12 @@ Select paragraphs and choose a heading level. Choosing the same level again retu
 
 Run `node integrations/directus/audit-stock.mjs --structure` after building the extension to reproduce the [structural editing comparison](../../artifacts/directus-handover/fa43cade-3094-4d38-8396-db0eb01428b2/report.json). Both editors produced the same HTML for a release note containing two headings, two list items and inline bold text. The reopened numbered lists had 40 px indentation. After switching the field back, stock Directus edited and saved the same list created in Fountain. [Fountain field](../../artifacts/directus-handover/fa43cade-3094-4d38-8396-db0eb01428b2/fountain-structure.png) · [Stock field](../../artifacts/directus-handover/fa43cade-3094-4d38-8396-db0eb01428b2/stock-structure.png).
 
+### Horizontal rules
+
+Place the caret where two sections should separate and choose **Horizontal rule**. In the middle of a paragraph, the text after the caret moves below the line with its inline formatting intact. At the end of the document, continue typing below the line. Choosing the command with a word selected replaces the word. One undo restores it.
+
+Build the extension and run `node integrations/directus/audit-stock.mjs --dividers`. Stock Directus 12.7.0 and Fountain saved identical HTML for rules inserted at the beginning, middle and end of paragraphs in desktop Chromium. Both rendered the rules one CSS pixel high, and stock reopened the Fountain-edited item after rollback. [Matched results](../../artifacts/directus-handover/70bf462b-ca28-4c0f-b485-77edc140773d/report.json) · [Fountain](../../artifacts/directus-handover/70bf462b-ca28-4c0f-b485-77edc140773d/fountain-dividers.png) · [Stock](../../artifacts/directus-handover/70bf462b-ca28-4c0f-b485-77edc140773d/stock-dividers.png)
+
 ### Block quotes
 
 Select paragraphs and click **Block quote** to quote them. To remove quoting from only one paragraph, place the caret there and click the button again. Other quoted paragraphs keep their formatting. At the end of the last quoted paragraph, pressing Enter twice starts an ordinary paragraph after the quote.

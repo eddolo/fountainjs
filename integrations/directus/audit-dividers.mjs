@@ -42,26 +42,33 @@ export async function checkDividers({ api, collection, selectInterface, openItem
     await expect(editor).toBeFocused();
     await page.keyboard.insertText('Signed.');
     const typedIn = await paragraphs.filter({ hasText: 'Signed.' }).innerText();
-    if (side === 'stock' && typedIn === 'ClosingSigned.') {
-      // Record the stock caret position, then choose the final paragraph to compare the same saved document.
-      for (const character of 'Signed.') await page.keyboard.press('Backspace');
-      await paragraphs.last().click();
-      await page.keyboard.insertText('Signed.');
-    }
     await expect(paragraphs.last()).toHaveText('Signed.');
     await expect(editor.locator('hr')).toHaveCount(3);
     const rule = editor.locator('hr').first();
     const height = await rule.evaluate(el => el.getBoundingClientRect().height);
     assert.ok(height >= 1);
+    report.stage = side + ' insert with a word selected and undo';
+    await paragraphs.filter({ hasText: /^New Opening$/ }).click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Control+Shift+ArrowLeft');
+    await expect.poll(() => page.evaluate(() => window.getSelection().toString())).toBe('Opening');
+    await button.click();
+    await expect(editor.locator('hr')).toHaveCount(4);
+    const afterSelection = await paragraphs.allTextContents();
+    results[side] = { afterSelection };
+    await page.keyboard.press('Control+z');
+    await expect(editor.locator('hr')).toHaveCount(3);
+    await expect(paragraphs.filter({ hasText: /^New Opening$/ })).toHaveCount(1);
     await editor.screenshot({ path: join(out, side + '-dividers.png') });
     assert.equal((await api(resource)).body, initial);
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect.poll(async () => (await api(resource)).body).toContain('Signed.');
     const saved = (await api(resource)).body;
-    results[side] = { saved, height, typedIn };
+    Object.assign(results[side], { saved, height, typedIn });
     await context.close();
   }
   assert.equal(results.stock.saved, results.fountain.saved);
+  assert.deepEqual(results.stock.afterSelection, results.fountain.afterSelection);
   await selectInterface('input-rich-text-html');
   const rollback = await openItem('stock', route);
   await expect(rollback.editor.locator('hr')).toHaveCount(3);
