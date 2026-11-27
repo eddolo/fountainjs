@@ -1999,8 +1999,13 @@ try {
     const p = (...content) => ({ type: 'paragraph', content });
     const h = (level, value) => ({ type: 'heading', attrs: { level }, content: [text(value)] });
     const lead = 'Before the handoff. ', tail = 'After the handoff.';
-    const mainData = { type: 'doc', content: [h(2, 'Deployment handoff'), p(text('Prepared by '), text('{author}', true), text('.')), p(text(lead + tail))] };
-    const appendixData = { type: 'doc', content: [h(3, 'Verification appendix'), p(text('Confirm the schedule.'))] };
+    const field = (value, bold = false) => ({ type: 'text', text: value,
+      marks: [...(bold ? [{ type: 'strong' }] : []), { type: 'placeholder' }] });
+    const fieldRow = p(text('Owner: '), field('Choose owner', true), text('. Due: '), field('Add date'), text('.'));
+    const mainData = { type: 'doc', content: [h(2, 'Deployment handoff'),
+      p(text('Prepared by '), text('{author}', true), text('.')), fieldRow, p(text(lead + tail))] };
+    const indented = { ...sampleFence('  archive --verify\n  check --ready', 'text', false), type: 'code_block' };
+    const appendixData = { type: 'doc', content: [h(3, 'Verification appendix'), indented, p(text('Confirm the schedule.'))] };
     const otherCollection = await author.api('collections.create', { name: 'Operations handoffs', permission: 'read_write' });
     const main = await author.api('templates.create', { title: 'Deployment handoff for {author}', data: mainData, collectionId: collection.id, publish: true });
     const appendix = await author.api('templates.create', { title: 'Verification appendix', data: appendixData, publish: true });
@@ -2052,13 +2057,36 @@ try {
     await selectTemplate(titleText, true);
     await expect(title).toHaveText(titleText);
     await expect(root.locator('h2')).toHaveText('Deployment handoff');
-    await expect(root.locator('p')).toHaveText([prepared, lead + tail]);
-    await expect(root.locator('strong')).toHaveText(ownerAccount.name);
+    const unfilled = 'Owner: Choose owner. Due: Add date.';
+    const filled = 'Owner: Sasha. Due: Monday.';
+    await expect(root.locator('p')).toHaveText([prepared, unfilled, lead + tail]);
+    await expect(root.locator('p').first().locator('strong')).toHaveText(ownerAccount.name);
     await expect.poll(async () => {
       const persisted = await read(actor);
       return { title: persisted.title, templateId: persisted.templateId };
     }, { timeout: 15_000 }).toEqual({ title: titleText, templateId: main.id });
     assert.equal(new URL(actor.page.url()).searchParams.get('editor'), 'fountain');
+
+    report.stage = 'fill two native template prompts by typing and pasting';
+    const fields = root.locator('[data-outline-placeholder]');
+    await expect(fields).toHaveText(['Choose owner', 'Add date']);
+    await fields.first().click();
+    assert.equal(await actor.page.evaluate(() => document.getSelection()?.toString()), 'Choose owner');
+    await actor.page.keyboard.insertText('Sasha');
+    await expect(root.locator('p').nth(1)).toContainText('Owner: Sasha.');
+    await expect(root.locator('p').nth(1).locator('strong')).toHaveText('Sasha');
+    await expect(fields).toHaveText('Add date');
+    await fields.first().click();
+    await actor.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: outline });
+    await actor.page.evaluate(() => navigator.clipboard.writeText('Monday'));
+    await actor.page.keyboard.press('Control+v');
+    await expect(root.locator('p').nth(1)).toHaveText(filled);
+    await expect(fields).toHaveCount(0);
+    await actor.page.keyboard.press('Control+z');
+    await expect(fields).toHaveText('Add date');
+    await actor.page.keyboard.press('Control+Shift+z');
+    await expect(root.locator('p').nth(1)).toHaveText(filled);
+    await expect(fields).toHaveCount(0);
 
     report.stage = 'insert a second template at the caret without replacing the title or surrounding text';
     await root.locator('p').last().click();
@@ -2068,13 +2096,22 @@ try {
     await expect(title).toHaveText(titleText);
     await expect(root.locator('h3')).toHaveText('Verification appendix');
     expected = 'Confirm the schedule.';
-    await expect(root.locator('p')).toHaveText([prepared, lead.trimEnd(), expected, tail]);
+    await expect(root.locator('p')).toHaveText([prepared, filled, lead.trimEnd(), expected, tail]);
     await actor.page.keyboard.press('Control+z');
-    await expect(root.locator('p')).toHaveText([prepared, lead + tail]);
+    await expect(root.locator('p')).toHaveText([prepared, filled, lead + tail]);
     await actor.page.keyboard.press('Control+Shift+z');
-    await expect(root.locator('p')).toHaveText([prepared, lead.trimEnd(), expected, tail]);
+    await expect(root.locator('p')).toHaveText([prepared, filled, lead.trimEnd(), expected, tail]);
+    report.stage = 'edit the imported indented code and keep its native type';
+    const code = root.locator('pre code');
+    await expect(code).toHaveJSProperty('textContent', indented.content[0].text);
+    await code.click({ position: { x: 5, y: 8 } });
+    await actor.page.keyboard.press('Home');
+    await actor.page.keyboard.insertText('  # reviewed\n');
+    const updatedCode = '  # reviewed\n' + indented.content[0].text;
+    await expect(code).toHaveJSProperty('textContent', updatedCode);
     const finalData = { type: 'doc', content: [mainData.content[0], p(text('Prepared by '), text(ownerAccount.name, true), text('.')),
-      p(text(lead)), ...appendixData.content, p(text(tail))] };
+      p(text('Owner: '), text('Sasha', true), text('. Due: Monday.')),
+      p(text(lead)), appendixData.content[0], { ...indented, content: [text(updatedCode)] }, appendixData.content[2], p(text(tail))] };
     await expect.poll(async () => {
       const saved = await read(actor);
       return { data: saved.data, title: saved.title, templateId: saved.templateId };
@@ -2083,7 +2120,8 @@ try {
     await actor.page.screenshot({ path: join(out, 'fountain-template-insertion.png') });
     report.templates = { title: titleText, templateId: appendix.id, scopedTemplateId: main.id, filledDraft: true, expandedAuthor: true,
       fountainMenu: { collectionAndWorkspace: true, excludedOtherCollectionAndUnpublished: true },
-      insertedAtCaret: true, undoRedo: true, templateSourceUnchanged: true };
+      insertedAtCaret: true, undoRedo: true, templateSourceUnchanged: true, promptsTypedAndPasted: true,
+      promptUndoRedo: true, indentedCodeEditedWithoutChangingNativeType: true };
     await actor.context.close();
   } else if (restoreRevision) {
     report.stage = 'open the historical revision and use Outline’s native restore command';
@@ -3456,6 +3494,8 @@ try {
     }
     if (templateInsertion) {
       report.stage = 'compare template discovery in stock Outline after rollback';
+      await expect(reopened.page.locator('.ProseMirror p').filter({ hasText: 'Owner: Sasha. Due: Monday.' })).toBeVisible();
+      await expect(reopened.page.locator('.ProseMirror pre')).toContainText('archive --verify');
       await openTemplateMenu(reopened.page);
       await checkTemplateScope(reopened.page, report.templates.title);
       report.templates.stockMenu = { collectionAndWorkspace: true, excludedOtherCollectionAndUnpublished: true };

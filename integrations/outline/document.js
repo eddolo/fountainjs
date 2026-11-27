@@ -112,6 +112,7 @@ export const outlineSchema = new Schema({
         ...coreCode.attrs,
         language: { default: 'javascript', validate: value => value === null || typeof value === 'string' },
         wrap: { default: false, validate: value => typeof value === 'boolean' },
+        outlineIndented: { default: false, validate: value => typeof value === 'boolean' },
       },
       validate: node => node.content.every(child => child.marks.every(mark => mark.type.name === 'outline_comment')),
       toDOM(node) {
@@ -136,6 +137,11 @@ export const outlineSchema = new Schema({
     link: { ...coreLink, attrs: { ...coreLink.attrs,
       title: { default: null, validate: value => value === null || (typeof value === 'string' && value.length <= 1000) },
     } },
+    outline_placeholder: {
+      inclusive: false,
+      toDOM: () => ['span', { 'data-outline-placeholder': '' }, 0],
+      parseDOM: [{ tag: 'span.template-placeholder' }, { tag: 'span[data-outline-placeholder]' }],
+    },
     outline_comment: {
       attrs: {
         id: { required: true, validate: outlineId },
@@ -156,7 +162,7 @@ export const outlineSchema = new Schema({
 const nodeNames = {
   doc: 'doc', paragraph: 'paragraph', heading: 'heading', text: 'text', br: 'hard_break',
   hr: 'horizontal_rule', blockquote: 'blockquote', bullet_list: 'bullet_list',
-  ordered_list: 'ordered_list', list_item: 'list_item', code_fence: 'code_block',
+  ordered_list: 'ordered_list', list_item: 'list_item', code_block: 'code_block', code_fence: 'code_block',
   table: 'table', tr: 'table_row', td: 'table_cell', th: 'table_header', image: 'outline_image',
   attachment: 'outline_attachment', video: 'outline_video', checkbox_list: 'task_list', checkbox_item: 'task_item',
   container_notice: 'outline_notice', container_toggle: 'outline_toggle',
@@ -164,7 +170,7 @@ const nodeNames = {
   mention: 'outline_mention', emoji: 'outline_emoji', embed: 'outline_embed',
 };
 const markNames = { strong: 'strong', em: 'em', underline: 'underline', strikethrough: 'strike',
-  code_inline: 'code', link: 'link', highlight: 'highlight', comment: 'outline_comment' };
+  code_inline: 'code', link: 'link', highlight: 'highlight', placeholder: 'outline_placeholder', comment: 'outline_comment' };
 const allowedMarkAttributes = { link: ['href', 'title'], highlight: ['color'], outline_comment: commentAttributes };
 const invert = map => Object.fromEntries(Object.entries(map).map(([key, value]) => [value, key]));
 const stockNodes = invert(nodeNames);
@@ -292,7 +298,8 @@ function importNode(input, path) {
   }
   const content = children.map((child, i) => importNode(child, path + '.content[' + i + ']'));
   if (!content.length && (type === 'paragraph' || type === 'heading' || type === 'code_block')) content.push(outlineSchema.text(''));
-  const mapped = ['heading', 'code_block', 'task_item', 'outline_notice', 'outline_toggle'].includes(type) || nativeAttrs ? attrs
+  const mapped = type === 'code_block' ? { ...attrs, outlineIndented: input.type === 'code_block' }
+    : ['heading', 'task_item', 'outline_notice', 'outline_toggle'].includes(type) || nativeAttrs ? attrs
     : type === 'ordered_list' && attrs.order !== undefined ? { start: attrs.order }
       : type === 'task_list' ? { outlineChecklistId: attrs.id ?? null }
       : type === 'table' ? { outlineLayout: attrs.layout ?? null }
@@ -315,7 +322,8 @@ function checkDefaults(attrs, specs, allowed, path) {
 }
 
 export function writeOutlineNode(node, path = 'doc', canonicalMarks = false) {
-  const type = nameOf(stockNodes, node.type.name, path);
+  const type = node.type.name === 'code_block' && node.attrs.outlineIndented ? 'code_block'
+    : nameOf(stockNodes, node.type.name, path);
   if (isOutlineMath(node)) {
     checkDefaults(node.attrs, node.type.spec.attrs, ['latex'], path);
     if (node.marks.length) unsupported(path, 'expected unmarked TeX source');
@@ -349,7 +357,7 @@ export function writeOutlineNode(node, path = 'doc', canonicalMarks = false) {
   }
   const { colspan, rowspan, colwidth, background, outlineAlignment } = node.attrs;
   const allowed = type === 'heading' ? ['level'] : type === 'ordered_list' ? ['start']
-    : type === 'code_fence' ? ['language', 'wrap'] : type === 'table' ? ['outlineLayout']
+    : node.type.name === 'code_block' ? ['language', 'wrap', 'outlineIndented'] : type === 'table' ? ['outlineLayout']
       : cellNode(node.type.name) ? ['colspan', 'rowspan', 'colwidth', 'background', 'outlineAlignment', 'scope']
         : type === 'checkbox_list' ? ['outlineChecklistId'] : type === 'checkbox_item' ? ['checked']
           : type === 'container_notice' ? ['style'] : type === 'container_toggle' ? ['id'] : [];
@@ -357,7 +365,7 @@ export function writeOutlineNode(node, path = 'doc', canonicalMarks = false) {
   const attrs = type === 'heading' ? { level: node.attrs.level }
     : type === 'ordered_list' ? { order: node.attrs.start, listStyle: 'number' }
       : type === 'hr' ? { markup: '---' }
-        : type === 'code_fence' ? { language: node.attrs.language, wrap: node.attrs.wrap }
+      : node.type.name === 'code_block' ? { language: node.attrs.language, wrap: node.attrs.wrap }
           : type === 'checkbox_list' ? { id: node.attrs.outlineChecklistId }
             : type === 'checkbox_item' ? { checked: node.attrs.checked }
           : type === 'container_notice' ? { style: node.attrs.style }

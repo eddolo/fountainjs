@@ -472,7 +472,8 @@ function prepareRangeProjection(fragment, before, after, commentKeys, startEdge,
 function prepareBlockInsertion(value, commentKeys) {
   if (value.type === 'text' || value.type === 'br')
     throw new TypeError('Outline block insertion reached inline content outside a text block');
-  const contents = ['paragraph', 'heading', 'code_fence', 'math_block', 'embed'].includes(value.type) ? encodeInline(value, commentKeys) : null;
+  const contents = ['paragraph', 'heading', 'code_block', 'code_fence', 'math_block', 'embed'].includes(value.type)
+    ? encodeInline(value, commentKeys) : null;
   if (contents) assertInlineTransfer(value);
   const children = contents ? [] : (value.content ?? []).map(child => prepareBlockInsertion(child, commentKeys));
   return (parent, index) => {

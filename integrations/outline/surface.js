@@ -26,6 +26,7 @@ import { createOutlineEmojiControls } from './emoji-controls';
 import { setOutlineEmbedPreview } from './embed';
 import { createOutlineEmbedControls } from './embed-controls';
 import { createOutlineUrlPaste } from './paste-url';
+import { expandOutlinePlaceholderSelection, fillOutlinePlaceholder, selectOutlinePlaceholder } from './placeholder';
 
 export const buildId = __FOUNTAIN_OUTLINE_BUILD__;
 const codeHighlight = createSyntaxHighlightPlugin({ lineNumbers: false });
@@ -163,6 +164,8 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
         if (modifier && event.key.toLowerCase() === 'v') plainPasteUntil = event.shiftKey ? Date.now() + 1000 : 0;
         if (urlPaste.handleKeyDown(event)) return true;
         if (!modifier && mentions?.handleKeyDown(event)) return true;
+        if (!modifier && !event.shiftKey && ['Backspace', 'Delete'].includes(event.key)
+          && fillOutlinePlaceholder(activeEditor, '', event.key === 'Backspace')) return true;
         if (modifier && !event.shiftKey && event.key.toLowerCase() === 'k') return links.open();
         if (modifier && event.shiftKey && event.key.toLowerCase() === 'h' && !highlightColor.disabled)
           return toggleMark(activeEditor, 'highlight');
@@ -182,12 +185,20 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
         return insertOutlineBlock('paragraph');
       },
       handleClick(activeEditor, event) {
+        if (selectOutlinePlaceholder(activeEditor, event)) return true;
         return activeEditor.editable && event.detail > 0 && !event.ctrlKey && !event.metaKey
           && Boolean(event.target.closest?.('a')?.closest('[data-fountain-text-path], [data-fountain-node="outline_mention"]'));
       },
-      handlePaste(_activeEditor, event) {
+      handleTextInput(activeEditor, _from, _to, text) {
+        return fillOutlinePlaceholder(activeEditor, text);
+      },
+      handlePaste(activeEditor, event) {
         const plain = Date.now() < plainPasteUntil;
         plainPasteUntil = 0;
+        const text = event.clipboardData?.getData('text/plain');
+        if (text && !event.clipboardData.files.length && !event.clipboardData.getData('text/html')
+          && fillOutlinePlaceholder(activeEditor, text)) return true;
+        if (expandOutlinePlaceholderSelection(activeEditor)) return false;
         return !plain && urlPaste.paste(event, view.dom);
       },
       handlePasteDocument(activeEditor, document, transfer) {
@@ -834,6 +845,11 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
         border-radius: .45rem;
         background: var(--fountain-toolbar-background, Canvas);
         box-shadow: 0 .5rem 1.7rem #0002;
+      }
+      [data-fountain-outline-build] [data-outline-placeholder] {
+        border-bottom: 1px dashed currentColor;
+        background: color-mix(in srgb, var(--fountain-accent) 11%, transparent);
+        cursor: text;
       }
       [data-fountain-outline-build] .fountain-outline-table-panel button[data-destructive] { color: #b83239; }
     `;

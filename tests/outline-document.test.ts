@@ -11,6 +11,18 @@ import { OUTLINE_PASTE, applyOutlineTransaction, captureOutlineCaret, captureOut
 import { createOutlineCommentAnchor } from '../integrations/outline/comment-anchor.js';
 import baseline from '../artifacts/outline-stock/83d0e808-51fd-469a-832b-3d284f0cd22b/report.json';
 
+it('retains both Outline code block types and native template prompt marks', () => {
+  const code = { attrs: { language: 'text', wrap: false }, content: [{ type: 'text', text: '  keep\n    indentation' }] };
+  const source = { type: 'doc', content: [
+    { type: 'code_block', ...code }, { type: 'code_fence', ...code },
+    { type: 'paragraph', content: [{ type: 'text', text: 'Enter owner', marks: [{ type: 'placeholder' }] }] },
+  ] };
+  const doc: Node = readOutlineDocument(source);
+  expect(doc.child(0).type).toBe(doc.child(1).type);
+  expect(doc.child(2).child(0).marks.map(mark => mark.type.name)).toEqual(['outline_placeholder']);
+  expect(writeOutlineDocument(doc)).toEqual(source);
+});
+
 it('round-trips a native Outline embed and keeps an unsafe stored source inert', () => {
   const source = { type: 'doc', content: [
     { type: 'embed', attrs: { href: 'https://codepen.io/sample/pen/seed', width: '260', height: null },
