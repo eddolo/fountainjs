@@ -13,6 +13,7 @@ import { createOutlineSearch, outlineSearch } from './search';
 import { createOutlineTableControls } from './table-controls';
 import { createOutlineImageControls } from './image-controls';
 import { createOutlineAttachmentControls } from './attachment-controls';
+import { createOutlineVideoControls } from './video-controls';
 
 export const buildId = __FOUNTAIN_OUTLINE_BUILD__;
 const codeHighlight = createSyntaxHighlightPlugin({ lineNumbers: false });
@@ -28,7 +29,7 @@ function withoutCopiedComments(node) {
 
 /** Mount Fountain over an existing Outline document. The caller owns the room and connection. */
 export function mountOutlineRoom(host, { room, editable = false, connected = true, nonce, openComment, onCommentOrder, onBodyEmptyChange,
-  uploadAttachment, allowPdfPreviews = false }) {
+  uploadAttachment, getVideoDimensions, allowPdfPreviews = false }) {
   const doc = readOutlineRoom(room);
   const origin = Symbol('fountain-outline');
   const untrackedOrigin = Symbol('fountain-outline-untracked');
@@ -173,12 +174,12 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   const tableControls = createOutlineTableControls(owner, editor, () => view.focus());
   blockFormatting.append(tableControls.toggle);
   let destroyed = false;
-  async function uploadAtCaret(file, name, insert) {
+  async function uploadAtCaret(file, name, insert, inspect) {
     const caret = captureOutlineCaret(fragment, editor.state.doc, editor.state.selection);
     if (!caret || !uploadAttachment || !editor.editable) return;
     try {
       status.textContent = 'Uploading ' + name + '…';
-      const src = await uploadAttachment(file);
+      const [src, dimensions] = await Promise.all([uploadAttachment(file), inspect?.(file)]);
       if (destroyed) return;
       const insertion = resolveOutlineCaret(fragment, editor.state.doc, caret);
       if (!editor.editable || !insertion) {
@@ -186,7 +187,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
         return;
       }
       editor.dispatch(editor.createTransaction().setSelection(insertion));
-      if (insert(src)) view.focus();
+      if (insert(src, dimensions)) view.focus();
       else status.textContent = 'The ' + name + ' could not be inserted at this position.';
     } catch {
       if (!destroyed) status.textContent = 'Outline could not upload this ' + name + '.';
@@ -197,17 +198,21 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     return editor.runCommandBatch(() => insertInlineAtom(editor, image, undefined, '', true)
       && editor.dispatch(editor.createTransaction().setMeta(OUTLINE_PASTE, true).setMeta('force', true)));
   }), () => view.focus());
-  const attachments = createOutlineAttachmentControls(owner, editor, file => uploadAtCaret(file, 'file', href => {
+  function insertAssetBlock(type, attrs) {
     const { selection, doc, schema } = editor.state;
     const index = selection.path[0] + 1;
-    const attachment = schema.node('outline_attachment', {
-      href, title: file.name, size: file.size, contentType: file.type || 'application/octet-stream',
-    });
-    const inserted = index === doc.childCount ? [attachment, schema.node('paragraph', {}, [schema.text('')])] : [attachment];
+    const asset = schema.node(type, attrs);
+    const inserted = index === doc.childCount ? [asset, schema.node('paragraph', {}, [schema.text('')])] : [asset];
     const transaction = editor.createTransaction().replace(index, index, inserted).setMeta(OUTLINE_PASTE, true);
     return editor.dispatch(transaction.setSelection(new NodeSelection(transaction.doc, [index])));
-  }), () => view.focus(), allowPdfPreviews);
-  if (uploadAttachment) blockFormatting.append(images.add, attachments.add);
+  }
+  const attachments = createOutlineAttachmentControls(owner, editor, file => uploadAtCaret(file, 'file', href =>
+    insertAssetBlock('outline_attachment', { href, title: file.name, size: file.size, contentType: file.type || 'application/octet-stream' }),
+  ), () => view.focus(), allowPdfPreviews);
+  const videos = createOutlineVideoControls(owner, editor, file => uploadAtCaret(file, 'video', (src, dimensions) =>
+    insertAssetBlock('outline_video', { src, title: file.name, ...dimensions }), getVideoDimensions,
+  ), () => view.focus());
+  if (uploadAttachment) blockFormatting.append(images.add, videos.add, attachments.add);
   let commentOrder = [];
   let bodyEmpty;
   function publishCommentOrder(document) {
@@ -230,6 +235,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     if (transaction.docChanged || transaction.selectionSet) tableControls.refresh();
     if (transaction.docChanged || transaction.selectionSet) images.refresh();
     if (transaction.docChanged || transaction.selectionSet) attachments.refresh();
+    if (transaction.docChanged || transaction.selectionSet) videos.refresh();
   });
   function updateFormatting() {
     const { doc, selection } = editor.state;
@@ -274,6 +280,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     tableControls.refresh();
     images.refresh();
     attachments.refresh();
+    videos.refresh();
     updateCommentAction();
     formatting.hidden = !editor.editable;
     blockFormatting.hidden = !editor.editable;
@@ -486,11 +493,20 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       [data-fountain-outline-build] .fountain-outline-attachment__header span { font-size: .82em; }
       [data-fountain-outline-build] .fountain-outline-attachment__header a { margin-inline-start: auto; }
       [data-fountain-outline-build] .fountain-outline-attachment embed { display: block; width: 100%; margin-block-start: .6rem; }
+      [data-fountain-outline-build] .fountain-outline-video {
+        max-inline-size: 100%;
+        margin: 1rem auto;
+        text-align: center;
+      }
+      [data-fountain-outline-build] .fountain-outline-video > video:not([hidden]) { display: block; width: 100%; height: auto; object-fit: contain; }
+      [data-fountain-outline-build] .fountain-outline-video > figcaption { padding: .35rem; }
+      [data-fountain-outline-build] .fountain-outline-video > a { font-size: .875em; }
+      [data-fountain-outline-build] .fountain-outline-video-details input[type="number"] { width: 5rem; }
       [data-fountain-outline-build] .fountain-outline-table-panel button[data-destructive] { color: #b83239; }
     `;
     owner.head.append(style);
     host.replaceChildren(status, formatting, blockFormatting, codeControls, comment, search.toggle, search.panel,
-      tableControls.panel, images.file, images.panel, attachments.file, attachments.panel, surface);
+      tableControls.panel, images.file, images.panel, attachments.file, attachments.panel, videos.file, videos.panel, surface);
     view = new EditorView(surface, editor);
     view.dom.setAttribute('aria-label', 'Fountain document body');
     surface.addEventListener('click', handleCommentClick);

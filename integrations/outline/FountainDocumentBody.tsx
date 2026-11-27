@@ -3,6 +3,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "re
 import { v4 as uuidv4 } from "uuid";
 import type { Doc } from "yjs";
 import type { CommentAnchor } from "@shared/editor/commands/comment";
+import FileHelper from "@shared/editor/lib/FileHelper";
 import { AttachmentPreset, type ProsemirrorData } from "@shared/types";
 import { useDocumentContext } from "~/components/DocumentContext";
 import { useLocationSelector } from "~/hooks/useLocationSelector";
@@ -76,6 +77,7 @@ export function FountainDocumentBody({
         nonce: node.ownerDocument.querySelector<HTMLScriptElement>("script[nonce]")?.nonce,
         openComment: (id) => openComment.current?.(id),
         allowPdfPreviews: !embedsDisabled,
+        getVideoDimensions: FileHelper.getVideoDimensions,
         uploadAttachment: async (file) => {
           const upload = file.type ? file : new File([file], file.name, { type: "application/octet-stream" });
           return (await uploadFile(upload, { documentId, preset: AttachmentPreset.DocumentAttachment })).url;

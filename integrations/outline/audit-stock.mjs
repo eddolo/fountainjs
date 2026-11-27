@@ -79,6 +79,9 @@ if (imagesWorkflow) assert.ok(mounted && !permissions && !comments && !createCom
 const attachmentsWorkflow = process.argv.includes('--attachments');
 if (attachmentsWorkflow) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation && !findAndReplace && !codeFences && !tables && !imagesWorkflow,
   'Use --attachments with an installed candidate in its own run');
+const videosWorkflow = process.argv.includes('--videos');
+if (videosWorkflow) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation && !findAndReplace && !codeFences && !tables && !imagesWorkflow && !attachmentsWorkflow,
+  'Use --videos with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -325,6 +328,13 @@ try {
   const editor = author.page.locator('.ProseMirror[contenteditable=true]').filter({ hasText: 'Ready for review.' });
   let expected = templateInsertion ? '' : 'Ready for review. Confirmed by the release owner.';
   const read = async view => (await view.api('documents.info', { id: document.id })).document;
+  async function playVideo(locator) {
+    await expect.poll(() => locator.evaluate(video => video.readyState)).toBeGreaterThanOrEqual(2);
+    await locator.evaluate(video => { video.muted = true; return video.play(); });
+    await expect.poll(() => locator.evaluate(video => video.currentTime)).toBeGreaterThan(0.15);
+    await expect.poll(() => locator.evaluate(video => video.getVideoPlaybackQuality().totalVideoFrames)).toBeGreaterThan(0);
+    await locator.evaluate(video => video.pause());
+  }
   const templateMenuItem = (page, name) => page.getByRole('menuitem', { name, exact: true });
   const openTemplateMenu = async page => {
     await page.getByRole('button', { name: 'Document options', exact: true }).click({ timeout: 5000 });
@@ -360,7 +370,77 @@ try {
     const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
-  if (attachmentsWorkflow) {
+  if (videosWorkflow) {
+    report.stage = 'upload a real WebM from the stock Outline Video command';
+    const fixture = await readFile(new URL('../../tests/fixtures/directus-motion.webm', import.meta.url));
+    const savedVideos = async actor => (await read(actor)).data.content.filter(node => node.type === 'video');
+    const stock = author.page.locator('.ProseMirror[contenteditable=true]');
+    await stock.locator('p').last().click();
+    await author.page.keyboard.press('End');
+    await author.page.keyboard.press('Enter');
+    await author.page.keyboard.press('/');
+    const videoCommand = author.page.getByText('Video', { exact: true });
+    const [chooser] = await Promise.all([author.page.waitForEvent('filechooser'), videoCommand.click()]);
+    await chooser.setFiles({ name: 'stock-motion.webm', mimeType: 'video/webm', buffer: fixture });
+    await expect.poll(async () => (await savedVideos(author)).length, { timeout: 30_000 }).toBe(1);
+    const [native] = await savedVideos(author);
+    assert.ok(native.attrs.width > 0 && native.attrs.height > 0);
+    assert.ok(native.attrs.src.includes('attachments.redirect'));
+
+    report.stage = 'play the native video in Fountain and edit its caption and dimensions';
+    const actor = await signIn();
+    const url = new URL(document.url, outline);
+    url.searchParams.set('editor', 'fountain');
+    await actor.page.goto(url.href);
+    const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    const body = fountain.locator('.fountain-editor');
+    const firstVideo = body.locator('video');
+    await playVideo(firstVideo);
+    const pausedAt = await firstVideo.evaluate(video => video.currentTime);
+    await body.locator('figcaption').click();
+    const details = fountain.getByRole('form', { name: 'Video details' });
+    await expect(details).toBeVisible();
+    const caption = details.getByRole('textbox', { name: 'Video caption' });
+    const width = Math.max(320, native.attrs.width + 100);
+    const resized = { ...native, attrs: { ...native.attrs, title: 'Stock progress clip', width,
+      height: Math.round(native.attrs.height * width / native.attrs.width) } };
+    await caption.fill(resized.attrs.title);
+    await details.getByRole('spinbutton', { name: 'Width (px)', exact: true }).fill(String(width));
+    await details.getByRole('button', { name: 'Apply video details' }).click();
+    await expect.poll(() => savedVideos(actor), { timeout: 30_000 }).toEqual([resized]);
+    await expect(stock.getByText('Stock progress clip', { exact: true })).toBeVisible();
+    assert.equal(await firstVideo.evaluate(video => video.currentTime), pausedAt);
+    await actor.page.keyboard.press('Control+z');
+    await expect.poll(() => savedVideos(actor), { timeout: 30_000 }).toEqual([native]);
+    await actor.page.keyboard.press('Control+Shift+z');
+    await expect.poll(() => savedVideos(actor), { timeout: 30_000 }).toEqual([resized]);
+
+    report.stage = 'upload and play another video through the Fountain file picker';
+    await body.getByText(expected, { exact: true }).click();
+    await expect(fountain.getByRole('button', { name: 'Add video' })).toBeEnabled();
+    await fountain.getByLabel('Video file', { exact: true }).setInputFiles({
+      name: 'fountain-motion.webm', mimeType: 'video/webm', buffer: fixture,
+    });
+    const uploadedVideo = body.getByLabel('fountain-motion.webm', { exact: true });
+    await playVideo(uploadedVideo);
+    await expect.poll(async () => (await savedVideos(actor)).length, { timeout: 30_000 }).toBe(2);
+    const saved = await savedVideos(actor);
+    const uploaded = saved.find(node => node.attrs.title === 'fountain-motion.webm');
+    assert.notEqual(uploaded.attrs.src, native.attrs.src);
+    assert.equal(uploaded.attrs.width, native.attrs.width);
+    assert.equal(uploaded.attrs.height, native.attrs.height);
+    const downloaded = await actor.context.request.get(new URL(uploaded.attrs.src, outline).href);
+    assert.equal(downloaded.status(), 200);
+    assert.match(downloaded.headers()['content-type'], /video\/webm/);
+    assert.deepEqual(await downloaded.body(), fixture);
+    await expect(stock.locator('video[src]')).toHaveCount(2);
+    await body.getByText(resized.attrs.title, { exact: true }).scrollIntoViewIfNeeded();
+    await actor.page.screenshot({ path: join(out, 'fountain-outline-video.png') });
+    report.videos = { stockUpload: true, stockVideoPlayedInFountain: true, captionAndSize: true,
+      captionKeptPlaybackPosition: true, undoRedo: true, fountainVideoPlayed: true, exactHostedBytes: true, stockSawBoth: true };
+    await actor.context.close();
+  } else if (attachmentsWorkflow) {
     report.stage = 'attach an actual PDF through the stock Outline editor';
     const fixture = new URL('../../artifacts/manual-ui-review-1e86e5e0/fountain-a4-export.pdf', import.meta.url);
     const pdf = await readFile(fixture);
@@ -2240,6 +2320,12 @@ try {
       await pdfPainted(reopened.page, stock.locator('embed'));
       report.attachments.reopenedAfterRollback = true;
       report.attachments.stockPdfPainted = true;
+    }
+    if (videosWorkflow) {
+      const stockVideos = reopened.page.locator('.ProseMirror video[src]');
+      await expect(stockVideos).toHaveCount(2);
+      await playVideo(stockVideos.first());
+      report.videos.fountainUploadPlayedAfterRollback = true;
     }
     if (templateInsertion) {
       report.stage = 'compare template discovery in stock Outline after rollback';

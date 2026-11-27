@@ -632,6 +632,32 @@ it('retains native attachment identity and PDF dimensions when updating its titl
   }
 });
 
+it('updates a native Outline video caption and dimensions without replacing the asset node', () => {
+  const room = new Y.Doc();
+  const fragment = room.getXmlFragment('default');
+  const video = new Y.XmlElement('video');
+  const original = { id: '1808cd89-e516-4063-841d-c081cb7ddad6', src: '/api/attachments.redirect?id=1808cd89-e516-4063-841d-c081cb7ddad6',
+    title: 'Original clip', width: 480, height: 270 };
+  room.transact(() => {
+    fragment.push([video, new Y.XmlElement('paragraph')]);
+    for (const [key, value] of Object.entries(original)) video.setAttribute(key, value as string);
+  });
+  const before: Node = readOutlineRoom(room);
+  const editor = createEditor({ schema: outlineSchema.spec, state: EditorState.create({ schema: outlineSchema, doc: before }),
+    onUpdate(_state, transaction) { applyOutlineTransaction(room, transaction, 'video details'); } });
+  try {
+    expect(setNodeAttributes(editor, [0], { title: 'Updated clip', width: 640, height: 360 })).toBe(true);
+    expect(fragment.get(0)).toBe(video);
+    expect(video.getAttributes()).toEqual({ ...original, title: 'Updated clip', width: 640, height: 360 });
+    expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(writeOutlineDocument(editor.state.doc));
+    const unsafe = outlineSchema.node('outline_video', { title: 'Video', src: 'javascript:alert(1)' });
+    expect(JSON.stringify(unsafe.type.spec.toDOM(unsafe))).not.toContain('javascript:');
+  } finally {
+    editor.destroy();
+    room.destroy();
+  }
+});
+
 it('replaces disjoint matches atomically without replacing native runs or unchanged marks', () => {
   const room = new Y.Doc();
   const origin = Symbol('find and replace');

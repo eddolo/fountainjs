@@ -16,6 +16,7 @@ interface Options extends Partial<Access> {
   room: Doc;
   nonce?: string;
   uploadAttachment?: (file: File) => Promise<string>;
+  getVideoDimensions?: (file: File) => Promise<{ width: number; height: number } | undefined>;
   allowPdfPreviews?: boolean;
   openComment?: (id: string) => void;
   onCommentOrder?: (ids: string[]) => void;
