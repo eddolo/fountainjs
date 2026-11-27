@@ -47,6 +47,11 @@ it('preserves text a remote peer added to a paragraph created by a local split w
     expect(undone.child(1).textContent).toBe(paragraph);
     expect(undone.child(2).textContent).toBe('Remote peer’s note.');
     expect(history.canUndo()).toBe(false);
+
+    expect(history.redo()).not.toBeNull();
+    const redone = readOutlineRoom(room);
+    expect(redone.child(1).textContent).toBe(paragraph.slice(0, -1));
+    expect(redone.child(2).textContent).toBe(paragraph.slice(-1) + 'Remote peer’s note.');
   } finally {
     editor.destroy();
     history.destroy();
