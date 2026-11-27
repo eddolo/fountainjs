@@ -71,6 +71,10 @@ Build the extension and run `node integrations/directus/audit-stock.mjs --fullsc
 
 ### Tables
 
+Enable **View invisible elements** in the toolbar settings to give authors a table-guide toggle. Dashed lines reveal the cells and merged headers while editing a borderless table. Toggling guides leaves Save and Undo inactive on a clean item. The guides start off when the item reopens.
+
+Run `node integrations/directus/audit-stock.mjs --table-guides` after building the interface. In the borderless Data Studio theme tested on desktop Chromium, both editors placed the table 39 CSS pixels below the top of the editing surface and the following paragraph 21 pixels below the table. Both saved identical HTML after a cell edit, undo and redo. Stock reopened the Fountain item and saved a further edit. [Matched results](../../artifacts/directus-handover/1f5cc652-fc94-41de-8814-feddc3e8ecd9/report.json) · [Guides off](../../artifacts/directus-handover/1f5cc652-fc94-41de-8814-feddc3e8ecd9/fountain-borderless.png) · [Fountain guides](../../artifacts/directus-handover/1f5cc652-fc94-41de-8814-feddc3e8ecd9/fountain-guides.png) · [Stock guides](../../artifacts/directus-handover/1f5cc652-fc94-41de-8814-feddc3e8ecd9/stock-guides.png)
+
 Enable **Table** in the field’s Toolbar settings. Choose **Table → Insert table…**, enter the number of rows and columns (1–10 each), then type into the first cell. With a cell selected, the same menu offers row, column, header, merge, split and delete actions. Drag a column divider to resize it.
 
 In Directus CE 12.7.0 on desktop Chromium, both editors saved byte-identical HTML for a two-row, three-column estimate after editing the grid and setting a header row. Both restored the table with the Undo button. In Fountain, dragging the first column from 177 to 223 CSS pixels updated both rows and survived reopening. After switching the field back to stock, Data Studio saved a further cell edit with the 223-pixel width intact. The tested stock field showed no resize handle or geometry change under the same pointer gesture. Its loaded plugin list contained the table bubble menu and no column-resize plugin.
@@ -110,6 +114,8 @@ Choose the alignment options in the field’s Toolbar settings. They appear toge
 Build the extension and run `node integrations/directus/audit-stock.mjs --alignment` to reproduce the stock and Fountain comparison. The workflow checks all five choices, a backward selection across two paragraphs, undo and redo, saved HTML, and editing after rollback. [Builds and results](../../artifacts/directus-handover/33e58e31-7338-4ae4-8bd9-80650e86ae20/report.json) · [Fountain field](../../artifacts/directus-handover/33e58e31-7338-4ae4-8bd9-80650e86ae20/fountain-alignment.png) · [Stock field](../../artifacts/directus-handover/33e58e31-7338-4ae4-8bd9-80650e86ae20/stock-alignment.png)
 
 ### Reading direction
+
+The stock field saves its paired direction controls as `ltr rtl`. Keeping that toolbar setting during handover enables both buttons in Fountain. [Stored-configuration comparison and rollback](../../artifacts/directus-handover/4159dc14-a0b8-481f-bb07-5caa91575487/report.json)
 
 Enable **Right-to-left text** and **Left-to-right text** in the field toolbar to edit a bilingual brief. Direction controls the reading order. A centered heading stays centered when its reading direction changes. Paragraphs with no explicit alignment follow their reading direction. Inside a nested list, the surrounding list and quote can also acquire a direction, as in stock Data Studio.
 
