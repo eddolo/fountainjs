@@ -1,0 +1,126 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "2553161612a680aa7641f80cf81fbcd3d905c531bb058e5c1159971a2752693d",
+    "bundleSHA256": "7c26dc6a93276ce9b252f4ef7cc0aabe20bb8dda0278c46dcd272e53f1481e4d",
+    "frontendSHA256": "054c1aba90cf645186d7f0cc6273e2429819be8e43a88eb382fb385392b5a40a",
+    "source": "21747d84036b0fe40ce91cb8868d65eebdff86a4",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "browser": "151.0.7922.34",
+  "draftPublication": {
+    "title": "Reviewed release handoff",
+    "titleAutosaved": true,
+    "titleToBodyTab": true,
+    "retainedEditorAfterRename": true,
+    "bodyUndoIndependent": true,
+    "publishedInOutline": true,
+    "retainedEditorAfterPublish": true,
+    "titleBodyAndPublicationSurvivedRollback": true
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Ready for review. Confirmed by the release owner. Approved for the team.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Ready for review. Confirmed by the release owner. Approved for the team.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "Awjh8o+3CAAHAQdkZWZhdWx0AwdoZWFkaW5nBwDh8o+3CAAGBADh8o+3CAEGQ2hlY2tzKADh8o+3CAAFbGV2ZWwBfQIoAOHyj7cIAAljb2xsYXBzZWQBf4fh8o+3CAADCXBhcmFncmFwaAcA4fKPtwgKBgQA4fKPtwgLEVJlYWR5IGZvciByZXZpZXcuAqXJ4KsFAIHCpYfUAh8XxMKlh9QCH6XJ4KsFABcgQXBwcm92ZWQgZm9yIHRoZSB0ZWFtLgHCpYfUAgCE4fKPtwgcICBDb25maXJtZWQgYnkgdGhlIHJlbGVhc2Ugb3duZXIuAaXJ4KsFAQAX"
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "text": "Checks",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Ready for review. Confirmed by the release owner. Approved for the team.",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}

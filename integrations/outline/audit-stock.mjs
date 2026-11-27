@@ -290,7 +290,7 @@ try {
     await expect(paragraph).toHaveText(expected);
     await actor.page.keyboard.press('Control+z');
     await expect(paragraph).toHaveText(originalBody);
-    await expect(title).toHaveValue(renamed);
+    await expect(title).toHaveText(renamed);
     await actor.page.keyboard.press('Control+Shift+z');
     await expect(paragraph).toHaveText(expected);
 
@@ -1459,7 +1459,7 @@ try {
     const response = await reopened.page.goto(url.href);
     assert.equal(response?.status(), 200, 'Expected the saved document route to load');
     const savedParagraph = reopened.page.locator('.ProseMirror p').filter({ hasText: expected });
-    if (draftPublication) await expect(reopened.page.getByRole('textbox', { name: 'Document title' })).toHaveValue(report.draftPublication.title);
+    if (draftPublication) await expect(reopened.page.locator('[aria-label="Document title"]')).toHaveText(report.draftPublication.title);
     if (comments || createComment || formatting || blockStyles) await expect.poll(() => stockParagraphText(savedParagraph), { timeout: 20_000 }).toBe(expected);
     else await expect(savedParagraph).toHaveText(expected, { timeout: 20_000 });
   } catch (error) {
