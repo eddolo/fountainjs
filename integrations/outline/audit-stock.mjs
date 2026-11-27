@@ -46,6 +46,9 @@ if (overlappingText) assert.ok(mounted && !permissions && !comments && !createCo
 const dividers = process.argv.includes('--dividers');
 if (dividers) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText,
   'Use --dividers with an installed candidate in its own run');
+const blockStyles = process.argv.includes('--block-styles');
+if (blockStyles) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers,
+  'Use --block-styles with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -246,7 +249,74 @@ try {
     const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
-  if (dividers) {
+  if (blockStyles) {
+    report.stage = 'seed an Outline paragraph with formatting and an anchored comment';
+    const phrase = 'handoff';
+    const body = 'Publish the handoff on Friday.';
+    const neighbor = 'Keep this paragraph separate.';
+    await author.api('documents.update', { id: document.id, text: ['## Checks', 'Publish the **handoff** on *Friday*.', neighbor].join('\n\n') });
+    const comment = await author.api('comments.create', { documentId: document.id, anchorText: phrase, text: 'Verify the handoff.' });
+    anchors.push({ id: comment.id, author: author.userId, text: phrase });
+    assert.deepEqual(await readAnchors(author), anchors);
+    const stock = author.page.locator('.ProseMirror[contenteditable=true]');
+    const actor = await signIn();
+    const url = new URL(document.url, outline);
+    url.searchParams.set('editor', 'fountain');
+    await actor.page.goto(url.href);
+    const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    const root = fountain.locator('.fountain-editor');
+    const toolbar = fountain.getByRole('group', { name: 'Block formatting' });
+    const type = toolbar.getByRole('combobox', { name: 'Block style' });
+    const bullet = toolbar.getByRole('button', { name: 'Bulleted list' });
+    const numbered = toolbar.getByRole('button', { name: 'Numbered list' });
+    const verify = async selector => {
+      const fountainBlock = root.locator(selector).filter({ hasText: body });
+      const stockBlock = stock.locator(selector).filter({ hasText: body });
+      await expect(fountainBlock).toBeVisible();
+      await expect(stockBlock).toBeVisible({ timeout: 20_000 });
+      for (const block of [fountainBlock, stockBlock]) {
+        await expect(block.locator('strong')).toHaveText(phrase);
+        await expect(block.locator('em')).toHaveText('Friday');
+      }
+      await expect(root.locator(':scope > p').filter({ hasText: neighbor })).toHaveCount(1);
+      await expect(stock.locator(':scope > p').filter({ hasText: neighbor })).toHaveCount(1);
+    };
+
+    report.stage = 'convert a paragraph to headings, undo the level change, and return to a paragraph';
+    await verify(':scope > p');
+    await root.locator('p').filter({ hasText: body }).click();
+    await expect(type).toHaveValue('paragraph');
+    await type.selectOption('heading-2');
+    await verify(':scope > h2');
+    await expect(type).toHaveValue('heading-2');
+    await type.selectOption('heading-3');
+    await verify(':scope > h3');
+    await actor.page.keyboard.press('Control+z');
+    await verify(':scope > h2');
+    await expect(type).toHaveValue('heading-2');
+    await type.selectOption('paragraph');
+    await verify(':scope > p');
+
+    report.stage = 'wrap, convert and lift a list using the toolbar';
+    await bullet.click();
+    await verify(':scope > ul > li > p');
+    await expect(bullet).toHaveAttribute('aria-pressed', 'true');
+    await numbered.click();
+    await verify(':scope > ol > li > p');
+    await expect(numbered).toHaveAttribute('aria-pressed', 'true');
+    await numbered.click();
+    await verify(':scope > p');
+    await expect(numbered).toHaveAttribute('aria-pressed', 'false');
+    await numbered.click();
+    await verify(':scope > ol > li > p');
+    expected = body;
+    await expect.poll(async () => (await read(author)).data.content[1]?.type, { timeout: 30_000 }).toBe('ordered_list');
+    assert.deepEqual(await readAnchors(author), anchors);
+    await actor.page.screenshot({ path: join(out, 'fountain-block-styles.png') });
+    report.blockStyles = { headingConversionAndUndo: true, listConversionAndLift: true, inlineFormattingAndCommentPreserved: true };
+    await actor.context.close();
+  } else if (dividers) {
     report.stage = 'open a stock Outline divider with marked paragraphs on either side';
     const above = 'Keep these release instructions.';
     const below = 'Keep this delivery checklist.';
@@ -1220,9 +1290,9 @@ try {
   report.savedAfterRestart = saved.data;
   assert.equal(saved.collectionId, collection.id);
   assert.deepEqual(saved.data, beforeRestart.data);
-  if (comments || createComment || formatting) {
+  if (comments || createComment || formatting || blockStyles) {
     assert.deepEqual(await readAnchors(reopened), anchors);
-    (comments ? report.comments : formatting ? report.formatting : report.commentCreation).anchorsPreservedAfterRollback = true;
+    (comments ? report.comments : formatting ? report.formatting : blockStyles ? report.blockStyles : report.commentCreation).anchorsPreservedAfterRollback = true;
   }
   // Capture the native room from this disposable database for adapter tests.
   assert.match(document.id, /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i);
@@ -1237,7 +1307,7 @@ try {
     const response = await reopened.page.goto(url.href);
     assert.equal(response?.status(), 200, 'Expected the saved document route to load');
     const savedParagraph = reopened.page.locator('.ProseMirror p').filter({ hasText: expected });
-    if (comments || createComment || formatting) await expect.poll(() => stockParagraphText(savedParagraph), { timeout: 20_000 }).toBe(expected);
+    if (comments || createComment || formatting || blockStyles) await expect.poll(() => stockParagraphText(savedParagraph), { timeout: 20_000 }).toBe(expected);
     else await expect(savedParagraph).toHaveText(expected, { timeout: 20_000 });
   } catch (error) {
     report.reopened = { path: new URL(reopened.page.url()).pathname,

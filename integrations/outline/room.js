@@ -2,6 +2,7 @@ import * as Y from 'yjs';
 import { AddMarkRangeStep, AddMarkStep, RemoveMarkRangeStep, RemoveMarkStep,
   ReplaceNodeStep, ReplaceRangeStep, ReplaceTextRangeStep, ReplaceTextStep, Selection, resolveDocumentPoint } from '../../src/core';
 import { SplitNodeStep } from '../../src/core/transaction/split-node-step';
+import { SetBlockTypeStep } from '../../src/core/transaction/set-block-type-step';
 import { RestructureChildrenStep } from '../../src/core/transaction/restructure-children-step';
 import { getTextRangeSegments } from '../../src/core/transaction/path';
 import { blockLineage, hasSharedBlockLineage } from '../../src/core/schema/block-lineage';
@@ -418,6 +419,27 @@ function prepareBlockInsertion(value, commentKeys) {
   };
 }
 
+function prepareBlockTypes(fragment, before, after, steps, commentKeys) {
+  const paths = new Map(steps.map(step => [step.path.join('.'), step.path]));
+  const updates = [...paths.values()].map(path => {
+    const source = modelAt(before, path), next = modelAt(after, path);
+    if (!textBlock(source) || !textBlock(next)) throw new TypeError('Only Outline paragraph and heading types can be changed');
+    const parent = roomAt(fragment, path.slice(0, -1));
+    const index = path.at(-1);
+    if (source.type === next.type) {
+      const block = parent.get(index);
+      return source.attrs.level !== next.attrs.level ? () => block.setAttribute('level', next.attrs.level) : undefined;
+    }
+    // A native XML element cannot change its tag. Keep its parent and siblings.
+    const insert = prepareBlockInsertion(writeOutlineNode(next), commentKeys);
+    return () => {
+      parent.delete(index, 1);
+      insert(parent, index);
+    };
+  });
+  return () => updates.forEach(update => update?.());
+}
+
 const listNode = node => ['bullet_list', 'ordered_list', 'list_item'].includes(node.type.name);
 const nodeIdentity = node => blockLineage(node) ?? node;
 
@@ -549,6 +571,8 @@ export function prepareOutlineTransaction(room, transaction) {
     apply = prepareRangeProjection(fragment, before, transaction.doc, commentKeys, { block, offset }, { block, offset: offset + 1 });
   } else if (transaction.steps.every(isMarkChange))
     apply = prepareMarkChanges(fragment, before, transaction.steps, commentKeys);
+  else if (transaction.steps.every(step => step instanceof SetBlockTypeStep))
+    apply = prepareBlockTypes(fragment, before, transaction.doc, transaction.steps, commentKeys);
   else if (transaction.steps.length === 1 && first instanceof SplitNodeStep)
     apply = prepareSplit(fragment, before, transaction.doc, first, commentKeys);
   else if (transaction.steps.length === 1 && first instanceof RestructureChildrenStep

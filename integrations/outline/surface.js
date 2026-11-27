@@ -1,4 +1,4 @@
-import { EditorState, Plugin, ReplaceTextStep, createEditor, insertDocument, isMarkActive, toggleMark } from '../../src/core';
+import { EditorState, Plugin, ReplaceTextStep, createEditor, insertDocument, isMarkActive, setBlockType, toggleList, toggleMark } from '../../src/core';
 import { COLLABORATION_REMOTE_META, createCoreCollaborationExtension } from '../../src/extensions/collaboration-core';
 import { EditorView } from '../../src/view';
 import styles from '../../src/styles.css?inline';
@@ -38,6 +38,31 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     button.setAttribute('aria-keyshortcuts', 'Control+' + key + ' Meta+' + key);
     formatting.append(button);
     return { mark, button };
+  });
+  const blockFormatting = owner.createElement('span');
+  blockFormatting.className = 'fountain-outline-formatting';
+  blockFormatting.setAttribute('role', 'group');
+  blockFormatting.setAttribute('aria-label', 'Block formatting');
+  const blockStyle = owner.createElement('select');
+  blockStyle.setAttribute('aria-label', 'Block style');
+  const blockStyles = new Map([
+    ['paragraph', ['Paragraph', 'paragraph', {}]],
+    ...[1, 2, 3, 4, 5, 6].map(level => ['heading-' + level, ['Heading ' + level, 'heading', { level }]]),
+  ]);
+  for (const [value, label] of [['', 'Block style'], ...[...blockStyles].map(([key, [name]]) => [key, name])]) {
+    const option = owner.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    option.disabled = !value;
+    blockStyle.append(option);
+  }
+  blockFormatting.append(blockStyle);
+  const listButtons = [['bullet', 'bullet_list', 'Bulleted list'], ['ordered', 'ordered_list', 'Numbered list']].map(([kind, type, label]) => {
+    const button = owner.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    blockFormatting.append(button);
+    return { kind, type, button };
   });
   const comment = owner.createElement('button');
   comment.type = 'button';
@@ -123,6 +148,26 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   });
   function updateFormatting() {
     for (const { mark, button } of formatButtons) button.setAttribute('aria-pressed', String(isMarkActive(editor, mark)));
+    const { doc, selection } = editor.state;
+    const getBlockContext = path => {
+      let node = doc, list, style;
+      for (const index of path) {
+        node = node.content[index];
+        if (!node) break;
+        if (node.type.name === 'heading') style = 'heading-' + node.attrs.level;
+        else if (node.type.name === 'paragraph') style = 'paragraph';
+        else if (node.type.name === 'bullet_list' || node.type.name === 'ordered_list') list = node;
+      }
+      return { list, style };
+    };
+    const start = getBlockContext(selection.nodePath ?? selection.path);
+    const end = getBlockContext(selection.nodePath ?? selection.endPath);
+    blockStyle.value = start.style === end.style && blockStyles.has(start.style) ? start.style : '';
+    blockStyle.disabled = !(start.style || end.style);
+    for (const { type, button } of listButtons) {
+      button.disabled = !start.style;
+      button.setAttribute('aria-pressed', String(start.list === end.list && start.list?.type.name === type));
+    }
   }
   function updateCommentAction() {
     comment.hidden = !startComment;
@@ -132,6 +177,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     editor.setEditable(compatible && connected && editable);
     updateCommentAction();
     formatting.hidden = !editor.editable;
+    blockFormatting.hidden = !editor.editable;
     status.removeAttribute('title');
     status.textContent = !compatible ? 'This Outline document contains content this editor cannot preserve.'
       : !connected ? 'Waiting for the Outline connection.'
@@ -180,6 +226,21 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     const button = formatButtons.find(control => control.button === event.target);
     if (button && editor.editable) toggleMark(editor, button.mark);
   }
+  function applyBlockStyle() {
+    const selected = blockStyles.get(blockStyle.value);
+    if (selected && editor.editable) {
+      const [, type, attrs] = selected;
+      if (setBlockType(editor, type, attrs)) view.focus();
+    }
+    updateFormatting();
+  }
+  function applyListStyle(event) {
+    const list = listButtons.find(control => control.button === event.target);
+    if (list && editor.editable && toggleList(editor, list.kind, 'list')) view.focus();
+  }
+  function keepListSelection(event) {
+    if (listButtons.some(({ button }) => button === event.target)) keepSelection(event);
+  }
   function destroy() {
     surface.removeEventListener('click', handleCommentClick);
     surface.removeEventListener('keydown', handleCommentShortcut);
@@ -187,6 +248,9 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     comment.removeEventListener('click', startSelectionComment);
     formatting.removeEventListener('mousedown', keepSelection);
     formatting.removeEventListener('click', applyFormatting);
+    blockStyle.removeEventListener('change', applyBlockStyle);
+    blockFormatting.removeEventListener('mousedown', keepListSelection);
+    blockFormatting.removeEventListener('click', applyListStyle);
     unsubscribe();
     onCommentOrder?.([]);
     view?.destroy();
@@ -213,6 +277,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       }
       [data-fountain-outline-build] .fountain-outline-formatting:not([hidden]) {
         display: inline-flex;
+        flex-wrap: wrap;
         gap: .25rem;
         margin-inline-start: .75rem;
       }
@@ -220,7 +285,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
         margin-inline-start: .75rem;
       }
       [data-fountain-outline-build] .fountain-outline-comment-action,
-      [data-fountain-outline-build] .fountain-outline-formatting button {
+      [data-fountain-outline-build] .fountain-outline-formatting :is(button, select) {
         padding: .3rem .6rem;
         border: 1px solid currentColor;
         border-radius: .3rem;
@@ -233,7 +298,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       }
     `;
     owner.head.append(style);
-    host.replaceChildren(status, formatting, comment, surface);
+    host.replaceChildren(status, formatting, blockFormatting, comment, surface);
     view = new EditorView(surface, editor);
     view.dom.setAttribute('aria-label', 'Fountain document body');
     surface.addEventListener('click', handleCommentClick);
@@ -242,6 +307,9 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     comment.addEventListener('click', startSelectionComment);
     formatting.addEventListener('mousedown', keepSelection);
     formatting.addEventListener('click', applyFormatting);
+    blockStyle.addEventListener('change', applyBlockStyle);
+    blockFormatting.addEventListener('mousedown', keepListSelection);
+    blockFormatting.addEventListener('click', applyListStyle);
     updateAccess();
     updateFormatting();
     publishCommentOrder(doc);
