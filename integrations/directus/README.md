@@ -79,7 +79,15 @@ Use `table`, `tr`, `th` or `td` to target parts of a Directus table. For example
 
 In Directus 12.7.0 and desktop Chromium, stock and Fountain applied a table class, a subtotal row attribute, and a visible green review style to a header spanning two columns and a body cell spanning two rows. Both saved identical HTML, including 120 px and 80 px column widths. Fountain reopened the stock item, cleared only the header style, used undo and redo, and saved. Stock reopened the result and edited the merged body cell. Run `node integrations/directus/audit-stock.mjs --table-formats` after building the extension. [Build identities and saved HTML](../../artifacts/directus-handover/4551deee-d00f-4c3e-b569-8278d9e3b123/report.json) · [Stock field](../../artifacts/directus-handover/4551deee-d00f-4c3e-b569-8278d9e3b123/stock-table-formats.png) · [Fountain field](../../artifacts/directus-handover/4551deee-d00f-4c3e-b569-8278d9e3b123/fountain-table-formats.png)
 
-Table-style commands currently target grids in the stock Directus HTML format. Other table encodings, custom media formats and contributed rich-text extensions remain outside this comparison.
+Table-style commands currently target grids in the stock Directus HTML format.
+
+### Named media styles
+
+In the HTML field’s **Interface** settings, give a style the title **Release figure**, the selector `figure` and the class `release-figure`. In the editor, click inside the figure and choose **Styles → Release figure**. Directus project CSS can then target `.richtext-content figure.release-figure` in either editor. Use `img` to style the image itself or `figcaption` for its caption. The same menu supports `audio`, `video` and `iframe`. Use the Image or Media drawer to change content such as alternative text or video width.
+
+Both editors saved identical HTML for a styled inline image, a linked image with a formatted caption, native audio and video, and a titled frame. Project CSS displayed the figure border and caption color in both fields. Fountain reopened the stock item, edited the image description and video width, and retained the frame’s title and sandboxed editor preview. After rollback, both recordings played in the stock editor and a further caption edit preserved the media attributes. Run `node integrations/directus/audit-stock.mjs --media-formats` after building the adapter. [Build identities and saved HTML](../../artifacts/directus-handover/2286cbbb-e94e-4b8e-9611-262f6e0dfd71/report.json) · [Stock field](../../artifacts/directus-handover/2286cbbb-e94e-4b8e-9611-262f6e0dfd71/stock-media-formats.png) · [Fountain field](../../artifacts/directus-handover/2286cbbb-e94e-4b8e-9611-262f6e0dfd71/fountain-media-formats.png)
+
+Contributed Directus rich-text extensions have a separate integration contract and remain unverified.
 
 ### Field font and selected text
 

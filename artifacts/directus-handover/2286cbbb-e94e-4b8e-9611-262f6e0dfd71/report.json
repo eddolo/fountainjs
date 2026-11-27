@@ -1,0 +1,32 @@
+{
+  "passed": true,
+  "version": "12.7.0",
+  "revision": "3e3bdddd20bc5f80200452d2b1aad4e3029c95e4",
+  "image": "directus/directus@sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "source": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review.</p>",
+  "expected": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved.</p>",
+  "imageId": "sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "fieldInterface": "input-rich-text-html",
+  "browser": "151.0.7922.34",
+  "fountain": {
+    "buildId": "2051e8a8a9e9c4df0bd2bceabfb001b294d72b1ab7eb6d068d43bcd4a040e2a1",
+    "bundleSHA256": "a45b16533e7cf48ab949b920069b24f830274cc705c6373dea684e6615d7660c",
+    "repositoryHead": "c7b38a565c4819a6c9533678c29ef2844377a4e0"
+  },
+  "mediaFormats": {
+    "stock": {
+      "id": 2,
+      "html": "<p>Key <img class=\"approved-art\" title=\"Approved artwork\" src=\"/assets/eeefbe20-e1af-4db1-bdb3-00e0b18065f3?width=160&amp;height=24\" alt=\"Inline legend\"></p><figure class=\"release-figure\"><a href=\"/release\"><img class=\"approved-art\" title=\"Approved artwork\" src=\"/assets/eeefbe20-e1af-4db1-bdb3-00e0b18065f3?width=160&amp;height=24\" alt=\"Release legend\"></a><figcaption data-kind=\"credit\">Release <strong>legend</strong></figcaption></figure><video class=\"reviewed-clip\" width=\"160\" height=\"90\" controls=\"\"><source src=\"/assets/605908a1-77cf-43fd-94cf-5cce2b69fba0\" type=\"video/webm\"></video><audio class=\"reviewed-clip\" controls=\"\"><source src=\"/assets/f88450f5-02ab-4e4e-a42e-0fbac092502a\" type=\"audio/wav\"></audio><iframe class=\"reference\" title=\"Release key\" src=\"/assets/eeefbe20-e1af-4db1-bdb3-00e0b18065f3?width=160\" width=\"180\" height=\"60\"></iframe><p>Notes</p>"
+    },
+    "fountain": {
+      "id": 3,
+      "html": "<p>Key <img class=\"approved-art\" title=\"Approved artwork\" src=\"/assets/eeefbe20-e1af-4db1-bdb3-00e0b18065f3?width=160&amp;height=24\" alt=\"Inline legend\"></p><figure class=\"release-figure\"><a href=\"/release\"><img class=\"approved-art\" title=\"Approved artwork\" src=\"/assets/eeefbe20-e1af-4db1-bdb3-00e0b18065f3?width=160&amp;height=24\" alt=\"Release legend\"></a><figcaption data-kind=\"credit\">Release <strong>legend</strong></figcaption></figure><video class=\"reviewed-clip\" width=\"160\" height=\"90\" controls=\"\"><source src=\"/assets/605908a1-77cf-43fd-94cf-5cce2b69fba0\" type=\"video/webm\"></video><audio class=\"reviewed-clip\" controls=\"\"><source src=\"/assets/f88450f5-02ab-4e4e-a42e-0fbac092502a\" type=\"audio/wav\"></audio><iframe class=\"reference\" title=\"Release key\" src=\"/assets/eeefbe20-e1af-4db1-bdb3-00e0b18065f3?width=160\" width=\"180\" height=\"60\"></iframe><p>Notes</p>"
+    },
+    "rollback": "<p>Key <img class=\"approved-art\" title=\"Approved artwork\" src=\"/assets/eeefbe20-e1af-4db1-bdb3-00e0b18065f3?width=160&amp;height=24\" alt=\"Inline legend\"></p><figure class=\"release-figure\"><a href=\"/release\"><img class=\"approved-art\" title=\"Approved artwork\" src=\"/assets/eeefbe20-e1af-4db1-bdb3-00e0b18065f3?width=160&amp;height=24\" alt=\"Release diagram\"></a><figcaption data-kind=\"credit\">Final Release <strong>legend</strong></figcaption></figure><video class=\"reviewed-clip\" width=\"240\" height=\"90\" controls=\"\"><source src=\"/assets/605908a1-77cf-43fd-94cf-5cce2b69fba0\" type=\"video/webm\"></video><audio class=\"reviewed-clip\" controls=\"\"><source src=\"/assets/f88450f5-02ab-4e4e-a42e-0fbac092502a\" type=\"audio/wav\"></audio><iframe class=\"reference\" title=\"Release key\" src=\"/assets/eeefbe20-e1af-4db1-bdb3-00e0b18065f3?width=160\" width=\"180\" height=\"60\"></iframe><p>Notes</p>"
+  },
+  "stage": "complete",
+  "editorChunk": {
+    "path": "/admin/assets/input-rich-text-html-BYwQ77hj.js",
+    "sha256": "edf141a4f2da3f48b12a590b78a32039579a6183cfa78632b33a6ed5f7aaf9f2"
+  }
+}
