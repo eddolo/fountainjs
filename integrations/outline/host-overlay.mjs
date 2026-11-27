@@ -25,6 +25,10 @@ editor = replaceOnce(editor, '  const documentId = props.id;', `  const document
   const useFountain = useLocationSelector(
     ({ search }) => new URLSearchParams(search).get("editor") === "fountain"
   );`);
+editor = replaceOnce(editor, `    if ((!hasLocalPersistence || isLocalSynced) && isRemoteSynced) {`,
+  `    if (!useFountain && (!hasLocalPersistence || isLocalSynced) && isRemoteSynced) {`);
+editor = replaceOnce(editor, '[hasLocalPersistence, isLocalSynced, isRemoteSynced]);',
+  '[hasLocalPersistence, isLocalSynced, isRemoteSynced, useFountain]);');
 editor = replaceOnce(editor, '  // while the collaborative document is loading', `  if (useFountain) {
     return (
       <Suspense fallback={<p role="status">Loading the Outline document…</p>}>
@@ -33,7 +37,7 @@ editor = replaceOnce(editor, '  // while the collaborative document is loading',
           documentId={documentId}
           room={ydoc}
           provider={remoteProvider}
-          ready={isRemoteSynced}
+          ready={(!hasLocalPersistence || isLocalSynced) && isRemoteSynced}
           editable={!props.readOnly && !editorVersionBehind}
           onOpenComment={props.onClickCommentMark}
           onCreateComment={props.onCreateCommentMark}
@@ -41,6 +45,7 @@ editor = replaceOnce(editor, '  // while the collaborative document is loading',
           userId={props.userId}
           onInit={props.onInit}
           onDestroy={props.onDestroy}
+          onSynced={onSynced}
         />
       </Suspense>
     );
@@ -58,6 +63,7 @@ context = replaceOnce(context, 'class DocumentContext {', `interface FountainBod
   empty: boolean;
   read: () => ProsemirrorData | undefined;
   focus: () => void;
+  restore: (data: ProsemirrorData) => boolean;
 }
 
 class DocumentContext {
@@ -138,6 +144,34 @@ save = replaceOnce(save, `            pathname: documentEditPath(savedDocument),
             search: fountain ? "?editor=fountain" : undefined,
 `);
 save = replaceOnce(save, '[document, editorRef, history, sidebarContext, ui]', '[document, editorRef, fountain, history, sidebarContext, ui]');
+save = replaceOnce(save, `      const editor = editorRef.current;
+
+      if (!editor) {
+        return;
+      }
+
+      const { view, schema } = editor;
+      const sel = selection ?? TextSelection.near(view.state.doc.resolve(0));
+      const doc = Node.fromJSON(
+        schema,
+        ProsemirrorHelper.replaceTemplateVariables(template.data, auth.user!)
+      );
+
+      if (doc) {
+        view.dispatch(
+          view.state.tr.setSelection(sel).replaceSelectionWith(doc)
+        );
+      }`, `      const editor = editorRef.current;
+      const body = documentContext.fountainBody;
+      if (!editor && (body?.documentId !== document.id || template instanceof Template || selection)) return;
+      const data = ProsemirrorHelper.replaceTemplateVariables(template.data, auth.user!);
+      if (editor) {
+        const { view, schema } = editor;
+        const sel = selection ?? TextSelection.near(view.state.doc.resolve(0));
+        const doc = Node.fromJSON(schema, data);
+        if (doc) view.dispatch(view.state.tr.setSelection(sel).replaceSelectionWith(doc));
+      } else if (!body?.restore(data)) return;`);
+save = replaceOnce(save, '[auth, document, editorRef]', '[auth, document, documentContext, editorRef]');
 save = replaceOnce(save, `      const isEditorEmpty =
         !currentDoc || ProsemirrorHelper.isEmpty(currentDoc);`, `      const currentFountain = documentContext.fountainBody;
       const isEditorEmpty = currentDoc ? ProsemirrorHelper.isEmpty(currentDoc)
@@ -165,7 +199,74 @@ titleEditor = replaceOnce(titleEditor, `    if (editorRef.current) {
       documentContext.fountainBody.focus();
     }
   }, [documentContext, document.id]);`);
+titleEditor = replaceOnce(titleEditor, `                : documentHistoryPath(document as Document),
+            state: { sidebarContext },`, `                : documentHistoryPath(document as Document),
+            search: params.get("editor") === "fountain" ? "?editor=fountain" : undefined,
+            state: { sidebarContext },`);
 await writeFile(titleEditorFile, titleEditor);
+
+const revisionActionFile = 'app/actions/definitions/revisions.tsx';
+let revisionAction = await readFile(revisionActionFile, 'utf8');
+revisionAction = replaceOnce(revisionAction, `      pathname: document.path,
+      state: { restore: true, revisionId },`, `      pathname: document.path,
+      search: new URLSearchParams(context.location.search).get("editor") === "fountain" ? "?editor=fountain" : undefined,
+      state: { restore: true, revisionId },`);
+await writeFile(revisionActionFile, revisionAction);
+
+const sceneFile = join(document, 'Document.tsx');
+let scene = await readFile(sceneFile, 'utf8');
+scene = replaceOnce(scene, `    if (!editor) {
+      return;
+    }
+
+    // Highlight search term when navigating from search results
+    const params = new URLSearchParams(history.location.search);
+    const searchTerm = params.get("q");
+    if (searchTerm) {`, `    const params = new URLSearchParams(history.location.search);
+    const source = documentContext.fountainBody;
+    const fountain = params.get("editor") === "fountain" && source?.documentId === document.id ? source : undefined;
+    if (!editor && !fountain) return;
+
+    // Highlight search term when navigating from search results
+    const searchTerm = params.get("q");
+    if (searchTerm && editor) {`);
+scene = replaceOnce(scene, `    history.replace(document.path, {
+      ...history.location.state,
+      restore: undefined,
+      revisionId: undefined,
+    });`, `    history.replace({
+      pathname: document.path,
+      search: fountain ? "?editor=fountain" : undefined,
+      state: { ...history.location.state, restore: undefined, revisionId: undefined },
+    });`);
+scene = replaceOnce(scene, `    const response = await client.post("/revisions.info", {
+      id: revisionId,
+    });
+
+    if (response) {
+      await replaceSelection(
+        response.data,
+        new AllSelection(editor.view.state.doc)
+      );
+      toast.success(t("Document restored"));
+    }
+  }, [replaceSelection, t, history, document.path]);`, `    try {
+      const response = await client.post("/revisions.info", { id: revisionId });
+      if (fountain && documentContext.fountainBody?.restore !== fountain.restore) return;
+      if (response?.data?.documentId !== document.id || response.data.deletedAt) return;
+      const saved = replaceSelection(response.data, editor ? new AllSelection(editor.view.state.doc) : undefined);
+      if (!saved && fountain) {
+        toast.error("This revision could not be restored in Fountain.");
+        return;
+      }
+      await saved;
+      toast.success(t("Document restored"));
+    } catch (error) {
+      if (!fountain) throw error;
+      toast.error("This revision could not be restored in Fountain.");
+    }
+  }, [replaceSelection, t, history, document.id, document.path, documentContext]);`);
+await writeFile(sceneFile, scene);
 
 const sidebarFile = join(document, 'Comments', 'Comments.tsx');
 let sidebar = await readFile(sidebarFile, 'utf8');

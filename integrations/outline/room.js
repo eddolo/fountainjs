@@ -2,6 +2,7 @@ import * as Y from 'yjs';
 import { AddMarkRangeStep, AddMarkStep, RemoveMarkRangeStep, RemoveMarkStep,
   ReplaceNodeStep, ReplaceRangeStep, ReplaceTextRangeStep, ReplaceTextStep, Selection, resolveDocumentPoint } from '../../src/core';
 import { SplitNodeStep } from '../../src/core/transaction/split-node-step';
+import { ReplaceDocumentStep } from '../../src/core/transaction/replace-document-step';
 import { SetBlockTypeStep } from '../../src/core/transaction/set-block-type-step';
 import { RestructureChildrenStep } from '../../src/core/transaction/restructure-children-step';
 import { getTextRangeSegments } from '../../src/core/transaction/path';
@@ -62,6 +63,7 @@ const roomAt = (fragment, path) => path.reduce((parent, index) => parent?.get(in
 const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 const textBlock = node => node.type.name === 'paragraph' || node.type.name === 'heading';
 export const OUTLINE_PASTE = 'outline:paste';
+export const OUTLINE_REVISION = 'outline:revision';
 
 function inlineOffset(block, index, offset) {
   return block.content.slice(0, index).reduce((position, child) => position + (child.isText ? child.text.length : 1), offset);
@@ -569,6 +571,9 @@ export function prepareOutlineTransaction(room, transaction) {
     const block = modelAt(before, first.path.slice(0, -1));
     const offset = inlineOffset(block, first.path.at(-1), 0);
     apply = prepareRangeProjection(fragment, before, transaction.doc, commentKeys, { block, offset }, { block, offset: offset + 1 });
+  } else if (transaction.steps.length === 1 && first instanceof ReplaceDocumentStep && transaction.getMeta(OUTLINE_REVISION) === true) {
+    const { path, start, old, next } = changedSiblings(before, transaction.doc);
+    apply = prepareBlockChildren(roomAt(fragment, path), start, old, next, commentKeys);
   } else if (transaction.steps.every(isMarkChange))
     apply = prepareMarkChanges(fragment, before, transaction.steps, commentKeys);
   else if (transaction.steps.every(step => step instanceof SetBlockTypeStep))

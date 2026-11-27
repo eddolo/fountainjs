@@ -1,8 +1,9 @@
 import { WebSocketStatus } from "@hocuspocus/provider";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { v4 as uuidv4 } from "uuid";
 import type { Doc } from "yjs";
 import type { CommentAnchor } from "@shared/editor/commands/comment";
+import type { ProsemirrorData } from "@shared/types";
 import { useDocumentContext } from "~/components/DocumentContext";
 import { useLocationSelector } from "~/hooks/useLocationSelector";
 import type { CollaborationProvider } from "~/utils/multiplayer/CollaborationProvider";
@@ -20,6 +21,7 @@ interface Props {
   userId?: string;
   onInit?: () => void;
   onDestroy?: () => void;
+  onSynced?: () => Promise<void>;
 }
 
 /** Renders the document body using the room owned by Outline's MultiplayerEditor. */
@@ -35,6 +37,7 @@ export function FountainDocumentBody({
   userId,
   onInit,
   onDestroy,
+  onSynced,
 }: Props) {
   const host = useRef<HTMLElement>(null);
   const { setFountainCommentOrder, setFountainBody, clearFountainBody } = useDocumentContext();
@@ -58,6 +61,7 @@ export function FountainDocumentBody({
     }
     const read = () => surface.current?.readDocument();
     const focus = () => surface.current?.focus();
+    const restore = (value: ProsemirrorData) => surface.current?.restoreDocument(value) ?? false;
     try {
       const node = host.current;
       surface.current = mountOutlineRoom(node, {
@@ -66,7 +70,7 @@ export function FountainDocumentBody({
         nonce: node.ownerDocument.querySelector<HTMLScriptElement>("script[nonce]")?.nonce,
         openComment: (id) => openComment.current?.(id),
         onCommentOrder: setFountainCommentOrder,
-        onBodyEmptyChange: (empty) => setFountainBody({ documentId, empty, read, focus }),
+        onBodyEmptyChange: (empty) => setFountainBody({ documentId, empty, read, focus, restore }),
       });
     } catch {
       clearFountainBody(read);
@@ -108,6 +112,11 @@ export function FountainDocumentBody({
       provider.off("status", updateAccess);
     };
   }, [provider, editable, ready]);
+
+  const onSyncedEvent = useEffectEvent(() => onSynced?.());
+  useEffect(() => {
+    if (ready && surface.current) void onSyncedEvent();
+  }, [documentId, room, ready]);
 
   return (
     <>

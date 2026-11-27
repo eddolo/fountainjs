@@ -55,6 +55,9 @@ if (overlappingRanges) assert.ok(mounted && !permissions && !comments && !create
 const draftPublication = process.argv.includes('--draft-publication');
 if (draftPublication) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges,
   'Use --draft-publication with an installed candidate in its own run');
+const restoreRevision = process.argv.includes('--restore-revision');
+if (restoreRevision) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication,
+  'Use --restore-revision with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -228,8 +231,19 @@ try {
   report.stage = 'create a collection and seed a document through the authenticated API';
   const collection = await author.api('collections.create', { name: 'Engineering handoffs', permission: permissions ? null : 'read_write' });
   const document = await author.api('documents.create', {
-    title: 'Release handoff', text: '## Checks\n\nReady for review.', collectionId: collection.id, publish: !draftPublication,
+    title: 'Release handoff', text: '## Checks\n\n' + (restoreRevision ? '**Ready for review.**' : 'Ready for review.'),
+    collectionId: collection.id, publish: !draftPublication,
   });
+  const listRevisions = () => author.api('revisions.list', { documentId: document.id });
+  let originalRevision;
+  if (restoreRevision) {
+    report.stage = 'wait for Outline to record its first real revision';
+    await expect.poll(async () => (await listRevisions()).length, { timeout: 30_000 }).toBeGreaterThan(0);
+    const [earliest] = await listRevisions();
+    originalRevision = await author.api('revisions.info', { id: earliest.id });
+    assert.equal(originalRevision.documentId, document.id);
+    assert.match(originalRevision.text, /\*\*Ready for review\.\*\*/);
+  }
   report.stage = 'edit the stock document and wait for persisted structured content';
   await author.page.goto(new URL(document.url, outline).href);
   const editor = author.page.locator('.ProseMirror[contenteditable=true]').filter({ hasText: 'Ready for review.' });
@@ -255,7 +269,45 @@ try {
     const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
-  if (draftPublication) {
+  if (restoreRevision) {
+    report.stage = 'open the historical revision and use Outline’s native restore command';
+    const actor = await signIn();
+    const url = new URL(document.url, outline);
+    const history = new URL(url);
+    history.pathname += '/history/' + originalRevision.id;
+    history.searchParams.set('editor', 'fountain');
+    await actor.page.goto(history.href);
+    await expect(actor.page.locator('.ProseMirror strong').filter({ hasText: 'Ready for review.' })).toBeVisible();
+    await expect(actor.page.locator('[data-fountain-outline-build]')).toHaveCount(0);
+    const restore = actor.page.getByText('Restore', { exact: true });
+    await expect(restore).toBeVisible();
+    await restore.click();
+    await expect.poll(() => new URL(actor.page.url()).pathname).toBe(url.pathname);
+    assert.equal(new URL(actor.page.url()).searchParams.get('editor'), 'fountain');
+    const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    const paragraph = fountain.locator('.fountain-editor p');
+    const previous = expected;
+    expected = 'Ready for review.';
+    await expect(paragraph).toHaveText(expected);
+    await expect(paragraph.locator('strong')).toHaveText(expected);
+    await expect.poll(async () => (await read(author)).data, { timeout: 30_000 }).toEqual(originalRevision.data);
+    await expect(author.page.locator('.ProseMirror p')).toHaveText(expected, { timeout: 20_000 });
+
+    report.stage = 'undo and redo the restore while keeping the history entry intact';
+    await paragraph.click();
+    await actor.page.keyboard.press('Control+z');
+    await expect(paragraph).toHaveText(previous);
+    await expect(author.page.locator('.ProseMirror p')).toHaveText(previous, { timeout: 20_000 });
+    await actor.page.keyboard.press('Control+Shift+z');
+    await expect(paragraph).toHaveText(expected);
+    await expect.poll(async () => (await read(author)).data, { timeout: 30_000 }).toEqual(originalRevision.data);
+    assert.deepEqual(await actor.api('revisions.info', { id: originalRevision.id }), originalRevision);
+    await actor.page.screenshot({ path: join(out, 'fountain-restored-revision.png') });
+    report.restoreRevision = { revisionId: originalRevision.id, restoredNativeRevision: true, undoRedo: true,
+      restoredFormatting: true, historyEntryUnchanged: true, retainedEditorAfterRestore: true };
+    await actor.context.close();
+  } else if (draftPublication) {
     report.stage = 'open the unpublished Outline draft in Fountain';
     assert.ok(!(await read(author)).publishedAt);
     const actor = await signIn();
@@ -1437,6 +1489,11 @@ try {
   report.savedAfterRestart = saved.data;
   assert.equal(saved.collectionId, collection.id);
   assert.deepEqual(saved.data, beforeRestart.data);
+  if (restoreRevision) {
+    assert.deepEqual(saved.data, originalRevision.data);
+    assert.deepEqual(await reopened.api('revisions.info', { id: originalRevision.id }), originalRevision);
+    report.restoreRevision.restoredBodyAndHistorySurvivedRollback = true;
+  }
   if (draftPublication) {
     assert.equal(saved.title, report.draftPublication.title);
     assert.ok(saved.publishedAt);

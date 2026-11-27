@@ -23,6 +23,7 @@ interface Options extends Partial<Access> {
 interface OutlineSurface {
   destroy(): void;
   readDocument(): ProsemirrorData | undefined;
+  restoreDocument(value: ProsemirrorData): boolean;
   focus(): void;
   setAccess(access: Access): void;
   setCommentAction(action?: (anchor: OutlineCommentAnchor) => void): void;

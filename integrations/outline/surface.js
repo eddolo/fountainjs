@@ -3,8 +3,8 @@ import { COLLABORATION_REMOTE_META, createCoreCollaborationExtension } from '../
 import { EditorView } from '../../src/view';
 import styles from '../../src/styles.css?inline';
 import { createOutlineCommentAnchor, outlineCommentSelection } from './comment-anchor';
-import { outlineSchema, writeOutlineDocument } from './document';
-import { OUTLINE_PASTE, captureOutlineCaret, createOutlineUndoManager, isOutlineInlineTyping,
+import { outlineSchema, readOutlineDocument, writeOutlineDocument } from './document';
+import { OUTLINE_PASTE, OUTLINE_REVISION, captureOutlineCaret, createOutlineUndoManager, isOutlineInlineTyping,
   prepareOutlineTransaction, readOutlineRoom, resolveOutlineCaret } from './room';
 
 export const buildId = __FOUNTAIN_OUTLINE_BUILD__;
@@ -326,6 +326,26 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       destroy,
       readDocument() {
         return compatible && connected && editable ? writeOutlineDocument(editor.state.doc) : undefined;
+      },
+      restoreDocument(value) {
+        if (!editor.editable) return false;
+        const before = editor.state.doc;
+        try {
+          const saved = readOutlineDocument(value);
+          if (saved.eq(before)) return true;
+          const content = [...saved.content];
+          let prefix = 0;
+          while (prefix < before.childCount && content[prefix]?.eq(before.content[prefix])) {
+            content[prefix] = before.content[prefix];
+            prefix++;
+          }
+          let oldLast = before.childCount - 1;
+          for (let index = content.length - 1; index >= prefix && oldLast >= prefix && content[index].eq(before.content[oldLast]); index--, oldLast--)
+            content[index] = before.content[oldLast];
+          return editor.dispatch(editor.createTransaction().replaceDocument(saved.copy(content)).setMeta(OUTLINE_REVISION, true));
+        } catch {
+          return false;
+        }
       },
       focus() {
         if (editor.editable) view.focus('start');
