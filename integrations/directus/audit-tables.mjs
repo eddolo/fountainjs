@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { expect } from '@playwright/test';
+
+export async function checkTables({ api, collection, selectInterface, openItem, out, report }) {
+  const results = report.tables = {};
+  for (const side of ['stock', 'fountain']) {
+    await selectInterface(side === 'stock' ? 'input-rich-text-html' : 'fountain-rich-text-html', { toolbar: ['table', 'undo', 'redo'] });
+    const item = await api('/items/' + collection, { method: 'POST', body: JSON.stringify({ body: '<p>Estimate</p><p>End</p>' }) });
+    const route = '/admin/content/' + collection + '/' + item.id, resource = '/items/' + collection + '/' + item.id;
+    const { editor, context, page } = await openItem(side, route);
+    async function action(group, label) {
+      report.stage = side + ' ' + (label ?? 'choose table size');
+      const selection = await editor.evaluate(el => {
+        const node = el.ownerDocument.getSelection()?.anchorNode;
+        const cell = (node?.nodeType === 1 ? node : node?.parentElement)?.closest('td,th');
+        return cell ? [cell.parentElement.rowIndex, cell.cellIndex] : null;
+      });
+      (report.cellActions ??= []).push({ side, label, selection, rows: await editor.locator('tr').allTextContents() });
+      if (side === 'stock') {
+        await page.locator('.wysiwyg .toolbar button:has([data-icon="table"])').click();
+        if (group) await page.locator('.v-list-item:visible').getByText(group, { exact: true }).hover();
+        if (label) await page.locator('.v-list-item:visible').getByText(label, { exact: true }).click();
+      } else await page.getByLabel('Table actions').selectOption(label ?? 'insert');
+    }
+    report.stage = side + ' insert a 2-row, 3-column table';
+    await editor.getByText('Estimate', { exact: true }).click();
+    await page.keyboard.press('End');
+    await action('Table');
+    if (side === 'stock') await page.getByRole('gridcell', { name: '3 × 2', exact: true }).click();
+    else {
+      await page.getByRole('spinbutton', { name: 'Rows' }).fill('2');
+      await page.getByRole('spinbutton', { name: 'Columns' }).fill('3');
+      await page.getByRole('button', { name: 'Insert table', exact: true }).click();
+    }
+    const rows = editor.locator('tr'), cells = rows.first().locator('td,th');
+    await expect(rows).toHaveCount(2);
+    await expect(cells).toHaveCount(3);
+    await page.keyboard.insertText('Design');
+    await expect(cells.first()).toHaveText('Design');
+    await rows.last().locator('td').last().click();
+    await page.keyboard.insertText('42');
+    await expect(rows.last().locator('td').last()).toHaveText('42');
+    report.stage = side + ' add and delete rows and columns around populated cells';
+    const named = (stock, fountain) => side === 'stock' ? stock : fountain;
+    await action('Row', named('Add Row Below','Add row below'));
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(1).locator('td').last()).toHaveText('42');
+    await rows.last().locator('td p').first().click({ position: { x: 2, y: 4 } });
+    await page.keyboard.insertText('Discard row');
+    await expect(rows.last().locator('td').first()).toHaveText('Discard row');
+    await action('Row', named('Delete Row','Delete row'));
+    await expect(rows).toHaveCount(2);
+    await expect(rows.last().locator('td').last()).toHaveText('42');
+    await cells.last().locator('p').click({ position: { x: 2, y: 4 } });
+    await action('Column', named('Add Column Right','Add column right'));
+    await expect(cells).toHaveCount(4);
+    await expect(cells.first()).toHaveText('Design');
+    await cells.last().locator('p').click({ position: { x: 2, y: 4 } });
+    await page.keyboard.insertText('Discard column');
+    await expect(cells.last()).toHaveText('Discard column');
+    await action('Column', named('Delete Column','Delete column'));
+    await expect(cells).toHaveCount(3);
+    await expect(rows.last().locator('td').last()).toHaveText('42');
+    await cells.first().click();
+    await action('Row', named('Toggle Header Row','Toggle header row'));
+    await expect(rows.first().locator('th')).toHaveCount(3);
+    await expect(rows.first().locator('th').first()).toHaveText('Design');
+    report.stage = side + ' delete table and undo, then save';
+    await cells.first().click();
+    await action(null, named('Delete Table','Delete table'));
+    await expect(rows).toHaveCount(0);
+    await page.keyboard.press('Control+z');
+    await expect(rows).toHaveCount(2);
+    await expect(editor.getByText('42', { exact: true })).toBeVisible();
+    await page.keyboard.press('Control+s');
+    await expect.poll(async () => (await api(resource)).body).toContain('42');
+    const saved = (await api(resource)).body;
+    results[side] = { item: item.id, saved };
+    await context.close();
+    const fresh = await openItem(side, route);
+    await expect(fresh.editor.locator('th').first()).toHaveText('Design');
+    await expect(fresh.editor.locator('td').last()).toHaveText('42');
+    await fresh.editor.screenshot({ path: join(out, side + '-tables.png') });
+    report.stage = side + ' drag a column boundary, save and measure the reopened width';
+    const first = fresh.editor.locator('th').first();
+    const before = await first.boundingBox();
+    assert.ok(before);
+    const x = before.x + before.width - 2, y = before.y + before.height - 6;
+    await fresh.page.mouse.move(x, y);
+    await fresh.page.mouse.down();
+    await fresh.page.mouse.move(x + 46, y, { steps: 8 });
+    await fresh.page.mouse.up();
+    await expect.poll(async () => (await first.boundingBox()).width - before.width).toBeGreaterThan(35);
+    await fresh.page.keyboard.press('Control+s');
+    await expect.poll(async () => (await api(resource)).body).toContain(' colwidth="');
+    const resized = (await api(resource)).body;
+    const width = Number(/ colwidth="(\d+)"/.exec(resized)?.[1]);
+    assert.ok(width > before.width + 35);
+    assert.equal(resized.split(' colwidth="' + width + '"').length - 1, 2);
+    results[side].resized = resized;
+    results[side].width = width;
+    await fresh.context.close();
+    const sized = await openItem(side, route);
+    const reopened = await sized.editor.locator('th').first().boundingBox();
+    assert.ok(Math.abs(reopened.width - width) < 2);
+    await sized.context.close();
+  }
+  assert.equal(results.fountain.saved, results.stock.saved);
+  report.stage = 'edit Fountain table after reverting to stock';
+  await selectInterface('input-rich-text-html');
+  const { item, resized } = results.fountain;
+  const fresh = await openItem('stock', '/admin/content/' + collection + '/' + item);
+  await fresh.editor.getByText('42', { exact: true }).click();
+  await fresh.page.keyboard.press('End');
+  await fresh.page.keyboard.insertText(' USD');
+  await fresh.page.keyboard.press('Control+s');
+  await expect.poll(async () => (await api('/items/' + collection + '/' + item)).body).toBe(resized.replace('42</p>', '42 USD</p>'));
+  results.rollback = 'Stock reopened the table and saved an edit to its last cell';
+  await fresh.context.close();
+}

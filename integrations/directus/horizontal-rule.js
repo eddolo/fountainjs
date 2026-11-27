@@ -5,11 +5,11 @@ export function insertHorizontalRule(editor) {
   return insertStandaloneBlock(editor, editor.state.schema.node('horizontal_rule'));
 }
 
-export function insertStandaloneBlock(editor, node) {
+export function insertStandaloneBlock(editor, node, caretInside) {
   if (!editor.editable) return false;
   const { schema, selection } = editor.state;
   if (selection.kind !== 'text') return insertDocument(editor, schema.topNodeType.create({}, [node]));
-  if (!selection.isCollapsed) return editor.runCommandBatch(() => deleteSelection(editor) && insertStandaloneBlock(editor, node));
+  if (!selection.isCollapsed) return editor.runCommandBatch(() => deleteSelection(editor) && insertStandaloneBlock(editor, node, caretInside));
 
   const { doc } = editor.state;
   const blockPath = selection.path.slice(0, -1);
@@ -38,6 +38,10 @@ export function insertStandaloneBlock(editor, node) {
   }
   const transaction = editor.createTransaction().replaceNode(blockPath, replacement);
   try { schema.validate(transaction.doc); } catch { return false; }
+  if (caretInside) {
+    transaction.setSelection(Selection.cursor([...containerPath, followingIndex - 1, ...caretInside], 0));
+    return editor.dispatch(transaction);
+  }
   const first = getTextLeaves(following)[0];
   if (!first) return false;
   transaction.setSelection(Selection.cursor([...containerPath, followingIndex, ...first.path], 0));

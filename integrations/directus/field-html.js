@@ -1,6 +1,7 @@
 import { StarterKit } from '../../src/index';
 import { renderHTMLSourceFragment } from '../../src/core/exporters/html-exporter';
 import { storedMediaFrame } from './media';
+import { renderDirectusTable } from './tables';
 import { htmlCommentSource } from '../../src/core/html-comment';
 
 // Directus stores an explicit direction independently of CSS alignment.
@@ -37,6 +38,8 @@ export const directedTextBlocks = {
 const directusProjection = {
   opaque: () => false,
   render(node) {
+    if (node.type.name === 'table' && node.attrs.directusGrid)
+      return renderDirectusTable(node, block => renderHTMLSourceFragment(block, directusProjection));
     if (node.type.name === 'directus_page_break') return htmlCommentSource(node.attrs.marker);
     if (node.type.name === 'directus_media' && node.attrs.tag === 'iframe') return storedMediaFrame(node.attrs);
   },
