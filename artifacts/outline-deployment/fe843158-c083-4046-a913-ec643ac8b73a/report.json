@@ -1,0 +1,221 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "21d69385ceb879d68297d0f3900c4300b085c3a7fbea96bd51b89ff86fe9edb9",
+    "bundleSHA256": "2c6c3d7b4e8da41c9ea2c5a51523cb9070002e140d06ab7add0a577716f1596b",
+    "frontendSHA256": "8f89aed56f762b9639f8a1db4502f5fe6ed814f0d4dc62f4b0fbff73b7b63e22",
+    "source": "617d150b58170e99f4dd7d358ea78c8b6a061c80",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "browser": "151.0.7922.34",
+  "browserChannel": "chromium",
+  "pdfPreviewHeaders": {
+    "disposition": "inline; filename=\"release-proof.pdf\"",
+    "frameOptions": null
+  },
+  "pdfPreviewMessages": [],
+  "attachments": {
+    "stockPdf": true,
+    "nativePreview": true,
+    "embedsSetting": true,
+    "fountainFileUpload": true,
+    "downloadedExactBytes": true,
+    "stockSawRenamedFile": true,
+    "deletionUndo": true,
+    "fountainPdfPainted": true,
+    "reopenedAfterRollback": true,
+    "stockPdfPainted": true
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Ready for review. Confirmed by the release owner.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "attachment",
+        "attrs": {
+          "id": null,
+          "href": "/api/attachments.redirect?id=c54525c4-6aa4-4ac8-8ecb-f07962318695",
+          "size": 58,
+          "title": "Handoff checklist.txt",
+          "width": null,
+          "height": null,
+          "preview": false,
+          "contentType": "text/plain"
+        }
+      },
+      {
+        "type": "attachment",
+        "attrs": {
+          "id": null,
+          "href": "/api/attachments.redirect?id=ac351317-2c52-44bd-8b0f-c8fcf6bdcfad",
+          "size": 26090,
+          "title": "release-proof.pdf",
+          "width": null,
+          "height": null,
+          "preview": true,
+          "contentType": "application/pdf"
+        }
+      },
+      {
+        "type": "paragraph"
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Ready for review. Confirmed by the release owner.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "attachment",
+        "attrs": {
+          "id": null,
+          "href": "/api/attachments.redirect?id=c54525c4-6aa4-4ac8-8ecb-f07962318695",
+          "size": 58,
+          "title": "Handoff checklist.txt",
+          "width": null,
+          "height": null,
+          "preview": false,
+          "contentType": "text/plain"
+        }
+      },
+      {
+        "type": "attachment",
+        "attrs": {
+          "id": null,
+          "href": "/api/attachments.redirect?id=ac351317-2c52-44bd-8b0f-c8fcf6bdcfad",
+          "size": 26090,
+          "title": "release-proof.pdf",
+          "width": null,
+          "height": null,
+          "preview": true,
+          "contentType": "application/pdf"
+        }
+      },
+      {
+        "type": "paragraph"
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "AwqIrofoCgCEo8TyJxwgIENvbmZpcm1lZCBieSB0aGUgcmVsZWFzZSBvd25lci6Ho8TyJwoDCXBhcmFncmFwaAcAiK6H6AogBgEAiK6H6AohAcejxPInCoiuh+gKIAMKYXR0YWNobWVudCgAiK6H6AojBGhyZWYBd0EvYXBpL2F0dGFjaG1lbnRzLnJlZGlyZWN0P2lkPWFjMzUxMzE3LTJjNTItNDRiZC04YjBmLWM4ZmNmNmJkY2ZhZCgAiK6H6AojBXRpdGxlAXcRcmVsZWFzZS1wcm9vZi5wZGYoAIiuh+gKIwRzaXplAX2qlwMoAIiuh+gKIwdwcmV2aWV3AXgoAIiuh+gKIwtjb250ZW50VHlwZQF3D2FwcGxpY2F0aW9uL3BkZgqkq4nDBQDHo8TyJwqIrofoCiMDCmF0dGFjaG1lbnQoAKSricMFAAJpZAF+KACkq4nDBQAEaHJlZgF3QS9hcGkvYXR0YWNobWVudHMucmVkaXJlY3Q/aWQ9YzU0NTI1YzQtNmFhNC00YWM4LThlY2ItZjA3OTYyMzE4Njk1IQCkq4nDBQAFdGl0bGUBKACkq4nDBQAEc2l6ZQF9OigApKuJwwUAB3ByZXZpZXcBeSgApKuJwwUABXdpZHRoAX4oAKSricMFAAZoZWlnaHQBfigApKuJwwUAC2NvbnRlbnRUeXBlAXcKdGV4dC9wbGFpbqikq4nDBQMBdxVIYW5kb2ZmIGNoZWNrbGlzdC50eHQIo8TyJwAHAQdkZWZhdWx0AwdoZWFkaW5nBwCjxPInAAYEAKPE8icBBkNoZWNrcygAo8TyJwAFbGV2ZWwBfQIoAKPE8icACWNvbGxhcHNlZAF/h6PE8icAAwlwYXJhZ3JhcGgHAKPE8icKBgQAo8TyJwsRUmVhZHkgZm9yIHJldmlldy4CiK6H6AoBIgGkq4nDBQEDAQ=="
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "text": "Checks",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Ready for review. Confirmed by the release owner.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "attachment",
+          "attrs": {
+            "id": null,
+            "href": "/api/attachments.redirect?id=c54525c4-6aa4-4ac8-8ecb-f07962318695",
+            "size": 58,
+            "title": "Handoff checklist.txt",
+            "width": null,
+            "height": null,
+            "preview": false,
+            "contentType": "text/plain"
+          }
+        },
+        {
+          "type": "attachment",
+          "attrs": {
+            "id": null,
+            "href": "/api/attachments.redirect?id=ac351317-2c52-44bd-8b0f-c8fcf6bdcfad",
+            "size": 26090,
+            "title": "release-proof.pdf",
+            "width": null,
+            "height": null,
+            "preview": true,
+            "contentType": "application/pdf"
+          }
+        },
+        {
+          "type": "paragraph"
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}

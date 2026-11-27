@@ -1,0 +1,224 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "nativeUpload": true,
+    "fountainUpload": true,
+    "hostedBytesUnchanged": true,
+    "existingImageMetadataPreserved": true,
+    "captionAndLayoutUndoRedo": true,
+    "stockSawBothImages": true,
+    "bothLoadedAfterRollback": true
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "21d69385ceb879d68297d0f3900c4300b085c3a7fbea96bd51b89ff86fe9edb9",
+    "bundleSHA256": "2c6c3d7b4e8da41c9ea2c5a51523cb9070002e140d06ab7add0a577716f1596b",
+    "frontendSHA256": "8f89aed56f762b9639f8a1db4502f5fe6ed814f0d4dc62f4b0fbff73b7b63e22",
+    "source": "617d150b58170e99f4dd7d358ea78c8b6a061c80",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "browser": "151.0.7922.34",
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Ready for review. Confirmed by the release owner.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "image",
+            "attrs": {
+              "alt": "Fountain upload",
+              "src": "/api/attachments.redirect?id=202532b0-ae1b-4a6a-b03f-acc268dafcb7",
+              "title": null,
+              "source": null,
+              "layoutClass": null
+            }
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "image",
+            "attrs": {
+              "alt": "Stock deployment diagram",
+              "src": "/api/attachments.redirect?id=6693e372-2f21-4af3-8061-f698294c0fe8",
+              "title": null,
+              "width": 400,
+              "height": 60,
+              "source": null,
+              "layoutClass": "right-50"
+            }
+          }
+        ]
+      },
+      {
+        "type": "paragraph"
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Ready for review. Confirmed by the release owner.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "image",
+            "attrs": {
+              "alt": "Fountain upload",
+              "src": "/api/attachments.redirect?id=202532b0-ae1b-4a6a-b03f-acc268dafcb7",
+              "title": null,
+              "source": null,
+              "layoutClass": null
+            }
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "image",
+            "attrs": {
+              "alt": "Stock deployment diagram",
+              "src": "/api/attachments.redirect?id=6693e372-2f21-4af3-8061-f698294c0fe8",
+              "title": null,
+              "width": 400,
+              "height": 60,
+              "source": null,
+              "layoutClass": "right-50"
+            }
+          }
+        ]
+      },
+      {
+        "type": "paragraph"
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "AwzVqP+iCQAhAMDGgO0IIgNhbHQBIQDAxoDtCCILbGF5b3V0Q2xhc3MBqNWo/6IJAAF3GFN0b2NrIGRlcGxveW1lbnQgZGlhZ3JhbajVqP+iCQEBdwhyaWdodC01MMehl6EyCsDGgO0IIQMJcGFyYWdyYXBoBwDVqP+iCQQDBWltYWdlKADVqP+iCQUDc3JjAXdBL2FwaS9hdHRhY2htZW50cy5yZWRpcmVjdD9pZD0yMDI1MzJiMC1hZTFiLTRhNmEtYjAzZi1hY2MyNjhkYWZjYjchANWo/6IJBQNhbHQBKADVqP+iCQUGc291cmNlAX4oANWo/6IJBQtsYXlvdXRDbGFzcwF+KADVqP+iCQUFdGl0bGUBfqjVqP+iCQcBdw9Gb3VudGFpbiB1cGxvYWQIwMaA7QgAhKGXoTIcICBDb25maXJtZWQgYnkgdGhlIHJlbGVhc2Ugb3duZXIuh6GXoTIKAwlwYXJhZ3JhcGjHoZehMgrAxoDtCCADCXBhcmFncmFwaAcAwMaA7QghAwVpbWFnZSgAwMaA7QgiA3NyYwF3QS9hcGkvYXR0YWNobWVudHMucmVkaXJlY3Q/aWQ9NjY5M2UzNzItMmYyMS00YWYzLTgwNjEtZjY5ODI5NGMwZmU4KADAxoDtCCIFd2lkdGgBfZAGKADAxoDtCCIGaGVpZ2h0AX08KADAxoDtCCIFbWFya3MBfwihl6EyAAcBB2RlZmF1bHQDB2hlYWRpbmcHAKGXoTIABgQAoZehMgEGQ2hlY2tzKAChl6EyAAVsZXZlbAF9AigAoZehMgAJY29sbGFwc2VkAX+HoZehMgADCXBhcmFncmFwaAcAoZehMgoGBAChl6EyCxFSZWFkeSBmb3IgcmV2aWV3LgHVqP+iCQIAAgcB"
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "text": "Checks",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Ready for review. Confirmed by the release owner.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "image",
+              "attrs": {
+                "alt": "Fountain upload",
+                "src": "/api/attachments.redirect?id=202532b0-ae1b-4a6a-b03f-acc268dafcb7",
+                "title": null,
+                "source": null,
+                "layoutClass": null
+              }
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "image",
+              "attrs": {
+                "alt": "Stock deployment diagram",
+                "src": "/api/attachments.redirect?id=6693e372-2f21-4af3-8061-f698294c0fe8",
+                "title": null,
+                "width": 400,
+                "height": 60,
+                "source": null,
+                "layoutClass": "right-50"
+              }
+            }
+          ]
+        },
+        {
+          "type": "paragraph"
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}

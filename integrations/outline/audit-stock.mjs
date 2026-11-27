@@ -216,12 +216,40 @@ try {
   report.imageId = execFileSync('docker', ['inspect', '--format', '{{.Image}}', compose('ps', '-q', 'outline')],
     { encoding: 'utf8' }).trim();
   report.localSettings = { rateLimiterRequests: Number(settings.RATE_LIMITER_REQUESTS) };
-  browser = await chromium.launch({ headless: true });
+  // The full Chromium binary includes the PDF viewer. Headless Shell does not.
+  browser = await chromium.launch({ headless: true, ...(attachmentsWorkflow && {
+    channel: 'chromium',
+    ignoreDefaultArgs: ['--disable-extensions', '--disable-component-extensions-with-background-pages'],
+  }) });
   report.browser = browser.version();
+  if (attachmentsWorkflow) report.browserChannel = 'chromium';
+  async function pdfPainted(page, embed) {
+    await expect.poll(async () => {
+      const png = await embed.screenshot({ timeout: 5000 });
+      return page.evaluate(async source => {
+        const image = new Image();
+        image.src = 'data:image/png;base64,' + source;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 64;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(image, 0, 0, 64, 64);
+        const { data } = ctx.getImageData(0, 0, 64, 64);
+        let paper = 0, surrounding = 0;
+        for (let index = 0; index < data.length; index += 4) {
+          if (data[index] > 240 && data[index + 1] > 240 && data[index + 2] > 240) paper++;
+          else if (data[index] < 96 && data[index + 1] < 96 && data[index + 2] < 96) surrounding++;
+        }
+        return paper > 600 && surrounding > 80;
+      }, png.toString('base64'));
+    }, { timeout: 20_000, message: 'The PDF viewport should contain painted pages and viewer chrome' }).toBe(true);
+  }
   async function signIn(account = ownerAccount, hasTouch = false) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, hasTouch });
-    await context.route('**/*', route => [outline, new URL(issuer).origin].includes(new URL(route.request().url()).origin)
-      ? route.continue() : route.abort());
+    // Keep network requests local and let Chromium load its bundled PDF resources.
+    await context.route(attachmentsWorkflow ? /^https?:\/\// : '**/*',
+      route => [outline, new URL(issuer).origin].includes(new URL(route.request().url()).origin)
+        ? route.continue() : route.abort());
     const page = await context.newPage();
     await page.goto(outline + '/auth/oidc');
     await page.locator('input[name=login], input[type=email]').first().fill(account.email);
@@ -355,6 +383,11 @@ try {
 
     report.stage = 'open the native PDF preview and follow the document’s embed setting';
     const actor = await signIn();
+    const previewMessages = [];
+    actor.page.on('console', message => {
+      if (message.type() === 'error' && /frame|plugin|content security/i.test(message.text()))
+        previewMessages.push(redact(message.text().replace(/https?:\/\/[^\s"']+/g, '[local URL]')));
+    });
     const url = new URL(document.url, outline);
     url.searchParams.set('editor', 'fountain');
     await actor.page.goto(url.href);
@@ -367,6 +400,9 @@ try {
     assert.equal(servedPdf.status(), 200);
     assert.match(servedPdf.headers()['content-type'], /application\/pdf/);
     assert.deepEqual(await servedPdf.body(), pdf);
+    report.pdfPreviewHeaders = { disposition: servedPdf.headers()['content-disposition'] ?? null,
+      frameOptions: servedPdf.headers()['x-frame-options'] ?? null };
+    report.pdfPreviewMessages = previewMessages;
     const setEmbeds = async () => {
       await actor.page.getByRole('button', { name: 'Document options', exact: true }).click();
       await actor.page.getByText('Enable embeds', { exact: true }).click();
@@ -407,9 +443,12 @@ try {
     await actor.page.keyboard.press('Control+z');
     await expect(downloadLink).toBeVisible();
     await expect.poll(() => items(actor), { timeout: 30_000 }).toEqual([uploaded, native]);
+    report.stage = 'visually verify that Chromium paints the PDF page in Fountain';
+    await embed.scrollIntoViewIfNeeded();
+    await pdfPainted(actor.page, embed);
     await actor.page.screenshot({ path: join(out, 'fountain-outline-attachments.png') });
     report.attachments = { stockPdf: true, nativePreview: true, embedsSetting: true, fountainFileUpload: true,
-      downloadedExactBytes: true, stockSawRenamedFile: true, deletionUndo: true };
+      downloadedExactBytes: true, stockSawRenamedFile: true, deletionUndo: true, fountainPdfPainted: true };
     await actor.context.close();
   } else if (imagesWorkflow) {
     report.stage = 'upload a real PNG through the stock Outline editor';
@@ -2198,7 +2237,9 @@ try {
       const stock = reopened.page.locator('.ProseMirror');
       await expect(stock.getByText('Handoff checklist.txt', { exact: true })).toBeVisible();
       await expect(stock.locator('embed')).toHaveCount(1);
+      await pdfPainted(reopened.page, stock.locator('embed'));
       report.attachments.reopenedAfterRollback = true;
+      report.attachments.stockPdfPainted = true;
     }
     if (templateInsertion) {
       report.stage = 'compare template discovery in stock Outline after rollback';
