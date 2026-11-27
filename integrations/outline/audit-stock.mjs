@@ -5,7 +5,7 @@ import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
-import { chromium, expect } from '@playwright/test';
+import { chromium, expect, firefox, webkit } from '@playwright/test';
 import { hashOutlineFrontend } from './frontend-identity.mjs';
 import { outlineImage, outlineRevision, outlineVersion } from './pin.mjs';
 
@@ -20,6 +20,10 @@ const mountedIndex = process.argv.indexOf('--mounted');
 const mounted = mountedIndex !== -1;
 if (mounted) assert.ok(process.argv[mountedIndex + 1], 'Pass the candidate directory after --mounted');
 const hostBuild = mounted ? resolve(process.argv[mountedIndex + 1]) : undefined;
+const engineIndex = process.argv.indexOf('--engine');
+const engine = engineIndex === -1 ? 'chromium' : process.argv[engineIndex + 1];
+const browsers = new Map([['chromium', chromium], ['firefox', firefox], ['webkit', webkit]]);
+assert.ok(browsers.has(engine), 'Pass chromium, firefox, or webkit after --engine');
 const permissions = process.argv.includes('--permissions');
 if (permissions) assert.ok(mounted, 'The permissions workflow requires an installed candidate');
 const comments = process.argv.includes('--comments');
@@ -77,6 +81,7 @@ const imagesWorkflow = process.argv.includes('--images');
 if (imagesWorkflow) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation && !findAndReplace && !codeFences && !tables,
   'Use --images with an installed candidate in its own run');
 const attachmentsWorkflow = process.argv.includes('--attachments');
+if (attachmentsWorkflow) assert.equal(engine, 'chromium', 'The native PDF preview check uses full Chromium');
 if (attachmentsWorkflow) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation && !findAndReplace && !codeFences && !tables && !imagesWorkflow,
   'Use --attachments with an installed candidate in its own run');
 const videosWorkflow = process.argv.includes('--videos');
@@ -243,8 +248,10 @@ try {
   report.imageId = execFileSync('docker', ['inspect', '--format', '{{.Image}}', compose('ps', '-q', 'outline')],
     { encoding: 'utf8' }).trim();
   report.localSettings = { rateLimiterRequests: Number(settings.RATE_LIMITER_REQUESTS) };
+  report.stage = 'launch requested browser';
+  report.engine = engine;
   // The full Chromium binary includes the PDF viewer. Headless Shell does not.
-  browser = await chromium.launch({ headless: true, ...(attachmentsWorkflow && {
+  browser = await browsers.get(engine).launch({ headless: true, ...(attachmentsWorkflow && {
     channel: 'chromium',
     ignoreDefaultArgs: ['--disable-extensions', '--disable-component-extensions-with-background-pages'],
   }) });

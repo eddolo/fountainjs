@@ -48,6 +48,16 @@ Use the candidate directory printed by the build. The build archives the pinned 
 
 The audit mounts the candidate’s `app` directory over `/opt/outline/build/app` read-only and verifies the SHA-256 of the frontend tree. Opening a document with `?editor=fountain` loads the Fountain body on demand. Outline’s own component remains responsible for the collaboration connection and IndexedDB. The same document URL without the parameter opens stock Outline. Rollback removes the frontend mount and recreates only the Outline application container, retaining its database and storage.
 
+### Qualify one installed build
+
+Run the local qualification against the directory from the host build command.
+
+```sh
+node integrations/outline/qualify.mjs artifacts/outline-host/candidate-XXXXXX
+```
+
+The runner checks one candidate identity and verifies the installed editor, live collaboration, permissions, backward range edits, existing comments, clipboard, draft publication, revision restore, tables, and templates. Chromium carries the feature journeys. Firefox and WebKit run the installed-editor, collaboration, persistence, and rollback journey. Each run uses its own disposable workspace and removes the frontend mount before reopening the exact saved document in stock. The qualification index links each receipt and records browser launch failures as environment verification gaps. Pass `--resume` to reuse passing receipts for the same candidate and rerun the remaining journeys. Physical mobile, hosted deployment, and third-party provider playback have separate verification requirements.
+
 Build `3d763350367d` at source commit `5562af6` passed the installed-client workflow on local Chromium 151.0.7922.34. The Fountain tab had one document socket and no stock editing body. The stock tab did not request the Fountain editor bundle. Both tabs exchanged text edits and observed paragraph splits and joins. After the frontend mount was removed, a fresh stock session reopened the same URL with identical saved document data. [Installed comparison and rollback report](../../artifacts/outline-deployment/6beb7abe-3e02-45f1-901b-3c9cb0f3ae2c/report.json) · [Fountain mounted in Outline](../../artifacts/outline-deployment/6beb7abe-3e02-45f1-901b-3c9cb0f3ae2c/fountain-live-outline.png) · [Stock after rollback](../../artifacts/outline-deployment/6beb7abe-3e02-45f1-901b-3c9cb0f3ae2c/reopened-stock.png)
 
 Build `6e051429979b` at source commit `74d6213` also passed independent undo and redo. In separate browser sessions using one account, each editor undid its own insertion while preserving the other editor’s text. Both editors redid their insertions, and the final structured document survived rollback. An adapter test also verifies that undoing and redoing a split preserves text another peer added to the new paragraph. [Undo, redo, and rollback report](../../artifacts/outline-deployment/cc8150a3-efcb-4705-99a1-8d4c40721b2b/report.json)
