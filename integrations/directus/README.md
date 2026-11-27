@@ -257,7 +257,11 @@ Build the extension and run `node integrations/directus/audit-stock.mjs --links`
 
 In the [cross-paragraph comparison](../../artifacts/directus-handover/33977b65-d43f-46a9-aa0c-f3c939d4975b/report.json), an author dragged backward across two paragraphs, including a bold phrase. Both editors saved identical HTML when retaining the display text and when replacing it. One undo restored both paragraphs in each case. After rollback, the stock editor reopened the linked paragraphs, retained the bold text, and saved a further edit. [Fountain selection](../../artifacts/directus-handover/33977b65-d43f-46a9-aa0c-f3c939d4975b/fountain-linked-paragraphs.png) · [Stock selection](../../artifacts/directus-handover/33977b65-d43f-46a9-aa0c-f3c939d4975b/stock-linked-paragraphs.png)
 
-Mixed selections that include an atomic block, such as an image between paragraphs, are outside this text-link workflow. The adapter uses Fountain’s URL policy. Field-specific additional protocols still need qualification.
+Mixed selections that include an atomic block, such as an image between paragraphs, are outside this text-link workflow.
+
+To link to records in another application, open the HTML field in **Settings → Data Model → Interface** and add its scheme under **Link Protocols**. For example, adding `issue` lets authors enter `issue:42` as a text or image link. Image and media sources continue to use Fountain’s standard URL policy. Opening an application link as a reader requires a handler for that scheme on the reader’s device.
+
+The [matched Directus 12.7.0 run](../../artifacts/directus-handover/d1dfe165-e630-46b0-8bd4-692a790b7efb/report.json) saved identical text and figure links in stock and Fountain. It checked that an unconfigured scheme disabled the save action, removing the setting protected the original HTML, and a stock author could edit the Fountain-authored link after rollback. Reproduce with `node integrations/directus/audit-stock.mjs --link-protocols` after building the extension. [Fountain field](../../artifacts/directus-handover/d1dfe165-e630-46b0-8bd4-692a790b7efb/fountain-ticket-links.png) · [Stock field](../../artifacts/directus-handover/d1dfe165-e630-46b0-8bd4-692a790b7efb/stock-ticket-links.png)
 
 ### Choose the folder for new uploads
 

@@ -12,16 +12,28 @@ export async function checkLinkProtocols({ api, collection, selectInterface, ope
   form.append('file', new Blob([bytes], { type: 'image/png' }), 'review-legend.png');
   const asset = await api('/files', { method: 'POST', body: form });
   const image = '<img src="/assets/' + asset.id + '.png" alt="Severity legend">';
-  const original = '<p>Review ticket</p><figure>' + image + '<figcaption>Severity</figcaption></figure>';
-  const expected = '<p>Review <a href="issue:42">ticket</a></p><figure><a href="issue:43">' + image + '</a><figcaption>Severity</figcaption></figure>';
+  const original = '<p>Review ticket</p><figure>' + image + '<figcaption>Severity</figcaption></figure><p>End.</p>';
+  const expected = '<p>Review <a href="issue:42">ticket</a></p><figure><a href="issue:43">' + image + '</a><figcaption>Severity</figcaption></figure><p>End.</p>';
   const results = report.linkProtocols = {};
   for (const side of ['stock', 'fountain']) {
     const stock = side === 'stock';
-    await selectInterface(stock ? 'input-rich-text-html' : 'fountain-rich-text-html', options);
+    await selectInterface(stock ? 'input-rich-text-html' : 'fountain-rich-text-html', stock ? options : { ...options, linkProtocols: [] });
     const { id } = await api(items, { method: 'POST', body: JSON.stringify({ body: original }) });
+    if (!stock) {
+      const admin = await openItem(side, route(id));
+      report.stage = 'administrator enables the issue protocol on this field';
+      await admin.page.goto(new URL('/admin/settings/data-model/' + collection + '/body', admin.page.url()).href);
+      await admin.page.getByText('Interface', { exact: true }).click();
+      const input = admin.page.locator('[data-field="linkProtocols"] input');
+      await input.fill('Issue://');
+      await input.press('Enter');
+      await admin.page.locator('.v-drawer').getByRole('button', { name: 'Save', exact: true }).click();
+      await expect.poll(async () => (await api('/fields/' + collection + '/body')).meta.options?.linkProtocols).toEqual(['issue']);
+      await admin.context.close();
+    }
     const { page, editor, context } = await openItem(side, route(id));
     report.stage = side + ' apply field-specific ticket links to text and an image';
-    await editor.locator('p').click();
+    await editor.getByText('Review ticket', { exact: true }).click();
     await page.keyboard.press('End');
     await page.keyboard.press('Control+Shift+ArrowLeft');
     for (const [selector, href] of [['p a', 'issue:42'], ['figure a', 'issue:43']]) {
