@@ -20,6 +20,8 @@ const mountedIndex = process.argv.indexOf('--mounted');
 const mounted = mountedIndex !== -1;
 if (mounted) assert.ok(process.argv[mountedIndex + 1], 'Pass the candidate directory after --mounted');
 const hostBuild = mounted ? resolve(process.argv[mountedIndex + 1]) : undefined;
+const permissions = process.argv.includes('--permissions');
+if (permissions) assert.ok(mounted, 'The permissions workflow requires an installed candidate');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -27,8 +29,11 @@ const composeFile = join(out, 'compose.json');
 const report = { version: outlineVersion, revision: outlineRevision, images, passed: false };
 const candidate = new URL('../../artifacts/outline-candidate/', import.meta.url);
 const token = () => randomBytes(32).toString('hex');
-const password = token(), databasePassword = token(), oidcSecret = token(), secretKey = token(), utilsSecret = token();
-const email = 'editor@fountain-audit.example';
+const databasePassword = token(), oidcSecret = token(), secretKey = token(), utilsSecret = token();
+const ownerAccount = { email: 'editor@fountain-audit.example', password: token(), name: 'Release Editor', id, role: 'admin' };
+const memberAccount = { email: 'collaborator@fountain-audit.example', password: token(), name: 'Collaborating Editor', id: randomUUID(), role: 'member' };
+const viewerAccount = { email: 'viewer@fountain-audit.example', password: token(), name: 'Release Viewer', id: randomUUID(), role: 'viewer' };
+const accounts = permissions ? [ownerAccount, memberAccount, viewerAccount] : [ownerAccount];
 const compose = (...args) => execFileSync('docker', ['compose', '-p', 'fountain-outline-' + id,
   '-f', composeFile, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000 }).trim();
 
@@ -41,7 +46,7 @@ async function freePort() {
 }
 
 function redact(error) {
-  return [password, databasePassword, oidcSecret, secretKey, utilsSecret]
+  return [...accounts.map(account => account.password), databasePassword, oidcSecret, secretKey, utilsSecret]
     .reduce((message, secret) => message.replaceAll(secret, '[redacted]'), String(error))
     .replace(/(\b(?:code|state|access_token)=)[^&\s"']+/gi, '$1[redacted]')
     .replace(/\beyJ[\w-]+\.eyJ[\w-]+\.[\w-]+\b/g, '[redacted token]');
@@ -73,14 +78,17 @@ try {
   const dexPort = await freePort();
   const outline = 'http://127.0.0.1:' + outlinePort;
   const issuer = 'http://127.0.0.1:' + dexPort + '/dex';
-  const hash = execFileSync('python', ['-c', 'import bcrypt,sys; print(bcrypt.hashpw(sys.stdin.buffer.read(), bcrypt.gensalt()).decode())'],
-    { input: password, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+  const staticPasswords = accounts.map(({ email, password, name, id: userID }) => {
+    const hash = execFileSync('python', ['-c', 'import bcrypt,sys; print(bcrypt.hashpw(sys.stdin.buffer.read(), bcrypt.gensalt()).decode())'],
+      { input: password, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+    return { email, hash, username: name, userID };
+  });
   await writeFile(dexConfig, JSON.stringify({
     issuer, storage: { type: 'memory' }, web: { http: '0.0.0.0:5556' },
     oauth2: { responseTypes: ['code'], skipApprovalScreen: true },
     enablePasswordDB: true,
     staticClients: [{ id: 'outline', name: 'Outline', secret: oidcSecret, redirectURIs: [outline + '/auth/oidc.callback'] }],
-    staticPasswords: [{ email, hash, username: 'Release Editor', userID: id }],
+    staticPasswords,
   }));
   const settings = {
     URL: outline, FORCE_HTTPS: 'false', SECRET_KEY: secretKey, UTILS_SECRET: utilsSecret,
@@ -125,27 +133,31 @@ try {
   report.localSettings = { rateLimiterRequests: Number(settings.RATE_LIMITER_REQUESTS) };
   browser = await chromium.launch({ headless: true });
   report.browser = browser.version();
-  async function signIn() {
+  async function signIn(account = ownerAccount) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     await context.route('**/*', route => [outline, new URL(issuer).origin].includes(new URL(route.request().url()).origin)
       ? route.continue() : route.abort());
     const page = await context.newPage();
     await page.goto(outline + '/auth/oidc');
-    await page.locator('input[name=login], input[type=email]').first().fill(email);
-    await page.locator('input[type=password]').fill(password);
+    await page.locator('input[name=login], input[type=email]').first().fill(account.email);
+    await page.locator('input[type=password]').fill(account.password);
     await page.locator('button[type=submit]').click();
     await page.waitForURL(url => url.origin === outline && !url.pathname.startsWith('/auth/'));
-    const api = async (method, data = {}) => {
+    const request = async (method, data = {}) => {
       const csrf = (await context.cookies(outline)).find(cookie => cookie.name === 'csrfToken')?.value;
-      const response = await context.request.post(outline + '/api/' + method, {
+      return context.request.post(outline + '/api/' + method, {
         headers: { 'x-api-version': '3', ...(csrf && { 'x-csrf-token': csrf }) }, data,
       });
+    };
+    const api = async (method, data = {}) => {
+      const response = await request(method, data);
       assert.ok(response.ok(), method + ' returned HTTP ' + response.status());
       return (await response.json()).data;
     };
     const session = await api('auth.info');
-    assert.equal(session.user.email, email);
-    return { context, page, api, userId: session.user.id, collaborationToken: session.collaborationToken };
+    assert.equal(session.user.email, account.email);
+    if (permissions) assert.equal(session.user.role, account.role);
+    return { context, page, api, request, userId: session.user.id, collaborationToken: session.collaborationToken };
   }
 
   report.stage = 'sign in through the real OIDC flow';
@@ -153,7 +165,7 @@ try {
   const stockRequests = new Set();
   if (mounted) author.page.on('request', request => stockRequests.add(new URL(request.url()).pathname));
   report.stage = 'create a collection and seed a document through the authenticated API';
-  const collection = await author.api('collections.create', { name: 'Engineering handoffs', permission: 'read_write' });
+  const collection = await author.api('collections.create', { name: 'Engineering handoffs', permission: permissions ? null : 'read_write' });
   const document = await author.api('documents.create', {
     title: 'Release handoff', text: '## Checks\n\nReady for review.', collectionId: collection.id, publish: true,
   });
@@ -172,7 +184,69 @@ try {
     return paragraph.type === 'paragraph' && paragraph.content.map(node => node.text).join('') === expected;
   };
   await expect.poll(() => hasEdit(author), { timeout: 30_000 }).toBe(true);
-  if (compare) {
+  if (permissions) {
+    report.stage = 'invite distinct workspace members through Outline and sign in through Dex';
+    const invited = await author.api('users.invite', {
+      invites: [memberAccount, viewerAccount].map(({ email, name, role }) => ({ email, name, role })),
+      suppressEmail: true,
+    });
+    assert.equal(invited.sent.length, 2);
+    const collaborator = await signIn(memberAccount);
+    const viewer = await signIn(viewerAccount);
+    assert.equal(new Set([author.userId, collaborator.userId, viewer.userId]).size, 3);
+    const options = { id: document.id };
+    const save = { id: document.id, text: 'Unauthorized test edit.' };
+    const memberDenied = await collaborator.request('documents.info', options);
+    assert.ok([403, 404].includes(memberDenied.status()), 'Private document should be inaccessible before sharing');
+    await author.api('documents.add_user', { ...options, userId: collaborator.userId, permission: 'read_write' });
+    await author.api('documents.add_user', { ...options, userId: viewer.userId, permission: 'read' });
+
+    report.stage = 'check the installed editor follows separate read and write permissions';
+    const url = new URL(document.url, outline);
+    url.searchParams.set('editor', 'fountain');
+    const bodyFor = view => view.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    const editFor = view => bodyFor(view).getByRole('textbox', { name: 'Fountain document body' });
+    for (const view of [collaborator, viewer]) {
+      await view.page.goto(url.href);
+      await expect(bodyFor(view)).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+      await expect(editFor(view).locator('p')).toHaveText(expected);
+    }
+    await expect(editFor(collaborator)).toHaveAttribute('contenteditable', 'true');
+    await expect(editFor(viewer)).toHaveAttribute('contenteditable', 'false');
+    const viewerWrite = await viewer.request('documents.update', save);
+    assert.equal(viewerWrite.status(), 403);
+    await editFor(viewer).locator('p').click();
+    await viewer.page.keyboard.insertText(' READ ONLY PROBE ');
+    await expect(editFor(viewer).locator('p')).toHaveText(expected);
+    await viewer.page.screenshot({ path: join(out, 'fountain-viewer.png') });
+
+    report.stage = 'save as the collaborator and observe live read-only updates';
+    await editFor(collaborator).locator('p').click();
+    await collaborator.page.keyboard.press('Control+End');
+    const addition = ' Added by the collaborating editor.';
+    await collaborator.page.keyboard.insertText(addition);
+    expected += addition;
+    await expect(editFor(collaborator).locator('p')).toHaveText(expected);
+    await expect(editFor(viewer).locator('p')).toHaveText(expected, { timeout: 20_000 });
+    await expect(editor.locator('p')).toHaveText(expected, { timeout: 20_000 });
+    await expect.poll(() => hasEdit(author), { timeout: 30_000 }).toBe(true);
+    report.permissions = { distinctAccounts: 3, privateReadDenied: memberDenied.status(), viewerWriteDenied: viewerWrite.status(),
+      writerSaved: true, viewerReceivedChange: true };
+
+    report.stage = 'downgrade the open collaborator session to view-only';
+    await author.api('documents.add_user', { ...options, userId: collaborator.userId, permission: 'read' });
+    const downgradedWrite = await collaborator.request('documents.update', save);
+    assert.equal(downgradedWrite.status(), 403);
+    await expect(editFor(collaborator)).toHaveAttribute('contenteditable', 'false', { timeout: 15_000 });
+    await editFor(collaborator).locator('p').click();
+    await collaborator.page.keyboard.insertText(' DOWNGRADED PROBE ');
+    await expect(editFor(collaborator).locator('p')).toHaveText(expected);
+    assert.ok(await hasEdit(author));
+    report.permissions.liveDowngrade = true;
+    report.permissions.downgradedWriteDenied = downgradedWrite.status();
+    await collaborator.context.close();
+    await viewer.context.close();
+  } else if (compare) {
     report.stage = 'mount Fountain on the authenticated Outline document page';
     const actor = await signIn();
     assert.ok(actor.collaborationToken, 'Expected the collaboration token issued to the browser session');
