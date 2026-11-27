@@ -1,0 +1,207 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "7c32a25955dac88aed5d95b887e69b4c342f9574c08199ae3463a852a50c8d6c",
+    "bundleSHA256": "bc37210ab9c525c441ebabe568762050cd36b29d60003927d6c02cc8de77b862",
+    "frontendSHA256": "fe651a25ab4fd47959973bee2d80b104071e5fb266490eefe86cf266247ac654",
+    "source": "9fa6c55254218d3f21a10d081d1b712d167b458c",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "browser": "151.0.7922.34",
+  "dividers": {
+    "selectedByClick": true,
+    "removedAndUndone": true,
+    "redone": true,
+    "replacedWithText": true,
+    "neighboringParagraphsAndMarksPreserved": true
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Keep these release instructions.",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Add the verification note here.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Keep this delivery checklist.",
+            "type": "text",
+            "marks": [
+              {
+                "type": "em"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Keep these release instructions.",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Add the verification note here.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Keep this delivery checklist.",
+            "type": "text",
+            "marks": [
+              {
+                "type": "em"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "BArBtaiuDwDE+pyjnwYe+pyjnwYfH0tlZXAgdGhlc2UgcmVsZWFzZSBpbnN0cnVjdGlvbnPG+pyjnwYewbWorg8ABnN0cm9uZwJ7fYb6nKOfBh8Gc3Ryb25nBG51bGyB6uP2iwkKAQABh8G1qK4PIQMJcGFyYWdyYXBoBwDBtaiuDyMGBgDBtaiuDyQCZW0Ce32EwbWorg8lHUtlZXAgdGhpcyBkZWxpdmVyeSBjaGVja2xpc3QuhsG1qK4PQgJlbQRudWxsB/zg2fINAMHq4/aLCQrBtaiuDyEBAAHB6uP2iwkK/ODZ8g0AAQABx+rj9osJCvzg2fINAgMJcGFyYWdyYXBoBwD84NnyDQQGBAD84NnyDQUfQWRkIHRoZSB2ZXJpZmljYXRpb24gbm90ZSBoZXJlLgjq4/aLCQAHAQdkZWZhdWx0AwdoZWFkaW5nBwDq4/aLCQAGBADq4/aLCQEGQ2hlY2tzKADq4/aLCQAFbGV2ZWwBfQIoAOrj9osJAAljb2xsYXBzZWQBf4fq4/aLCQADCXBhcmFncmFwaAcA6uP2iwkKBgEA6uP2iwkLEQL6nKOfBgCB6uP2iwkcH4T6nKOfBh4BLgTBtaiuDwEhAvzg2fINAQAE6uP2iwkBDBH6nKOfBgEAHw=="
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "text": "Checks",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Keep these release instructions.",
+              "type": "text",
+              "marks": [
+                {
+                  "type": "strong"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Add the verification note here.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Keep this delivery checklist.",
+              "type": "text",
+              "marks": [
+                {
+                  "type": "em"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}
