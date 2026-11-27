@@ -293,12 +293,12 @@ try {
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
   if (searchNavigation) {
-    report.stage = 'index a document containing a search phrase split across formatting';
+    report.stage = 'index a formatted search phrase after a Unicode prefix';
     const phrase = 'release owner';
-    expected = 'Ask the release owner to confirm the handoff.';
+    expected = 'İpek asked the release owner to confirm the handoff.';
     const notes = Array.from({ length: 18 }, (_, index) => `Context note ${index + 1}. Keep the handoff record current.`);
     await author.api('documents.update', { id: document.id,
-      text: ['## Checks', ...notes, 'Ask the **release** owner to confirm the handoff.'].join('\n\n') });
+      text: ['## Checks', ...notes, 'İpek asked the **release** owner to confirm the handoff.'].join('\n\n') });
     await expect.poll(() => hasEdit(author), { timeout: 30_000 }).toBe(true);
     await expect.poll(async () => (await author.api('documents.search', { query: phrase })).some(result => result.document.id === document.id),
       { timeout: 30_000 }).toBe(true);
@@ -347,7 +347,7 @@ try {
     assert.equal(new URL(actor.page.url()).searchParams.get('q'), null);
     assert.equal(new URL(actor.page.url()).searchParams.get('editor'), 'fountain');
     assert.deepEqual((await read(author)).data, original);
-    report.searchNavigation = { phrase, realSearchResult: true, retainedEditor: true, matchedAcrossFormatting: true,
+    report.searchNavigation = { phrase, realSearchResult: true, retainedEditor: true, matchedAcrossFormatting: true, matchedAfterUnicodePrefix: true,
       scrolledIntoView: true, nativeClear: true, savedDocumentUnchanged: true };
     await actor.context.close();
   } else if (templateInsertion) {

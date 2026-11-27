@@ -22,41 +22,54 @@ interface InlineSegment {
   end: number;
 }
 
-function isWord(value: string | undefined): boolean { return Boolean(value && /[\p{L}\p{N}_]/u.test(value)); }
+const wordStart = /^[\p{L}\p{M}\p{N}_]/u;
+const wordEnd = /[\p{L}\p{M}\p{N}_]$/u;
 
 /** Finds model ranges across adjacent marked fragments within every text block. */
 export function findText(document: Node, query: string, options: SearchOptions = {}): readonly TextMatch[] {
   if (!query) return [];
-  const needle = options.caseSensitive ? query : query.toLocaleLowerCase();
+  // Match in the original string so Unicode case folding cannot shift model offsets.
+  const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), options.caseSensitive ? 'gu' : 'giu');
   const matches: TextMatch[] = [];
   document.descendants((node, path) => {
     if (node.isText || !node.content.some((child) => child.isText) || !node.content.every((child) => child.type.isInline)) return;
     let value = '';
-    const segments: InlineSegment[] = [];
+    let segments: InlineSegment[] = [];
+    const collectMatches = () => {
+      pattern.lastIndex = 0;
+      let startIndex = 0;
+      for (let match = pattern.exec(value); match; match = pattern.exec(value)) {
+        const start = match.index;
+        const end = start + match[0].length;
+        if (options.wholeWord && (wordEnd.test(value.slice(Math.max(0, start - 2), start))
+          || wordStart.test(value.slice(end, end + 2)))) {
+          pattern.lastIndex = start + (value.codePointAt(start)! > 0xffff ? 2 : 1);
+          continue;
+        }
+        while (startIndex < segments.length && segments[startIndex]!.end <= start) startIndex++;
+        const startSegment = segments[startIndex];
+        if (!startSegment || startSegment.start > start) continue;
+        let endIndex = startIndex;
+        while (endIndex < segments.length && segments[endIndex]!.end < end) endIndex++;
+        const endSegment = segments[endIndex];
+        if (!endSegment || endSegment.start >= end) continue;
+        matches.push({ path: startSegment.path, from: start - startSegment.start,
+          endPath: endSegment.path, to: end - endSegment.start, text: match[0] });
+      }
+    };
     node.content.forEach((child, index) => {
+      if (!child.isText && child.type.name !== 'hard_break') {
+        // An opaque inline node breaks the searched run and must survive replacement.
+        collectMatches();
+        value = '';
+        segments = [];
+        return;
+      }
       const start = value.length;
-      value += child.isText ? child.text ?? '' : child.type.name === 'hard_break' ? '\n' : '';
+      value += child.isText ? child.text ?? '' : '\n';
       if (child.isText) segments.push({ path: Object.freeze([...path, index]), start, end: value.length });
     });
-    const haystack = options.caseSensitive ? value : value.toLocaleLowerCase();
-    for (let offset = 0; offset <= haystack.length - needle.length;) {
-      const index = haystack.indexOf(needle, offset);
-      if (index < 0) break;
-      const end = index + needle.length;
-      const isWhole = !options.wholeWord || (!isWord(value[index - 1]) && !isWord(value[end]));
-      const startSegment = segments.find((segment) => index >= segment.start && index < segment.end);
-      const endSegment = [...segments].reverse().find((segment) => end > segment.start && end <= segment.end);
-      if (isWhole && startSegment && endSegment) {
-        matches.push({
-          path: startSegment.path,
-          from: index - startSegment.start,
-          endPath: endSegment.path,
-          to: end - endSegment.start,
-          text: value.slice(index, end),
-        });
-      }
-      offset = index + Math.max(needle.length, 1);
-    }
+    collectMatches();
   });
   return Object.freeze(matches);
 }
@@ -69,8 +82,7 @@ export function selectNextMatch(editor: Editor, query: string, options: SearchOp
   const next = matches.find((match) => comparePaths(match.path, selection.endPath) > 0
     || (comparePaths(match.path, selection.endPath) === 0 && match.from >= selection.to)) ?? matches[0];
   if (!next) return false;
-  editor.dispatch(editor.state.createTransaction().setSelection(Selection.range(next.path, next.from, next.endPath, next.to)));
-  return true;
+  return editor.dispatch(editor.state.createTransaction().setSelection(Selection.range(next.path, next.from, next.endPath, next.to)));
 }
 
 /** Replaces all matches in one transaction so the entire operation is one undo step. */
@@ -84,6 +96,5 @@ export function replaceAllText(editor: Editor, query: string, replacement: strin
   });
   const first = matches[0] as TextMatch;
   transaction.setSelection(Selection.cursor(first.path, first.from + replacement.length));
-  editor.dispatch(transaction);
-  return matches.length;
+  return editor.dispatch(transaction) ? matches.length : 0;
 }

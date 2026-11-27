@@ -839,6 +839,43 @@ describe('document model and transactions', () => {
     expect(editor.getText()).toBe('Hello world\nHELLO again');
   });
 
+  it('uses original character offsets for case-insensitive search and replacement', () => {
+    const editor = createEditor({ schema: CoreSchemaSpec, plugins: [historyPlugin] });
+    expect(insertText(editor, 'İ [Release] owner stays.')).toBe(true);
+    expect(findText(editor.state.doc, '[release]')).toEqual([
+      { path: [0, 0], from: 2, endPath: [0, 0], to: 11, text: '[Release]' },
+    ]);
+    expect(findText(editor.state.doc, '[release]', { caseSensitive: true })).toEqual([]);
+    expect(replaceAllText(editor, '[release]', 'Deployment')).toBe(1);
+    expect(editor.getText()).toBe('İ Deployment owner stays.');
+  });
+
+  it('finds whole words using Unicode characters on both sides of the match', () => {
+    const editor = createEditor({ schema: CoreSchemaSpec });
+    expect(insertText(editor, '𐐀test test𐐀 test́ test')).toBe(true);
+    expect(findText(editor.state.doc, 'test', { wholeWord: true }).map(match => match.from)).toEqual([20]);
+    expect(insertText(editor, ' ba a a')).toBe(true);
+    expect(findText(editor.state.doc, 'a a', { wholeWord: true })).toHaveLength(1);
+  });
+
+  it('preserves an inline image between search runs and reports a rejected replacement', () => {
+    const editor = createEditor({ schema: CoreSchemaSpec, plugins: [new Plugin({
+      filterTransaction: transaction => !transaction.doc.textContent.includes('Denied'),
+    })], content: { type: 'doc', content: [{ type: 'paragraph', content: [
+      { type: 'text', text: 'Before' },
+      { type: 'inline_image', attrs: { src: '/diagram.png', alt: 'Diagram' } },
+      { type: 'text', text: 'after' },
+    ] }] } });
+    const original = editor.state.doc.toJSON();
+    expect(findText(editor.state.doc, 'beforeafter')).toEqual([]);
+    expect(replaceAllText(editor, 'beforeafter', 'Missing image')).toBe(0);
+    expect(replaceAllText(editor, 'before', 'Denied')).toBe(0);
+    expect(editor.state.doc.toJSON()).toEqual(original);
+    expect(replaceAllText(editor, 'after', 'remains')).toBe(1);
+    expect(editor.state.doc.child(0).child(1).type.name).toBe('inline_image');
+    expect(editor.getText()).toBe('Before[Image: Diagram]remains');
+  });
+
   it('edits table structure, task state, and block order through public commands', () => {
     const editor = createEditor({ schema: CoreSchemaSpec });
     expect(insertTable(editor, { rows: 2, columns: 2 })).toBe(true);
