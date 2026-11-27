@@ -254,13 +254,15 @@ try {
     await expect(draft).toBeVisible();
     await draft.locator('[contenteditable=true]').click();
     await viewer.page.keyboard.insertText('This comment will be cancelled.');
+    await expect(draft.locator('[contenteditable=true]')).toHaveText('This comment will be cancelled.');
     await draft.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await expect(draft).toHaveCount(0);
+    await expect(viewer.page.getByText('This comment will be cancelled.', { exact: true })).toHaveCount(0);
     assert.deepEqual((await read(author)).data, original);
     assert.equal((await author.api('comments.list', { documentId: document.id })).length, 0);
 
     report.stage = 'post an anchored comment on the second occurrence through Outline’s native composer';
     await selectOccurrence(true);
+    await expect(draft).toHaveCount(0);
     await action.click();
     await expect(draft).toBeVisible();
     await draft.locator('[contenteditable=true]').click();

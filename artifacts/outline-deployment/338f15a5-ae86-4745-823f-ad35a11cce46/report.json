@@ -1,0 +1,167 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "3a237ccdbb16cbc9e90e5ca81a0353c5114d1535a6f4fff893e83c316a41eb45",
+    "bundleSHA256": "130360d3b79add29c6b7aae2e186f1866e9672a68cb336314fccc9400717cff4",
+    "frontendSHA256": "fcf787071b7edccc50fa6f4f2e30a95dd9cd9d564c9ee3439ae01ef008723823",
+    "source": "5e6a4678290220e095b4ab4b86d91e1faaaab8fd",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "browser": "151.0.7922.34",
+  "commentCreation": {
+    "fromReadOnlyViewer": true,
+    "draftCancelledWithoutWrite": true,
+    "anchoredToSecondOccurrence": true,
+    "anchorsPreservedAfterRollback": true
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Ready for review. Confirmed by the release owner. Later: ",
+            "type": "text"
+          },
+          {
+            "text": "Ready for review.",
+            "type": "text",
+            "marks": [
+              {
+                "type": "comment",
+                "attrs": {
+                  "id": "c5f00a74-ea2b-4760-a3c0-9de1e72bf158",
+                  "draft": false,
+                  "userId": "b78d9ee7-b4d1-4d16-acb6-51797d9d6717",
+                  "resolved": false
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Ready for review. Confirmed by the release owner. Later: ",
+            "type": "text"
+          },
+          {
+            "text": "Ready for review.",
+            "type": "text",
+            "marks": [
+              {
+                "type": "comment",
+                "attrs": {
+                  "id": "c5f00a74-ea2b-4760-a3c0-9de1e72bf158",
+                  "draft": false,
+                  "userId": "b78d9ee7-b4d1-4d16-acb6-51797d9d6717",
+                  "resolved": false
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "AwLq4p38DwDG/M387wcn/M387wcoEWNvbW1lbnQtLUFVUkxLdWFDfHsiaWQiOiJjNWYwMGE3NC1lYTJiLTQ3NjAtYTNjMC05ZGUxZTcyYmYxNTgiLCJ1c2VySWQiOiJiNzhkOWVlNy1iNGQxLTRkMTYtYWNiNi01MTc5N2Q5ZDY3MTciLCJyZXNvbHZlZCI6ZmFsc2UsImRyYWZ0IjpmYWxzZX2G/M387wc4EWNvbW1lbnQtLUFVUkxLdWFDBG51bGwIm6mp5wwABwEHZGVmYXVsdAMHaGVhZGluZwcAm6mp5wwABgQAm6mp5wwBBkNoZWNrcygAm6mp5wwABWxldmVsAX0CKACbqannDAAJY29sbGFwc2VkAX+Hm6mp5wwAAwlwYXJhZ3JhcGgHAJupqecMCgYEAJupqecMCxFSZWFkeSBmb3IgcmV2aWV3LgL8zfzvBwCEm6mp5wwcKCBDb25maXJtZWQgYnkgdGhlIHJlbGVhc2Ugb3duZXIuIExhdGVyOiCE/M387wcnEVJlYWR5IGZvciByZXZpZXcuAA=="
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "text": "Checks",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Ready for review. Confirmed by the release owner. Later: ",
+              "type": "text"
+            },
+            {
+              "text": "Ready for review.",
+              "type": "text",
+              "marks": [
+                {
+                  "type": "comment",
+                  "attrs": {
+                    "id": "c5f00a74-ea2b-4760-a3c0-9de1e72bf158",
+                    "draft": false,
+                    "userId": "b78d9ee7-b4d1-4d16-acb6-51797d9d6717",
+                    "resolved": false
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}
