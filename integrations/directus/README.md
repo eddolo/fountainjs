@@ -319,6 +319,17 @@ For stored HTML that requires source editing, opening **Edit HTML source** in Fo
 
 After building the extension, run `node integrations/directus/audit-stock.mjs --auto-draft` to compare the two editors on Directus 12.7.0 in local Chromium. The test checks consecutive edits inside a word, the exact published and draft HTML through the API, and source preservation after rollback. [Builds and results](../../artifacts/directus-handover/e32a9611-f981-4d4f-a276-b75f0a460655/report.json) · [Fountain draft](../../artifacts/directus-handover/e32a9611-f981-4d4f-a276-b75f0a460655/fountain-automatic-draft.png) · [Stock draft](../../artifacts/directus-handover/e32a9611-f981-4d4f-a276-b75f0a460655/stock-automatic-draft.png)
 
+## Preview a published brief in Data Studio
+
+The [local reader](preview-reader.mjs) fetches the saved HTML through the public Directus items API. It uses Fountain’s server HTML importer and exporter to render a read-only page. The example handles published text briefs with headings and inline formatting. It requests the item without forwarding the author’s credentials.
+
+1. On a development instance, create a collection named `preview_briefs` with an integer `id` and an HTML field named `body`. Use a collection whose contents you intend to make public. Give the public policy read access to that collection.
+2. From the Fountain checkout, run `pnpm build`, then `node integrations/directus/preview-reader.mjs http://127.0.0.1:8055 4174`. Use your Directus origin as the first argument. The reader listens on loopback.
+3. Set the collection’s **Preview URL** to `http://127.0.0.1:4174/briefs/{{id}}?version={{$version}}`. Allow the reader origin in the Studio host’s `frame-src` content security policy, retaining the other origins your project uses.
+4. Open a saved item and enable **Live Preview** in the header. Type in its body, then save. The reader reloads the saved item. Named draft URLs and items unavailable to the public reader return HTTP 404.
+
+Build the Studio extension with `node integrations/directus/build.mjs`, then run `node integrations/directus/audit-stock.mjs --live-preview`. On Directus 12.7.0 in Chromium, both editors kept an unsaved sentence out of the public preview. Saving produced identical HTML and refreshed the reader. After rollback, the stock editor reopened the Fountain item and published a further edit. Revoking the public read grant made the same preview URL return HTTP 404. [Build identities and saved HTML](../../artifacts/directus-handover/5e016cb4-22de-45b6-86bf-d284e19bba2a/report.json) · [Fountain editor and reader](../../artifacts/directus-handover/5e016cb4-22de-45b6-86bf-d284e19bba2a/fountain-published-preview.png) · [Stock editor and reader](../../artifacts/directus-handover/5e016cb4-22de-45b6-86bf-d284e19bba2a/stock-published-preview.png)
+
 ## Publish a named content version
 
 On a versioned collection, open the version menu on a published item, choose **Create Version**, and give the draft a name and key. Data Studio autosaves edits to that draft. **Publish** opens a comparison with the current published item. **Cancel** leaves the draft available. **Apply** publishes the selected changes.

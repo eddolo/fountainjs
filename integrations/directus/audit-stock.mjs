@@ -12,6 +12,7 @@ import { checkLinkedImages } from './audit-linked-images.mjs';
 import { checkAssetAccess } from './audit-asset-access.mjs';
 import { checkRevisions } from './audit-revisions.mjs';
 import { checkVersions } from './audit-versions.mjs';
+import { checkLivePreview } from './audit-live-preview.mjs';
 import { checkAutoDraft } from './audit-auto-draft.mjs';
 import { checkMedia } from './audit-media.mjs';
 import { checkMediaEmbed } from './audit-media-embed.mjs';
@@ -88,6 +89,7 @@ const filteredAssets = process.argv.includes('--filtered-assets');
 const assetAccessOnly = filteredAssets || process.argv.includes('--asset-access');
 const revisionsOnly = process.argv.includes('--revisions');
 const versionsOnly = process.argv.includes('--versions');
+const previewOnly = process.argv.includes('--live-preview');
 const autoDraftOnly = process.argv.includes('--auto-draft');
 const twoAuthorsOnly = process.argv.includes('--two-authors');
 const dividersOnly = process.argv.includes('--dividers');
@@ -98,7 +100,7 @@ const runPaired = process.argv.includes('--paired');
 const mediaOnly = process.argv.includes('--media');
 const embedOnly = process.argv.includes('--media-embed');
 const withRichText = contributedOnly || contributedBlockOnly || runPaired;
-const paired = withRichText || mediaFormatsOnly || tableFormatsOnly || blockFormatsOnly || customFormatsOnly || tableGuidesOnly || colorsOnly || fontsOnly || dateTimeOnly || textEntitiesOnly || emptyCodeOnly || codeBlocksOnly || tableSelectionOnly || tablesOnly || clipboardOnly || pageBreakOnly || directionOnly || alignmentOnly || listDepthOnly || embedOnly || mediaOnly || autoDraftOnly || normalizationOnly || fullscreenOnly || clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly;
+const paired = withRichText || previewOnly || mediaFormatsOnly || tableFormatsOnly || blockFormatsOnly || customFormatsOnly || tableGuidesOnly || colorsOnly || fontsOnly || dateTimeOnly || textEntitiesOnly || emptyCodeOnly || codeBlocksOnly || tableSelectionOnly || tablesOnly || clipboardOnly || pageBreakOnly || directionOnly || alignmentOnly || listDepthOnly || embedOnly || mediaOnly || autoDraftOnly || normalizationOnly || fullscreenOnly || clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly;
 const fixture = fileURLToPath(new URL('./fixtures/editorial-review/', import.meta.url));
 const extension = fileURLToPath(new URL('../../artifacts/directus-extension/', import.meta.url));
 const candidate = paired ? JSON.parse(await readFile(join(extension,'identity.json'),'utf8')) : null;
@@ -108,12 +110,17 @@ const env = { ...process.env, ADMIN_EMAIL: credentials.email, ADMIN_PASSWORD: cr
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', env, timeout: 120000 }).trim();
 const report = { passed: false, ...pin, source, expected };
 await mkdir(out, { recursive: true });
-let container, browser, activePage;
+let container, browser, activePage, reader, origin;
 try {
+  if (previewOnly || runPaired) {
+    const { startPreviewReader } = await import('./preview-reader.mjs');
+    reader = await startPreviewReader(() => origin);
+  }
   container = docker('run', '--detach', '--rm', '--name', 'fountain-directus-' + id,
     '--publish', '127.0.0.1::8055', '-e', 'SECRET', '-e', 'ADMIN_EMAIL', '-e', 'ADMIN_PASSWORD',
     '-e', 'TELEMETRY=false', '-e', 'DB_CLIENT=sqlite3', '-e', 'DB_FILENAME=/directus/database/audit.sqlite',
     ...(twoAuthorsOnly || runPaired ? ['-e','WEBSOCKETS_ENABLED=true'] : []),
+    ...(reader ? ['-e', "CONTENT_SECURITY_POLICY_DIRECTIVES__FRAME_SRC=array:'self'," + reader.origin] : []),
     ...(withRichText ? ['--mount', 'type=bind,src='+fixture+',dst=/directus/extensions/directus-extension-editorial-review,readonly'] : []),
     ...(paired ? ['--mount','type=bind,src='+extension+',dst=/directus/extensions/directus-extension-fountain-html,readonly'] : []), pin.image);
   function publishedOrigin() {
@@ -121,7 +128,7 @@ try {
     assert.ok(port);
     return 'http://127.0.0.1:' + port[1];
   }
-  let origin = publishedOrigin();
+  origin = publishedOrigin();
   const ready = async () => {
     for (let i = 0; i < 120; i++) {
       if (await fetch(origin + '/server/ping').then(async r => r.ok && await r.text() === 'pong').catch(() => false)) return;
@@ -466,10 +473,12 @@ try {
       await checkFullscreen({ api, collection, selectInterface, openItem, out, report });
       await checkNormalization({ api, collection, selectInterface, openItem, out, report });
       await checkVersions({ api, origin, collection, selectInterface, openItem, out, report });
+      await checkLivePreview({ api, reader, openItem, out, report });
       await checkAutoDraft({ api, collection, selectInterface, openItem, out, report });
     }
   }
-  if (contributedBlockOnly) await checkContributedBlock({ api, collection, selectInterface, openItem, out, report });
+  if (previewOnly) await checkLivePreview({ api, reader, openItem, out, report });
+  else if (contributedBlockOnly) await checkContributedBlock({ api, collection, selectInterface, openItem, out, report });
   else if (contributedOnly) await checkContributedMark({ api, collection, selectInterface, openItem, out, report });
   else if (mediaFormatsOnly) await checkMediaFormats({ api, collection, selectInterface, openItem, out, report });
   else if (tableFormatsOnly) await checkTableFormats({ api, collection, selectInterface, openItem, out, report });
@@ -520,6 +529,7 @@ try {
   process.exitCode = 1;
 } finally {
   try { await browser?.close(); } finally {
+    await reader?.close();
     if (container) docker('stop', container);
     await writeFile(join(out,'report.json'), JSON.stringify(report,null,2)+'\n');
     console.log(JSON.stringify({out,passed:report.passed,error:report.error}));

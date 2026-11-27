@@ -1,0 +1,41 @@
+{
+  "passed": true,
+  "version": "12.7.0",
+  "revision": "3e3bdddd20bc5f80200452d2b1aad4e3029c95e4",
+  "image": "directus/directus@sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "source": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review.</p>",
+  "expected": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved.</p>",
+  "imageId": "sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "fieldInterface": "input-rich-text-html",
+  "browser": "151.0.7922.34",
+  "fountain": {
+    "buildId": "57139c052183af71fe3f274d38ba20a3a1da4d16a39ebf353998eccb0548c7a9",
+    "bundleSHA256": "2121f2837e4c2d489bcf8a576c5ab199edc7e18ea227c90de262e5271926577e",
+    "repositoryHead": "e975b405bf489817ffd16b61fec41db2460e5bce"
+  },
+  "livePreview": {
+    "readerSHA256": {
+      "fountainjs-editor": "4d480778d9912292c740bcb15df179c8c803a733b0ec0e843d0d0510e67aaf6c",
+      "fountainjs-editor/html/server": "75023e74fb753a7a91622a4a0505c6cb922d7165e9991a8a046cfaa591cf7a37"
+    },
+    "stock": {
+      "id": 1,
+      "beforeSave": "<h2>Release calendar</h2><p><strong>Launch</strong> on Friday.</p>",
+      "saved": "<h2>Release calendar</h2><p><strong>Launch</strong> on Friday. Doors open at noon.</p>",
+      "readerText": "Launch on Friday. Doors open at noon."
+    },
+    "fountain": {
+      "id": 2,
+      "beforeSave": "<h2>Release calendar</h2><p><strong>Launch</strong> on Friday.</p>",
+      "saved": "<h2>Release calendar</h2><p><strong>Launch</strong> on Friday. Doors open at noon.</p>",
+      "readerText": "Launch on Friday. Doors open at noon."
+    },
+    "rollback": "<h2>Release calendar</h2><p><strong>Launch</strong> on Friday. Doors open at noon. Confirmed.</p>",
+    "afterAccessRevoked": 404
+  },
+  "stage": "complete",
+  "editorChunk": {
+    "path": "/admin/assets/input-rich-text-html-BYwQ77hj.js",
+    "sha256": "edf141a4f2da3f48b12a590b78a32039579a6183cfa78632b33a6ed5f7aaf9f2"
+  }
+}
