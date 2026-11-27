@@ -3,7 +3,7 @@ import { COLLABORATION_REMOTE_META, createCoreCollaborationExtension } from '../
 import { EditorView } from '../../src/view';
 import styles from '../../src/styles.css?inline';
 import { createOutlineCommentAnchor, outlineCommentSelection } from './comment-anchor';
-import { outlineSchema } from './document';
+import { outlineSchema, writeOutlineDocument } from './document';
 import { OUTLINE_PASTE, captureOutlineCaret, createOutlineUndoManager, isOutlineInlineTyping,
   prepareOutlineTransaction, readOutlineRoom, resolveOutlineCaret } from './room';
 
@@ -17,7 +17,7 @@ function withoutCopiedComments(node) {
 }
 
 /** Mount Fountain over an existing Outline document. The caller owns the room and connection. */
-export function mountOutlineRoom(host, { room, editable = false, connected = true, nonce, openComment, onCommentOrder }) {
+export function mountOutlineRoom(host, { room, editable = false, connected = true, nonce, openComment, onCommentOrder, onBodyEmptyChange }) {
   const doc = readOutlineRoom(room);
   const origin = Symbol('fountain-outline');
   const untrackedOrigin = Symbol('fountain-outline-untracked');
@@ -130,6 +130,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     state: EditorState.create({ schema: outlineSchema, doc, plugins: [authorize, ...collaboration.plugins] }),
   });
   let commentOrder = [];
+  let bodyEmpty;
   function publishCommentOrder(document) {
     if (!onCommentOrder) return;
     const ids = new Set();
@@ -182,6 +183,13 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     status.textContent = !compatible ? 'This Outline document contains content this editor cannot preserve.'
       : !connected ? 'Waiting for the Outline connection.'
         : editable ? 'Connected to Outline' : 'Connected to Outline in read-only mode';
+    const { content } = editor.state.doc;
+    const empty = !content.length || (content.length === 1 && content[0].type.name === 'paragraph'
+      && content[0].content.every(child => child.isText && !child.text));
+    if (bodyEmpty !== empty) {
+      bodyEmpty = empty;
+      onBodyEmptyChange?.(empty);
+    }
   }
   function captureRemoteCaret(transaction) {
     if (transaction.local) return;
@@ -316,6 +324,12 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     host.dataset.fountainOutlineBuild = buildId;
     return {
       destroy,
+      readDocument() {
+        return compatible && connected && editable ? writeOutlineDocument(editor.state.doc) : undefined;
+      },
+      focus() {
+        if (editor.editable) view.focus('start');
+      },
       setCommentAction(action) {
         startComment = action;
         updateCommentAction();

@@ -9,6 +9,7 @@ import type { CollaborationProvider } from "~/utils/multiplayer/CollaborationPro
 import { mountOutlineRoom } from "./fountain-outline.mjs";
 
 interface Props {
+  documentId: string;
   room: Doc;
   provider: CollaborationProvider;
   ready: boolean;
@@ -23,6 +24,7 @@ interface Props {
 
 /** Renders the document body using the room owned by Outline's MultiplayerEditor. */
 export function FountainDocumentBody({
+  documentId,
   room,
   provider,
   ready,
@@ -35,7 +37,7 @@ export function FountainDocumentBody({
   onDestroy,
 }: Props) {
   const host = useRef<HTMLElement>(null);
-  const { setFountainCommentOrder } = useDocumentContext();
+  const { setFountainCommentOrder, setFountainBody, clearFountainBody } = useDocumentContext();
   const surface = useRef<ReturnType<typeof mountOutlineRoom> | null>(null);
   const openComment = useRef(onOpenComment);
   const [cannotOpen, setCannotOpen] = useState(false);
@@ -54,6 +56,8 @@ export function FountainDocumentBody({
     if (!ready || !host.current) {
       return;
     }
+    const read = () => surface.current?.readDocument();
+    const focus = () => surface.current?.focus();
     try {
       const node = host.current;
       surface.current = mountOutlineRoom(node, {
@@ -62,18 +66,21 @@ export function FountainDocumentBody({
         nonce: node.ownerDocument.querySelector<HTMLScriptElement>("script[nonce]")?.nonce,
         openComment: (id) => openComment.current?.(id),
         onCommentOrder: setFountainCommentOrder,
+        onBodyEmptyChange: (empty) => setFountainBody({ documentId, empty, read, focus }),
       });
     } catch {
+      clearFountainBody(read);
       setCannotOpen(true);
       return;
     }
     onInit?.();
     return () => {
+      clearFountainBody(read);
       surface.current?.destroy();
       surface.current = null;
       onDestroy?.();
     };
-  }, [ready, room, onInit, onDestroy, setFountainCommentOrder]);
+  }, [documentId, ready, room, onInit, onDestroy, setFountainCommentOrder, setFountainBody, clearFountainBody]);
 
   useLayoutEffect(() => {
     surface.current?.setCommentAction(

@@ -1,4 +1,5 @@
 import type { Doc } from "yjs";
+import type { ProsemirrorData } from "@shared/types";
 
 interface Access {
   connected: boolean;
@@ -16,10 +17,13 @@ interface Options extends Partial<Access> {
   nonce?: string;
   openComment?: (id: string) => void;
   onCommentOrder?: (ids: string[]) => void;
+  onBodyEmptyChange?: (empty: boolean) => void;
 }
 
 interface OutlineSurface {
   destroy(): void;
+  readDocument(): ProsemirrorData | undefined;
+  focus(): void;
   setAccess(access: Access): void;
   setCommentAction(action?: (anchor: OutlineCommentAnchor) => void): void;
 }

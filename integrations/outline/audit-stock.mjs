@@ -52,6 +52,9 @@ if (blockStyles) assert.ok(mounted && !permissions && !comments && !createCommen
 const overlappingRanges = process.argv.includes('--overlapping-ranges');
 if (overlappingRanges) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles,
   'Use --overlapping-ranges with an installed candidate in its own run');
+const draftPublication = process.argv.includes('--draft-publication');
+if (draftPublication) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges,
+  'Use --draft-publication with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -225,7 +228,7 @@ try {
   report.stage = 'create a collection and seed a document through the authenticated API';
   const collection = await author.api('collections.create', { name: 'Engineering handoffs', permission: permissions ? null : 'read_write' });
   const document = await author.api('documents.create', {
-    title: 'Release handoff', text: '## Checks\n\nReady for review.', collectionId: collection.id, publish: true,
+    title: 'Release handoff', text: '## Checks\n\nReady for review.', collectionId: collection.id, publish: !draftPublication,
   });
   report.stage = 'edit the stock document and wait for persisted structured content';
   await author.page.goto(new URL(document.url, outline).href);
@@ -252,7 +255,58 @@ try {
     const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
-  if (overlappingRanges) {
+  if (draftPublication) {
+    report.stage = 'open the unpublished Outline draft in Fountain';
+    assert.ok(!(await read(author)).publishedAt);
+    const actor = await signIn();
+    const url = new URL(document.url, outline);
+    url.searchParams.set('editor', 'fountain');
+    await actor.page.goto(url.href);
+    const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    const title = actor.page.getByRole('textbox', { name: 'Document title' });
+    const body = fountain.locator('.fountain-editor');
+    const paragraph = body.locator('p').last();
+    await expect(body).toHaveAttribute('contenteditable', 'true');
+    const originalBody = expected;
+    await expect(paragraph).toHaveText(originalBody);
+    const renamed = 'Reviewed release handoff';
+
+    report.stage = 'edit the host title, use Tab to reach Fountain, and autosave the title';
+    await title.fill(renamed);
+    await title.press('Tab');
+    await expect(body).toBeFocused();
+    await expect.poll(async () => (await read(actor)).title, { timeout: 20_000 }).toBe(renamed);
+    assert.ok(!(await read(actor)).publishedAt);
+
+    report.stage = 'edit and undo the collaborative body without undoing the title';
+    await paragraph.click();
+    await actor.page.keyboard.press('End');
+    const addition = ' Approved for the team.';
+    await actor.page.keyboard.insertText(addition);
+    expected = originalBody + addition;
+    await expect(paragraph).toHaveText(expected);
+    await actor.page.keyboard.press('Control+z');
+    await expect(paragraph).toHaveText(originalBody);
+    await expect(title).toHaveValue(renamed);
+    await actor.page.keyboard.press('Control+Shift+z');
+    await expect(paragraph).toHaveText(expected);
+
+    report.stage = 'publish through the real Outline command and keep the installed editor on the same document';
+    const publish = actor.page.getByRole('button', { name: 'Publish', exact: true });
+    await publish.click();
+    await expect.poll(async () => {
+      const saved = await read(actor);
+      return { published: Boolean(saved.publishedAt), title: saved.title, text: saved.data.content.at(-1).content.map(node => node.text).join('') };
+    }, { timeout: 30_000 }).toEqual({ published: true, title: renamed, text: expected });
+    await expect(publish).toHaveCount(0);
+    assert.equal(new URL(actor.page.url()).searchParams.get('editor'), 'fountain');
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    await expect(paragraph).toHaveText(expected);
+    await actor.page.screenshot({ path: join(out, 'fountain-published-draft.png') });
+    report.draftPublication = { title: renamed, titleAutosaved: true, titleToBodyTab: true, bodyUndoIndependent: true, publishedInOutline: true, retainedEditorAfterPublish: true };
+    await actor.context.close();
+  } else if (overlappingRanges) {
     report.stage = 'prepare matching range edits by two authenticated Outline users';
     const { sent } = await author.api('users.invite', { invites: [memberAccount].map(({ email, name, role }) => ({ email, name, role })), suppressEmail: true });
     assert.equal(sent.length, 1);
@@ -1380,6 +1434,11 @@ try {
   report.savedAfterRestart = saved.data;
   assert.equal(saved.collectionId, collection.id);
   assert.deepEqual(saved.data, beforeRestart.data);
+  if (draftPublication) {
+    assert.equal(saved.title, report.draftPublication.title);
+    assert.ok(saved.publishedAt);
+    report.draftPublication.titleBodyAndPublicationSurvivedRollback = true;
+  }
   if (comments || createComment || formatting || blockStyles) {
     assert.deepEqual(await readAnchors(reopened), anchors);
     (comments ? report.comments : formatting ? report.formatting : blockStyles ? report.blockStyles : report.commentCreation).anchorsPreservedAfterRollback = true;
@@ -1397,6 +1456,7 @@ try {
     const response = await reopened.page.goto(url.href);
     assert.equal(response?.status(), 200, 'Expected the saved document route to load');
     const savedParagraph = reopened.page.locator('.ProseMirror p').filter({ hasText: expected });
+    if (draftPublication) await expect(reopened.page.getByRole('textbox', { name: 'Document title' })).toHaveValue(report.draftPublication.title);
     if (comments || createComment || formatting || blockStyles) await expect.poll(() => stockParagraphText(savedParagraph), { timeout: 20_000 }).toBe(expected);
     else await expect(savedParagraph).toHaveText(expected, { timeout: 20_000 });
   } catch (error) {
