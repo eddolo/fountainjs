@@ -26,7 +26,8 @@ const comments = process.argv.includes('--comments');
 if (comments) assert.ok(mounted && !permissions, 'Use --comments with an installed candidate in its own run');
 const createComment = process.argv.includes('--create-comment');
 if (createComment) assert.ok(mounted && !permissions && !comments, 'Use --create-comment with an installed candidate in its own run');
-const rangeEdits = process.argv.includes('--range-edits');
+const nestedRangeEdits = process.argv.includes('--nested-range-edits');
+const rangeEdits = process.argv.includes('--range-edits') || nestedRangeEdits;
 if (rangeEdits) assert.ok(mounted && !permissions && !comments && !createComment, 'Use --range-edits with an installed candidate in its own run');
 const paste = process.argv.includes('--paste');
 if (paste) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits, 'Use --paste with an installed candidate in its own run');
@@ -700,12 +701,17 @@ try {
   } else if (rangeEdits) {
     report.stage = 'seed real Outline paragraphs and a formatted suffix';
     const original = ['Ready to remove this.', 'Remove this middle paragraph.', 'Discard this, retain the emphasis.', 'Keep this paragraph untouched.'];
+    const keptItem = 'Keep this list item.';
+    const firstBlock = nestedRangeEdits ? '3. ' + keptItem + '\n4. ' + original[0] : original[0];
+    const leadingItems = nestedRangeEdits ? [keptItem] : [];
+    const startIndex = leadingItems.length;
     await author.api('documents.update', {
       id: document.id,
-      text: ['## Checks', original[0], original[1], 'Discard this, **retain the emphasis.**', original[3]].join('\n\n'),
+      text: ['## Checks', firstBlock, original[1], 'Discard this, **retain the emphasis.**', original[3]].join('\n\n'),
     });
     const stock = author.page.locator('.ProseMirror[contenteditable=true]');
-    await expect(stock.locator('p')).toHaveText(original, { timeout: 20_000 });
+    const initialText = [...leadingItems, ...original];
+    await expect(stock.locator('p')).toHaveText(initialText, { timeout: 20_000 });
     const actor = await signIn();
     const url = new URL(document.url, outline);
     url.searchParams.set('editor', 'fountain');
@@ -713,7 +719,7 @@ try {
     const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
     await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
     const paragraphs = fountain.locator('.fountain-editor p');
-    await expect(paragraphs).toHaveText(original);
+    await expect(paragraphs).toHaveText(initialText);
 
     async function selectRange() {
       const point = (paragraph, offset) => paragraph.locator('[data-fountain-text-path]').first().evaluate((leaf, at) => {
@@ -724,8 +730,8 @@ try {
         const box = range.getBoundingClientRect();
         return [box.left, box.top + box.height / 2];
       }, offset);
-      const start = await point(paragraphs.nth(0), 'Ready '.length);
-      const end = await point(paragraphs.nth(2), 'Discard this, '.length);
+      const start = await point(paragraphs.nth(startIndex), 'Ready '.length);
+      const end = await point(paragraphs.nth(startIndex + 2), 'Discard this, '.length);
       await actor.page.mouse.move(...end);
       await actor.page.mouse.down();
       await actor.page.mouse.move(...start, { steps: 16 });
@@ -734,34 +740,43 @@ try {
         .toBe('to remove this. Remove this middle paragraph. Discard this,');
     }
 
-    report.stage = 'delete a backward selection across three paragraphs and undo';
+    report.stage = nestedRangeEdits ? 'delete across a list boundary and undo' : 'delete a backward selection across three paragraphs and undo';
     await selectRange();
     await actor.page.keyboard.press('Backspace');
-    const deleted = ['Ready retain the emphasis.', original[3]];
+    const deleted = [...leadingItems, 'Ready retain the emphasis.', original[3]];
     await expect(paragraphs).toHaveText(deleted);
     await expect(stock.locator('p')).toHaveText(deleted, { timeout: 20_000 });
     await actor.page.keyboard.press('Control+z');
-    await expect(paragraphs).toHaveText(original);
-    await expect(stock.locator('p')).toHaveText(original, { timeout: 20_000 });
-    await expect(paragraphs.nth(2).locator('strong')).toHaveText('retain the emphasis.');
+    await expect(paragraphs).toHaveText(initialText);
+    await expect(stock.locator('p')).toHaveText(initialText, { timeout: 20_000 });
+    await expect(paragraphs.nth(startIndex + 2).locator('strong')).toHaveText('retain the emphasis.');
+    if (nestedRangeEdits) {
+      await expect(fountain.locator('ol')).toHaveAttribute('start', '3');
+      await expect(fountain.locator('ol > li > p')).toHaveText([keptItem, original[0]]);
+    }
 
     report.stage = 'replace the same selection and check the saved structure and marks';
     await selectRange();
     await actor.page.keyboard.insertText('ship: ');
     expected = 'Ready ship: retain the emphasis.';
-    await expect(paragraphs).toHaveText([expected, original[3]]);
-    await expect(stock.locator('p')).toHaveText([expected, original[3]], { timeout: 20_000 });
-    await expect(paragraphs.first().locator('strong')).toHaveText('retain the emphasis.');
-    const expectedBody = [
-      { type: 'paragraph', content: [
-        { type: 'text', text: 'Ready ship: ' },
-        { type: 'text', text: 'retain the emphasis.', marks: [{ type: 'strong' }] },
-      ] },
+    await expect(paragraphs).toHaveText([...leadingItems, expected, original[3]]);
+    await expect(stock.locator('p')).toHaveText([...leadingItems, expected, original[3]], { timeout: 20_000 });
+    await expect(paragraphs.nth(startIndex).locator('strong')).toHaveText('retain the emphasis.');
+    const merged = { type: 'paragraph', content: [
+      { type: 'text', text: 'Ready ship: ' },
+      { type: 'text', text: 'retain the emphasis.', marks: [{ type: 'strong' }] },
+    ] };
+    const expectedBody = [nestedRangeEdits ? {
+      type: 'ordered_list', attrs: { order: 3, listStyle: 'number' }, content: [
+        { type: 'list_item', content: [{ type: 'paragraph', content: [{ type: 'text', text: keptItem }] }] },
+        { type: 'list_item', content: [merged] },
+      ],
+    } : merged,
       { type: 'paragraph', content: [{ type: 'text', text: original[3] }] },
     ];
     await expect.poll(async () => (await read(author)).data.content.slice(1), { timeout: 30_000 }).toEqual(expectedBody);
     await actor.page.screenshot({ path: join(out, 'fountain-range-replacement.png') });
-    report.rangeEdits = { backwardSelection: true, deletedAndUndone: true, replacementSavedWithMarks: true };
+    report.rangeEdits = { crossedListBoundary: nestedRangeEdits, backwardSelection: true, deletedAndUndone: true, replacementSavedWithMarks: true };
     await actor.context.close();
   } else if (createComment) {
     report.stage = 'set up duplicate text and share the document with a comment-only viewer';

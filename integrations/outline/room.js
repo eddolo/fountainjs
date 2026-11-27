@@ -236,7 +236,7 @@ function prepareMarkChanges(fragment, before, steps, commentKeys) {
   return () => { for (const edit of edits) edit(); };
 }
 
-function prepareTextRange(fragment, before, step, commentKeys) {
+function prepareTextRange(fragment, before, after, step, commentKeys) {
   const firstPath = step.startPath.slice(0, -1);
   const lastPath = step.endPath.slice(0, -1);
   const left = modelAt(before, firstPath);
@@ -253,7 +253,9 @@ function prepareTextRange(fragment, before, step, commentKeys) {
   }
 
   const parentPath = firstPath.slice(0, -1);
-  if (!same(parentPath, lastPath.slice(0, -1))) throw new TypeError('An Outline text range cannot cross different block parents yet');
+  if (!same(parentPath, lastPath.slice(0, -1))) {
+    return prepareNestedRange(fragment, before, after, left, from, right, inlineOffset(right, lastLeaf, step.to), commentKeys);
+  }
   const first = firstPath.at(-1), last = lastPath.at(-1);
   const finalLeaf = right.child(lastLeaf);
   const suffix = writeOutlineNode(right.copy([
@@ -374,6 +376,30 @@ function sliceInline(content = [], from = 0, to = Infinity) {
   return result;
 }
 
+function prepareNestedRange(fragment, before, after, left, from, right, to, commentKeys) {
+  const { path, start, old, next } = changedSiblings(before, after);
+  return prepareBlockChildren(roomAt(fragment, path), start, old, next, commentKeys, (target, previous, node) => {
+    const original = writeOutlineNode(previous, 'doc', true);
+    const replacement = writeOutlineNode(node, 'doc', true);
+    assertInlineTransfer(replacement);
+    if (!same(original.attrs, replacement.attrs)) throw new TypeError('An Outline range changed a retained block’s attributes');
+    const oldLength = inlineOffset(previous, previous.childCount, 0);
+    const newLength = inlineOffset(node, node.childCount, 0);
+    if (previous === left && newLength >= from
+      && same(sliceInline(original.content, 0, from), sliceInline(replacement.content, 0, from))) {
+      const content = encodeInline({ content: sliceInline(replacement.content, from) }, commentKeys);
+      return prepareInlineReplacement(target, from, oldLength, content);
+    }
+    const prefixLength = newLength - (oldLength - to);
+    if (previous === right && prefixLength >= 0
+      && same(sliceInline(original.content, to), sliceInline(replacement.content, prefixLength))) {
+      const content = encodeInline({ content: sliceInline(replacement.content, 0, prefixLength) }, commentKeys);
+      return prepareInlineReplacement(target, 0, to, content);
+    }
+    throw new TypeError('An Outline range changed text outside its cut boundaries');
+  });
+}
+
 function prepareBlockInsertion(value, commentKeys) {
   if (value.type === 'text' || value.type === 'br')
     throw new TypeError('Outline block insertion reached inline content outside a text block');
@@ -392,7 +418,7 @@ function prepareBlockInsertion(value, commentKeys) {
 const listNode = node => ['bullet_list', 'ordered_list', 'list_item'].includes(node.type.name);
 const nodeIdentity = node => blockLineage(node) ?? node;
 
-function prepareListChildren(parent, start, previous, content, commentKeys) {
+function prepareBlockChildren(parent, start, previous, content, commentKeys, updateRetainedText) {
   const positions = new Map();
   previous.forEach((node, index) => {
     const key = nodeIdentity(node);
@@ -413,11 +439,13 @@ function prepareListChildren(parent, start, previous, content, commentKeys) {
     if (current === node) continue;
     const target = parent.get(start + oldIndex);
     if (textBlock(node)) {
-      if (!same(writeOutlineNode(current), writeOutlineNode(node)))
-        throw new TypeError('An Outline list restructuring cannot rewrite retained text');
+      if (!same(writeOutlineNode(current, 'doc', true), writeOutlineNode(node, 'doc', true))) {
+        if (!updateRetainedText) throw new TypeError('An Outline list restructuring cannot rewrite retained text');
+        updates.push(updateRetainedText(target, current, node));
+      }
       continue;
     }
-    const children = prepareListChildren(target, 0, current.content, node.content, commentKeys);
+    const children = prepareBlockChildren(target, 0, current.content, node.content, commentKeys, updateRetainedText);
     const attributesChanged = !same(current.attrs, node.attrs);
     const attrs = attributesChanged ? writeOutlineNode(node).attrs : undefined;
     const oldAttrs = attributesChanged ? writeOutlineNode(current).attrs : undefined;
@@ -503,14 +531,14 @@ export function prepareOutlineTransaction(room, transaction) {
   const range = transaction.steps.length === 1 && asTextRange(first, before);
   let apply;
   if (range)
-    apply = prepareTextRange(fragment, before, range, commentKeys);
+    apply = prepareTextRange(fragment, before, transaction.doc, range, commentKeys);
   else if (transaction.steps.every(isMarkChange))
     apply = prepareMarkChanges(fragment, before, transaction.steps, commentKeys);
   else if (transaction.steps.length === 1 && first instanceof SplitNodeStep)
     apply = prepareSplit(fragment, before, transaction.doc, first, commentKeys);
   else if (transaction.steps.length === 1 && first instanceof RestructureChildrenStep
     && [...first.before, ...first.content].some(listNode))
-    apply = prepareListChildren(roomAt(fragment, first.parentPath), first.from, first.before, first.content, commentKeys);
+    apply = prepareBlockChildren(roomAt(fragment, first.parentPath), first.from, first.before, first.content, commentKeys);
   else if (transaction.getMeta(OUTLINE_PASTE) === true || isOutlineInlineTyping(transaction)
     || (transaction.steps.some(step => step instanceof SplitNodeStep)
       && transaction.steps.every(step => step instanceof SplitNodeStep || step instanceof ReplaceTextStep

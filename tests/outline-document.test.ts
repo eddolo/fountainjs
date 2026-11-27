@@ -308,6 +308,49 @@ it('keeps the leading native block and marked suffix when replacing text across 
   }
 });
 
+it('keeps the native quote prefix and a following list item after replacing a range across their parents', () => {
+  const room = new Y.Doc();
+  const fragment = room.getXmlFragment('default');
+  const quote = new Y.XmlElement('blockquote'), list = new Y.XmlElement('bullet_list');
+  fragment.push([quote, list]);
+  function appendText(parent: Y.XmlFragment, prefix: string, bold = '') {
+    const paragraph = new Y.XmlElement('paragraph'), text = new Y.XmlText();
+    parent.push([paragraph]);
+    paragraph.push([text]);
+    text.insert(0, prefix);
+    if (bold) text.insert(prefix.length, bold, { strong: {} });
+    return text;
+  }
+  const start = appendText(quote, 'Keep this and drop this.');
+  const first = new Y.XmlElement('list_item'), retained = new Y.XmlElement('list_item');
+  list.push([first, retained]);
+  appendText(first, 'Drop this too, ', 'and keep this.');
+  appendText(retained, 'Leave this item alone.');
+  const untouched = appendText(fragment, 'Keep the last paragraph.');
+  const leading = Y.createRelativePositionFromTypeIndex(start, 3);
+  const original: Node = readOutlineRoom(room);
+  const path = [0, 0, 0];
+  const offset = 'Keep this '.length;
+  const from = textPointToPosition(original, path, offset);
+  const to = textPointToPosition(original, [1, 0, 0, 0], 'Drop this too, '.length);
+  const edit = new Transaction(original, Selection.cursor(path, offset)).replaceRange(from, to, 'here ');
+  const history = createOutlineUndoManager(room, 'fountain');
+  try {
+    expect(applyOutlineTransaction(room, edit, 'fountain')).toBe(true);
+    expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(writeOutlineDocument(edit.doc));
+    expect(fragment.get(0)).toBe(quote);
+    expect(fragment.get(1)).toBe(list);
+    expect(list.get(0)).toBe(retained);
+    expect((fragment.get(2) as Y.XmlElement).get(0)).toBe(untouched);
+    expect(Y.createAbsolutePositionFromRelativePosition(leading, room)?.type).toBe(start);
+    expect(history.undo()).not.toBeNull();
+    expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(writeOutlineDocument(original));
+  } finally {
+    history.destroy();
+    room.destroy();
+  }
+});
+
 it('deletes an inline range across a hard break without recreating the unselected native suffix', () => {
   const room = new Y.Doc();
   Y.applyUpdate(room, Buffer.from(baseline.nativeRoom.updateBase64, 'base64'));
