@@ -31,7 +31,7 @@ import { checkAlignment } from './audit-alignment.mjs';
 import { checkDirection } from './audit-direction.mjs';
 import { checkPageBreak } from './audit-page-break.mjs';
 import { checkClipboard } from './audit-clipboard.mjs';
-import { checkCodeBlocks } from './audit-code-block.mjs';
+import { checkCodeBlocks, checkEmptyCode } from './audit-code-block.mjs';
 import { checkTables, checkTableSelection } from './audit-tables.mjs';
 import { auditToolbar } from './audit-toolbar.mjs';
 
@@ -50,6 +50,7 @@ const directionOnly = process.argv.includes('--direction');
 const pageBreakOnly = process.argv.includes('--page-break');
 const clipboardOnly = process.argv.includes('--clipboard');
 const codeBlocksOnly = process.argv.includes('--code-blocks');
+const emptyCodeOnly = process.argv.includes('--empty-code');
 const tablesOnly = process.argv.includes('--tables');
 const tableSelectionOnly = process.argv.includes('--table-selection');
 const quoteOnly = process.argv.includes('--quote');
@@ -75,7 +76,7 @@ const normalizationOnly = process.argv.includes('--normalization');
 const runPaired = process.argv.includes('--paired');
 const mediaOnly = process.argv.includes('--media');
 const embedOnly = process.argv.includes('--media-embed');
-const paired = codeBlocksOnly || tableSelectionOnly || tablesOnly || clipboardOnly || pageBreakOnly || directionOnly || alignmentOnly || listDepthOnly || embedOnly || mediaOnly || autoDraftOnly || normalizationOnly || fullscreenOnly || clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly || runPaired;
+const paired = emptyCodeOnly || codeBlocksOnly || tableSelectionOnly || tablesOnly || clipboardOnly || pageBreakOnly || directionOnly || alignmentOnly || listDepthOnly || embedOnly || mediaOnly || autoDraftOnly || normalizationOnly || fullscreenOnly || clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly || runPaired;
 const extension = fileURLToPath(new URL('../../artifacts/directus-extension/', import.meta.url));
 const candidate = paired ? JSON.parse(await readFile(join(extension,'identity.json'),'utf8')) : null;
 const out = fileURLToPath(new URL('../../artifacts/directus-'+(paired?'handover':'stock')+'/' + id + '/', import.meta.url));
@@ -362,6 +363,7 @@ try {
       await checkTableSelection({ api, collection, selectInterface, openItem, out, report });
       await checkClipboard({ api, collection, selectInterface, openItem, out, report });
       await checkCodeBlocks({ api, collection, selectInterface, openItem, out, report });
+      await checkEmptyCode({ api, collection, selectInterface, openItem, out, report });
       await checkQuotes();
       await checkSource();
       await checkLinks();
@@ -432,7 +434,8 @@ try {
       await checkAutoDraft({ api, collection, selectInterface, openItem, out, report });
     }
   }
-  if (codeBlocksOnly) await checkCodeBlocks({ api, collection, selectInterface, openItem, out, report });
+  if (emptyCodeOnly) await checkEmptyCode({ api, collection, selectInterface, openItem, out, report });
+  else if (codeBlocksOnly) await checkCodeBlocks({ api, collection, selectInterface, openItem, out, report });
   else if (tableSelectionOnly) await checkTableSelection({ api, collection, selectInterface, openItem, out, report });
   else if (tablesOnly) await checkTables({ api, collection, selectInterface, openItem, out, report });
   else if (clipboardOnly) await checkClipboard({ api, collection, selectInterface, openItem, out, report });

@@ -86,3 +86,29 @@ export async function checkCodeBlocks({ api, collection, selectInterface, openIt
   }
   results.rollback = 'Stock edited the Fountain code block visually. Both indented prose conversions reopened with a stock normalization warning and retained every byte in raw editing.';
 }
+
+export async function checkEmptyCode({ api, collection, selectInterface, openItem, report }) {
+  const results = report.emptyCode = {};
+  for (const side of ['stock','fountain']) {
+    await selectInterface(side === 'stock' ? 'input-rich-text-html' : 'fountain-rich-text-html', { toolbar: ['customPre','undo'] });
+    const initial = '<p>Example</p><pre><code></code></pre><p>Notes</p>';
+    const { id } = await api('/items/' + collection, { method: 'POST', body: JSON.stringify({ body: initial }) });
+    const { editor, context, page } = await openItem(side, '/admin/content/' + collection + '/' + id);
+    report.stage = side + ' type in a saved empty code block and use Backspace to return to prose';
+    const code = editor.locator('pre');
+    await code.click();
+    await page.keyboard.insertText('x');
+    await expect(code).toHaveText('x');
+    await page.keyboard.press('Backspace');
+    await expect(code).toHaveText('');
+    await page.keyboard.press('Backspace');
+    await expect(code).toHaveCount(0);
+    await page.keyboard.insertText('Explanation');
+    await expect(editor.locator('p')).toHaveText(['Example','Explanation','Notes']);
+    await page.keyboard.press('Control+s');
+    const saved = '<p>Example</p><p>Explanation</p><p>Notes</p>';
+    await expect.poll(async () => (await api('/items/' + collection + '/' + id)).body).toBe(saved);
+    results[side] = { id, saved };
+    await context.close();
+  }
+}
