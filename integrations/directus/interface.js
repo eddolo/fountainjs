@@ -1,6 +1,6 @@
 import { computed, defineComponent, h, nextTick, resolveComponent, shallowRef, watch, watchEffect } from 'vue';
 import { Schema, StarterKit } from '../../src/index';
-import { pageBreakNode, parseFieldHTML } from './page-break';
+import { pageBreakNode } from './page-break';
 import { tableNodes } from './tables';
 import { fieldCodeBlock, fieldCodeKeys } from './code-block';
 import { FountainDocumentField } from '../../src/vue';
@@ -15,22 +15,12 @@ import { updateSourceText } from './source';
 import { changedRegion } from './source-comparison';
 import { RevisionField } from './revision-field';
 import fieldCss from './field.css?inline';
-import { directedTextBlocks, serializeField as serialize } from './field-html';
+import { directedTextBlocks, inspectFieldHTML, serializeField as serialize } from './field-html';
 
 const fieldSchema = { ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...tableNodes, ...directedTextBlocks, ...imageNodes, code_block: fieldCodeBlock, directus_media:mediaNode, directus_page_break:pageBreakNode }, marks: { ...StarterKit.schema.marks, link: directusLink } };
 const schema = new Schema(fieldSchema);
 const config = { schema: fieldSchema, plugins: [fieldCodeKeys, ...StarterKit.plugins] };
 const options = { ariaLabel: 'Rich text', attributes: { 'data-fountain-directus-build': __FOUNTAIN_DIRECTUS_BUILD__ } };
-
-function inspectDocument(html, targetSchema = schema) {
-  try {
-    const doc = parseFieldHTML(html, targetSchema);
-    const output = serialize(doc);
-    return { doc, output, exact: !html || output === html };
-  } catch {
-    return null;
-  }
-}
 
 function fieldValue(doc, output) {
   const sole = doc.childCount === 1 ? doc.child(0) : null;
@@ -58,7 +48,7 @@ export default {
       // Directus echoes each input as HTML. Parsing our own echo can coalesce
       // adjacent text runs and look like an external replacement, clearing undo.
       let lastEmission;
-      const projection = computed(() => inspectDocument(props.value ?? ''));
+      const projection = computed(() => inspectFieldHTML(props.value ?? '', schema));
       const revision = computed(() => props.comparisonMode && projection.value?.exact ? projection.value.doc : null);
       const reviewing = shallowRef(null);
       const accepted = shallowRef(null);
@@ -120,7 +110,7 @@ export default {
         if (draft.value !== (original ?? '')) {
           const value = draft.value || null;
           const editor = field.value?.editor;
-          const result = editor && inspectDocument(value ?? '', editor.state.schema);
+          const result = editor && inspectFieldHTML(value ?? '', editor.state.schema);
           const next = result?.exact && result.doc;
           if (next && !next.eq(editor.state.doc)) {
             applying = true;

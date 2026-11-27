@@ -11,6 +11,7 @@ import { quoteDOMAttributes, textBlockDOMAttributes } from '../explicit-emphasis
 import { isMathExpression } from '../math-expression';
 import { imageCaptionDOMAttributes, imageFigureStyles, imageParagraphDOMAttributes } from '../image-caption';
 import { tableDOMSpec, tableRowDOMSpec } from '../table-layout';
+import { browserHTMLText } from './html-text';
 import { cellAppearanceDOMAttributes } from '../table-appearance';
 import type { NodeDOMContext } from '../schema';
 import { readDocumentPageSettings } from '../page-settings';
@@ -222,8 +223,8 @@ function renderMarks(content: string, marks: readonly Mark[]): string {
   return content;
 }
 
-function renderText(node: Node): string {
-  return renderMarks(escapeHTML(node.text), node.marks);
+function renderText(node: Node, projection?: HTMLSourceProjection): string {
+  return renderMarks(projection?.browserTextEntities ? browserHTMLText(node.text ?? '') : escapeHTML(node.text), node.marks);
 }
 
 function mergeAdjacentMarks(value: string): string {
@@ -245,6 +246,8 @@ function mergeAdjacentMarks(value: string): string {
  * Not exposed through HTMLExporter or its safe-reader options.
  */
 export interface HTMLSourceProjection {
+  /** Match a host that stores browser-serialized text. Attributes retain their own escaping. */
+  browserTextEntities?: boolean;
   render(node: Node, path: readonly number[], children: () => string): string | undefined;
   textBlockAttributes?(node: Node, attrs: Attributes): Attributes;
   opaque(node: Node): boolean;
@@ -278,7 +281,7 @@ function renderNode(node: Node, document: Node = node, path: readonly number[] =
 }
 
 function renderNodeContent(node: Node, document: Node, path: readonly number[], projection?: HTMLSourceProjection): string {
-  if (node.isText) return renderText(node);
+  if (node.isText) return renderText(node, projection);
   if (node.type.isInline && node.marks.length) {
     return renderMarks(renderNode(node.withMarks([]), document, path, projection), node.marks);
   }

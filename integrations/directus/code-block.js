@@ -2,6 +2,7 @@ import { Plugin, RangeSelection, Selection, StarterKit } from '../../src/index';
 import { selectedBlockPaths } from '../../src/core/block-range';
 import { getNodeAtPath } from '../../src/core/transaction/path';
 import { textPointToPosition } from '../../src/core/transaction/mapping';
+import { browserHTMLText } from '../../src/core/exporters/html-text';
 
 const base = StarterKit.schema.nodes.code_block;
 const languageClass = /^language-([\w.+#-]+)$/u;
@@ -24,9 +25,7 @@ export function renderFieldCode(node) {
   const language = node.attrs.language;
   if (!languageClass.test('language-' + language)) return;
   const style = node.attrs.directusLanguageClass || language !== 'text' ? ' class="language-' + language + '"' : '';
-  // Match the browser's serialization of a text node (quotes remain literal).
-  const text = node.textContent.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('\u00a0', '&nbsp;');
-  return '<pre><code' + style + '>' + text + '</code></pre>';
+  return '<pre><code' + style + '>' + browserHTMLText(node.textContent) + '</code></pre>';
 }
 
 const convertible = new Set(['paragraph', 'heading', 'code_block']);

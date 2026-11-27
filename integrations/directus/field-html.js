@@ -4,6 +4,7 @@ import { storedMediaFrame } from './media';
 import { renderDirectusTable } from './tables';
 import { renderFieldCode } from './code-block';
 import { htmlCommentSource } from '../../src/core/html-comment';
+import { parseFieldHTML } from './page-break';
 
 // Directus stores an explicit direction independently of CSS alignment.
 // Retain that distinction when importing bare directed paragraphs and headings.
@@ -37,11 +38,12 @@ export const directedTextBlocks = {
 };
 
 const directusProjection = {
+  browserTextEntities: true,
   opaque: () => false,
   render(node) {
     if (node.type.name === 'code_block') return renderFieldCode(node);
     if (node.type.name === 'table' && node.attrs.directusGrid)
-      return renderDirectusTable(node, block => renderHTMLSourceFragment(block, directusProjection));
+      return renderDirectusTable(node, block => renderHTMLSourceFragment(block, this));
     if (node.type.name === 'directus_page_break') return htmlCommentSource(node.attrs.marker);
     if (node.type.name === 'directus_media' && node.attrs.tag === 'iframe') return storedMediaFrame(node.attrs);
   },
@@ -57,4 +59,25 @@ const directusProjection = {
   },
 };
 
-export const serializeField = doc => doc.content.map(block => renderHTMLSourceFragment(block, directusProjection)).join('');
+const legacyProjection = { ...directusProjection, browserTextEntities: false };
+export function serializeField(doc) {
+  const projection = doc.attrs.directusLegacyTextEntities ? legacyProjection : directusProjection;
+  return doc.content.map(block => renderHTMLSourceFragment(block, projection)).join('');
+}
+
+export function inspectFieldHTML(html, schema) {
+  try {
+    const doc = parseFieldHTML(html, schema);
+    const output = serializeField(doc);
+    if (!html || html === output) return { doc, output, exact: true };
+    // An earlier field build encoded quotation marks and wrote NBSP literally.
+    // Carry that spelling through edits and undo only on an exact legacy match.
+    if (/&quot;|&#39;|\u00a0/u.test(html)) {
+      const legacy = doc.withAttrs({ ...doc.attrs, directusLegacyTextEntities: true });
+      if (serializeField(legacy) === html) return { doc: legacy, output: html, exact: true };
+    }
+    return { doc, output, exact: false };
+  } catch {
+    return null;
+  }
+}
