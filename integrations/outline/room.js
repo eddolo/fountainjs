@@ -1,6 +1,6 @@
 import * as Y from 'yjs';
 import { AddMarkRangeStep, AddMarkStep, RemoveMarkRangeStep, RemoveMarkStep,
-  ReplaceNodeStep, ReplaceRangeStep, ReplaceTextRangeStep, ReplaceTextStep, resolveDocumentPoint } from '../../src/core';
+  ReplaceNodeStep, ReplaceRangeStep, ReplaceTextRangeStep, ReplaceTextStep, Selection, resolveDocumentPoint } from '../../src/core';
 import { SplitNodeStep } from '../../src/core/transaction/split-node-step';
 import { RestructureChildrenStep } from '../../src/core/transaction/restructure-children-step';
 import { getTextRangeSegments } from '../../src/core/transaction/path';
@@ -81,6 +81,53 @@ function locateInline(block, offset) {
   }
   if (offset !== 0) throw new Error('The Outline inline position is missing');
   return { index: children.length, offset };
+}
+
+export function captureOutlineCaret(fragment, document, selection) {
+  const caret = selection.kind === 'range' ? selection.textSelection : selection;
+  if (caret?.kind !== 'text' || !caret.isCollapsed || caret.path.length < 2) return;
+  const blockPath = caret.path.slice(0, -1);
+  const block = roomAt(fragment, blockPath);
+  if (!(block instanceof Y.XmlElement)) return;
+  const model = modelAt(document, blockPath);
+  if (!textBlock(model)) return;
+  const offset = inlineOffset(model, caret.path.at(-1), caret.from);
+  try {
+    const at = locateInline(block, offset);
+    return at.text ? Y.createRelativePositionFromTypeIndex(at.text, at.offset, -1)
+      : Y.createRelativePositionFromTypeIndex(block, at.index, -1);
+  } catch { return undefined; }
+}
+
+export function resolveOutlineCaret(fragment, document, relative) {
+  if (!relative) return;
+  const absolute = Y.createAbsolutePositionFromRelativePosition(relative, fragment.doc);
+  if (!absolute) return;
+  const { type, index } = absolute;
+  const insideText = type instanceof Y.XmlText;
+  const block = insideText ? type.parent : type;
+  if (!(block instanceof Y.XmlElement)) return;
+  const children = block.toArray();
+  const boundary = insideText ? children.indexOf(type) : index;
+  if (boundary < 0) return;
+  let offset = insideText ? index : 0;
+  for (const child of children.slice(0, boundary)) offset += child instanceof Y.XmlText ? child.length : 1;
+
+  // Walk the visible XML tree. A deleted or replaced block has no usable path.
+  const blockPath = [];
+  for (let node = block; node !== fragment; node = node.parent) {
+    const parent = node.parent;
+    if (!(parent instanceof Y.XmlFragment)) return;
+    const position = parent.toArray().indexOf(node);
+    if (position < 0) return;
+    blockPath.unshift(position);
+  }
+  const model = blockPath.reduce((node, child) => node?.content[child], document);
+  if (!model || !textBlock(model)) return;
+  for (const [leaf, child] of model.content.entries()) {
+    if (child.isText && offset <= child.text.length) return Selection.cursor([...blockPath, leaf], offset);
+    offset = Math.max(0, offset - (child.isText ? child.text.length : 1));
+  }
 }
 
 function markAttributes(value, commentKeys) {

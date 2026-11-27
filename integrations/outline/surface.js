@@ -4,7 +4,8 @@ import { EditorView } from '../../src/view';
 import styles from '../../src/styles.css?inline';
 import { createOutlineCommentAnchor, outlineCommentSelection } from './comment-anchor';
 import { outlineSchema } from './document';
-import { OUTLINE_PASTE, createOutlineUndoManager, isOutlineInlineTyping, prepareOutlineTransaction, readOutlineRoom } from './room';
+import { OUTLINE_PASTE, captureOutlineCaret, createOutlineUndoManager, isOutlineInlineTyping,
+  prepareOutlineTransaction, readOutlineRoom, resolveOutlineCaret } from './room';
 
 export const buildId = __FOUNTAIN_OUTLINE_BUILD__;
 
@@ -46,6 +47,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   const surface = owner.createElement('div');
   const style = owner.createElement('style');
   const prepared = new WeakMap();
+  const remoteCarets = new WeakMap();
   let compatible = true, context, view;
   const authorize = new Plugin({
     props: {
@@ -71,9 +73,11 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     adapter: activeEditor => ({
       connect(next) {
         context = next;
+        room.on('beforeTransaction', captureRemoteCaret);
         fragment.observeDeep(receive);
       },
       disconnect() {
+        room.off('beforeTransaction', captureRemoteCaret);
         fragment.unobserveDeep(receive);
         context = undefined;
       },
@@ -133,11 +137,17 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       : !connected ? 'Waiting for the Outline connection.'
         : editable ? 'Connected to Outline' : 'Connected to Outline in read-only mode';
   }
+  function captureRemoteCaret(transaction) {
+    if (transaction.local) return;
+    const caret = captureOutlineCaret(fragment, editor.state.doc, editor.state.selection);
+    if (caret) remoteCarets.set(transaction, caret);
+  }
   function receive(_events, transaction) {
     if (transaction.origin === origin || transaction.origin === untrackedOrigin) return;
     try {
       const latest = readOutlineRoom(room);
-      context?.applyRemoteDocument(latest, { origin: transaction.origin });
+      const selection = resolveOutlineCaret(fragment, latest, remoteCarets.get(transaction));
+      context?.applyRemoteDocument(latest, { origin: transaction.origin, selection });
       compatible = true;
     } catch {
       compatible = false;

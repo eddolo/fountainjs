@@ -5,10 +5,31 @@ import { EditorState, Selection, Transaction, createEditor, indentListItem, inse
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
 import { outlineSchema, readOutlineDocument, writeOutlineDocument } from '../integrations/outline/document.js';
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
-import { OUTLINE_PASTE, applyOutlineTransaction, createOutlineUndoManager, readOutlineRoom } from '../integrations/outline/room.js';
+import { OUTLINE_PASTE, applyOutlineTransaction, captureOutlineCaret, createOutlineUndoManager, readOutlineRoom, resolveOutlineCaret } from '../integrations/outline/room.js';
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
 import { createOutlineCommentAnchor } from '../integrations/outline/comment-anchor.js';
 import baseline from '../artifacts/outline-stock/83d0e808-51fd-469a-832b-3d284f0cd22b/report.json';
+
+it('keeps a native Outline caret with marked text when a peer inserts before it and moves its block index', () => {
+  const room = new Y.Doc();
+  Y.applyUpdate(room, Buffer.from(baseline.nativeRoom.updateBase64, 'base64'));
+  const fragment = room.getXmlFragment('default');
+  const paragraph = fragment.get(1) as Y.XmlElement;
+  const run = paragraph.get(0) as Y.XmlText;
+  const last = run.length;
+  const caret = captureOutlineCaret(fragment, readOutlineRoom(room), Selection.cursor([1, 0], last));
+  expect(caret).toBeDefined();
+  try {
+    room.transact(() => {
+      fragment.insert(1, [new Y.XmlElement('paragraph')]);
+      run.insert(0, 'Note. ');
+      run.format(run.length - 4, 4, { em: {} });
+    });
+    expect(resolveOutlineCaret(fragment, readOutlineRoom(room), caret)).toEqual(Selection.cursor([2, 1], 4));
+    fragment.delete(2, 1);
+    expect(resolveOutlineCaret(fragment, readOutlineRoom(room), caret)).toBeUndefined();
+  } finally { room.destroy(); }
+});
 
 it('projects an Outline comment across formatting and enough context to identify a repeated phrase', () => {
   const context = 'the same introduction before ';
