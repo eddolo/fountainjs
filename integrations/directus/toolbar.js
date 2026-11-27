@@ -17,6 +17,7 @@ import { insertHorizontalRule } from './horizontal-rule';
 import { clearFormatting } from './clear-formatting';
 import { linkSelection, writeLink } from './links';
 import { useFountainState } from '../../src/vue';
+import { blockFormatActive, toggleBlockFormat } from './block-formats';
 
 const marks = {
   bold: ['Bold', 'format_bold', 'strong'],
@@ -174,13 +175,15 @@ export const FieldToolbar = defineComponent({
               group = format.group;
               (group ? items : choices).push(h('option', { value: format.name }, format.title));
             }
-            const active = props.formats.find(format => isMarkActive(props.editor, format.name));
+            const active = props.formats.find(format => format.block ? blockFormatActive(props.editor, format.block) : isMarkActive(props.editor, format.name));
             return h('select', { key, 'aria-label': 'Styles', title: 'Styles', disabled: props.disabled, value: '',
               onChange: ({ currentTarget }) => {
                 const choice = currentTarget.value;
                 currentTarget.value = '';
-                if (props.disabled || !props.formats.some(format => format.name === choice)) return;
-                toggleMark(props.editor, choice);
+                const format = props.formats.find(format => format.name === choice);
+                if (props.disabled || !format) return;
+                if (format.block) toggleBlockFormat(props.editor, format.block);
+                else toggleMark(props.editor, choice);
                 emit('refocus');
               },
             }, [h('option', { value: '', disabled: true }, active?.title ?? 'Styles'), ...choices]);

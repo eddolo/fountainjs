@@ -1,0 +1,112 @@
+import { selectedAlignmentBlocks } from './alignment';
+import { getNodeAtPath } from '../../src/core/transaction/path';
+import { SetBlockTypeStep } from '../../src/core/transaction/set-block-type-step';
+
+const textTag = /^(p|h[1-6])$/;
+const fixed = ['class', 'title', 'lang'];
+const metadataName = name => fixed.includes(name) || name === 'aria-label' ||
+  /^data-(?!fountain(?:-|$)|directus(?:-|$)|pm(?:-|$))[a-z][a-z0-9-]*$/.test(name);
+const validAttrs = value => value && typeof value === 'object' && !Array.isArray(value) &&
+  Object.entries(value).every(([key, val]) => metadataName(key) && typeof val === 'string');
+const tokens = value => (value ?? '').split(/\s+/).filter(Boolean);
+
+export function blockFormat(entry) {
+  if (entry.wrapper || entry.inline || (entry.attributes != null && !validAttrs(entry.attributes)) ||
+      (entry.classes != null && typeof entry.classes !== 'string')) return;
+  const convert = typeof entry.block === 'string';
+  const raw = convert ? entry.block : entry.selector;
+  if (typeof raw !== 'string') return;
+  const tags = raw.toLowerCase().split(',').map(tag => tag.trim());
+  if (!tags.every(tag => textTag.test(tag)) || (convert && tags.length !== 1)) return;
+  const { class: otherClasses, ...attributes } = entry.attributes ?? {};
+  const classes = [...new Set([...tokens(entry.classes), ...tokens(otherClasses)])];
+  if (!classes.length && !Object.keys(attributes).length) return;
+  return { tags, convert, classes, attributes };
+}
+
+// Stock stores ordinary HTML attributes on the block. Keep unrelated metadata
+// in place when the author toggles one style off, including after rollback.
+export function withBlockFormats(nodes) {
+  const result = { ...nodes };
+  for (const type of ['paragraph', 'heading']) {
+    const spec = nodes[type];
+    const rules = type === 'paragraph' ? ['p'] : Array.from({ length: 6 }, (_, i) => 'h' + (i + 1));
+    result[type] = { ...spec, attrs: { ...spec.attrs, directusBlockAttrs: { default: undefined,
+      validate: value => value === undefined || validAttrs(value) } },
+      parseDOM: [...rules.map(tag => ({ tag, priority: 100, getAttrs: el => {
+        const attrs = Object.fromEntries(Array.from(el.attributes).filter(a => metadataName(a.name)).map(a => [a.name, a.value]));
+        if (!Object.keys(attrs).length) return false;
+        const bare = el.cloneNode(false);
+        for (const name of Object.keys(attrs)) bare.removeAttribute(name);
+        let base = {};
+        if (bare.attributes.length) {
+          const rule = spec.parseDOM?.find(rule => bare.matches(rule.tag) && rule.getAttrs?.(bare) !== false);
+          if (!rule) return false;
+          base = rule.getAttrs?.(bare) ?? {};
+        }
+        return { ...base, ...(type === 'heading' && { level: Number(tag[1]) }), directusBlockAttrs: attrs };
+      } })), ...(spec.parseDOM ?? [])],
+      toDOM: node => {
+        const [tag, attrs, hole] = spec.toDOM(node);
+        return [tag, { ...node.attrs.directusBlockAttrs, ...attrs }, hole];
+      },
+    };
+  }
+  return result;
+}
+
+function tagOf(node) {
+  return node.type.name === 'heading' ? 'h' + node.attrs.level : 'p';
+}
+
+function eligible(editor, format) {
+  const { doc } = editor.state;
+  return selectedAlignmentBlocks(editor.state).filter(({ node, path }) => {
+    if (format.tags.includes(tagOf(node))) return true;
+    if (!format.convert) return false;
+    // Stock Directus requires a paragraph at the start of each list item.
+    const parent = getNodeAtPath(doc, path.slice(0, -1));
+    return !(parent.type.name === 'list_item' && path.at(-1) === 0 && format.tags[0] !== 'p');
+  });
+}
+
+function carries(node, format) {
+  if (!format.tags.includes(tagOf(node))) return false;
+  const attrs = node.attrs.directusBlockAttrs ?? {};
+  return format.classes.length ? format.classes.every(name => tokens(attrs.class).includes(name))
+    : Object.entries(format.attributes).every(([key, value]) => attrs[key] === value);
+}
+
+export function blockFormatActive(editor, format) {
+  const blocks = eligible(editor, format);
+  return blocks.length > 0 && blocks.every(({ node }) => carries(node, format));
+}
+
+export function toggleBlockFormat(editor, format) {
+  if (!editor.editable) return false;
+  const blocks = eligible(editor, format);
+  if (!blocks.length) return false;
+  const clear = blocks.every(({ node }) => carries(node, format));
+  const tr = editor.createTransaction();
+  for (const { node, path } of blocks) {
+    const meta = { ...node.attrs.directusBlockAttrs };
+    const classes = tokens(meta.class);
+    const next = clear ? classes.filter(token => !format.classes.includes(token)) : [...new Set([...classes, ...format.classes])];
+    if (next.length) meta.class = next.join(' ');
+    else delete meta.class;
+    for (const [name, value] of Object.entries(format.attributes)) {
+      if (clear) delete meta[name];
+      else meta[name] = value;
+    }
+    // Match the stock global attributes' registration order on new writes.
+    const ordered = [...fixed, ...Object.keys(meta).filter(key => key.startsWith('data-')), 'aria-label']
+      .filter(key => Object.hasOwn(meta, key)).map(key => [key, meta[key]]);
+    const tag = !clear && format.convert ? format.tags[0] : tagOf(node);
+    const attrs = { ...node.attrs, directusBlockAttrs: ordered.length ? Object.fromEntries(ordered) : undefined };
+    if (tag === 'p') delete attrs.level;
+    else attrs.level = Number(tag[1]);
+    const type = editor.state.schema.nodes[tag === 'p' ? 'paragraph' : 'heading'];
+    tr.step(new SetBlockTypeStep(path, type.create(attrs, node.content)));
+  }
+  return editor.dispatch(tr);
+}

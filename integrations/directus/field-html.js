@@ -50,6 +50,8 @@ const directusProjection = {
     if (node.type.name === 'directus_media' && node.attrs.tag === 'iframe') return storedMediaFrame(node.attrs);
   },
   textBlockAttributes(node, attrs) {
+    if (node.attrs.directusBlockAttrs && node.type.spec.attrs?.directusBlockAttrs)
+      attrs = { ...node.attrs.directusBlockAttrs, ...attrs };
     if (node.attrs.directusAlignment && !node.attrs.layout && !node.attrs.emphasis && !node.attrs.directionGroup) {
       const { dir, style, 'data-fountain-align-explicit': explicit, ...rest } = attrs;
       const css = { style: style?.replace(/^text-align:(left|center|right|justify)$/, 'text-align: $1;') };

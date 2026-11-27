@@ -1,6 +1,7 @@
 import { normalizeFontFamily, normalizeFontSize, normalizeTextStyleColor } from '../../src/text-style/values';
 import { renderDOMOutputSpec } from '../../src/core/exporters/html-exporter';
 import { renderFieldStyleRuns } from './fonts';
+import { blockFormat } from './block-formats';
 
 export const customFormatsOption = {
   field: 'customFormats', name: '$t:interfaces.input-rich-text-html.custom_formats', type: 'json',
@@ -64,12 +65,16 @@ export function buildFieldFormats(raw) {
       return;
     }
     const spec = inlineSpec(entry);
-    if (!spec) return;
-    marks[name] = spec;
-    choices.push({ name, title: entry.title, group });
+    if (spec) {
+      marks[name] = spec;
+      choices.push({ name, title: entry.title, group });
+    } else {
+      const block = blockFormat(entry);
+      if (block) choices.push({ name, title: entry.title, group, block });
+    }
   }
   if (Array.isArray(entries)) entries.forEach((entry, i) => add(entry, 'directus_format_' + i));
-  const key = JSON.stringify(choices.map(({ name }) => [name, marks[name].toDOM()]));
+  const key = JSON.stringify(choices.map(({ name, block }) => [name, block ?? marks[name].toDOM()]));
   return { marks, choices, key };
 }
 

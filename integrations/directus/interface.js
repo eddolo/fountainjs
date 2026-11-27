@@ -8,6 +8,7 @@ import { fontSize } from '../../src/extensions/marks/font-size';
 import { fieldFontOption } from './fonts';
 import { fieldColors } from './colors';
 import { buildFieldFormats, customFormatsOption } from './custom-formats';
+import { withBlockFormats } from './block-formats';
 import { FountainDocumentField } from '../../src/vue';
 import { defaultToolbar, FieldToolbar, toolbarOption } from './toolbar';
 import { directusLink, linkSelection } from './links';
@@ -54,7 +55,8 @@ export default {
       const canEdit = computed(() => !props.disabled && !props.nonEditable && !props.comparisonMode);
       const formats = computed(() => buildFieldFormats(props.customFormats));
       const runtime = computed(() => formats.value.choices.length
-        ? fieldRuntime({ ...fieldSchema, marks: { ...fieldSchema.marks, ...formats.value.marks } })
+        ? fieldRuntime({ ...fieldSchema, marks: { ...fieldSchema.marks, ...formats.value.marks },
+          nodes: formats.value.choices.some(choice => choice.block) ? withBlockFormats(fieldSchema.nodes) : fieldSchema.nodes })
         : defaultRuntime);
       // Directus echoes each input as HTML. Parsing our own echo can coalesce
       // adjacent text runs and look like an external replacement, clearing undo.
