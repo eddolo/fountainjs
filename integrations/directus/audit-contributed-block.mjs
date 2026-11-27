@@ -43,8 +43,13 @@ export async function checkContributedBlock({ api, collection, selectInterface, 
 
     const id = results.stock.id;
     const { editor, page, context } = await openItem('fountain', route(id));
-    report.stage = 'lift a middle paragraph, undo, redo, and edit inside the remaining callout';
     const button = page.getByRole('button', { name: binding.title, exact: true });
+    report.stage = 'read the button state for a selection spanning the callout boundary';
+    await editor.locator('aside strong').click();
+    await editor.getByText('Publication notes', { exact: true }).click({ modifiers: ['Shift'], position: { x: 32, y: 10 } });
+    await expect.poll(() => page.evaluate(() => document.getSelection()?.toString())).toContain('Contact the owner.');
+    await expect(button).toHaveAttribute('aria-pressed', 'false');
+    report.stage = 'lift a middle paragraph, undo, redo, and edit inside the remaining callout';
     await editor.locator('aside strong').click();
     await expect(button).toHaveAttribute('aria-pressed', 'true');
     await button.click();

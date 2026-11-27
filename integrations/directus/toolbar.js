@@ -17,7 +17,7 @@ import { insertHorizontalRule } from './horizontal-rule';
 import { clearFormatting } from './clear-formatting';
 import { linkSelection, writeLink } from './links';
 import { useFountainState } from '../../src/vue';
-import { isInsideNode, toggleBlockWrapper } from '../../src/core';
+import { toggleBlockWrapper } from '../../src/core/commands';
 import { blockFormatActive, toggleBlockFormat } from './block-formats';
 
 const marks = {
@@ -93,7 +93,7 @@ function selectedStructures({ doc, selection }) {
     for (const index of path) {
       node = node.child(index);
       if (node.type.isBlock && node.attrs.dir) direction = node.attrs.dir;
-      if (node.type.name === 'blockquote') keys.add('blockquote');
+      if (node.type.isBlock) keys.add(node.type.name);
       if (node.type.name === 'code_block') keys.add('customPre');
       if (node.type.name === 'heading') keys.add('h' + node.attrs.level);
       if (node.type.name === 'ordered_list') keys.add('numlist');
@@ -234,7 +234,7 @@ export const FieldToolbar = defineComponent({
           const binding = contributed.get(key);
           const action = binding ? {
             label: binding.title, icon: 'extension',
-            pressed: editor => binding.container ? isInsideNode(editor, binding.name) : isMarkActive(editor, binding.name),
+            pressed: (editor, blocks) => binding.container ? blocks.has(binding.name) : isMarkActive(editor, binding.name),
             run: editor => binding.container ? toggleBlockWrapper(editor, binding.name) : toggleMark(editor, binding.name),
           } : actions.get(key);
           const pressed = key === 'fullscreen' ? props.fullscreen : key === 'visualaid' ? props.visualAid : action.pressed?.(props.editor, structures.value);
