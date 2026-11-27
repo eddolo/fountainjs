@@ -24,6 +24,9 @@ it.each([
   '<h2 style="text-align: center; letter-spacing: 2px;">Heading</h2>',
   '<p><strong style="text-transform: uppercase;">Heading</strong> <a style="text-decoration: none;" href="/help">Help</a></p>',
   '<p><span style="color: #ff0000; white-space: pre-wrap;">Styled <strong>text</strong></span></p>',
+  '<style media="print">p { color: red; }</style><h2 style="letter-spacing: 2px;">Release brief</h2>'
+    + '<p style="text-align: center; margin-left: 40px;">Review notes.</p>'
+    + '<p><span style="color: rgb(255, 0, 0); white-space: pre-wrap;">Budget</span></p><p>End.</p>',
   '<h2><span style="font-weight: 400; letter-spacing: 2px;">Heading</span></h2>',
   '<style media="print">.brief > p::before { content: "Print"; }</style><p>Paragraph</p>',
 ])('round-trips the supported CSS in %s', html => {

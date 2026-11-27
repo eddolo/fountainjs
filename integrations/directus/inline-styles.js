@@ -24,14 +24,17 @@ function readResidualStyle(element, ownAlignment = false) {
   const source = element.getAttribute('style');
   if (!validInlineStyle(source)) return;
   const style = element.style;
-  // CSSOM handles shorthand expansion and quoted values without splitting CSS
-  // on semicolons. Only declarations represented by the schema are removed.
-  return Array.from(style, property => {
+  // Keep CSSOM's shorthand serialization, including white-space in Chromium.
+  // Enumerating individual declarations can expand it into browser-specific
+  // longhands even when the editor owns none of those properties.
+  const residual = element.ownerDocument.createElement('span').style;
+  residual.cssText = style.cssText;
+  for (const property of Array.from(style)) {
     const value = style.getPropertyValue(property);
-    if (ownAlignment && property === 'text-align' && alignmentNames.includes(value)) return '';
-    if (hasMarkStyle(property, value, style)) return '';
-    return property + ': ' + value + (style.getPropertyPriority(property) ? ' !important' : '') + ';';
-  }).filter(Boolean).join(' ') || undefined;
+    if ((ownAlignment && property === 'text-align' && alignmentNames.includes(value))
+      || hasMarkStyle(property, value, style)) residual.removeProperty(property);
+  }
+  return residual.cssText || undefined;
 }
 
 export function addInlineStyle(attrs, residual) {

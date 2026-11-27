@@ -5,7 +5,7 @@ const css = 'p { color: red; }';
 const original = '<style media="print">' + css + '</style>'
   + '<h2 style="letter-spacing: 2px;">Release brief</h2>'
   + '<p style="text-align: center; margin-left: 40px;">Review notes.</p>'
-  + '<p><span style="color: #ff0000; white-space: pre-wrap;">Budget</span></p><p>End.</p>';
+  + '<p><span style="color: rgb(255, 0, 0); white-space: pre-wrap;">Budget</span></p><p>End.</p>';
 const revised = original.replace('text-align: center', 'text-align: right').replace('Review notes.', 'Review notes confirmed.');
 const choices = ['left', 'center', 'right', 'justify', 'none'];
 
