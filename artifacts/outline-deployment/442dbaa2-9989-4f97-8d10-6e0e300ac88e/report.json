@@ -1,0 +1,339 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "50a1b5e385cffc2666915466dfef97815d658b266f71703ff23853ff8d8aa29d",
+    "bundleSHA256": "ce872d6ee84465b9ab42e19daf4f8f838a1a8a42e5c09a71856913ffc0149239",
+    "frontendSHA256": "ae741aae7b839380d993559995a9c651c8b2fec769294cff9769f6a779087de7",
+    "source": "8db37dbef037416a38eee8c78861b7bb32826a98",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "browser": "151.0.7922.34",
+  "notices": {
+    "nativeWarningOpened": true,
+    "nestedListRetained": true,
+    "editedTextLive": true,
+    "styleUndoRedo": true,
+    "wrappedAndContinuedTyping": true,
+    "liftedAndUndidLift": true,
+    "exactSavedNoticeData": true,
+    "stockReopenedBothCallouts": true
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "container_notice",
+        "attrs": {
+          "style": "tip"
+        },
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "text": "Pause",
+                "type": "text",
+                "marks": [
+                  {
+                    "type": "strong"
+                  }
+                ]
+              },
+              {
+                "text": " the deployment. Confirmed.",
+                "type": "text"
+              }
+            ]
+          },
+          {
+            "type": "bullet_list",
+            "content": [
+              {
+                "type": "list_item",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Verify the release tag.",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "container_notice",
+        "attrs": {
+          "style": "info"
+        },
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "text": "Escalation details.",
+                "type": "text"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "text": "Notify the owner.",
+                "type": "text"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Other release notes.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "container_notice",
+        "attrs": {
+          "style": "tip"
+        },
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "text": "Pause",
+                "type": "text",
+                "marks": [
+                  {
+                    "type": "strong"
+                  }
+                ]
+              },
+              {
+                "text": " the deployment. Confirmed.",
+                "type": "text"
+              }
+            ]
+          },
+          {
+            "type": "bullet_list",
+            "content": [
+              {
+                "type": "list_item",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Verify the release tag.",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "container_notice",
+        "attrs": {
+          "style": "info"
+        },
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "text": "Escalation details.",
+                "type": "text"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "text": "Notify the owner.",
+                "type": "text"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Other release notes.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "AheShYriBAAHAQdkZWZhdWx0AwdoZWFkaW5nBwCShYriBAAGBACShYriBAEGQ2hlY2tzKACShYriBAAFbGV2ZWwBfQIoAJKFiuIEAAljb2xsYXBzZWQBf4eShYriBAADEGNvbnRhaW5lcl9ub3RpY2UHAJKFiuIECgMJcGFyYWdyYXBoBwCShYriBAsGBgCShYriBAwGc3Ryb25nAnt9hJKFiuIEDQVQYXVzZYaShYriBBIGc3Ryb25nBG51bGyEkoWK4gQTECB0aGUgZGVwbG95bWVudC6HkoWK4gQLAwtidWxsZXRfbGlzdAcAkoWK4gQkAwlsaXN0X2l0ZW0HAJKFiuIEJQMJcGFyYWdyYXBoBwCShYriBCYGBACShYriBCcXVmVyaWZ5IHRoZSByZWxlYXNlIHRhZy4hAJKFiuIECgVzdHlsZQGBkoWK4gQKAQAUh5KFiuIEQAMJcGFyYWdyYXBoBwCShYriBFUGBACShYriBFYUT3RoZXIgcmVsZWFzZSBub3Rlcy4R9aGUvQEAhJKFiuIEIwsgQ29uZmlybWVkLqGShYriBD8CqPWhlL0BDAF3A3RpcMGShYriBAqShYriBEABACnBkoWK4gQK9aGUvQEOAQAUwfWhlL0BOPWhlL0BDgEAEsf1oZS9AU31oZS9AQ4DEGNvbnRhaW5lcl9ub3RpY2UoAPWhlL0BYAVzdHlsZQF3BGluZm8HAPWhlL0BYAMJcGFyYWdyYXBoBwD1oZS9AWIGBAD1oZS9AWMTRXNjYWxhdGlvbiBkZXRhaWxzLof1oZS9AWIDCXBhcmFncmFwaAcA9aGUvQF3BgQA9aGUvQF4EU5vdGlmeSB0aGUgb3duZXIuApKFiuIEAT8W9aGUvQECCwIOUg=="
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "text": "Checks",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "container_notice",
+          "attrs": {
+            "style": "tip"
+          },
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "text": "Pause",
+                  "type": "text",
+                  "marks": [
+                    {
+                      "type": "strong"
+                    }
+                  ]
+                },
+                {
+                  "text": " the deployment. Confirmed.",
+                  "type": "text"
+                }
+              ]
+            },
+            {
+              "type": "bullet_list",
+              "content": [
+                {
+                  "type": "list_item",
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "text": "Verify the release tag.",
+                          "type": "text"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "container_notice",
+          "attrs": {
+            "style": "info"
+          },
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "text": "Escalation details.",
+                  "type": "text"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "text": "Notify the owner.",
+                  "type": "text"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Other release notes.",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}
