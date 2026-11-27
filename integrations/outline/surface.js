@@ -15,6 +15,7 @@ import { createOutlineImageControls } from './image-controls';
 import { createOutlineAttachmentControls } from './attachment-controls';
 import { createOutlineVideoControls } from './video-controls';
 import { setChecklistVisibilityPreferences } from './checklist-view';
+import { createOutlineLinkControls } from './link-controls';
 
 export const buildId = __FOUNTAIN_OUTLINE_BUILD__;
 const codeHighlight = createSyntaxHighlightPlugin({ lineNumbers: false });
@@ -113,8 +114,10 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     props: {
       handleKeyDown(activeEditor, event) {
         const { selection } = activeEditor.state;
-        if (event.isComposing || event.altKey || selection.kind !== 'text' || !selection.isCollapsed) return false;
+        if (event.isComposing || event.altKey) return false;
         const modifier = event.ctrlKey || event.metaKey;
+        if (modifier && !event.shiftKey && event.key.toLowerCase() === 'k') return links.open();
+        if (selection.kind !== 'text' || !selection.isCollapsed) return false;
         if (selectedTask && !modifier && event.key === 'Tab')
           return withChecklistIds(() => event.shiftKey ? outdentListItem(activeEditor) : indentListItem(activeEditor));
         if (selectedTask && event.key === 'Enter' && !event.shiftKey) {
@@ -128,6 +131,10 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
         if (selection.path.at(-1) !== node.childCount - 1 || selection.from !== last?.text.length
           || !last.text.endsWith('\n')) return false;
         return insertOutlineBlock('paragraph');
+      },
+      handleClick(activeEditor, event) {
+        return activeEditor.editable && !event.ctrlKey && !event.metaKey
+          && Boolean(event.target.closest?.('a')?.closest('[data-fountain-text-path]'));
       },
       handlePasteDocument(activeEditor, document, transfer) {
         if (!insertDocument(activeEditor, transfer.move ? document : copyOutlineContent(document, newChecklistId))) return false;
@@ -188,6 +195,8 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     setHidden: (id, hidden) => hidden ? hiddenChecklists.add(id) : hiddenChecklists.delete(id),
   });
   const search = createOutlineSearch(host, editor, () => view.focus());
+  const links = createOutlineLinkControls(owner, editor, fragment, () => view.focus());
+  formatting.append(links.toggle);
   const tableControls = createOutlineTableControls(owner, editor, () => view.focus());
   blockFormatting.append(tableControls.toggle);
   let destroyed = false;
@@ -249,6 +258,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     if (transaction.docChanged) publishCommentOrder(state.doc);
     if (transaction.docChanged || transaction.selectionSet) updateCommentAction();
     if (transaction.docChanged || transaction.selectionSet || transaction.storedMarksSet) updateFormatting();
+    if (transaction.docChanged || transaction.selectionSet) links.refresh();
     if (transaction.docChanged || transaction.selectionSet) tableControls.refresh();
     if (transaction.docChanged || transaction.selectionSet) images.refresh();
     if (transaction.docChanged || transaction.selectionSet) attachments.refresh();
@@ -296,6 +306,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   function updateAccess() {
     editor.setEditable(compatible && connected && editable);
     search.refresh();
+    links.refresh();
     tableControls.refresh();
     images.refresh();
     attachments.refresh();
@@ -552,7 +563,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       [data-fountain-outline-build] .fountain-outline-table-panel button[data-destructive] { color: #b83239; }
     `;
     owner.head.append(style);
-    host.replaceChildren(status, formatting, blockFormatting, codeControls, comment, search.toggle, search.panel,
+    host.replaceChildren(status, formatting, links.panel, blockFormatting, codeControls, comment, search.toggle, search.panel,
       tableControls.panel, images.file, images.panel, attachments.file, attachments.panel, videos.file, videos.panel, surface);
     view = new EditorView(surface, editor);
     view.dom.setAttribute('aria-label', 'Fountain document body');

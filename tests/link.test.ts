@@ -13,6 +13,7 @@ import {
   normalizeLinkURL,
   removeLink,
   selectText,
+  setLink,
 } from '../src';
 
 function type(view: EditorView, value: string): void {
@@ -156,6 +157,18 @@ describe('link behavior extension', () => {
       title: 'User guide',
       target: '_self',
     }));
+  });
+
+  it('uses the same URL policy for linking selected text as for rendering links', () => {
+    const editor = createEditor({ schema: StarterKit.schema, content: {
+      type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Contact us' }] }],
+    } });
+    selectText(editor, [0, 0], 0, 10);
+    expect(setLink(editor, 'mailto:team@example.test')).toBe(true);
+    expect(links(editor)).toEqual([{ text: 'Contact us', href: 'mailto:team@example.test' }]);
+    expect(setLink(editor, '//untrusted.example.test')).toBe(false);
+    expect(setLink(editor, 'javascript:alert(1)')).toBe(false);
+    expect(links(editor)).toEqual([{ text: 'Contact us', href: 'mailto:team@example.test' }]);
   });
 
   it('supports host normalization/validation and rejects unsafe URLs and attributes', () => {

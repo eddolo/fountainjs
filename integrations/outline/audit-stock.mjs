@@ -85,6 +85,9 @@ if (videosWorkflow) assert.ok(mounted && !permissions && !comments && !createCom
 const checklistsWorkflow = process.argv.includes('--checklists');
 if (checklistsWorkflow) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation && !findAndReplace && !codeFences && !tables && !imagesWorkflow && !attachmentsWorkflow && !videosWorkflow,
   'Use --checklists with an installed candidate in its own run');
+const linksWorkflow = process.argv.includes('--links');
+if (linksWorkflow) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation && !findAndReplace && !codeFences && !tables && !imagesWorkflow && !attachmentsWorkflow && !videosWorkflow && !checklistsWorkflow,
+  'Use --links with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -385,7 +388,88 @@ try {
     const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
-  if (checklistsWorkflow) {
+  if (linksWorkflow) {
+    report.stage = 'compose a link to formatted text while stock Outline edits elsewhere in the same paragraph';
+    await author.page.goto(outline + '/');
+    const guide = '/s/release-guide';
+    const mail = 'mailto:release@example.test';
+    expected = 'Contact release engineering';
+    await author.api('documents.update', { id: document.id, text: 'Review the **handoff** notes.\n\nContact' });
+    const actor = await signIn();
+    const stockUrl = new URL(document.url, outline);
+    const candidateUrl = new URL(stockUrl);
+    candidateUrl.searchParams.set('editor', 'fountain');
+    await Promise.all([author.page.goto(stockUrl.href), actor.page.goto(candidateUrl.href)]);
+    const stock = author.page.locator('.ProseMirror[contenteditable=true]');
+    const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    const body = fountain.locator('.fountain-editor');
+    const paragraph = body.locator('p').first();
+    await expect(paragraph).toHaveText('Review the handoff notes.');
+    const place = async prefix => {
+      await paragraph.click();
+      await actor.page.keyboard.press('Home');
+      for (const _ of prefix) await actor.page.keyboard.press('ArrowRight');
+    };
+    await place('Review the ');
+    for (const _ of 'handoff') await actor.page.keyboard.press('Shift+ArrowRight');
+    await actor.page.keyboard.press('Control+k');
+    const panel = fountain.getByRole('form', { name: 'Link details' });
+    const url = panel.getByRole('textbox', { name: 'Link address' });
+    await expect(url).toBeFocused();
+    await stock.locator('p').first().click();
+    await author.page.keyboard.press('Home');
+    await author.page.keyboard.insertText('Latest: ');
+    await expect(paragraph).toHaveText('Latest: Review the handoff notes.');
+    await url.fill('javascript:alert(1)');
+    await panel.getByRole('button', { name: 'Apply link' }).click();
+    await expect(panel.getByText('Enter a valid link address.')).toBeVisible();
+    await expect(paragraph.locator('a')).toHaveCount(0);
+    await url.fill(guide);
+    await panel.getByRole('button', { name: 'Apply link' }).click();
+    const fountainLink = body.getByRole('link', { name: 'handoff', exact: true });
+    const stockLink = stock.getByRole('link', { name: 'handoff', exact: true });
+    await expect(fountainLink).toHaveAttribute('href', guide);
+    await expect(stockLink).toHaveAttribute('href', guide);
+    await expect(paragraph.locator('strong')).toHaveText('handoff');
+
+    report.stage = 'edit and remove the native link from the caret, preserving text and bold';
+    const openAtLink = async () => {
+      await place('Latest: Review the hand');
+      await actor.page.keyboard.press('Control+k');
+    };
+    await openAtLink();
+    await expect(url).toHaveValue(guide);
+    await url.fill(mail);
+    await actor.page.screenshot({ path: join(out, 'fountain-outline-links.png') });
+    await url.press('Enter');
+    await expect(stockLink).toHaveAttribute('href', mail);
+    await actor.page.keyboard.press('Control+z');
+    await expect(stockLink).toHaveAttribute('href', guide);
+    await actor.page.keyboard.press('Control+Shift+z');
+    await expect(stockLink).toHaveAttribute('href', mail);
+    await openAtLink();
+    await panel.getByRole('button', { name: 'Remove link' }).click();
+    await expect(stockLink).toHaveCount(0);
+    await expect(stock.locator('p').first().locator('strong')).toHaveText('handoff');
+
+    report.stage = 'insert a native link with display text at the caret and verify the saved link';
+    await body.locator('p').last().click();
+    await actor.page.keyboard.press('End');
+    await actor.page.keyboard.insertText(' ');
+    await fountain.getByRole('button', { name: 'Link', exact: true }).click();
+    await url.fill(mail);
+    await panel.getByRole('textbox', { name: 'Display text' }).fill('release engineering');
+    await panel.getByRole('button', { name: 'Apply link' }).click();
+    await expect(stock.getByRole('link', { name: 'release engineering' })).toHaveAttribute('href', mail);
+    await expect.poll(() => hasEdit(actor), { timeout: 30_000 }).toBe(true);
+    const bodyData = (await read(actor)).data;
+    assert.deepEqual(bodyData.content.at(-1).content.at(-1).marks, [{ type: 'link', attrs: { href: mail, title: '' } }]);
+    assert.equal(bodyData.content[0].content.map(node => node.text).join(''), 'Latest: Review the handoff notes.');
+    report.links = { selectedTextKeptAfterPeerEdit: true, invalidAddressRejected: true, changedDestination: true,
+      undoRedo: true, removedWithoutChangingBold: true, insertedAtCaret: true, persistedHref: mail };
+    await actor.context.close();
+  } else if (checklistsWorkflow) {
     report.stage = 'toggle a native checkbox from Fountain and compare with stock Outline';
     expected = 'Task notes remain.';
     assert.deepEqual((await read(author)).data, checklistTemplate.data);
@@ -2442,6 +2526,11 @@ try {
       await expect(stockVideos).toHaveCount(2);
       await playVideo(stockVideos.first());
       report.videos.fountainUploadPlayedAfterRollback = true;
+    }
+    if (linksWorkflow) {
+      const link = reopened.page.locator('.ProseMirror').getByRole('link', { name: 'release engineering' });
+      await expect(link).toHaveAttribute('href', report.links.persistedHref);
+      report.links.stockReopenedNativeLink = true;
     }
     if (checklistsWorkflow) {
       const checkboxes = reopened.page.locator('.ProseMirror').getByRole('checkbox');

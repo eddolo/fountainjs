@@ -26,6 +26,7 @@ import { nodeRangeAtPath, textPointToPosition } from './transaction/mapping';
 import { comparePaths, getNodeAtPath, getTextLeaves, getTextRangeSegments } from './transaction/path';
 import { matchesContentExpression } from './schema/content-expression';
 import { textAlignmentAttribute, textDirectionAttribute } from './text-direction';
+import { isSafeLinkHref } from './url';
 
 export type Command = (editor: Editor) => boolean;
 
@@ -785,10 +786,9 @@ export function isMarkActive(editor: Editor, markName: string): boolean {
 export function setLink(editor: Editor, href: string, attrs: Omit<Attributes, 'href'> = {}): boolean {
   if (!editor.editable || editor.state.selection.isCollapsed) return false;
   const value = href.trim();
-  if (!SAFE_CONTENT_URL.test(value)) return false;
   const { state } = editor;
   const markType = state.schema.marks.link;
-  if (!markType) return false;
+  if (!markType || !isSafeLinkHref(value, markType.spec.linkProtocols)) return false;
   const ranges = selectedTextRanges(state.doc, state.selection);
   if (!ranges.length) return false;
   const primary = ranges[0] as Selection;
@@ -798,8 +798,7 @@ export function setLink(editor: Editor, href: string, attrs: Omit<Attributes, 'h
     transaction.addMarkRange(path, from, endPath, to, markType.create({ href: value, title: '', target: '_blank', ...attrs }));
   });
   preserveTextSelectionAfterMark(transaction, state.selection, mapped);
-  editor.dispatch(transaction);
-  return true;
+  return editor.dispatch(transaction);
 }
 
 export function unsetLink(editor: Editor): boolean {
@@ -816,8 +815,7 @@ export function unsetLink(editor: Editor): boolean {
     transaction.removeMarkRange(path, from, endPath, to, markType);
   });
   preserveTextSelectionAfterMark(transaction, state.selection, mapped);
-  editor.dispatch(transaction);
-  return true;
+  return editor.dispatch(transaction);
 }
 
 export function toggleMark(editor: Editor, markName: string): boolean {
