@@ -14,6 +14,7 @@ import { createOutlineTableControls } from './table-controls';
 import { createOutlineImageControls } from './image-controls';
 import { createOutlineAttachmentControls } from './attachment-controls';
 import { createOutlineVideoControls } from './video-controls';
+import { setChecklistVisibilityPreferences } from './checklist-view';
 
 export const buildId = __FOUNTAIN_OUTLINE_BUILD__;
 const codeHighlight = createSyntaxHighlightPlugin({ lineNumbers: false });
@@ -30,7 +31,7 @@ function copyOutlineContent(node, newChecklistId) {
 
 /** Mount Fountain over an existing Outline document. The caller owns the room and connection. */
 export function mountOutlineRoom(host, { room, editable = false, connected = true, nonce, openComment, onCommentOrder, onBodyEmptyChange,
-  uploadAttachment, getVideoDimensions, allowPdfPreviews = false, createChecklistId }) {
+  uploadAttachment, getVideoDimensions, allowPdfPreviews = false, createChecklistId, checklistVisibility }) {
   const doc = readOutlineRoom(room);
   const origin = Symbol('fountain-outline');
   const untrackedOrigin = Symbol('fountain-outline-untracked');
@@ -180,6 +181,11 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   });
   const editor = createEditor({ schema: outlineSchema.spec, editable: connected && editable,
     state: EditorState.create({ schema: outlineSchema, doc, plugins: [authorize, outlineSearch, codeHighlight, ...collaboration.plugins] }),
+  });
+  const hiddenChecklists = new Set();
+  setChecklistVisibilityPreferences(editor, checklistVisibility ?? {
+    isHidden: id => hiddenChecklists.has(id),
+    setHidden: (id, hidden) => hidden ? hiddenChecklists.add(id) : hiddenChecklists.delete(id),
   });
   const search = createOutlineSearch(host, editor, () => view.focus());
   const tableControls = createOutlineTableControls(owner, editor, () => view.focus());
@@ -494,6 +500,20 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
         background: color-mix(in srgb, currentColor 16%, transparent);
       }
       [data-fountain-outline-build] .fountain-outline-code-controls input { width: 8rem; }
+      [data-fountain-outline-build] .fountain-outline-checklist > button {
+        margin-block-end: .25rem;
+        padding: .15rem .5rem;
+        border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+        border-radius: .35rem;
+        font: inherit;
+        font-size: .8em;
+        color: inherit;
+        background: transparent;
+        cursor: pointer;
+      }
+      [data-fountain-outline-build] .fountain-outline-checklist[data-outline-checklist-hidden] [data-type="task-list"] > [data-checked="true"] {
+        display: none;
+      }
       [data-fountain-outline-build] .fountain-outline-image {
         display: block;
         text-align: center;

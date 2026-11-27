@@ -5,6 +5,7 @@ import type { Doc } from "yjs";
 import type { CommentAnchor } from "@shared/editor/commands/comment";
 import FileHelper from "@shared/editor/lib/FileHelper";
 import { AttachmentPreset, type ProsemirrorData } from "@shared/types";
+import Storage from "@shared/utils/Storage";
 import { useDocumentContext } from "~/components/DocumentContext";
 import { useLocationSelector } from "~/hooks/useLocationSelector";
 import type { CollaborationProvider } from "~/utils/multiplayer/CollaborationProvider";
@@ -71,6 +72,7 @@ export function FountainDocumentBody({
     const restore = (value: ProsemirrorData) => surface.current?.restoreDocument(value) ?? false;
     try {
       const node = host.current;
+      const checklistKey = (id: string) => `checklist-${id}-${userId ?? ""}-hidden`;
       surface.current = mountOutlineRoom(node, {
         room,
         connected: false,
@@ -78,6 +80,10 @@ export function FountainDocumentBody({
         openComment: (id) => openComment.current?.(id),
         allowPdfPreviews: !embedsDisabled,
         createChecklistId: uuidv4,
+        checklistVisibility: {
+          isHidden: (id) => Boolean(Storage.get(checklistKey(id))),
+          setHidden: (id, hidden) => Storage.set(checklistKey(id), hidden),
+        },
         getVideoDimensions: FileHelper.getVideoDimensions,
         uploadAttachment: async (file) => {
           const upload = file.type ? file : new File([file], file.name, { type: "application/octet-stream" });
@@ -98,7 +104,7 @@ export function FountainDocumentBody({
       surface.current = null;
       onDestroy?.();
     };
-  }, [documentId, embedsDisabled, ready, room, onInit, onDestroy, setFountainCommentOrder, setFountainBody, clearFountainBody]);
+  }, [documentId, embedsDisabled, ready, room, userId, onInit, onDestroy, setFountainCommentOrder, setFountainBody, clearFountainBody]);
 
   useLayoutEffect(() => {
     surface.current?.setCommentAction(

@@ -19,6 +19,10 @@ interface Options extends Partial<Access> {
   getVideoDimensions?: (file: File) => Promise<{ width: number; height: number } | undefined>;
   allowPdfPreviews?: boolean;
   createChecklistId?: () => string;
+  checklistVisibility?: {
+    isHidden(id: string): boolean;
+    setHidden(id: string, hidden: boolean): void;
+  };
   openComment?: (id: string) => void;
   onCommentOrder?: (ids: string[]) => void;
   onBodyEmptyChange?: (empty: boolean) => void;

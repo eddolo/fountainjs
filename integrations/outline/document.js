@@ -2,6 +2,7 @@ import { CoreSchemaSpec, Schema, TableMap } from '../../src/index';
 import { outlineImage } from './image';
 import { outlineAttachment } from './attachment';
 import { outlineVideo } from './video';
+import { OutlineChecklistView } from './checklist-view';
 
 const coreLink = CoreSchemaSpec.marks.link;
 const coreCode = CoreSchemaSpec.nodes.code_block;
@@ -62,6 +63,7 @@ export const outlineSchema = new Schema({
       ...coreTaskList,
       content: 'task_item+',
       attrs: { ...coreTaskList.attrs, outlineChecklistId: { default: null, validate: value => value === null || typeof value === 'string' } },
+      nodeView: OutlineChecklistView,
     },
     table: {
       ...coreTable,

@@ -446,12 +446,45 @@ try {
     const newList = (await read(actor)).data.content[1];
     assert.notEqual(newList.attrs.id, outerChecklistId);
     assert.notEqual(newList.attrs.id, addedNested.attrs.id);
-    assert.deepEqual((await read(actor)).data, { type: 'doc', content: [
+    const completeChecklistDocument = { type: 'doc', content: [
       expectedList, checklist(newList.attrs.id, task('Follow-on task', false)), sampleParagraph(expected),
-    ] });
+    ] };
+    assert.deepEqual((await read(actor)).data, completeChecklistDocument);
+
+    report.stage = 'filter completed tasks with the keyboard and carry the same preference between editors';
+    const filter = body.getByRole('button', { name: 'Hide completed', exact: true });
+    await expect(filter).toHaveCount(1);
+    await filter.focus();
+    await actor.page.keyboard.press('Space');
+    const reveal = body.getByRole('button', { name: 'Show 2 completed', exact: true });
+    await expect(reveal).toBeFocused();
+    await expect(body.getByText('Prepare release', { exact: true })).toBeHidden();
+    await expect(body.getByText('Check license', { exact: true })).toBeHidden();
+    await expect(check('Verify package')).toBeVisible();
+    await expect(check('Follow-on task')).toBeVisible();
     await actor.page.screenshot({ path: join(out, 'fountain-outline-checklists.png') });
+    const stockUrl = new URL(url);
+    stockUrl.searchParams.delete('editor');
+    await actor.page.goto(stockUrl.href);
+    const stockInActor = actor.page.locator('.ProseMirror[contenteditable=true]');
+    const stockReveal = stockInActor.getByRole('button', { name: 'Show 2 completed', exact: true });
+    await expect(stockReveal).toBeVisible();
+    await expect(stockInActor.getByText('Prepare release', { exact: true })).toBeHidden();
+    await expect(stockInActor.getByText('Check license', { exact: true })).toBeHidden();
+    await author.page.goto(stockUrl.href);
+    await expect(stockCheck('Prepare release')).toBeVisible();
+    await stockReveal.click();
+    await expect(stockInActor.getByText('Prepare release', { exact: true })).toBeVisible();
+    await actor.page.goto(url.href);
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    await expect(filter).toBeVisible();
+    await expect(check('Prepare release')).toBeChecked();
+    await expect(check('Check license')).toBeChecked();
+    assert.deepEqual((await read(actor)).data, completeChecklistDocument);
     report.checklists = { existingIdsPreserved: true, pointerAndKeyboardToggle: true, stockSawChecksLive: true, checkUndoRedo: true,
-      splitProducesUncheckedItem: true, indentAndOutdent: true, newIdsWithoutStockEditor: true };
+      splitProducesUncheckedItem: true, indentAndOutdent: true, newIdsWithoutStockEditor: true,
+      keyboardVisibilityToggle: true, visibilityPreferenceSharedWithStock: true, otherBrowserUnaffected: true,
+      viewPreferenceLeavesSavedDocumentIdentical: true };
     await actor.context.close();
   } else if (videosWorkflow) {
     report.stage = 'upload a real WebM from the stock Outline Video command';
