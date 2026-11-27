@@ -1,0 +1,655 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "0b5640c14ed71965cf81bf8da99f688107921c78b0dbcb0189178c91d66801a4",
+    "bundleSHA256": "4921b1643f9a54b2d071c95f889a411ca6ea300ec3ec242f931e250dd1a356cd",
+    "frontendSHA256": "f10c64330f0ddf157e4c329af549e9b3208ce96c2e7a0e3908e784a62cccfde6",
+    "source": "fb1cd58e6ce24cfade4bb360a0dbf0826103a164",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "browser": "151.0.7922.34",
+  "searchRoute": {
+    "results": "http://127.0.0.1:59713/search?editor=fountain&q=release%20owner",
+    "href": "/doc/release-handoff-QHk7ELh78t?editor=fountain&q=release+owner"
+  },
+  "searchNavigation": {
+    "phrase": "release owner",
+    "realSearchResult": true,
+    "retainedEditor": true,
+    "matchedAcrossFormatting": true,
+    "matchedAfterUnicodePrefix": true,
+    "scrolledIntoView": true,
+    "nativeClear": true,
+    "savedDocumentUnchanged": true
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 1. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 2. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 3. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 4. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 5. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 6. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 7. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 8. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 9. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 10. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 11. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 12. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 13. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 14. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 15. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 16. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 17. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 18. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "İpek asked the ",
+            "type": "text"
+          },
+          {
+            "text": "release",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          },
+          {
+            "text": " owner to confirm the handoff.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 1. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 2. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 3. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 4. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 5. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 6. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 7. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 8. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 9. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 10. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 11. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 12. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 13. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 14. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 15. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 16. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 17. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Context note 18. Keep the handoff record current.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "İpek asked the ",
+            "type": "text"
+          },
+          {
+            "text": "release",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          },
+          {
+            "text": " owner to confirm the handoff.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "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"
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "text": "Checks",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Context note 1. Keep the handoff record current.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Context note 2. Keep the handoff record current.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Context note 3. Keep the handoff record current.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Context note 4. Keep the handoff record current.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Context note 5. Keep the handoff record current.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Context note 6. Keep the handoff record current.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Context note 7. Keep the handoff record current.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Context note 8. Keep the handoff record current.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Context note 9. Keep the handoff record current.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Context note 10. Keep the handoff record current.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Context note 11. Keep the handoff record current.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Context note 12. Keep the handoff record current.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Context note 13. Keep the handoff record current.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Context note 14. Keep the handoff record current.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Context note 15. Keep the handoff record current.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Context note 16. Keep the handoff record current.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Context note 17. Keep the handoff record current.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Context note 18. Keep the handoff record current.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "İpek asked the ",
+              "type": "text"
+            },
+            {
+              "text": "release",
+              "type": "text",
+              "marks": [
+                {
+                  "type": "strong"
+                }
+              ]
+            },
+            {
+              "text": " owner to confirm the handoff.",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}
