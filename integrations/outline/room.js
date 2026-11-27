@@ -41,8 +41,8 @@ function locateRun(block, leafIndex) {
   }
 }
 
-export function applyOutlineTextTransaction(room, transaction, origin) {
-  if (!transaction.docChanged) return false;
+export function prepareOutlineTextTransaction(room, transaction) {
+  if (!transaction.docChanged) return;
   const [step] = transaction.steps;
   if (transaction.steps.length !== 1 || !(step instanceof ReplaceTextStep))
     throw new TypeError('This Outline room writer requires a single text replacement');
@@ -58,7 +58,7 @@ export function applyOutlineTextTransaction(room, transaction, origin) {
   if (!run && (leafIndex !== 0 || step.from !== 0 || step.to !== 0 || block.toArray().some(child =>
     !(child instanceof Y.XmlText) || child.length !== 0))) throw new Error('The Outline text run is missing');
 
-  room.transact(() => {
+  return origin => room.transact(() => {
     if (!run) {
       const text = block.get(0) ?? new Y.XmlText();
       if (!text.doc) block.insert(0, [text]);
@@ -69,5 +69,11 @@ export function applyOutlineTextTransaction(room, transaction, origin) {
     if (step.to > step.from) run.text.delete(index, step.to - step.from);
     if (step.text) run.text.insert(index, step.text, run.marks);
   }, origin);
+}
+
+export function applyOutlineTextTransaction(room, transaction, origin) {
+  const apply = prepareOutlineTextTransaction(room, transaction);
+  if (!apply) return false;
+  apply(origin);
   return true;
 }

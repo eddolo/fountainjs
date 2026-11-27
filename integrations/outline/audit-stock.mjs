@@ -1,24 +1,26 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, unlink, writeFile } from 'node:fs/promises';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { chromium, expect } from '@playwright/test';
+import { outlineImage, outlineRevision, outlineVersion } from './pin.mjs';
 
-const revision = 'f1f5fd364842916af8c4996c75ee3bed3b30aad4';
 const images = {
-  outline: 'docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4',
+  outline: outlineImage,
   postgres: 'postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73',
   redis: 'redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe',
   dex: 'ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86',
 };
 const id = randomUUID();
-const out = fileURLToPath(new URL('../../artifacts/outline-stock/' + id + '/', import.meta.url));
+const compare = process.argv.includes('--fountain');
+const out = fileURLToPath(new URL('../../artifacts/outline-' + (compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
 const composeFile = join(out, 'compose.json');
-const report = { version: '1.13.0', revision, images, passed: false };
+const report = { version: outlineVersion, revision: outlineRevision, images, passed: false };
+const candidate = new URL('../../artifacts/outline-candidate/', import.meta.url);
 const token = () => randomBytes(32).toString('hex');
 const password = token(), databasePassword = token(), oidcSecret = token(), secretKey = token(), utilsSecret = token();
 const email = 'editor@fountain-audit.example';
@@ -36,12 +38,21 @@ async function freePort() {
 function redact(error) {
   return [password, databasePassword, oidcSecret, secretKey, utilsSecret]
     .reduce((message, secret) => message.replaceAll(secret, '[redacted]'), String(error))
-    .replace(/(\b(?:code|state|access_token)=)[^&\s"']+/gi, '$1[redacted]');
+    .replace(/(\b(?:code|state|access_token)=)[^&\s"']+/gi, '$1[redacted]')
+    .replace(/\beyJ[\w-]+\.eyJ[\w-]+\.[\w-]+\b/g, '[redacted token]');
 }
 
 await mkdir(out, { recursive: true });
 let browser, started = false;
 try {
+  let bundle;
+  if (compare) {
+    report.stage = 'identify the Fountain browser candidate';
+    report.candidate = JSON.parse(await readFile(new URL('identity.json', candidate), 'utf8'));
+    bundle = await readFile(new URL('fountain-outline.js', candidate));
+    assert.equal(createHash('sha256').update(bundle).digest('hex'), report.candidate.bundleSHA256);
+    assert.equal(report.candidate.outlineImage, images.outline);
+  }
   report.stage = 'provision a loopback-only stock deployment';
   const outlinePort = await freePort();
   const dexPort = await freePort();
@@ -61,7 +72,7 @@ try {
     DATABASE_URL: 'postgres://outline:' + databasePassword + '@postgres:5432/outline',
     PGSSLMODE: 'disable', REDIS_URL: 'redis://redis:6379', FILE_STORAGE: 'local',
     // Two cold browser sessions share one loopback address and load the full client.
-    RATE_LIMITER_REQUESTS: '4000',
+    RATE_LIMITER_REQUESTS: compare ? '6000' : '4000',
     OIDC_CLIENT_ID: 'outline', OIDC_CLIENT_SECRET: oidcSecret, OIDC_DISPLAY_NAME: 'Local Dex',
     OIDC_AUTH_URI: issuer + '/auth', OIDC_TOKEN_URI: 'http://dex:5556/dex/token',
     OIDC_USERINFO_URI: 'http://dex:5556/dex/userinfo',
@@ -116,7 +127,7 @@ try {
     };
     const session = await api('auth.info');
     assert.equal(session.user.email, email);
-    return { context, page, api, userId: session.user.id };
+    return { context, page, api, userId: session.user.id, collaborationToken: session.collaborationToken };
   }
 
   report.stage = 'sign in through the real OIDC flow';
@@ -132,7 +143,7 @@ try {
   await editor.getByText('Ready for review.', { exact: true }).click();
   await author.page.keyboard.press('End');
   await author.page.keyboard.insertText(' Confirmed by the release owner.');
-  const expected = 'Ready for review. Confirmed by the release owner.';
+  let expected = 'Ready for review. Confirmed by the release owner.';
   await expect(editor.locator('p').last()).toHaveText(expected);
   const read = async view => (await view.api('documents.info', { id: document.id })).document;
   const hasEdit = async view => {
@@ -141,6 +152,65 @@ try {
     return paragraph.type === 'paragraph' && paragraph.content.map(node => node.text).join('') === expected;
   };
   await expect.poll(() => hasEdit(author), { timeout: 30_000 }).toBe(true);
+  if (compare) {
+    report.stage = 'mount Fountain on the authenticated Outline document page';
+    const actor = await signIn();
+    assert.ok(actor.collaborationToken, 'Expected the collaboration token issued to the browser session');
+    const url = new URL(document.url, outline).href;
+    await actor.page.goto(url);
+    const stock = actor.page.locator('.ProseMirror[contenteditable=true]').filter({ hasText: expected });
+    await expect(stock).toBeVisible({ timeout: 20_000 });
+    const scriptURL = outline + '/static/fountain-outline-audit.js';
+    await actor.page.route(scriptURL, route => route.fulfill({ contentType: 'text/javascript', body: bundle }));
+    await actor.page.evaluate(async ({ scriptURL, id, token }) => {
+      const script = window.document.createElement('script');
+      script.src = scriptURL;
+      script.nonce = window.document.querySelector('script[nonce]')?.nonce ?? '';
+      await new Promise((resolve, reject) => {
+        script.onload = resolve;
+        script.onerror = () => reject(new Error('Fountain’s script could not load in the Outline page'));
+        window.document.head.append(script);
+      });
+      const nativeBody = window.document.querySelector('.ProseMirror[contenteditable=true]');
+      const host = window.document.createElement('section');
+      host.setAttribute('aria-label', 'Fountain editor connected to Outline');
+      nativeBody.after(host);
+      const service = new URL('/collaboration', location.href);
+      service.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      await window.FountainOutline.mountOutlineEditor(host, {
+        documentId: id, token, url: service.href, editable: true, nonce: script.nonce,
+      });
+      // The original instance stays mounted as a host peer. Fountain owns input in this page.
+      nativeBody.hidden = true;
+    }, { scriptURL, id: document.id, token: actor.collaborationToken });
+    const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    const body = fountain.locator('.fountain-editor p').last();
+    await expect(body).toHaveText(expected);
+    await expect(fountain.locator('h2')).toHaveText('Checks');
+
+    report.stage = 'type in Fountain and observe the stock peer and persisted Outline record';
+    const addition = ' Fountain verified the checklist.';
+    await body.click();
+    await actor.page.keyboard.press('End');
+    await actor.page.keyboard.insertText(addition);
+    expected += addition;
+    await expect(body).toHaveText(expected);
+    await expect(editor.locator('p').last()).toHaveText(expected, { timeout: 20_000 });
+    await expect.poll(() => hasEdit(author), { timeout: 30_000 }).toBe(true);
+
+    report.stage = 'type in stock and observe the Fountain peer';
+    const stockAddition = ' The team approved it.';
+    await editor.locator('p').last().click();
+    await author.page.keyboard.press('End');
+    await author.page.keyboard.insertText(stockAddition);
+    expected += stockAddition;
+    await expect(body).toHaveText(expected, { timeout: 20_000 });
+    await expect.poll(() => hasEdit(author), { timeout: 30_000 }).toBe(true);
+    await actor.page.screenshot({ path: join(out, 'fountain-live-outline.png') });
+    report.handover = { fountainToStock: true, stockToFountain: true, sameAccountSeparateBrowserSessions: true };
+    await actor.context.close();
+  }
   const beforeRestart = await read(author);
   report.savedBeforeRestart = beforeRestart.data;
   await author.context.close();
