@@ -25,6 +25,11 @@ editor = replaceOnce(editor, '  const documentId = props.id;', `  const document
   const useFountain = useLocationSelector(
     ({ search }) => new URLSearchParams(search).get("editor") === "fountain"
   );`);
+editor = replaceOnce(editor, '  const [isLocalSynced, setLocalSynced] = useState(false);', `  const [isLocalSynced, setLocalSynced] = useState(false);
+  const [fountainCacheReady, setFountainCacheReady] = useState(false);`);
+editor = replaceOnce(editor, '        setLocalSynced(!!ydoc.get("default")._start);', `        setLocalSynced(!!ydoc.get("default")._start);
+        // A completed IndexedDB read can legitimately return an empty cache.
+        setFountainCacheReady(true);`);
 editor = replaceOnce(editor, `    if ((!hasLocalPersistence || isLocalSynced) && isRemoteSynced) {`,
   `    if (!useFountain && (!hasLocalPersistence || isLocalSynced) && isRemoteSynced) {`);
 editor = replaceOnce(editor, '[hasLocalPersistence, isLocalSynced, isRemoteSynced]);',
@@ -37,7 +42,7 @@ editor = replaceOnce(editor, '  // while the collaborative document is loading',
           documentId={documentId}
           room={ydoc}
           provider={remoteProvider}
-          ready={(!hasLocalPersistence || isLocalSynced) && isRemoteSynced}
+          ready={(!hasLocalPersistence || fountainCacheReady) && isRemoteSynced}
           editable={!props.readOnly && !editorVersionBehind}
           onOpenComment={props.onClickCommentMark}
           onCreateComment={props.onCreateCommentMark}

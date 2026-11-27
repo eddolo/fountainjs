@@ -285,7 +285,12 @@ try {
     await expect.poll(() => new URL(actor.page.url()).pathname).toBe(url.pathname);
     assert.equal(new URL(actor.page.url()).searchParams.get('editor'), 'fountain');
     const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
-    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    try { await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId, { timeout: 15_000 }); }
+    catch (error) {
+      report.restoreDiagnostic = await actor.page.locator('main').innerText({ timeout: 2000 }).catch(() => '');
+      await actor.page.screenshot({ path: join(out, 'fountain-restore-diagnostic.png') });
+      throw error;
+    }
     const paragraph = fountain.locator('.fountain-editor p');
     const previous = expected;
     expected = 'Ready for review.';
