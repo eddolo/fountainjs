@@ -68,6 +68,7 @@ context = replaceOnce(context, 'class DocumentContext {', `interface FountainBod
   empty: boolean;
   read: () => ProsemirrorData | undefined;
   focus: () => void;
+  insertTemplate: (data: ProsemirrorData) => boolean;
   restore: (data: ProsemirrorData) => boolean;
 }
 
@@ -168,14 +169,33 @@ save = replaceOnce(save, `      const editor = editorRef.current;
         );
       }`, `      const editor = editorRef.current;
       const body = documentContext.fountainBody;
-      if (!editor && (body?.documentId !== document.id || template instanceof Template || selection)) return;
-      const data = ProsemirrorHelper.replaceTemplateVariables(template.data, auth.user!);
+      if (!editor && (body?.documentId !== document.id || selection)) return;
+      const data = ProsemirrorHelper.replaceTemplateVariables(cloneDeep(template.data), auth.user!);
       if (editor) {
         const { view, schema } = editor;
         const sel = selection ?? TextSelection.near(view.state.doc.resolve(0));
         const doc = Node.fromJSON(schema, data);
         if (doc) view.dispatch(view.state.tr.setSelection(sel).replaceSelectionWith(doc));
+      } else if (template instanceof Template) {
+        if (!body?.insertTemplate(data)) {
+          toast.error("This template could not be applied in Fountain.");
+          return;
+        }
       } else if (!body?.restore(data)) return;`);
+save = replaceOnce(save, '      document.data = cloneDeep(template.data);',
+  '      document.data = editor ? data : body?.read() ?? document.data;');
+save = replaceOnce(save, `    async (template: Template | Revision) => {
+      const editor = editorRef.current;
+      if (!editor) {
+        return;
+      }
+`, `    async (template: Template | Revision) => {
+      const editor = editorRef.current;
+      if (!editor) {
+        if (fountainRequestedRef.current) return replaceSelection(template);
+        return;
+      }
+`);
 save = replaceOnce(save, '[auth, document, editorRef]', '[auth, document, documentContext, editorRef]');
 save = replaceOnce(save, `      const isEditorEmpty =
         !currentDoc || ProsemirrorHelper.isEmpty(currentDoc);`, `      const currentFountain = documentContext.fountainBody;

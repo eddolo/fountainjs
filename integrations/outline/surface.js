@@ -327,6 +327,18 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       readDocument() {
         return compatible && connected && editable ? writeOutlineDocument(editor.state.doc) : undefined;
       },
+      insertTemplate(value) {
+        if (!editor.editable) return false;
+        try {
+          const template = withoutCopiedComments(readOutlineDocument(value));
+          const applied = editor.runCommandBatch(() => insertDocument(editor, template)
+            && editor.dispatch(editor.createTransaction().setMeta(OUTLINE_PASTE, true).setMeta('force', true)));
+          if (applied) view.focus();
+          return applied;
+        } catch {
+          return false;
+        }
+      },
       restoreDocument(value) {
         if (!editor.editable) return false;
         const before = editor.state.doc;

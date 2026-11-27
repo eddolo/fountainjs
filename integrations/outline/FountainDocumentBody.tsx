@@ -61,6 +61,7 @@ export function FountainDocumentBody({
     }
     const read = () => surface.current?.readDocument();
     const focus = () => surface.current?.focus();
+    const insertTemplate = (value: ProsemirrorData) => surface.current?.insertTemplate(value) ?? false;
     const restore = (value: ProsemirrorData) => surface.current?.restoreDocument(value) ?? false;
     try {
       const node = host.current;
@@ -70,7 +71,7 @@ export function FountainDocumentBody({
         nonce: node.ownerDocument.querySelector<HTMLScriptElement>("script[nonce]")?.nonce,
         openComment: (id) => openComment.current?.(id),
         onCommentOrder: setFountainCommentOrder,
-        onBodyEmptyChange: (empty) => setFountainBody({ documentId, empty, read, focus, restore }),
+        onBodyEmptyChange: (empty) => setFountainBody({ documentId, empty, read, focus, insertTemplate, restore }),
       });
     } catch {
       clearFountainBody(read);

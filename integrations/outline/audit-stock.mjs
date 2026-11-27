@@ -58,6 +58,9 @@ if (draftPublication) assert.ok(mounted && !permissions && !comments && !createC
 const restoreRevision = process.argv.includes('--restore-revision');
 if (restoreRevision) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication,
   'Use --restore-revision with an installed candidate in its own run');
+const templateInsertion = process.argv.includes('--templates');
+if (templateInsertion) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision,
+  'Use --templates with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -231,8 +234,9 @@ try {
   report.stage = 'create a collection and seed a document through the authenticated API';
   const collection = await author.api('collections.create', { name: 'Engineering handoffs', permission: permissions ? null : 'read_write' });
   const document = await author.api('documents.create', {
-    title: 'Release handoff', text: '## Checks\n\n' + (restoreRevision ? '**Ready for review.**' : 'Ready for review.'),
-    collectionId: collection.id, publish: !draftPublication,
+    title: templateInsertion ? '' : 'Release handoff',
+    text: templateInsertion ? '' : '## Checks\n\n' + (restoreRevision ? '**Ready for review.**' : 'Ready for review.'),
+    collectionId: collection.id, publish: !draftPublication && !templateInsertion,
   });
   const listRevisions = () => author.api('revisions.list', { documentId: document.id });
   const revisionRecord = ({ createdBy, collaborators, ...record }) => ({
@@ -247,21 +251,23 @@ try {
     assert.equal(originalRevision.documentId, document.id);
     assert.match(originalRevision.text, /\*\*Ready for review\.\*\*/);
   }
-  report.stage = 'edit the stock document and wait for persisted structured content';
-  await author.page.goto(new URL(document.url, outline).href);
   const editor = author.page.locator('.ProseMirror[contenteditable=true]').filter({ hasText: 'Ready for review.' });
-  await editor.getByText('Ready for review.', { exact: true }).click();
-  await author.page.keyboard.press('End');
-  await author.page.keyboard.insertText(' Confirmed by the release owner.');
-  let expected = 'Ready for review. Confirmed by the release owner.';
-  await expect(editor.locator('p').last()).toHaveText(expected);
+  let expected = templateInsertion ? '' : 'Ready for review. Confirmed by the release owner.';
   const read = async view => (await view.api('documents.info', { id: document.id })).document;
   const hasEdit = async view => {
     const saved = await read(view);
     const paragraph = saved.data.content.at(-1);
     return paragraph.type === 'paragraph' && paragraph.content.map(node => node.text).join('') === expected;
   };
-  await expect.poll(() => hasEdit(author), { timeout: 30_000 }).toBe(true);
+  if (!templateInsertion) {
+    report.stage = 'edit the stock document and wait for persisted structured content';
+    await author.page.goto(new URL(document.url, outline).href);
+    await editor.getByText('Ready for review.', { exact: true }).click();
+    await author.page.keyboard.press('End');
+    await author.page.keyboard.insertText(' Confirmed by the release owner.');
+    await expect(editor.locator('p').last()).toHaveText(expected);
+    await expect.poll(() => hasEdit(author), { timeout: 30_000 }).toBe(true);
+  }
   const anchors = [];
   const stockParagraphText = locator => locator.evaluate(node => {
     const paragraph = node.cloneNode(true);
@@ -272,7 +278,67 @@ try {
     const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
-  if (restoreRevision) {
+  if (templateInsertion) {
+    report.stage = 'publish two Outline collection templates and open a blank draft';
+    const text = (value, bold = false) => ({ type: 'text', text: value, ...(bold && { marks: [{ type: 'strong' }] }) });
+    const p = (...content) => ({ type: 'paragraph', content });
+    const h = (level, value) => ({ type: 'heading', attrs: { level }, content: [text(value)] });
+    const lead = 'Before the handoff. ', tail = 'After the handoff.';
+    const mainData = { type: 'doc', content: [h(2, 'Deployment handoff'), p(text('Prepared by '), text('{author}', true), text('.')), p(text(lead + tail))] };
+    const appendixData = { type: 'doc', content: [h(3, 'Verification appendix'), p(text('Confirm the schedule.'))] };
+    const main = await author.api('templates.create', { title: 'Deployment handoff for {author}', data: mainData, collectionId: collection.id, publish: true });
+    const appendix = await author.api('templates.create', { title: 'Verification appendix', data: appendixData, collectionId: collection.id, publish: true });
+    const actor = await signIn();
+    const url = new URL(document.url, outline);
+    url.searchParams.set('editor', 'fountain');
+    await actor.page.goto(url.href);
+    const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    const root = fountain.locator('.fountain-editor');
+    const title = actor.page.getByRole('textbox', { name: 'Document title' });
+    const templates = actor.page.getByRole('button', { name: 'Templates', exact: true });
+    const selectTemplate = async name => {
+      await templates.click();
+      await actor.page.getByRole('menuitem', { name, exact: true }).click();
+    };
+    const titleText = 'Deployment handoff for ' + ownerAccount.name;
+    const prepared = 'Prepared by ' + ownerAccount.name + '.';
+    await expect(title).toHaveText('');
+    await expect(root.locator('p')).toHaveText('');
+    report.stage = 'apply the native template picker to a blank Fountain draft';
+    await selectTemplate(titleText);
+    await expect(title).toHaveText(titleText);
+    await expect(root.locator('h2')).toHaveText('Deployment handoff');
+    await expect(root.locator('p')).toHaveText([prepared, lead + tail]);
+    await expect(root.locator('strong')).toHaveText(ownerAccount.name);
+    await expect.poll(async () => (await read(actor)).templateId, { timeout: 30_000 }).toBe(main.id);
+    assert.equal(new URL(actor.page.url()).searchParams.get('editor'), 'fountain');
+
+    report.stage = 'insert a second template at the caret without replacing the title or surrounding text';
+    await root.locator('p').last().click();
+    await actor.page.keyboard.press('Home');
+    for (const _ of lead) await actor.page.keyboard.press('ArrowRight');
+    await selectTemplate('Verification appendix');
+    await expect(title).toHaveText(titleText);
+    await expect(root.locator('h3')).toHaveText('Verification appendix');
+    expected = 'Confirm the schedule.';
+    await expect(root.locator('p')).toHaveText([prepared, lead.trimEnd(), expected, tail]);
+    await actor.page.keyboard.press('Control+z');
+    await expect(root.locator('p')).toHaveText([prepared, lead + tail]);
+    await actor.page.keyboard.press('Control+Shift+z');
+    await expect(root.locator('p')).toHaveText([prepared, lead.trimEnd(), expected, tail]);
+    const finalData = { type: 'doc', content: [mainData.content[0], p(text('Prepared by '), text(ownerAccount.name, true), text('.')),
+      p(text(lead)), ...appendixData.content, p(text(tail))] };
+    await expect.poll(async () => {
+      const saved = await read(actor);
+      return { data: saved.data, title: saved.title, templateId: saved.templateId };
+    }, { timeout: 30_000 }).toEqual({ data: finalData, title: titleText, templateId: appendix.id });
+    assert.deepEqual((await actor.api('templates.info', { id: main.id })).data, mainData);
+    await actor.page.screenshot({ path: join(out, 'fountain-template-insertion.png') });
+    report.templates = { title: titleText, templateId: appendix.id, filledDraft: true, expandedAuthor: true,
+      insertedAtCaret: true, undoRedo: true, templateSourceUnchanged: true };
+    await actor.context.close();
+  } else if (restoreRevision) {
     report.stage = 'open the historical revision and use Outline’s native restore command';
     const actor = await signIn();
     const url = new URL(document.url, outline);
@@ -1497,6 +1563,11 @@ try {
   report.savedAfterRestart = saved.data;
   assert.equal(saved.collectionId, collection.id);
   assert.deepEqual(saved.data, beforeRestart.data);
+  if (templateInsertion) {
+    assert.equal(saved.title, report.templates.title);
+    assert.equal(saved.templateId, report.templates.templateId);
+    report.templates.titleAndContentSurvivedRollback = true;
+  }
   if (restoreRevision) {
     assert.deepEqual(saved.data, originalRevision.data);
     assert.deepEqual(revisionRecord(await reopened.api('revisions.info', { id: originalRevision.id })), revisionRecord(originalRevision));
