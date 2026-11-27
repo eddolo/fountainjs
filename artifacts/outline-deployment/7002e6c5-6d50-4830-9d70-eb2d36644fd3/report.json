@@ -1,0 +1,181 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "7e86a3b5eea8454848752943d40ea71a85a0c63670faeb114a91927b42b8074f",
+    "bundleSHA256": "ca231f5d87900073d4bc259fde87738392619a6eaa15070c186cafb28d99175e",
+    "frontendSHA256": "9ec4dfa2b449f2e5af5dd0d58dd07bf37e6b13025275164006463cb7a6a79f42",
+    "source": "e91a181fcafdb4a057be67218d5d3f3cf9f3bc4b",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "browser": "151.0.7922.34",
+  "overlappingRanges": {
+    "original": "Review items (draft urgent) before submission.",
+    "writerOnly": "Review items (draft) before submission.",
+    "expectedMerge": "Review items (approved) before submission.",
+    "transport": {
+      "paths": [
+        "/realtime/",
+        "/collaboration/document.68459042-0e50-4308-8299-49a3e9defc5e",
+        "/realtime/",
+        "/collaboration/document.0f66c838-0610-4ec8-9515-5f585cf7c4aa"
+      ],
+      "intercepted": 2,
+      "pending": [
+        {
+          "length": 42,
+          "containsInsertion": true
+        },
+        {
+          "length": 345,
+          "containsInsertion": false
+        },
+        {
+          "length": 351,
+          "containsInsertion": false
+        },
+        {
+          "length": 351,
+          "containsInsertion": false
+        },
+        {
+          "length": 42,
+          "containsInsertion": true
+        },
+        {
+          "length": 347,
+          "containsInsertion": false
+        },
+        {
+          "length": 349,
+          "containsInsertion": false
+        },
+        {
+          "length": 351,
+          "containsInsertion": false
+        },
+        {
+          "length": 351,
+          "containsInsertion": false
+        }
+      ]
+    },
+    "stock": {
+      "merged": "Review items (approved) before submission.",
+      "undone": "Review items (draft urgent) before submission.",
+      "preservedPeerDeletionOnUndo": false,
+      "redoPersisted": true
+    },
+    "fountain": {
+      "merged": "Review items (approved) before submission.",
+      "undone": "Review items (draft urgent) before submission.",
+      "preservedPeerDeletionOnUndo": false,
+      "redoPersisted": true
+    },
+    "classification": "shared limitation"
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Review items (approved) before submission.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Review items (approved) before submission.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "BQPXkcXsDwDExeHPpw4exeHPpw4fDHZpZXcgaXRlbXMgKMHXkcXsDwvF4c+nDh8MxNeRxewPF8Xhz6cOHxMpIGJlZm9yZSBzdWJtaXNzaW9uBOi5huUOACcBBXVzZXJzJDQzN2UyODg3LTU3NGEtNDNhMS04NzcwLTZiODMzNTc4YzhmYQEnAOi5huUOAANpZHMAJwDouYblDgACZHMACADouYblDgEBe0HtlDOdAAAAAsXhz6cOAIHYooO7CxwfhMXhz6cOHgEuCdiig7sLAAcBB2RlZmF1bHQDB2hlYWRpbmcHANiig7sLAAYEANiig7sLAQZDaGVja3MoANiig7sLAAVsZXZlbAF9AigA2KKDuwsACWNvbGxhcHNlZAF/h9iig7sLAAMJcGFyYWdyYXBoBwDYooO7CwoGBADYooO7CwsCUmWB2KKDuwsNDwOOmN6CAQDB15HF7A8X15HF7A8YCMHXkcXsDwvXkcXsDwwMxNeRxewPF46Y3oIBAAhhcHByb3ZlZATXkcXsDwEMDMXhz6cOAQAf2KKDuwsBDg+OmN6CAQEAFA=="
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "text": "Checks",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Review items (approved) before submission.",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}

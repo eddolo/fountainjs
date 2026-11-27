@@ -49,6 +49,9 @@ if (dividers) assert.ok(mounted && !permissions && !comments && !createComment &
 const blockStyles = process.argv.includes('--block-styles');
 if (blockStyles) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers,
   'Use --block-styles with an installed candidate in its own run');
+const overlappingRanges = process.argv.includes('--overlapping-ranges');
+if (overlappingRanges) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles,
+  'Use --overlapping-ranges with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -61,7 +64,7 @@ const ownerAccount = { email: 'editor@fountain-audit.example', password: token()
 const memberAccount = { email: 'collaborator@fountain-audit.example', password: token(), name: 'Collaborating Editor', id: randomUUID(), role: 'member' };
 const viewerAccount = { email: 'viewer@fountain-audit.example', password: token(), name: 'Release Viewer', id: randomUUID(), role: 'viewer' };
 const accounts = permissions ? [ownerAccount, memberAccount, viewerAccount]
-  : createComment ? [ownerAccount, viewerAccount] : concurrentListMove || overlappingText ? [ownerAccount, memberAccount] : [ownerAccount];
+  : createComment ? [ownerAccount, viewerAccount] : concurrentListMove || overlappingText || overlappingRanges ? [ownerAccount, memberAccount] : [ownerAccount];
 const compose = (...args) => execFileSync('docker', ['compose', '-p', 'fountain-outline-' + id,
   '-f', composeFile, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000 }).trim();
 
@@ -211,7 +214,7 @@ try {
     };
     const session = await api('auth.info');
     assert.equal(session.user.email, account.email);
-    if (permissions || createComment || concurrentListMove || overlappingText) assert.equal(session.user.role, account.role);
+    if (permissions || createComment || concurrentListMove || overlappingText || overlappingRanges) assert.equal(session.user.role, account.role);
     return { context, page, api, request, userId: session.user.id, collaborationToken: session.collaborationToken };
   }
 
@@ -249,7 +252,94 @@ try {
     const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
-  if (blockStyles) {
+  if (overlappingRanges) {
+    report.stage = 'prepare matching range edits by two authenticated Outline users';
+    const { sent } = await author.api('users.invite', { invites: [memberAccount].map(({ email, name, role }) => ({ email, name, role })), suppressEmail: true });
+    assert.equal(sent.length, 1);
+    const writer = await signIn(memberAccount);
+    assert.notEqual(writer.userId, author.userId);
+    const prefix = 'Review items (', kept = 'draft', removed = ' urgent', suffix = ') before submission.';
+    const replacement = 'approved';
+    const original = prefix + kept + removed + suffix;
+    const writerOnly = prefix + kept + suffix;
+    const merged = prefix + replacement + suffix;
+    const text = '## Checks\n\n' + original;
+    const stockDocument = await author.api('documents.create', { title: 'Stock review notes', text, collectionId: collection.id, publish: true });
+    await author.api('documents.update', { id: document.id, text });
+    const transport = await delayCollaborationFrames(author.page, replacement);
+    report.overlappingRanges = { original, writerOnly, expectedMerge: merged, transport: transport.evidence };
+
+    async function selectText(page, paragraph, lead, value) {
+      await page.bringToFront();
+      await paragraph.click();
+      await page.keyboard.press('Home');
+      for (const _ of lead) await page.keyboard.press('ArrowRight');
+      for (const _ of value) await page.keyboard.press('Shift+ArrowRight');
+      await expect.poll(() => page.evaluate(() => {
+        const selection = document.getSelection();
+        if (!selection?.rangeCount) return null;
+        const range = selection.getRangeAt(0).cloneContents();
+        range.querySelectorAll('.ProseMirror-yjs-cursor').forEach(cursor => cursor.remove());
+        return range.textContent;
+      })).toBe(value);
+    }
+
+    async function compareRanges(testDocument, useFountain) {
+      const mode = useFountain ? 'fountain' : 'stock';
+      await author.api('documents.add_user', { id: testDocument.id, userId: writer.userId, permission: 'read_write' });
+      const url = new URL(testDocument.url, outline), authorUrl = new URL(url);
+      if (useFountain) authorUrl.searchParams.set('editor', 'fountain');
+      await Promise.all([author.page.goto(authorUrl.href), writer.page.goto(url.href)]);
+      const mountedEditor = author.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+      if (useFountain) await expect(mountedEditor).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+      else await expect(mountedEditor).toHaveCount(0);
+      const authorParagraph = useFountain ? mountedEditor.locator('.fountain-editor > p') : author.page.locator('.ProseMirror[contenteditable=true] > p');
+      const writerParagraph = writer.page.locator('.ProseMirror[contenteditable=true] > p');
+      const readSaved = async () => (await author.api('documents.info', { id: testDocument.id })).document.data.content.at(-1).content.map(node => node.text).join('');
+      const expectBoth = async value => {
+        await expect.poll(() => stockParagraphText(authorParagraph), { timeout: 20_000 }).toBe(value);
+        await expect.poll(() => stockParagraphText(writerParagraph), { timeout: 20_000 }).toBe(value);
+      };
+      await expectBoth(original);
+
+      report.stage = mode + ' comparison: delay the range replacement until the overlapping deletion has saved';
+      await selectText(author.page, authorParagraph, prefix, kept + removed);
+      transport.hold();
+      await author.page.keyboard.insertText(replacement);
+      await transport.waitForInsertion();
+      await expect.poll(() => stockParagraphText(authorParagraph)).toBe(merged);
+      await expect.poll(() => stockParagraphText(writerParagraph)).toBe(original);
+      await selectText(writer.page, writerParagraph, prefix + kept, removed);
+      await writer.page.keyboard.press('Backspace');
+      await expect.poll(() => stockParagraphText(writerParagraph)).toBe(writerOnly);
+      await expect.poll(readSaved, { timeout: 30_000 }).toBe(writerOnly);
+      transport.release();
+      await expectBoth(merged);
+      await expect.poll(readSaved, { timeout: 30_000 }).toBe(merged);
+
+      report.stage = mode + ' comparison: determine whether undo restores text deleted independently by the other author';
+      await author.page.bringToFront();
+      await author.page.keyboard.press('Control+z');
+      await expect.poll(async () => [original, writerOnly].includes(await stockParagraphText(authorParagraph))).toBe(true);
+      const undone = await stockParagraphText(authorParagraph);
+      await expectBoth(undone);
+      await expect.poll(readSaved, { timeout: 30_000 }).toBe(undone);
+      await author.page.keyboard.press('Control+Shift+z');
+      await expectBoth(merged);
+      await expect.poll(readSaved, { timeout: 30_000 }).toBe(merged);
+      await author.page.screenshot({ path: join(out, mode + '-overlapping-ranges.png') });
+      return { merged, undone, preservedPeerDeletionOnUndo: undone === writerOnly, redoPersisted: true };
+    }
+    report.overlappingRanges.stock = await compareRanges(stockDocument, false);
+    report.overlappingRanges.fountain = await compareRanges(document, true);
+    const { stock, fountain } = report.overlappingRanges;
+    report.overlappingRanges.classification = stock.preservedPeerDeletionOnUndo
+      ? (fountain.preservedPeerDeletionOnUndo ? 'parity' : 'regression')
+      : (fountain.preservedPeerDeletionOnUndo ? 'improvement' : 'shared limitation');
+    assert.notEqual(report.overlappingRanges.classification, 'regression', 'Fountain undo must preserve an overlapping deletion whenever stock Outline preserves it');
+    expected = merged;
+    await writer.context.close();
+  } else if (blockStyles) {
     report.stage = 'seed an Outline paragraph with formatting and an anchored comment';
     const phrase = 'handoff';
     const body = 'Publish the handoff on Friday.';
