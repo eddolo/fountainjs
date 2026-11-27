@@ -36,6 +36,9 @@ if (formatting) assert.ok(mounted && !permissions && !comments && !createComment
 const lists = process.argv.includes('--lists');
 if (lists) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting,
   'Use --lists with an installed candidate in its own run');
+const concurrentListMove = process.argv.includes('--concurrent-list-move');
+if (concurrentListMove) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists,
+  'Use --concurrent-list-move with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -48,7 +51,7 @@ const ownerAccount = { email: 'editor@fountain-audit.example', password: token()
 const memberAccount = { email: 'collaborator@fountain-audit.example', password: token(), name: 'Collaborating Editor', id: randomUUID(), role: 'member' };
 const viewerAccount = { email: 'viewer@fountain-audit.example', password: token(), name: 'Release Viewer', id: randomUUID(), role: 'viewer' };
 const accounts = permissions ? [ownerAccount, memberAccount, viewerAccount]
-  : createComment ? [ownerAccount, viewerAccount] : [ownerAccount];
+  : createComment ? [ownerAccount, viewerAccount] : concurrentListMove ? [ownerAccount, memberAccount] : [ownerAccount];
 const compose = (...args) => execFileSync('docker', ['compose', '-p', 'fountain-outline-' + id,
   '-f', composeFile, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000 }).trim();
 
@@ -148,8 +151,8 @@ try {
   report.localSettings = { rateLimiterRequests: Number(settings.RATE_LIMITER_REQUESTS) };
   browser = await chromium.launch({ headless: true });
   report.browser = browser.version();
-  async function signIn(account = ownerAccount) {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  async function signIn(account = ownerAccount, hasTouch = false) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, hasTouch });
     await context.route('**/*', route => [outline, new URL(issuer).origin].includes(new URL(route.request().url()).origin)
       ? route.continue() : route.abort());
     const page = await context.newPage();
@@ -171,12 +174,12 @@ try {
     };
     const session = await api('auth.info');
     assert.equal(session.user.email, account.email);
-    if (permissions || createComment) assert.equal(session.user.role, account.role);
+    if (permissions || createComment || concurrentListMove) assert.equal(session.user.role, account.role);
     return { context, page, api, request, userId: session.user.id, collaborationToken: session.collaborationToken };
   }
 
   report.stage = 'sign in through the real OIDC flow';
-  const author = await signIn();
+  const author = await signIn(ownerAccount, concurrentListMove);
   const stockRequests = new Set();
   if (mounted) author.page.on('request', request => stockRequests.add(new URL(request.url()).pathname));
   report.stage = 'create a collection and seed a document through the authenticated API';
@@ -209,7 +212,111 @@ try {
     const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
-  if (lists) {
+  if (concurrentListMove) {
+    report.stage = 'set up equivalent stock and Fountain collaboration documents';
+    const invited = await author.api('users.invite', { invites: [memberAccount].map(({ email, name, role }) => ({ email, name, role })), suppressEmail: true });
+    assert.equal(invited.sent.length, 1);
+    const writer = await signIn(memberAccount);
+    assert.notEqual(writer.userId, author.userId);
+    const peerText = 'Need to run checks.';
+    const delayedText = ' Waiting for Lee.';
+    const tail = 'Follow the release procedure.';
+    const subsequentText = ' Logged by the second editor.';
+    const fixture = ['## Checks', '1. Gather context.\n2. ' + peerText, tail].join('\n\n');
+    const stockDocument = await author.api('documents.create', { title: 'Stock release checklist', text: fixture, collectionId: collection.id, publish: true });
+    await author.api('documents.update', { id: document.id, text: fixture });
+    const childrenText = node => node?.text ?? node?.content?.map(childrenText).join('') ?? '';
+    const nestedContent = content => content[1]?.content?.[0]?.content?.[1];
+    const peerRoot = writer.page.locator('.ProseMirror[contenteditable=true]');
+    const directItem = root => root.locator(':scope > ol > li > p').nth(1);
+    const nestedItem = root => root.locator(':scope > ol > li :is(ol, ul) > li > p');
+    const paragraphText = paragraph => paragraph.evaluate(node => {
+      const copy = node.cloneNode(true);
+      copy.querySelectorAll('.ProseMirror-yjs-cursor').forEach(cursor => cursor.remove());
+      return copy.textContent;
+    });
+    let hold = false;
+    const outbound = [];
+    const transport = { paths: [], intercepted: 0, pending: [] };
+    report.concurrentListMove = { textEntered: peerText + delayedText, transport };
+    writer.page.on('websocket', socket => transport.paths.push(new URL(socket.url()).pathname));
+    await writer.page.routeWebSocket(url => url.pathname.startsWith('/collaboration/'), socket => {
+      transport.intercepted++;
+      const server = socket.connectToServer();
+      socket.onMessage(payload => {
+        if (!hold) { server.send(payload); return; }
+        outbound.push({ payload, server });
+        transport.pending.push({ length: payload.length, containsInsertion: payload.includes(delayedText) });
+      });
+    });
+    async function compareMove(testDocument, useFountain) {
+      const mode = useFountain ? 'Fountain' : 'stock';
+      await author.api('documents.add_user', { id: testDocument.id, userId: writer.userId, permission: 'read_write' });
+      const stockUrl = new URL(testDocument.url, outline);
+      const moverUrl = new URL(stockUrl);
+      if (useFountain) moverUrl.searchParams.set('editor', 'fountain');
+      await Promise.all([author.page.goto(moverUrl.href), writer.page.goto(stockUrl.href)]);
+      const mountedEditor = author.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+      if (useFountain) await expect(mountedEditor).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+      else await expect(mountedEditor).toHaveCount(0);
+      const moverRoot = useFountain ? mountedEditor.locator('.fountain-editor') : author.page.locator('.ProseMirror[contenteditable=true]');
+      await expect(directItem(peerRoot)).toHaveText(peerText);
+      await expect(directItem(moverRoot)).toHaveText(peerText);
+
+      report.stage = mode + ' comparison: delay the second editor’s insertion until after the first editor indents the item';
+      await directItem(peerRoot).click();
+      await writer.page.keyboard.press('End');
+      hold = true;
+      await writer.page.keyboard.insertText(delayedText);
+      await expect(directItem(peerRoot)).toHaveText(peerText + delayedText);
+      await expect.poll(() => outbound.some(({ payload }) => payload.includes(delayedText)), { timeout: 15_000 }).toBe(true);
+      await expect(directItem(moverRoot)).toHaveText(peerText);
+      await author.page.bringToFront();
+      await directItem(moverRoot).click({ position: { x: 4, y: 10 } });
+      await author.page.keyboard.press('Home');
+      const selectionInside = await directItem(moverRoot).evaluate(node => node.contains(document.getSelection()?.anchorNode));
+      assert.ok(selectionInside, mode + ' caret was outside the item before indenting');
+      await author.page.keyboard.press('Tab');
+      try { await expect(nestedItem(moverRoot)).toHaveText(peerText); }
+      catch (error) {
+        transport.moveFailure = { mode, list: await moverRoot.locator(':scope > ol').innerHTML({ timeout: 2000 }).catch(() => '') };
+        await author.page.screenshot({ path: join(out, mode.toLowerCase() + '-list-move-diagnostic.png') });
+        throw error;
+      }
+      await expect(nestedItem(peerRoot)).toBeVisible({ timeout: 20_000 });
+      const readComparison = async () => (await author.api('documents.info', { id: testDocument.id })).document.data;
+      const packed = async () => (await readComparison()).content;
+      await expect.poll(async () => childrenText(nestedContent(await packed())), { timeout: 30_000 }).toBe(peerText);
+
+      hold = false;
+      const deliveredFrames = outbound.splice(0);
+      for (const { payload, server } of deliveredFrames) server.send(payload);
+      // A later text operation from the same peer confirms its stream was processed after the held edit.
+      await peerRoot.locator(':scope > p').click();
+      await writer.page.keyboard.press('End');
+      await writer.page.keyboard.insertText(subsequentText);
+      await expect.poll(() => paragraphText(moverRoot.locator(':scope > p')), { timeout: 20_000 }).toBe(tail + subsequentText);
+      await expect.poll(async () => childrenText((await packed()).at(-1)), { timeout: 30_000 }).toBe(tail + subsequentText);
+      const saved = await readComparison();
+      const movedText = childrenText(nestedContent(saved.content));
+      await expect.poll(() => paragraphText(nestedItem(peerRoot))).toBe(movedText);
+      await expect.poll(() => paragraphText(nestedItem(moverRoot))).toBe(movedText);
+      const nestedMarker = await nestedItem(moverRoot).evaluate(node => getComputedStyle(node.closest('ol')).listStyleType);
+      await author.page.screenshot({ path: join(out, mode.toLowerCase() + '-after-concurrent-list-move.png') });
+      return { moveAction: 'Tab', movedText, delayedInsertionPreserved: movedText === peerText + delayedText,
+        subsequentEditPersisted: true, nestedMarker, saved };
+    }
+    report.concurrentListMove.stock = await compareMove(stockDocument, false);
+    report.concurrentListMove.fountain = await compareMove(document, true);
+    const { stock, fountain } = report.concurrentListMove;
+    report.concurrentListMove.classification = stock.delayedInsertionPreserved
+      ? (fountain.delayedInsertionPreserved ? 'parity' : 'regression')
+      : (fountain.delayedInsertionPreserved ? 'improvement' : 'shared limitation');
+    assert.equal(stock.nestedMarker, 'lower-alpha');
+    assert.equal(fountain.nestedMarker, stock.nestedMarker, 'Fountain should display the same nested list markers as Outline');
+    expected = tail + subsequentText;
+    await writer.context.close();
+  } else if (lists) {
     report.stage = 'seed a stock Outline checklist and open it with the identified Fountain build';
     const original = ['Plan the release.', 'Write the handoff for review.', 'Notify the team.'];
     const tail = 'Follow the release procedure.';

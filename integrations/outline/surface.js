@@ -192,6 +192,8 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
         /* Outline's document wrapper adds badges with more specific selectors. */
         content: none !important;
       }
+      [data-fountain-outline-build] .fountain-editor ol ol { list-style-type: lower-alpha; }
+      [data-fountain-outline-build] .fountain-editor ol ol ol { list-style-type: lower-roman; }
       [data-fountain-outline-build] .fountain-outline-comment:not([data-outline-resolved]) {
         background: color-mix(in srgb, #f6c344 34%, transparent);
         text-decoration: underline #a66900;
