@@ -20,6 +20,17 @@ The stock rate limiter stays enabled. The disposable container sets its shared r
 
 The stock baseline passed on Chromium 151.0.7922.34. An OIDC-authenticated author edited the release handoff, and Outline saved the level-two heading and updated paragraph as structured content. The API returned identical data before and after restarting Outline, and a fresh authenticated browser opened the saved document by URL. [Receipt](../../artifacts/outline-stock/cb8b1ece-1b53-468d-843d-0ace8e7f54b6/report.json) · [Reopened Outline document](../../artifacts/outline-stock/cb8b1ece-1b53-468d-843d-0ace8e7f54b6/reopened-stock.png)
 
-The [document adapter](document.js) reads and writes the supported Outline JSON types and reports unsupported content and attributes before saving. The [room adapter](room.js) projects Outline’s native Yjs XML to the same Fountain schema and can apply a single text replacement to the existing Yjs run. The focused tests read a room captured from the disposable PostgreSQL database after the browser edit and restart, compare its projection with Outline’s authenticated API response, and apply a Fountain edit to that room and a second Yjs peer. Live Hocuspocus transport, structural edits, comment anchors and the editor mount remain open. [Native room receipt](../../artifacts/outline-stock/83d0e808-51fd-469a-832b-3d284f0cd22b/report.json)
+The [document adapter](document.js) reads and writes the supported Outline JSON types and reports unsupported content and attributes before saving. The [room adapter](room.js) projects Outline’s native Yjs XML to the same Fountain schema and can apply a single text replacement to the existing Yjs run. The focused tests use a room captured from the disposable PostgreSQL database and compare its projection with Outline’s authenticated API response. They also apply a Fountain edit to that room and a second Yjs peer. [Native room receipt](../../artifacts/outline-stock/83d0e808-51fd-469a-832b-3d284f0cd22b/report.json)
 
-The first replacement workflow is to reopen that same stock-authored document inside Outline, edit it with Fountain, and reopen the saved result in the stock editor. The comparison must identify both builds and verify that the host preserves the document’s structured content.
+## Verify text editing in a live collaboration room
+
+```sh
+node integrations/outline/build.mjs
+node integrations/outline/audit-stock.mjs --fountain
+```
+
+The build uses the Hocuspocus client from the pinned Outline image. The browser audit checks the bundle hash before starting and verifies the mounted build ID in the real Outline document page. The local comparison uses three cold browser sessions, so the disposable server’s rate limiter is set to 6,000.
+
+On Fountain build `5791c25efccc` at source commit `b9de7f3`, two separate Chromium 151.0.7922.34 sessions signed in as the same user. Fountain appended text to a stock-authored paragraph, and stock Outline displayed that edit in its open editor. A subsequent stock edit appeared in Fountain. The authenticated API returned identical structured content before and after restart, and a fresh stock session reopened the document with both edits. The browser check also verifies that Outline’s heading badges stay off the Fountain surface. [Comparison report](../../artifacts/outline-handover/ed98778b-4df1-4c3d-84ac-26fce8187cba/report.json) · [Fountain inside Outline](../../artifacts/outline-handover/ed98778b-4df1-4c3d-84ac-26fce8187cba/fountain-live-outline.png) · [Reopened stock editor](../../artifacts/outline-handover/ed98778b-4df1-4c3d-84ac-26fce8187cba/reopened-stock.png)
+
+The browser harness mounts Fountain in the document scene while the original editor remains mounted as a hidden peer in that tab. The candidate currently accepts one text replacement per transaction. Structural editing, comment anchors, distinct-user permissions, and installation through the normal application lifecycle still need verification.
