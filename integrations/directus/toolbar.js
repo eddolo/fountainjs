@@ -2,6 +2,7 @@ import { computed, defineComponent, h, ref, resolveComponent } from 'vue';
 import { canRedo, canUndo, deleteSelection, indentListItem, isMarkActive, outdentListItem, redo, selectAll, setBlockType, toggleList, toggleMark, toggleQuote, undo } from '../../src/index';
 import { clipboardAction } from './clipboard';
 import { FieldTableControl } from './table-control';
+import { canToggleCode, toggleFieldCode } from './code-block';
 import { selectedBlockPaths } from '../../src/core/block-range';
 import { alignmentChoices, alignmentKey, applyAlignment, selectedAlignmentBlocks } from './alignment';
 import { applyDirection } from './direction';
@@ -87,6 +88,7 @@ function selectedStructures({ doc, selection }) {
       node = node.child(index);
       if (node.type.isBlock && node.attrs.dir) direction = node.attrs.dir;
       if (node.type.name === 'blockquote') keys.add('blockquote');
+      if (node.type.name === 'code_block') keys.add('customPre');
       if (node.type.name === 'heading') keys.add('h' + node.attrs.level);
       if (node.type.name === 'ordered_list') keys.add('numlist');
       if (node.type.name === 'bullet_list') keys.add('bullist');
@@ -110,6 +112,8 @@ actions.set('unlink', {
   run: editor => writeLink(editor, linkSelection(editor), null),
 });
 actions.set('code', { label: 'Edit HTML source', icon: 'html' });
+actions.set('customPre', { label: 'Code block', icon: 'code_blocks', available: canToggleCode, run: toggleFieldCode,
+  pressed: (_editor, blocks) => blocks.has('customPre') });
 actions.set('hr', { label: 'Horizontal rule', icon: 'horizontal_rule', run: insertHorizontalRule });
 actions.set('pagebreak', { label: 'Page break', icon: 'insert_page_break', run: insertPageBreak });
 actions.set('table', { label: 'Table' });

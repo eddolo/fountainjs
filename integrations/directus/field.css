@@ -201,6 +201,14 @@
 .fountain-directus-field ol { list-style-type: decimal; }
 .fountain-directus-field li :is(ul, ol) { margin-block: 0; }
 .fountain-directus-field li > p { margin: 0; }
+.fountain-directus-field .fountain-editor pre {
+  padding: 1em;
+  font-family: var(--theme--fonts--monospace--font-family), monospace;
+  white-space: pre;
+  overflow: auto;
+  background: var(--theme--background-normal);
+  border-radius: var(--theme--border-radius);
+}
 .fountain-directus-table-control, .fountain-directus-table-control > span, .fountain-directus-table-control label {
   display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0.5rem;
 }
