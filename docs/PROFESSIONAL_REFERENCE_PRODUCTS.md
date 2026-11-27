@@ -81,3 +81,6 @@ Git hosting, CI runners and other application services remain real host services
 in an integrated product. They are not capabilities supplied by the editor engine.
 Using their real implementation makes the full product demonstrable while
 allowing the engine replacement to be evaluated honestly.
+
+Run flagship services locally and use verified free public-repository CI.
+Keep project infrastructure and integrations within that no-cost setup.

@@ -154,6 +154,12 @@ try {
   report.savedAfterRestart = saved.data;
   assert.equal(saved.collectionId, collection.id);
   assert.deepEqual(saved.data, beforeRestart.data);
+  // Capture the native room from this disposable database for adapter tests.
+  assert.match(document.id, /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i);
+  const state = compose('exec', '-T', 'postgres', 'psql', '-U', 'outline', '-d', 'outline', '-Atc',
+    "SELECT encode(state, 'hex') FROM documents WHERE id = '" + document.id + "'");
+  assert.match(state, /^(?:[a-f0-9]{2})+$/i);
+  report.nativeRoom = { field: 'default', updateBase64: Buffer.from(state, 'hex').toString('base64') };
   try {
     await expect(reopened.page.getByRole('link', { name: 'Home', exact: true })).toBeVisible({ timeout: 15_000 });
     const response = await reopened.page.goto(new URL(document.url, outline).href);

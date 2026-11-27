@@ -1,0 +1,119 @@
+import { CoreSchemaSpec, Schema } from '../../src/index';
+
+const coreLink = CoreSchemaSpec.marks.link;
+export const outlineSchema = new Schema({
+  ...CoreSchemaSpec,
+  marks: {
+    ...CoreSchemaSpec.marks,
+    link: { ...coreLink, attrs: { ...coreLink.attrs,
+      title: { default: null, validate: value => value === null || (typeof value === 'string' && value.length <= 1000) },
+    } },
+  },
+});
+
+const nodeNames = {
+  doc: 'doc', paragraph: 'paragraph', heading: 'heading', text: 'text', br: 'hard_break',
+  hr: 'horizontal_rule', blockquote: 'blockquote', bullet_list: 'bullet_list',
+  ordered_list: 'ordered_list', list_item: 'list_item',
+};
+const markNames = { strong: 'strong', em: 'em', underline: 'underline', strikethrough: 'strike', code_inline: 'code', link: 'link' };
+const invert = map => Object.fromEntries(Object.entries(map).map(([key, value]) => [value, key]));
+const stockNodes = invert(nodeNames);
+const stockMarks = invert(markNames);
+const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+function unsupported(path, detail) {
+  throw new TypeError(path + ' cannot be exchanged with Outline: ' + detail);
+}
+
+function nameOf(map, value, path) {
+  if (typeof value !== 'string' || !Object.hasOwn(map, value)) unsupported(path, 'unsupported type ' + String(value));
+  return map[value];
+}
+
+function checkKeys(value, allowed, path) {
+  if (!record(value)) unsupported(path, 'expected an object');
+  for (const key of Object.keys(value)) {
+    if (!allowed.includes(key)) unsupported(path, 'unsupported field ' + key);
+  }
+}
+
+function importMarks(marks = [], path) {
+  if (!Array.isArray(marks)) unsupported(path, 'expected a mark list');
+  return marks.map((mark, index) => {
+    const at = path + '.marks[' + index + ']';
+    checkKeys(mark, ['type', 'attrs'], at);
+    const type = nameOf(markNames, mark.type, at);
+    const attrs = mark.attrs === undefined ? {} : mark.attrs;
+    checkKeys(attrs, type === 'link' ? ['href', 'title'] : [], at + '.attrs');
+    return outlineSchema.mark(type, attrs);
+  });
+}
+
+function importNode(input, path) {
+  checkKeys(input, ['type', 'attrs', 'text', 'content', 'marks'], path);
+  const type = nameOf(nodeNames, input.type, path);
+  const attrs = input.attrs === undefined ? {} : input.attrs;
+  const marks = importMarks(input.marks, path);
+  if (type === 'text') {
+    checkKeys(attrs, [], path + '.attrs');
+    if (typeof input.text !== 'string' || input.text.length === 0 || input.content !== undefined)
+      unsupported(path, 'expected nonempty text and no children');
+    return outlineSchema.text(input.text, marks);
+  }
+  if (input.text !== undefined) unsupported(path, 'non-text node contains text');
+  const allowed = type === 'heading' ? ['level'] : type === 'ordered_list' ? ['order', 'listStyle']
+    : type === 'horizontal_rule' ? ['markup'] : [];
+  checkKeys(attrs, allowed, path + '.attrs');
+  if (attrs.listStyle !== undefined && attrs.listStyle !== 'number') unsupported(path, 'unsupported list style');
+  if (attrs.markup !== undefined && attrs.markup !== '---') unsupported(path, 'unsupported rule markup');
+  const children = input.content === undefined ? [] : input.content;
+  if (!Array.isArray(children)) unsupported(path, 'expected a child list');
+  const content = children.map((child, i) => importNode(child, path + '.content[' + i + ']'));
+  if (!content.length && (type === 'paragraph' || type === 'heading')) content.push(outlineSchema.text(''));
+  const mapped = type === 'heading' ? attrs : type === 'ordered_list' && attrs.order !== undefined ? { start: attrs.order } : {};
+  return outlineSchema.node(type, mapped, content, undefined, marks);
+}
+
+export function readOutlineDocument(input) {
+  const document = importNode(input, 'doc');
+  if (document.type !== outlineSchema.nodes.doc) unsupported('doc', 'expected the document root');
+  outlineSchema.validate(document);
+  return document;
+}
+
+function checkDefaults(attrs, specs, allowed, path) {
+  for (const [name, value] of Object.entries(attrs)) {
+    if (!allowed.includes(name) && (!Object.hasOwn(specs ?? {}, name) || !Object.is(specs[name].default, value)))
+      unsupported(path, 'unsupported attribute ' + name);
+  }
+}
+
+function exportNode(node, path) {
+  const type = nameOf(stockNodes, node.type.name, path);
+  const allowed = type === 'heading' ? ['level'] : type === 'ordered_list' ? ['start'] : [];
+  checkDefaults(node.attrs, outlineSchema.nodes[node.type.name].spec.attrs, allowed, path);
+  const attrs = type === 'heading' ? { level: node.attrs.level }
+    : type === 'ordered_list' ? { order: node.attrs.start, listStyle: 'number' }
+      : type === 'hr' ? { markup: '---' } : undefined;
+  const marks = node.marks.map((mark, i) => {
+    const at = path + '.marks[' + i + ']';
+    const type = nameOf(stockMarks, mark.type.name, at);
+    checkDefaults(mark.attrs, outlineSchema.marks[mark.type.name].spec.attrs, type === 'link' ? ['href', 'title'] : [], at);
+    return type === 'link' ? { type, attrs: { href: mark.attrs.href, title: mark.attrs.title } } : { type };
+  });
+  const content = node.content.flatMap((child, i) => {
+    const value = exportNode(child, path + '.content[' + i + ']');
+    // Fountain uses an empty text leaf as a caret target. ProseMirror requires
+    // nonempty text nodes and represents an empty text block without children.
+    return value.type === 'text' && value.text === '' ? [] : [value];
+  });
+  return { type, ...(attrs && { attrs }), ...(node.isText && { text: node.text }),
+    ...(marks.length && { marks }), ...(content.length && { content }) };
+}
+
+export function writeOutlineDocument(document) {
+  if (document.type !== outlineSchema.nodes.doc) unsupported('doc', 'expected a document in the Outline schema');
+  outlineSchema.validate(document);
+  return exportNode(document, 'doc');
+}
