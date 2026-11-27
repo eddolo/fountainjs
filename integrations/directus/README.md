@@ -395,9 +395,15 @@ Check the field’s existing interface options before switching it to Fountain.
 | Existing field configuration | Current migration status |
 | --- | --- |
 | `keepInlineStyles`, `keepWrapperElements`, `keepFormElements`, `keepLegacyAttributes` | Open. Fountain handles specific formats described above. Projects relying on these general preservation settings still need visual editing and round-trip support. Source review lets an author keep the original HTML when conversion would change it. |
-| `noContainerParagraphs` | Open. Projects that store bare list-item or table-cell content need the same HTML shape after an ordinary edit. |
+| `noContainerParagraphs` | Verified for the mixed list, quote and table workflow below. Keep this setting enabled when switching a field that already uses it. |
 | `extensionOptions` | Open. The tested contributed mark and callout use explicit Fountain bindings. Field-specific settings for installed Directus extensions need a matching binding and verification. |
 | `imageToken` | Open. Projects relying on a configured asset token need matching image and media URL behavior. The file-picker checks cover the signed-in account’s permissions. |
 | Per-file permission rules | Needs verification on a Directus instance with the Custom Rules entitlement. The local permission results above cover collection-level file access. |
 
 Directus itself treats the earlier `tinymceOverrides` setting as deprecated and ignores it. [Pinned field behavior](https://github.com/directus/directus/blob/3e3bdddd20bc5f80200452d2b1aad4e3029c95e4/app/src/interfaces/input-rich-text-html/input-rich-text-html.vue)
+
+### Keep existing paragraph wrappers during migration
+
+With `noContainerParagraphs` enabled, the editor preserves whether the first paragraph in a list item, quote, header cell or table cell had a `<p>` wrapper in storage. New first paragraphs use bare HTML where that preserves their content and attributes. The visual editor still uses paragraphs for editing.
+
+In the Directus 12.7.0 desktop Chromium comparison, authors split a wrapped list item to create a bare item, edited the bare content in a quote and a table cell, and saved and reopened the brief. Both editors saved byte-identical HTML. After rollback, an author edited the new list item in stock Directus and saved it with the same markup. Run `node integrations/directus/audit-stock.mjs --container-paragraphs` after building the extension. [Build identities and saved HTML](../../artifacts/directus-handover/506c4a52-0a58-48e5-83dd-f25e9821f528/report.json) · [Fountain after reopen](../../artifacts/directus-handover/506c4a52-0a58-48e5-83dd-f25e9821f528/fountain-container-paragraphs.png) · [Stock after reopen](../../artifacts/directus-handover/506c4a52-0a58-48e5-83dd-f25e9821f528/stock-container-paragraphs.png)

@@ -1,0 +1,35 @@
+{
+  "passed": true,
+  "version": "12.7.0",
+  "revision": "3e3bdddd20bc5f80200452d2b1aad4e3029c95e4",
+  "image": "directus/directus@sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "source": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review.</p>",
+  "expected": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved.</p>",
+  "imageId": "sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "fieldInterface": "input-rich-text-html",
+  "browser": "151.0.7922.34",
+  "fountain": {
+    "buildId": "c164d8eb6cfb7005a1c8cb4e61e253e6040011dcf6145c6b41ceb3a718b6f398",
+    "bundleSHA256": "50b69be928edfc1729a0726a5b3ad8cc3ec58acb568c476b45dee4b5b86925c4",
+    "repositoryHead": "0603ade3952e6c586cd8b9d1b78ce6f873b33e1e"
+  },
+  "containerParagraphs": {
+    "stock": {
+      "id": 2,
+      "saved": "<ul><li>Bare <strong>item</strong></li><li><p>Wrapped</p></li><li>Follow-up</li></ul><blockquote>Bare quote amended<p>Second paragraph.</p></blockquote><table style=\"min-width: 50px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><th colspan=\"1\" rowspan=\"1\">Column</th><td colspan=\"1\" rowspan=\"1\">Cell verified</td></tr></tbody></table><p>End.</p>"
+    },
+    "fountain": {
+      "id": 3,
+      "saved": "<ul><li>Bare <strong>item</strong></li><li><p>Wrapped</p></li><li>Follow-up</li></ul><blockquote>Bare quote amended<p>Second paragraph.</p></blockquote><table style=\"min-width: 50px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><th colspan=\"1\" rowspan=\"1\">Column</th><td colspan=\"1\" rowspan=\"1\">Cell verified</td></tr></tbody></table><p>End.</p>"
+    },
+    "rollback": {
+      "id": 3,
+      "saved": "<ul><li>Bare <strong>item</strong></li><li><p>Wrapped</p></li><li>Follow-up complete</li></ul><blockquote>Bare quote amended<p>Second paragraph.</p></blockquote><table style=\"min-width: 50px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><th colspan=\"1\" rowspan=\"1\">Column</th><td colspan=\"1\" rowspan=\"1\">Cell verified</td></tr></tbody></table><p>End.</p>"
+    }
+  },
+  "stage": "complete",
+  "editorChunk": {
+    "path": "/admin/assets/input-rich-text-html-BYwQ77hj.js",
+    "sha256": "edf141a4f2da3f48b12a590b78a32039579a6183cfa78632b33a6ed5f7aaf9f2"
+  }
+}

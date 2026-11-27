@@ -18,20 +18,29 @@ export async function checkContainerParagraphs({ api, collection, selectInterfac
     await selectInterface(side === 'stock' ? 'input-rich-text-html' : 'fountain-rich-text-html', options);
     const { id } = await api(items, { method: 'POST', body: JSON.stringify({ body: original }) });
     const { page, editor, context } = await openItem(side, route(id));
-    report.stage = side + ' edit bare quote, cell and split an explicitly wrapped list item';
+    report.stage = side + ' split an explicitly wrapped list item';
     await expect(editor.locator('li')).toHaveText(['Bare item', 'Wrapped']);
     async function append(target, text) {
       await target.click();
       await page.keyboard.press('End');
       await page.keyboard.insertText(text);
     }
-    await append(editor.locator('blockquote > p').first(), ' amended');
-    await append(editor.locator('td p'), ' verified');
-    await editor.getByText('Wrapped', { exact:true }).click();
+    await editor.getByText('Wrapped', { exact:true }).click({ position: { x: 12, y: 8 } });
     await page.keyboard.press('End');
+    await expect.poll(() => page.evaluate(() => getSelection()?.anchorNode?.parentElement?.closest('li')?.textContent)).toBe('Wrapped');
+    if (side === 'stock') {
+      await expect.poll(() => editor.evaluate(element => {
+        const head = element.editor?.state.selection.$head;
+        return head && [head.parent.textContent, head.parentOffset];
+      })).toEqual(['Wrapped', 'Wrapped'.length]);
+    }
     await page.keyboard.press('Enter');
+    await expect(editor.locator('li')).toHaveCount(3);
     await page.keyboard.insertText('Follow-up');
     await expect(editor.locator('li')).toHaveText(['Bare item', 'Wrapped', 'Follow-up']);
+    report.stage = side + ' edit the bare quote and table cell';
+    await append(editor.locator('blockquote > p').first(), ' amended');
+    await append(editor.locator('td p'), ' verified');
     expect(await read(id)).toBe(original);
     await page.keyboard.press('Control+s');
     await expect.poll(() => read(id)).toBe(edited);
@@ -50,7 +59,7 @@ export async function checkContainerParagraphs({ api, collection, selectInterfac
   const { id } = results.fountain;
   const rollback = await openItem('stock', route(id));
   report.stage = 'continue editing the migrated publication brief after rollback';
-  await rollback.editor.getByText('Follow-up', { exact:true }).click();
+  await rollback.editor.getByText('Follow-up', { exact:true }).click({ position: { x: 12, y: 8 } });
   await rollback.page.keyboard.press('End');
   await rollback.page.keyboard.insertText(' complete');
   await rollback.page.keyboard.press('Control+s');
