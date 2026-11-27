@@ -1,0 +1,991 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "ccb52c4d2428c9e3fd7b3071dbbd5400999be415a34180585ae930a41535dff7",
+    "bundleSHA256": "a0e34a46aa26e7ae75e5096e698b0a68a537d40992a869ed3d77d769e869d8a5",
+    "frontendSHA256": "49c93965864d85f79f1c781f9eebd8ce949785aa7684064526da4c88deb78979",
+    "source": "c563d60f32c7698c413785bd9dc1442fe01f3ba6",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "engine": "chromium",
+  "browser": "151.0.7922.34",
+  "tables": {
+    "headersAndSpans": true,
+    "colorAndAlignment": true,
+    "liveStockCellEdit": true,
+    "keyboardResize": true,
+    "tabAppendsRow": true,
+    "rowAndTextUndoRedo": true,
+    "exactStructuredSave": true
+  },
+  "tableAuthoring": {
+    "customDimensions": [
+      2,
+      3
+    ],
+    "addAndDeleteRow": true,
+    "addAndDeleteColumn": true,
+    "toggleHeaderRow": true,
+    "mergeAndSplit": true,
+    "preservedMergedText": true,
+    "deleteUndoRedo": true,
+    "originalTableUnchanged": true,
+    "savedNewTable": {
+      "type": "table",
+      "attrs": {
+        "layout": null
+      },
+      "content": [
+        {
+          "type": "tr",
+          "content": [
+            {
+              "type": "th",
+              "attrs": {
+                "colspan": 1,
+                "rowspan": 1,
+                "alignment": null,
+                "colwidth": null
+              },
+              "content": [
+                {
+                  "type": "paragraph"
+                }
+              ]
+            },
+            {
+              "type": "th",
+              "attrs": {
+                "colspan": 1,
+                "rowspan": 1,
+                "alignment": null,
+                "colwidth": null
+              },
+              "content": [
+                {
+                  "type": "paragraph"
+                }
+              ]
+            },
+            {
+              "type": "th",
+              "attrs": {
+                "colspan": 1,
+                "rowspan": 1,
+                "alignment": null,
+                "colwidth": null
+              },
+              "content": [
+                {
+                  "type": "paragraph"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "tr",
+          "content": [
+            {
+              "type": "td",
+              "attrs": {
+                "colspan": 1,
+                "rowspan": 1,
+                "alignment": null,
+                "colwidth": null
+              },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Draft"
+                    }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Review"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "td",
+              "attrs": {
+                "colspan": 1,
+                "rowspan": 1,
+                "alignment": null,
+                "colwidth": null
+              },
+              "content": [
+                {
+                  "type": "paragraph"
+                }
+              ]
+            },
+            {
+              "type": "td",
+              "attrs": {
+                "colspan": 1,
+                "rowspan": 1,
+                "alignment": null,
+                "colwidth": null
+              },
+              "content": [
+                {
+                  "type": "paragraph"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Release checklist",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "table",
+        "attrs": {
+          "layout": "full-width"
+        },
+        "content": [
+          {
+            "type": "tr",
+            "content": [
+              {
+                "type": "th",
+                "attrs": {
+                  "colspan": 1,
+                  "rowspan": 1,
+                  "colwidth": [
+                    165
+                  ],
+                  "alignment": null
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Phase",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "th",
+                "attrs": {
+                  "colspan": 2,
+                  "rowspan": 1,
+                  "colwidth": [
+                    200,
+                    180
+                  ],
+                  "alignment": "center"
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Owners and checks",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "tr",
+            "content": [
+              {
+                "type": "td",
+                "attrs": {
+                  "marks": [
+                    {
+                      "type": "background",
+                      "attrs": {
+                        "color": "#fbcfe8"
+                      }
+                    }
+                  ],
+                  "colspan": 1,
+                  "rowspan": 2,
+                  "colwidth": [
+                    165
+                  ],
+                  "alignment": "center"
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Launch",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "td",
+                "attrs": {
+                  "colspan": 1,
+                  "rowspan": 1,
+                  "colwidth": [
+                    200
+                  ],
+                  "alignment": null
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Ada",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "td",
+                "attrs": {
+                  "colspan": 1,
+                  "rowspan": 1,
+                  "colwidth": [
+                    180
+                  ],
+                  "alignment": "right"
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Pending and checked",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "tr",
+            "content": [
+              {
+                "type": "td",
+                "attrs": {
+                  "colspan": 1,
+                  "rowspan": 1,
+                  "colwidth": [
+                    200
+                  ],
+                  "alignment": null
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Grace",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "td",
+                "attrs": {
+                  "colspan": 1,
+                  "rowspan": 1,
+                  "colwidth": [
+                    180
+                  ],
+                  "alignment": null
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Ready",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "tr",
+            "content": [
+              {
+                "type": "td",
+                "attrs": {
+                  "colspan": 1,
+                  "rowspan": 1,
+                  "colwidth": [
+                    165
+                  ],
+                  "alignment": null
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Follow-up",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "td",
+                "attrs": {
+                  "colspan": 1,
+                  "rowspan": 1,
+                  "colwidth": [
+                    200
+                  ],
+                  "alignment": null
+                },
+                "content": [
+                  {
+                    "type": "paragraph"
+                  }
+                ]
+              },
+              {
+                "type": "td",
+                "attrs": {
+                  "colspan": 1,
+                  "rowspan": 1,
+                  "colwidth": [
+                    180
+                  ],
+                  "alignment": null
+                },
+                "content": [
+                  {
+                    "type": "paragraph"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Table notes remain.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph"
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Release checklist",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "table",
+        "attrs": {
+          "layout": "full-width"
+        },
+        "content": [
+          {
+            "type": "tr",
+            "content": [
+              {
+                "type": "th",
+                "attrs": {
+                  "colspan": 1,
+                  "rowspan": 1,
+                  "colwidth": [
+                    165
+                  ],
+                  "alignment": null
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Phase",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "th",
+                "attrs": {
+                  "colspan": 2,
+                  "rowspan": 1,
+                  "colwidth": [
+                    200,
+                    180
+                  ],
+                  "alignment": "center"
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Owners and checks",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "tr",
+            "content": [
+              {
+                "type": "td",
+                "attrs": {
+                  "marks": [
+                    {
+                      "type": "background",
+                      "attrs": {
+                        "color": "#fbcfe8"
+                      }
+                    }
+                  ],
+                  "colspan": 1,
+                  "rowspan": 2,
+                  "colwidth": [
+                    165
+                  ],
+                  "alignment": "center"
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Launch",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "td",
+                "attrs": {
+                  "colspan": 1,
+                  "rowspan": 1,
+                  "colwidth": [
+                    200
+                  ],
+                  "alignment": null
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Ada",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "td",
+                "attrs": {
+                  "colspan": 1,
+                  "rowspan": 1,
+                  "colwidth": [
+                    180
+                  ],
+                  "alignment": "right"
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Pending and checked",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "tr",
+            "content": [
+              {
+                "type": "td",
+                "attrs": {
+                  "colspan": 1,
+                  "rowspan": 1,
+                  "colwidth": [
+                    200
+                  ],
+                  "alignment": null
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Grace",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "td",
+                "attrs": {
+                  "colspan": 1,
+                  "rowspan": 1,
+                  "colwidth": [
+                    180
+                  ],
+                  "alignment": null
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Ready",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "tr",
+            "content": [
+              {
+                "type": "td",
+                "attrs": {
+                  "colspan": 1,
+                  "rowspan": 1,
+                  "colwidth": [
+                    165
+                  ],
+                  "alignment": null
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Follow-up",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "td",
+                "attrs": {
+                  "colspan": 1,
+                  "rowspan": 1,
+                  "colwidth": [
+                    200
+                  ],
+                  "alignment": null
+                },
+                "content": [
+                  {
+                    "type": "paragraph"
+                  }
+                ]
+              },
+              {
+                "type": "td",
+                "attrs": {
+                  "colspan": 1,
+                  "rowspan": 1,
+                  "colwidth": [
+                    180
+                  ],
+                  "alignment": null
+                },
+                "content": [
+                  {
+                    "type": "paragraph"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Table notes remain.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph"
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "AkbKzZ+DCAAHAQdkZWZhdWx0AwlwYXJhZ3JhcGgHAMrNn4MIAAYEAMrNn4MIARFSZWxlYXNlIGNoZWNrbGlzdIfKzZ+DCAADBXRhYmxlBwDKzZ+DCBMDAnRyBwDKzZ+DCBQDAnRoBwDKzZ+DCBUDCXBhcmFncmFwaAcAys2fgwgWBgQAys2fgwgXBVBoYXNlKADKzZ+DCBUHY29sc3BhbgF9ASgAys2fgwgVB3Jvd3NwYW4BfQEhAMrNn4MIFQhjb2x3aWR0aAEoAMrNn4MIFQVtYXJrcwF/h8rNn4MIFQMCdGgHAMrNn4MIIQMJcGFyYWdyYXBoBwDKzZ+DCCIGBADKzZ+DCCMRT3duZXJzIGFuZCBjaGVja3MoAMrNn4MIIQdjb2xzcGFuAX0CKADKzZ+DCCEHcm93c3BhbgF9ASgAys2fgwghCWFsaWdubWVudAF3BmNlbnRlcigAys2fgwghCGNvbHdpZHRoAXUCfYgDfbQCKADKzZ+DCCEFbWFya3MBf4fKzZ+DCBQDAnRyBwDKzZ+DCDoDAnRkBwDKzZ+DCDsDCXBhcmFncmFwaAcAys2fgwg8BgQAys2fgwg9BkxhdW5jaCgAys2fgwg7B2NvbHNwYW4BfQEoAMrNn4MIOwdyb3dzcGFuAX0CKADKzZ+DCDsJYWxpZ25tZW50AXcGY2VudGVyIQDKzZ+DCDsIY29sd2lkdGgBKADKzZ+DCDsFbWFya3MBdQF2AgR0eXBldwpiYWNrZ3JvdW5kBWF0dHJzdgEFY29sb3J3ByNmYmNmZTiHys2fgwg7AwJ0ZAcAys2fgwhJAwlwYXJhZ3JhcGgHAMrNn4MISgYEAMrNn4MISwNBZGEoAMrNn4MISQdjb2xzcGFuAX0BKADKzZ+DCEkHcm93c3BhbgF9ASgAys2fgwhJCGNvbHdpZHRoAXUBfYgDKADKzZ+DCEkFbWFya3MBf4fKzZ+DCEkDAnRkBwDKzZ+DCFMDCXBhcmFncmFwaAcAys2fgwhUBgQAys2fgwhVB1BlbmRpbmcoAMrNn4MIUwdjb2xzcGFuAX0BKADKzZ+DCFMHcm93c3BhbgF9ASgAys2fgwhTCWFsaWdubWVudAF3BXJpZ2h0KADKzZ+DCFMIY29sd2lkdGgBdQF9tAIoAMrNn4MIUwVtYXJrcwF/h8rNn4MIOgMCdHIHAMrNn4MIYgMCdGQHAMrNn4MIYwMJcGFyYWdyYXBoBwDKzZ+DCGQGBADKzZ+DCGUFR3JhY2UoAMrNn4MIYwdjb2xzcGFuAX0BKADKzZ+DCGMHcm93c3BhbgF9ASgAys2fgwhjCGNvbHdpZHRoAXUBfYgDKADKzZ+DCGMFbWFya3MBf4fKzZ+DCGMDAnRkBwDKzZ+DCG8DCXBhcmFncmFwaAcAys2fgwhwBgQAys2fgwhxBVJlYWR5KADKzZ+DCG8HY29sc3BhbgF9ASgAys2fgwhvB3Jvd3NwYW4BfQEoAMrNn4MIbwhjb2x3aWR0aAF1AX20AigAys2fgwhvBW1hcmtzAX8oAMrNn4MIEwZsYXlvdXQBdwpmdWxsLXdpZHRoh8rNn4MIEwMJcGFyYWdyYXBoBwDKzZ+DCHwGBADKzZ+DCH0TVGFibGUgbm90ZXMgcmVtYWluLiDFio+eAgCEys2fgwhcDCBhbmQgY2hlY2tlZKjKzZ+DCB8BdQF9pQKoys2fgwhHAXUBfaUCgcrNn4MIYgEAHMfKzZ+DCGLFio+eAg4DAnRyBwDFio+eAisDAnRkKADFio+eAiwHY29sc3BhbgF9ASgAxYqPngIsB3Jvd3NwYW4BfQEoAMWKj54CLAhjb2x3aWR0aAF1AX2lAigAxYqPngIsCWFsaWdubWVudAF+BwDFio+eAiwDCXBhcmFncmFwaIfFio+eAiwDAnRkKADFio+eAjIHY29sc3BhbgF9ASgAxYqPngIyB3Jvd3NwYW4BfQEoAMWKj54CMghjb2x3aWR0aAF1AX2IAygAxYqPngIyCWFsaWdubWVudAF+BwDFio+eAjIDCXBhcmFncmFwaIfFio+eAjIDAnRkKADFio+eAjgHY29sc3BhbgF9ASgAxYqPngI4B3Jvd3NwYW4BfQEoAMWKj54COAhjb2x3aWR0aAF1AX20AigAxYqPngI4CWFsaWdubWVudAF+BwDFio+eAjgDCXBhcmFncmFwaAcAxYqPngIxBgQAxYqPngI+CUZvbGxvdy11cIHKzZ+DCHwBACeHxYqPngJIAwlwYXJhZ3JhcGgAYMHKzZ+DCHzFio+eAkgBADUCys2fgwgCHwFHAcWKj54CAw4dSChxlgE="
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Release checklist",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "table",
+          "attrs": {
+            "layout": "full-width"
+          },
+          "content": [
+            {
+              "type": "tr",
+              "content": [
+                {
+                  "type": "th",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": [
+                      165
+                    ],
+                    "alignment": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "text": "Phase",
+                          "type": "text"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "th",
+                  "attrs": {
+                    "colspan": 2,
+                    "rowspan": 1,
+                    "colwidth": [
+                      200,
+                      180
+                    ],
+                    "alignment": "center"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "text": "Owners and checks",
+                          "type": "text"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "tr",
+              "content": [
+                {
+                  "type": "td",
+                  "attrs": {
+                    "marks": [
+                      {
+                        "type": "background",
+                        "attrs": {
+                          "color": "#fbcfe8"
+                        }
+                      }
+                    ],
+                    "colspan": 1,
+                    "rowspan": 2,
+                    "colwidth": [
+                      165
+                    ],
+                    "alignment": "center"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "text": "Launch",
+                          "type": "text"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "td",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": [
+                      200
+                    ],
+                    "alignment": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "text": "Ada",
+                          "type": "text"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "td",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": [
+                      180
+                    ],
+                    "alignment": "right"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "text": "Pending and checked",
+                          "type": "text"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "tr",
+              "content": [
+                {
+                  "type": "td",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": [
+                      200
+                    ],
+                    "alignment": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "text": "Grace",
+                          "type": "text"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "td",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": [
+                      180
+                    ],
+                    "alignment": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "text": "Ready",
+                          "type": "text"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "tr",
+              "content": [
+                {
+                  "type": "td",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": [
+                      165
+                    ],
+                    "alignment": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "text": "Follow-up",
+                          "type": "text"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "td",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": [
+                      200
+                    ],
+                    "alignment": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph"
+                    }
+                  ]
+                },
+                {
+                  "type": "td",
+                  "attrs": {
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "colwidth": [
+                      180
+                    ],
+                    "alignment": null
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Table notes remain.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph"
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}

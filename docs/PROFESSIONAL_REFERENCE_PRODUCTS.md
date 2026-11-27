@@ -38,7 +38,7 @@ available. Where the original is source-available, evaluate running the real app
 with Fountain before building a separate product. Provide variety across full
 workflows and enough breadth to justify a flagship.
 
-The [Directus HTML field](../integrations/directus/README.md#local-qualification-for-the-html-field) passed 57 local Chromium workflows on the real Data Studio item form. The third flagship work has started with the [stock Outline v1.13.0 baseline](../integrations/outline/README.md).
+The Directus HTML field passed 57 local Chromium workflows on the real Data Studio item form. The installed Outline v1.13.0 document body passed 11 local journeys on one build, including collaboration, persistence, and rollback in Chromium, Firefox, and WebKit. Feature qualification used Chromium. Hosted staging and physical-device verification remain open. [Directus qualification](../integrations/directus/README.md#local-qualification-for-the-html-field) · [Outline qualification](../integrations/outline/README.md#qualify-one-installed-build)
 Outline's [pinned package manifest](https://github.com/outline/outline/blob/f1f5fd364842916af8c4996c75ee3bed3b30aad4/package.json)
 declares the ProseMirror model, state, view, commands, tables, history and
 collaboration bindings. Directus's own [application manifest](https://github.com/directus/directus/blob/main/app/package.json)

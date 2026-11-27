@@ -1,0 +1,263 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "ccb52c4d2428c9e3fd7b3071dbbd5400999be415a34180585ae930a41535dff7",
+    "bundleSHA256": "a0e34a46aa26e7ae75e5096e698b0a68a537d40992a869ed3d77d769e869d8a5",
+    "frontendSHA256": "49c93965864d85f79f1c781f9eebd8ce949785aa7684064526da4c88deb78979",
+    "source": "c563d60f32c7698c413785bd9dc1442fe01f3ba6",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "engine": "chromium",
+  "browser": "151.0.7922.34",
+  "comments": {
+    "overlappingAnchors": [
+      {
+        "id": "ba3e4910-8a08-4898-894d-9d1cd9eca0cb",
+        "text": "Ready for review.",
+        "author": "822b1192-6b91-4401-a717-c14f72654481"
+      },
+      {
+        "id": "48b311f2-a9d1-4574-8670-1600f21bb634",
+        "text": "for review.",
+        "author": "822b1192-6b91-4401-a717-c14f72654481"
+      }
+    ],
+    "joinedAndEdited": true,
+    "openedNativeThread": true,
+    "anchorsPreservedAfterRollback": true
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Status: ",
+            "type": "text"
+          },
+          {
+            "text": "Ready ",
+            "type": "text",
+            "marks": [
+              {
+                "type": "comment",
+                "attrs": {
+                  "id": "ba3e4910-8a08-4898-894d-9d1cd9eca0cb",
+                  "draft": false,
+                  "userId": "822b1192-6b91-4401-a717-c14f72654481",
+                  "resolved": false
+                }
+              }
+            ]
+          },
+          {
+            "text": "for review.",
+            "type": "text",
+            "marks": [
+              {
+                "type": "comment",
+                "attrs": {
+                  "id": "ba3e4910-8a08-4898-894d-9d1cd9eca0cb",
+                  "draft": false,
+                  "userId": "822b1192-6b91-4401-a717-c14f72654481",
+                  "resolved": false
+                }
+              },
+              {
+                "type": "comment",
+                "attrs": {
+                  "id": "48b311f2-a9d1-4574-8670-1600f21bb634",
+                  "draft": false,
+                  "userId": "822b1192-6b91-4401-a717-c14f72654481",
+                  "resolved": false
+                }
+              }
+            ]
+          },
+          {
+            "text": " Confirmed by the release owner. Approved after review.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Status: ",
+            "type": "text"
+          },
+          {
+            "text": "Ready ",
+            "type": "text",
+            "marks": [
+              {
+                "type": "comment",
+                "attrs": {
+                  "id": "ba3e4910-8a08-4898-894d-9d1cd9eca0cb",
+                  "draft": false,
+                  "userId": "822b1192-6b91-4401-a717-c14f72654481",
+                  "resolved": false
+                }
+              }
+            ]
+          },
+          {
+            "text": "for review.",
+            "type": "text",
+            "marks": [
+              {
+                "type": "comment",
+                "attrs": {
+                  "id": "ba3e4910-8a08-4898-894d-9d1cd9eca0cb",
+                  "draft": false,
+                  "userId": "822b1192-6b91-4401-a717-c14f72654481",
+                  "resolved": false
+                }
+              },
+              {
+                "type": "comment",
+                "attrs": {
+                  "id": "48b311f2-a9d1-4574-8670-1600f21bb634",
+                  "draft": false,
+                  "userId": "822b1192-6b91-4401-a717-c14f72654481",
+                  "resolved": false
+                }
+              }
+            ]
+          },
+          {
+            "text": " Confirmed by the release owner. Approved after review.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "BQrmopzNCgCB//eUlgIKAQA3hIfb3bsKHwEghuainM0KOBFjb21tZW50LS1rL2o2WjRCdXx7ImlkIjoiYmEzZTQ5MTAtOGEwOC00ODk4LTg5NGQtOWQxY2Q5ZWNhMGNiIiwidXNlcklkIjoiODIyYjExOTItNmI5MS00NDAxLWE3MTctYzE0ZjcyNjU0NDgxIiwicmVzb2x2ZWQiOmZhbHNlLCJkcmFmdCI6ZmFsc2V9hOainM0KOQZSZWFkeSCG5qKczQo/EWNvbW1lbnQtLWsvajZaNEJ1BG51bGzG5qKczQo/5qKczQpAEWNvbW1lbnQtLTFGUGgyRG5FfHsiaWQiOiI0OGIzMTFmMi1hOWQxLTQ1NzQtODY3MC0xNjAwZjIxYmI2MzQiLCJ1c2VySWQiOiI4MjJiMTE5Mi02YjkxLTQ0MDEtYTcxNy1jMTRmNzI2NTQ0ODEiLCJyZXNvbHZlZCI6ZmFsc2UsImRyYWZ0IjpmYWxzZX3E5qKczQpB5qKczQpAC2ZvciByZXZpZXcuxuainM0KTOainM0KQBFjb21tZW50LS0xRlBoMkRuRQRudWxshOainM0KQDcgQ29uZmlybWVkIGJ5IHRoZSByZWxlYXNlIG93bmVyLiBBcHByb3ZlZCBhZnRlciByZXZpZXcuA4fb3bsKAIH/95SWAhwgRP/3lJYCDAdTdGF0dXM6wYfb3bsKJv/3lJYCDAECkbeVgQMAwf/3lJYCEf/3lJYCEgHB//eUlgIch9vduwoAAQn/95SWAgAHAQdkZWZhdWx0AwdoZWFkaW5nBwD/95SWAgAGBAD/95SWAgEGQ2hlY2tzKAD/95SWAgAFbGV2ZWwBfQIoAP/3lJYCAAljb2xsYXBzZWQBf4f/95SWAgADCXBhcmFncmFwaAcA//eUlgIKBgEA//eUlgILBoH/95SWAhELBNnH3ZQCAMGH2927Cif/95SWAgwBwf/3lJYCEZG3lYEDAAHBkbeVgQMA//eUlgISAcH/95SWAhyRt5WBAwEBBeainM0KAQA4h9vduwoCACAnAZG3lYEDAQAC//eUlgIBDBHZx92UAgEABA=="
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "text": "Checks",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Status: ",
+              "type": "text"
+            },
+            {
+              "text": "Ready ",
+              "type": "text",
+              "marks": [
+                {
+                  "type": "comment",
+                  "attrs": {
+                    "id": "ba3e4910-8a08-4898-894d-9d1cd9eca0cb",
+                    "draft": false,
+                    "userId": "822b1192-6b91-4401-a717-c14f72654481",
+                    "resolved": false
+                  }
+                }
+              ]
+            },
+            {
+              "text": "for review.",
+              "type": "text",
+              "marks": [
+                {
+                  "type": "comment",
+                  "attrs": {
+                    "id": "ba3e4910-8a08-4898-894d-9d1cd9eca0cb",
+                    "draft": false,
+                    "userId": "822b1192-6b91-4401-a717-c14f72654481",
+                    "resolved": false
+                  }
+                },
+                {
+                  "type": "comment",
+                  "attrs": {
+                    "id": "48b311f2-a9d1-4574-8670-1600f21bb634",
+                    "draft": false,
+                    "userId": "822b1192-6b91-4401-a717-c14f72654481",
+                    "resolved": false
+                  }
+                }
+              ]
+            },
+            {
+              "text": " Confirmed by the release owner. Approved after review.",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}

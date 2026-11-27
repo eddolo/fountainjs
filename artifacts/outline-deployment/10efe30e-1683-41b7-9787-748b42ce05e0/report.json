@@ -1,0 +1,141 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "ccb52c4d2428c9e3fd7b3071dbbd5400999be415a34180585ae930a41535dff7",
+    "bundleSHA256": "a0e34a46aa26e7ae75e5096e698b0a68a537d40992a869ed3d77d769e869d8a5",
+    "frontendSHA256": "49c93965864d85f79f1c781f9eebd8ce949785aa7684064526da4c88deb78979",
+    "source": "c563d60f32c7698c413785bd9dc1442fe01f3ba6",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "engine": "chromium",
+  "browser": "151.0.7922.34",
+  "restoreRevision": {
+    "revisionId": "5d9e11a1-7f37-4836-aa9d-53c43ff4b4af",
+    "restoredNativeRevision": true,
+    "undoRedo": true,
+    "restoredFormatting": true,
+    "historyEntryUnchanged": true,
+    "retainedEditorAfterRestore": true,
+    "restoredBodyAndHistorySurvivedRollback": true
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Ready for review.",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Ready for review.",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "AwGpv4G1CQAAIAW9+LfvBgDHv/+N6gEAv/+N6gEKAwlwYXJhZ3JhcGgHAL34t+8GAAYGAL34t+8GAQZzdHJvbmcCe32Evfi37wYCEVJlYWR5IGZvciByZXZpZXcuhr34t+8GEwZzdHJvbmcEbnVsbAe//43qAQAHAQdkZWZhdWx0AwdoZWFkaW5nBwC//43qAQAGBAC//43qAQEGQ2hlY2tzKAC//43qAQAFbGV2ZWwBfQIoAL//jeoBAAljb2xsYXBzZWQBf4G//43qAQABABQCqb+BtQkBACC//43qAQEKFQ=="
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "text": "Checks",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Ready for review.",
+              "type": "text",
+              "marks": [
+                {
+                  "type": "strong"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}

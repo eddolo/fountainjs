@@ -1,0 +1,410 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "ccb52c4d2428c9e3fd7b3071dbbd5400999be415a34180585ae930a41535dff7",
+    "bundleSHA256": "a0e34a46aa26e7ae75e5096e698b0a68a537d40992a869ed3d77d769e869d8a5",
+    "frontendSHA256": "49c93965864d85f79f1c781f9eebd8ce949785aa7684064526da4c88deb78979",
+    "source": "c563d60f32c7698c413785bd9dc1442fe01f3ba6",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "engine": "chromium",
+  "browser": "151.0.7922.34",
+  "templateSaves": [
+    {
+      "title": "Deployment handoff for Release Editor",
+      "templateId": "8b9b602a-4cd1-4d4f-a48b-506a9bbdec1f"
+    },
+    {
+      "title": "Deployment handoff for Release Editor",
+      "templateId": "28fc8b7c-60bb-4534-a8de-443c9925e423"
+    }
+  ],
+  "templates": {
+    "title": "Deployment handoff for Release Editor",
+    "templateId": "28fc8b7c-60bb-4534-a8de-443c9925e423",
+    "scopedTemplateId": "8b9b602a-4cd1-4d4f-a48b-506a9bbdec1f",
+    "filledDraft": true,
+    "expandedAuthor": true,
+    "fountainMenu": {
+      "collectionAndWorkspace": true,
+      "excludedOtherCollectionAndUnpublished": true
+    },
+    "insertedAtCaret": true,
+    "undoRedo": true,
+    "templateSourceUnchanged": true,
+    "promptsTypedAndPasted": true,
+    "promptUndoRedo": true,
+    "indentedCodeEditedWithoutChangingNativeType": true,
+    "titleAndContentSurvivedRollback": true,
+    "stockMenu": {
+      "collectionAndWorkspace": true,
+      "excludedOtherCollectionAndUnpublished": true
+    }
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Deployment handoff",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Prepared by ",
+            "type": "text"
+          },
+          {
+            "text": "Release Editor",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          },
+          {
+            "text": ".",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Owner: ",
+            "type": "text"
+          },
+          {
+            "text": "Sasha",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          },
+          {
+            "text": ". Due: Monday.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Before the handoff. ",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 3
+        },
+        "content": [
+          {
+            "text": "Verification appendix",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "code_block",
+        "attrs": {
+          "wrap": false,
+          "language": "text"
+        },
+        "content": [
+          {
+            "text": "  # reviewed\n  archive --verify\n  check --ready",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Confirm the schedule.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "After the handoff.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Deployment handoff",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Prepared by ",
+            "type": "text"
+          },
+          {
+            "text": "Release Editor",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          },
+          {
+            "text": ".",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Owner: ",
+            "type": "text"
+          },
+          {
+            "text": "Sasha",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          },
+          {
+            "text": ". Due: Monday.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Before the handoff. ",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 3
+        },
+        "content": [
+          {
+            "text": "Verification appendix",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "code_block",
+        "attrs": {
+          "wrap": false,
+          "language": "text"
+        },
+        "content": [
+          {
+            "text": "  # reviewed\n  archive --verify\n  check --ready",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Confirm the schedule.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "After the handoff.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "AgH+jtO9DwABAQdkZWZhdWx0ATm9nq6sDQBH/o7TvQ8AAwdoZWFkaW5nKAC9nq6sDQAFbGV2ZWwBfQIHAL2erqwNAAYEAL2erqwNAhJEZXBsb3ltZW50IGhhbmRvZmbHvZ6urA0A/o7TvQ8AAwlwYXJhZ3JhcGgHAL2erqwNFQYEAL2erqwNFgxQcmVwYXJlZCBieSCGvZ6urA0iBnN0cm9uZwJ7fYS9nq6sDSMOUmVsZWFzZSBFZGl0b3KGvZ6urA0xBnN0cm9uZwRudWxshL2erqwNMgEux72erqwNFf6O070PAAMJcGFyYWdyYXBoBwC9nq6sDTQGBAC9nq6sDTUHT3duZXI6IIG9nq6sDTwQhL2erqwNTAcuIER1ZToggb2erqwNUwGBvZ6urA1UCIG9nq6sDVwBhL2erqwNXQEux72erqwNNP6O070PAAMJcGFyYWdyYXBoBwC9nq6sDV8GBAC9nq6sDWAUQmVmb3JlIHRoZSBoYW5kb2ZmLiCBvZ6urA10Esa9nq6sDUy9nq6sDU0Gc3Ryb25nAnt9xL2erqwNhwG9nq6sDU0FU2FzaGHGvZ6urA2MAb2erqwNTQZzdHJvbmcEbnVsbMG9nq6sDV29nq6sDV4Gwb2erqwNU72erqwNVAHBvZ6urA1UvZ6urA1VCMG9nq6sDVy9nq6sDV0BxL2erqwNXb2erqwNjgEGTW9uZGF5wb2erqwNX/6O070PAAEAF8G9nq6sDaQB/o7TvQ8AAQAlwb2erqwNvAH+jtO9DwABABbBvZ6urA3iAf6O070PAAEAE8G9nq6sDXS9nq6sDXUSx72erqwNX72erqwNpAEDB2hlYWRpbmcoAL2erqwNnwIFbGV2ZWwBfQMHAL2erqwNnwIGBAC9nq6sDaECFVZlcmlmaWNhdGlvbiBhcHBlbmRpeMe9nq6sDaQBvZ6urA28AQMKY29kZV9ibG9jaygAvZ6urA23AghsYW5ndWFnZQF3BHRleHQoAL2erqwNtwIEd3JhcAF5BwC9nq6sDbcCBgQAvZ6urA26AiIgIGFyY2hpdmUgLS12ZXJpZnkKICBjaGVjayAtLXJlYWR5x72erqwNvAG9nq6sDeIBAwlwYXJhZ3JhcGgHAL2erqwN3QIGBAC9nq6sDd4CFUNvbmZpcm0gdGhlIHNjaGVkdWxlLse9nq6sDeIBvZ6urA35AQMJcGFyYWdyYXBoBwC9nq6sDfQCBgQAvZ6urA31AhJBZnRlciB0aGUgaGFuZG9mZi5EvZ6urA27Ag0gICMgcmV2aWV3ZWQKAv6O070PAQABvZ6urA0FPRBUCnUSjgEQpAF7"
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "text": "Deployment handoff",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Prepared by ",
+              "type": "text"
+            },
+            {
+              "text": "Release Editor",
+              "type": "text",
+              "marks": [
+                {
+                  "type": "strong"
+                }
+              ]
+            },
+            {
+              "text": ".",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Owner: ",
+              "type": "text"
+            },
+            {
+              "text": "Sasha",
+              "type": "text",
+              "marks": [
+                {
+                  "type": "strong"
+                }
+              ]
+            },
+            {
+              "text": ". Due: Monday.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Before the handoff. ",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 3
+          },
+          "content": [
+            {
+              "text": "Verification appendix",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "code_block",
+          "attrs": {
+            "wrap": false,
+            "language": "text"
+          },
+          "content": [
+            {
+              "text": "  # reviewed\n  archive --verify\n  check --ready",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Confirm the schedule.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "After the handoff.",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}

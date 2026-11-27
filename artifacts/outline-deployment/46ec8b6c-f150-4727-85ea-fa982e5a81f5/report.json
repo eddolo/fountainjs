@@ -1,0 +1,482 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "ccb52c4d2428c9e3fd7b3071dbbd5400999be415a34180585ae930a41535dff7",
+    "bundleSHA256": "a0e34a46aa26e7ae75e5096e698b0a68a537d40992a869ed3d77d769e869d8a5",
+    "frontendSHA256": "49c93965864d85f79f1c781f9eebd8ce949785aa7684064526da4c88deb78979",
+    "source": "c563d60f32c7698c413785bd9dc1442fe01f3ba6",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "engine": "chromium",
+  "browser": "151.0.7922.34",
+  "paste": {
+    "plainBlankLinePreserved": true,
+    "plainUndoRedo": true,
+    "richListAndMarksSaved": true,
+    "inlineBreakAndFormattingSaved": true,
+    "inlineUndoRedo": true,
+    "sameEditorRichCopyPaste": true
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Keep prefix. First line",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph"
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Last ",
+            "type": "text"
+          },
+          {
+            "text": "notes",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          },
+          {
+            "type": "br"
+          },
+          {
+            "text": "from review",
+            "type": "text",
+            "marks": [
+              {
+                "type": "em"
+              }
+            ]
+          },
+          {
+            "text": " ",
+            "type": "text"
+          },
+          {
+            "text": "Keep bold.",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Keep the following paragraph. ",
+            "type": "text"
+          },
+          {
+            "text": "from review",
+            "type": "text",
+            "marks": [
+              {
+                "type": "em"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Release checklist",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "bullet_list",
+        "content": [
+          {
+            "type": "list_item",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "text": "Verify the build",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "list_item",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "text": "Write the handoff",
+                    "type": "text",
+                    "marks": [
+                      {
+                        "type": "em"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph"
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Keep prefix. First line",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph"
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Last ",
+            "type": "text"
+          },
+          {
+            "text": "notes",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          },
+          {
+            "type": "br"
+          },
+          {
+            "text": "from review",
+            "type": "text",
+            "marks": [
+              {
+                "type": "em"
+              }
+            ]
+          },
+          {
+            "text": " ",
+            "type": "text"
+          },
+          {
+            "text": "Keep bold.",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Keep the following paragraph. ",
+            "type": "text"
+          },
+          {
+            "text": "from review",
+            "type": "text",
+            "marks": [
+              {
+                "type": "em"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Release checklist",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "bullet_list",
+        "content": [
+          {
+            "type": "list_item",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "text": "Verify the build",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "list_item",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "text": "Write the handoff",
+                    "type": "text",
+                    "marks": [
+                      {
+                        "type": "em"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph"
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "BALE6bzVDQCBhfGY+gMcH4HE6bzVDR4BCIXxmPoDAAcBB2RlZmF1bHQDB2hlYWRpbmcHAIXxmPoDAAYEAIXxmPoDAQZDaGVja3MoAIXxmPoDAAVsZXZlbAF9AigAhfGY+gMACWNvbGxhcHNlZAF/h4XxmPoDAAMJcGFyYWdyYXBoBwCF8Zj6AwoGAQCF8Zj6AwsRPe3c+MsDAIGI9d7nAiUKwYXxmPoDCoj13ucCJgHB7dz4ywMKiPXe5wImAQAXwYj13ucCDIj13ucCDQ7BiPXe5wIkiPXe5wIbCcGI9d7nAhqI9d7nAiQBwcTpvNUNH4j13ucCJQHBiPXe5wIjxOm81Q0fAcSI9d7nAiXt3PjLAwAKRmlyc3QgbGluZceF8Zj6Awrt3PjLAwoDCXBhcmFncmFwaMft3PjLAwrt3PjLAwsDCXBhcmFncmFwaAcA7dz4ywNIBgQA7dz4ywNJBUxhc3Qgge3c+MsDTgWB7dz4ywNTAYHt3PjLA1QKge3c+MsDXgGHiPXe5wImAwlwYXJhZ3JhcGgHAO3c+MsDYAYGAO3c+MsDYQZzdHJvbmcCe32E7dz4ywNiEVJlbGVhc2UgY2hlY2tsaXN0hu3c+MsDcwZzdHJvbmcEbnVsbIft3PjLA2ADC2J1bGxldF9saXN0BwDt3PjLA3UDCWxpc3RfaXRlbQcA7dz4ywN2AwlwYXJhZ3JhcGgHAO3c+MsDdwYEAO3c+MsDeBBWZXJpZnkgdGhlIGJ1aWxkh+3c+MsDdgMJbGlzdF9pdGVtBwDt3PjLA4kBAwlwYXJhZ3JhcGgHAO3c+MsDigEGBgDt3PjLA4sBAmVtAnt9hO3c+MsDjAERV3JpdGUgdGhlIGhhbmRvZmaG7dz4ywOdAQJlbQRudWxsh+3c+MsDdQMJcGFyYWdyYXBoge3c+MsDXwGB7dz4ywOgAQWB7dz4ywOlAQGB7dz4ywNJAYHt3PjLA6cBAQAawe3c+MsDTu3c+MsDTwXB7dz4ywNT7dz4ywNUAcHt3PjLA1Tt3PjLA1UKwe3c+MsDXu3c+MsDXwHG7dz4ywNf7dz4ywOgAQZzdHJvbmcCe33E7dz4ywOgAe3c+MsDoQEFbm90ZXPG7dz4ywOlAe3c+MsDpgEGc3Ryb25nBG51bGzH7dz4ywNJ7dz4ywOnAQMCYnLH7dz4ywOnAe3c+MsDqAEGBgDt3PjLA9wBAmVtAnt9hO3c+MsD3QELZnJvbSByZXZpZXeG7dz4ywPoAQJlbQRudWxshO3c+MsD6QEBIIbt3PjLA+oBBnN0cm9uZwJ7fYTt3PjLA+sBCktlZXAgYm9sZC6G7dz4ywP1AQZzdHJvbmcEbnVsbISI9d7nAkQBIIbt3PjLA/cBAmVtAnt9hO3c+MsD+AELZnJvbSByZXZpZXeG7dz4ywODAgJlbQRudWxsCIj13ucCAMTE6bzVDR7E6bzVDR8NS2VlcCBwcmVmaXguIMGI9d7nAgzE6bzVDR8OwYj13ucCGsTpvNUNHwnBiPXe5wIaiPXe5wIbAYHE6bzVDR8Bh4XxmPoDCgMJcGFyYWdyYXBoBwCI9d7nAiYGBACI9d7nAicdS2VlcCB0aGUgZm9sbG93aW5nIHBhcmFncmFwaC4ExOm81Q0BACCF8Zj6AwEMEe3c+MsDAwA9TxGgATSI9d7nAgENGQ=="
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "text": "Checks",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Keep prefix. First line",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph"
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Last ",
+              "type": "text"
+            },
+            {
+              "text": "notes",
+              "type": "text",
+              "marks": [
+                {
+                  "type": "strong"
+                }
+              ]
+            },
+            {
+              "type": "br"
+            },
+            {
+              "text": "from review",
+              "type": "text",
+              "marks": [
+                {
+                  "type": "em"
+                }
+              ]
+            },
+            {
+              "text": " ",
+              "type": "text"
+            },
+            {
+              "text": "Keep bold.",
+              "type": "text",
+              "marks": [
+                {
+                  "type": "strong"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Keep the following paragraph. ",
+              "type": "text"
+            },
+            {
+              "text": "from review",
+              "type": "text",
+              "marks": [
+                {
+                  "type": "em"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Release checklist",
+              "type": "text",
+              "marks": [
+                {
+                  "type": "strong"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "bullet_list",
+          "content": [
+            {
+              "type": "list_item",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "text": "Verify the build",
+                      "type": "text"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "list_item",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "text": "Write the handoff",
+                      "type": "text",
+                      "marks": [
+                        {
+                          "type": "em"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph"
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}

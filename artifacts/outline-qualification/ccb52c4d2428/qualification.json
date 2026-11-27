@@ -1,0 +1,91 @@
+{
+  "candidate": {
+    "buildId": "ccb52c4d2428c9e3fd7b3071dbbd5400999be415a34180585ae930a41535dff7",
+    "bundleSHA256": "a0e34a46aa26e7ae75e5096e698b0a68a537d40992a869ed3d77d769e869d8a5",
+    "frontendSHA256": "49c93965864d85f79f1c781f9eebd8ce949785aa7684064526da4c88deb78979",
+    "source": "c563d60f32c7698c413785bd9dc1442fe01f3ba6",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "cases": 11,
+  "passed": true,
+  "journeys": [
+    {
+      "id": "installed-chromium",
+      "engine": "chromium",
+      "browser": "151.0.7922.34",
+      "status": "passed",
+      "receipt": "artifacts/outline-deployment/67c0a367-2158-4f39-ad1b-ca43c4d2ce17/report.json"
+    },
+    {
+      "id": "permissions",
+      "engine": "chromium",
+      "browser": "151.0.7922.34",
+      "status": "passed",
+      "receipt": "artifacts/outline-deployment/c6e60602-e748-466e-9add-ebfcff84907a/report.json"
+    },
+    {
+      "id": "range-edits",
+      "engine": "chromium",
+      "browser": "151.0.7922.34",
+      "status": "passed",
+      "receipt": "artifacts/outline-deployment/4ba11139-4aea-44f9-9a27-0a06fbdb90dc/report.json"
+    },
+    {
+      "id": "comments",
+      "engine": "chromium",
+      "browser": "151.0.7922.34",
+      "status": "passed",
+      "receipt": "artifacts/outline-deployment/0b018a31-4ca0-46d1-b858-017d784acafa/report.json"
+    },
+    {
+      "id": "paste",
+      "engine": "chromium",
+      "browser": "151.0.7922.34",
+      "status": "passed",
+      "receipt": "artifacts/outline-deployment/46ec8b6c-f150-4727-85ea-fa982e5a81f5/report.json"
+    },
+    {
+      "id": "draft-publication",
+      "engine": "chromium",
+      "browser": "151.0.7922.34",
+      "status": "passed",
+      "receipt": "artifacts/outline-deployment/1fee8a4d-7bf1-41d1-89d5-f5506dbdf122/report.json"
+    },
+    {
+      "id": "restore-revision",
+      "engine": "chromium",
+      "browser": "151.0.7922.34",
+      "status": "passed",
+      "receipt": "artifacts/outline-deployment/10efe30e-1683-41b7-9787-748b42ce05e0/report.json"
+    },
+    {
+      "id": "tables",
+      "engine": "chromium",
+      "browser": "151.0.7922.34",
+      "status": "passed",
+      "receipt": "artifacts/outline-deployment/0db74d1f-be4c-4276-8fae-7d9b11b6e0c2/report.json"
+    },
+    {
+      "id": "templates",
+      "engine": "chromium",
+      "browser": "151.0.7922.34",
+      "status": "passed",
+      "receipt": "artifacts/outline-deployment/507eb92d-390b-4c93-a087-9f95edf72c91/report.json"
+    },
+    {
+      "id": "installed-firefox",
+      "engine": "firefox",
+      "browser": "153.0",
+      "status": "passed",
+      "receipt": "artifacts/outline-deployment/bd6feaa1-b440-47e2-9688-cd035e37fda8/report.json"
+    },
+    {
+      "id": "installed-webkit",
+      "engine": "webkit",
+      "browser": "26.5",
+      "status": "passed",
+      "receipt": "artifacts/outline-deployment/685a1e60-3fe4-4f2d-be69-3f8e7b8b4227/report.json"
+    }
+  ]
+}

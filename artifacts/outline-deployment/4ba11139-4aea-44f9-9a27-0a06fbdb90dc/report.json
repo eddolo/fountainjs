@@ -1,0 +1,177 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "ccb52c4d2428c9e3fd7b3071dbbd5400999be415a34180585ae930a41535dff7",
+    "bundleSHA256": "a0e34a46aa26e7ae75e5096e698b0a68a537d40992a869ed3d77d769e869d8a5",
+    "frontendSHA256": "49c93965864d85f79f1c781f9eebd8ce949785aa7684064526da4c88deb78979",
+    "source": "c563d60f32c7698c413785bd9dc1442fe01f3ba6",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "engine": "chromium",
+  "browser": "151.0.7922.34",
+  "rangeEdits": {
+    "crossedListBoundary": false,
+    "backwardSelection": true,
+    "deletedAndUndone": true,
+    "replacementSavedWithMarks": true
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Ready ship: ",
+            "type": "text"
+          },
+          {
+            "text": "retain the emphasis.",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Keep this paragraph untouched.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Ready ship: ",
+            "type": "text"
+          },
+          {
+            "text": "retain the emphasis.",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Keep this paragraph untouched.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "BAmE+63oDgAHAQdkZWZhdWx0AwdoZWFkaW5nBwCE+63oDgAGBACE+63oDgEGQ2hlY2tzKACE+63oDgAFbGV2ZWwBfQIoAIT7regOAAljb2xsYXBzZWQBf4eE+63oDgADCXBhcmFncmFwaAcAhPut6A4KBgQAhPut6A4LBlJlYWR5IIGE+63oDhELCMbbit8NAMGlhvjgCR6lhvjgCR8OgYT7regOCgEAHoHG24rfDQ4BACWHxtuK3w0tAwlwYXJhZ3JhcGgHAMbbit8NUwYEAMbbit8NVB5LZWVwIHRoaXMgcGFyYWdyYXBoIHVudG91Y2hlZC4Lya6B5AwAgaWG+OAJHxbBpYb44AkextuK3w0ADsGE+63oDgrG24rfDQ4BAB7BxtuK3w0OxtuK3w0tAQAlwcbbit8NDaWG+OAJHwGEya6B5AwVBnNoaXA6IIbJroHkDG8Gc3Ryb25nAnt9hMmugeQMcBRyZXRhaW4gdGhlIGVtcGhhc2lzLobJroHkDIQBBnN0cm9uZwRudWxsAqWG+OAJAIGE+63oDhwfgaWG+OAJHgEEhPut6A4BEgvG24rfDQEAU8mugeQMAQBqpYb44AkBACA="
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "text": "Checks",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Ready ship: ",
+              "type": "text"
+            },
+            {
+              "text": "retain the emphasis.",
+              "type": "text",
+              "marks": [
+                {
+                  "type": "strong"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Keep this paragraph untouched.",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}

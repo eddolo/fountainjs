@@ -1,0 +1,174 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "ccb52c4d2428c9e3fd7b3071dbbd5400999be415a34180585ae930a41535dff7",
+    "bundleSHA256": "a0e34a46aa26e7ae75e5096e698b0a68a537d40992a869ed3d77d769e869d8a5",
+    "frontendSHA256": "49c93965864d85f79f1c781f9eebd8ce949785aa7684064526da4c88deb78979",
+    "source": "c563d60f32c7698c413785bd9dc1442fe01f3ba6",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "engine": "firefox",
+  "browser": "153.0",
+  "undoRedo": {
+    "fountainKeptStockEdit": true,
+    "stockKeptFountainEdit": true,
+    "bothRestored": true
+  },
+  "paragraphEditing": {
+    "splitSaved": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "text": "Checks",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Ready for review. Confirmed by the release owner. Fountain verified the checklist. The team approved it.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Attach the deployment notes."
+            }
+          ]
+        }
+      ]
+    },
+    "joinedInStock": true
+  },
+  "handover": {
+    "fountainToStock": true,
+    "stockToFountain": true,
+    "sameAccountSeparateBrowserSessions": true
+  },
+  "socketPaths": [
+    "/realtime/",
+    "/collaboration/document.e14b96b8-a1a1-4cf8-8698-2a4918ea2ddf"
+  ],
+  "hostMount": {
+    "noStockBodyInFountainTab": true,
+    "peakDocumentSockets": 1,
+    "stockDidNotRequestFountain": true
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Ready for review. Confirmed by the release owner. Fountain verified the checklist. The team approved it. Attach the deployment notes.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Ready for review. Confirmed by the release owner. Fountain verified the checklist. The team approved it. Attach the deployment notes.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "Awax/qGEDQCB/676/AIfIcT/rvr8Ah+x/qGEDQAhIEZvdW50YWluIHZlcmlmaWVkIHRoZSBjaGVja2xpc3QugdGPx3sKAQAdhP+u+vwCNRxBdHRhY2ggdGhlIGRlcGxveW1lbnQgbm90ZXMuxP+u+vwCNbH+oYQNYAEgA/+u+vwCAITRj8d7HCAgQ29uZmlybWVkIGJ5IHRoZSByZWxlYXNlIG93bmVyLoGx/qGEDSAWxLH+oYQNIP+u+vwCIBYgVGhlIHRlYW0gYXBwcm92ZWQgaXQuCNGPx3sABwEHZGVmYXVsdAMHaGVhZGluZwcA0Y/HewAGBADRj8d7AQZDaGVja3MoANGPx3sABWxldmVsAX0CKADRj8d7AAljb2xsYXBzZWQBf4fRj8d7AAMJcGFyYWdyYXBoBwDRj8d7CgYEANGPx3sLEVJlYWR5IGZvciByZXZpZXcuArH+oYQNAgAhQh7/rvr8AgEgFg=="
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "text": "Checks",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Ready for review. Confirmed by the release owner. Fountain verified the checklist. The team approved it. Attach the deployment notes.",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}
