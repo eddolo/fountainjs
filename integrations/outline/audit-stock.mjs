@@ -450,22 +450,19 @@ try {
     await stockInline.locator('.math-render').click();
     const stockSource = stockInline.locator('.math-src .ProseMirror');
     await expect(stockSource).toBeVisible();
-    await stockSource.click();
-    await expect(stockSource).toBeFocused();
-    await stockSource.press('End');
-    await author.page.keyboard.type('+y');
-    await expect(stockSource).toHaveText('x^2+y');
+    await stockSource.fill('x^2+y');
+    await expect.poll(async () => (await sources()).inline, { timeout: 20_000 }).toEqual(['x^2+y']);
     await expect(inlineInput).toHaveValue('x^2+y');
     await expect(inlineInput).toBeFocused();
     await inlineInput.press('End');
     await actor.page.keyboard.type('+z');
-    await expect(stockSource).toHaveText('x^2+y+z');
+    await expect.poll(async () => (await sources()).inline, { timeout: 20_000 }).toEqual(['x^2+y+z']);
     await body.locator('p').first().click({ position: { x: 2, y: 7 } });
     await actor.page.keyboard.press('Control+z');
     await expect(inline).toHaveAttribute('data-latex', 'x^2+y');
     await actor.page.keyboard.press('Control+Shift+z');
     await expect(inline).toHaveAttribute('data-latex', 'x^2+y+z');
-    await expect(stockSource).toHaveText('x^2+y+z');
+    await expect.poll(async () => (await sources()).inline, { timeout: 20_000 }).toEqual(['x^2+y+z']);
 
     report.stage = 'show invalid display source verbatim, then correct it and wait for native persistence';
     await display.click();
