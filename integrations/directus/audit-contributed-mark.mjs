@@ -23,7 +23,7 @@ async function configureMarkInStudio({ page, api, collection, binding, out, repo
   await toolbar.locator('.v-input').click();
   await page.getByText(binding.title, { exact: true }).click();
   await page.locator('.v-drawer .sidebar').click({ position: { x: 4, y: 4 } });
-  const save = page.locator('.v-drawer .header-button:has([data-icon="check"])');
+  const save = page.locator('.v-drawer').getByRole('button', { name: 'Save', exact: true });
   await save.click();
   const expected = { extensions: ['editorial-review'], toolbar: ['undo', 'redo', binding.button], fountainMarks: [binding] };
   await expect.poll(async () => (await api(fieldPath)).meta.options).toMatchObject(expected);
@@ -32,8 +32,10 @@ async function configureMarkInStudio({ page, api, collection, binding, out, repo
   await openSettings();
   await expect(ids.locator('.tag')).toHaveText('editorial-review');
   await expect(definition.locator('.CodeMirror-code')).toContainText(binding.button);
-  await expect(toolbar).toContainText(binding.title);
-  await definition.screenshot({ path: join(out, 'extension-mark-settings.png') });
+  await toolbar.locator('.v-input').click();
+  await expect(page.getByText(binding.title, { exact: true })).toBeVisible();
+  await page.locator('.v-drawer .sidebar').click({ position: { x: 4, y: 4 } });
+  await page.locator('[data-field="fountainMarks"]').screenshot({ path: join(out, 'extension-mark-settings.png') });
   return expected;
 }
 
