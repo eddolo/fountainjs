@@ -1,0 +1,38 @@
+{
+  "passed": true,
+  "version": "12.7.0",
+  "revision": "3e3bdddd20bc5f80200452d2b1aad4e3029c95e4",
+  "image": "directus/directus@sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "source": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review.</p>",
+  "expected": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved.</p>",
+  "imageId": "sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "fieldInterface": "input-rich-text-html",
+  "browser": "151.0.7922.34",
+  "fountain": {
+    "buildId": "f47ae3f86e6476980eddfb88fc8ccf9447129d5cc79618b039c8ee3349582f88",
+    "bundleSHA256": "722c6003b25d3f4b538c25a36b075b49b26d8a004f27a1701ad67e50135a4576",
+    "repositoryHead": "11c2cf0e83f9ee139c0f697462df35ae268b5852"
+  },
+  "tableSelection": {
+    "stock": {
+      "width": 223,
+      "afterRowDelete": [
+        "DesignCost",
+        ""
+      ]
+    },
+    "fountain": {
+      "width": 223,
+      "afterRowDelete": [
+        "DesignCost",
+        "Testing42"
+      ],
+      "split": "<p>Estimate</p><table style=\"min-width: 248px;\"><colgroup><col style=\"width: 223px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><td colspan=\"1\" rowspan=\"1\" colwidth=\"223\"><p>Design</p><p>Cost</p></td><td colspan=\"1\" rowspan=\"1\"><p></p></td></tr><tr><td colspan=\"1\" rowspan=\"1\" colwidth=\"223\"><p>Testing</p></td><td colspan=\"1\" rowspan=\"1\"><p>42</p></td></tr></tbody></table><p>End</p>"
+    }
+  },
+  "stage": "complete",
+  "editorChunk": {
+    "path": "/admin/assets/input-rich-text-html-BYwQ77hj.js",
+    "sha256": "edf141a4f2da3f48b12a590b78a32039579a6183cfa78632b33a6ed5f7aaf9f2"
+  }
+}
