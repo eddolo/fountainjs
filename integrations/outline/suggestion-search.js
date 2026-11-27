@@ -1,19 +1,22 @@
 let nextListId = 0;
 
-export function createOutlineDocumentLinkSearch(owner, search, choose) {
+export function createOutlineSuggestionSearch(owner, search, choose, {
+  inputLabel = 'Find an Outline document', listLabel = 'Outline documents', noResults = 'No matching documents.',
+  errorMessage = 'Could not search Outline. You can still enter a link address.',
+} = {}) {
   const element = owner.createElement('div');
-  element.className = 'fountain-outline-link-search';
+  element.className = 'fountain-outline-suggestion-search';
   const input = owner.createElement('input');
   input.type = 'search';
   input.maxLength = 200;
   input.setAttribute('role', 'combobox');
   input.setAttribute('aria-autocomplete', 'list');
   const label = owner.createElement('label');
-  label.append('Find an Outline document ', input);
+  label.append(inputLabel + ' ', input);
   const list = owner.createElement('ul');
-  list.id = 'fountain-outline-link-results-' + ++nextListId;
+  list.id = 'fountain-outline-suggestions-' + ++nextListId;
   list.setAttribute('role', 'listbox');
-  list.setAttribute('aria-label', 'Outline documents');
+  list.setAttribute('aria-label', listLabel);
   input.setAttribute('aria-controls', list.id);
   const status = owner.createElement('output');
   status.setAttribute('aria-live', 'polite');
@@ -29,6 +32,11 @@ export function createOutlineDocumentLinkSearch(owner, search, choose) {
       option.setAttribute('role', 'option');
       option.setAttribute('aria-selected', 'false');
       option.textContent = result.title;
+      if (result.kindLabel) {
+        const kind = owner.createElement('small');
+        kind.textContent = result.kindLabel;
+        option.append(' ', kind);
+      }
       option.addEventListener('mousedown', event => event.preventDefault());
       option.addEventListener('click', () => choose(result));
       return option;
@@ -57,9 +65,9 @@ export function createOutlineDocumentLinkSearch(owner, search, choose) {
         const values = await search(query);
         if (version !== request) return;
         showResults(values);
-        status.textContent = values.length ? '' : 'No matching documents.';
+        status.textContent = values.length ? '' : noResults;
       } catch {
-        if (version === request) status.textContent = 'Could not search Outline. You can still enter a link address.';
+        if (version === request) status.textContent = errorMessage;
       }
     }, 150);
   }
@@ -91,5 +99,5 @@ export function createOutlineDocumentLinkSearch(owner, search, choose) {
     }
   });
   reset();
-  return { element, reset };
+  return { element, input, reset };
 }

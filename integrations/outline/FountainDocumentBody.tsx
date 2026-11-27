@@ -12,6 +12,7 @@ import { useDocumentContext } from "~/components/DocumentContext";
 import { useLocationSelector } from "~/hooks/useLocationSelector";
 import useStores from "~/hooks/useStores";
 import type { CollaborationProvider } from "~/utils/multiplayer/CollaborationProvider";
+import { client } from "~/utils/ApiClient";
 import { uploadFile } from "~/utils/files";
 import { mountOutlineRoom } from "./fountain-outline.mjs";
 import "katex/dist/katex.min.css";
@@ -102,6 +103,21 @@ export function FountainDocumentBody({
         createBlockId: uuidv4,
         toggleVisibility,
         highlightColors: presetColors,
+        mentionActorId: userId,
+        searchMentions: async (query) => {
+          type Named = { id: string; name: string };
+          const { data } = await client.post<{ data: {
+            users: Named[]; documents: { id: string; title: string }[]; groups: Named[];
+            collections: (Named & { ownerId?: string | null })[];
+          } }>("/suggestions.mention", { query, limit: 25 });
+          return [
+            ...data.users.map(({ id, name }) => ({ id, title: name, type: "user" as const, kindLabel: "Person" })),
+            ...data.documents.map(({ id, title }) => ({ id, title, type: "document" as const, kindLabel: "Document" })),
+            ...data.groups.map(({ id, name }) => ({ id, title: name, type: "group" as const, kindLabel: "Group" })),
+            ...data.collections.filter(collection => !collection.ownerId)
+              .map(({ id, name }) => ({ id, title: name, type: "collection" as const, kindLabel: "Collection" })),
+          ];
+        },
         searchDocuments: async (query) => {
           const matches = await documents.searchTitles({
             query,

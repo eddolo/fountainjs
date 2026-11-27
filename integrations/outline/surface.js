@@ -20,6 +20,7 @@ import { setChecklistVisibilityPreferences } from './checklist-view';
 import { createOutlineLinkControls } from './link-controls';
 import { setOutlineTogglePreferences } from './toggle-view';
 import { createOutlineMathControls } from './math-controls';
+import { createOutlineMentionControls } from './mention-controls';
 
 export const buildId = __FOUNTAIN_OUTLINE_BUILD__;
 const codeHighlight = createSyntaxHighlightPlugin({ lineNumbers: false });
@@ -33,13 +34,14 @@ function copyOutlineContent(node, newOutlineId) {
   const copy = children.some((child, index) => child !== node.content[index]) ? node.copy(children) : node;
   if (node.type.name === 'task_list') return copy.withAttrs({ ...copy.attrs, outlineChecklistId: newOutlineId() });
   if (node.type.name === 'outline_toggle') return copy.withAttrs({ ...copy.attrs, id: newOutlineId() });
+  if (node.type.name === 'outline_mention') return copy.withAttrs({ ...copy.attrs, id: newOutlineId() });
   return copy;
 }
 
 /** Mount Fountain over an existing Outline document. The caller owns the room and connection. */
 export function mountOutlineRoom(host, { room, editable = false, connected = true, nonce, openComment, onCommentOrder, onBodyEmptyChange,
   uploadAttachment, getVideoDimensions, allowPdfPreviews = false, createBlockId, checklistVisibility, toggleVisibility,
-  searchDocuments, highlightColors = [] }) {
+  searchDocuments, searchMentions, mentionActorId, highlightColors = [] }) {
   const doc = readOutlineRoom(room);
   const origin = Symbol('fountain-outline');
   const untrackedOrigin = Symbol('fountain-outline-untracked');
@@ -172,8 +174,8 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
         return insertOutlineBlock('paragraph');
       },
       handleClick(activeEditor, event) {
-        return activeEditor.editable && !event.ctrlKey && !event.metaKey
-          && Boolean(event.target.closest?.('a')?.closest('[data-fountain-text-path]'));
+        return activeEditor.editable && event.detail > 0 && !event.ctrlKey && !event.metaKey
+          && Boolean(event.target.closest?.('a')?.closest('[data-fountain-text-path], [data-fountain-node="outline_mention"]'));
       },
       handlePasteDocument(activeEditor, document, transfer) {
         if (!insertDocument(activeEditor, transfer.move ? document : copyOutlineContent(document, newOutlineId))) return false;
@@ -250,6 +252,10 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   formatting.append(links.toggle);
   const math = createOutlineMathControls(owner, editor, fragment, () => view.focus());
   blockFormatting.append(math.toggle);
+  const mentions = searchMentions && mentionActorId && createOutlineMentionControls(owner, editor, fragment, () => view.focus(), {
+    actorId: mentionActorId, createId: newOutlineId, search: searchMentions,
+  });
+  if (mentions) formatting.append(mentions.toggle);
   const tableControls = createOutlineTableControls(owner, editor, () => view.focus());
   blockFormatting.append(tableControls.toggle);
   let destroyed = false;
@@ -313,6 +319,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     if (transaction.docChanged || transaction.selectionSet || transaction.storedMarksSet) updateFormatting();
     if (transaction.docChanged || transaction.selectionSet) links.refresh();
     if (transaction.docChanged || transaction.selectionSet) math.refresh();
+    if (transaction.docChanged || transaction.selectionSet) mentions?.refresh();
     if (transaction.docChanged || transaction.selectionSet) tableControls.refresh();
     if (transaction.docChanged || transaction.selectionSet) images.refresh();
     if (transaction.docChanged || transaction.selectionSet) attachments.refresh();
@@ -372,6 +379,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     search.refresh();
     links.refresh();
     math.refresh();
+    mentions?.refresh();
     tableControls.refresh();
     images.refresh();
     attachments.refresh();
@@ -541,6 +549,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     sectionToggle.removeEventListener('click', toggleSection);
     unsubscribe();
     links.destroy();
+    mentions?.destroy();
     search.destroy();
     onCommentOrder?.([]);
     view?.destroy();
@@ -628,27 +637,35 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
         margin-block: .5rem;
         align-items: center;
       }
-      [data-fountain-outline-build] .fountain-outline-link-search { flex-basis: 100%; }
+      [data-fountain-outline-build] .fountain-outline-suggestion-search { flex-basis: 100%; }
+      [data-fountain-outline-build] .fountain-outline-mentions { align-items: center; margin-block: .5rem; }
+      [data-fountain-outline-build] .fountain-outline-mention {
+        padding: .03em .28em;
+        border-radius: .3em;
+        color: inherit;
+        background: color-mix(in srgb, var(--fountain-accent) 13%, transparent);
+      }
       [data-fountain-outline-build] .fountain-outline-equation {
         align-items: center;
         margin-block: .5rem;
       }
       [data-fountain-outline-build] .fountain-outline-equation label { display: inline-flex; align-items: center; gap: .4rem; }
       [data-fountain-outline-build] .fountain-outline-equation textarea { max-width: 100%; font-family: monospace; }
-      [data-fountain-outline-build] .fountain-outline-link-search output { margin-inline-start: .5rem; }
-      [data-fountain-outline-build] .fountain-outline-link-search ul {
+      [data-fountain-outline-build] .fountain-outline-suggestion-search output { margin-inline-start: .5rem; }
+      [data-fountain-outline-build] .fountain-outline-suggestion-search ul {
         list-style: none;
         padding: 0;
         margin-block: .35rem 0;
         max-height: 11rem;
         overflow: auto;
       }
-      [data-fountain-outline-build] .fountain-outline-link-search li {
+      [data-fountain-outline-build] .fountain-outline-suggestion-search li {
         padding: .3rem .5rem;
         border-radius: .3rem;
         cursor: pointer;
       }
-      [data-fountain-outline-build] .fountain-outline-link-search li:is(:hover, [aria-selected="true"]) {
+      [data-fountain-outline-build] .fountain-outline-suggestion-search small { opacity: .7; margin-inline-start: .4em; }
+      [data-fountain-outline-build] .fountain-outline-suggestion-search li:is(:hover, [aria-selected="true"]) {
         background: color-mix(in srgb, currentColor 12%, transparent);
       }
       [data-fountain-outline-build] .fountain-outline-code-controls input { width: 8rem; }
@@ -747,7 +764,8 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       [data-fountain-outline-build] .fountain-outline-table-panel button[data-destructive] { color: #b83239; }
     `;
     owner.head.append(style);
-    host.replaceChildren(status, formatting, blockFormatting, codeControls, comment, search.toggle, links.panel, math.panel, search.panel,
+    host.replaceChildren(status, formatting, blockFormatting, codeControls, comment, search.toggle, links.panel, math.panel,
+      ...(mentions ? [mentions.panel] : []), search.panel,
       tableControls.panel, images.file, images.panel, attachments.file, attachments.panel, videos.file, videos.panel, surface);
     view = new EditorView(surface, editor);
     view.dom.setAttribute('aria-label', 'Fountain document body');

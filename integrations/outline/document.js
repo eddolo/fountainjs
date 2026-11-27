@@ -5,6 +5,7 @@ import { outlineVideo } from './video';
 import { OutlineChecklistView } from './checklist-view';
 import { OutlineToggleView } from './toggle-view';
 import { isOutlineMath, outlineMath } from './math';
+import { outlineMention } from './mention';
 
 const coreLink = CoreSchemaSpec.marks.link;
 const coreCode = CoreSchemaSpec.nodes.code_block;
@@ -61,6 +62,7 @@ export const outlineSchema = new Schema({
   nodes: {
     ...CoreSchemaSpec.nodes,
     ...outlineMath,
+    outline_mention: outlineMention,
     outline_image: outlineImage,
     outline_attachment: outlineAttachment,
     outline_video: outlineVideo,
@@ -155,6 +157,7 @@ const nodeNames = {
   attachment: 'outline_attachment', video: 'outline_video', checkbox_list: 'task_list', checkbox_item: 'task_item',
   container_notice: 'outline_notice', container_toggle: 'outline_toggle',
   math_inline: 'inline_math', math_block: 'math_block',
+  mention: 'outline_mention',
 };
 const markNames = { strong: 'strong', em: 'em', underline: 'underline', strikethrough: 'strike',
   code_inline: 'code', link: 'link', highlight: 'highlight', comment: 'outline_comment' };
@@ -245,12 +248,12 @@ function importNode(input, path) {
     }).join('');
     return outlineSchema.node(type, { ...image, assetMarks, legacyText: legacyText || undefined });
   }
-  const blockMedia = type === 'outline_attachment' || type === 'outline_video';
+  const nativeAttrs = ['outline_attachment', 'outline_video', 'outline_mention'].includes(type);
   const allowed = type === 'heading' ? ['level'] : type === 'ordered_list' ? ['order', 'listStyle']
     : type === 'horizontal_rule' ? ['markup'] : type === 'code_block' ? ['language', 'wrap'] : type === 'table' ? ['layout']
       : cellNode(type) ? ['colspan', 'rowspan', 'colwidth', 'alignment', 'marks']
         : type === 'task_list' || type === 'outline_toggle' ? ['id'] : type === 'task_item' ? ['checked'] : type === 'outline_notice' ? ['style']
-          : blockMedia ? Object.keys(outlineSchema.nodes[type].spec.attrs) : [];
+          : nativeAttrs ? Object.keys(outlineSchema.nodes[type].spec.attrs) : [];
   checkKeys(attrs, allowed, path + '.attrs');
   if (attrs.listStyle !== undefined && attrs.listStyle !== 'number') unsupported(path, 'unsupported list style');
   if (attrs.markup !== undefined && attrs.markup !== '---') unsupported(path, 'unsupported rule markup');
@@ -258,7 +261,7 @@ function importNode(input, path) {
   if (!Array.isArray(children)) unsupported(path, 'expected a child list');
   const content = children.map((child, i) => importNode(child, path + '.content[' + i + ']'));
   if (!content.length && (type === 'paragraph' || type === 'heading' || type === 'code_block')) content.push(outlineSchema.text(''));
-  const mapped = ['heading', 'code_block', 'task_item', 'outline_notice', 'outline_toggle'].includes(type) || blockMedia ? attrs
+  const mapped = ['heading', 'code_block', 'task_item', 'outline_notice', 'outline_toggle'].includes(type) || nativeAttrs ? attrs
     : type === 'ordered_list' && attrs.order !== undefined ? { start: attrs.order }
       : type === 'task_list' ? { outlineChecklistId: attrs.id ?? null }
       : type === 'table' ? { outlineLayout: attrs.layout ?? null }
@@ -291,6 +294,10 @@ export function writeOutlineNode(node, path = 'doc', canonicalMarks = false) {
     const specs = outlineSchema.nodes[node.type.name].spec.attrs;
     checkDefaults(node.attrs, specs, Object.keys(specs), path);
     return { type, attrs: { ...node.attrs } };
+  }
+  if (type === 'mention') {
+    checkDefaults(node.attrs, outlineMention.attrs, Object.keys(outlineMention.attrs), path);
+    return { type, attrs: Object.fromEntries(Object.entries(node.attrs).filter(([, value]) => value !== undefined)) };
   }
   if (type === 'image') {
     checkDefaults(node.attrs, outlineImage.attrs, Object.keys(outlineImage.attrs), path);

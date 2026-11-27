@@ -29,6 +29,10 @@ interface Options extends Partial<Access> {
     setFolded(ids: readonly string[], fold: boolean): void;
   };
   searchDocuments?: (query: string) => Promise<readonly { title: string; path: string }[]>;
+  mentionActorId?: string;
+  searchMentions?: (query: string) => Promise<readonly {
+    id: string; title: string; type: "user" | "document" | "group" | "collection"; kindLabel: string;
+  }[]>;
   openComment?: (id: string) => void;
   onCommentOrder?: (ids: string[]) => void;
   onBodyEmptyChange?: (empty: boolean) => void;

@@ -11,6 +11,25 @@ import { OUTLINE_PASTE, applyOutlineTransaction, captureOutlineCaret, captureOut
 import { createOutlineCommentAnchor } from '../integrations/outline/comment-anchor.js';
 import baseline from '../artifacts/outline-stock/83d0e808-51fd-469a-832b-3d284f0cd22b/report.json';
 
+it('round-trips native mention metadata and only projects safe destinations', () => {
+  const source = { type: 'doc', content: [{ type: 'paragraph', content: [
+    { type: 'mention', attrs: { type: 'document', label: 'Runbook', modelId: 'abc-123',
+      id: 'occurrence', actorId: 'author', anchorId: 'recovery steps', href: null, display: 'card',
+      unfurl: { title: 'Archived title' } } },
+    { type: 'mention', attrs: { type: 'url', label: 'External reference', modelId: 'url-123', href: 'javascript:alert(1)' } },
+    { type: 'mention', attrs: { type: 'collection', label: 'Invalid path', modelId: '..' } },
+  ] }] };
+  const doc: Node = readOutlineDocument(source);
+  expect(writeOutlineDocument(doc)).toEqual(source);
+  const project = (index: number) => {
+    const node = doc.child(0).child(index);
+    return node.type.spec.toDOM?.(node);
+  };
+  expect(project(0)).toEqual(['a', expect.objectContaining({ href: '/doc/abc-123#recovery%20steps' }), 'Runbook']);
+  expect(project(1)).toEqual(['span', expect.objectContaining({ href: undefined }), 'External reference']);
+  expect(project(2)).toEqual(['span', expect.objectContaining({ href: undefined }), 'Invalid path']);
+});
+
 it('keeps a native Outline caret with marked text when a peer inserts before it and moves its block index', () => {
   const room = new Y.Doc();
   Y.applyUpdate(room, Buffer.from(baseline.nativeRoom.updateBase64, 'base64'));

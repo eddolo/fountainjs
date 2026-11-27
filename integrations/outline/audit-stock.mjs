@@ -97,6 +97,9 @@ if (togglesWorkflow) assert.ok(mounted && !permissions && !comments && !createCo
 const mathWorkflow = process.argv.includes('--math');
 if (mathWorkflow) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation && !findAndReplace && !codeFences && !tables && !imagesWorkflow && !attachmentsWorkflow && !videosWorkflow && !checklistsWorkflow && !linksWorkflow && !noticesWorkflow && !togglesWorkflow,
   'Use --math with an installed candidate in its own run');
+const mentionsWorkflow = process.argv.includes('--mentions');
+if (mentionsWorkflow) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation && !findAndReplace && !codeFences && !tables && !imagesWorkflow && !attachmentsWorkflow && !videosWorkflow && !checklistsWorkflow && !linksWorkflow && !noticesWorkflow && !togglesWorkflow && !mathWorkflow,
+  'Use --mentions with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -109,7 +112,7 @@ const ownerAccount = { email: 'editor@fountain-audit.example', password: token()
 const memberAccount = { email: 'collaborator@fountain-audit.example', password: token(), name: 'Collaborating Editor', id: randomUUID(), role: 'member' };
 const viewerAccount = { email: 'viewer@fountain-audit.example', password: token(), name: 'Release Viewer', id: randomUUID(), role: 'viewer' };
 const accounts = permissions ? [ownerAccount, memberAccount, viewerAccount]
-  : createComment ? [ownerAccount, viewerAccount] : concurrentListMove || overlappingText || overlappingRanges || findAndReplace || linksWorkflow ? [ownerAccount, memberAccount] : [ownerAccount];
+  : createComment ? [ownerAccount, viewerAccount] : concurrentListMove || overlappingText || overlappingRanges || findAndReplace || linksWorkflow || mentionsWorkflow ? [ownerAccount, memberAccount] : [ownerAccount];
 const compose = (...args) => execFileSync('docker', ['compose', '-p', 'fountain-outline-' + id,
   '-f', composeFile, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000 }).trim();
 
@@ -287,7 +290,7 @@ try {
     };
     const session = await api('auth.info');
     assert.equal(session.user.email, account.email);
-    if (permissions || createComment || concurrentListMove || overlappingText || overlappingRanges || findAndReplace || linksWorkflow) assert.equal(session.user.role, account.role);
+    if (accounts.length > 1) assert.equal(session.user.role, account.role);
     return { context, page, api, request, userId: session.user.id, collaborationToken: session.collaborationToken };
   }
 
@@ -341,7 +344,16 @@ try {
   const toggleTemplate = togglesWorkflow && await author.api('templates.create', { title: 'Release recovery template', data: {
     type: 'doc', content: [toggleFixture, sampleParagraph('Operations checklist.'), siblingToggle, sampleParagraph('Other release notes.')],
   } });
-  const fixtureTemplate = codeTemplate || tableTemplate || checklistTemplate || toggleTemplate;
+  const originalMention = { type: 'mention', attrs: {
+    type: 'user', label: ownerAccount.name, modelId: author.userId, actorId: author.userId, id: randomUUID(),
+  } };
+  const mentionTemplate = mentionsWorkflow && await author.api('templates.create', { title: 'Release mention fixture', data: {
+    type: 'doc', content: [
+      { type: 'paragraph', content: [sampleText('Owner '), originalMention, sampleText(' approves.')] },
+      sampleParagraph('Escalate to'), sampleParagraph('Other release notes.'),
+    ],
+  } });
+  const fixtureTemplate = codeTemplate || tableTemplate || checklistTemplate || toggleTemplate || mentionTemplate;
   const noticeFixture = [':::warning', '**Pause** the deployment.', '', '- Verify the release tag.', ':::', '',
     'Escalation details.', '', 'Other release notes.'].join('\n');
   const importedDisplay = String.raw`\frac{1}{2}`;
@@ -412,7 +424,95 @@ try {
     const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
-  if (mathWorkflow) {
+  if (mentionsWorkflow) {
+    report.stage = 'open an existing native mention in both editors and confirm member access';
+    expected = 'Other release notes.';
+    const { sent } = await author.api('users.invite', { invites: [memberAccount].map(({ email, name, role }) =>
+      ({ email, name, role })), suppressEmail: true });
+    assert.equal(sent.length, 1);
+    const actor = await signIn(memberAccount);
+    await author.api('documents.add_user', { id: document.id, userId: actor.userId, permission: 'read_write' });
+    const createTarget = (title, collectionId) => author.api('documents.create', {
+      title, text: 'Reference for the release.', collectionId, publish: true,
+    });
+    const reference = await createTarget('Release recovery guide', collection.id);
+    const privateCollection = await author.api('collections.create', { name: 'Private runbooks', permission: null });
+    const privateDoc = await createTarget('Release recovery private', privateCollection.id);
+    assert.equal((await actor.request('documents.info', { id: privateDoc.id })).status(), 403);
+    const stockUrl = new URL(document.url, outline);
+    const candidateUrl = new URL(stockUrl);
+    candidateUrl.searchParams.set('editor', 'fountain');
+    await Promise.all([author.page.goto(stockUrl.href), actor.page.goto(candidateUrl.href)]);
+    const stock = author.page.locator('.ProseMirror[contenteditable=true]').first();
+    const nativeUser = stock.locator('.mention[data-type=user]');
+    const nativeDocument = stock.locator('.mention[data-type=document]');
+    const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    const body = fountain.locator('.fountain-editor');
+    const userMentions = body.locator('[data-outline-mention-kind=user]');
+    await expect(nativeUser).toHaveAttribute('data-id', author.userId);
+    await expect(userMentions).toHaveText('@' + ownerAccount.name);
+    const savedOriginal = (await read(author)).data.content[0].content.find(node => node.type === 'mention');
+    assert.equal(savedOriginal.attrs.id, originalMention.attrs.id);
+    await body.locator('p').first().click();
+    await actor.page.keyboard.press('Home');
+    await actor.page.keyboard.insertText('Today: ');
+    await expect(stock.locator('p').first()).toContainText('Today: Owner');
+
+    report.stage = 'insert a person by keyboard and a permission-scoped document by pointer';
+    const escalation = body.locator('p').nth(1);
+    const mentionButton = fountain.getByRole('button', { name: 'Mention', exact: true });
+    const picker = fountain.getByRole('group', { name: 'Insert mention' });
+    const search = picker.getByRole('combobox', { name: 'Find a mention' });
+    await escalation.click();
+    await actor.page.keyboard.press('End');
+    await actor.page.keyboard.insertText(' ');
+    await mentionButton.click();
+    await expect(search).toBeFocused();
+    await search.fill(ownerAccount.name);
+    const person = picker.getByRole('option', { name: ownerAccount.name + ' Person' });
+    await expect(person).toBeVisible();
+    await search.press('ArrowDown');
+    await expect(person).toHaveAttribute('aria-selected', 'true');
+    await search.press('Enter');
+    await expect(picker).toBeHidden();
+    await expect(nativeUser).toHaveCount(2);
+
+    await actor.page.keyboard.insertText('and ');
+    await mentionButton.click();
+    await search.fill('Release recovery');
+    await expect(picker.getByRole('option')).toHaveText([reference.title + ' Document']);
+    await actor.page.screenshot({ path: join(out, 'fountain-outline-mention-picker.png') });
+    await picker.getByRole('option').click();
+    const documentLink = escalation.getByRole('link', { name: reference.title, exact: true });
+    await expect(documentLink).toHaveAttribute('href', '/doc/' + reference.id);
+    await expect(nativeDocument).toHaveAttribute('data-id', reference.id);
+    await actor.page.keyboard.press('Control+z');
+    await expect(nativeDocument).toHaveCount(0);
+    await expect(nativeUser).toHaveCount(2);
+    await actor.page.keyboard.press('Control+Shift+z');
+    await expect(nativeDocument).toHaveAttribute('data-id', reference.id);
+    await actor.page.screenshot({ path: join(out, 'fountain-outline-mentions.png') });
+
+    report.stage = 'verify native mention identity, author and targets after persistence';
+    const mentions = block => block.content.filter(node => node.type === 'mention');
+    await expect.poll(async () => mentions((await read(author)).data.content[1]).length, { timeout: 30_000 }).toBe(2);
+    const { content } = (await read(author)).data;
+    assert.deepEqual(mentions(content[0]), [savedOriginal]);
+    const [personData, documentData] = mentions(content[1]).map(node => node.attrs);
+    assert.equal(personData.type, 'user');
+    assert.equal(personData.modelId, author.userId);
+    assert.equal(documentData.type, 'document');
+    assert.equal(documentData.modelId, reference.id);
+    assert.equal(personData.actorId, actor.userId);
+    assert.equal(documentData.actorId, actor.userId);
+    assert.equal(new Set([savedOriginal.attrs.id, personData.id, documentData.id]).size, 3);
+    for (const mention of [personData, documentData]) assert.match(mention.id, /^[a-f0-9-]{36}$/i);
+    report.mentions = { existingMentionPreserved: true, personInsertedByKeyboard: true, documentInsertedByPointer: true,
+      privateDocumentExcluded: true, distinctNativeIdsAndAuthenticActor: true, undoRedoObservedInStock: true,
+      documentTarget: reference.id, personTarget: author.userId };
+    await actor.context.close();
+  } else if (mathWorkflow) {
     report.stage = 'open and render native inline and display math imported by stock Outline';
     expected = 'Other release notes.';
     const sources = async () => {
@@ -2952,6 +3052,12 @@ try {
       await expect(stock.locator('math-inline .katex')).toHaveCount(2);
       await expect(stock.locator('.math-node:not(math-inline) .katex')).toHaveCount(2);
       report.math.stockReopenedNativeMath = true;
+    }
+    if (mentionsWorkflow) {
+      const stock = reopened.page.locator('.ProseMirror');
+      await expect(stock.locator('.mention[data-type=user][data-id="' + report.mentions.personTarget + '"]')).toHaveCount(2);
+      await expect(stock.locator('.mention[data-type=document]')).toHaveAttribute('data-id', report.mentions.documentTarget);
+      report.mentions.stockReopenedNativeMentions = true;
     }
     if (checklistsWorkflow) {
       const checkboxes = reopened.page.locator('.ProseMirror').getByRole('checkbox');

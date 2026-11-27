@@ -2,7 +2,7 @@ import { Selection, setLink, unsetLink } from '../../src/core';
 import { comparePaths, getNodeAtPath, getTextRangeSegments } from '../../src/core/transaction/path';
 import { editLink, getActiveLink, normalizeLinkURL } from '../../src/extensions/link-behavior';
 import { OUTLINE_PASTE, captureOutlineCaret, resolveOutlineCaret } from './room';
-import { createOutlineDocumentLinkSearch } from './link-document-search';
+import { createOutlineSuggestionSearch } from './suggestion-search';
 
 function describeRange(document, selection) {
   if (selection?.kind !== 'text') return;
@@ -58,7 +58,7 @@ export function createOutlineLinkControls(owner, editor, fragment, focusEditor, 
   message.setAttribute('aria-live', 'polite');
   panel.append(urlLabel, textLabel, apply, remove, cancel, message);
   let pending;
-  const documentSearch = searchDocuments && createOutlineDocumentLinkSearch(owner, searchDocuments, ({ path, title }) => {
+  const documentSearch = searchDocuments && createOutlineSuggestionSearch(owner, searchDocuments, ({ path, title }) => {
     url.value = path;
     if (pending?.insertion && !text.value.trim()) text.value = title;
     submit();
