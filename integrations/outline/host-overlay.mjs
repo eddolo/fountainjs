@@ -44,6 +44,7 @@ editor = replaceOnce(editor, '  // while the collaborative document is loading',
           provider={remoteProvider}
           ready={(!hasLocalPersistence || fountainCacheReady) && isRemoteSynced}
           editable={!props.readOnly && !editorVersionBehind}
+          embedsDisabled={props.embedsDisabled}
           onOpenComment={props.onClickCommentMark}
           onCreateComment={props.onCreateCommentMark}
           onOpenCommentsSidebar={props.onOpenCommentsSidebar}

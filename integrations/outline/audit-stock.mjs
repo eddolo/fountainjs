@@ -76,6 +76,9 @@ if (tables) assert.ok(mounted && !permissions && !comments && !createComment && 
 const imagesWorkflow = process.argv.includes('--images');
 if (imagesWorkflow) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation && !findAndReplace && !codeFences && !tables,
   'Use --images with an installed candidate in its own run');
+const attachmentsWorkflow = process.argv.includes('--attachments');
+if (attachmentsWorkflow) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation && !findAndReplace && !codeFences && !tables && !imagesWorkflow,
+  'Use --attachments with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -329,7 +332,86 @@ try {
     const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
-  if (imagesWorkflow) {
+  if (attachmentsWorkflow) {
+    report.stage = 'attach an actual PDF through the stock Outline editor';
+    const fixture = new URL('../../artifacts/manual-ui-review-1e86e5e0/fountain-a4-export.pdf', import.meta.url);
+    const pdf = await readFile(fixture);
+    const items = async view => (await read(view)).data.content.filter(node => node.type === 'attachment');
+    const stock = author.page.locator('.ProseMirror[contenteditable=true]');
+    await stock.locator('p').last().click();
+    await author.page.keyboard.press('End');
+    await author.page.keyboard.press('Enter');
+    await author.page.keyboard.press('/');
+    const pdfCommand = author.page.getByText('Embed PDF', { exact: true });
+    await expect(pdfCommand).toBeVisible();
+    const [chooser] = await Promise.all([author.page.waitForEvent('filechooser'), pdfCommand.click()]);
+    await chooser.setFiles({ name: 'release-proof.pdf', mimeType: 'application/pdf', buffer: pdf });
+    await expect.poll(async () => (await items(author)).length, { timeout: 30_000 }).toBe(1);
+    const [native] = await items(author);
+    assert.equal(native.attrs.title, 'release-proof.pdf');
+    assert.equal(native.attrs.contentType, 'application/pdf');
+    assert.equal(native.attrs.preview, true);
+    assert.equal(native.attrs.size, pdf.length);
+
+    report.stage = 'open the native PDF preview and follow the document’s embed setting';
+    const actor = await signIn();
+    const url = new URL(document.url, outline);
+    url.searchParams.set('editor', 'fountain');
+    await actor.page.goto(url.href);
+    const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    const body = fountain.locator('.fountain-editor');
+    const embed = body.locator('embed[type="application/pdf"]');
+    await expect(embed).toHaveAttribute('title', 'release-proof.pdf preview');
+    const servedPdf = await actor.context.request.get(new URL(native.attrs.href, outline).href);
+    assert.equal(servedPdf.status(), 200);
+    assert.match(servedPdf.headers()['content-type'], /application\/pdf/);
+    assert.deepEqual(await servedPdf.body(), pdf);
+    const setEmbeds = async () => {
+      await actor.page.getByRole('button', { name: 'Document options', exact: true }).click();
+      await actor.page.getByText('Enable embeds', { exact: true }).click();
+      await actor.page.keyboard.press('Escape');
+    };
+    await setEmbeds();
+    await expect(embed).toHaveCount(0);
+    await expect(body.getByRole('link', { name: 'Download release-proof.pdf' })).toBeVisible();
+    await setEmbeds();
+    await expect(embed).toHaveCount(1);
+    assert.deepEqual(await items(actor), [native]);
+
+    report.stage = 'upload, rename, download, and undo deletion of a file in Fountain';
+    const payload = Buffer.from('Release handoff\n1. Verify the export.\n2. Record approval.\n');
+    await body.getByText(expected, { exact: true }).click();
+    await expect(fountain.getByRole('button', { name: 'Attach file', exact: true })).toBeEnabled();
+    await fountain.getByLabel('Attachment file', { exact: true }).setInputFiles({
+      name: 'release-checks.txt', mimeType: 'text/plain', buffer: payload,
+    });
+    const details = fountain.getByRole('form', { name: 'Attachment details' });
+    await expect(details).toBeVisible();
+    const name = details.getByRole('textbox', { name: 'Attachment name' });
+    await expect(name).toHaveValue('release-checks.txt');
+    await name.fill('Handoff checklist.txt');
+    await details.getByRole('button', { name: 'Apply attachment details' }).click();
+    const downloadLink = body.getByRole('link', { name: 'Download Handoff checklist.txt' });
+    const [download] = await Promise.all([actor.page.waitForEvent('download'), downloadLink.click()]);
+    assert.deepEqual(await readFile(await download.path()), payload);
+    await expect.poll(async () => (await items(author)).map(item => item.attrs.title), { timeout: 30_000 }).toContain('Handoff checklist.txt');
+    const uploaded = (await items(actor)).find(item => item.attrs.title === 'Handoff checklist.txt');
+    assert.equal(uploaded.attrs.size, payload.length);
+    assert.equal(uploaded.attrs.contentType, 'text/plain');
+    assert.notEqual(uploaded.attrs.href, native.attrs.href);
+
+    await body.getByText('Handoff checklist.txt', { exact: true }).click();
+    await actor.page.keyboard.press('Backspace');
+    await expect(downloadLink).toHaveCount(0);
+    await actor.page.keyboard.press('Control+z');
+    await expect(downloadLink).toBeVisible();
+    await expect.poll(() => items(actor), { timeout: 30_000 }).toEqual([uploaded, native]);
+    await actor.page.screenshot({ path: join(out, 'fountain-outline-attachments.png') });
+    report.attachments = { stockPdf: true, nativePreview: true, embedsSetting: true, fountainFileUpload: true,
+      downloadedExactBytes: true, stockSawRenamedFile: true, deletionUndo: true };
+    await actor.context.close();
+  } else if (imagesWorkflow) {
     report.stage = 'upload a real PNG through the stock Outline editor';
     const fixture = new URL('../../tests/fixtures/cross-container-figure.png', import.meta.url);
     const bytes = await readFile(fixture);
@@ -2111,6 +2193,12 @@ try {
       await expect(reopenedImages).toHaveCount(2);
       await expect.poll(() => reopenedImages.evaluateAll(images => images.every(image => image.complete && image.naturalWidth > 0))).toBe(true);
       report.images.bothLoadedAfterRollback = true;
+    }
+    if (attachmentsWorkflow) {
+      const stock = reopened.page.locator('.ProseMirror');
+      await expect(stock.getByText('Handoff checklist.txt', { exact: true })).toBeVisible();
+      await expect(stock.locator('embed')).toHaveCount(1);
+      report.attachments.reopenedAfterRollback = true;
     }
     if (templateInsertion) {
       report.stage = 'compare template discovery in stock Outline after rollback';

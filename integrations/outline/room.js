@@ -602,7 +602,7 @@ export function prepareOutlineTransaction(room, transaction) {
       apply = prepareBlockChildren(roomAt(fragment, first.path), 0, selected.content, next.content, commentKeys);
     else if (resize) throw new TypeError('Outline could not retain the resized table');
     else apply = prepareRangeProjection(fragment, before, transaction.doc, commentKeys);
-  } else if (selected?.type.name === 'horizontal_rule' || selected?.type.name === 'code_block')
+  } else if (['horizontal_rule', 'code_block', 'outline_attachment'].includes(selected?.type.name))
     apply = prepareRangeProjection(fragment, before, transaction.doc, commentKeys);
   else if (selected?.type.name === 'hard_break' || selected?.type.name === 'outline_image') {
     const block = modelAt(before, first.path.slice(0, -1));
@@ -616,7 +616,7 @@ export function prepareOutlineTransaction(room, transaction) {
   else if (transaction.steps.every(step => step instanceof SetBlockTypeStep))
     apply = prepareBlockTypes(fragment, before, transaction.doc, transaction.steps, commentKeys);
   else if (transaction.steps.length === 1 && first instanceof SetNodeAttrsStep
-    && ['code_block', 'outline_image'].includes(modelAt(before, first.path).type.name)) {
+    && ['code_block', 'outline_image', 'outline_attachment'].includes(modelAt(before, first.path).type.name)) {
     const original = modelAt(before, first.path);
     const parentPath = first.path.slice(0, -1);
     const from = original.type.isInline ? inlineOffset(modelAt(before, parentPath), first.path.at(-1), 0) : 0;

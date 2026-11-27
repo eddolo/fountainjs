@@ -1,4 +1,4 @@
-import { EditorState, Plugin, ReplaceTextStep, createEditor, insertBlock, insertDocument,
+import { EditorState, NodeSelection, Plugin, ReplaceTextStep, createEditor, insertBlock, insertDocument,
   isMarkActive, setBlockType, setNodeAttributes, toggleList, toggleMark } from '../../src/core';
 import { COLLABORATION_REMOTE_META, createCoreCollaborationExtension } from '../../src/extensions/collaboration-core';
 import { createSyntaxHighlightPlugin } from '../../src/extensions/plugins/syntax-highlight';
@@ -12,6 +12,7 @@ import { OUTLINE_PASTE, OUTLINE_REVISION, captureOutlineCaret, createOutlineUndo
 import { createOutlineSearch, outlineSearch } from './search';
 import { createOutlineTableControls } from './table-controls';
 import { createOutlineImageControls } from './image-controls';
+import { createOutlineAttachmentControls } from './attachment-controls';
 
 export const buildId = __FOUNTAIN_OUTLINE_BUILD__;
 const codeHighlight = createSyntaxHighlightPlugin({ lineNumbers: false });
@@ -26,7 +27,8 @@ function withoutCopiedComments(node) {
 }
 
 /** Mount Fountain over an existing Outline document. The caller owns the room and connection. */
-export function mountOutlineRoom(host, { room, editable = false, connected = true, nonce, openComment, onCommentOrder, onBodyEmptyChange, uploadImage }) {
+export function mountOutlineRoom(host, { room, editable = false, connected = true, nonce, openComment, onCommentOrder, onBodyEmptyChange,
+  uploadAttachment, allowPdfPreviews = false }) {
   const doc = readOutlineRoom(room);
   const origin = Symbol('fountain-outline');
   const untrackedOrigin = Symbol('fountain-outline-untracked');
@@ -97,6 +99,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   comment.textContent = 'Comment on selection';
   let startComment;
   const surface = owner.createElement('div');
+  surface.dataset.outlinePdfPreviews = String(allowPdfPreviews);
   const style = owner.createElement('style');
   const prepared = new WeakMap();
   const remoteCarets = new WeakMap();
@@ -170,29 +173,41 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   const tableControls = createOutlineTableControls(owner, editor, () => view.focus());
   blockFormatting.append(tableControls.toggle);
   let destroyed = false;
-  const images = createOutlineImageControls(owner, editor, async file => {
+  async function uploadAtCaret(file, name, insert) {
     const caret = captureOutlineCaret(fragment, editor.state.doc, editor.state.selection);
-    if (!caret || !uploadImage || !editor.editable) return;
+    if (!caret || !uploadAttachment || !editor.editable) return;
     try {
-      status.textContent = 'Uploading image…';
-      const src = await uploadImage(file);
+      status.textContent = 'Uploading ' + name + '…';
+      const src = await uploadAttachment(file);
       if (destroyed) return;
       const insertion = resolveOutlineCaret(fragment, editor.state.doc, caret);
       if (!editor.editable || !insertion) {
         status.textContent = 'The insertion point is no longer available.';
         return;
       }
-      const image = outlineSchema.node('outline_image', { src });
       editor.dispatch(editor.createTransaction().setSelection(insertion));
-      const inserted = editor.runCommandBatch(() => insertInlineAtom(editor, image, undefined, '', true)
-        && editor.dispatch(editor.createTransaction().setMeta(OUTLINE_PASTE, true).setMeta('force', true)));
-      if (inserted) view.focus();
-      else status.textContent = 'The image could not be inserted at this position.';
+      if (insert(src)) view.focus();
+      else status.textContent = 'The ' + name + ' could not be inserted at this position.';
     } catch {
-      if (!destroyed) status.textContent = 'Outline could not upload this image.';
+      if (!destroyed) status.textContent = 'Outline could not upload this ' + name + '.';
     }
-  }, () => view.focus());
-  if (uploadImage) blockFormatting.append(images.add);
+  }
+  const images = createOutlineImageControls(owner, editor, file => uploadAtCaret(file, 'image', src => {
+    const image = outlineSchema.node('outline_image', { src });
+    return editor.runCommandBatch(() => insertInlineAtom(editor, image, undefined, '', true)
+      && editor.dispatch(editor.createTransaction().setMeta(OUTLINE_PASTE, true).setMeta('force', true)));
+  }), () => view.focus());
+  const attachments = createOutlineAttachmentControls(owner, editor, file => uploadAtCaret(file, 'file', href => {
+    const { selection, doc, schema } = editor.state;
+    const index = selection.path[0] + 1;
+    const attachment = schema.node('outline_attachment', {
+      href, title: file.name, size: file.size, contentType: file.type || 'application/octet-stream',
+    });
+    const inserted = index === doc.childCount ? [attachment, schema.node('paragraph', {}, [schema.text('')])] : [attachment];
+    const transaction = editor.createTransaction().replace(index, index, inserted).setMeta(OUTLINE_PASTE, true);
+    return editor.dispatch(transaction.setSelection(new NodeSelection(transaction.doc, [index])));
+  }), () => view.focus(), allowPdfPreviews);
+  if (uploadAttachment) blockFormatting.append(images.add, attachments.add);
   let commentOrder = [];
   let bodyEmpty;
   function publishCommentOrder(document) {
@@ -214,6 +229,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     if (transaction.docChanged || transaction.selectionSet || transaction.storedMarksSet) updateFormatting();
     if (transaction.docChanged || transaction.selectionSet) tableControls.refresh();
     if (transaction.docChanged || transaction.selectionSet) images.refresh();
+    if (transaction.docChanged || transaction.selectionSet) attachments.refresh();
   });
   function updateFormatting() {
     const { doc, selection } = editor.state;
@@ -257,6 +273,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     search.refresh();
     tableControls.refresh();
     images.refresh();
+    attachments.refresh();
     updateCommentAction();
     formatting.hidden = !editor.editable;
     blockFormatting.hidden = !editor.editable;
@@ -431,7 +448,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       [data-fountain-outline-build] .fountain-outline-find-toggle,
       [data-fountain-outline-build] .fountain-outline-find :is(button, input:not([type="checkbox"])),
       [data-fountain-outline-build] .fountain-outline-table-panel :is(button, input[type="number"]),
-      [data-fountain-outline-build] .fountain-outline-formatting :is(button, select, input) {
+      [data-fountain-outline-build] .fountain-outline-formatting :is(button, select, input:not([type="checkbox"])) {
         padding: .3rem .6rem;
         border: 1px solid currentColor;
         border-radius: .3rem;
@@ -458,11 +475,22 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       [data-fountain-outline-build] .fountain-outline-image[data-outline-image-layout$="-50"] { width: 50%; }
       [data-fountain-outline-build] .fountain-outline-image[data-outline-image-layout="right-50"] { margin-inline-start: auto; }
       [data-fountain-outline-build] .fountain-outline-image-caption { display: block; font-size: .875em; }
+      [data-fountain-outline-build] .fountain-outline-attachment {
+        border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+        border-radius: .55rem;
+        padding: .7rem 1rem;
+        margin-block: .8rem;
+        background: color-mix(in srgb, currentColor 4%, transparent);
+      }
+      [data-fountain-outline-build] .fountain-outline-attachment__header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+      [data-fountain-outline-build] .fountain-outline-attachment__header span { font-size: .82em; }
+      [data-fountain-outline-build] .fountain-outline-attachment__header a { margin-inline-start: auto; }
+      [data-fountain-outline-build] .fountain-outline-attachment embed { display: block; width: 100%; margin-block-start: .6rem; }
       [data-fountain-outline-build] .fountain-outline-table-panel button[data-destructive] { color: #b83239; }
     `;
     owner.head.append(style);
     host.replaceChildren(status, formatting, blockFormatting, codeControls, comment, search.toggle, search.panel,
-      tableControls.panel, images.file, images.panel, surface);
+      tableControls.panel, images.file, images.panel, attachments.file, attachments.panel, surface);
     view = new EditorView(surface, editor);
     view.dom.setAttribute('aria-label', 'Fountain document body');
     surface.addEventListener('click', handleCommentClick);

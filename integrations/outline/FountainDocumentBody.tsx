@@ -16,6 +16,7 @@ interface Props {
   provider: CollaborationProvider;
   ready: boolean;
   editable: boolean;
+  embedsDisabled?: boolean;
   onOpenComment?: (id: string) => void;
   onCreateComment?: (id: string, userId: string, options: { focus: boolean; anchor: CommentAnchor }) => void;
   onOpenCommentsSidebar?: () => void;
@@ -32,6 +33,7 @@ export function FountainDocumentBody({
   provider,
   ready,
   editable,
+  embedsDisabled,
   onOpenComment,
   onCreateComment,
   onOpenCommentsSidebar,
@@ -73,7 +75,11 @@ export function FountainDocumentBody({
         connected: false,
         nonce: node.ownerDocument.querySelector<HTMLScriptElement>("script[nonce]")?.nonce,
         openComment: (id) => openComment.current?.(id),
-        uploadImage: async (file) => (await uploadFile(file, { documentId, preset: AttachmentPreset.DocumentAttachment })).url,
+        allowPdfPreviews: !embedsDisabled,
+        uploadAttachment: async (file) => {
+          const upload = file.type ? file : new File([file], file.name, { type: "application/octet-stream" });
+          return (await uploadFile(upload, { documentId, preset: AttachmentPreset.DocumentAttachment })).url;
+        },
         onCommentOrder: setFountainCommentOrder,
         onBodyEmptyChange: (empty) => setFountainBody({ documentId, empty, read, focus, openFindAndReplace, insertTemplate, restore }),
       });
@@ -89,7 +95,7 @@ export function FountainDocumentBody({
       surface.current = null;
       onDestroy?.();
     };
-  }, [documentId, ready, room, onInit, onDestroy, setFountainCommentOrder, setFountainBody, clearFountainBody]);
+  }, [documentId, embedsDisabled, ready, room, onInit, onDestroy, setFountainCommentOrder, setFountainBody, clearFountainBody]);
 
   useLayoutEffect(() => {
     surface.current?.setCommentAction(

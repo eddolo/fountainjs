@@ -606,6 +606,32 @@ it('round-trips an Outline image and writes its caption to the correct native no
   }
 });
 
+it('retains native attachment identity and PDF dimensions when updating its title and preview', () => {
+  const room = new Y.Doc();
+  const fragment = room.getXmlFragment('default');
+  const attachment = new Y.XmlElement('attachment');
+  const href = '/api/attachments.redirect?id=1808cd89-e516-4063-841d-c081cb7ddad6';
+  const original = { href, title: 'report.pdf', contentType: 'application/pdf', preview: false, width: 460, height: 520, size: 12 };
+  room.transact(() => {
+    fragment.push([attachment, new Y.XmlElement('paragraph')]);
+    for (const [key, value] of Object.entries(original)) attachment.setAttribute(key, value as string);
+  });
+  const before: Node = readOutlineRoom(room);
+  const editor = createEditor({ schema: outlineSchema.spec, state: EditorState.create({ schema: outlineSchema, doc: before }),
+    onUpdate(_state, transaction) { applyOutlineTransaction(room, transaction, 'attachment details'); } });
+  try {
+    expect(setNodeAttributes(editor, [0], { title: 'Published report.pdf', preview: true })).toBe(true);
+    expect(fragment.get(0)).toBe(attachment);
+    expect(attachment.getAttributes()).toEqual({ ...original, title: 'Published report.pdf', preview: true });
+    expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(writeOutlineDocument(editor.state.doc));
+    const unsafe = outlineSchema.node('outline_attachment', { title: 'File', href: 'javascript:alert(1)' });
+    expect(JSON.stringify(unsafe.type.spec.toDOM(unsafe))).not.toContain('javascript:');
+  } finally {
+    editor.destroy();
+    room.destroy();
+  }
+});
+
 it('replaces disjoint matches atomically without replacing native runs or unchanged marks', () => {
   const room = new Y.Doc();
   const origin = Symbol('find and replace');

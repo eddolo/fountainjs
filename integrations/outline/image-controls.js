@@ -1,16 +1,10 @@
 import { setNodeAttributes } from '../../src/core';
 import { getNodeAtPath } from '../../src/core/transaction/path';
 import { imageLayouts } from './image';
+import { createOutlineFilePicker } from './file-picker';
 
 export function createOutlineImageControls(owner, editor, upload, focusEditor) {
-  const add = owner.createElement('button');
-  add.type = 'button';
-  add.textContent = 'Add image';
-  const file = owner.createElement('input');
-  file.type = 'file';
-  file.accept = 'image/*';
-  file.hidden = true;
-  file.setAttribute('aria-label', 'Image file');
+  const picker = createOutlineFilePicker(owner, 'Add image', 'Image file', 'image/*', upload);
   const panel = owner.createElement('form');
   panel.className = 'fountain-outline-formatting fountain-outline-image-details';
   panel.setAttribute('aria-label', 'Image details');
@@ -33,7 +27,6 @@ export function createOutlineImageControls(owner, editor, upload, focusEditor) {
   save.textContent = 'Apply image details';
   panel.append(captionLabel, layoutLabel, save);
   let current;
-  let pending = false;
   function refresh() {
     const { doc, selection } = editor.state;
     if (selection.kind === 'node' && selection.nodeType === 'outline_image') {
@@ -41,27 +34,13 @@ export function createOutlineImageControls(owner, editor, upload, focusEditor) {
       current = { node, path: selection.nodePath };
     } else current = undefined;
     panel.hidden = !editor.editable || !current;
-    add.disabled = pending || !editor.editable || selection.kind !== 'text' || !selection.isCollapsed
-      || !selection.path.length || !['paragraph', 'heading'].includes(getNodeAtPath(doc, selection.path.slice(0, -1)).type.name);
+    picker.setAvailable(editor.editable && selection.kind === 'text' && selection.isCollapsed && selection.path.length > 0
+      && ['paragraph', 'heading'].includes(getNodeAtPath(doc, selection.path.slice(0, -1)).type.name));
     if (!panel.hidden) {
       if (owner.activeElement !== caption) caption.value = current.node.attrs.alt ?? '';
       layout.value = current.node.attrs.layoutClass ?? '';
     }
   }
-  add.addEventListener('mousedown', event => { if (event.button === 0) event.preventDefault(); });
-  add.addEventListener('click', () => file.click());
-  file.addEventListener('change', async () => {
-    const selected = file.files?.[0];
-    file.value = '';
-    if (!selected || add.disabled) return;
-    pending = true;
-    refresh();
-    try { await upload(selected); }
-    finally {
-      pending = false;
-      refresh();
-    }
-  });
   panel.addEventListener('submit', event => {
     event.preventDefault();
     if (!editor.editable || !current) return;
@@ -70,5 +49,5 @@ export function createOutlineImageControls(owner, editor, upload, focusEditor) {
     const alt = caption.value || null;
     if (setNodeAttributes(editor, path, { alt, layoutClass })) focusEditor();
   });
-  return { add, file, panel, refresh };
+  return { add: picker.button, file: picker.input, panel, refresh };
 }

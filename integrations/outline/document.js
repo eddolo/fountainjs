@@ -1,5 +1,6 @@
 import { CoreSchemaSpec, Schema, TableMap } from '../../src/index';
 import { outlineImage } from './image';
+import { outlineAttachment } from './attachment';
 
 const coreLink = CoreSchemaSpec.marks.link;
 const coreCode = CoreSchemaSpec.nodes.code_block;
@@ -53,6 +54,7 @@ export const outlineSchema = new Schema({
   nodes: {
     ...CoreSchemaSpec.nodes,
     outline_image: outlineImage,
+    outline_attachment: outlineAttachment,
     table: {
       ...coreTable,
       attrs: { ...coreTable.attrs, outlineLayout: { default: null, validate: value => value === null || value === 'full-width' } },
@@ -106,6 +108,7 @@ const nodeNames = {
   hr: 'horizontal_rule', blockquote: 'blockquote', bullet_list: 'bullet_list',
   ordered_list: 'ordered_list', list_item: 'list_item', code_fence: 'code_block',
   table: 'table', tr: 'table_row', td: 'table_cell', th: 'table_header', image: 'outline_image',
+  attachment: 'outline_attachment',
 };
 const markNames = { strong: 'strong', em: 'em', underline: 'underline', strikethrough: 'strike',
   code_inline: 'code', link: 'link', comment: 'outline_comment' };
@@ -185,7 +188,8 @@ function importNode(input, path) {
   }
   const allowed = type === 'heading' ? ['level'] : type === 'ordered_list' ? ['order', 'listStyle']
     : type === 'horizontal_rule' ? ['markup'] : type === 'code_block' ? ['language', 'wrap'] : type === 'table' ? ['layout']
-      : cellNode(type) ? ['colspan', 'rowspan', 'colwidth', 'alignment', 'marks'] : [];
+      : cellNode(type) ? ['colspan', 'rowspan', 'colwidth', 'alignment', 'marks']
+        : type === 'outline_attachment' ? Object.keys(outlineAttachment.attrs) : [];
   checkKeys(attrs, allowed, path + '.attrs');
   if (attrs.listStyle !== undefined && attrs.listStyle !== 'number') unsupported(path, 'unsupported list style');
   if (attrs.markup !== undefined && attrs.markup !== '---') unsupported(path, 'unsupported rule markup');
@@ -193,7 +197,7 @@ function importNode(input, path) {
   if (!Array.isArray(children)) unsupported(path, 'expected a child list');
   const content = children.map((child, i) => importNode(child, path + '.content[' + i + ']'));
   if (!content.length && (type === 'paragraph' || type === 'heading' || type === 'code_block')) content.push(outlineSchema.text(''));
-  const mapped = type === 'heading' || type === 'code_block' ? attrs
+  const mapped = type === 'heading' || type === 'code_block' || type === 'outline_attachment' ? attrs
     : type === 'ordered_list' && attrs.order !== undefined ? { start: attrs.order }
       : type === 'table' ? { outlineLayout: attrs.layout ?? null }
         : cellNode(type) ? importCellAttributes(attrs, path + '.attrs') : {};
@@ -216,6 +220,10 @@ function checkDefaults(attrs, specs, allowed, path) {
 
 export function writeOutlineNode(node, path = 'doc', canonicalMarks = false) {
   const type = nameOf(stockNodes, node.type.name, path);
+  if (type === 'attachment') {
+    checkDefaults(node.attrs, outlineAttachment.attrs, Object.keys(outlineAttachment.attrs), path);
+    return { type, attrs: { ...node.attrs } };
+  }
   if (type === 'image') {
     checkDefaults(node.attrs, outlineImage.attrs, Object.keys(outlineImage.attrs), path);
     const { assetMarks, legacyText, ...attrs } = node.attrs;
