@@ -399,11 +399,29 @@ Check the field’s existing interface options before switching it to Fountain.
 | `keepLegacyAttributes` | Verified for the table and iframe workflow below. Enable **Legacy Attributes** on a field that stores these attributes. |
 | `keepWrapperElements` | Verified for the nested layout workflow below. Enable **Layout Tags** to keep `div`, `aside`, `header`, `footer`, `nav` and `main`. |
 | `noContainerParagraphs` | Verified for the mixed list, quote and table workflow below. Keep this setting enabled when switching a field that already uses it. |
-| `extensionOptions` | Open. The tested contributed mark and callout use explicit Fountain bindings. Field-specific settings for installed Directus extensions need a matching binding and verification. |
+| `extensionOptions` | Supported for scalar field options that supply HTML attribute defaults to a declared mark or container binding. Extension-specific commands, menus and specialized views still need their own adapter. |
 | `imageToken` | Verified for image and audio inserted from the file library. The setting applies to Directus asset URLs in drawer previews and new library inserts. |
 | Per-file permission rules | Needs verification on a Directus instance with the Custom Rules entitlement. The local permission results above cover collection-level file access. |
 
 Directus itself treats the earlier `tinymceOverrides` setting as deprecated and ignores it. [Pinned field behavior](https://github.com/directus/directus/blob/3e3bdddd20bc5f80200452d2b1aad4e3029c95e4/app/src/interfaces/input-rich-text-html/input-rich-text-html.vue)
+
+### Keep field-specific options for installed extensions
+
+On the **Interface** tab, enable the extension and edit its settings through Directus’s extension options form. Keep the same extension ID and saved option values when switching interfaces. In **Extension bindings**, map an HTML attribute to an option key declared by that extension. The literal in `attributes` supplies the fallback when the option has no configured scalar value. New marks and containers use the resolved value. Existing HTML retains the attribute it already contains.
+
+```json
+[
+  {
+    "title": "Review callout",
+    "button": "editorial-review:callout",
+    "container": "aside",
+    "attributes": { "data-editorial-callout": "review" },
+    "attributeOptions": { "data-editorial-callout": "calloutKind" }
+  }
+]
+```
+
+On Directus 12.7.0 in desktop Chromium, an administrator changed **Callout kind** to `urgent` in the native settings form and reopened the form to confirm it persisted. Stock and Fountain saved identical HTML when the author added a new urgent callout beside an existing review callout. Both callouts kept their values after reopening. Run `node integrations/directus/audit-stock.mjs --extension-options` after building the extension. [Build identities and saved HTML](../../artifacts/directus-handover/66de968f-50cd-43b6-b970-d18da1cc75b5/report.json) · [Reopened field settings](../../artifacts/directus-handover/66de968f-50cd-43b6-b970-d18da1cc75b5/extension-options-settings.png) · [Fountain field](../../artifacts/directus-handover/66de968f-50cd-43b6-b970-d18da1cc75b5/fountain-extension-options.png) · [Stock field](../../artifacts/directus-handover/66de968f-50cd-43b6-b970-d18da1cc75b5/stock-extension-options.png)
 
 ### Use the configured asset access token
 
