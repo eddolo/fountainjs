@@ -254,7 +254,8 @@ function prepareTextRange(fragment, before, after, step, commentKeys) {
 
   const parentPath = firstPath.slice(0, -1);
   if (!same(parentPath, lastPath.slice(0, -1))) {
-    return prepareNestedRange(fragment, before, after, left, from, right, inlineOffset(right, lastLeaf, step.to), commentKeys);
+    return prepareRangeProjection(fragment, before, after, commentKeys,
+      { block: left, offset: from }, { block: right, offset: inlineOffset(right, lastLeaf, step.to) });
   }
   const first = firstPath.at(-1), last = lastPath.at(-1);
   const finalLeaf = right.child(lastLeaf);
@@ -272,16 +273,12 @@ function prepareTextRange(fragment, before, after, step, commentKeys) {
   };
 }
 
-function asTextRange(step, document) {
+function asTextRange(step, start, end) {
   if (step instanceof ReplaceTextRangeStep) return step;
   if (step instanceof ReplaceTextStep)
     return new ReplaceTextRangeStep(step.path, step.from, step.path, step.to, step.text);
-  if (step instanceof ReplaceRangeStep) {
-    const start = resolveDocumentPoint(document, step.from, 1);
-    const end = step.from === step.to ? start : resolveDocumentPoint(document, step.to, -1);
-    if (start.kind === 'text' && end.kind === 'text')
-      return new ReplaceTextRangeStep(start.path, start.offset, end.path, end.offset, step.text);
-  }
+  if (step instanceof ReplaceRangeStep && start.kind === 'text' && end.kind === 'text')
+    return new ReplaceTextRangeStep(start.path, start.offset, end.path, end.offset, step.text);
 }
 
 function assertInlineTransfer(value) {
@@ -376,7 +373,15 @@ function sliceInline(content = [], from = 0, to = Infinity) {
   return result;
 }
 
-function prepareNestedRange(fragment, before, after, left, from, right, to, commentKeys) {
+function inlineEdge(document, point) {
+  const isText = point.kind === 'text';
+  const block = modelAt(document, isText ? point.path.slice(0, -1) : point.parentPath);
+  if (textBlock(block)) return { block,
+    offset: inlineOffset(block, isText ? point.path.at(-1) : point.index, isText ? point.offset : 0),
+  };
+}
+
+function prepareRangeProjection(fragment, before, after, commentKeys, startEdge, endEdge) {
   const { path, start, old, next } = changedSiblings(before, after);
   return prepareBlockChildren(roomAt(fragment, path), start, old, next, commentKeys, (target, previous, node) => {
     const original = writeOutlineNode(previous, 'doc', true);
@@ -385,18 +390,16 @@ function prepareNestedRange(fragment, before, after, left, from, right, to, comm
     if (!same(original.attrs, replacement.attrs)) throw new TypeError('An Outline range changed a retained block’s attributes');
     const oldLength = inlineOffset(previous, previous.childCount, 0);
     const newLength = inlineOffset(node, node.childCount, 0);
-    if (previous === left && newLength >= from
-      && same(sliceInline(original.content, 0, from), sliceInline(replacement.content, 0, from))) {
-      const content = encodeInline({ content: sliceInline(replacement.content, from) }, commentKeys);
-      return prepareInlineReplacement(target, from, oldLength, content);
-    }
-    const prefixLength = newLength - (oldLength - to);
-    if (previous === right && prefixLength >= 0
-      && same(sliceInline(original.content, to), sliceInline(replacement.content, prefixLength))) {
-      const content = encodeInline({ content: sliceInline(replacement.content, 0, prefixLength) }, commentKeys);
-      return prepareInlineReplacement(target, 0, to, content);
-    }
-    throw new TypeError('An Outline range changed text outside its cut boundaries');
+    const startsHere = previous === startEdge?.block, endsHere = previous === endEdge?.block;
+    const from = startsHere ? startEdge.offset : 0;
+    const to = endsHere ? endEdge.offset : oldLength;
+    const replacementEnd = newLength - (oldLength - to);
+    if ((!startsHere && !endsHere) || replacementEnd < from
+      || !same(sliceInline(original.content, 0, from), sliceInline(replacement.content, 0, from))
+      || !same(sliceInline(original.content, to), sliceInline(replacement.content, replacementEnd)))
+      throw new TypeError('An Outline range changed text outside its cut boundaries');
+    const content = encodeInline({ content: sliceInline(replacement.content, from, replacementEnd) }, commentKeys);
+    return prepareInlineReplacement(target, from, to, content);
   });
 }
 
@@ -528,11 +531,23 @@ export function prepareOutlineTransaction(room, transaction) {
 
   const fragment = room.getXmlFragment('default');
   const [first, second] = transaction.steps;
-  const range = transaction.steps.length === 1 && asTextRange(first, before);
+  const structural = transaction.steps.length === 1 && first instanceof ReplaceRangeStep;
+  const start = structural ? resolveDocumentPoint(before, first.from, 1) : undefined;
+  const end = structural && first.from !== first.to ? resolveDocumentPoint(before, first.to, -1) : start;
+  const range = transaction.steps.length === 1 && asTextRange(first, start, end);
+  const selected = transaction.steps.length === 1 && first instanceof ReplaceNodeStep ? modelAt(before, first.path) : undefined;
   let apply;
   if (range)
     apply = prepareTextRange(fragment, before, transaction.doc, range, commentKeys);
-  else if (transaction.steps.every(isMarkChange))
+  else if (structural)
+    apply = prepareRangeProjection(fragment, before, transaction.doc, commentKeys, inlineEdge(before, start), inlineEdge(before, end));
+  else if (selected?.type.name === 'horizontal_rule')
+    apply = prepareRangeProjection(fragment, before, transaction.doc, commentKeys);
+  else if (selected?.type.name === 'hard_break') {
+    const block = modelAt(before, first.path.slice(0, -1));
+    const offset = inlineOffset(block, first.path.at(-1), 0);
+    apply = prepareRangeProjection(fragment, before, transaction.doc, commentKeys, { block, offset }, { block, offset: offset + 1 });
+  } else if (transaction.steps.every(isMarkChange))
     apply = prepareMarkChanges(fragment, before, transaction.steps, commentKeys);
   else if (transaction.steps.length === 1 && first instanceof SplitNodeStep)
     apply = prepareSplit(fragment, before, transaction.doc, first, commentKeys);

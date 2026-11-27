@@ -351,6 +351,41 @@ it('keeps the native quote prefix and a following list item after replacing a ra
   }
 });
 
+it('deletes from a structural divider boundary into text without replacing the native suffix', () => {
+  const room = new Y.Doc();
+  Y.applyUpdate(room, Buffer.from(baseline.nativeRoom.updateBase64, 'base64'));
+  const fragment = room.getXmlFragment('default');
+  const preceding = fragment.get(1);
+  const divider = new Y.XmlElement('hr'), following = new Y.XmlElement('paragraph');
+  const text = new Y.XmlText();
+  fragment.push([divider, following]);
+  divider.setAttribute('markup', '---');
+  following.push([text]);
+  const prefix = 'Discard this phrase. ';
+  const suffix = 'Keep these instructions.';
+  text.insert(0, prefix);
+  text.insert(prefix.length, suffix, { strong: {} });
+  const anchor = Y.createRelativePositionFromTypeIndex(text, prefix.length + 2);
+  const original: Node = readOutlineRoom(room);
+  const from = original.child(0).nodeSize + original.child(1).nodeSize;
+  const to = textPointToPosition(original, [3, 0], prefix.length);
+  const edit = new Transaction(original, Selection.cursor([3, 0], prefix.length)).replaceRange(from, to);
+  const history = createOutlineUndoManager(room, 'fountain');
+  try {
+    expect(applyOutlineTransaction(room, edit, 'fountain')).toBe(true);
+    expect(fragment.get(1)).toBe(preceding);
+    expect(fragment.get(2)).toBe(following);
+    expect(Y.createAbsolutePositionFromRelativePosition(anchor, room)).toMatchObject({ type: text, index: 2 });
+    expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(writeOutlineDocument(edit.doc));
+    expect(writeOutlineDocument(edit.doc).content[2].content).toEqual([{ type: 'text', text: suffix, marks: [{ type: 'strong' }] }]);
+    expect(history.undo()).not.toBeNull();
+    expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(writeOutlineDocument(original));
+  } finally {
+    history.destroy();
+    room.destroy();
+  }
+});
+
 it('deletes an inline range across a hard break without recreating the unselected native suffix', () => {
   const room = new Y.Doc();
   Y.applyUpdate(room, Buffer.from(baseline.nativeRoom.updateBase64, 'base64'));

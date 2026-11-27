@@ -43,6 +43,9 @@ if (concurrentListMove) assert.ok(mounted && !permissions && !comments && !creat
 const overlappingText = process.argv.includes('--overlapping-text');
 if (overlappingText) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove,
   'Use --overlapping-text with an installed candidate in its own run');
+const dividers = process.argv.includes('--dividers');
+if (dividers) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText,
+  'Use --dividers with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -243,7 +246,59 @@ try {
     const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
-  if (overlappingText) {
+  if (dividers) {
+    report.stage = 'open a stock Outline divider with marked paragraphs on either side';
+    const above = 'Keep these release instructions.';
+    const below = 'Keep this delivery checklist.';
+    await author.api('documents.update', { id: document.id, text: ['## Checks', '**' + above + '**', '---', '*' + below + '*'].join('\n\n') });
+    const stock = author.page.locator('.ProseMirror[contenteditable=true]');
+    const actor = await signIn();
+    const url = new URL(document.url, outline);
+    url.searchParams.set('editor', 'fountain');
+    await actor.page.goto(url.href);
+    const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    const root = fountain.locator('.fountain-editor');
+    const divider = root.locator('hr');
+    const checkBody = async (paragraphs, separators) => {
+      await expect(root.locator('p')).toHaveText(paragraphs);
+      await expect(stock.locator('p')).toHaveText(paragraphs, { timeout: 20_000 });
+      await expect(divider).toHaveCount(separators);
+      await expect(stock.locator('hr')).toHaveCount(separators, { timeout: 20_000 });
+      for (const pane of [root, stock]) {
+        await expect(pane.locator('p strong')).toHaveText(above);
+        await expect(pane.locator('p em')).toHaveText(below);
+      }
+    };
+    await checkBody([above, below], 1);
+
+    report.stage = 'click the divider, delete it, and undo without merging its neighbors';
+    await divider.click();
+    await expect(divider).toHaveAttribute('data-fountain-selected-node', 'true');
+    await actor.page.keyboard.press('Delete');
+    await checkBody([above, below], 0);
+    await actor.page.keyboard.press('Control+z');
+    await checkBody([above, below], 1);
+    await actor.page.keyboard.press('Control+Shift+z');
+    await checkBody([above, below], 0);
+    await actor.page.keyboard.press('Control+z');
+    await checkBody([above, below], 1);
+
+    report.stage = 'replace the selected divider with a paragraph and verify all saved marks';
+    await divider.click();
+    await expect(divider).toHaveAttribute('data-fountain-selected-node', 'true');
+    expected = 'Add the verification note here.';
+    await actor.page.keyboard.insertText(expected);
+    await checkBody([above, expected, below], 0);
+    await expect.poll(async () => (await read(author)).data.content.slice(1), { timeout: 30_000 }).toEqual([
+      { type: 'paragraph', content: [{ type: 'text', text: above, marks: [{ type: 'strong' }] }] },
+      { type: 'paragraph', content: [{ type: 'text', text: expected }] },
+      { type: 'paragraph', content: [{ type: 'text', text: below, marks: [{ type: 'em' }] }] },
+    ]);
+    await actor.page.screenshot({ path: join(out, 'fountain-divider-replacement.png') });
+    report.dividers = { selectedByClick: true, removedAndUndone: true, redone: true, replacedWithText: true, neighboringParagraphsAndMarksPreserved: true };
+    await actor.context.close();
+  } else if (overlappingText) {
     report.stage = 'prepare matching same-position text edits by two signed-in Outline users';
     const { sent } = await author.api('users.invite', { invites: [memberAccount].map(({ email, name, role }) => ({ email, name, role })), suppressEmail: true });
     assert.equal(sent.length, 1);
