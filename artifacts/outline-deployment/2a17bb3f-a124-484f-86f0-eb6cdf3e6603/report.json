@@ -1,0 +1,459 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "30e849f018ebfef7897c4092b17f548e538df2e666f2df522fd11356b1d74a89",
+    "bundleSHA256": "30fc11da1fa538750b5d4082b0b294363f79c83800c65d3494085647028af9ca",
+    "frontendSHA256": "a50d979e1ad93a3a0586e14732402dda84ab3f532c623cb2397066cfb0dd6a32",
+    "source": "bd9660ce8b4e13ba6e2293c4c85c6dac7120b937",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "browser": "151.0.7922.34",
+  "concurrentListMove": {
+    "textEntered": "Need to run checks. Waiting for Lee.",
+    "transport": {
+      "paths": [
+        "/realtime/",
+        "/collaboration/document.7fc0404f-3d0c-4a27-b668-c580b4070fe0",
+        "/realtime/",
+        "/collaboration/document.e0f69f24-4bbd-4446-86fa-8c1ee45c8420"
+      ],
+      "intercepted": 2,
+      "pending": [
+        {
+          "length": 36,
+          "containsInsertion": true
+        },
+        {
+          "length": 294,
+          "containsInsertion": false
+        },
+        {
+          "length": 345,
+          "containsInsertion": false
+        },
+        {
+          "length": 350,
+          "containsInsertion": false
+        },
+        {
+          "length": 341,
+          "containsInsertion": false
+        },
+        {
+          "length": 37,
+          "containsInsertion": true
+        },
+        {
+          "length": 295,
+          "containsInsertion": false
+        },
+        {
+          "length": 347,
+          "containsInsertion": false
+        }
+      ]
+    },
+    "stock": {
+      "moveAction": "Tab",
+      "movedText": "Need to run checks.",
+      "delayedInsertionPreserved": false,
+      "subsequentEditPersisted": true,
+      "nestedMarker": "lower-alpha",
+      "saved": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "heading",
+            "attrs": {
+              "level": 2
+            },
+            "content": [
+              {
+                "text": "Checks",
+                "type": "text"
+              }
+            ]
+          },
+          {
+            "type": "ordered_list",
+            "attrs": {
+              "order": 1,
+              "listStyle": "number"
+            },
+            "content": [
+              {
+                "type": "list_item",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Gather context.",
+                        "type": "text"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "ordered_list",
+                    "attrs": {
+                      "order": 1,
+                      "listStyle": "number"
+                    },
+                    "content": [
+                      {
+                        "type": "list_item",
+                        "content": [
+                          {
+                            "type": "paragraph",
+                            "content": [
+                              {
+                                "text": "Need to run checks.",
+                                "type": "text"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "text": "Follow the release procedure. Logged by the second editor.",
+                "type": "text"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "fountain": {
+      "moveAction": "Tab",
+      "movedText": "Need to run checks.",
+      "delayedInsertionPreserved": false,
+      "subsequentEditPersisted": true,
+      "nestedMarker": "lower-alpha",
+      "saved": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "heading",
+            "attrs": {
+              "level": 2
+            },
+            "content": [
+              {
+                "text": "Checks",
+                "type": "text"
+              }
+            ]
+          },
+          {
+            "type": "ordered_list",
+            "attrs": {
+              "order": 1,
+              "listStyle": "number"
+            },
+            "content": [
+              {
+                "type": "list_item",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Gather context.",
+                        "type": "text"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "ordered_list",
+                    "attrs": {
+                      "order": 1,
+                      "listStyle": "number"
+                    },
+                    "content": [
+                      {
+                        "type": "list_item",
+                        "content": [
+                          {
+                            "type": "paragraph",
+                            "content": [
+                              {
+                                "text": "Need to run checks.",
+                                "type": "text"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "text": "Follow the release procedure. Logged by the second editor.",
+                "type": "text"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "classification": "shared limitation"
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "ordered_list",
+        "attrs": {
+          "order": 1,
+          "listStyle": "number"
+        },
+        "content": [
+          {
+            "type": "list_item",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "text": "Gather context.",
+                    "type": "text"
+                  }
+                ]
+              },
+              {
+                "type": "ordered_list",
+                "attrs": {
+                  "order": 1,
+                  "listStyle": "number"
+                },
+                "content": [
+                  {
+                    "type": "list_item",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "text": "Need to run checks.",
+                            "type": "text"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Follow the release procedure. Logged by the second editor.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "ordered_list",
+        "attrs": {
+          "order": 1,
+          "listStyle": "number"
+        },
+        "content": [
+          {
+            "type": "list_item",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "text": "Gather context.",
+                    "type": "text"
+                  }
+                ]
+              },
+              {
+                "type": "ordered_list",
+                "attrs": {
+                  "order": 1,
+                  "listStyle": "number"
+                },
+                "content": [
+                  {
+                    "type": "list_item",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "text": "Need to run checks.",
+                            "type": "text"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Follow the release procedure. Logged by the second editor.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "BQf+qKejDQCHpKuyhgYeAwxvcmRlcmVkX2xpc3QoAP6op6MNAAVvcmRlcgF9ASgA/qinow0ACWxpc3RTdHlsZQF3Bm51bWJlcgcA/qinow0AAwlsaXN0X2l0ZW0HAP6op6MNAwMJcGFyYWdyYXBoBwD+qKejDQQGBAD+qKejDQUTTmVlZCB0byBydW4gY2hlY2tzLgKI8uHMBgCB4pnrPhwfhIjy4cwGHgEuCqSrsoYGAMSI8uHMBh6I8uHMBh8cRm9sbG93IHRoZSByZWxlYXNlIHByb2NlZHVyZcfimes+AOKZ6z4KAwxvcmRlcmVkX2xpc3QHAKSrsoYGHAMJbGlzdF9pdGVtBwCkq7KGBh0DCXBhcmFncmFwaAcApKuyhgYeBgQApKuyhgYfD0dhdGhlciBjb250ZXh0LoGkq7KGBh0BABUoAKSrsoYGHAVvcmRlcgF9ASgApKuyhgYcCWxpc3RTdHlsZQF3Bm51bWJlcgLch8H9AgAAEYSI8uHMBh8dIExvZ2dlZCBieSB0aGUgc2Vjb25kIGVkaXRvci4I4pnrPgAHAQdkZWZhdWx0AwdoZWFkaW5nBwDimes+AAYEAOKZ6z4BBkNoZWNrcygA4pnrPgAFbGV2ZWwBfQIoAOKZ6z4ACWNvbGxhcHNlZAF/h+KZ6z4AAwlwYXJhZ3JhcGgHAOKZ6z4KBgEA4pnrPgsRBIjy4cwGAQAfpKuyhgYBLxbch8H9AgEAEeKZ6z4BDBE="
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "text": "Checks",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "ordered_list",
+          "attrs": {
+            "order": 1,
+            "listStyle": "number"
+          },
+          "content": [
+            {
+              "type": "list_item",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "text": "Gather context.",
+                      "type": "text"
+                    }
+                  ]
+                },
+                {
+                  "type": "ordered_list",
+                  "attrs": {
+                    "order": 1,
+                    "listStyle": "number"
+                  },
+                  "content": [
+                    {
+                      "type": "list_item",
+                      "content": [
+                        {
+                          "type": "paragraph",
+                          "content": [
+                            {
+                              "text": "Need to run checks.",
+                              "type": "text"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Follow the release procedure. Logged by the second editor.",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}
