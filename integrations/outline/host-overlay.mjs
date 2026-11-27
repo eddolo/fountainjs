@@ -150,6 +150,17 @@ save = replaceOnce(save, `            pathname: documentEditPath(savedDocument),
             search: fountain ? "?editor=fountain" : undefined,
 `);
 save = replaceOnce(save, '[document, editorRef, history, sidebarContext, ui]', '[document, editorRef, fountain, history, sidebarContext, ui]');
+save = replaceOnce(save, `        publish?: boolean;
+        autosave?: boolean;
+      } = {}`, `        publish?: boolean;
+        autosave?: boolean;
+        templateId?: string;
+      } = {}`);
+save = replaceOnce(save, '        options.autosave &&\n', '        options.autosave &&\n        !options.templateId &&\n');
+save = replaceOnce(save, '        const savedDocument = await document.save(undefined, {', `        const fields = options.templateId ? { ...document.toAPI(), templateId: options.templateId } : undefined;
+        const savedDocument = await document.save(fields, {`);
+save = replaceOnce(save, '    (template: Template | Revision, selection?: Selection) => {',
+  '    (template: Template | Revision, selection?: Selection, applyingTemplate = template instanceof Template) => {');
 save = replaceOnce(save, `      const editor = editorRef.current;
 
       if (!editor) {
@@ -176,14 +187,29 @@ save = replaceOnce(save, `      const editor = editorRef.current;
         const sel = selection ?? TextSelection.near(view.state.doc.resolve(0));
         const doc = Node.fromJSON(schema, data);
         if (doc) view.dispatch(view.state.tr.setSelection(sel).replaceSelectionWith(doc));
-      } else if (template instanceof Template) {
+      } else if (applyingTemplate) {
         if (!body?.insertTemplate(data)) {
           toast.error("This template could not be applied in Fountain.");
           return;
         }
       } else if (!body?.restore(data)) return;`);
+save = replaceOnce(save, `      if (template instanceof Template) {
+        document.templateId = template.id;
+        document.fullWidth = template.fullWidth;
+      }`, `      if (applyingTemplate) {
+        document.templateId = template.id;
+        if ("fullWidth" in template) document.fullWidth = template.fullWidth;
+      }`);
 save = replaceOnce(save, '      document.data = cloneDeep(template.data);',
   '      document.data = editor ? data : body?.read() ?? document.data;');
+save = replaceOnce(save, `        autosave: true,
+        publish: false,
+        done: false,
+      });`, `        autosave: true,
+        publish: false,
+        done: false,
+        templateId: !editor && applyingTemplate ? template.id : undefined,
+      });`);
 save = replaceOnce(save, `    async (template: Template | Revision) => {
       const editor = editorRef.current;
       if (!editor) {
@@ -192,7 +218,7 @@ save = replaceOnce(save, `    async (template: Template | Revision) => {
 `, `    async (template: Template | Revision) => {
       const editor = editorRef.current;
       if (!editor) {
-        if (fountainRequestedRef.current) return replaceSelection(template);
+        if (fountainRequestedRef.current) return replaceSelection(template, undefined, true);
         return;
       }
 `);

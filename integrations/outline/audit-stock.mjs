@@ -279,16 +279,25 @@ try {
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
   if (templateInsertion) {
-    report.stage = 'publish two Outline collection templates and open a blank draft';
+    report.stage = 'publish two Outline workspace templates and open a blank draft';
     const text = (value, bold = false) => ({ type: 'text', text: value, ...(bold && { marks: [{ type: 'strong' }] }) });
     const p = (...content) => ({ type: 'paragraph', content });
     const h = (level, value) => ({ type: 'heading', attrs: { level }, content: [text(value)] });
     const lead = 'Before the handoff. ', tail = 'After the handoff.';
     const mainData = { type: 'doc', content: [h(2, 'Deployment handoff'), p(text('Prepared by '), text('{author}', true), text('.')), p(text(lead + tail))] };
     const appendixData = { type: 'doc', content: [h(3, 'Verification appendix'), p(text('Confirm the schedule.'))] };
-    const main = await author.api('templates.create', { title: 'Deployment handoff for {author}', data: mainData, collectionId: collection.id, publish: true });
-    const appendix = await author.api('templates.create', { title: 'Verification appendix', data: appendixData, collectionId: collection.id, publish: true });
+    const main = await author.api('templates.create', { title: 'Deployment handoff for {author}', data: mainData, publish: true });
+    const appendix = await author.api('templates.create', { title: 'Verification appendix', data: appendixData, publish: true });
+    const available = await author.api('templates.list');
+    assert.ok([main, appendix].every(template => available.some(item => item.id === template.id && item.publishedAt)));
     const actor = await signIn();
+    const templateSaves = [];
+    report.templateSaves = templateSaves;
+    actor.page.on('request', request => {
+      if (new URL(request.url()).pathname !== '/api/documents.update') return;
+      const data = request.postDataJSON();
+      if (data.id === document.id) templateSaves.push({ title: data.title, templateId: data.templateId ?? null });
+    });
     const url = new URL(document.url, outline);
     url.searchParams.set('editor', 'fountain');
     await actor.page.goto(url.href);
@@ -296,10 +305,17 @@ try {
     await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
     const root = fountain.locator('.fountain-editor');
     const title = actor.page.getByRole('textbox', { name: 'Document title' });
-    const templates = actor.page.getByRole('button', { name: 'Templates', exact: true });
+    const options = actor.page.getByRole('button', { name: 'Document options', exact: true });
     const selectTemplate = async name => {
-      await templates.click();
-      await actor.page.getByRole('menuitem', { name, exact: true }).click();
+      try {
+        await options.click({ timeout: 5000 });
+        await actor.page.getByRole('menuitem', { name: 'Apply template', exact: true }).press('ArrowRight', { timeout: 5000 });
+        await actor.page.getByRole('menuitem', { name, exact: true }).press('Enter', { timeout: 5000 });
+      } catch (error) {
+        report.templateDiagnostic = await actor.page.locator('body').innerText({ timeout: 2000 }).catch(() => '');
+        await actor.page.screenshot({ path: join(out, 'fountain-template-diagnostic.png') });
+        throw error;
+      }
     };
     const titleText = 'Deployment handoff for ' + ownerAccount.name;
     const prepared = 'Prepared by ' + ownerAccount.name + '.';
@@ -311,7 +327,10 @@ try {
     await expect(root.locator('h2')).toHaveText('Deployment handoff');
     await expect(root.locator('p')).toHaveText([prepared, lead + tail]);
     await expect(root.locator('strong')).toHaveText(ownerAccount.name);
-    await expect.poll(async () => (await read(actor)).templateId, { timeout: 30_000 }).toBe(main.id);
+    await expect.poll(async () => {
+      const persisted = await read(actor);
+      return { title: persisted.title, templateId: persisted.templateId };
+    }, { timeout: 15_000 }).toEqual({ title: titleText, templateId: main.id });
     assert.equal(new URL(actor.page.url()).searchParams.get('editor'), 'fountain');
 
     report.stage = 'insert a second template at the caret without replacing the title or surrounding text';
