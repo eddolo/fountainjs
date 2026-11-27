@@ -394,7 +394,8 @@ Check the field’s existing interface options before switching it to Fountain.
 
 | Existing field configuration | Current migration status |
 | --- | --- |
-| `keepInlineStyles`, `keepFormElements` | Open. Fountain handles specific formats described above. Projects relying on these general preservation settings still need visual editing and round-trip support. Source review lets an author keep the original HTML when conversion would change it. |
+| `keepInlineStyles` | Open. Fountain handles the specific formatting described above. Projects relying on general inline-style preservation still need visual editing and round-trip support. |
+| `keepFormElements` | Verified for the form and editable label workflow below. Enable **Form Elements** to keep supported forms and loose controls in storage. |
 | `keepLegacyAttributes` | Verified for the table and iframe workflow below. Enable **Legacy Attributes** on a field that stores these attributes. |
 | `keepWrapperElements` | Verified for the nested layout workflow below. Enable **Layout Tags** to keep `div`, `aside`, `header`, `footer`, `nav` and `main`. |
 | `noContainerParagraphs` | Verified for the mixed list, quote and table workflow below. Keep this setting enabled when switching a field that already uses it. |
@@ -421,3 +422,9 @@ In the Directus 12.7.0 desktop Chromium comparison, both editors saved byte-iden
 With **Legacy Attributes** enabled, Fountain preserves the field's supported table, row, cell, and iframe attributes. A stored cell width stays separate from the editor's saved column widths. A cell alignment attribute remains on the cell. Fountain keeps its iframe preview sandboxed while retaining the frame's original options in stored HTML. Older tables that require structural normalization go through source review, with supported attribute values carried into the proposed HTML.
 
 In Directus 12.7.0 on desktop Chromium, both editors saved byte-identical HTML after an edit inside a table cell. Resizing the iframe through the media drawer preserved all six legacy frame attributes in Fountain. The stock media drawer removed them on save. After switching back to stock, the author reopened the resized Fountain frame and saved a paragraph edit with the attributes intact. Run `node integrations/directus/audit-stock.mjs --legacy-attributes` after building the extension. [Build identities and saved HTML](../../artifacts/directus-handover/bae5f86e-4187-49bf-a422-88aca6142401/report.json) · [Fountain after resize](../../artifacts/directus-handover/bae5f86e-4187-49bf-a422-88aca6142401/fountain-legacy-attributes.png) · [Stock after resize](../../artifacts/directus-handover/bae5f86e-4187-49bf-a422-88aca6142401/stock-legacy-attributes.png)
+
+### Keep form elements in stored HTML
+
+With **Form Elements** enabled, supported forms and loose controls appear as inert placeholders in the editor. Authors can edit standalone label text in place. Use **Edit HTML source** to change the form or control itself. Forms with unsupported tags or attributes go through source review before a visual edit can rewrite their HTML.
+
+In Directus 12.7.0 on desktop Chromium, an author changed a loose input label, used undo and redo, and edited the surrounding paragraph. Both editors saved byte-identical HTML, including the existing form, default selection, submit destination and loose input. Stock reopened the Fountain item after rollback and saved a further paragraph edit with the form intact. Run `node integrations/directus/audit-stock.mjs --form-elements` after building the extension. [Build identities and saved HTML](../../artifacts/directus-handover/5b47124a-dbdf-44bb-8c73-eac3f7a0bf5b/report.json) · [Fountain after reopen](../../artifacts/directus-handover/5b47124a-dbdf-44bb-8c73-eac3f7a0bf5b/fountain-form-elements.png) · [Stock after reopen](../../artifacts/directus-handover/5b47124a-dbdf-44bb-8c73-eac3f7a0bf5b/stock-form-elements.png)

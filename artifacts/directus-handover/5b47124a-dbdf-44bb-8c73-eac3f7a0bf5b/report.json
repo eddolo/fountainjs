@@ -1,0 +1,35 @@
+{
+  "passed": true,
+  "version": "12.7.0",
+  "revision": "3e3bdddd20bc5f80200452d2b1aad4e3029c95e4",
+  "image": "directus/directus@sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "source": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review.</p>",
+  "expected": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved.</p>",
+  "imageId": "sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "fieldInterface": "input-rich-text-html",
+  "browser": "151.0.7922.34",
+  "fountain": {
+    "buildId": "9c10b0733127b30d871ea761bbb8af692d2388bfb704337d7131469b989ddb22",
+    "bundleSHA256": "367bb9e396b2574e6dfb78ae31ef22263efbea3d93ffbfe28a5afd7d8726d34a",
+    "repositoryHead": "736fc05883599dbfaa0d9aa64b9ac58c83a4a25e"
+  },
+  "formElements": {
+    "stock": {
+      "id": 2,
+      "saved": "<p>Updated search guide.</p><form action=\"/search\" method=\"get\" class=\"search-form\" id=\"site-search\"><label for=\"q\">Search</label><input type=\"text\" id=\"q\" name=\"q\" placeholder=\"Keywords\" required=\"\"><select name=\"scope\"><option value=\"all\" selected=\"\">All</option></select><textarea name=\"note\" rows=\"3\"></textarea><button type=\"submit\" formaction=\"/search/advanced\">Go</button></form><p><label for=\"alias\">Short alias</label> <input id=\"alias\" name=\"alias\"></p><p>End.</p>"
+    },
+    "fountain": {
+      "id": 3,
+      "saved": "<p>Updated search guide.</p><form action=\"/search\" method=\"get\" class=\"search-form\" id=\"site-search\"><label for=\"q\">Search</label><input type=\"text\" id=\"q\" name=\"q\" placeholder=\"Keywords\" required=\"\"><select name=\"scope\"><option value=\"all\" selected=\"\">All</option></select><textarea name=\"note\" rows=\"3\"></textarea><button type=\"submit\" formaction=\"/search/advanced\">Go</button></form><p><label for=\"alias\">Short alias</label> <input id=\"alias\" name=\"alias\"></p><p>End.</p>"
+    },
+    "rollback": {
+      "id": 3,
+      "saved": "<p>Updated search guide.</p><form action=\"/search\" method=\"get\" class=\"search-form\" id=\"site-search\"><label for=\"q\">Search</label><input type=\"text\" id=\"q\" name=\"q\" placeholder=\"Keywords\" required=\"\"><select name=\"scope\"><option value=\"all\" selected=\"\">All</option></select><textarea name=\"note\" rows=\"3\"></textarea><button type=\"submit\" formaction=\"/search/advanced\">Go</button></form><p><label for=\"alias\">Short alias</label> <input id=\"alias\" name=\"alias\"></p><p>End. Reviewed.</p>"
+    }
+  },
+  "stage": "complete",
+  "editorChunk": {
+    "path": "/admin/assets/input-rich-text-html-BYwQ77hj.js",
+    "sha256": "edf141a4f2da3f48b12a590b78a32039579a6183cfa78632b33a6ed5f7aaf9f2"
+  }
+}
