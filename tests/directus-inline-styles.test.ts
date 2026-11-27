@@ -43,6 +43,9 @@ it.each([
   '<aside class="layout" style="padding: 8px;"><p>Aside</p></aside>',
   styledTable,
   styledTable.replace('width: 100%; min-width: 25px;', 'min-width: 25px; width: 100%;'),
+  styledTable.replace('width: 100%; min-width: 25px;', 'width: 100%;')
+    .replace('<col style="min-width: 25px;">', '<col style="width: 120px;">')
+    .replace('rowspan="1" style=', 'rowspan="1" colwidth="120" style='),
 ])('round-trips the supported CSS in %s', html => {
   const result = inspectFieldHTML(html, schema);
   expect(result?.output).toBe(html);
