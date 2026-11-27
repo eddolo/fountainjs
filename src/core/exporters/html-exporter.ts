@@ -3,7 +3,7 @@ import { isTableColumnWidth } from '../table-column-width';
 import { paragraphSpacingDOMAttributes, PARAGRAPH_SPACING_STYLES } from '../paragraph-spacing';
 import type { EditorState } from '../state';
 import type { Attributes, DOMOutputSpec, Mark, Node } from '../schema';
-import { isSafeURL } from '../url';
+import { isSafeLinkHref, isSafeURL } from '../url';
 import { INLINE_DRAWING_DATA, isInlineDrawingDistances } from '../image-drawing';
 import { tableBackground } from '../table-background';
 import { taskCheckboxLabel } from '../task-label';
@@ -67,12 +67,12 @@ function safeStyle(value: unknown): string {
   return style;
 }
 
-function renderDOMAttributes(attrs: Attributes): string {
+function renderDOMAttributes(attrs: Attributes, anchorProtocols?: readonly string[]): string {
   return Object.entries(attrs).map(([rawName, value]) => {
     const name = (rawName === 'className' ? 'class' : rawName).toLowerCase();
     if (!/^[a-z_:][a-z0-9:._-]*$/i.test(name) || /^on/i.test(name) || value === undefined || value === null || value === false) return '';
     if (['srcdoc', 'ping', 'xlink:href'].includes(name)) return '';
-    if (name === 'href' && !isSafeURL(value, { allowEmpty: true })) return '';
+    if (name === 'href' && !isSafeLinkHref(value, anchorProtocols, true)) return '';
     if (['cite', 'action', 'formaction'].includes(name) && !isSafeURL(value)) return '';
     if (['src', 'poster'].includes(name) && !isSafeURL(value, { allowDataImage: true })) return '';
     if (name === 'srcset') {
@@ -99,7 +99,7 @@ function listAttributes(node: Node, item = false): string {
     + (style ? ` style="${escapeHTML(style)}"` : '');
 }
 
-export function renderDOMOutputSpec(spec: DOMOutputSpec, content = ''): string {
+export function renderDOMOutputSpec(spec: DOMOutputSpec, content = '', linkProtocols?: readonly string[]): string {
   const tuple = typeof spec === 'string' ? [spec] : spec;
   const [tagName] = tuple;
   if (typeof tagName !== 'string') return content;
@@ -110,9 +110,9 @@ export function renderDOMOutputSpec(spec: DOMOutputSpec, content = ''): string {
   const children = tuple.slice(hasAttrs ? 2 : 1).map((child) => {
     if (child === 0) return content;
     if (typeof child === 'string') return escapeHTML(child);
-    return Array.isArray(child) ? renderDOMOutputSpec(child, content) : '';
+    return Array.isArray(child) ? renderDOMOutputSpec(child, content, linkProtocols) : '';
   }).join('');
-  const opening = `<${tagName}${hasAttrs ? renderDOMAttributes(possibleAttrs as Attributes) : ''}>`;
+  const opening = `<${tagName}${hasAttrs ? renderDOMAttributes(possibleAttrs as Attributes, normalizedTag === 'a' ? linkProtocols : undefined) : ''}>`;
   return VOID_CUSTOM_TAGS.has(normalizedTag)
     ? opening
     : `${opening}${children}</${tagName}>`;
@@ -193,7 +193,7 @@ function renderMarks(content: string, marks: readonly Mark[]): string {
   const ordered = [...marks].reverse();
   for (const mark of ordered) {
     if (mark.type.spec.toHTML) {
-      content = renderDOMOutputSpec(mark.type.spec.toHTML(mark), content);
+      content = renderDOMOutputSpec(mark.type.spec.toHTML(mark), content, mark.type.spec.linkProtocols);
       continue;
     }
     switch (mark.type.name) {
@@ -216,7 +216,7 @@ function renderMarks(content: string, marks: readonly Mark[]): string {
         break;
       }
       default: {
-        if (mark.type.spec.toDOM) content = renderDOMOutputSpec(mark.type.spec.toDOM(mark), content);
+        if (mark.type.spec.toDOM) content = renderDOMOutputSpec(mark.type.spec.toDOM(mark), content, mark.type.spec.linkProtocols);
       }
     }
   }
@@ -341,7 +341,7 @@ function renderNodeContent(node: Node, document: Node, path: readonly number[], 
     case 'hard_break': return '<br>';
     case 'inline_math': return `<span class="fountain-math fountain-math--inline" data-fountain-math="inline" data-latex="${escapeHTML(node.attrs.latex)}" data-math-aria-label="${escapeHTML(node.attrs.ariaLabel)}"${mathExpressionAttribute(node)} role="math" aria-label="${escapeHTML(node.attrs.ariaLabel || `Math expression: ${String(node.attrs.latex)}`)}"><code>${escapeHTML(node.attrs.latex)}</code></span>`;
     case 'mention': case 'emoji': return node.type.spec.toDOM
-      ? renderDOMOutputSpec(node.type.spec.toDOM(node, context), children())
+      ? renderDOMOutputSpec(node.type.spec.toDOM(node, context), children(), node.type.spec.linkProtocols)
       : escapeHTML(node.textContent);
     case 'math_block': return `<div class="fountain-math fountain-math--display" data-fountain-math="block"${renderDOMAttributes(paragraphLayoutDOMAttributes(node.attrs.layout))} data-latex="${escapeHTML(node.attrs.latex)}" data-math-aria-label="${escapeHTML(node.attrs.ariaLabel)}"${mathExpressionAttribute(node)} role="math" aria-label="${escapeHTML(node.attrs.ariaLabel || `Math expression: ${String(node.attrs.latex)}`)}"><code>${escapeHTML(node.attrs.latex)}</code></div>`;
     case 'inline_image': {
@@ -405,7 +405,7 @@ function renderNodeContent(node: Node, document: Node, path: readonly number[], 
     case 'table_row': return renderDOMOutputSpec(tableRowDOMSpec(node), children());
     case 'table_header': return `<th${tableCellSizeAttributes(node, context)} scope="${escapeHTML(node.attrs.scope || 'col')}">${children()}</th>`;
     case 'table_cell': return `<td${tableCellSizeAttributes(node, context)}>${children()}</td>`;
-    default: return node.type.spec.toDOM ? renderDOMOutputSpec(node.type.spec.toDOM(node, context), children()) : children();
+    default: return node.type.spec.toDOM ? renderDOMOutputSpec(node.type.spec.toDOM(node, context), children(), node.type.spec.linkProtocols) : children();
   }
 }
 

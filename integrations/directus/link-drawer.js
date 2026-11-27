@@ -1,6 +1,5 @@
 import { computed, defineComponent, h, reactive, ref, resolveComponent } from 'vue';
-import { isSafeURL } from '../../src/index';
-import { writeLink } from './links';
+import { fieldAllowsLink, writeLink } from './links';
 
 export const LinkDrawer = defineComponent({
   name: 'FountainDirectusLinkDrawer',
@@ -13,7 +12,7 @@ export const LinkDrawer = defineComponent({
     const selectedURL = !active && URL.canParse(text) ? text : '';
     const form = reactive({ href: attrs?.href ?? selectedURL, label: selectedURL ? '' : text,
       title: attrs?.title ?? '', newTab: active ? attrs.target === '_blank' : true });
-    const valid = computed(() => form.href.trim().length > 0 && form.href.trim().length <= 2048 && isSafeURL(form.href.trim()));
+    const valid = computed(() => form.href.trim().length > 0 && form.href.trim().length <= 2048 && fieldAllowsLink(props.editor, form.href.trim()));
     const message = ref('');
     const close = () => emit('close');
     function apply(remove = false) {

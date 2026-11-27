@@ -1,4 +1,4 @@
-import { NodeSelection, RangeSelection, Selection, StarterKit, isSafeURL } from '../../src/index';
+import { NodeSelection, RangeSelection, Selection, StarterKit, isSafeLinkHref } from '../../src/index';
 import { comparePaths, getNodeAtPath } from '../../src/core/transaction/path';
 import { textPointToPosition } from '../../src/core/transaction/mapping';
 import { selectedImageLink } from './images';
@@ -10,17 +10,27 @@ const output = mark => {
   const attrs = { href, title: title || null, target, rel };
   return ['a', Object.fromEntries((order ?? attributeNames).map(key => [key, attrs[key]])), 0];
 };
-export const directusLink = {
+export function fieldLinkProtocols(raw) {
+  if (!Array.isArray(raw)) return [];
+  const schemes = raw.filter(entry => typeof entry === 'string')
+    .map(entry => entry.trim().toLowerCase().replace(/:\/*$/, ''))
+    .filter(entry => /^[a-z][a-z0-9+.-]*$/.test(entry));
+  return Object.freeze([...new Set(schemes)].sort());
+}
+
+export const createDirectusLink = linkProtocols => ({
   ...link,
+  linkProtocols,
   attrs: {
     ...link.attrs,
+    href: { validate: value => typeof value === 'string' && value.length <= 2048 && isSafeLinkHref(value, linkProtocols, true) },
     target: { default: null, validate: value => value === null || value === '_self' || value === '_blank' },
     rel: { default: null, validate: value => value === null || typeof value === 'string' },
     order: { default: null, validate: value => value === null || Array.isArray(value) && value.every(key => attributeNames.includes(key)) },
   },
   parseDOM: [{ tag: 'a[href]', getAttrs(element) {
     const href = element.getAttribute('href');
-    if (!isSafeURL(href)) return false;
+    if (!isSafeLinkHref(href, linkProtocols)) return false;
     const keys = element.getAttributeNames().filter(key => attributeNames.includes(key));
     const canonical = attributeNames.filter(key => keys.includes(key));
     return { href, title: element.title, target: element.getAttribute('target'), rel: element.getAttribute('rel'),
@@ -28,7 +38,12 @@ export const directusLink = {
   } }],
   toDOM: output,
   toHTML: output,
-};
+});
+export const directusLink = createDirectusLink([]);
+
+export function fieldAllowsLink(editor, href) {
+  return isSafeLinkHref(href, editor?.state.schema.marks.link?.spec.linkProtocols);
+}
 
 const linkOf = node => node.marks.find(mark => mark.type.name === 'link');
 
@@ -84,7 +99,7 @@ export function linkSelection(editor) {
 
 export function writeLink(editor, range, attrs, label) {
   if (!range || !editor?.editable || editor.state.doc !== range.doc) return false;
-  if (attrs && !isSafeURL(attrs.href)) return false;
+  if (attrs && !fieldAllowsLink(editor, attrs.href)) return false;
   if (range.image) {
     let updated;
     if (range.inline) {

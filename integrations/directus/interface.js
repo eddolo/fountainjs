@@ -12,8 +12,8 @@ import { withBlockFormats } from './block-formats';
 import { legacyEmphasisMarks } from './legacy-emphasis';
 import { FountainDocumentField } from '../../src/vue';
 import { defaultToolbar, FieldToolbar, toolbarOption } from './toolbar';
-import { directusLink, linkSelection } from './links';
-import { imageNodes, imageTarget } from './images';
+import { createDirectusLink, directusLink, fieldLinkProtocols, linkSelection } from './links';
+import { createImageNodes, imageNodes, imageTarget } from './images';
 import { ImageDrawer } from './image-drawer';
 import { mediaNode, mediaTarget } from './media';
 import { MediaDrawer } from './media-drawer';
@@ -66,6 +66,9 @@ export default {
         meta: { interface: 'input-code', options: { language: 'json' }, note: 'Map an enabled extension’s toolbar button to its inline mark or block container.' } },
     ], advanced: [{ field: 'softLength', name: '$t:soft_length', type: 'integer',
       meta: { width: 'half', interface: 'input', options: { min: 1, placeholder: '255' } } },
+      { field: 'linkProtocols', name: '$t:interfaces.input-rich-text-html.link_protocols', type: 'csv',
+        meta: { interface: 'system-link-protocols', note: '$t:interfaces.input-rich-text-html.link_protocols_note',
+          options: { placeholder: '$t:interfaces.input-rich-text-html.link_protocols_placeholder' } } },
       { field: 'keepLegacyEmphasisTags', name: '$t:interfaces.input-rich-text-html.keep_legacy_emphasis_tags', type: 'boolean',
         schema: { default_value: false }, meta: { interface: 'boolean', width: 'half',
           note: '$t:interfaces.input-rich-text-html.keep_legacy_emphasis_tags_note' } }] };
@@ -73,7 +76,7 @@ export default {
   component: defineComponent({
     name: 'FountainDirectusHTML',
     props: { toolbar: Array, extensions: Array, fountainMarks: [Array, String], customFormats: [Array, String], font: String, folder: String, value: String, disabled: Boolean, nonEditable: Boolean, comparisonMode: Boolean, autoSwitchToDraft: Boolean,
-      comparisonSide: String, collection: String, primaryKey: [String, Number], field: String, softLength: Number, keepLegacyEmphasisTags: Boolean },
+      comparisonSide: String, collection: String, primaryKey: [String, Number], field: String, softLength: Number, keepLegacyEmphasisTags: Boolean, linkProtocols: Array },
     emits: ['input', 'setFieldValue'],
     setup(props, { emit }) {
       const drawer = resolveComponent('v-drawer');
@@ -81,11 +84,15 @@ export default {
       const field = shallowRef(null);
       const canEdit = computed(() => !props.disabled && !props.nonEditable && !props.comparisonMode);
       const formats = computed(() => buildFieldFormats(props.customFormats, props.extensions, props.fountainMarks));
-      const schemaKey = computed(() => JSON.stringify([formats.value.key, props.keepLegacyEmphasisTags]));
-      const runtime = computed(() => formats.value.choices.length || props.keepLegacyEmphasisTags
-        ? fieldRuntime({ ...fieldSchema, marks: { ...fieldSchema.marks, ...(props.keepLegacyEmphasisTags && legacyEmphasisMarks), ...formats.value.marks },
-          nodes: { ...(formats.value.choices.some(choice => choice.block) ? withBlockFormats(fieldSchema.nodes) : fieldSchema.nodes), ...formats.value.nodes } })
-        : defaultRuntime);
+      const protocols = computed(() => fieldLinkProtocols(props.linkProtocols));
+      const schemaKey = computed(() => JSON.stringify([formats.value.key, props.keepLegacyEmphasisTags, protocols.value]));
+      const runtime = computed(() => {
+        if (!formats.value.choices.length && !props.keepLegacyEmphasisTags && !protocols.value.length) return defaultRuntime;
+        const nodes = protocols.value.length ? { ...fieldSchema.nodes, ...createImageNodes(protocols.value) } : fieldSchema.nodes;
+        return fieldRuntime({ ...fieldSchema, marks: { ...fieldSchema.marks, link: createDirectusLink(protocols.value),
+          ...(props.keepLegacyEmphasisTags && legacyEmphasisMarks), ...formats.value.marks },
+          nodes: { ...(formats.value.choices.some(choice => choice.block) ? withBlockFormats(nodes) : nodes), ...formats.value.nodes } });
+      });
       // Directus echoes each input as HTML. Parsing our own echo can coalesce
       // adjacent text runs and look like an external replacement, clearing undo.
       let lastEmission;

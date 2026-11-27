@@ -133,6 +133,8 @@ export type NodeViewConstructor<
 ) => NodeViewLike<RenderNode, ViewEvent, ViewMutation>;
 
 export interface NodeSpec {
+  /** Additional application schemes permitted on anchors emitted by this node's DOM spec. */
+  readonly linkProtocols?: readonly string[];
   /** Paragraph-spacing flow. Unknown/custom blocks are isolated by default.
    * Text carriers use a typed ParagraphLayout; transparent containers contribute
    * no independent block gap at edges owned by those carriers.

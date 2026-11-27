@@ -118,7 +118,7 @@ export function renderFormattedRuns(content, renderChild) {
     });
     const render = (child, index) => renderChild(child, start + index);
     const inner = renderFormattedRuns(run, render) ?? run.map(render).join('');
-    html += mark ? renderDOMOutputSpec((mark.type.spec.toHTML ?? mark.type.spec.toDOM)(mark), inner) : inner;
+    html += mark ? renderDOMOutputSpec((mark.type.spec.toHTML ?? mark.type.spec.toDOM)(mark), inner, mark.type.spec.linkProtocols) : inner;
     start = end;
   }
   return html;

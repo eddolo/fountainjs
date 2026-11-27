@@ -8,6 +8,17 @@ const DATA_IMAGE = /^data:image\/(?:png|gif|jpe?g|webp);base64,[a-z\d+/=\s]+$/i;
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
 const EXPLICIT_SCHEME = /^[A-Za-z][A-Za-z\d+.-]*:/u;
 
+// Host configuration can opt in to application handlers. Built-in schemes
+// keep their own validators; script, document and local-resource URLs stay blocked.
+const RESERVED_LINK_SCHEME = /^(?:https?|mailto|tel|xmpp|javascript|vbscript|data|file|filesystem|blob|about|resource|chrome(?:-extension)?|moz-extension|edge|view-source|intent|shell)$/i;
+
+export function isSafeLinkHref(value: unknown, protocols?: readonly string[], allowEmpty = false): value is string {
+  if (isSafeURL(value, { allowEmpty })) return true;
+  if (!protocols?.length || typeof value !== 'string' || CONTROL_CHARACTER.test(value)) return false;
+  const scheme = EXPLICIT_SCHEME.exec(value.trim())?.[0].slice(0, -1).toLowerCase();
+  return !!scheme && !RESERVED_LINK_SCHEME.test(scheme) && protocols.includes(scheme);
+}
+
 /** Shared URL gate for persisted content, DOM rendering, and format boundaries. */
 export function isSafeURL(value: unknown, options: SafeURLOptions = {}): value is string {
   if (typeof value !== 'string') return false;

@@ -1,4 +1,4 @@
-import { DecorationSet, Node, isSafeURL, type Attributes, type Decoration, type DOMOutputSpec, type Mark, type NodeViewLike } from '../core';
+import { DecorationSet, Node, isSafeLinkHref, isSafeURL, type Attributes, type Decoration, type DOMOutputSpec, type Mark, type NodeViewLike } from '../core';
 import { getNodeAtPath } from '../core/transaction/path';
 import { matchesContentExpression } from '../core/schema/content-expression';
 import type { VirtualBlockLayout, VirtualBlockPlan } from './virtual-layout';
@@ -40,24 +40,24 @@ interface AppliedDecorationState {
 
 const appliedDecorations = new WeakMap<HTMLElement, AppliedDecorationState>();
 
-function applyAttributes(element: HTMLElement, attrs: Attributes): void {
+function applyAttributes(element: HTMLElement, attrs: Attributes, linkProtocols?: readonly string[]): void {
   Object.entries(attrs).forEach(([rawName, value]) => {
     const name = rawName === 'className' ? 'class' : rawName;
     if (value === undefined || value === null || value === false || /^on/i.test(name)) return;
-    if (name === 'href' && !isSafeURL(value, { allowEmpty: true })) return;
+    if (name.toLowerCase() === 'href' && !isSafeLinkHref(value, element.localName === 'a' ? linkProtocols : undefined, true)) return;
     if (name === 'src' && !isSafeURL(value, { allowDataImage: true })) return;
     element.setAttribute(name, value === true ? '' : String(value));
   });
 }
 
-function renderSpec(spec: DOMOutputSpec): { dom: HTMLElement; contentDOM?: HTMLElement } {
+function renderSpec(spec: DOMOutputSpec, linkProtocols?: readonly string[]): { dom: HTMLElement; contentDOM?: HTMLElement } {
   const tuple = typeof spec === 'string' ? [spec] : spec;
   const [tagName] = tuple;
   if (!/^[a-z][a-z0-9-]*$/i.test(tagName)) throw new Error(`Unsafe DOM tag: ${tagName}`);
   const dom = document.createElement(tagName);
   const possibleAttrs = tuple[1];
   const hasAttrs = possibleAttrs && typeof possibleAttrs === 'object' && !Array.isArray(possibleAttrs);
-  if (hasAttrs) applyAttributes(dom, possibleAttrs as Attributes);
+  if (hasAttrs) applyAttributes(dom, possibleAttrs as Attributes, linkProtocols);
   let contentDOM: HTMLElement | undefined;
 
   for (const child of tuple.slice(hasAttrs ? 2 : 1)) {
@@ -67,7 +67,7 @@ function renderSpec(spec: DOMOutputSpec): { dom: HTMLElement; contentDOM?: HTMLE
     } else if (typeof child === 'string') {
       dom.appendChild(document.createTextNode(child));
     } else if (Array.isArray(child)) {
-      const rendered = renderSpec(child);
+      const rendered = renderSpec(child, linkProtocols);
       dom.appendChild(rendered.dom);
       if (rendered.contentDOM) contentDOM = rendered.contentDOM;
     }
@@ -137,7 +137,7 @@ function renderMarks(node: Node, content: globalThis.Node, sharedLink?: Mark): g
     if (sharedLink?.eq(mark)) continue;
     const spec = mark.type.spec.toDOM?.(mark);
     if (!spec) continue;
-    const { dom, contentDOM } = renderSpec(spec);
+    const { dom, contentDOM } = renderSpec(spec, mark.type.spec.linkProtocols);
     (contentDOM ?? dom).appendChild(content);
     if (dom.tagName === 'A') {
       dom.dataset.fountainInlineLink = '';
@@ -279,7 +279,7 @@ export function renderNode(node: Node, path: readonly number[] = [], context: DO
     });
   }
   const nodeContext = context.document ? { document: context.document, path } : undefined;
-  const rendered = custom ?? renderSpec(node.type.spec.toDOM?.(node, nodeContext) ?? ['div', 0]);
+  const rendered = custom ?? renderSpec(node.type.spec.toDOM?.(node, nodeContext) ?? ['div', 0], node.type.spec.linkProtocols);
   const { dom, contentDOM } = rendered;
   if (!custom && node.type.name === 'inline_image') {
     const images = dom.tagName === 'IMG' ? [dom as HTMLImageElement] : [...dom.querySelectorAll('img')];
@@ -324,7 +324,7 @@ export function renderNode(node: Node, path: readonly number[] = [], context: DO
     if (link && Array.isArray(linkSpec) && linkSpec[0] === 'a') {
       if (!linkedRun?.mark.eq(link)) {
         if (linkedRun && !linkedRun.dom.textContent?.trim()) linkedRun.dom.removeAttribute('href');
-        const renderedLink = renderSpec(linkSpec);
+        const renderedLink = renderSpec(linkSpec, link.type.spec.linkProtocols);
         renderedLink.dom.dataset.fountainInlineLink = '';
         linkedRun = { mark: link, dom: renderedLink.dom, target: renderedLink.contentDOM ?? renderedLink.dom };
         target.appendChild(linkedRun.dom);

@@ -2,6 +2,8 @@ import type { Mark } from './mark';
 import type { AttributeSpec, DOMOutputSpec, DOMParseRule, HTMLParseRule } from './node-spec';
 
 export interface MarkSpec {
+  /** Additional application schemes permitted on anchors emitted by this mark's DOM spec. */
+  readonly linkProtocols?: readonly string[];
   /** When extending a partially marked selection, reuse the first matching mark's attributes. */
   retainAttributesOnToggle?: boolean;
   attrs?: Record<string, AttributeSpec>;

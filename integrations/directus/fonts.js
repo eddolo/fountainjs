@@ -29,7 +29,7 @@ export function renderFieldStyleRuns(content, renderChild) {
   function flush() {
     if (!inner) return;
     const span = renderDOMOutputSpec(['span', { style }, 0], inner);
-    output += link ? renderDOMOutputSpec(link.type.spec.toHTML(link), span) : span;
+    output += link ? renderDOMOutputSpec(link.type.spec.toHTML(link), span, link.type.spec.linkProtocols) : span;
     inner = '';
   }
   content.forEach((child, index) => {

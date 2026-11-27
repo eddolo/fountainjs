@@ -1,4 +1,4 @@
-import { NodeSelection, isSafeURL } from '../../src/index';
+import { NodeSelection, isSafeLinkHref, isSafeURL } from '../../src/index';
 import { getNodeAtPath } from '../../src/core/transaction/path';
 import { blockMetadata, isBlockMetadata, readBlockMetadata } from './block-formats';
 
@@ -9,10 +9,10 @@ const caption = 'directus_caption';
 const isAsset = el => el?.matches('img[src][alt]') &&
   el.getAttributeNames().every(name => ['src','alt','title','loading'].includes(name) || isBlockMetadata(name));
 const linkedImageSelector = 'a[href]:has(> img:only-child)';
-const linkedImage = el => el?.matches(linkedImageSelector) && el.childNodes.length === 1 &&
-  isAsset(el.firstElementChild) && isSafeURL(el.getAttribute('href'));
-const isFigure = el => el?.matches('figure') && el.getAttributeNames().every(isBlockMetadata) && el.children.length === 2 &&
-  (isAsset(el.firstElementChild) || linkedImage(el.firstElementChild)) &&
+const linkedImage = (el, protocols) => el?.matches(linkedImageSelector) && el.childNodes.length === 1 &&
+  isAsset(el.firstElementChild) && isSafeLinkHref(el.getAttribute('href'), protocols);
+const isFigure = (el, protocols) => el?.matches('figure') && el.getAttributeNames().every(isBlockMetadata) && el.children.length === 2 &&
+  (isAsset(el.firstElementChild) || linkedImage(el.firstElementChild, protocols)) &&
   el.lastElementChild.matches('figcaption') && el.lastElementChild.getAttributeNames().every(isBlockMetadata);
 
 const imageAttrs = el => ({ src:el.getAttribute('src'), alt:el.alt, title:el.getAttribute('title'), loading:el.getAttribute('loading'), ...readBlockMetadata(el, 'title') });
@@ -31,15 +31,16 @@ const assetSpec = {
   toDOM: node => imageDOM(node.attrs),
 };
 
-export const imageNodes = {
+export const createImageNodes = linkProtocols => ({
   [asset]: {
     ...assetSpec,
+    linkProtocols,
     attrs: { ...assetSpec.attrs,
-      href: { default:null, validate: value => value === null || (typeof value === 'string' && isSafeURL(value)) },
+      href: { default:null, validate: value => value === null || isSafeLinkHref(value, linkProtocols) },
       target: { default:null, validate: value => value === null || ['_blank','_self'].includes(value) },
       rel: { default:null, validate: value => value === null || typeof value === 'string' },
     },
-    parseDOM: [...assetSpec.parseDOM, {tag:linkedImageSelector, getAttrs:el => linkedImage(el) && {
+    parseDOM: [...assetSpec.parseDOM, {tag:linkedImageSelector, getAttrs:el => linkedImage(el, linkProtocols) && {
       ...imageAttrs(el.firstElementChild), href:el.getAttribute('href'), target:el.getAttribute('target'), rel:el.getAttribute('rel'),
     }}],
     toDOM: ({attrs}) => attrs.href ? ['a', {href:attrs.href,target:attrs.target,rel:attrs.rel}, imageDOM(attrs)] : imageDOM(attrs),
@@ -48,13 +49,14 @@ export const imageNodes = {
   [figure]: {
     group:'block', content:asset + ' ' + caption,
     attrs: { directusBlockAttrs: blockMetadata },
-    parseDOM:[{tag:'figure',getAttrs:el => isFigure(el) ? readBlockMetadata(el) : false}],
+    parseDOM:[{tag:'figure',getAttrs:el => isFigure(el, linkProtocols) ? readBlockMetadata(el) : false}],
     toDOM: node => ['figure',node.attrs.directusBlockAttrs ?? {},0],
   },
   [caption]: { content:'inline*', attrs: { directusBlockAttrs: blockMetadata },
-    parseDOM:[{tag:'figcaption',getAttrs:el => isFigure(el.parentElement) ? readBlockMetadata(el) : false}],
+    parseDOM:[{tag:'figcaption',getAttrs:el => isFigure(el.parentElement, linkProtocols) ? readBlockMetadata(el) : false}],
     toDOM:node => ['figcaption',node.attrs.directusBlockAttrs ?? {},0] },
-};
+});
+export const imageNodes = createImageNodes([]);
 
 export function selectedImageLink(doc, selection) {
   if (selection.kind !== 'node') return null;
