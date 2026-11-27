@@ -4,7 +4,15 @@ import { expect } from '@playwright/test';
 import { applyFormat } from './audit-block-formats.mjs';
 import { recording } from './audit-media.mjs';
 
-export async function checkMediaFormats({ api, collection, selectInterface, openItem, out, report }) {
+export async function checkMediaFormats(context) {
+  const original = (await context.api('/settings')).custom_css;
+  const setCSS = custom_css => context.api('/settings', { method: 'PATCH', body: JSON.stringify({ custom_css }) });
+  await setCSS((original ?? '') + '\n.richtext-content figure.release-figure { border-inline-start: 4px solid #256b51; }' +
+    '\n.richtext-content figcaption[data-kind="credit"] { color: #256b51; }');
+  try { await compareMedia(context); } finally { await setCSS(original); }
+}
+
+async function compareMedia({ api, collection, selectInterface, openItem, out, report }) {
   async function upload(name, type, bytes) {
     const form = new FormData();
     form.append('file', new Blob([bytes], { type }), name);
@@ -47,6 +55,8 @@ export async function checkMediaFormats({ api, collection, selectInterface, open
       await editor.locator('figcaption strong').click();
       await applyFormat(side, page, title);
     }
+    await expect(editor.locator('figure')).toHaveCSS('border-inline-start-width', '4px');
+    await expect(editor.locator('figcaption')).toHaveCSS('color', 'rgb(37, 107, 81)');
     await editor.locator('video').click({ position: { x: 2, y: 2 } });
     await applyFormat(side, page, 'Reviewed clip');
     await editor.locator(side === 'stock' ? '.media-node.audio' : '.fountain-directus-player.audio').click({ position: { x: 2, y: 2 } });

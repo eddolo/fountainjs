@@ -28,7 +28,7 @@ function fieldRuntime(spec) {
   return { schema: new Schema(spec), config: { schema: spec, plugins: [fieldCodeKeys, ...StarterKit.plugins] } };
 }
 const defaultRuntime = fieldRuntime(fieldSchema);
-const options = { ariaLabel: 'Rich text', attributes: { 'data-fountain-directus-build': __FOUNTAIN_DIRECTUS_BUILD__ } };
+const options = { ariaLabel: 'Rich text', className: 'richtext-content', attributes: { 'data-fountain-directus-build': __FOUNTAIN_DIRECTUS_BUILD__ } };
 
 function fieldValue(doc, output) {
   const sole = doc.childCount === 1 ? doc.child(0) : null;
