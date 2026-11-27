@@ -39,6 +39,21 @@ The [paired run with reopened editor captures](../../artifacts/directus-handover
 
 In the default desktop theme, the reopened heading, body, bold text and paragraph gaps matched stock on all nine recorded measurements. The same audit exercised a nullable HTML field in both editors. Two Enter presses preserved the intervening empty paragraph through save and reopen. Clearing the whole field saved `null`. Reopening that field and entering only U+200B preserved the character in the stored HTML.
 
+## Local qualification for the HTML field
+
+The candidate is `868171f` for Directus 12.7.0 on desktop Chromium. Qualification uses the existing paired suite of 57 workflows. Each receipt must identify the same Directus image, stock editor chunk, Chromium version, and installed Fountain build. A workflow counts when its assertions complete on that candidate.
+
+**Current coverage is 16 of 57.** The first bounded batch passed 15 workflows through `checkCustomFormats`. The extension-settings workflow passed independently on the same bundle digest, Directus image, stock editor chunk and Chromium version. The other 41 workflows still need a result on this build. [First batch](../../artifacts/directus-handover/2e3b08cf-02eb-4b1c-bd93-3454dafca0ad/report.json) · [Matching extension-settings receipt](../../artifacts/directus-handover/66de968f-50cd-43b6-b970-d18da1cc75b5/report.json)
+
+| Gate | Required evidence |
+| --- | --- |
+| Installation and rollback | The recorded bundle loads in Data Studio. The same stored item reopens after a Directus restart and remains editable after restoring the stock interface. |
+| Editing and stored HTML | The paired suite covers built-in toolbar behavior, editable structure, clipboard, formatting, links, images, media and supported legacy field options. Writes preserve supported markup. The source review flow protects HTML the editor cannot reproduce. |
+| Asset access and review | The role checks verify asset access, revocation, read-only fields and configured tokens. The app workflows cover revisions, version publication and conflicts, public preview, shared drafts and field handoff. |
+| Recovery | Authors can undo and redo relevant edits, reopen saved items, recover drafts and continue editing after switching back to stock. |
+
+Custom Rules for per-file permissions require an entitled Directus instance. Private and named-draft previews require the application's own reader authorization. Third-party extensions with custom commands or specialized views require a corresponding adapter. Hosted staging and physical-device checks need those environments.
+
 ## Configure an HTML field toolbar
 
 In Data Studio, open **Settings → Data Model**, select the collection and open its Fountain HTML field. On the **Interface** tab, use **Toolbar** to select controls, then save. The default includes Bold, Italic, Underline, Heading 1–3, numbered lists, bulleted lists, Clear formatting, Block quote, Link, Image, Horizontal rule, Edit HTML source and Full screen. Administrators can also enable Heading 4–6, Strikethrough, Subscript, Superscript, Inline code, Unlink, Undo and Redo. An empty selection of controls leaves the field editable.
