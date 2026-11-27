@@ -319,3 +319,14 @@ byte counts do not establish a cause or waive either failure. Retention checks
 pass. Aggregate budgets remain red by 19.7 KiB ESM / 15.1 KiB CommonJS; individual
 limits and CSS pass. See `artifacts/code-label-verification-20261104.json`.
 Fresh complete CI, performance diagnosis and broader production work remain open.
+
+## Bundle literal compaction checkpoint
+
+Build source `9e578e4` shares repeated ESM string literals and improves the existing CommonJS alias cost estimate. The ESM transform skips hoisted function declarations to preserve cyclic imports and keeps directives and tree-shaking annotations attached to their code. Source maps still reach the original TypeScript.
+
+| Aggregate runtime code | Before | After | Limit |
+| --- | ---: | ---: | ---: |
+| ESM | 1,733,488 B | 1,724,439 B | 1,731,840 B |
+| CommonJS | 1,515,426 B | 1,506,176 B | 1,513,472 B |
+
+The existing aggregate, individual entry and CSS checks pass. The package smoke test passes in ESM and CommonJS, including consumer tree shaking. The Node declarations-only boundary check, local workerd smoke test and eight compactor tests also pass. The table measures emitted bytes.

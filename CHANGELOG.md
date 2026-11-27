@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Share repeated bundle literals to reduce the distributed ESM and CommonJS code.
+- Clear all marks from a text selection or wrap selected blocks in a schema-defined container with one undoable command.
+- Import an existing DOM body with `HTMLImporter.parseBody`. Schema extensions can retain attributes on imported containers, own a mark’s HTML formatting, and register application link protocols. Use `isSafeLinkHref` to check destinations against the host’s link policy.
+- Set `readOnly` on the Vue document field to keep its content available for selection and copying while preventing edits.
+
 ## 0.5.0-beta.5 — 2026-11-22
 
 - Display invalid chart axis ranges inline. Firefox users can correct a value and apply it with the next click.
