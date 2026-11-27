@@ -9,7 +9,7 @@ export async function checkDirection({ api, collection, selectInterface, openIte
   const results = report.direction = {};
   for (const side of ['stock', 'fountain']) {
     await selectInterface(side === 'stock' ? 'input-rich-text-html' : 'fountain-rich-text-html',
-      { toolbar: ['ltr', 'rtl', 'undo', 'redo'] });
+      { toolbar: ['ltr rtl', 'undo', 'redo'] });
     const rec = await api('/items/' + collection, { method: 'POST', body: JSON.stringify({ body: initial }) });
     const resource = '/items/' + collection + '/' + rec.id;
     const route = '/admin/content/' + collection + '/' + rec.id;

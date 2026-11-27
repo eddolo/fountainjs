@@ -4,7 +4,7 @@ import { expect } from '@playwright/test';
 const col = '<col style="min-width: 25px;">';
 const source = '<table style="min-width: 50px;"><colgroup>' + col + col + '</colgroup><tbody>'
   + '<tr><th colspan="2" rowspan="1"><p>Delivery estimate</p></th></tr>'
-  + '<tr><td colspan="1" rowspan="1"><p>Stage</p></td><td colspan="1" rowspan="1"><p>Draft</p></td></tr></tbody></table>';
+  + '<tr><td colspan="1" rowspan="1"><p>Stage</p></td><td colspan="1" rowspan="1"><p>Draft</p></td></tr></tbody></table><p>Delivery notes</p>';
 const edited = source.replace('Draft', 'Draft ready');
 
 export async function checkTableGuides({ api, collection, selectInterface, openItem, out, report }) {

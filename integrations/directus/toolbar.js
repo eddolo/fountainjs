@@ -136,6 +136,7 @@ export const toolbarOption = {
   meta: {
     interface: 'select-multiple-dropdown',
     options: { choices: [...Array.from(actions, ([value, action]) => ({ value, text: action.label })),
+      { value: 'ltr rtl', text: '$t:wysiwyg_options.directionality' },
       ...Object.entries(alignmentChoices).map(([value, text]) => ({ value, text }))] },
   },
 };
@@ -155,7 +156,8 @@ export const FieldToolbar = defineComponent({
     // in place, while a field opened read-only starts without a toolbar.
     const showToolbar = computed(previous => !props.disabled || previous === true);
     return () => {
-      const keys = [...new Set(props.buttons ?? defaultToolbar)].filter(key => actions.has(key) || Object.hasOwn(alignmentChoices, key));
+      const configured = (props.buttons ?? defaultToolbar).flatMap(key => key === 'ltr rtl' ? ['ltr', 'rtl'] : [key]);
+      const keys = [...new Set(configured)].filter(key => actions.has(key) || Object.hasOwn(alignmentChoices, key));
       const alignKeys = keys.filter(key => Object.hasOwn(alignmentChoices, key));
       if (!showToolbar.value || !keys.length || !state.value) return null;
       return h('div', { class: 'fountain-directus-toolbar', role: 'group', 'aria-label': 'Rich text formatting' },
