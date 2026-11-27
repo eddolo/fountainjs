@@ -382,4 +382,18 @@ With Directus collaborative editing enabled, two authors can open the same item 
 
 Build with `node integrations/directus/build.mjs`, then run `node integrations/directus/audit-stock.mjs --two-authors`. On Directus 12.7.0, two admin-role accounts used separate Chromium sessions. The test checked the visible drafts against the still-unchanged database before Save, then compared the exact stored HTML and section in both editors. The section input moved zero pixels when the body locked. Stock reopened both saved fields after rollback. This exercises Directus’s WebSocket field locking and handoff. [Build and results](../../artifacts/directus-handover/1691696a-b484-428b-913d-b956f6d1f8c2/report.json) · [Fountain form](../../artifacts/directus-handover/1691696a-b484-428b-913d-b956f6d1f8c2/fountain-shared-draft.png) · [Stock form](../../artifacts/directus-handover/1691696a-b484-428b-913d-b956f6d1f8c2/stock-shared-draft.png)
 
-Visual editing of extension-defined HTML, further media controls, other stock toolbar actions, additional permission scenarios and the broader item lifecycle remain open.
+## Compatibility gaps for existing HTML fields
+
+The Fountain adapter exposes all 48 built-in toolbar choices registered by Directus 12.7.0 and uses the same 16 default choices in the same order. Those counts cover toolbar configuration. The workflow reports above identify the behaviors tested for each control. [Stock registration](https://github.com/directus/directus/blob/3e3bdddd20bc5f80200452d2b1aad4e3029c95e4/app/src/interfaces/input-rich-text-html/index.ts) · [Stock defaults](https://github.com/directus/directus/blob/3e3bdddd20bc5f80200452d2b1aad4e3029c95e4/app/src/interfaces/input-rich-text-html/toolbar-default.ts)
+
+Check the field’s existing interface options before switching it to Fountain.
+
+| Existing field configuration | Current migration status |
+| --- | --- |
+| `keepInlineStyles`, `keepWrapperElements`, `keepFormElements`, `keepLegacyAttributes` | Open. Fountain handles specific formats described above. Projects relying on these general preservation settings still need visual editing and round-trip support. Source review lets an author keep the original HTML when conversion would change it. |
+| `noContainerParagraphs` | Open. Projects that store bare list-item or table-cell content need the same HTML shape after an ordinary edit. |
+| `extensionOptions` | Open. The tested contributed mark and callout use explicit Fountain bindings. Field-specific settings for installed Directus extensions need a matching binding and verification. |
+| `imageToken` | Open. Projects relying on a configured asset token need matching image and media URL behavior. The file-picker checks cover the signed-in account’s permissions. |
+| Per-file permission rules | Needs verification on a Directus instance with the Custom Rules entitlement. The local permission results above cover collection-level file access. |
+
+Directus itself treats the earlier `tinymceOverrides` setting as deprecated and ignores it. [Pinned field behavior](https://github.com/directus/directus/blob/3e3bdddd20bc5f80200452d2b1aad4e3029c95e4/app/src/interfaces/input-rich-text-html/input-rich-text-html.vue)
