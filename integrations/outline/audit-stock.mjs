@@ -307,7 +307,9 @@ try {
     const url = new URL(document.url, outline);
     await peer.page.goto(url.href);
     const stock = peer.page.locator('.ProseMirror[contenteditable=true]');
-    await expect(stock.locator('p')).toHaveText(original, { timeout: 20_000 });
+    const stockParagraphs = async () => Promise.all((await stock.locator('p').all()).map(stockParagraphText));
+    const stockMark = tag => stockParagraphText(stock.locator(tag));
+    await expect.poll(stockParagraphs, { timeout: 20_000 }).toEqual(original);
     url.searchParams.set('editor', 'fountain');
     await author.page.goto(url.href);
     const fountain = author.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
@@ -316,7 +318,7 @@ try {
     const panel = fountain.getByRole('search', { name: 'Find and replace' });
 
     report.stage = 'find three matches, navigate and replace one formatted match';
-    await body.getByText(original[0]).click();
+    await body.locator('p').first().click();
     await author.page.keyboard.press('Control+f');
     const find = panel.getByRole('searchbox', { name: 'Find text' });
     await expect(find).toBeFocused();
@@ -334,14 +336,14 @@ try {
     await author.page.screenshot({ path: join(out, 'fountain-find-and-replace.png') });
     await panel.getByRole('button', { name: 'Replace', exact: true }).click();
     await expect(body.locator('strong')).toHaveText('ready');
-    await expect(stock.locator('strong')).toHaveText('ready');
+    await expect.poll(() => stockMark('strong')).toBe('ready');
     await expect(panel.locator('output')).toHaveText('1 of 2 matches');
 
     report.stage = 'replace both remaining matches and undo the batch while retaining a peer edit';
     await panel.getByRole('button', { name: 'Replace all', exact: true }).click();
     await expect(panel.locator('output')).toHaveText('No matches');
-    await expect(stock.locator('p')).toHaveText(['İpek marked ready and ready now.', 'The ready approval is here.']);
-    await expect(stock.locator('em')).toHaveText('ready');
+    await expect.poll(stockParagraphs).toEqual(['İpek marked ready and ready now.', 'The ready approval is here.']);
+    await expect.poll(() => stockMark('em')).toBe('ready');
     await stock.locator('p').last().click();
     await peer.page.keyboard.press('End');
     await peer.page.keyboard.insertText(' Peer note.');
@@ -350,10 +352,10 @@ try {
     await panel.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(body).toBeFocused();
     await author.page.keyboard.press('Control+z');
-    await expect(stock.locator('p')).toHaveText(['İpek marked ready and pending now.', 'The pending approval is here. Peer note.']);
-    await expect(stock.locator('strong')).toHaveText('ready');
+    await expect.poll(stockParagraphs).toEqual(['İpek marked ready and pending now.', 'The pending approval is here. Peer note.']);
+    await expect.poll(() => stockMark('strong')).toBe('ready');
     await author.page.keyboard.press('Control+Shift+z');
-    await expect(stock.locator('p')).toHaveText(['İpek marked ready and ready now.', expected]);
+    await expect.poll(stockParagraphs).toEqual(['İpek marked ready and ready now.', expected]);
     await expect.poll(() => hasEdit(author), { timeout: 30_000 }).toBe(true);
     report.findAndReplace = { keyboardOpened: true, matchCase: true, navigationWraps: true, singleReplace: true,
       replaceAll: true, stockPeerSawEdits: true, oneStepUndo: true, preservedMarksAndPeerText: true, redo: true };

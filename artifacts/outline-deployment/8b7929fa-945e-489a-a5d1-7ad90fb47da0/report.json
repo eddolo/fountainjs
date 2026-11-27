@@ -1,0 +1,232 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "e1ececca48c60f466c55c35ef5fac612b7438f6bf44f080b97ce2eafba9cf5dc",
+    "bundleSHA256": "67f2ffce79be5a7057527030fdd9a7206aaaec7193073bd5481800cf59f4a666",
+    "frontendSHA256": "f09d55fbb66b8f526b32ede6579035e50b0f534b5b7ac8b58e3c5b44627babe4",
+    "source": "b348a01e6b51d845846036651e49e3f2f195b2a9",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "browser": "151.0.7922.34",
+  "findAndReplace": {
+    "keyboardOpened": true,
+    "matchCase": true,
+    "navigationWraps": true,
+    "singleReplace": true,
+    "replaceAll": true,
+    "stockPeerSawEdits": true,
+    "oneStepUndo": true,
+    "preservedMarksAndPeerText": true,
+    "redo": true
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "İpek marked ",
+            "type": "text"
+          },
+          {
+            "text": "ready",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          },
+          {
+            "text": " and ready now.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "The ",
+            "type": "text"
+          },
+          {
+            "text": "ready",
+            "type": "text",
+            "marks": [
+              {
+                "type": "em"
+              }
+            ]
+          },
+          {
+            "text": " approval is here. Peer note.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "İpek marked ",
+            "type": "text"
+          },
+          {
+            "text": "ready",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          },
+          {
+            "text": " and ready now.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "The ",
+            "type": "text"
+          },
+          {
+            "text": "ready",
+            "type": "text",
+            "marks": [
+              {
+                "type": "em"
+              }
+            ]
+          },
+          {
+            "text": " approval is here. Peer note.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "BQHptduxCwCEnZy5nAhFCyBQZWVyIG5vdGUuDp2cuZwIAMTkjd7wBR7kjd7wBR8NxLBwZWsgbWFya2VkIMGdnLmcCAvkjd7wBR8HxJ2cuZwIEuSN3vAFHwUgYW5kIMGdnLmcCBfkjd7wBR8HxJ2cuZwIHuSN3vAFHwQgbm93wZ2cuZwIC52cuZwIDAHBnZy5nAgSnZy5nAgTAYejiJPqBgoDCXBhcmFncmFwaAcAnZy5nAglBgQAnZy5nAgmBFRoZSCBnZy5nAgqAYGdnLmcCCsHgZ2cuZwIMgGEnZy5nAgzEiBhcHByb3ZhbCBpcyBoZXJlLgijiJPqBgAHAQdkZWZhdWx0AwdoZWFkaW5nBwCjiJPqBgAGBACjiJPqBgEGQ2hlY2tzKACjiJPqBgAFbGV2ZWwBfQIoAKOIk+oGAAljb2xsYXBzZWQBf4ejiJPqBgADCXBhcmFncmFwaAcAo4iT6gYKBgEAo4iT6gYLEQLkjd7wBQCBo4iT6gYcH4Tkjd7wBR4BLg+mnb2PAQDGnZy5nAgknZy5nAgTBnN0cm9uZwJ7fcSmnb2PAQCdnLmcCBMFcmVhZHnGpp29jwEFnZy5nAgTBnN0cm9uZwRudWxswZ2cuZwIM52cuZwINAHBpp29jwEHnZy5nAg0BcGmnb2PAQydnLmcCDQBwZ2cuZwIHp2cuZwIHwXBnZy5nAgXnZy5nAgYB8GdnLmcCCqdnLmcCCsBwZ2cuZwIK52cuZwILAfBnZy5nAgynZy5nAgzAcadnLmcCDOmnb2PAQcCZW0Ce33Epp29jwEHpp29jwEIBXJlYWR5xqadvY8BDKadvY8BDQJlbQRudWxsxJ2cuZwIHqadvY8BDgVyZWFkeQSdnLmcCAQMBxgHIwIrCaOIk+oGAQwR5I3e8AUBAB+mnb2PAQEHHA=="
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "text": "Checks",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "İpek marked ",
+              "type": "text"
+            },
+            {
+              "text": "ready",
+              "type": "text",
+              "marks": [
+                {
+                  "type": "strong"
+                }
+              ]
+            },
+            {
+              "text": " and ready now.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "The ",
+              "type": "text"
+            },
+            {
+              "text": "ready",
+              "type": "text",
+              "marks": [
+                {
+                  "type": "em"
+                }
+              ]
+            },
+            {
+              "text": " approval is here. Peer note.",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}
