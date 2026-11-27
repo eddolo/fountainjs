@@ -3,35 +3,64 @@ import { isTableColumnWidth } from '../../src/core/table-column-width';
 import { insertStandaloneBlock } from './horizontal-rule';
 import { renderDOMOutputSpec } from '../../src/core/exporters/html-exporter';
 import { blockMetadata, isBlockMetadata, readBlockMetadata } from './block-formats';
+import { cellLegacyNames, legacyAttribute, readLegacyAttributes, rowLegacyNames, tableLegacyNames } from './legacy-attributes';
 
 // TableKit stores an explicit colgroup and cell spans even for an unsized table.
 // Limit the custom import rules to that dialect. Ordinary Fountain HTML keeps
 // its original projection, and the field's exact-source comparison still applies.
-const tableSelector = 'table[style]:has(> colgroup + tbody)';
-function stockTableAttributes(table) {
-  const [cols, body] = table.children;
-  if (table.getAttributeNames().some(name => name !== 'style' && !isBlockMetadata(name)) || !/^(min-width|width): \d+(?:\.\d+)?px;$/.test(table.getAttribute('style'))
-    || table.children.length !== 2 || cols.tagName !== 'COLGROUP' || body.tagName !== 'TBODY'
-    || cols.attributes.length || body.attributes.length
-    || Array.from(cols.children).some(col => col.tagName !== 'COL' || col.attributes.length !== 1 ||
-      !/^(min-width|width): \d+(?:\.\d+)?px;$/.test(col.getAttribute('style')))
-    || Array.from(body.children).some(row => row.tagName !== 'TR' || row.getAttributeNames().some(name => !isBlockMetadata(name)) ||
-      Array.from(row.children).some(cell => !['TH','TD'].includes(cell.tagName) ||
-        cell.getAttributeNames().some(name => !cellAttribute(name))))) return false;
-  return { directusGrid: true, ...readBlockMetadata(table) };
-}
-const cellAttribute = name => ['rowspan', 'colspan', 'colwidth'].includes(name) || isBlockMetadata(name);
-const cellRule = tag => ({
-  tag: tableSelector + ' > tbody > tr > ' + tag,
-  getAttrs(element) {
-    const colspan = element.colSpan, rowspan = element.rowSpan;
-    const raw = element.getAttribute('colwidth');
-    const colwidth = raw === null ? null : raw.split(',').map(Number);
-    if (colwidth && (colwidth.length !== colspan || !colwidth.every(isTableColumnWidth))) return false;
-    if (element.getAttributeNames().some(name => !cellAttribute(name))) return false;
-    return { colspan, rowspan, colwidth, ...readBlockMetadata(element) };
-  },
+const gridSelector = 'table[style]:has(> colgroup + tbody)';
+const gridWidthStyle = /^(min-width|width): \d+(?:\.\d+)?px;$/;
+const textAlignments = ['left', 'center', 'right'];
+const readCellAlign = element => /^text-align: (left|center|right);$/.exec(element.getAttribute('style'))?.[1];
+const cellPresentation = new WeakMap();
+const additionalAttributes = (element, legacyNames) => ({
+  ...readBlockMetadata(element),
+  ...(legacyNames && readLegacyAttributes(element, legacyNames)),
 });
+const outputAttributes = node => ({
+  ...node.attrs.directusBlockAttrs,
+  ...(node.type.spec.attrs?.directusLegacyAttrs?.validate(node.attrs.directusLegacyAttrs) && node.attrs.directusLegacyAttrs),
+});
+
+export function prepareLegacyTableCells(body) {
+  for (const cell of body.querySelectorAll('td,th')) {
+    const directusCellAlign = readCellAlign(cell);
+    if (!cell.hasAttribute('align') && !directusCellAlign) continue;
+    cellPresentation.set(cell, { ...readLegacyAttributes(cell, cellLegacyNames), directusCellAlign });
+    // The table cell owns these attributes. Prevent ordinary paragraph import
+    // from materializing them again on each descendant text block.
+    cell.removeAttribute('align');
+    if (directusCellAlign) cell.removeAttribute('style');
+  }
+}
+
+function stockTableAttributes(table, keepLegacy) {
+  const [first, second] = table.children;
+  const hasGrid = first?.localName === 'colgroup';
+  const body = hasGrid ? second : first;
+  if (body?.localName !== 'tbody' || body.attributes.length
+    || table.children.length !== (hasGrid ? 2 : 1)
+    || table.getAttributeNames().some(name => name !== 'style' && !isBlockMetadata(name) && !(keepLegacy && tableLegacyNames.has(name)))) return false;
+  if (hasGrid && (!gridWidthStyle.test(table.getAttribute('style')) || first.attributes.length
+    || Array.from(first.children).some(col => col.localName !== 'col' || col.attributes.length !== 1
+      || !gridWidthStyle.test(col.getAttribute('style'))))) return false;
+  if (Array.from(body.children).some(row => row.localName !== 'tr'
+    || row.getAttributeNames().some(name => !isBlockMetadata(name) && !(keepLegacy && rowLegacyNames.has(name)))
+    || Array.from(row.children).some(cell => !['th', 'td'].includes(cell.localName) || !readStockCell(cell, keepLegacy)))) return false;
+  return { directusGrid: true, ...additionalAttributes(table, keepLegacy && tableLegacyNames) };
+}
+
+function readStockCell(element, keepLegacy) {
+  const colspan = element.colSpan, rowspan = element.rowSpan;
+  const raw = element.getAttribute('colwidth');
+  const colwidth = raw === null ? null : raw.split(',').map(Number);
+  if (colwidth && (colwidth.length !== colspan || !colwidth.every(isTableColumnWidth))) return false;
+  const align = keepLegacy ? readCellAlign(element) : undefined;
+  if (element.getAttributeNames().some(name => !['rowspan', 'colspan', 'colwidth'].includes(name) && !isBlockMetadata(name)
+    && !(keepLegacy && cellLegacyNames.has(name)) && !(align && name === 'style'))) return false;
+  return { colspan, rowspan, colwidth, ...additionalAttributes(element, keepLegacy && cellLegacyNames),
+    ...(align && { directusCellAlign: align }), ...(keepLegacy && cellPresentation.get(element)) };
+}
 const nodes = StarterKit.schema.nodes;
 function firstRowWidths(table) {
   return table.child(0).content.flatMap(cell =>
@@ -42,8 +71,11 @@ const gridWidth = widths => (widths.every(Boolean) ? 'width' : 'min-width') + ':
 const columnStyle = col => (col ? 'width: ' + col : 'min-width: 25') + 'px;';
 
 // Keep the existing resize handle and editable content DOM mounted on update.
-function fieldCell(spec, tag) {
-  return { ...spec, attrs: { ...spec.attrs, directusBlockAttrs: blockMetadata }, parseDOM: [cellRule(tag)],
+function fieldCell(spec, selector, keepLegacy) {
+  return { ...spec, attrs: { ...spec.attrs, directusBlockAttrs: blockMetadata,
+    ...(keepLegacy && { directusLegacyAttrs: legacyAttribute(cellLegacyNames),
+      directusCellAlign: { default: undefined, validate: value => value === undefined || textAlignments.includes(value) } }) },
+    parseDOM: [{ tag: selector, getAttrs: element => readStockCell(element, keepLegacy) }],
     nodeView: class extends spec.nodeView {
       constructor(node, view, path) {
         super(node, view, path);
@@ -54,38 +86,63 @@ function fieldCell(spec, tag) {
         this.syncMetadata(node);
         return true;
       }
+      updateDocument() {
+        super.updateDocument();
+        this.applyPresentation();
+      }
       syncMetadata(node) {
-        const next = node.attrs.directusBlockAttrs;
-        if (next === this.metadata) return;
+        const next = outputAttributes(node);
         for (const key of Object.keys(this.metadata ?? {})) {
-          if (!next || !Object.hasOwn(next, key)) this.dom.removeAttribute(key);
+          if (!Object.hasOwn(next, key)) this.dom.removeAttribute(key);
         }
-        for (const [key, value] of Object.entries(next ?? {})) this.dom.setAttribute(key, value);
+        for (const [key, value] of Object.entries(next)) {
+          if (this.dom.getAttribute(key) !== value) this.dom.setAttribute(key, value);
+        }
         this.metadata = next;
+        this.cellAlign = keepLegacy ? node.attrs.directusCellAlign : undefined;
+        this.applyPresentation();
+      }
+      applyPresentation() {
+        if (this.metadata?.scope !== undefined) this.dom.setAttribute('scope', this.metadata.scope);
+        if (this.cellAlign) this.dom.style.textAlign = this.cellAlign;
       }
     },
   };
 }
 
-export const tableNodes = {
-  table: { ...nodes.table, attrs: { ...nodes.table.attrs, directusGrid: { default: false }, directusBlockAttrs: blockMetadata },
-    toDOM: node => {
-      const spec = nodes.table.toDOM(node);
-      if (!node.attrs.directusGrid || hasOtherAttributes(node, ['directusGrid', 'directusBlockAttrs'])) return spec;
-      const widths = firstRowWidths(node);
-      return ['table', { ...node.attrs.directusBlockAttrs, 'data-directus-grid': 'true', style: gridWidth(widths) },
-        ['colgroup', ...widths.map(width => ['col', { style: columnStyle(width) }])], ['tbody', 0]];
+export function createTableNodes(keepLegacy = false) {
+  const tableSelector = keepLegacy ? ':is(' + gridSelector + ',table:not([style]):has(> tbody:only-child))' : gridSelector;
+  const rowSelector = tableSelector + ' > tbody > tr';
+  return {
+    table: {
+      ...nodes.table,
+      attrs: { ...nodes.table.attrs, directusGrid: { default: false }, directusBlockAttrs: blockMetadata,
+        ...(keepLegacy && { directusLegacyAttrs: legacyAttribute(tableLegacyNames) }) },
+      toDOM(node) {
+        if (!node.attrs.directusGrid || hasOtherAttributes(node, ['directusGrid', 'directusBlockAttrs', 'directusLegacyAttrs']))
+          return nodes.table.toDOM(node);
+        const widths = firstRowWidths(node);
+        return ['table', { ...outputAttributes(node), 'data-directus-grid': 'true', style: gridWidth(widths) },
+          ['colgroup', ...widths.map(width => ['col', { style: columnStyle(width) }])], ['tbody', 0]];
+      },
+      parseDOM: [{ tag: tableSelector, contentElement: ':scope > tbody', getAttrs: element => stockTableAttributes(element, keepLegacy) }],
     },
-    parseDOM: [{ tag: tableSelector, contentElement: ':scope > tbody', getAttrs: stockTableAttributes }] },
-  table_row: { ...nodes.table_row, attrs: { ...nodes.table_row.attrs, directusBlockAttrs: blockMetadata },
-    toDOM: node => {
-      const spec = nodes.table_row.toDOM(node);
-      return node.attrs.directusBlockAttrs ? ['tr', { ...spec[1], ...node.attrs.directusBlockAttrs }, 0] : spec;
+    table_row: {
+      ...nodes.table_row,
+      attrs: { ...nodes.table_row.attrs, directusBlockAttrs: blockMetadata,
+        ...(keepLegacy && { directusLegacyAttrs: legacyAttribute(rowLegacyNames) }) },
+      toDOM(node) {
+        const spec = nodes.table_row.toDOM(node);
+        return ['tr', { ...spec[1], ...outputAttributes(node) }, 0];
+      },
+      parseDOM: [{ tag: rowSelector, getAttrs: element => additionalAttributes(element, keepLegacy && rowLegacyNames) }],
     },
-    parseDOM: [{ tag: tableSelector + ' > tbody > tr', getAttrs: readBlockMetadata }] },
-  table_cell: fieldCell(nodes.table_cell, 'td'),
-  table_header: fieldCell(nodes.table_header, 'th'),
-};
+    table_cell: fieldCell(nodes.table_cell, rowSelector + ' > td', keepLegacy),
+    table_header: fieldCell(nodes.table_header, rowSelector + ' > th', keepLegacy),
+  };
+}
+
+export const tableNodes = createTableNodes();
 
 function hasOtherAttributes(node, allowed) {
   return Object.entries(node.attrs).some(([key, value]) =>
@@ -93,19 +150,21 @@ function hasOtherAttributes(node, allowed) {
 }
 
 export function renderDirectusTable(table, renderBlock) {
-  if (!table.attrs.directusGrid || hasOtherAttributes(table, ['directusGrid', 'directusBlockAttrs'])) return;
+  if (!table.attrs.directusGrid || hasOtherAttributes(table, ['directusGrid', 'directusBlockAttrs', 'directusLegacyAttrs'])) return;
   const map = TableMap.create(table);
-  if (!map.valid || table.content.some(row => hasOtherAttributes(row, ['directusBlockAttrs']) || row.content.some(cell =>
-    hasOtherAttributes(cell, ['colspan', 'rowspan', 'colwidth', 'scope', 'directusBlockAttrs'])))) return;
+  if (!map.valid || table.content.some(row => hasOtherAttributes(row, ['directusBlockAttrs', 'directusLegacyAttrs']) || row.content.some(cell =>
+    hasOtherAttributes(cell, ['colspan', 'rowspan', 'colwidth', 'scope', 'directusBlockAttrs', 'directusLegacyAttrs', 'directusCellAlign'])))) return;
   const widths = firstRowWidths(table);
   const columns = widths.map(col => '<col style="' + columnStyle(col) + '">').join('');
-  const rows = table.content.map(row => renderDOMOutputSpec(['tr', row.attrs.directusBlockAttrs ?? {}, 0], row.content.map(cell => {
+  const rows = table.content.map(row => renderDOMOutputSpec(['tr', outputAttributes(row), 0], row.content.map(cell => {
     const tag = cell.type.name === 'table_header' ? 'th' : 'td';
     const { colspan, rowspan, colwidth } = cell.attrs;
-    const attrs = { ...cell.attrs.directusBlockAttrs, colspan, rowspan, colwidth: colwidth?.join(',') };
+    const align = cell.attrs.directusCellAlign;
+    const attrs = { ...outputAttributes(cell), colspan, rowspan, colwidth: colwidth?.join(','),
+      ...(cell.type.spec.attrs.directusCellAlign && textAlignments.includes(align) && { style: 'text-align: ' + align + ';' }) };
     return renderDOMOutputSpec([tag, attrs, 0], cell.content.map((block, index) => renderBlock(block, index, cell)).join(''));
   }).join(''))).join('');
-  return renderDOMOutputSpec(['table', { ...table.attrs.directusBlockAttrs, style: gridWidth(widths) }, 0],
+  return renderDOMOutputSpec(['table', { ...outputAttributes(table), style: gridWidth(widths) }, 0],
     '<colgroup>' + columns + '</colgroup><tbody>' + rows + '</tbody>');
 }
 

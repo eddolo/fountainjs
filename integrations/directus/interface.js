@@ -2,7 +2,7 @@ import { computed, defineComponent, h, nextTick, resolveComponent, shallowRef, w
 import { Schema, StarterKit } from '../../src/index';
 import { pageBreakNode } from './page-break';
 import { commentNodes, commentPlugin } from './html-comments';
-import { tableNodes } from './tables';
+import { createTableNodes, tableNodes } from './tables';
 import { fieldCodeBlock, fieldCodeKeys } from './code-block';
 import { fontFamily } from '../../src/extensions/marks/font-family';
 import { fontSize } from '../../src/extensions/marks/font-size';
@@ -16,7 +16,7 @@ import { defaultToolbar, FieldToolbar, toolbarOption } from './toolbar';
 import { createDirectusLink, directusLink, fieldLinkProtocols, linkSelection } from './links';
 import { createImageNodes, imageNodes, imageTarget } from './images';
 import { ImageDrawer } from './image-drawer';
-import { mediaNode, mediaTarget } from './media';
+import { createMediaNode, mediaNode, mediaTarget } from './media';
 import { MediaDrawer } from './media-drawer';
 import { LinkDrawer } from './link-drawer';
 import { updateSourceText } from './source';
@@ -83,6 +83,9 @@ export default {
       { field: 'keepWrapperElements', name: '$t:interfaces.input-rich-text-html.keep_wrapper_elements', type: 'boolean',
         schema: { default_value: false }, meta: { interface: 'boolean', width: 'half',
           note: '$t:interfaces.input-rich-text-html.keep_wrapper_elements_note' } },
+      { field: 'keepLegacyAttributes', name: '$t:interfaces.input-rich-text-html.keep_legacy_attributes', type: 'boolean',
+        schema: { default_value: false }, meta: { interface: 'boolean', width: 'half',
+          note: '$t:interfaces.input-rich-text-html.keep_legacy_attributes_note' } },
       { field: 'keepLegacyEmphasisTags', name: '$t:interfaces.input-rich-text-html.keep_legacy_emphasis_tags', type: 'boolean',
         schema: { default_value: false }, meta: { interface: 'boolean', width: 'half',
           note: '$t:interfaces.input-rich-text-html.keep_legacy_emphasis_tags_note' } }] };
@@ -90,7 +93,7 @@ export default {
   component: defineComponent({
     name: 'FountainDirectusHTML',
     props: { toolbar: Array, extensions: Array, fountainMarks: [Array, String], customFormats: [Array, String], font: String, folder: String, value: String, disabled: Boolean, nonEditable: Boolean, comparisonMode: Boolean, autoSwitchToDraft: Boolean,
-      comparisonSide: String, collection: String, primaryKey: [String, Number], field: String, softLength: Number, keepLegacyEmphasisTags: Boolean, linkProtocols: Array, keepHtmlComments: Boolean, noContainerParagraphs: Boolean, keepWrapperElements: Boolean },
+      comparisonSide: String, collection: String, primaryKey: [String, Number], field: String, softLength: Number, keepLegacyEmphasisTags: Boolean, linkProtocols: Array, keepHtmlComments: Boolean, noContainerParagraphs: Boolean, keepWrapperElements: Boolean, keepLegacyAttributes: Boolean },
     emits: ['input', 'setFieldValue'],
     setup(props, { emit }) {
       const drawer = resolveComponent('v-drawer');
@@ -99,15 +102,16 @@ export default {
       const canEdit = computed(() => !props.disabled && !props.nonEditable && !props.comparisonMode);
       const formats = computed(() => buildFieldFormats(props.customFormats, props.extensions, props.fountainMarks));
       const protocols = computed(() => fieldLinkProtocols(props.linkProtocols));
-      const schemaKey = computed(() => JSON.stringify([formats.value.key, props.keepLegacyEmphasisTags, protocols.value, props.keepHtmlComments, props.noContainerParagraphs, props.keepWrapperElements]));
+      const schemaKey = computed(() => JSON.stringify([formats.value.key, props.keepLegacyEmphasisTags, protocols.value, props.keepHtmlComments, props.noContainerParagraphs, props.keepWrapperElements, props.keepLegacyAttributes]));
       const runtime = computed(() => {
         if (!formats.value.choices.length && !props.keepLegacyEmphasisTags && !protocols.value.length
-          && !props.keepHtmlComments && !props.noContainerParagraphs && !props.keepWrapperElements) return defaultRuntime;
+          && !props.keepHtmlComments && !props.noContainerParagraphs && !props.keepWrapperElements && !props.keepLegacyAttributes) return defaultRuntime;
         const nodes = { ...fieldSchema.nodes, ...(protocols.value.length && createImageNodes(protocols.value)) };
         if (formats.value.choices.some(choice => choice.block)) Object.assign(nodes, withBlockFormats(nodes));
         if (props.noContainerParagraphs || props.keepWrapperElements)
           nodes.paragraph = withContainerParagraphs(nodes.paragraph, props.noContainerParagraphs, props.keepWrapperElements);
         if (props.keepWrapperElements) nodes.html_container = directusContainerNode(true);
+        if (props.keepLegacyAttributes) Object.assign(nodes, createTableNodes(true), { directus_media: createMediaNode(true) });
         return fieldRuntime({ ...fieldSchema, marks: { ...fieldSchema.marks, link: createDirectusLink(protocols.value),
           ...(props.keepLegacyEmphasisTags && legacyEmphasisMarks), ...formats.value.marks },
           nodes: { ...nodes, ...formats.value.nodes,

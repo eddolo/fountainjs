@@ -50,7 +50,8 @@ const directusProjection = {
       return renderDirectusTable(node, (block, index, cell) =>
         writeContainerParagraph(cell, index, renderHTMLSourceFragment(block, this)));
     if (node.type.name === 'directus_page_break') return htmlCommentSource(node.attrs.marker);
-    if (node.type.name === 'directus_media' && node.attrs.tag === 'iframe') return storedMediaFrame(node.attrs);
+    if (node.type.name === 'directus_media' && node.attrs.tag === 'iframe')
+      return storedMediaFrame(node.attrs, !!node.type.spec.attrs.frameAttributeOrder);
   },
   textBlockAttributes(node, attrs) {
     if (node.attrs.directusBlockAttrs && node.type.spec.attrs?.directusBlockAttrs)
