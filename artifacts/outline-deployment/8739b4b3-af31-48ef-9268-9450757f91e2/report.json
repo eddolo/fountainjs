@@ -1,0 +1,228 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "66273437bb6b9f0be8520efa414baee4c536d81273ed9b3236d58eca2b5a308b",
+    "bundleSHA256": "6c9175cf3349698ef5f9a270f0574e7d54bfe16d09aee523ad3bea5274c487d3",
+    "frontendSHA256": "e4ffb2380af234d6055f7010c92cb08165ed11d27046c94dc30b3303cf034766",
+    "source": "88ee3efc1197ff173dbd5f1c0005521f94fc7e26",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "browser": "151.0.7922.34",
+  "embeds": {
+    "exactNativeData": true,
+    "disabledPreviewKeepsSource": true,
+    "openedStockProviderPreviews": true,
+    "frameDestinationsVerifiedWithLocalFixtures": [
+      "https://codepen.io/sample/embed/release-chart",
+      "https://www.youtube.com/embed/dQw4w9WgXcQ?modestbranding=1&start=25"
+    ],
+    "resizeUndoRedoObservedInStock": true,
+    "authoredProviderEmbed": true,
+    "invalidAuthorUrlRejected": true,
+    "stockReopenedNativeEmbeds": true
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "The release chart is attached below.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "embed",
+        "attrs": {
+          "href": "https://codepen.io/sample/pen/release-chart",
+          "width": 350,
+          "height": 215
+        },
+        "content": [
+          {
+            "text": "Existing embed metadata",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Add a training video here.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "embed",
+        "attrs": {
+          "href": "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=25",
+          "width": 340,
+          "height": 164
+        }
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Other release notes.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "The release chart is attached below.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "embed",
+        "attrs": {
+          "href": "https://codepen.io/sample/pen/release-chart",
+          "width": 350,
+          "height": 215
+        },
+        "content": [
+          {
+            "text": "Existing embed metadata",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Add a training video here.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "embed",
+        "attrs": {
+          "href": "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=25",
+          "width": 340,
+          "height": 164
+        }
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Other release notes.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "AhH7woKUDAAHAQdkZWZhdWx0AwlwYXJhZ3JhcGgHAPvCgpQMAAYEAPvCgpQMASRUaGUgcmVsZWFzZSBjaGFydCBpcyBhdHRhY2hlZCBiZWxvdy6H+8KClAwAAwVlbWJlZAcA+8KClAwmBgYA+8KClAwnBnN0cm9uZwJ7fYT7woKUDCgXRXhpc3RpbmcgZW1iZWQgbWV0YWRhdGGG+8KClAw/BnN0cm9uZwRudWxsKAD7woKUDCYEaHJlZgF3K2h0dHBzOi8vY29kZXBlbi5pby9zYW1wbGUvcGVuL3JlbGVhc2UtY2hhcnQoAPvCgpQMJgV3aWR0aAF9ngUhAPvCgpQMJgZoZWlnaHQBh/vCgpQMJgMJcGFyYWdyYXBoBwD7woKUDEQGBAD7woKUDEUaQWRkIGEgdHJhaW5pbmcgdmlkZW8gaGVyZS6H+8KClAxEAwlwYXJhZ3JhcGgHAPvCgpQMYAYEAPvCgpQMYRRPdGhlciByZWxlYXNlIG5vdGVzLgb0xMWLBwCh+8KClAxDAqj0xMWLBwEBfZcDx/vCgpQMRPvCgpQMYAMFZW1iZWQoAPTExYsHAwRocmVmAXcwaHR0cHM6Ly93d3cueW91dHViZS5jb20vd2F0Y2g/dj1kUXc0dzlXZ1hjUSZ0PTI1KAD0xMWLBwMFd2lkdGgBfZQFKAD0xMWLBwMGaGVpZ2h0AX2kAgL7woKUDAFDAfTExYsHAQAC"
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "The release chart is attached below.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "embed",
+          "attrs": {
+            "href": "https://codepen.io/sample/pen/release-chart",
+            "width": 350,
+            "height": 215
+          },
+          "content": [
+            {
+              "text": "Existing embed metadata",
+              "type": "text",
+              "marks": [
+                {
+                  "type": "strong"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Add a training video here.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "embed",
+          "attrs": {
+            "href": "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=25",
+            "width": 340,
+            "height": 164
+          }
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Other release notes.",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}
