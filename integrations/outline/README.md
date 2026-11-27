@@ -33,4 +33,21 @@ The build uses the Hocuspocus client from the pinned Outline image. The browser 
 
 On Fountain build `1170a169d539` at source commit `e8d8acb`, two separate Chromium 151.0.7922.34 sessions signed in as the same user. Fountain and stock Outline each appended text and saw the other editor’s change. The Fountain session then added a paragraph with Enter, joined it to the previous paragraph with Backspace, and typed at the join. The stock editor and authenticated API showed both paragraph structures. The API returned identical structured content before and after restart, and a fresh stock session reopened the final document. The browser check also verifies that Outline’s heading badges stay off the Fountain surface. [Comparison report](../../artifacts/outline-handover/ec3389f7-8628-4621-8fb1-d3dbd942c2f5/report.json) · [Paragraph split in Fountain](../../artifacts/outline-handover/ec3389f7-8628-4621-8fb1-d3dbd942c2f5/fountain-paragraph-split.png) · [Reopened stock editor](../../artifacts/outline-handover/ec3389f7-8628-4621-8fb1-d3dbd942c2f5/reopened-stock.png)
 
-The browser harness mounts Fountain in the document scene while the original editor remains mounted as a hidden peer in that tab. List restructuring, multiline range edits, simultaneous edits to the same text, shared undo, comment anchors, distinct-user permissions, and installation through the normal application lifecycle remain open.
+That browser harness mounts Fountain alongside a hidden stock editor. Use the installed-client workflow below to test an Outline page that mounts only Fountain for the document body.
+
+## Build and evaluate the installed Outline client
+
+Check out the pinned Outline source in `../outline-reference-1.13.0`, or pass the path to your pinned checkout as the first argument to the build command. Use the same Docker image and local test dependencies as the stock baseline.
+
+```sh
+node integrations/outline/build-host.mjs
+node integrations/outline/audit-stock.mjs --mounted artifacts/outline-host/candidate-XXXXXX
+```
+
+Use the candidate directory printed by the build. The build archives the pinned source, adds the document-body component, and compiles the client with the existing Outline image and networking disabled. The build uses Vite’s default browser target and omits build statistics because the two corresponding build-only packages are absent from the official runtime image. The source checkout stays clean.
+
+The audit mounts the candidate’s `app` directory over `/opt/outline/build/app` read-only and verifies the SHA-256 of the frontend tree. Opening a document with `?editor=fountain` loads the Fountain body on demand. Outline’s own component remains responsible for the collaboration connection and IndexedDB. The same document URL without the parameter opens stock Outline. Rollback removes the frontend mount and recreates only the Outline application container, retaining its database and storage.
+
+Build `3d763350367d` at source commit `5562af6` passed the installed-client workflow on local Chromium 151.0.7922.34. The Fountain tab had one document socket and no stock editing body. The stock tab did not request the Fountain editor bundle. Both tabs exchanged text edits and observed paragraph splits and joins. After the frontend mount was removed, a fresh stock session reopened the same URL with identical saved document data. [Installed comparison and rollback report](../../artifacts/outline-deployment/6beb7abe-3e02-45f1-901b-3c9cb0f3ae2c/report.json) · [Fountain mounted in Outline](../../artifacts/outline-deployment/6beb7abe-3e02-45f1-901b-3c9cb0f3ae2c/fountain-live-outline.png) · [Stock after rollback](../../artifacts/outline-deployment/6beb7abe-3e02-45f1-901b-3c9cb0f3ae2c/reopened-stock.png)
+
+List restructuring, multiline range edits, simultaneous edits to the same text, shared undo, comment anchors, distinct-user permissions, and Outline’s document-level editor commands remain open.

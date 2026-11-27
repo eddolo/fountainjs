@@ -178,10 +178,13 @@ try {
     assert.ok(actor.collaborationToken, 'Expected the collaboration token issued to the browser session');
     const url = new URL(document.url, outline);
     let openSockets = 0, peakSockets = 0;
+    const socketPaths = new Set();
     if (mounted) {
       url.searchParams.set('editor', 'fountain');
       actor.page.on('websocket', socket => {
-        if (new URL(socket.url()).pathname !== '/collaboration') return;
+        const path = new URL(socket.url()).pathname;
+        socketPaths.add(path);
+        if (path !== '/collaboration' && !path.startsWith('/collaboration/')) return;
         peakSockets = Math.max(peakSockets, ++openSockets);
         socket.on('close', () => { openSockets--; });
       });
@@ -271,7 +274,9 @@ try {
     await actor.page.screenshot({ path: join(out, 'fountain-live-outline.png') });
     report.handover = { fountainToStock: true, stockToFountain: true, sameAccountSeparateBrowserSessions: true };
     if (mounted) {
-      assert.equal(peakSockets, 1);
+      report.stage = 'verify connection ownership and lazy loading';
+      report.socketPaths = [...socketPaths];
+      assert.equal(peakSockets, 1, 'Expected a single live document socket');
       assert.equal(stockRequests.has(fountainAsset), false, 'The stock tab should not download the Fountain editor');
       report.hostMount = { noStockBodyInFountainTab: true, peakDocumentSockets: peakSockets, stockDidNotRequestFountain: true };
     }
