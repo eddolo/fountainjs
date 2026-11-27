@@ -265,3 +265,19 @@
   letter-spacing: 0.05em;
 }
 .fountain-directus-field .directus-page-break[data-fountain-selected-node] { outline: 2px solid var(--theme--primary); }
+.fountain-directus-field .directus-html-comment { display: none; }
+.fountain-directus-field[data-show-comments] .directus-html-comment {
+  display: inline-block;
+  max-inline-size: 100%;
+  overflow: hidden;
+  padding-inline: .375em;
+  border-radius: var(--theme--border-radius);
+  background: var(--theme--background-normal);
+  color: var(--theme--foreground-subdued);
+  font: .6875rem var(--theme--fonts--monospace--font-family, monospace);
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  white-space: nowrap;
+  user-select: none;
+}
+.fountain-directus-field[data-show-comments] div.directus-html-comment { display: block; inline-size: fit-content; }

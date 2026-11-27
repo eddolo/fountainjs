@@ -145,8 +145,8 @@ export const toolbarOption = {
 
 export const FieldToolbar = defineComponent({
   name: 'FountainDirectusToolbar',
-  props: { editor: Object, buttons: Array, formats: Array, disabled: Boolean, fullscreen: Boolean, visualAid: Boolean },
-  emits: ['refocus', 'source', 'link', 'image', 'media', 'fullscreen', 'visualaid'],
+  props: { editor: Object, buttons: Array, formats: Array, disabled: Boolean, fullscreen: Boolean, visualAid: Boolean, commentsEnabled: Boolean, showComments: Boolean },
+  emits: ['refocus', 'source', 'link', 'image', 'media', 'fullscreen', 'visualaid', 'htmlcomments'],
   setup(props, { emit }) {
     const icon = resolveComponent('v-icon');
     const state = useFountainState(() => props.editor);
@@ -163,6 +163,7 @@ export const FieldToolbar = defineComponent({
       const contributed = new Map((props.formats ?? []).filter(format => format.button).map(format => [format.button, format]));
       const keys = [...new Set(configured)].filter(key => actions.has(key) || Object.hasOwn(alignmentChoices, key) || contributed.has(key));
       if (styles.length) keys.push('styles');
+      if (props.commentsEnabled) keys.push('htmlcomments');
       const alignKeys = keys.filter(key => Object.hasOwn(alignmentChoices, key));
       if (!showToolbar.value || !keys.length || !state.value) return null;
       return h('div', { class: 'fountain-directus-toolbar', role: 'group', 'aria-label': 'Rich text formatting' },
@@ -236,8 +237,8 @@ export const FieldToolbar = defineComponent({
             label: binding.title, icon: 'extension',
             pressed: (editor, blocks) => binding.container ? blocks.has(binding.name) : isMarkActive(editor, binding.name),
             run: editor => binding.container ? toggleBlockWrapper(editor, binding.name) : toggleMark(editor, binding.name),
-          } : actions.get(key);
-          const pressed = key === 'fullscreen' ? props.fullscreen : key === 'visualaid' ? props.visualAid : action.pressed?.(props.editor, structures.value);
+          } : key === 'htmlcomments' ? { label: 'Show HTML comments', icon: 'comment' } : actions.get(key);
+          const pressed = key === 'htmlcomments' ? props.showComments : key === 'fullscreen' ? props.fullscreen : key === 'visualaid' ? props.visualAid : action.pressed?.(props.editor, structures.value);
           return h('button', {
             key, type: 'button', title: action.label, 'aria-label': action.label,
             'aria-pressed': pressed, disabled: props.disabled || (action.available && !action.available(props.editor, structures.value)),
@@ -250,7 +251,7 @@ export const FieldToolbar = defineComponent({
                 clipboardStatus.value = await clipboardAction(key, props.editor, surface);
                 return;
               }
-              if (key === 'fullscreen' || key === 'visualaid') { emit(key); return; }
+              if (key === 'fullscreen' || key === 'visualaid' || key === 'htmlcomments') { emit(key); return; }
               if (key === 'code') { emit('source'); return; }
               if (key === 'customImage') { emit('image'); return; }
               if (key === 'customMedia') { emit('media'); return; }

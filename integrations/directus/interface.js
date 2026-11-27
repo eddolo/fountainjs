@@ -1,6 +1,7 @@
 import { computed, defineComponent, h, nextTick, resolveComponent, shallowRef, watch, watchEffect } from 'vue';
 import { Schema, StarterKit } from '../../src/index';
 import { pageBreakNode } from './page-break';
+import { commentNodes, commentPlugin } from './html-comments';
 import { tableNodes } from './tables';
 import { fieldCodeBlock, fieldCodeKeys } from './code-block';
 import { fontFamily } from '../../src/extensions/marks/font-family';
@@ -26,7 +27,8 @@ import { directedTextBlocks, inspectFieldHTML, serializeField as serialize } fro
 
 const fieldSchema = { ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...tableNodes, ...directedTextBlocks, ...imageNodes, code_block: fieldCodeBlock, directus_media:mediaNode, directus_page_break:pageBreakNode }, marks: { ...StarterKit.schema.marks, ...fieldColors, link: directusLink, font_family: fontFamily, font_size: fontSize } };
 function fieldRuntime(spec) {
-  return { schema: new Schema(spec), config: { schema: spec, plugins: [fieldCodeKeys, ...StarterKit.plugins] } };
+  return { schema: new Schema(spec), config: { schema: spec, plugins: [
+    ...(spec.nodes.directus_block_comment ? [commentPlugin()] : []), fieldCodeKeys, ...StarterKit.plugins] } };
 }
 const defaultRuntime = fieldRuntime(fieldSchema);
 const options = { ariaLabel: 'Rich text', className: 'richtext-content', attributes: { 'data-fountain-directus-build': __FOUNTAIN_DIRECTUS_BUILD__ } };
@@ -69,6 +71,9 @@ export default {
       { field: 'linkProtocols', name: '$t:interfaces.input-rich-text-html.link_protocols', type: 'csv',
         meta: { interface: 'system-link-protocols', note: '$t:interfaces.input-rich-text-html.link_protocols_note',
           options: { placeholder: '$t:interfaces.input-rich-text-html.link_protocols_placeholder' } } },
+      { field: 'keepHtmlComments', name: '$t:interfaces.input-rich-text-html.keep_html_comments', type: 'boolean',
+        schema: { default_value: false }, meta: { interface: 'boolean', width: 'half',
+          note: '$t:interfaces.input-rich-text-html.keep_html_comments_note' } },
       { field: 'keepLegacyEmphasisTags', name: '$t:interfaces.input-rich-text-html.keep_legacy_emphasis_tags', type: 'boolean',
         schema: { default_value: false }, meta: { interface: 'boolean', width: 'half',
           note: '$t:interfaces.input-rich-text-html.keep_legacy_emphasis_tags_note' } }] };
@@ -76,7 +81,7 @@ export default {
   component: defineComponent({
     name: 'FountainDirectusHTML',
     props: { toolbar: Array, extensions: Array, fountainMarks: [Array, String], customFormats: [Array, String], font: String, folder: String, value: String, disabled: Boolean, nonEditable: Boolean, comparisonMode: Boolean, autoSwitchToDraft: Boolean,
-      comparisonSide: String, collection: String, primaryKey: [String, Number], field: String, softLength: Number, keepLegacyEmphasisTags: Boolean, linkProtocols: Array },
+      comparisonSide: String, collection: String, primaryKey: [String, Number], field: String, softLength: Number, keepLegacyEmphasisTags: Boolean, linkProtocols: Array, keepHtmlComments: Boolean },
     emits: ['input', 'setFieldValue'],
     setup(props, { emit }) {
       const drawer = resolveComponent('v-drawer');
@@ -85,13 +90,14 @@ export default {
       const canEdit = computed(() => !props.disabled && !props.nonEditable && !props.comparisonMode);
       const formats = computed(() => buildFieldFormats(props.customFormats, props.extensions, props.fountainMarks));
       const protocols = computed(() => fieldLinkProtocols(props.linkProtocols));
-      const schemaKey = computed(() => JSON.stringify([formats.value.key, props.keepLegacyEmphasisTags, protocols.value]));
+      const schemaKey = computed(() => JSON.stringify([formats.value.key, props.keepLegacyEmphasisTags, protocols.value, props.keepHtmlComments]));
       const runtime = computed(() => {
-        if (!formats.value.choices.length && !props.keepLegacyEmphasisTags && !protocols.value.length) return defaultRuntime;
+        if (!formats.value.choices.length && !props.keepLegacyEmphasisTags && !protocols.value.length && !props.keepHtmlComments) return defaultRuntime;
         const nodes = protocols.value.length ? { ...fieldSchema.nodes, ...createImageNodes(protocols.value) } : fieldSchema.nodes;
         return fieldRuntime({ ...fieldSchema, marks: { ...fieldSchema.marks, link: createDirectusLink(protocols.value),
           ...(props.keepLegacyEmphasisTags && legacyEmphasisMarks), ...formats.value.marks },
-          nodes: { ...(formats.value.choices.some(choice => choice.block) ? withBlockFormats(nodes) : nodes), ...formats.value.nodes } });
+          nodes: { ...(formats.value.choices.some(choice => choice.block) ? withBlockFormats(nodes) : nodes), ...formats.value.nodes,
+            ...(props.keepHtmlComments && commentNodes) } });
       });
       // Directus echoes each input as HTML. Parsing our own echo can coalesce
       // adjacent text runs and look like an external replacement, clearing undo.
@@ -123,6 +129,8 @@ export default {
       const linkRange = shallowRef(null);
       const fullscreen = shallowRef(false);
       const visualAid = shallowRef(false);
+      const showComments = shallowRef(false);
+      watch([() => props.collection, () => props.primaryKey, () => props.field, () => props.keepHtmlComments], () => { showComments.value = false; });
       watch(() => [props.collection, props.primaryKey, props.field], () => { fullscreen.value = false; visualAid.value = false; });
       watchEffect(() => {
         if (!canEdit.value || !incoming.value || !(props.toolbar ?? defaultToolbar).includes('fullscreen')) fullscreen.value = false;
@@ -188,6 +196,7 @@ export default {
       return () => h('div', { class: ['fountain-directus-field', { 'fountain-directus-fullscreen': fullscreen.value }], ...options.attributes,
         'data-field-font': props.font,
         'data-table-guides': visualAid.value || undefined,
+        'data-show-comments': showComments.value || undefined,
         onClick: event => {
           if (canEdit.value && event.target.closest?.('.fountain-editor a[href] img')) event.preventDefault();
         },
@@ -223,6 +232,8 @@ export default {
             key: JSON.stringify([props.collection, props.primaryKey, props.field]),
             editor: field.value?.editor, buttons: props.toolbar, formats: formats.value.choices, disabled: !canEdit.value, fullscreen: fullscreen.value, visualAid: visualAid.value,
             onVisualaid: () => { visualAid.value = !visualAid.value; nextTick(() => field.value?.focus()); },
+            commentsEnabled: props.keepHtmlComments, showComments: showComments.value,
+            onHtmlcomments: () => { showComments.value = !showComments.value; nextTick(() => field.value?.focus()); },
             onFullscreen: () => { fullscreen.value = !fullscreen.value; nextTick(() => field.value?.focus()); },
             onRefocus: () => field.value?.focus(), onSource: openSource, onLink: openLink, onImage: openImage,
             onMedia: () => { if (canEdit.value) selectedMedia.value = mediaTarget(field.value?.editor); },
