@@ -1,0 +1,29 @@
+{
+  "passed": true,
+  "version": "12.7.0",
+  "revision": "3e3bdddd20bc5f80200452d2b1aad4e3029c95e4",
+  "image": "directus/directus@sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "source": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review.</p>",
+  "expected": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved.</p>",
+  "imageId": "sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "fieldInterface": "input-rich-text-html",
+  "browser": "151.0.7922.34",
+  "fountain": {
+    "buildId": "db47756cc7c0c0602e4013cb715b1615cfc55823555b57f61cc122f293345de8",
+    "bundleSHA256": "98b80522fe48438bfe3b295048aa8a4500bc3aa4b4bea1b99d5db1cffab1eb90",
+    "repositoryHead": "2bea33021ef66b656aca9adbc61ecc940e0ad458"
+  },
+  "contributedMark": {
+    "extension": "editorial-review",
+    "button": "editorial-review:checked",
+    "item": 2,
+    "stock": "<p><span data-editorial-check=\"\">Release timing</span></p>",
+    "fountain": "<p><span data-editorial-check=\"\">Release timing</span></p>",
+    "rollback": "<p><span data-editorial-check=\"\">R!elease timing</span></p>"
+  },
+  "stage": "complete",
+  "editorChunk": {
+    "path": "/admin/assets/input-rich-text-html-BYwQ77hj.js",
+    "sha256": "edf141a4f2da3f48b12a590b78a32039579a6183cfa78632b33a6ed5f7aaf9f2"
+  }
+}

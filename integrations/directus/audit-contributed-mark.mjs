@@ -42,10 +42,13 @@ export async function checkContributedMark({ api, collection, selectInterface, o
     }
     await control.click();
     await expect(editor.locator(span)).toHaveText('Release timing');
+    await expect(control).toBeVisible();
+    await page.locator(side === 'stock' ? '.wysiwyg' : '.fountain-directus-field').screenshot({
+      path: join(out, side + '-contributed-mark.png'),
+    });
     await page.keyboard.press('Control+s');
     await expect.poll(saved).toBe(marked);
     results[side] = await saved();
-    await page.screenshot({ path: join(out, side + '-contributed-mark.png') });
     await context.close();
   }
   await selectInterface(fountain, { ...options, toolbar: ['undo'] });

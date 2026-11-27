@@ -87,7 +87,28 @@ In the HTML field’s **Interface** settings, give a style the title **Release f
 
 Both editors saved identical HTML for a styled inline image, a linked image with a formatted caption, native audio and video, and a titled frame. Project CSS displayed the figure border and caption color in both fields. Fountain reopened the stock item, edited the image description and video width, and retained the frame’s title and sandboxed editor preview. After rollback, both recordings played in the stock editor and a further caption edit preserved the media attributes. Run `node integrations/directus/audit-stock.mjs --media-formats` after building the adapter. [Build identities and saved HTML](../../artifacts/directus-handover/2286cbbb-e94e-4b8e-9611-262f6e0dfd71/report.json) · [Stock field](../../artifacts/directus-handover/2286cbbb-e94e-4b8e-9611-262f6e0dfd71/stock-media-formats.png) · [Fountain field](../../artifacts/directus-handover/2286cbbb-e94e-4b8e-9611-262f6e0dfd71/fountain-media-formats.png)
 
-Contributed Directus rich-text extensions have a separate integration contract and remain unverified.
+### Keep an installed extension’s inline mark editable
+
+A Directus rich-text extension can store an editorial check as `<span data-editorial-check="">…</span>`. Its stock toolbar command uses Tiptap. To give authors the same action in Fountain, configure a native mark for that saved HTML.
+
+1. In the Fountain HTML field’s **Interface** settings, keep the extension ID in **Enabled rich-text extension IDs**. For the [installed editorial review example](fixtures/editorial-review/index.js), the ID is `editorial-review`.
+2. In **Extension mark bindings**, enter the JSON below. The button key is the stock extension ID and its button key joined by a colon.
+3. Select **Editorial check** in **Toolbar** and save the field. Select text in an item and click the button to apply the mark. Click it again to remove it. Hiding the button in **Toolbar** still lets the editor read the mark on existing items.
+
+```json
+[
+  {
+    "button": "editorial-review:checked",
+    "title": "Editorial check",
+    "inline": "span",
+    "attributes": { "data-editorial-check": "" }
+  }
+]
+```
+
+This binding supports an inline mark whose command toggles fixed HTML attributes or classes. Extensions that calculate attributes, create nodes, open menus or use ProseMirror plugins need their own integration. Restore the stock interface with the extension still installed and enabled to resume using its original command. Run `node integrations/directus/audit-stock.mjs --contributed-mark` after building the adapter to exercise the handover.
+
+The matched Chromium run configured the field through the Directus API. Both editors saved the same marked text. Fountain removed and reapplied it with undo and redo, retained it when the toolbar button was hidden, and showed the original source when the field opted out. The stock editor then reopened the item and saved a change inside the mark. [Build identities and saved HTML](../../artifacts/directus-handover/4f7d95e3-2e7d-4e1c-877f-eb57085d4ace/report.json) · [Stock button and selection](../../artifacts/directus-handover/4f7d95e3-2e7d-4e1c-877f-eb57085d4ace/stock-contributed-mark.png) · [Fountain button and selection](../../artifacts/directus-handover/4f7d95e3-2e7d-4e1c-877f-eb57085d4ace/fountain-contributed-mark.png)
 
 ### Field font and selected text
 
