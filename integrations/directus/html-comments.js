@@ -17,7 +17,7 @@ export const commentNodes = {
 // A lookalike element pasted into the field cannot supply a comment payload.
 export function prepareBlockComment(comment) {
   const parent = comment.parentElement;
-  if (!parent?.matches('body,blockquote,div,section,article,aside,li,td,th') || !isHTMLCommentData(comment.data)) return;
+  if (!parent?.matches('body,blockquote,div,section,article,aside,header,footer,nav,main,li,td,th') || !isHTMLCommentData(comment.data)) return;
   if ([...parent.childNodes].some(node => node.nodeType === 3 ? node.data.trim()
     : node.nodeType === 1 && !node.matches('p,h1,h2,h3,h4,h5,h6,ol,ul,blockquote,div,section,article,aside,pre,table,figure,img,hr,video,audio'))) return;
   const marker = comment.ownerDocument.createElement('div');

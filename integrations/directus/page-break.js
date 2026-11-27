@@ -18,9 +18,9 @@ export const pageBreakNode = {
 
 export function parseFieldHTML(html, schema) {
   const comments = !!schema.nodes.html_block_comment;
-  const omitWrappers = !!schema.nodes.paragraph.spec.attrs?.directusKeepParagraph;
+  const bareParagraphTags = schema.nodes.paragraph.spec.bareParagraphTags;
   const hasMarkers = html.includes('<!--') && (comments || html.includes('pagebreak'));
-  if (!hasMarkers && !omitWrappers) return HTMLImporter.parse(html, schema);
+  if (!hasMarkers && !bareParagraphTags) return HTMLImporter.parse(html, schema);
   // Directus values are fragments. Start in the body so a leading marker
   // stays in the field. Inspect comment nodes, never attribute or code text.
   const body = new DOMParser().parseFromString('<body>' + html, 'text/html').body;
@@ -31,7 +31,7 @@ export function parseFieldHTML(html, schema) {
     if ((comments || isMarker(comment.data)) && comment.parentElement?.namespaceURI === body.namespaceURI &&
         !comment.parentElement.closest('pre,code,template,textarea,script,style')) markers.push(comment);
   }
-  if (!markers.length && !omitWrappers) return HTMLImporter.parse(html, schema);
+  if (!markers.length && !bareParagraphTags) return HTMLImporter.parse(html, schema);
   for (const comment of markers) {
     if (!isMarker(comment.data)) { prepareBlockComment(comment); continue; }
     const placeholder = doc.createElement('div');
@@ -39,7 +39,7 @@ export function parseFieldHTML(html, schema) {
     placeholder.setAttribute('data-directus-marker', comment.data);
     comment.replaceWith(placeholder);
   }
-  if (omitWrappers) prepareContainerParagraphs(body);
+  if (bareParagraphTags) prepareContainerParagraphs(body, bareParagraphTags);
   return HTMLImporter.parseBody(body, schema);
 }
 
