@@ -1,0 +1,456 @@
+{
+  "passed": true,
+  "version": "12.7.0",
+  "revision": "3e3bdddd20bc5f80200452d2b1aad4e3029c95e4",
+  "image": "directus/directus@sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "source": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review.</p>",
+  "expected": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved.</p>",
+  "scope": "partial-paired",
+  "imageId": "sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "fieldInterface": "input-rich-text-html",
+  "browser": "151.0.7922.34",
+  "fountain": {
+    "buildId": "c4fa895dec8210eb677246b8c23f0b45a73f53b94594482f2ad1d7804cadcb0c",
+    "bundleSHA256": "5e4c72c0fa31a76dd2bd5e35cae0f065d25ae7d3f5918da76966a4bc309bb989",
+    "repositoryHead": "868171fb6e4a8c8e44a28f00b7b00f29118555db"
+  },
+  "stage": "complete",
+  "editorChunk": {
+    "path": "/admin/assets/input-rich-text-html-BYwQ77hj.js",
+    "sha256": "edf141a4f2da3f48b12a590b78a32039579a6183cfa78632b33a6ed5f7aaf9f2"
+  },
+  "saved": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved.</p>",
+  "restoredAfterRestart": true,
+  "layout": {
+    "stock": {
+      "headingSize": "22px",
+      "headingWeight": "700",
+      "bodySize": "14px",
+      "bodyWeight": "500",
+      "strongWeight": "700",
+      "headingInset": 45.5,
+      "textInset": 18,
+      "afterHeading": 7,
+      "betweenParagraphs": 21
+    }
+  },
+  "workflows": {
+    "skipped": [
+      "checkStructure",
+      "checkListDepth",
+      "checkAlignment",
+      "checkDirection",
+      "checkPageBreak",
+      "checkTables",
+      "checkTableSelection",
+      "checkClipboard",
+      "checkCodeBlocks",
+      "checkMediaFormats",
+      "checkContributedMark",
+      "checkContributedBlock",
+      "checkTableFormats",
+      "checkBlockFormats",
+      "checkCustomFormats",
+      "checkTableGuides",
+      "checkColors",
+      "checkFonts",
+      "checkDateTime",
+      "checkLegacyEmphasis",
+      "checkLegacyAttributes",
+      "checkUploadFolder",
+      "checkSoftLength",
+      "checkTextEntities",
+      "checkEmptyCode",
+      "checkQuotes",
+      "checkContainerParagraphs",
+      "checkWrapperElements",
+      "checkFormElements",
+      "checkSource"
+    ],
+    "completed": [
+      "checkCommentClipboard",
+      "checkHtmlComments",
+      "checkInlineStyles",
+      "checkStructuralStyles",
+      "checkMediaStyles",
+      "checkLinks",
+      "checkLinkProtocols",
+      "checkImages",
+      "checkMedia",
+      "checkMediaEmbed",
+      "checkInlineImages",
+      "checkLinkedImages",
+      "checkAssetAccess",
+      "checkRevisions",
+      "checkImagePresets"
+    ],
+    "deferred": [
+      "checkToolbar",
+      "checkHandover",
+      "checkTwoAuthors",
+      "checkDividers",
+      "checkClearFormatting",
+      "checkFullscreen",
+      "checkNormalization",
+      "checkVersions",
+      "checkLivePreview",
+      "checkAutoDraft",
+      "checkAssetToken",
+      "checkExtensionOptions"
+    ]
+  },
+  "commentClipboard": {
+    "stock": {
+      "originalItem": 2,
+      "receivingItem": 3,
+      "sameEditor": "<p>Day<!-- print index -->one</p><p>Day<!-- print index -->one</p>",
+      "otherEditor": "<p>Dayone</p><p>Keep me</p>",
+      "external": "<p><strong>Ready</strong></p><p>Keep me</p>",
+      "afterCommentOnly": "\n",
+      "selection": ""
+    },
+    "fountain": {
+      "originalItem": 4,
+      "receivingItem": 5,
+      "sameEditor": "<p>Day<!-- print index -->one</p><p>Day<!-- print index -->one</p>",
+      "otherEditor": "<p>Dayone</p><p>Keep me</p>",
+      "external": "<p><strong>Ready</strong></p><p>Keep me</p>",
+      "afterCommentOnly": "Keep me",
+      "selection": "Keep me"
+    },
+    "rollback": {
+      "item": 4,
+      "saved": "<p>Day<!-- print index -->one</p><p>Day<!-- print index -->one reviewed</p>"
+    }
+  },
+  "htmlComments": {
+    "stock": {
+      "id": 6,
+      "inlineAfterBackspace": "AlphBeta",
+      "saved": "<!-- print edition --><p>AlphBeta<span style=\"font-family: Inter, system-ui;\">Gamma</span></p><p>End. Ready.</p>",
+      "ordinary": "<!-- print edition --><p>Alpha<!-- index anchor -->Beta</p><!-- chapter boundary --><p>Gamma</p><p>End. Ready.</p>",
+      "retainedAfterDeletion": false
+    },
+    "fountain": {
+      "id": 7,
+      "inlineAfterBackspace": "<span data-fountain-text-path=\"1.0\">Alph</span><span class=\"directus-html-comment\" contenteditable=\"false\" data-fountain-node=\"html_comment\" data-fountain-path=\"1.1\">&lt;!-- index anchor --&gt;</span><span data-fountain-text-path=\"1.2\">Beta</span>",
+      "saved": "<!-- print edition --><p>Alph<!-- index anchor -->BetaGamma</p><!-- chapter boundary --><p>End. Ready.</p>",
+      "ordinary": "<!-- print edition --><p>Alpha<!-- index anchor -->Beta</p><!-- chapter boundary --><p>Gamma</p><p>End. Ready.</p>",
+      "retainedAfterDeletion": true
+    },
+    "rollback": "<!-- print edition --><p>Alph<!-- index anchor -->BetaGamma reviewed</p><!-- chapter boundary --><p>End. Ready.</p>"
+  },
+  "inlineStyles": {
+    "stock": {
+      "id": 8,
+      "saved": "<style media=\"print\">p { color: red; }</style><h2 style=\"letter-spacing: 2px;\">Release brief</h2><p style=\"text-align: right; margin-left: 40px;\">Review notes confirmed.</p><p><span style=\"color: rgb(255, 0, 0); white-space: pre-wrap;\">Budget</span></p><p>End.</p>"
+    },
+    "fountain": {
+      "id": 9,
+      "saved": "<style media=\"print\">p { color: red; }</style><h2 style=\"letter-spacing: 2px;\">Release brief</h2><p style=\"text-align: right; margin-left: 40px;\">Review notes confirmed.</p><p><span style=\"color: rgb(255, 0, 0); white-space: pre-wrap;\">Budget</span></p><p>End.</p>"
+    },
+    "rollback": {
+      "id": 9,
+      "saved": "<style media=\"print\">p { color: red; }</style><h2 style=\"letter-spacing: 2px;\">Release brief</h2><p style=\"text-align: right; margin-left: 40px;\">Review notes confirmed.</p><p><span style=\"color: rgb(255, 0, 0); white-space: pre-wrap;\">Budget</span></p><p>End. Reviewed.</p>"
+    }
+  },
+  "structuralStyles": {
+    "source": "<h2>Release brief</h2><aside class=\"review\" style=\"padding: 8px;\"><p>Milestone.</p></aside><ul style=\"list-style-type: square;\"><li style=\"margin-bottom: 4px;\"><p>Approval</p></li></ul><blockquote style=\"padding-left: 8px;\"><p>Review notes.</p></blockquote><table style=\"width: 100%; min-width: 25px;\"><colgroup><col style=\"min-width: 25px;\"></colgroup><tbody><tr style=\"height: 40px;\"><td colspan=\"1\" rowspan=\"1\" style=\"padding: 4px;\"><p>Estimate</p></td></tr></tbody></table><p>End.</p>",
+    "canonicalInput": "<h2>Release brief</h2><aside class=\"review\" style=\"padding: 8px;\"><p>Milestone.</p></aside><ul style=\"list-style-type: square;\"><li style=\"margin-bottom: 4px;\"><p>Approval</p></li></ul><blockquote style=\"padding-left: 8px;\"><p>Review notes.</p></blockquote><table style=\"width: 100%; min-width: 25px;\"><colgroup><col style=\"min-width: 25px;\"></colgroup><tbody><tr style=\"height: 40px;\"><td colspan=\"1\" rowspan=\"1\" style=\"padding: 4px;\"><p>Estimate</p></td></tr></tbody></table><p>End.</p>",
+    "stock": {
+      "id": 10,
+      "saved": "<h2>Release brief</h2><aside class=\"review\" style=\"padding: 8px;\"><p>Milestone.</p></aside><ul style=\"list-style-type: square;\"><li style=\"margin-bottom: 4px;\"><p>Approval pending</p></li></ul><blockquote style=\"padding-left: 8px;\"><p>Review notes.</p></blockquote><table style=\"width: 100%; min-width: 25px;\"><colgroup><col style=\"min-width: 25px;\"></colgroup><tbody><tr style=\"height: 40px;\"><td colspan=\"1\" rowspan=\"1\" style=\"padding: 4px;\"><p>Estimate confirmed</p></td></tr></tbody></table><p>End.</p>"
+    },
+    "fountain": {
+      "id": 11,
+      "saved": "<h2>Release brief</h2><aside class=\"review\" style=\"padding: 8px;\"><p>Milestone.</p></aside><ul style=\"list-style-type: square;\"><li style=\"margin-bottom: 4px;\"><p>Approval pending</p></li></ul><blockquote style=\"padding-left: 8px;\"><p>Review notes.</p></blockquote><table style=\"width: 100%; min-width: 25px;\"><colgroup><col style=\"min-width: 25px;\"></colgroup><tbody><tr style=\"height: 40px;\"><td colspan=\"1\" rowspan=\"1\" style=\"padding: 4px;\"><p>Estimate confirmed</p></td></tr></tbody></table><p>End.</p>"
+    },
+    "rollback": {
+      "id": 11,
+      "saved": "<h2>Release brief</h2><aside class=\"review\" style=\"padding: 8px;\"><p>Milestone.</p></aside><ul style=\"list-style-type: square;\"><li style=\"margin-bottom: 4px;\"><p>Approval pending</p></li></ul><blockquote style=\"padding-left: 8px;\"><p>Review notes.</p></blockquote><table style=\"width: 100%; min-width: 25px;\"><colgroup><col style=\"min-width: 25px;\"></colgroup><tbody><tr style=\"height: 40px;\"><td colspan=\"1\" rowspan=\"1\" style=\"padding: 4px;\"><p>Estimate confirmed</p></td></tr></tbody></table><p>End. Reviewed.</p>"
+    }
+  },
+  "mediaStyles": {
+    "source": "<h2>Release brief</h2><figure style=\"margin: 12px;\"><img style=\"width: 160px; border-radius: 6px;\" src=\"/assets/cc632e72-257f-403a-b1d8-afe300d5f455\" alt=\"Release figure\"><figcaption style=\"letter-spacing: 1px;\">Figure 1</figcaption></figure><iframe style=\"border: 2px solid; margin-left: 8px;\" src=\"about:blank\" width=\"140\" height=\"60\"></iframe><p>Ready for review.</p>",
+    "canonicalInput": "<h2>Release brief</h2><figure style=\"margin: 12px;\"><img src=\"/assets/cc632e72-257f-403a-b1d8-afe300d5f455\" alt=\"Release figure\" style=\"width: 160px; border-radius: 6px;\"><figcaption style=\"letter-spacing: 1px;\">Figure 1</figcaption></figure><iframe src=\"about:blank\" width=\"140\" height=\"60\" style=\"border: 2px solid; margin-left: 8px;\"></iframe><p>Ready for review.</p>",
+    "stock": {
+      "saved": "<h2>Release brief</h2><figure style=\"margin: 12px;\"><img src=\"/assets/cc632e72-257f-403a-b1d8-afe300d5f455\" alt=\"Release figure\" style=\"width: 160px; border-radius: 6px;\"><figcaption style=\"letter-spacing: 1px;\">Figure 1</figcaption></figure><iframe src=\"about:blank\" width=\"140\" height=\"60\" style=\"border: 2px solid; margin-left: 8px;\"></iframe><p>Ready for review. Approved.</p>",
+      "liveFrameStyle": null
+    },
+    "fountain": {
+      "saved": "<h2>Release brief</h2><figure style=\"margin: 12px;\"><img src=\"/assets/cc632e72-257f-403a-b1d8-afe300d5f455\" alt=\"Release figure\" style=\"width: 160px; border-radius: 6px;\"><figcaption style=\"letter-spacing: 1px;\">Figure 1</figcaption></figure><iframe src=\"about:blank\" width=\"140\" height=\"60\" style=\"border: 2px solid; margin-left: 8px;\"></iframe><p>Ready for review. Approved.</p>",
+      "liveFrameStyle": "border: 2px solid; margin-left: 8px;",
+      "afterDrawer": "<h2>Release brief</h2><figure style=\"margin: 12px;\"><img src=\"/assets/cc632e72-257f-403a-b1d8-afe300d5f455\" alt=\"Release figure\" style=\"width: 160px; border-radius: 6px;\"><figcaption style=\"letter-spacing: 1px;\">Figure 1</figcaption></figure><iframe src=\"about:blank\" width=\"180\" height=\"60\" style=\"border: 2px solid; margin-left: 8px;\"></iframe><p>Ready for review. Approved.</p>"
+    }
+  },
+  "links": {
+    "stock": {
+      "id": 14,
+      "created": "<p>Read the <a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://example.org/handbook\" title=\"Staff guide\">handbook</a></p>",
+      "edited": "<p>Read the <a href=\"/guides/updated\" title=\"Staff guide\">updated guide</a></p>",
+      "removed": "<p>Read the updated guide</p>",
+      "directoryItem": 15,
+      "richHTML": "<p>Check <a rel=\"nofollow\" href=\"/directory\" title=\"Team\">the <strong>team</strong> guide</a>.</p>",
+      "insertedAtCaret": "<p><a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://example.org/guide\">https://example.org/guide</a></p>",
+      "crossParagraph": {
+        "original": "<p>Read <strong>our</strong> guide</p><p>before Friday.</p>",
+        "marked": "<p>Read <a href=\"/guide\"><strong>our</strong> guide</a></p><p><a href=\"/guide\">before</a> Friday.</p>",
+        "renamed": "<p>Read <a href=\"/guide\">this</a> Friday.</p>",
+        "stockEditAfterRollback": false
+      }
+    },
+    "fountain": {
+      "id": 19,
+      "created": "<p>Read the <a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://example.org/handbook\" title=\"Staff guide\">handbook</a></p>",
+      "edited": "<p>Read the <a href=\"/guides/updated\" title=\"Staff guide\">updated guide</a></p>",
+      "removed": "<p>Read the updated guide</p>",
+      "directoryItem": 20,
+      "richHTML": "<p>Check <a rel=\"nofollow\" href=\"/directory\" title=\"Team\">the <strong>team</strong> guide</a>.</p>",
+      "insertedAtCaret": "<p><a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://example.org/guide\">https://example.org/guide</a></p>",
+      "rollback": "<p>Check <a rel=\"nofollow\" href=\"/directory\" title=\"Directory\">the <strong>team</strong> guide</a>.</p>",
+      "crossParagraph": {
+        "original": "<p>Read <strong>our</strong> guide</p><p>before Friday.</p>",
+        "marked": "<p>Read <a href=\"/guide\"><strong>our</strong> guide</a></p><p><a href=\"/guide\">before</a> Friday.</p>",
+        "renamed": "<p>Read <a href=\"/guide\">this</a> Friday.</p>",
+        "stockEditAfterRollback": true
+      }
+    }
+  },
+  "linkProtocols": {
+    "stock": {
+      "id": 24,
+      "saved": "<p>Review <a href=\"issue:42\">ticket</a></p><figure><a href=\"issue:43\"><img src=\"/assets/08aa6576-1929-45e6-86ba-1b3d93f59d29.png\" alt=\"Severity legend\"></a><figcaption>Severity</figcaption></figure><p>End.</p>"
+    },
+    "fountain": {
+      "id": 25,
+      "saved": "<p>Review <a href=\"issue:42\">ticket</a></p><figure><a href=\"issue:43\"><img src=\"/assets/08aa6576-1929-45e6-86ba-1b3d93f59d29.png\" alt=\"Severity legend\"></a><figcaption>Severity</figcaption></figure><p>End.</p>"
+    },
+    "afterDisabling": "<p>Review <a href=\"issue:42\">ticket</a></p><figure><a href=\"issue:43\"><img src=\"/assets/08aa6576-1929-45e6-86ba-1b3d93f59d29.png\" alt=\"Severity legend\"></a><figcaption>Severity</figcaption></figure><p>End.</p>",
+    "rollback": "<p>Review <a href=\"issue:202\">ticket</a></p><figure><a href=\"issue:43\"><img src=\"/assets/08aa6576-1929-45e6-86ba-1b3d93f59d29.png\" alt=\"Severity legend\"></a><figcaption>Severity</figcaption></figure><p>End.</p>"
+  },
+  "images": {
+    "stock": {
+      "item": 26,
+      "assetId": "4b18f69e-cb33-4b53-9f62-019fb7b49189",
+      "originalSHA256": "e0c8ccf7ff92c5af314f34de55da109854b5971c04f20767ae8c16ce545c39b5",
+      "previewDimensions": [
+        400,
+        60
+      ],
+      "dimensions": [
+        200,
+        30
+      ],
+      "pixelSHA256": "843405092a0968e319f4fbb440b706582cc221c63f359c79dd7058d606fa1754",
+      "appearance": {
+        "width": 200,
+        "height": 30,
+        "captionAlignment": "center",
+        "captionColor": "rgb(162, 181, 205)",
+        "cornerRadius": "6px"
+      },
+      "inserted": "<p>Weekly report.</p><figure><img src=\"http://127.0.0.1:52767/assets/4b18f69e-cb33-4b53-9f62-019fb7b49189.png?width=200&amp;height=30\" alt=\"Weekly comparison\" loading=\"lazy\"><figcaption>Figure 1. Weekly results.</figcaption></figure><p></p>",
+      "edited": "<p>Weekly report.</p><figure><img src=\"http://127.0.0.1:52767/assets/4b18f69e-cb33-4b53-9f62-019fb7b49189.png?width=200&amp;height=30\" alt=\"Weekly comparison\" loading=\"lazy\"><figcaption>Figure 1. Reviewed results.</figcaption></figure><p></p>"
+    },
+    "fountain": {
+      "item": 27,
+      "assetId": "4b18f69e-cb33-4b53-9f62-019fb7b49189",
+      "originalSHA256": "e0c8ccf7ff92c5af314f34de55da109854b5971c04f20767ae8c16ce545c39b5",
+      "previewDimensions": [
+        400,
+        60
+      ],
+      "dimensions": [
+        200,
+        30
+      ],
+      "pixelSHA256": "843405092a0968e319f4fbb440b706582cc221c63f359c79dd7058d606fa1754",
+      "appearance": {
+        "width": 200,
+        "height": 30,
+        "captionAlignment": "center",
+        "captionColor": "rgb(162, 181, 205)",
+        "cornerRadius": "6px"
+      },
+      "inserted": "<p>Weekly report.</p><figure><img src=\"http://127.0.0.1:52767/assets/4b18f69e-cb33-4b53-9f62-019fb7b49189.png?width=200&amp;height=30\" alt=\"Weekly comparison\" loading=\"lazy\"><figcaption>Figure 1. Weekly results.</figcaption></figure><p></p>",
+      "edited": "<p>Weekly report.</p><figure><img src=\"http://127.0.0.1:52767/assets/4b18f69e-cb33-4b53-9f62-019fb7b49189.png?width=200&amp;height=30\" alt=\"Weekly comparison\" loading=\"lazy\"><figcaption>Figure 1. Reviewed results.</figcaption></figure><p></p>",
+      "rollback": "<p>Weekly report.</p><figure><img src=\"http://127.0.0.1:52767/assets/4b18f69e-cb33-4b53-9f62-019fb7b49189.png?width=200&amp;height=30\" alt=\"Weekly comparison\" loading=\"lazy\"><figcaption>Figure 1. Published results.</figcaption></figure><p></p>"
+    }
+  },
+  "media": {
+    "audio": {
+      "stock": {
+        "saved": "<p>Meeting recording</p><audio width=\"300\" height=\"150\" controls=\"\"><source src=\"http://127.0.0.1:52767/assets/d60154d9-6a13-447d-93a2-039bc76eda8e\" type=\"audio/wav\"></audio><p></p>",
+        "finalHTML": "<p>Meeting recording</p><audio width=\"300\" height=\"150\" controls=\"\"><source src=\"http://127.0.0.1:52767/assets/d60154d9-6a13-447d-93a2-039bc76eda8e\" type=\"audio/wav\"></audio><p></p>",
+        "durationSeconds": 1,
+        "verifiedBytes": 16044,
+        "layout": {
+          "width": 300,
+          "height": 54,
+          "radius": "0px"
+        }
+      },
+      "fountain": {
+        "saved": "<p>Meeting recording</p><audio width=\"300\" height=\"150\" controls=\"\"><source src=\"http://127.0.0.1:52767/assets/d60154d9-6a13-447d-93a2-039bc76eda8e\" type=\"audio/wav\"></audio><p></p>",
+        "finalHTML": "<p>Meeting recording</p><audio width=\"300\" height=\"150\" controls=\"\"><source src=\"http://127.0.0.1:52767/assets/d60154d9-6a13-447d-93a2-039bc76eda8e\" type=\"audio/wav\"></audio><p></p>",
+        "durationSeconds": 1,
+        "verifiedBytes": 16044,
+        "layout": {
+          "width": 300,
+          "height": 54,
+          "radius": "0px"
+        }
+      },
+      "reopenedInStock": true
+    },
+    "video": {
+      "stock": {
+        "saved": "<p>Meeting recording</p><video width=\"300\" height=\"150\" controls=\"\"><source src=\"http://127.0.0.1:52767/assets/08fe1b84-b9eb-4b97-a0c5-955adc3425cf\" type=\"video/webm\"></video><p></p>",
+        "finalHTML": "<p>Meeting recording</p><video width=\"240\" height=\"150\" controls=\"\"><source src=\"http://127.0.0.1:52767/assets/08fe1b84-b9eb-4b97-a0c5-955adc3425cf\" type=\"video/webm\"></video><p></p>",
+        "durationSeconds": 2,
+        "verifiedBytes": 10288,
+        "layout": {
+          "width": 240,
+          "height": 135,
+          "radius": "6px"
+        }
+      },
+      "fountain": {
+        "saved": "<p>Meeting recording</p><video width=\"300\" height=\"150\" controls=\"\"><source src=\"http://127.0.0.1:52767/assets/08fe1b84-b9eb-4b97-a0c5-955adc3425cf\" type=\"video/webm\"></video><p></p>",
+        "finalHTML": "<p>Meeting recording</p><video width=\"240\" height=\"150\" controls=\"\"><source src=\"http://127.0.0.1:52767/assets/08fe1b84-b9eb-4b97-a0c5-955adc3425cf\" type=\"video/webm\"></video><p></p>",
+        "durationSeconds": 2,
+        "verifiedBytes": 10288,
+        "layout": {
+          "width": 240,
+          "height": 135,
+          "radius": "6px"
+        }
+      },
+      "reopenedInStock": true
+    }
+  },
+  "embed": {
+    "stock": {
+      "saved": "<p><strong>Briefing</strong> media</p><audio controls=\"\"><source src=\"/assets/45a91408-498e-4b7a-984f-47eb09af047d\"></audio><video width=\"160\" height=\"90\" controls=\"\"><source src=\"/assets/6da63570-660e-4e99-b853-371477e7dc5c\" type=\"video/webm\"></video><iframe src=\"/assets/dfb9b40e-3df2-4339-a9be-a9ad98ea99fd?v=1&amp;view=figure\" width=\"280\" height=\"100\"></iframe><p></p>",
+      "edited": "<p><strong>Briefing</strong> media</p><audio controls=\"\"><source src=\"/assets/45a91408-498e-4b7a-984f-47eb09af047d\"></audio><video width=\"160\" height=\"90\" controls=\"\"><source src=\"/assets/6da63570-660e-4e99-b853-371477e7dc5c\" type=\"video/webm\"></video><iframe src=\"/assets/dfb9b40e-3df2-4339-a9be-a9ad98ea99fd?v=1&amp;view=figure\" width=\"320\" height=\"100\"></iframe><p></p>"
+    },
+    "fountain": {
+      "saved": "<p><strong>Briefing</strong> media</p><audio controls=\"\"><source src=\"/assets/45a91408-498e-4b7a-984f-47eb09af047d\"></audio><video width=\"160\" height=\"90\" controls=\"\"><source src=\"/assets/6da63570-660e-4e99-b853-371477e7dc5c\" type=\"video/webm\"></video><iframe src=\"/assets/dfb9b40e-3df2-4339-a9be-a9ad98ea99fd?v=1&amp;view=figure\" width=\"280\" height=\"100\"></iframe><p></p>",
+      "edited": "<p><strong>Briefing</strong> media</p><audio controls=\"\"><source src=\"/assets/45a91408-498e-4b7a-984f-47eb09af047d\"></audio><video width=\"160\" height=\"90\" controls=\"\"><source src=\"/assets/6da63570-660e-4e99-b853-371477e7dc5c\" type=\"video/webm\"></video><iframe src=\"/assets/dfb9b40e-3df2-4339-a9be-a9ad98ea99fd?v=1&amp;view=figure\" width=\"320\" height=\"100\"></iframe><p></p>"
+    },
+    "reopenedInStock": true,
+    "fountainFrameOptions": {
+      "saved": "<p><strong>Briefing</strong> media</p><iframe src=\"/assets/dfb9b40e-3df2-4339-a9be-a9ad98ea99fd\" width=\"280\" title=\"Report &amp; figures\" sandbox=\"allow-forms\" referrerpolicy=\"no-referrer\"></iframe><p></p>",
+      "resized": "<p><strong>Briefing</strong> media</p><iframe src=\"/assets/dfb9b40e-3df2-4339-a9be-a9ad98ea99fd\" width=\"320\" title=\"Report &amp; figures\" sandbox=\"allow-forms\" referrerpolicy=\"no-referrer\"></iframe><p></p>"
+    }
+  },
+  "inlineImages": {
+    "assetId": "247d3843-745d-4897-95a7-29028e098f8e",
+    "stock": {
+      "item": 35,
+      "inserted": "<p>Reference (<img src=\"http://127.0.0.1:52767/assets/247d3843-745d-4897-95a7-29028e098f8e.png?width=40&amp;height=6\" alt=\"Legend\">) <strong>approved</strong>.</p>",
+      "edited": "<p>Reference (<img src=\"http://127.0.0.1:52767/assets/247d3843-745d-4897-95a7-29028e098f8e.png?width=40&amp;height=6\" alt=\"Approved legend\">) <strong>approved</strong>.</p>",
+      "block": "<p>Reference (</p><img src=\"http://127.0.0.1:52767/assets/247d3843-745d-4897-95a7-29028e098f8e.png?width=40&amp;height=6\" alt=\"Approved legend\"><p>) <strong>approved</strong>.</p>",
+      "returnedInline": "<p>Reference (</p><p><img src=\"http://127.0.0.1:52767/assets/247d3843-745d-4897-95a7-29028e098f8e.png?width=40&amp;height=6\" alt=\"Approved legend\"></p><p>) <strong>approved</strong>.</p>"
+    },
+    "fountain": {
+      "item": 36,
+      "inserted": "<p>Reference (<img src=\"http://127.0.0.1:52767/assets/247d3843-745d-4897-95a7-29028e098f8e.png?width=40&amp;height=6\" alt=\"Legend\">) <strong>approved</strong>.</p>",
+      "edited": "<p>Reference (<img src=\"http://127.0.0.1:52767/assets/247d3843-745d-4897-95a7-29028e098f8e.png?width=40&amp;height=6\" alt=\"Approved legend\">) <strong>approved</strong>.</p>",
+      "block": "<p>Reference (</p><img src=\"http://127.0.0.1:52767/assets/247d3843-745d-4897-95a7-29028e098f8e.png?width=40&amp;height=6\" alt=\"Approved legend\"><p>) <strong>approved</strong>.</p>",
+      "returnedInline": "<p>Reference (</p><p><img src=\"http://127.0.0.1:52767/assets/247d3843-745d-4897-95a7-29028e098f8e.png?width=40&amp;height=6\" alt=\"Approved legend\"></p><p>) <strong>approved</strong>.</p>",
+      "rollback": "<p>Reference (</p><p><img src=\"http://127.0.0.1:52767/assets/247d3843-745d-4897-95a7-29028e098f8e.png?width=40&amp;height=6\" alt=\"Published legend\"></p><p>) <strong>approved</strong>.</p>",
+      "retainedCaption": "<figure><img src=\"http://127.0.0.1:52767/assets/247d3843-745d-4897-95a7-29028e098f8e.png?width=40&amp;height=6\" alt=\"Reviewed figure\"><figcaption>Key: <img src=\"http://127.0.0.1:52767/assets/247d3843-745d-4897-95a7-29028e098f8e.png?width=40&amp;height=6\" alt=\"Legend\"> <strong>approved</strong>.</figcaption></figure><p>End.</p>"
+    }
+  },
+  "linkedImages": {
+    "assetId": "599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b",
+    "stock": {
+      "item": 38,
+      "created": "<a href=\"/handbook/block\" target=\"_blank\" rel=\"noopener noreferrer\"><img title=\"Block guide\" src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png?width=160&amp;height=24\" alt=\"Block\"></a><p>See <a target=\"_blank\" rel=\"noopener noreferrer\" href=\"/handbook/inline\" title=\"Inline guide\"><img src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png\" alt=\"Inline\"></a> here.</p><figure><a href=\"/handbook/figure\" target=\"_blank\" rel=\"noopener noreferrer\"><img title=\"Figure guide\" src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png\" alt=\"Figure\"></a><figcaption>Release <strong>legend</strong></figcaption></figure><p>End.</p>",
+      "edited": "<a href=\"/handbook/block\" target=\"_blank\" rel=\"noopener noreferrer\"><img title=\"Block guide\" src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png?width=160&amp;height=24\" alt=\"Block\"></a><p>See <a target=\"_blank\" rel=\"noopener noreferrer\" href=\"/handbook/inline\" title=\"Inline guide\"><img src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png\" alt=\"Inline\"></a> here.</p><figure><a href=\"/release/legend\"><img title=\"Figure guide\" src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png\" alt=\"Figure\"></a><figcaption>Release <strong>legend</strong></figcaption></figure><p>End.</p>",
+      "removed": "<a href=\"/handbook/block\" target=\"_blank\" rel=\"noopener noreferrer\"><img title=\"Block guide\" src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png?width=160&amp;height=24\" alt=\"Block\"></a><p>See <a target=\"_blank\" rel=\"noopener noreferrer\" href=\"/handbook/inline\" title=\"Inline guide\"><img src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png\" alt=\"Inline\"></a> here.</p><figure><img src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png\" alt=\"Figure\"><figcaption>Release <strong>legend</strong></figcaption></figure><p>End.</p>",
+      "inline": "<p><a target=\"_blank\" rel=\"noopener noreferrer\" href=\"/handbook/block\"><img title=\"Block guide\" src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png?width=160&amp;height=24\" alt=\"Block\"></a></p><p>See <a target=\"_blank\" rel=\"noopener noreferrer\" href=\"/handbook/inline\" title=\"Inline guide\"><img src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png\" alt=\"Inline\"></a> here.</p><figure><img src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png\" alt=\"Figure\"><figcaption>Release <strong>legend</strong></figcaption></figure><p>End.</p>",
+      "block": "<a href=\"/handbook/block\" target=\"_blank\" rel=\"noopener noreferrer\"><img title=\"Block guide\" src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png?width=160&amp;height=24\" alt=\"Block\"></a><p>See <a target=\"_blank\" rel=\"noopener noreferrer\" href=\"/handbook/inline\" title=\"Inline guide\"><img src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png\" alt=\"Inline\"></a> here.</p><figure><img src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png\" alt=\"Figure\"><figcaption>Release <strong>legend</strong></figcaption></figure><p>End.</p>"
+    },
+    "fountain": {
+      "item": 39,
+      "created": "<a href=\"/handbook/block\" target=\"_blank\" rel=\"noopener noreferrer\"><img title=\"Block guide\" src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png?width=160&amp;height=24\" alt=\"Block\"></a><p>See <a target=\"_blank\" rel=\"noopener noreferrer\" href=\"/handbook/inline\" title=\"Inline guide\"><img src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png\" alt=\"Inline\"></a> here.</p><figure><a href=\"/handbook/figure\" target=\"_blank\" rel=\"noopener noreferrer\"><img title=\"Figure guide\" src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png\" alt=\"Figure\"></a><figcaption>Release <strong>legend</strong></figcaption></figure><p>End.</p>",
+      "edited": "<a href=\"/handbook/block\" target=\"_blank\" rel=\"noopener noreferrer\"><img title=\"Block guide\" src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png?width=160&amp;height=24\" alt=\"Block\"></a><p>See <a target=\"_blank\" rel=\"noopener noreferrer\" href=\"/handbook/inline\" title=\"Inline guide\"><img src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png\" alt=\"Inline\"></a> here.</p><figure><a href=\"/release/legend\"><img title=\"Figure guide\" src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png\" alt=\"Figure\"></a><figcaption>Release <strong>legend</strong></figcaption></figure><p>End.</p>",
+      "removed": "<a href=\"/handbook/block\" target=\"_blank\" rel=\"noopener noreferrer\"><img title=\"Block guide\" src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png?width=160&amp;height=24\" alt=\"Block\"></a><p>See <a target=\"_blank\" rel=\"noopener noreferrer\" href=\"/handbook/inline\" title=\"Inline guide\"><img src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png\" alt=\"Inline\"></a> here.</p><figure><img src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png\" alt=\"Figure\"><figcaption>Release <strong>legend</strong></figcaption></figure><p>End.</p>",
+      "inline": "<p><a target=\"_blank\" rel=\"noopener noreferrer\" href=\"/handbook/block\"><img title=\"Block guide\" src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png?width=160&amp;height=24\" alt=\"Block\"></a></p><p>See <a target=\"_blank\" rel=\"noopener noreferrer\" href=\"/handbook/inline\" title=\"Inline guide\"><img src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png\" alt=\"Inline\"></a> here.</p><figure><img src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png\" alt=\"Figure\"><figcaption>Release <strong>legend</strong></figcaption></figure><p>End.</p>",
+      "block": "<a href=\"/handbook/block\" target=\"_blank\" rel=\"noopener noreferrer\"><img title=\"Block guide\" src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png?width=160&amp;height=24\" alt=\"Block\"></a><p>See <a target=\"_blank\" rel=\"noopener noreferrer\" href=\"/handbook/inline\" title=\"Inline guide\"><img src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png\" alt=\"Inline\"></a> here.</p><figure><img src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png\" alt=\"Figure\"><figcaption>Release <strong>legend</strong></figcaption></figure><p>End.</p>"
+    },
+    "rollback": "<a href=\"/handbook/block\" target=\"_blank\" rel=\"noopener noreferrer\"><img title=\"Block guide\" src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png?width=160&amp;height=24\" alt=\"Block\"></a><p>See <a target=\"_blank\" rel=\"noopener noreferrer\" href=\"/release/inline\" title=\"Inline guide\"><img src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png\" alt=\"Inline\"></a> here.</p><figure><img src=\"/assets/599e2bf6-da9c-4551-bb73-5bcd8a4c5c4b.png\" alt=\"Figure\"><figcaption>Release <strong>legend</strong></figcaption></figure><p>End.</p>"
+  },
+  "assetAccess": {
+    "scope": "collection read and revocation",
+    "item": 40,
+    "author": "d276dee9-646a-4aa5-b9d2-dcea87a4bad9",
+    "allowedFile": "9ac9820c-eeba-4570-b40a-3d5dcab706eb",
+    "existingFile": "e89165da-eb74-4f2b-84f1-a02ca96f9d93",
+    "stock": {
+      "deniedStatus": 403,
+      "saved": "<p>Release note.</p><img src=\"/assets/e89165da-eb74-4f2b-84f1-a02ca96f9d93.png\" alt=\"Internal illustration\"><p>Legend:</p><img src=\"http://127.0.0.1:52767/assets/9ac9820c-eeba-4570-b40a-3d5dcab706eb.png?width=400&amp;height=60\" alt=\"Published legend\"><p></p>",
+      "revised": "<p>Release note. Reviewed.</p><img src=\"/assets/e89165da-eb74-4f2b-84f1-a02ca96f9d93.png\" alt=\"Internal illustration\"><p>Legend:</p><img src=\"http://127.0.0.1:52767/assets/9ac9820c-eeba-4570-b40a-3d5dcab706eb.png?width=400&amp;height=60\" alt=\"Published legend\"><p></p>",
+      "reopenedReadOnly": true,
+      "selectedText": "Release note. Reviewed."
+    },
+    "fountain": {
+      "deniedStatus": 403,
+      "saved": "<p>Release note.</p><img src=\"/assets/e89165da-eb74-4f2b-84f1-a02ca96f9d93.png\" alt=\"Internal illustration\"><p>Legend:</p><img src=\"http://127.0.0.1:52767/assets/9ac9820c-eeba-4570-b40a-3d5dcab706eb.png?width=400&amp;height=60\" alt=\"Published legend\"><p></p>",
+      "revised": "<p>Release note. Reviewed.</p><img src=\"/assets/e89165da-eb74-4f2b-84f1-a02ca96f9d93.png\" alt=\"Internal illustration\"><p>Legend:</p><img src=\"http://127.0.0.1:52767/assets/9ac9820c-eeba-4570-b40a-3d5dcab706eb.png?width=400&amp;height=60\" alt=\"Published legend\"><p></p>",
+      "reopenedReadOnly": true,
+      "selectedText": "Release note. Reviewed."
+    },
+    "rollback": "<p>Release note. Reviewed. Approved.</p><img src=\"/assets/e89165da-eb74-4f2b-84f1-a02ca96f9d93.png\" alt=\"Internal illustration\"><p>Legend:</p><img src=\"http://127.0.0.1:52767/assets/9ac9820c-eeba-4570-b40a-3d5dcab706eb.png?width=400&amp;height=60\" alt=\"Published legend\"><p></p>"
+  },
+  "revisions": {
+    "item": 41,
+    "earlier": "<h2>Publication schedule</h2><p>Publish on <strong>Friday</strong>.</p>",
+    "latest": "<h2>Publication schedule</h2><p>Publish on <strong>Monday</strong>.</p>",
+    "stock": {
+      "highlights": {
+        "removed": [
+          "Monday"
+        ],
+        "added": [
+          "Friday"
+        ]
+      },
+      "restored": "<h2>Publication schedule</h2><p>Publish on <strong>Friday</strong>.</p>",
+      "restoredSource": "<p>Publish at <abbr title=\"Central European Time\">CET</abbr>.</p><!-- publication timezone -->"
+    },
+    "fountain": {
+      "highlights": {
+        "removed": [
+          "Monday"
+        ],
+        "added": [
+          "Friday"
+        ]
+      },
+      "restored": "<h2>Publication schedule</h2><p>Publish on <strong>Friday</strong>.</p>",
+      "restoredSource": "<p>Publish at <abbr title=\"Central European Time\">CET</abbr>.</p><!-- publication timezone -->"
+    },
+    "reopenedInStock": true
+  },
+  "imagePresets": {
+    "assetId": "d335d719-727e-40db-acd5-05c97a31f4d3",
+    "stock": {
+      "item": 43,
+      "wide": "<p>Publication brief.</p><figure><img src=\"http://127.0.0.1:52767/assets/d335d719-727e-40db-acd5-05c97a31f4d3.png?key=brief-wide\" alt=\"Weekly counts\"><figcaption>Weekly counts</figcaption></figure><p></p>",
+      "compact": "<p>Publication brief.</p><figure><img src=\"http://127.0.0.1:52767/assets/d335d719-727e-40db-acd5-05c97a31f4d3.png?key=brief-compact\" alt=\"Weekly counts\"><figcaption>Weekly counts</figcaption></figure><p></p>",
+      "manual": "<p>Publication brief.</p><figure><img src=\"http://127.0.0.1:52767/assets/d335d719-727e-40db-acd5-05c97a31f4d3.png?width=240&amp;height=36\" alt=\"Weekly counts\"><figcaption>Weekly counts</figcaption></figure><p></p>",
+      "original": "<p>Publication brief.</p><figure><img src=\"http://127.0.0.1:52767/assets/d335d719-727e-40db-acd5-05c97a31f4d3.png?\" alt=\"Weekly counts\"><figcaption>Original image</figcaption></figure><p></p>"
+    },
+    "fountain": {
+      "item": 44,
+      "wide": "<p>Publication brief.</p><figure><img src=\"http://127.0.0.1:52767/assets/d335d719-727e-40db-acd5-05c97a31f4d3.png?key=brief-wide\" alt=\"Weekly counts\"><figcaption>Weekly counts</figcaption></figure><p></p>",
+      "compact": "<p>Publication brief.</p><figure><img src=\"http://127.0.0.1:52767/assets/d335d719-727e-40db-acd5-05c97a31f4d3.png?key=brief-compact\" alt=\"Weekly counts\"><figcaption>Weekly counts</figcaption></figure><p></p>",
+      "manual": "<p>Publication brief.</p><figure><img src=\"http://127.0.0.1:52767/assets/d335d719-727e-40db-acd5-05c97a31f4d3.png?width=240&amp;height=36\" alt=\"Weekly counts\"><figcaption>Weekly counts</figcaption></figure><p></p>",
+      "original": "<p>Publication brief.</p><figure><img src=\"http://127.0.0.1:52767/assets/d335d719-727e-40db-acd5-05c97a31f4d3.png?\" alt=\"Weekly counts\"><figcaption>Original image</figcaption></figure><p></p>",
+      "rollback": "<p>Publication brief.</p><figure><img src=\"http://127.0.0.1:52767/assets/d335d719-727e-40db-acd5-05c97a31f4d3.png?key=brief-compact\" alt=\"Weekly counts\"><figcaption>Original image</figcaption></figure><p></p>"
+    }
+  }
+}
