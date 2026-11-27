@@ -1,25 +1,27 @@
 import { NodeSelection, isSafeURL } from '../../src/index';
 import { getNodeAtPath } from '../../src/core/transaction/path';
+import { blockMetadata, isBlockMetadata, readBlockMetadata } from './block-formats';
 
 const asset = 'directus_asset';
 const inlineAsset = 'directus_inline_asset';
 const figure = 'directus_figure';
 const caption = 'directus_caption';
 const isAsset = el => el?.matches('img[src][alt]') &&
-  el.getAttributeNames().every(name => ['src','alt','title','loading'].includes(name));
+  el.getAttributeNames().every(name => ['src','alt','title','loading'].includes(name) || isBlockMetadata(name));
 const linkedImageSelector = 'a[href]:has(> img:only-child)';
 const linkedImage = el => el?.matches(linkedImageSelector) && el.childNodes.length === 1 &&
   isAsset(el.firstElementChild) && isSafeURL(el.getAttribute('href'));
-const isFigure = el => el?.matches('figure') && el.attributes.length === 0 && el.children.length === 2 &&
+const isFigure = el => el?.matches('figure') && el.getAttributeNames().every(isBlockMetadata) && el.children.length === 2 &&
   (isAsset(el.firstElementChild) || linkedImage(el.firstElementChild)) &&
-  el.lastElementChild.matches('figcaption') && el.lastElementChild.attributes.length === 0;
+  el.lastElementChild.matches('figcaption') && el.lastElementChild.getAttributeNames().every(isBlockMetadata);
 
-const imageAttrs = el => ({ src:el.getAttribute('src'), alt:el.alt, title:el.getAttribute('title'), loading:el.getAttribute('loading') });
-const imageDOM = ({src, alt, title, loading}) => ['img', {title, src, alt, loading}];
+const imageAttrs = el => ({ src:el.getAttribute('src'), alt:el.alt, title:el.getAttribute('title'), loading:el.getAttribute('loading'), ...readBlockMetadata(el, 'title') });
+const imageDOM = ({src, alt, title, loading, directusBlockAttrs}) => ['img', {...directusBlockAttrs, title, src, alt, loading}];
 
 const assetSpec = {
   group:'block', atom:true, selectable:true,
   attrs:{
+    directusBlockAttrs: blockMetadata,
     src:{ validate: value => typeof value === 'string' && isSafeURL(value) },
     alt:{ default:'', validate: value => typeof value === 'string' },
     title:{ default:null, validate: value => value === null || typeof value === 'string' },
@@ -45,10 +47,13 @@ export const imageNodes = {
   [inlineAsset]: { ...assetSpec, inline: true, group: 'inline' },
   [figure]: {
     group:'block', content:asset + ' ' + caption,
-    parseDOM:[{tag:'figure',getAttrs:el => isFigure(el) ? {} : false}],
-    toDOM: () => ['figure',{},0],
+    attrs: { directusBlockAttrs: blockMetadata },
+    parseDOM:[{tag:'figure',getAttrs:el => isFigure(el) ? readBlockMetadata(el) : false}],
+    toDOM: node => ['figure',node.attrs.directusBlockAttrs ?? {},0],
   },
-  [caption]: { content:'inline*', parseDOM:[{tag:'figcaption',getAttrs:el => isFigure(el.parentElement) ? {} : false}], toDOM:() => ['figcaption',{},0] },
+  [caption]: { content:'inline*', attrs: { directusBlockAttrs: blockMetadata },
+    parseDOM:[{tag:'figcaption',getAttrs:el => isFigure(el.parentElement) ? readBlockMetadata(el) : false}],
+    toDOM:node => ['figcaption',node.attrs.directusBlockAttrs ?? {},0] },
 };
 
 export function selectedImageLink(doc, selection) {
@@ -103,12 +108,13 @@ export function saveImage(editor, target, attrs, captionText, inline = false) {
   const linkAttrs = { href: link?.href ?? null, target: link?.target ?? null, rel: link?.rel ?? null };
   const title = previous?.title ?? (!inline ? existingMark?.attrs.title : null) ?? null;
   const marks = target.inline ? target.image.marks : linkAttrs.href ? [schema.mark('link', linkAttrs)] : [];
-  const image = inline ? schema.node(inlineAsset, { ...attrs, title }, [], undefined, marks)
-    : schema.node(asset, { ...attrs, title, ...linkAttrs });
+  const imageAttributes = { ...attrs, directusBlockAttrs: previous?.directusBlockAttrs, title };
+  const image = inline ? schema.node(inlineAsset, imageAttributes, [], undefined, marks)
+    : schema.node(asset, { ...imageAttributes, ...linkAttrs });
   if (target.richCaption && captionText !== target.caption) return false;
   const captionNode = target.figure && target.caption === captionText
-    ? target.figure.child(1) : text && schema.node(caption,{},[schema.text(text)]);
-  const content = captionNode ? schema.node(figure,{},[image,captionNode]) : image;
+    ? target.figure.child(1) : text && schema.node(caption,target.figure?.child(1).attrs,[schema.text(text)]);
+  const content = captionNode ? schema.node(figure,target.figure?.attrs,[image,captionNode]) : image;
   const transaction = editor.createTransaction();
   let imagePath;
   if (target.image && (!target.inline || inline)) {

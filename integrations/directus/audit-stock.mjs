@@ -32,6 +32,7 @@ import { checkDirection } from './audit-direction.mjs';
 import { checkPageBreak } from './audit-page-break.mjs';
 import { checkClipboard } from './audit-clipboard.mjs';
 import { checkCodeBlocks, checkEmptyCode } from './audit-code-block.mjs';
+import { checkMediaFormats } from './audit-media-formats.mjs';
 import { checkBlockFormats, checkTableFormats } from './audit-block-formats.mjs';
 import { checkCustomFormats } from './audit-custom-formats.mjs';
 import { checkTableGuides } from './audit-table-guides.mjs';
@@ -58,6 +59,7 @@ const pageBreakOnly = process.argv.includes('--page-break');
 const clipboardOnly = process.argv.includes('--clipboard');
 const codeBlocksOnly = process.argv.includes('--code-blocks');
 const emptyCodeOnly = process.argv.includes('--empty-code');
+const mediaFormatsOnly = process.argv.includes('--media-formats');
 const tableFormatsOnly = process.argv.includes('--table-formats');
 const blockFormatsOnly = process.argv.includes('--block-formats');
 const customFormatsOnly = process.argv.includes('--custom-formats');
@@ -91,7 +93,7 @@ const normalizationOnly = process.argv.includes('--normalization');
 const runPaired = process.argv.includes('--paired');
 const mediaOnly = process.argv.includes('--media');
 const embedOnly = process.argv.includes('--media-embed');
-const paired = tableFormatsOnly || blockFormatsOnly || customFormatsOnly || tableGuidesOnly || colorsOnly || fontsOnly || dateTimeOnly || textEntitiesOnly || emptyCodeOnly || codeBlocksOnly || tableSelectionOnly || tablesOnly || clipboardOnly || pageBreakOnly || directionOnly || alignmentOnly || listDepthOnly || embedOnly || mediaOnly || autoDraftOnly || normalizationOnly || fullscreenOnly || clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly || runPaired;
+const paired = mediaFormatsOnly || tableFormatsOnly || blockFormatsOnly || customFormatsOnly || tableGuidesOnly || colorsOnly || fontsOnly || dateTimeOnly || textEntitiesOnly || emptyCodeOnly || codeBlocksOnly || tableSelectionOnly || tablesOnly || clipboardOnly || pageBreakOnly || directionOnly || alignmentOnly || listDepthOnly || embedOnly || mediaOnly || autoDraftOnly || normalizationOnly || fullscreenOnly || clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly || runPaired;
 const extension = fileURLToPath(new URL('../../artifacts/directus-extension/', import.meta.url));
 const candidate = paired ? JSON.parse(await readFile(join(extension,'identity.json'),'utf8')) : null;
 const out = fileURLToPath(new URL('../../artifacts/directus-'+(paired?'handover':'stock')+'/' + id + '/', import.meta.url));
@@ -378,6 +380,7 @@ try {
       await checkTableSelection({ api, collection, selectInterface, openItem, out, report });
       await checkClipboard({ api, collection, selectInterface, openItem, out, report });
       await checkCodeBlocks({ api, collection, selectInterface, openItem, out, report });
+      await checkMediaFormats({ api, collection, selectInterface, openItem, out, report });
       await checkTableFormats({ api, collection, selectInterface, openItem, out, report });
       await checkBlockFormats({ api, collection, selectInterface, openItem, out, report });
       await checkCustomFormats({ api, collection, selectInterface, openItem, out, report });
@@ -457,7 +460,8 @@ try {
       await checkAutoDraft({ api, collection, selectInterface, openItem, out, report });
     }
   }
-  if (tableFormatsOnly) await checkTableFormats({ api, collection, selectInterface, openItem, out, report });
+  if (mediaFormatsOnly) await checkMediaFormats({ api, collection, selectInterface, openItem, out, report });
+  else if (tableFormatsOnly) await checkTableFormats({ api, collection, selectInterface, openItem, out, report });
   else if (blockFormatsOnly) await checkBlockFormats({ api, collection, selectInterface, openItem, out, report });
   else if (customFormatsOnly) await checkCustomFormats({ api, collection, selectInterface, openItem, out, report });
   else if (tableGuidesOnly) await checkTableGuides({ api, collection, selectInterface, openItem, out, report });

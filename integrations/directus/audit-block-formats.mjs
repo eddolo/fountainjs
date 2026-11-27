@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { expect } from '@playwright/test';
 
-async function apply(side, page, title) {
+export async function applyFormat(side, page, title) {
   if (side === 'stock') {
     await page.locator('.style-list-button').click();
     await page.locator('.style-list:visible').getByText(title, { exact: true }).click();
@@ -29,14 +29,14 @@ export async function checkBlockFormats({ api, collection, selectInterface, open
     const { editor, page, context } = await openItem(side, route(id));
     report.stage = side + ' convert a paragraph to a section lead, then set approval metadata across blocks';
     await editor.locator('strong').click();
-    await apply(side, page, 'Section lead');
+    await applyFormat(side, page, 'Section lead');
     await expect(editor.locator('h2.section-lead strong')).toHaveText('update');
     await expect(editor.locator('h2.existing')).toHaveAttribute('lang', 'en');
     await editor.locator('h2').click();
     await page.keyboard.press('Home');
     await page.keyboard.press('Control+Shift+End');
     await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toMatch(/Dispatch update[\s\S]+For review/);
-    await apply(side, page, 'For approval');
+    await applyFormat(side, page, 'For approval');
     await expect(editor.locator('[data-stage="review"]')).toHaveCount(2);
     const history = action => side === 'stock'
       ? page.locator('.wysiwyg .toolbar button').filter({ has: page.locator('[data-icon="' + action.toLowerCase() + '"]') })
@@ -58,7 +58,7 @@ export async function checkBlockFormats({ api, collection, selectInterface, open
   const replacement = await openItem('fountain', route(id));
   report.stage = 'clear the section style while keeping heading, approval state and original metadata';
   await replacement.editor.locator('h2').click();
-  await apply('fountain', replacement.page, 'Section lead');
+  await applyFormat('fountain', replacement.page, 'Section lead');
   const heading = replacement.editor.locator('h2.existing');
   await expect(heading).toHaveCount(1);
   await expect(heading).toHaveAttribute('lang', 'en');
@@ -105,16 +105,16 @@ export async function checkTableFormats({ api, collection, selectInterface, open
       report.stage = side + ' apply styles to the table, subtotal row and merged cells';
       const header = editor.locator('th');
       await header.locator('p').click();
-      await apply(side, page, 'Estimate');
+      await applyFormat(side, page, 'Estimate');
       await header.locator('p').click();
-      await apply(side, page, 'Reviewed cell');
+      await applyFormat(side, page, 'Reviewed cell');
       await expect(header).toHaveCSS('background-color', 'rgb(189, 235, 210)');
       const design = editor.locator('td[rowspan="2"]');
       await design.locator('p').click();
-      await apply(side, page, 'Reviewed cell');
+      await applyFormat(side, page, 'Reviewed cell');
       await expect(design).toHaveCSS('background-color', 'rgb(189, 235, 210)');
       await editor.getByText('20', { exact: true }).click();
-      await apply(side, page, 'Subtotal row');
+      await applyFormat(side, page, 'Subtotal row');
       await expect(editor.locator('tr[data-kind="subtotal"]')).toHaveText('20');
       await editor.getByText('Notes', { exact: true }).click();
       await editor.screenshot({ path: join(out, side + '-table-formats.png') });
@@ -130,7 +130,7 @@ export async function checkTableFormats({ api, collection, selectInterface, open
     report.stage = 'remove only the merged header style and verify undo and redo';
     const header = reopened.editor.locator('th');
     await header.locator('p').click();
-    await apply('fountain', reopened.page, 'Reviewed cell');
+    await applyFormat('fountain', reopened.page, 'Reviewed cell');
     await expect(header).not.toHaveAttribute('title');
     await reopened.page.getByRole('button', { name: 'Undo', exact: true }).click();
     await expect(header).toHaveAttribute('title', 'Reviewed');

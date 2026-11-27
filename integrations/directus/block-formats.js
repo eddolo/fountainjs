@@ -1,11 +1,13 @@
 import { selectedAlignmentBlocks } from './alignment';
 import { getNodeAtPath } from '../../src/core/transaction/path';
 import { SetBlockTypeStep } from '../../src/core/transaction/set-block-type-step';
-import { nodeRangeAtPath } from '../../src/core/transaction/mapping';
+import { nodeRangeAtPath, textPointToPosition } from '../../src/core/transaction/mapping';
 import { selectedBlockPaths } from '../../src/core/block-range';
 
 const textTag = /^(p|h[1-6])$/;
 const tableTags = { table: 'table', table_row: 'tr', table_header: 'th', table_cell: 'td' };
+const assetTags = { directus_asset: 'img', directus_inline_asset: 'img', directus_figure: 'figure', directus_caption: 'figcaption' };
+const structuralTags = new Set([...Object.values(tableTags), ...Object.values(assetTags), 'audio', 'video']);
 const fixed = ['class', 'title', 'lang'];
 const metadataName = name => fixed.includes(name) || name === 'aria-label' ||
   /^data-(?!fountain(?:-|$)|directus(?:-|$)|pm(?:-|$))[a-z][a-z0-9-]*$/.test(name);
@@ -14,8 +16,8 @@ const validAttrs = value => value && typeof value === 'object' && !Array.isArray
 const tokens = value => (value ?? '').split(/\s+/).filter(Boolean);
 export const blockMetadata = { default: undefined, validate: value => value === undefined || validAttrs(value) };
 export const isBlockMetadata = metadataName;
-export function readBlockMetadata(element) {
-  const entries = Array.from(element.attributes).filter(a => metadataName(a.name)).map(a => [a.name, a.value]);
+export function readBlockMetadata(element, except) {
+  const entries = Array.from(element.attributes).filter(a => metadataName(a.name) && a.name !== except).map(a => [a.name, a.value]);
   return entries.length ? { directusBlockAttrs: Object.fromEntries(entries) } : {};
 }
 
@@ -26,7 +28,7 @@ export function blockFormat(entry) {
   const raw = convert ? entry.block : entry.selector;
   if (typeof raw !== 'string') return;
   const tags = raw.toLowerCase().split(',').map(tag => tag.trim());
-  if (!tags.every(tag => textTag.test(tag) || Object.values(tableTags).includes(tag)) || (convert && tags.length !== 1)) return;
+  if (!tags.every(tag => textTag.test(tag) || structuralTags.has(tag)) || (convert && tags.length !== 1)) return;
   const { class: otherClasses, ...attributes } = entry.attributes ?? {};
   const classes = [...new Set([...tokens(entry.classes), ...tokens(otherClasses)])];
   if (!classes.length && !Object.keys(attributes).length) return;
@@ -64,7 +66,10 @@ export function withBlockFormats(nodes) {
 }
 
 function tagOf(node) {
-  return tableTags[node.type.name] ?? (node.type.name === 'heading' ? 'h' + node.attrs.level : 'p');
+  const name = node.type.name;
+  if (name === 'heading') return 'h' + node.attrs.level;
+  if (name === 'directus_media') return node.attrs.tag;
+  return name === 'paragraph' ? 'p' : tableTags[name] ?? assetTags[name];
 }
 
 function textBlocks(editor, format) {
@@ -88,15 +93,16 @@ function textBlocks(editor, format) {
 
 function eligible(editor, format) {
   const blocks = format.tags.some(tag => textTag.test(tag)) ? textBlocks(editor, format) : [];
-  if (!format.tags.some(tag => Object.values(tableTags).includes(tag))) return blocks;
+  if (!format.tags.some(tag => structuralTags.has(tag))) return blocks;
   const { doc, selection } = editor.state;
-  const roots = selection.kind === 'cell' ? selection.cellPaths : selection.kind === 'text' && selection.isCollapsed
+  const roots = selection.kind === 'node' ? [selection.nodePath] : selection.kind === 'cell' ? selection.cellPaths : selection.kind === 'text' && selection.isCollapsed
     ? [selection.path] : selectedBlockPaths(doc, selection);
   const seen = new Set();
   function add(node, path, grid) {
     if (node.type.name === 'table') grid = !!node.attrs.directusGrid;
     const key = path.join('.');
-    if (grid && format.tags.includes(tableTags[node.type.name]) && !seen.has(key)) {
+    const tag = tagOf(node);
+    if (structuralTags.has(tag) && (grid || !tableTags[node.type.name]) && format.tags.includes(tag) && !seen.has(key)) {
       seen.add(key);
       blocks.push({ node, path });
     }
@@ -104,11 +110,14 @@ function eligible(editor, format) {
   }
   function descend(node, path, grid) {
     for (const [i, child] of node.content.entries()) {
-      if (!child.type.isBlock) continue;
+      if (child.isText) continue;
       const next = [...path, i];
       descend(child, next, add(child, next, grid));
     }
   }
+  const textRange = format.tags.includes('img') && selection.kind === 'text' && !selection.isCollapsed
+    ? [textPointToPosition(doc, selection.path, selection.from), textPointToPosition(doc, selection.endPath, selection.to)]
+    : selection.kind === 'range' ? [selection.structuralFrom, selection.structuralTo] : null;
   for (const path of roots) {
     let node = doc, grid = false;
     for (let i = 0; i < path.length; i++) {
@@ -116,15 +125,27 @@ function eligible(editor, format) {
       grid = add(node, path.slice(0, i + 1), grid);
     }
     if (['cell', 'all', 'node'].includes(selection.kind)) descend(node, path, grid);
+    else if (textRange && format.tags.includes('img')) {
+      node.content.forEach((child, index) => {
+        if (tagOf(child) !== 'img') return;
+        const childPath = [...path, index], { from, to } = nodeRangeAtPath(doc, childPath);
+        if (from < textRange[1] && to > textRange[0]) add(child, childPath, grid);
+      });
+    }
   }
   return blocks;
 }
 
 function carries(node, format) {
   if (!format.tags.includes(tagOf(node))) return false;
-  const attrs = node.attrs.directusBlockAttrs ?? {};
+  const attrs = formatMetadata(node);
   return format.classes.length ? format.classes.every(name => tokens(attrs.class).includes(name))
     : Object.entries(format.attributes).every(([key, value]) => attrs[key] === value);
+}
+
+function formatMetadata(node) {
+  const attrs = node.attrs.directusBlockAttrs ?? {};
+  return tagOf(node) === 'img' && node.attrs.title !== null ? { ...attrs, title: node.attrs.title } : attrs;
 }
 
 export function blockFormatActive(editor, format) {
@@ -139,7 +160,7 @@ export function toggleBlockFormat(editor, format) {
   const clear = blocks.every(({ node }) => carries(node, format));
   const tr = editor.createTransaction();
   for (const { node, path } of blocks) {
-    const meta = { ...node.attrs.directusBlockAttrs };
+    const meta = { ...formatMetadata(node) };
     const classes = tokens(meta.class);
     const next = clear ? classes.filter(token => !format.classes.includes(token)) : [...new Set([...classes, ...format.classes])];
     if (next.length) meta.class = next.join(' ');
@@ -148,12 +169,14 @@ export function toggleBlockFormat(editor, format) {
       if (clear) delete meta[name];
       else meta[name] = value;
     }
+    const imageTitle = tagOf(node) === 'img' ? { title: meta.title ?? null } : {};
+    if (tagOf(node) === 'img') delete meta.title;
     // Match the stock global attributes' registration order on new writes.
     const ordered = ['class', 'lang', ...Object.keys(meta).filter(key => key.startsWith('data-')), 'aria-label', 'title']
       .filter(key => Object.hasOwn(meta, key)).map(key => [key, meta[key]]);
     const directusBlockAttrs = ordered.length ? Object.fromEntries(ordered) : undefined;
     if (!format.convert || clear) {
-      tr.setNodeAttrs(path, { directusBlockAttrs });
+      tr.setNodeAttrs(path, { directusBlockAttrs, ...imageTitle });
       continue;
     }
     const tag = format.tags[0];

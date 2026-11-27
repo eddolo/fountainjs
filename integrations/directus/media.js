@@ -1,6 +1,7 @@
 import { isSafeURL } from '../../src/index';
 import { getNodeAtPath } from '../../src/core/transaction/path';
 import { insertStandaloneBlock } from './horizontal-rule';
+import { blockMetadata, isBlockMetadata, readBlockMetadata } from './block-formats';
 
 const isDimension = value => value === null || (Number.isInteger(value) && value >= 0);
 export function isMediaSource(value) {
@@ -33,7 +34,7 @@ function readMediaElement(element) {
     }
   }
   return {tag, src, width, height, type:source?.getAttribute('type') ?? null, frameOptions:options,
-    controls:!frame && element.hasAttribute('controls'), loop:!frame && element.hasAttribute('loop')};
+    ...(!frame && readBlockMetadata(element)), controls:!frame && element.hasAttribute('controls'), loop:!frame && element.hasAttribute('loop')};
 }
 
 export function parseMediaEmbed(markup) {
@@ -44,7 +45,7 @@ export function parseMediaEmbed(markup) {
   if (element.localName !== 'iframe') {
     const source = element.firstElementChild;
     if (element.children.length > 1 || element.textContent.trim() ||
-        element.getAttributeNames().some(name => !['src','width','height','controls','loop'].includes(name)) ||
+        element.getAttributeNames().some(name => !['src','width','height','controls','loop'].includes(name) && !isBlockMetadata(name)) ||
         (source && (source.localName !== 'source' || element.hasAttribute('src') ||
           source.getAttributeNames().some(name => !['src','type'].includes(name))))) return null;
   }
@@ -69,7 +70,8 @@ class MediaPlayerView {
     const document = view.dom.ownerDocument;
     this.dom = document.createElement('div');
     this.dom.className = 'fountain-directus-player ' + tag;
-    const player = document.createElement(tag);
+    const player = this.player = document.createElement(tag);
+    this.attrs = node.attrs;
     if (tag === 'iframe') {
       player.setAttribute('sandbox', '');
       player.referrerPolicy = 'no-referrer';
@@ -77,6 +79,7 @@ class MediaPlayerView {
       if (node.attrs.frameOptions.frameborder !== undefined) player.setAttribute('frameborder', node.attrs.frameOptions.frameborder);
       player.tabIndex = -1;
     } else {
+      for (const [name, value] of Object.entries(node.attrs.directusBlockAttrs ?? {})) player.setAttribute(name, value);
       player.controls = view.editor.editable || controls;
       player.loop = loop;
     }
@@ -87,12 +90,24 @@ class MediaPlayerView {
     }
     this.dom.append(player);
   }
+  update(node) {
+    const before = this.attrs, next = node.attrs;
+    if (next.tag === 'iframe' || next.tag !== before.tag || next.src !== before.src ||
+        next.width !== before.width || next.height !== before.height || next.controls !== before.controls || next.loop !== before.loop) return false;
+    for (const name of Object.keys(before.directusBlockAttrs ?? {})) {
+      if (!Object.hasOwn(next.directusBlockAttrs ?? {}, name)) this.player.removeAttribute(name);
+    }
+    for (const [name, value] of Object.entries(next.directusBlockAttrs ?? {})) this.player.setAttribute(name, value);
+    this.attrs = next;
+    return true;
+  }
 }
 
 export const mediaNode = {
   group: 'block', atom: true, selectable: true,
   nodeView: MediaPlayerView,
   attrs: {
+    directusBlockAttrs: blockMetadata,
     tag: { validate: value => ['audio','video','iframe'].includes(value) },
     src: { validate: isMediaSource },
     type: { default: null, validate: value => value === null || typeof value === 'string' },
@@ -104,7 +119,7 @@ export const mediaNode = {
   parseDOM: ['audio:has(> source[src]:only-child)', 'video:has(> source[src]:only-child)', 'iframe[src]']
     .map(tag => ({tag, priority:70, getAttrs:readMediaElement})),
   toDOM: ({attrs}) => attrs.tag === 'iframe' ? ['a', {href:attrs.src}, attrs.frameOptions.title || attrs.src]
-    : [attrs.tag, {width:attrs.width, height:attrs.height, loop:attrs.loop ? '' : null,
+    : [attrs.tag, {...attrs.directusBlockAttrs, width:attrs.width, height:attrs.height, loop:attrs.loop ? '' : null,
     controls:attrs.controls ? '' : null}, ['source', {src:attrs.src, type:attrs.type}]],
 };
 
