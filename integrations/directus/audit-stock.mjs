@@ -33,6 +33,7 @@ import { checkFormElements } from './audit-form-elements.mjs';
 import { checkInlineStyles } from './audit-inline-styles.mjs';
 import { checkStructuralStyles } from './audit-structural-styles.mjs';
 import { checkMediaStyles } from './audit-media-styles.mjs';
+import { checkAssetToken } from './audit-asset-token.mjs';
 import { checkHtmlComments } from './audit-html-comments.mjs';
 import { auditSource } from './audit-source.mjs';
 import { auditQuote } from './audit-quote.mjs';
@@ -105,6 +106,7 @@ const toolbarOnly = process.argv.includes('--toolbar');
 const linkedImagesOnly = process.argv.includes('--linked-images');
 const filteredAssets = process.argv.includes('--filtered-assets');
 const assetAccessOnly = filteredAssets || process.argv.includes('--asset-access');
+const assetTokenOnly = process.argv.includes('--asset-token');
 const revisionsOnly = process.argv.includes('--revisions');
 const versionsOnly = process.argv.includes('--versions');
 const previewOnly = process.argv.includes('--live-preview');
@@ -128,7 +130,7 @@ if (fromWorkflow !== undefined && !runPaired) throw new Error('--paired-from req
 const mediaOnly = process.argv.includes('--media');
 const embedOnly = process.argv.includes('--media-embed');
 const withRichText = contributedOnly || contributedBlockOnly || runPaired;
-const paired = withRichText || commentClipboardOnly || containerParagraphsOnly || wrapperElementsOnly || htmlCommentsOnly || linkProtocolsOnly || uploadFolderOnly || legacyEmphasisOnly || legacyAttributesOnly || formElementsOnly || inlineStylesOnly || structuralStylesOnly || mediaStylesOnly || softLengthOnly || previewOnly || mediaFormatsOnly || tableFormatsOnly || blockFormatsOnly || customFormatsOnly || tableGuidesOnly || colorsOnly || fontsOnly || dateTimeOnly || textEntitiesOnly || emptyCodeOnly || codeBlocksOnly || tableSelectionOnly || tablesOnly || clipboardOnly || pageBreakOnly || directionOnly || alignmentOnly || listDepthOnly || embedOnly || mediaOnly || autoDraftOnly || normalizationOnly || fullscreenOnly || clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly;
+const paired = withRichText || commentClipboardOnly || containerParagraphsOnly || wrapperElementsOnly || htmlCommentsOnly || linkProtocolsOnly || uploadFolderOnly || legacyEmphasisOnly || legacyAttributesOnly || formElementsOnly || inlineStylesOnly || structuralStylesOnly || mediaStylesOnly || softLengthOnly || previewOnly || mediaFormatsOnly || tableFormatsOnly || blockFormatsOnly || customFormatsOnly || tableGuidesOnly || colorsOnly || fontsOnly || dateTimeOnly || textEntitiesOnly || emptyCodeOnly || codeBlocksOnly || tableSelectionOnly || tablesOnly || clipboardOnly || pageBreakOnly || directionOnly || alignmentOnly || listDepthOnly || embedOnly || mediaOnly || autoDraftOnly || normalizationOnly || fullscreenOnly || clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || assetTokenOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly;
 const fixture = fileURLToPath(new URL('./fixtures/editorial-review/', import.meta.url));
 const extension = fileURLToPath(new URL('../../artifacts/directus-extension/', import.meta.url));
 const candidate = paired ? JSON.parse(await readFile(join(extension,'identity.json'),'utf8')) : null;
@@ -489,6 +491,7 @@ try {
         checkLinkedImages, checkAssetAccess, checkRevisions, checkImagePresets, checkToolbar, checkHandover,
         checkTwoAuthors, checkDividers, checkClearFormatting, checkFullscreen, checkNormalization,
         checkVersions, checkLivePreview, checkAutoDraft,
+        checkAssetToken,
       ];
       const first = fromWorkflow === undefined ? 0 : checks.findIndex(check => check.name === fromWorkflow);
       assert.ok(first >= 0, 'Unknown starting workflow: ' + fromWorkflow);
@@ -545,6 +548,7 @@ try {
   else if (versionsOnly) await checkVersions({ api,origin,collection,selectInterface,openItem,out,report });
   else if (revisionsOnly) await checkRevisions({ api,collection,selectInterface,openItem,out,report });
   else if (assetAccessOnly) await checkAssetAccess({ api,collection,selectInterface,openItem,out,report,filteredAssets });
+  else if (assetTokenOnly) await checkAssetToken({ api, collection, selectInterface, openItem, report });
   else if (linkedImagesOnly) await checkLinkedImages({ api,collection,selectInterface,openItem,out,report });
   else if (toolbarOnly) await checkToolbar();
   else if (inlineOnly) await checkInlineImages({ api,collection,selectInterface,openItem,out,report });
@@ -564,7 +568,7 @@ try {
   report.passed = true;
 } catch(error) {
   report.error = String(error).replace(/\b(cookie|set-cookie|authorization):[^\r\n]*/gi, '$1: [redacted]');
-  if (activePage && !activePage.isClosed()) {
+  if (activePage && !activePage.isClosed() && !assetTokenOnly && report.workflows?.current !== 'checkAssetToken') {
     await activePage.screenshot({path:join(out,'interrupted.png'),mask:[activePage.locator('input[type=password]')]}).catch(()=>{});
   }
   process.exitCode = 1;

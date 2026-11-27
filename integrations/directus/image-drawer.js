@@ -1,10 +1,11 @@
 import { computed, defineComponent, h, inject, ref, resolveComponent } from 'vue';
 import { isSafeURL } from '../../src/index';
 import { canMoveInlineImageToBlock, saveImage } from './images';
+import { withAssetToken } from './asset-token';
 
 export const ImageDrawer = defineComponent({
   name:'FountainDirectusImageDrawer',
-  props:{ editor:Object, target:{type:Object,required:true}, folder:String },
+  props:{ editor:Object, target:{type:Object,required:true}, folder:String, imageToken:String },
   emits:['close'],
   setup(props,{emit}) {
     const drawer = resolveComponent('v-drawer'), button = resolveComponent('v-button'), upload = resolveComponent('v-upload');
@@ -32,7 +33,7 @@ export const ImageDrawer = defineComponent({
       if (!file?.type?.startsWith('image/')) { message.value = 'Choose an image file.'; return; }
       const extension = /\.([a-z0-9]+)$/i.exec(file.filename_disk)?.[1];
       const name = encodeURIComponent(file.id) + (extension ? '.' + extension : '');
-      const src = absolute(root.pathname.replace(/\/?$/,'/') + 'assets/' + name).href;
+      const src = withAssetToken(absolute(root.pathname.replace(/\/?$/,'/') + 'assets/' + name).href, root, props.imageToken);
       model.value = properties(src,file.title ?? '', '',false);
       model.value.width = file.width ?? '';
       model.value.height = file.height ?? '';
@@ -86,7 +87,8 @@ export const ImageDrawer = defineComponent({
     },{
       default:() => h('div',{class:'fountain-directus-image-form'},[
         ...(model.value ? [
-          isSafeURL(model.value.src) && h('img',{class:'fountain-directus-image-preview',src:model.value.src,alt:model.value.alt}),
+          isSafeURL(model.value.src) && h('img',{class:'fountain-directus-image-preview',
+            src:withAssetToken(model.value.src, root, props.imageToken),alt:model.value.alt}),
           input('Image URL','src'),input('Alternative Text','alt'),input('Caption','caption'),
           props.target.richCaption && h('p', 'Edit this formatted caption directly in the document.'),
           policy.value === 'all' && input('Width','width',true),policy.value === 'all' && input('Height','height',true),

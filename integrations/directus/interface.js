@@ -66,6 +66,8 @@ export default {
       fieldFontOption,
       { field: 'folder', name: '$t:folder', type: 'uuid', meta: { width: 'half', interface: 'system-folder',
         note: '$t:interfaces.input-rich-text-html.folder_note' } },
+      { field: 'imageToken', name: '$t:interfaces.input-rich-text-html.imageToken', type: 'string',
+        meta: { width: 'half', interface: 'input', note: '$t:interfaces.input-rich-text-html.imageToken_label' } },
       customFormatsOption,
       { field: 'extensions', name: 'Enabled rich-text extension IDs', type: 'json', meta: { interface: 'tags' } },
       { field: 'fountainMarks', name: 'Extension bindings', type: 'json',
@@ -100,7 +102,7 @@ export default {
   },
   component: defineComponent({
     name: 'FountainDirectusHTML',
-    props: { toolbar: Array, extensions: Array, fountainMarks: [Array, String], customFormats: [Array, String], font: String, folder: String, value: String, disabled: Boolean, nonEditable: Boolean, comparisonMode: Boolean, autoSwitchToDraft: Boolean,
+    props: { toolbar: Array, extensions: Array, fountainMarks: [Array, String], customFormats: [Array, String], font: String, folder: String, imageToken: String, value: String, disabled: Boolean, nonEditable: Boolean, comparisonMode: Boolean, autoSwitchToDraft: Boolean,
       comparisonSide: String, collection: String, primaryKey: [String, Number], field: String, softLength: Number, keepLegacyEmphasisTags: Boolean, linkProtocols: Array, keepHtmlComments: Boolean, noContainerParagraphs: Boolean, keepWrapperElements: Boolean, keepLegacyAttributes: Boolean, keepFormElements: Boolean, keepInlineStyles: Boolean },
     emits: ['input', 'setFieldValue'],
     setup(props, { emit }) {
@@ -314,11 +316,11 @@ export default {
           } }, () => 'Use visual editor'),
         }),
         canEdit.value && selectedImage.value && h(ImageDrawer, {
-          editor:field.value?.editor, target:selectedImage.value, folder:props.folder,
+          editor:field.value?.editor, target:selectedImage.value, folder:props.folder, imageToken:props.imageToken,
           onClose:() => { selectedImage.value = null; nextTick(() => field.value?.focus()); },
         }),
         canEdit.value && selectedMedia.value && h(MediaDrawer, {
-          editor:field.value?.editor, target:selectedMedia.value, folder:props.folder,
+          editor:field.value?.editor, target:selectedMedia.value, folder:props.folder, imageToken:props.imageToken,
           onClose:() => { selectedMedia.value = null; nextTick(() => field.value?.focus()); },
         }),
         canEdit.value && linkRange.value && h(LinkDrawer, {

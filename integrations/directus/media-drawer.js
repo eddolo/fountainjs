@@ -1,13 +1,16 @@
 import { defineComponent, h, inject, ref, resolveComponent } from 'vue';
 import { isMediaSource, parseMediaEmbed, saveMedia } from './media';
+import { withAssetToken } from './asset-token';
 
 export const MediaDrawer = defineComponent({
   name: 'FountainDirectusMediaDrawer',
-  props: { editor: Object, target: { type:Object, required:true }, folder: String },
+  props: { editor: Object, target: { type:Object, required:true }, folder: String, imageToken: String },
   emits: ['close'],
   setup(props, { emit }) {
     const drawer = resolveComponent('v-drawer'), upload = resolveComponent('v-upload'), button = resolveComponent('v-button');
     const api = inject('api');
+    const root = new URL(api.defaults.baseURL, window.location.origin);
+    const previewSource = src => withAssetToken(src, root, props.imageToken);
     const form = ref(props.target.attrs ? { ...props.target.attrs } : null);
     const mode = ref('Media');
     const markup = ref('');
@@ -19,9 +22,8 @@ export const MediaDrawer = defineComponent({
     function select(file) {
       const tag = file?.type?.split('/')[0];
       if (!['audio','video'].includes(tag)) { message.value = 'Choose an audio or video file.'; return; }
-      const root = new URL(api.defaults.baseURL, window.location.origin);
-      root.pathname = root.pathname.replace(/\/?$/, '/') + 'assets/' + encodeURIComponent(file.id);
-      form.value = { tag, src:root.href, type:file.type, width:file.width ?? 300, height:file.height ?? 150,
+      const asset = new URL(root.pathname.replace(/\/?$/, '/') + 'assets/' + encodeURIComponent(file.id), root);
+      form.value = { tag, src:previewSource(asset.href), type:file.type, width:file.width ?? 300, height:file.height ?? 150,
         controls:true, loop:false };
       message.value = '';
     }
@@ -47,8 +49,8 @@ export const MediaDrawer = defineComponent({
         ...(mode.value === 'Embed' ? [h('label', ['Embed markup', h('textarea', {rows:7, spellcheck:false, value:markup.value,
           onInput:event => { markup.value = event.target.value; message.value = ''; }})])] : form.value ? [
           isMediaSource(form.value.src, form.value.tag, keepLegacy() || keepStyles()) && (form.value.tag === 'iframe'
-            ? h('iframe', {src:form.value.src, title:form.value.frameOptions.title || 'Embedded media', sandbox:'', referrerpolicy:'no-referrer', tabindex:-1})
-            : h(form.value.tag, {src:form.value.src, controls:true, preload:'metadata', style:{maxWidth:'100%'}})),
+            ? h('iframe', {src:previewSource(form.value.src), title:form.value.frameOptions.title || 'Embedded media', sandbox:'', referrerpolicy:'no-referrer', tabindex:-1})
+            : h(form.value.tag, {src:previewSource(form.value.src), controls:true, preload:'metadata', style:{maxWidth:'100%'}})),
           h('label', ['Source', h('input', {type:'text', value:form.value.src, onInput:event => { form.value.src = event.target.value; }})]),
           dimension('Width','width'), dimension('Height','height'),
           ...(form.value.tag === 'iframe' ? [] : [['controls','Playback controls'],['loop','Loop']]).map(([key,label]) => h('label', [
