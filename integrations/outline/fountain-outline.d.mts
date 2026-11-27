@@ -22,6 +22,7 @@ interface Options extends Partial<Access> {
 
 interface OutlineSurface {
   destroy(): void;
+  setSearchQuery(query: string): void;
   readDocument(): ProsemirrorData | undefined;
   insertTemplate(value: ProsemirrorData): boolean;
   restoreDocument(value: ProsemirrorData): boolean;

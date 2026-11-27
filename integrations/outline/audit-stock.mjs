@@ -61,6 +61,9 @@ if (restoreRevision) assert.ok(mounted && !permissions && !comments && !createCo
 const templateInsertion = process.argv.includes('--templates');
 if (templateInsertion) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision,
   'Use --templates with an installed candidate in its own run');
+const searchNavigation = process.argv.includes('--search-navigation');
+if (searchNavigation) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion,
+  'Use --search-navigation with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -278,7 +281,54 @@ try {
     const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
-  if (templateInsertion) {
+  if (searchNavigation) {
+    report.stage = 'index a document containing a search phrase split across formatting';
+    const phrase = 'release owner';
+    expected = 'Ask the release owner to confirm the handoff.';
+    const notes = Array.from({ length: 18 }, (_, index) => `Context note ${index + 1}. Keep the handoff record current.`);
+    await author.api('documents.update', { id: document.id,
+      text: ['## Checks', ...notes, 'Ask the **release** owner to confirm the handoff.'].join('\n\n') });
+    await expect.poll(() => hasEdit(author), { timeout: 30_000 }).toBe(true);
+    await expect.poll(async () => (await author.api('documents.search', { query: phrase })).some(result => result.document.id === document.id),
+      { timeout: 30_000 }).toBe(true);
+    const original = (await read(author)).data;
+    const actor = await signIn();
+    const url = new URL(document.url, outline);
+    url.searchParams.set('editor', 'fountain');
+    await actor.page.goto(url.href);
+    const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+
+    report.stage = 'search through Outline’s sidebar and open the real search result';
+    await actor.page.getByRole('link', { name: 'Search', exact: true }).click();
+    await expect.poll(() => new URL(actor.page.url()).pathname).toBe('/search');
+    assert.equal(new URL(actor.page.url()).searchParams.get('editor'), 'fountain');
+    const query = actor.page.getByRole('searchbox');
+    await query.fill(phrase);
+    await query.press('Enter');
+    await actor.page.locator('[aria-label="Search Results"]').getByRole('link', { name: /Release handoff/ }).click();
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    assert.equal(new URL(actor.page.url()).searchParams.get('q'), phrase);
+    assert.equal(new URL(actor.page.url()).searchParams.get('editor'), 'fountain');
+
+    report.stage = 'verify the visible match and clear it with Outline’s search highlight control';
+    const marks = fountain.locator('.fountain-outline-search-match');
+    await expect.poll(async () => (await marks.allTextContents()).join('')).toBe(phrase);
+    await expect(marks.first()).toBeInViewport();
+    await expect(fountain.locator('.fountain-editor strong')).toHaveText('release');
+    const clear = actor.page.getByRole('button', { name: 'Clear search highlight' });
+    await expect(clear).toBeVisible();
+    await actor.page.screenshot({ path: join(out, 'fountain-search-highlight.png') });
+    await clear.click();
+    await expect(marks).toHaveCount(0);
+    await expect(clear).toHaveCount(0);
+    assert.equal(new URL(actor.page.url()).searchParams.get('q'), null);
+    assert.equal(new URL(actor.page.url()).searchParams.get('editor'), 'fountain');
+    assert.deepEqual((await read(author)).data, original);
+    report.searchNavigation = { phrase, realSearchResult: true, retainedEditor: true, matchedAcrossFormatting: true,
+      scrolledIntoView: true, nativeClear: true, savedDocumentUnchanged: true };
+    await actor.context.close();
+  } else if (templateInsertion) {
     report.stage = 'publish two Outline workspace templates and open a blank draft';
     const text = (value, bold = false) => ({ type: 'text', text: value, ...(bold && { marks: [{ type: 'strong' }] }) });
     const p = (...content) => ({ type: 'paragraph', content });

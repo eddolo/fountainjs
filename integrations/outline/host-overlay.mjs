@@ -325,6 +325,42 @@ scene = replaceOnce(scene, `    const response = await client.post("/revisions.i
   }, [replaceSelection, t, history, document.id, document.path, documentContext]);`);
 await writeFile(sceneFile, scene);
 
+const sidebarAppFile = 'app/components/Sidebar/App.tsx';
+let sidebarApp = await readFile(sidebarAppFile, 'utf8');
+sidebarApp = replaceOnce(sidebarApp, 'import usePolicy from "~/hooks/usePolicy";', `import usePolicy from "~/hooks/usePolicy";
+import { useLocationSelector } from "~/hooks/useLocationSelector";`);
+sidebarApp = replaceOnce(sidebarApp, `  const handleSearchClick = useCallback(() => {
+    const basePath = searchPath();
+    const { pathname, search } = history.location;
+    if (pathname.startsWith(basePath) && (search || pathname !== basePath)) {
+      history.push(basePath);
+    }
+  }, [history]);`, `  const retainFountain = useLocationSelector(({ search }) => new URLSearchParams(search).get("editor") === "fountain");
+  const searchRoute = searchPath() + (retainFountain ? "?editor=fountain" : "");
+  const handleSearchClick = useCallback(() => {
+    const { pathname, search } = history.location;
+    if (pathname.startsWith(searchPath()) && pathname + search !== searchRoute) {
+      history.push(searchRoute);
+    }
+  }, [history, searchRoute]);`);
+sidebarApp = replaceOnce(sidebarApp, '              to={searchPath()}', '              to={searchRoute}');
+await writeFile(sidebarAppFile, sidebarApp);
+
+const documentItemFile = 'app/components/DocumentListItem.tsx';
+let documentItem = await readFile(documentItemFile, 'utf8');
+documentItem = replaceOnce(documentItem, '  highlight?: string | undefined;', '  highlight?: string | undefined;\n  useFountain?: boolean;');
+documentItem = replaceOnce(documentItem, '    highlight,\n    context,', '    highlight,\n    useFountain,\n    context,');
+documentItem = replaceOnce(documentItem, '        search: highlight ? `?q=${encodeURIComponent(highlight)}` : undefined,', `        search: useFountain
+          ? "?" + new URLSearchParams({ editor: "fountain", ...(highlight ? { q: highlight } : {}) }).toString()
+          : highlight ? "?q=" + encodeURIComponent(highlight) : undefined,`);
+await writeFile(documentItemFile, documentItem);
+
+const searchFile = 'app/scenes/Search/Search.tsx';
+let search = await readFile(searchFile, 'utf8');
+search = replaceOnce(search, '                            highlight={query}',
+  '                            highlight={query}\n                            useFountain={params.get("editor") === "fountain"}');
+await writeFile(searchFile, search);
+
 const sidebarFile = join(document, 'Comments', 'Comments.tsx');
 let sidebar = await readFile(sidebarFile, 'utf8');
 sidebar = replaceOnce(sidebar, 'const { editor, isEditorInitialized, setFocusedCommentId }',

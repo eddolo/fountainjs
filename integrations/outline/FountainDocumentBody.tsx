@@ -44,6 +44,7 @@ export function FountainDocumentBody({
   const surface = useRef<ReturnType<typeof mountOutlineRoom> | null>(null);
   const openComment = useRef(onOpenComment);
   const [cannotOpen, setCannotOpen] = useState(false);
+  const searchQuery = useLocationSelector(({ search }) => new URLSearchParams(search).get("q") ?? "");
   const stockLocation = useLocationSelector(({ pathname, search, hash }) => {
     const params = new URLSearchParams(search);
     params.delete("editor");
@@ -115,6 +116,9 @@ export function FountainDocumentBody({
   }, [provider, editable, ready]);
 
   const onSyncedEvent = useEffectEvent(() => onSynced?.());
+  useEffect(() => {
+    surface.current?.setSearchQuery(searchQuery);
+  }, [documentId, room, ready, searchQuery]);
   useEffect(() => {
     if (ready && surface.current) void onSyncedEvent();
   }, [documentId, room, ready]);
