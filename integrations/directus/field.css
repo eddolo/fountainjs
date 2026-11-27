@@ -1,9 +1,21 @@
 .fountain-directus-field {
+  position: relative;
   --field-font: var(--theme--fonts--sans--font-family);
   background: var(--theme--form--field--input--background);
   border: var(--theme--border-width) solid var(--theme--form--field--input--border-color);
   border-radius: var(--theme--border-radius);
 }
+.fountain-directus-remaining {
+  position: absolute;
+  inset-inline-end: 0.5625rem;
+  inset-block-end: 0.3125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--theme--form--field--input--foreground-subdued);
+  pointer-events: none;
+}
+.fountain-directus-remaining.warning { color: var(--theme--warning); }
+.fountain-directus-remaining.danger { color: var(--theme--danger); }
 
 .fountain-directus-field[data-field-font="serif"] { --field-font: var(--theme--fonts--serif--font-family); }
 .fountain-directus-field[data-field-font="monospace"] { --field-font: var(--theme--fonts--monospace--font-family); }

@@ -36,6 +36,14 @@ function fieldValue(doc, output) {
   return empty ? null : output ?? serialize(doc);
 }
 
+// Match the stock field's UTF-16 text count. Formatting and paragraph
+// boundaries add nothing; a leaf such as a hard break occupies one character.
+function fieldCharacters(node, schema) {
+  if (node.type === 'text') return node.text.length;
+  if (!schema.nodes[node.type].spec.content) return 1;
+  return (node.content ?? []).reduce((count, child) => count + fieldCharacters(child, schema), 0);
+}
+
 export default {
   id: 'fountain-rich-text-html',
   name: 'Fountain rich text (evaluation)',
@@ -52,12 +60,13 @@ export default {
       { field: 'extensions', name: 'Enabled rich-text extension IDs', type: 'json', meta: { interface: 'tags' } },
       { field: 'fountainMarks', name: 'Extension bindings', type: 'json',
         meta: { interface: 'input-code', options: { language: 'json' }, note: 'Map an enabled extension’s toolbar button to its inline mark or block container.' } },
-    ], advanced: [] };
+    ], advanced: [{ field: 'softLength', name: '$t:soft_length', type: 'integer',
+      meta: { width: 'half', interface: 'input', options: { min: 1, placeholder: '255' } } }] };
   },
   component: defineComponent({
     name: 'FountainDirectusHTML',
     props: { toolbar: Array, extensions: Array, fountainMarks: [Array, String], customFormats: [Array, String], font: String, folder: String, value: String, disabled: Boolean, nonEditable: Boolean, comparisonMode: Boolean, autoSwitchToDraft: Boolean,
-      comparisonSide: String, collection: String, primaryKey: [String, Number], field: String },
+      comparisonSide: String, collection: String, primaryKey: [String, Number], field: String, softLength: Number },
     emits: ['input', 'setFieldValue'],
     setup(props, { emit }) {
       const drawer = resolveComponent('v-drawer');
@@ -89,6 +98,8 @@ export default {
         return result && (result.exact || accepted.value === result) ? result.doc.toJSON() : null;
       });
       const draft = shallowRef(null);
+      const remaining = computed(() => props.softLength > 0 && incoming.value
+        ? props.softLength - fieldCharacters(incoming.value, runtime.value.schema) : null);
       const selectedImage = shallowRef(null);
       const selectedMedia = shallowRef(null);
       function openImage() {
@@ -204,6 +215,10 @@ export default {
           h(FountainDocumentField, {
             key: formats.value.key, ref: field, config: runtime.value.config, options, modelValue: incoming.value, readOnly: !canEdit.value, 'onUpdate:modelValue': publish,
           }),
+          remaining.value !== null && h('span', {
+            class: ['fountain-directus-remaining', { warning: remaining.value < props.softLength * 0.1, danger: remaining.value < props.softLength * 0.05 }],
+            title: 'Characters remaining',
+          }, String(remaining.value)),
         ] : [
           h('div', { class: 'fountain-directus-stored' }, [
             canEdit.value && h('p', 'This HTML contains markup that the visual editor cannot preserve.'),
