@@ -30,11 +30,13 @@ function readMediaElement(element) {
   if (frame) {
     for (const { name, value } of element.attributes) {
       if (frameOptions.has(name)) options[name] = value;
-      else if (!['src','width','height'].includes(name)) return false;
+      else if (!['src','width','height'].includes(name) && !isBlockMetadata(name)) return false;
     }
   }
+  const names = element.getAttributeNames();
   return {tag, src, width, height, type:source?.getAttribute('type') ?? null, frameOptions:options,
-    ...(!frame && readBlockMetadata(element)), controls:!frame && element.hasAttribute('controls'), loop:!frame && element.hasAttribute('loop')};
+    ...(frame && options.title !== undefined && names.indexOf('title') < names.indexOf('src') && { frameTitleFirst: true }),
+    ...readBlockMetadata(element, frame ? 'title' : undefined), controls:!frame && element.hasAttribute('controls'), loop:!frame && element.hasAttribute('loop')};
 }
 
 export function parseMediaEmbed(markup) {
@@ -55,10 +57,13 @@ export function parseMediaEmbed(markup) {
 // Only the Directus HTML field writes this representation. The generic exporter
 // keeps its existing iframe policy, and previews use a separate sandboxed frame.
 export function storedMediaFrame(attrs) {
-  if (!isMediaSource(attrs.src) || !validFrameOptions(attrs.frameOptions)) return '';
+  if (!isMediaSource(attrs.src) || !validFrameOptions(attrs.frameOptions) || !blockMetadata.validate(attrs.directusBlockAttrs)) return '';
   const frame = document.createElement('iframe');
-  for (const [key, value] of Object.entries({src:attrs.src, width:attrs.width, height:attrs.height, ...attrs.frameOptions})) {
-    if (value !== null) frame.setAttribute(key, String(value));
+  // Stock writes its global title before src; existing Fountain embeds can carry
+  // it after the dimensions. Retain the spelling of both when reopening.
+  const firstTitle = attrs.frameTitleFirst ? { title: attrs.frameOptions.title } : {};
+  for (const [key, value] of Object.entries({...attrs.directusBlockAttrs, ...firstTitle, src:attrs.src, width:attrs.width, height:attrs.height, ...attrs.frameOptions})) {
+    if (value != null) frame.setAttribute(key, String(value));
   }
   return frame.outerHTML;
 }
@@ -72,6 +77,7 @@ class MediaPlayerView {
     this.dom.className = 'fountain-directus-player ' + tag;
     const player = this.player = document.createElement(tag);
     this.attrs = node.attrs;
+    for (const [name, value] of Object.entries(node.attrs.directusBlockAttrs ?? {})) player.setAttribute(name, value);
     if (tag === 'iframe') {
       player.setAttribute('sandbox', '');
       player.referrerPolicy = 'no-referrer';
@@ -79,7 +85,6 @@ class MediaPlayerView {
       if (node.attrs.frameOptions.frameborder !== undefined) player.setAttribute('frameborder', node.attrs.frameOptions.frameborder);
       player.tabIndex = -1;
     } else {
-      for (const [name, value] of Object.entries(node.attrs.directusBlockAttrs ?? {})) player.setAttribute(name, value);
       player.controls = view.editor.editable || controls;
       player.loop = loop;
     }
@@ -112,6 +117,7 @@ export const mediaNode = {
     src: { validate: isMediaSource },
     type: { default: null, validate: value => value === null || typeof value === 'string' },
     frameOptions: { default: {}, validate: validFrameOptions },
+    frameTitleFirst: { default: undefined, validate: value => value === undefined || value === true },
     width: { default: null, validate: isDimension }, height: { default: null, validate: isDimension },
     controls: { default: true, validate: value => typeof value === 'boolean' },
     loop: { default: false, validate: value => typeof value === 'boolean' },

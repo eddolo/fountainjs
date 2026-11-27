@@ -19,12 +19,14 @@ export async function checkMediaFormats({ api, collection, selectInterface, open
   const source = '<p>Key ' + img('Inline legend') + '</p><figure><a href="/release">' + img('Release legend') +
     '</a><figcaption>Release <strong>legend</strong></figcaption></figure>' +
     '<video width="160" height="90" controls=""><source src="' + clip + '" type="video/webm"></video>' +
-    '<audio controls=""><source src="' + audio + '" type="audio/wav"></audio><p>Notes</p>';
+    '<audio controls=""><source src="' + audio + '" type="audio/wav"></audio>' +
+    '<iframe src="' + image + '?width=160" width="180" height="60"></iframe><p>Notes</p>';
   const options = { toolbar: ['customImage', 'customMedia', 'undo', 'redo'], customFormats: [
     { title: 'Approved artwork', selector: 'img', classes: 'approved-art', attributes: { title: 'Approved artwork' } },
     { title: 'Release figure', block: 'figure', classes: 'release-figure' },
     { title: 'Credit', block: 'figcaption', attributes: { 'data-kind': 'credit' } },
     { title: 'Reviewed clip', selector: 'audio,video', classes: 'reviewed-clip' },
+    { title: 'Reference', block: 'iframe', classes: 'reference', attributes: { title: 'Release key' } },
   ] };
   const path = '/items/' + collection;
   const body = async id => (await api(path + '/' + id)).body;
@@ -49,6 +51,8 @@ export async function checkMediaFormats({ api, collection, selectInterface, open
     await applyFormat(side, page, 'Reviewed clip');
     await editor.locator(side === 'stock' ? '.media-node.audio' : '.fountain-directus-player.audio').click({ position: { x: 2, y: 2 } });
     await applyFormat(side, page, 'Reviewed clip');
+    await editor.locator(side === 'stock' ? '.media-node.iframe' : '.fountain-directus-player.iframe').click();
+    await applyFormat(side, page, 'Reference');
     await editor.getByText('Notes', { exact: true }).click();
     await page.keyboard.press('Control+s');
     await expect.poll(() => body(id)).toContain('class="reviewed-clip"');
@@ -56,6 +60,7 @@ export async function checkMediaFormats({ api, collection, selectInterface, open
     results[side] = { id, html };
     expect(html).toContain('<audio class="reviewed-clip"');
     expect(html).toContain('<video class="reviewed-clip"');
+    expect(html).toContain('<iframe class="reference" title="Release key" src="');
     expect(html.match(/class="approved-art"/g)).toHaveLength(2);
     expect(html).toContain('<figure class="release-figure"><a href="/release">');
     expect(html).toContain('<figcaption data-kind="credit">Release <strong>legend</strong>');
@@ -65,6 +70,16 @@ export async function checkMediaFormats({ api, collection, selectInterface, open
   const id = results.stock.id;
   const session = await openItem('fountain', route(id));
   const { editor, page } = session;
+  report.stage = 'change the linked artwork description without losing figure styles, rich credit or frame preview restrictions';
+  await expect(editor.locator('iframe.reference')).toHaveAttribute('title', 'Release key');
+  await expect(editor.locator('iframe.reference')).toHaveAttribute('sandbox', '');
+  await expect(editor.locator('iframe.reference')).toHaveAttribute('referrerpolicy', 'no-referrer');
+  await editor.getByRole('img', { name: 'Release legend' }).click();
+  await page.getByRole('button', { name: 'Image', exact: true }).click();
+  const imageDrawer = page.locator('.v-drawer').last();
+  await imageDrawer.getByRole('textbox', { name: 'Alternative Text' }).fill('Release diagram');
+  await imageDrawer.getByRole('button', { name: 'Apply image', exact: true }).click();
+  await expect(editor.locator('figure.release-figure a[href="/release"] img.approved-art')).toHaveAttribute('alt', 'Release diagram');
   report.stage = 'resize styled stock video, undo, redo and save';
   const video = editor.locator('video.reviewed-clip');
   await expect.poll(() => video.evaluate(el => el.duration)).toBe(2);
@@ -81,7 +96,7 @@ export async function checkMediaFormats({ api, collection, selectInterface, open
   await editor.getByText('Notes', { exact: true }).click();
   await editor.screenshot({ path: join(out, 'fountain-media-formats.png') });
   await page.keyboard.press('Control+s');
-  const resized = results.stock.html.replace('width="160"', 'width="240"');
+  const resized = results.stock.html.replace('width="160"', 'width="240"').replace('alt="Release legend"', 'alt="Release diagram"');
   await expect.poll(() => body(id)).toBe(resized);
   await session.context.close();
   await selectInterface('input-rich-text-html', options);

@@ -7,7 +7,7 @@ import { selectedBlockPaths } from '../../src/core/block-range';
 const textTag = /^(p|h[1-6])$/;
 const tableTags = { table: 'table', table_row: 'tr', table_header: 'th', table_cell: 'td' };
 const assetTags = { directus_asset: 'img', directus_inline_asset: 'img', directus_figure: 'figure', directus_caption: 'figcaption' };
-const structuralTags = new Set([...Object.values(tableTags), ...Object.values(assetTags), 'audio', 'video']);
+const structuralTags = new Set([...Object.values(tableTags), ...Object.values(assetTags), 'audio', 'video', 'iframe']);
 const fixed = ['class', 'title', 'lang'];
 const metadataName = name => fixed.includes(name) || name === 'aria-label' ||
   /^data-(?!fountain(?:-|$)|directus(?:-|$)|pm(?:-|$))[a-z][a-z0-9-]*$/.test(name);
@@ -145,6 +145,7 @@ function carries(node, format) {
 
 function formatMetadata(node) {
   const attrs = node.attrs.directusBlockAttrs ?? {};
+  if (tagOf(node) === 'iframe' && node.attrs.frameOptions.title !== undefined) return { ...attrs, title: node.attrs.frameOptions.title };
   return tagOf(node) === 'img' && node.attrs.title !== null ? { ...attrs, title: node.attrs.title } : attrs;
 }
 
@@ -169,14 +170,27 @@ export function toggleBlockFormat(editor, format) {
       if (clear) delete meta[name];
       else meta[name] = value;
     }
-    const imageTitle = tagOf(node) === 'img' ? { title: meta.title ?? null } : {};
-    if (tagOf(node) === 'img') delete meta.title;
+    const tagName = tagOf(node);
+    const owned = {};
+    if (tagName === 'img') {
+      owned.title = meta.title ?? null;
+      delete meta.title;
+    }
+    if (tagName === 'iframe') {
+      if (Object.hasOwn(format.attributes, 'title')) {
+        owned.frameOptions = { ...node.attrs.frameOptions };
+        if (clear) delete owned.frameOptions.title;
+        else owned.frameOptions.title = meta.title;
+        owned.frameTitleFirst = clear ? undefined : true;
+      }
+      delete meta.title;
+    }
     // Match the stock global attributes' registration order on new writes.
     const ordered = ['class', 'lang', ...Object.keys(meta).filter(key => key.startsWith('data-')), 'aria-label', 'title']
       .filter(key => Object.hasOwn(meta, key)).map(key => [key, meta[key]]);
     const directusBlockAttrs = ordered.length ? Object.fromEntries(ordered) : undefined;
     if (!format.convert || clear) {
-      tr.setNodeAttrs(path, { directusBlockAttrs, ...imageTitle });
+      tr.setNodeAttrs(path, { directusBlockAttrs, ...owned });
       continue;
     }
     const tag = format.tags[0];
