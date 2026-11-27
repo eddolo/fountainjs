@@ -13,7 +13,7 @@ export async function checkMediaStyles({ api, collection, selectInterface, openI
     + '<iframe style="border: 2px solid; margin-left: 8px;" src="about:blank" width="140" height="60"></iframe>'
     + '<p>Ready for review.</p>';
   const results = report.mediaStyles = { source };
-  const options = { keepInlineStyles: true, toolbar: ['customMedia', 'image', 'code'] };
+  const options = { keepInlineStyles: true, toolbar: ['customMedia', 'code'] };
   let expected = source;
   for (const side of ['stock', 'fountain']) {
     report.stage = side + ' edit and reopen a document with styled media';

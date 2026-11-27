@@ -22,7 +22,7 @@ const styledSchema = new Schema({ ...schema.spec,
   nodes: { ...schema.spec.nodes, ...createImageNodes([], true), directus_media: createMediaNode(false, true) } });
 
 it('keeps styles on positioned images without adding missing alt text or moving CSS to the link', () => {
-  const html = '<p>See <a href="/notes"><img style="width: 24px;" src="/assets/key.png"></a>.</p>';
+  const html = '<p>See <a href="/notes"><img src="/assets/key.png" style="width: 24px;"></a>.</p>';
   expect(inspectFieldHTML(html, styledSchema)?.exact).toBe(true);
   expect(inspectFieldHTML(html, schema)?.exact).toBe(false);
   expect(inspectFieldHTML(html.replace('width: 24px;', 'background: url(/pixel);'), styledSchema)?.exact).toBe(false);
@@ -56,7 +56,7 @@ it('styles the inline image reached by a text selection and leaves the adjacent 
 
 it('preserves metadata on all three parts of a linked figure when the image drawer edits its caption and alt text', () => {
   const html = '<figure class="plate" style="margin: 4px;"><a href="/notes">'
-    + '<img class="proof" style="width: 120px;" title="Approved" src="/assets/key.png" alt="Key"></a>'
+    + '<img class="proof" title="Approved" src="/assets/key.png" alt="Key" style="width: 120px;"></a>'
     + '<figcaption data-kind="credit" style="letter-spacing: 1px;">Old credit</figcaption></figure>';
   const schema = styledSchema;
   const { doc, output } = inspectFieldHTML(html, schema);

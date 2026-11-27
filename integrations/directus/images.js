@@ -31,7 +31,8 @@ export function createImageNodes(linkProtocols, keepStyles = false) {
     ...(keepStyles && { directusImageStyle: readContainerStyle(element) }),
     src:element.getAttribute('src'), alt:element.getAttribute('alt'), title:element.getAttribute('title'), loading:element.getAttribute('loading'),
   });
-  const imageDOM = attrs => ['img', {...renderMetadata(attrs), title:attrs.title, src:attrs.src, alt:attrs.alt, loading:attrs.loading}];
+  const imageDOM = attrs => ['img', addInlineStyle({ ...attrs.directusBlockAttrs, title:attrs.title,
+    src:attrs.src, alt:attrs.alt, loading:attrs.loading }, keepStyles && attrs.directusImageStyle)];
   const assetSpec = {
     group:'block', atom:true, selectable:true,
     attrs:{
