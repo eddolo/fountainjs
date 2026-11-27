@@ -317,6 +317,14 @@ With item update permission removed, the reader could select the full revised pa
 
 ### Edit HTML source
 
+#### Preserve HTML comments during visual edits
+
+In the HTML field’s interface settings, enable **HTML Comments** to retain stored comments in the visual editor. Authors can toggle **Show HTML comments** to see their text and placement without changing the item. Use **Edit HTML source** to change a comment deliberately. With the setting disabled, a stored comment that would disappear during conversion triggers the field’s source review.
+
+In Directus 12.7.0 desktop Chromium, both editors retained a leading comment, an inline comment and a comment between paragraphs after an ordinary edit. A second sequence hid the comments, used Backspace beside the inline comment, joined the paragraphs, then undid and redid the join. Fountain preserved all three comments. The stock editor retained the leading comment and dropped the other two. After rollback, stock reopened the Fountain result and saved a further text edit with all three intact. Run `node integrations/directus/audit-stock.mjs --html-comments` after building the extension. [Exact builds and stored HTML](../../artifacts/directus-handover/8eddcc14-bb14-4310-8791-18caaf0ded24/report.json) · [Fountain with comments shown](../../artifacts/directus-handover/8eddcc14-bb14-4310-8791-18caaf0ded24/fountain-html-comments.png) · [Stock with comments shown](../../artifacts/directus-handover/8eddcc14-bb14-4310-8791-18caaf0ded24/stock-html-comments.png)
+
+#### Edit the stored fragment
+
 Open **Edit HTML source** in the field toolbar. **Apply source** updates the item form. Choose **Save** on the item to write that change to Directus. Closing the drawer discards edits made since opening it. For HTML that the visual editor can represent exactly, the source edit also supports the field’s undo and redo controls.
 
 If an existing fragment would change during visual editing, the field displays its stored HTML as text and offers the same source drawer. Authors can edit that markup directly. Applying HTML that the editor can represent exactly restores visual editing. A field configured as read-only displays the stored source without editing controls.
