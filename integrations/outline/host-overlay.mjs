@@ -146,6 +146,12 @@ save = replaceOnce(save, `      const isEditorEmpty =
           : true;`);
 await writeFile(saveFile, save);
 
+const loaderFile = join(document, 'DataLoader.tsx');
+let loader = await readFile(loaderFile, 'utf8');
+loader = replaceOnce(loader, '            pathname: canonicalUrl,', `            pathname: canonicalUrl,
+            search: new URLSearchParams(location.search).get("editor") === "fountain" ? location.search : undefined,`);
+await writeFile(loaderFile, loader);
+
 const titleEditorFile = join(document, 'Editor.tsx');
 let titleEditor = await readFile(titleEditorFile, 'utf8');
 titleEditor = replaceOnce(titleEditor, '  const { setFocusedCommentId } = useDocumentContext();',

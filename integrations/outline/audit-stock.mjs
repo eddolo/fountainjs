@@ -277,6 +277,8 @@ try {
     await title.press('Tab');
     await expect(body).toBeFocused();
     await expect.poll(async () => (await read(actor)).title, { timeout: 20_000 }).toBe(renamed);
+    await expect.poll(() => new URL(actor.page.url()).pathname.toLowerCase()).toContain('reviewed-release-handoff');
+    assert.equal(new URL(actor.page.url()).searchParams.get('editor'), 'fountain');
     assert.ok(!(await read(actor)).publishedAt);
 
     report.stage = 'edit and undo the collaborative body without undoing the title';
@@ -304,7 +306,8 @@ try {
     await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
     await expect(paragraph).toHaveText(expected);
     await actor.page.screenshot({ path: join(out, 'fountain-published-draft.png') });
-    report.draftPublication = { title: renamed, titleAutosaved: true, titleToBodyTab: true, bodyUndoIndependent: true, publishedInOutline: true, retainedEditorAfterPublish: true };
+    report.draftPublication = { title: renamed, titleAutosaved: true, titleToBodyTab: true, retainedEditorAfterRename: true,
+      bodyUndoIndependent: true, publishedInOutline: true, retainedEditorAfterPublish: true };
     await actor.context.close();
   } else if (overlappingRanges) {
     report.stage = 'prepare matching range edits by two authenticated Outline users';
