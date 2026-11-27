@@ -159,6 +159,11 @@ a quote. For example, lifting the middle paragraph of a three-paragraph quote
 leaves two quoted paragraphs with the lifted paragraph between them. The whole
 change is undoable in one step.
 
+On the development branch, `toggleBlockWrapper(editor, 'callout')` applies the
+same operation to a block container named `callout` in the editor's schema.
+The default lifts only the selected children when the selection is inside a
+callout. Pass `'wrapper'` as the third argument to lift all its children.
+
 ## Extension composition
 
 `defineExtension()` declares a named, framework-neutral module. It can contribute `nodes`, `marks`, `plugins`, commands with typed arguments, `formats`, and arbitrary host-owned `services`. A custom `NodeSpec` may provide a `nodeView` class to mount interactive product UI without depending on React. Independently published extensions declare a `manifest` with their SemVer package version, `FOUNTAIN_EXTENSION_API_VERSION`, optional descriptive metadata, and ordered runtime dependencies in `requires`. Invalid metadata and unsupported API versions fail before the extension can enter a kit.

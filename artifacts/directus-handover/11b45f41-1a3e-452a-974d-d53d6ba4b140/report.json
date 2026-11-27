@@ -1,0 +1,33 @@
+{
+  "passed": true,
+  "version": "12.7.0",
+  "revision": "3e3bdddd20bc5f80200452d2b1aad4e3029c95e4",
+  "image": "directus/directus@sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "source": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review.</p>",
+  "expected": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved.</p>",
+  "imageId": "sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "fieldInterface": "input-rich-text-html",
+  "browser": "151.0.7922.34",
+  "fountain": {
+    "buildId": "57139c052183af71fe3f274d38ba20a3a1da4d16a39ebf353998eccb0548c7a9",
+    "bundleSHA256": "2121f2837e4c2d489bcf8a576c5ab199edc7e18ea227c90de262e5271926577e",
+    "repositoryHead": "e975b405bf489817ffd16b61fec41db2460e5bce"
+  },
+  "contributedBlock": {
+    "stock": {
+      "id": 2,
+      "html": "<aside data-editorial-callout=\"review\"><p>Review steps</p><p>Read the <strong>brief</strong>.</p><p>Contact the owner.</p></aside><p>Publication notes</p>"
+    },
+    "fountain": {
+      "id": 3,
+      "html": "<aside data-editorial-callout=\"review\"><p>Review steps</p><p>Read the <strong>brief</strong>.</p><p>Contact the owner.</p></aside><p>Publication notes</p>"
+    },
+    "edited": "<aside data-editorial-callout=\"review\"><p>Review steps</p></aside><p>Read the <strong>brief</strong>.</p><aside data-editorial-callout=\"review\"><p>Contact the owner.</p><p>Confirm approval.</p></aside><p>Publication notes</p>",
+    "rollback": "<aside data-editorial-callout=\"review\"><p>Review steps</p></aside><p>Read the <strong>brief</strong>.</p><aside data-editorial-callout=\"review\"><p>Contact the owner.</p><p>Confirm approval. Done.</p></aside><p>Publication notes</p>"
+  },
+  "stage": "complete",
+  "editorChunk": {
+    "path": "/admin/assets/input-rich-text-html-BYwQ77hj.js",
+    "sha256": "edf141a4f2da3f48b12a590b78a32039579a6183cfa78632b33a6ed5f7aaf9f2"
+  }
+}

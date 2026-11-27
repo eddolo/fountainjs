@@ -58,6 +58,17 @@ it('lifts the selected paragraph of a contributed container while retaining both
   } finally { editor.destroy(); }
 });
 
+it.each(['aside', 'section', 'article', 'div'])('reopens a configured %s as its own editable node', tag => {
+  const binding = { title: 'Callout', button: 'review:callout', container: tag, classes: 'editorial-callout' };
+  const formats = buildFieldFormats([], ['review'], [binding]);
+  const schema = new Schema({ ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...formats.nodes } });
+  const html = '<' + tag + ' class="editorial-callout"><h2>Title</h2><p>Body</p></' + tag + '>';
+  const parsed = inspectFieldHTML(html, schema);
+  expect(parsed.exact).toBe(true);
+  expect(parsed.doc.child(0).type.name).toBe(formats.choices[0].name);
+  expect(serializeField(schema.nodeFromJSON(parsed.doc.toJSON()))).toBe(html);
+});
+
 it('round-trips block metadata alongside field alignment and preserves source review for unknown markup', () => {
   const schema = new Schema({ ...StarterKit.schema, nodes: withBlockFormats({ ...StarterKit.schema.nodes, ...directedTextBlocks }) });
   const html = '<h2 class="lead" data-stage="ready" style="text-align: center;">Release</h2>';

@@ -92,7 +92,7 @@ Both editors saved identical HTML for a styled inline image, a linked image with
 A Directus rich-text extension can store an editorial check as `<span data-editorial-check="">…</span>`. Its stock toolbar command uses Tiptap. To give authors the same action in Fountain, configure a native mark for that saved HTML.
 
 1. In the Fountain HTML field’s **Interface** settings, keep the extension ID in **Enabled rich-text extension IDs**. For the [installed editorial review example](fixtures/editorial-review/index.js), the ID is `editorial-review`.
-2. In **Extension mark bindings**, enter the JSON below. The button key is the stock extension ID and its button key joined by a colon.
+2. In **Extension bindings**, enter the JSON below. The button key is the stock extension ID and its button key joined by a colon.
 3. Select **Editorial check** in **Toolbar** and save the field. Select text in an item and click the button to apply the mark. Click it again to remove it. Hiding the button in **Toolbar** still lets the editor read the mark on existing items.
 
 ```json
@@ -106,9 +106,26 @@ A Directus rich-text extension can store an editorial check as `<span data-edito
 ]
 ```
 
-This binding supports an inline mark whose command toggles fixed HTML attributes or classes. Extensions that calculate attributes, create nodes, open menus or use ProseMirror plugins need their own integration. Restore the stock interface with the extension still installed and enabled to resume using its original command. Run `node integrations/directus/audit-stock.mjs --contributed-mark` after building the adapter to exercise the handover.
+This binding supports an inline mark whose command toggles fixed HTML attributes or classes. Restore the stock interface with the extension still installed and enabled to resume using its original command. Run `node integrations/directus/audit-stock.mjs --contributed-mark` after building the adapter to exercise the handover.
 
 In the matched Chromium run, an administrator entered the extension ID and mark definition in Data Studio, enabled the button, saved the field and reopened its settings. An author then opened the existing stock item in Fountain. Both editors saved the same marked text. Fountain removed and reapplied the mark with undo and redo, retained it with the toolbar button hidden, and showed the stored source when the field opted out. After rollback, stock reopened the item and saved a change inside the mark. [Reopened settings](../../artifacts/directus-handover/2b749516-70f4-4cfc-be3e-61289c8e5faa/extension-mark-settings.png) · [Build identities, settings and saved HTML](../../artifacts/directus-handover/2b749516-70f4-4cfc-be3e-61289c8e5faa/report.json) · [Stock button and selection](../../artifacts/directus-handover/2b749516-70f4-4cfc-be3e-61289c8e5faa/stock-contributed-mark.png) · [Fountain button and selection](../../artifacts/directus-handover/2b749516-70f4-4cfc-be3e-61289c8e5faa/fountain-contributed-mark.png)
+
+### Edit a callout from a contributed extension
+
+For an extension that groups paragraphs under a single HTML element, add a container entry to **Extension bindings** and enable its button in **Toolbar**. For example, the editorial review extension saves its callouts as `<aside data-editorial-callout="review">`.
+
+```json
+{
+  "button": "editorial-review:callout",
+  "title": "Review callout",
+  "container": "aside",
+  "attributes": { "data-editorial-callout": "review" }
+}
+```
+
+Place this entry inside the settings array alongside any mark bindings. Select the paragraphs to group and click **Review callout**. To take one paragraph out, place the caret inside it and click the same button. The paragraphs on either side keep their callout formatting. The binding accepts `aside`, `section`, `article` or `div` with identifying attributes or classes and editable block children. Nodes with specialized child schemas, computed attributes or custom interactive views require a separate adapter.
+
+Run `node integrations/directus/audit-stock.mjs --contributed-block` after building the adapter. Stock and Fountain saved identical HTML for three selected paragraphs, including bold text. The fourth paragraph stayed outside the callout. Fountain reopened the stock item, lifted the middle paragraph, used undo and redo, then inserted a paragraph in the remaining callout. The stock editor reopened both callouts and saved another edit. [Build identities and saved HTML](../../artifacts/directus-handover/11b45f41-1a3e-452a-974d-d53d6ba4b140/report.json) · [Stock selection](../../artifacts/directus-handover/11b45f41-1a3e-452a-974d-d53d6ba4b140/stock-contributed-block.png) · [Fountain selection](../../artifacts/directus-handover/11b45f41-1a3e-452a-974d-d53d6ba4b140/fountain-contributed-block.png)
 
 ### Field font and selected text
 
