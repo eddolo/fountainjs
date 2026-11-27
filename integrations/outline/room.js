@@ -2,8 +2,9 @@ import * as Y from 'yjs';
 import { AddMarkRangeStep, AddMarkStep, RemoveMarkRangeStep, RemoveMarkStep,
   ReplaceNodeStep, ReplaceRangeStep, ReplaceTextRangeStep, ReplaceTextStep, resolveDocumentPoint } from '../../src/core';
 import { SplitNodeStep } from '../../src/core/transaction/split-node-step';
+import { RestructureChildrenStep } from '../../src/core/transaction/restructure-children-step';
 import { getTextRangeSegments } from '../../src/core/transaction/path';
-import { hasSharedBlockLineage } from '../../src/core/schema/block-lineage';
+import { blockLineage, hasSharedBlockLineage } from '../../src/core/schema/block-lineage';
 import { readOutlineDocument, writeOutlineDocument, writeOutlineNode } from './document';
 
 const commentKey = attrs => JSON.stringify([attrs.id, attrs.userId, attrs.resolved ?? false, attrs.draft ?? false]);
@@ -243,19 +244,24 @@ function assertInlineTransfer(value) {
 function prepareSplit(fragment, before, after, step, commentKeys) {
   const parentPath = step.path.slice(0, -1);
   const index = step.path.at(-1);
-  const block = modelAt(before, step.path);
+  const source = modelAt(before, step.path);
   const next = modelAt(after, [...parentPath, index + 1]);
-  if (step.splitPath.length !== 1 || !textBlock(block) || !textBlock(next))
-    throw new TypeError('Only Outline text blocks can be split');
+  const inList = source.type.name === 'list_item' && next.type.name === 'list_item' && step.splitPath.length === 2;
+  const [blockIndex, textIndex] = inList ? step.splitPath : [undefined, step.splitPath[0]];
+  const block = inList ? source.child(blockIndex) : source;
+  if ((!inList && step.splitPath.length !== 1) || !textBlock(block) || !textBlock(inList ? next.child(0) : next))
+    throw new TypeError('Only Outline text blocks and their list items can be split');
   const parent = roomAt(fragment, parentPath);
-  const left = parent.get(index);
-  const at = locateInline(left, inlineOffset(block, step.splitPath[0], step.offset));
+  const item = parent.get(index);
+  const left = inList ? item.get(blockIndex) : item;
+  const at = locateInline(left, inlineOffset(block, textIndex, step.offset));
   const insert = prepareBlockInsertion(writeOutlineNode(next), commentKeys);
   return () => {
     insert(parent, index + 1);
     if (at.text && at.offset < at.text.length) at.text.delete(at.offset, at.text.length - at.offset);
     const firstRemoved = at.index + (at.text ? 1 : 0);
     if (firstRemoved < left.length) left.delete(firstRemoved, left.length - firstRemoved);
+    if (inList && blockIndex + 1 < item.length) item.delete(blockIndex + 1, item.length - blockIndex - 1);
   };
 }
 
@@ -264,18 +270,31 @@ function prepareJoin(fragment, before, first, second, commentKeys) {
   const index = first.path.at(-1);
   if (!same(second.path, [...parentPath, index + 1]) || first.content.length !== 1 || second.content.length !== 0)
     throw new TypeError('Only adjacent Outline text blocks can be joined');
-  const left = modelAt(before, first.path);
-  const right = modelAt(before, second.path);
-  if (!textBlock(left) || !textBlock(right)
-    || !same(writeOutlineNode(first.content[0]), writeOutlineNode(left.copy([...left.content, ...right.content]))))
+  const source = modelAt(before, first.path);
+  const removed = modelAt(before, second.path);
+  const result = first.content[0];
+  const inList = source.type.name === 'list_item' && removed.type.name === 'list_item';
+  const blockIndex = inList ? source.content.findLastIndex(textBlock) : 0;
+  const left = inList ? source.content[blockIndex] : source;
+  const right = inList ? removed.content[0] : removed;
+  if (!left || !right || !textBlock(left) || !textBlock(right))
+    throw new TypeError('Only adjacent Outline text blocks and their list items can be joined');
+  const merged = left.copy([...left.content, ...right.content]);
+  const expected = inList ? source.copy([...source.content.slice(0, blockIndex), merged,
+    ...source.content.slice(blockIndex + 1), ...removed.content.slice(1)]) : merged;
+  if (!same(writeOutlineNode(result), writeOutlineNode(expected)))
     throw new TypeError('The Outline join must preserve both blocks’ inline content');
   const added = writeOutlineNode(right);
   assertInlineTransfer(added);
   const content = encodeInline(added, commentKeys);
   const parent = roomAt(fragment, parentPath);
-  const target = parent.get(index);
+  const leading = parent.get(index);
+  const target = inList ? leading.get(blockIndex) : leading;
+  const tail = inList ? removed.content.slice(1).map(node => prepareBlockInsertion(writeOutlineNode(node), commentKeys)) : [];
   return () => {
     appendInline(target, content);
+    const end = leading.length;
+    tail.forEach((insert, offset) => insert(leading, end + offset));
     parent.delete(index + 1, 1);
   };
 }
@@ -320,6 +339,53 @@ function prepareBlockInsertion(value, commentKeys) {
     parent.insert(index, [node]);
     if (contents) appendInline(node, contents);
     else children.forEach((insert, offset) => insert(node, offset));
+  };
+}
+
+const listNode = node => ['bullet_list', 'ordered_list', 'list_item'].includes(node.type.name);
+const nodeIdentity = node => blockLineage(node) ?? node;
+
+function prepareListChildren(parent, start, previous, content, commentKeys) {
+  const positions = new Map();
+  previous.forEach((node, index) => {
+    const key = nodeIdentity(node);
+    // Keep one native owner when a source list is split into two copies.
+    if (!positions.has(key)) positions.set(key, index);
+  });
+  const retained = new Set(), updates = [], insertions = [];
+  let lastRetained = -1;
+  for (const [index, node] of content.entries()) {
+    const oldIndex = positions.get(nodeIdentity(node));
+    const current = previous[oldIndex];
+    if (oldIndex === undefined || oldIndex <= lastRetained || current.type !== node.type) {
+      insertions.push([index, prepareBlockInsertion(writeOutlineNode(node), commentKeys)]);
+      continue;
+    }
+    lastRetained = oldIndex;
+    retained.add(oldIndex);
+    if (current === node) continue;
+    const target = parent.get(start + oldIndex);
+    if (textBlock(node)) {
+      if (!same(writeOutlineNode(current), writeOutlineNode(node)))
+        throw new TypeError('An Outline list restructuring cannot rewrite retained text');
+      continue;
+    }
+    const children = prepareListChildren(target, 0, current.content, node.content, commentKeys);
+    const attributesChanged = !same(current.attrs, node.attrs);
+    const attrs = attributesChanged ? writeOutlineNode(node).attrs : undefined;
+    const oldAttrs = attributesChanged ? writeOutlineNode(current).attrs : undefined;
+    updates.push(() => {
+      children();
+      for (const key of Object.keys(oldAttrs ?? {})) if (!Object.hasOwn(attrs ?? {}, key)) target.removeAttribute(key);
+      for (const [key, value] of Object.entries(attrs ?? {})) if (!same(value, oldAttrs?.[key])) target.setAttribute(key, value);
+    });
+  }
+  return () => {
+    updates.forEach(update => update());
+    for (let index = previous.length - 1; index >= 0; index--) {
+      if (!retained.has(index)) parent.delete(start + index, 1);
+    }
+    insertions.forEach(([index, insert]) => insert(parent, start + index));
   };
 }
 
@@ -395,6 +461,9 @@ export function prepareOutlineTransaction(room, transaction) {
     apply = prepareMarkChanges(fragment, before, transaction.steps, commentKeys);
   else if (transaction.steps.length === 1 && first instanceof SplitNodeStep)
     apply = prepareSplit(fragment, before, transaction.doc, first, commentKeys);
+  else if (transaction.steps.length === 1 && first instanceof RestructureChildrenStep
+    && [...first.before, ...first.content].some(listNode))
+    apply = prepareListChildren(roomAt(fragment, first.parentPath), first.from, first.before, first.content, commentKeys);
   else if (transaction.getMeta(OUTLINE_PASTE) === true || isOutlineInlineTyping(transaction)
     || (transaction.steps.some(step => step instanceof SplitNodeStep)
       && transaction.steps.every(step => step instanceof SplitNodeStep || step instanceof ReplaceTextStep

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { EditorState, Selection, Transaction, createEditor, insertDocument, insertPlainText, joinBackward, splitBlock, textPointToPosition, type Node } from '../src';
+import { EditorState, Selection, Transaction, createEditor, indentListItem, insertDocument, insertPlainText,
+  joinBackward, outdentListItem, splitBlock, textPointToPosition, type Node } from '../src';
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
 import { outlineSchema, readOutlineDocument, writeOutlineDocument } from '../integrations/outline/document.js';
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
@@ -115,6 +116,59 @@ it('writes a Fountain text transaction into the native room without replacing un
   } finally {
     room.destroy();
     peer.destroy();
+  }
+});
+
+it('changes native Outline list structure while retaining untouched items and marked text at a split', () => {
+  const room = new Y.Doc();
+  const fragment = room.getXmlFragment('default');
+  const list = new Y.XmlElement<{ order: number; listStyle: string }>('ordered_list');
+  // Stock Outline uses numeric XML attributes at runtime. Yjs types child elements with string attributes.
+  fragment.push([list as unknown as Y.XmlElement]);
+  list.setAttribute('order', 4);
+  list.setAttribute('listStyle', 'number');
+  const items = ['Plan the release.', 'Write the handoff.', 'Notify the team.'].map((text, index) => {
+    const item = new Y.XmlElement('list_item');
+    const paragraph = new Y.XmlElement('paragraph');
+    const run = new Y.XmlText();
+    list.push([item]);
+    item.push([paragraph]);
+    paragraph.push([run]);
+    run.insert(0, text);
+    if (index === 1) run.format('Write the '.length, 'handoff'.length, { em: {} });
+    return { item, run };
+  });
+  const original = readOutlineRoom(room);
+  const anchor = Y.createRelativePositionFromTypeIndex(items[1]!.run, 4);
+  const editor = createEditor({ schema: outlineSchema.spec, state: EditorState.create({
+    schema: outlineSchema, doc: original, selection: Selection.cursor([0, 1, 0, 0], 'Write the '.length),
+  }), onUpdate(_state, transaction) { applyOutlineTransaction(room, transaction, 'fountain'); } });
+  function matchModel() {
+    expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(writeOutlineDocument(editor.state.doc));
+    expect(fragment.get(0)).toBe(list);
+    expect(list.get(0)).toBe(items[0]!.item);
+    expect(list.get(1)).toBe(items[1]!.item);
+    expect(list.get(list.length - 1)).toBe(items[2]!.item);
+    expect(Y.createAbsolutePositionFromRelativePosition(anchor, room)?.type).toBe(items[1]!.run);
+  }
+  try {
+    expect(splitBlock(editor)).toBe(true);
+    matchModel();
+    expect(list.length).toBe(4);
+    expect(readOutlineRoom(room).child(0).child(2).child(0).child(0).marks[0].type.name).toBe('em');
+    expect(indentListItem(editor)).toBe(true);
+    matchModel();
+    expect(list.length).toBe(3);
+    expect(readOutlineRoom(room).child(0).child(1).child(1).textContent).toBe('handoff.');
+    expect(outdentListItem(editor)).toBe(true);
+    matchModel();
+    expect(list.length).toBe(4);
+    expect(joinBackward(editor)).toBe(true);
+    matchModel();
+    expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(writeOutlineDocument(original));
+  } finally {
+    editor.destroy();
+    room.destroy();
   }
 });
 

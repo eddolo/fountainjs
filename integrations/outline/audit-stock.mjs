@@ -33,6 +33,9 @@ if (paste) assert.ok(mounted && !permissions && !comments && !createComment && !
 const formatting = process.argv.includes('--formatting');
 if (formatting) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste,
   'Use --formatting with an installed candidate in its own run');
+const lists = process.argv.includes('--lists');
+if (lists) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting,
+  'Use --lists with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -206,7 +209,89 @@ try {
     const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
-  if (formatting) {
+  if (lists) {
+    report.stage = 'seed a stock Outline checklist and open it with the identified Fountain build';
+    const original = ['Plan the release.', 'Write the handoff for review.', 'Notify the team.'];
+    const tail = 'Follow the release procedure.';
+    await author.api('documents.update', { id: document.id,
+      text: ['## Checks', '4. Plan the release.\n5. Write the *handoff* for review.\n6. Notify the team.', tail].join('\n\n'),
+    });
+    const actor = await signIn();
+    const url = new URL(document.url, outline);
+    url.searchParams.set('editor', 'fountain');
+    await actor.page.goto(url.href);
+    const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    const stock = author.page.locator('.ProseMirror[contenteditable=true]');
+    const root = fountain.locator('.fountain-editor');
+    const stockList = stock.locator(':scope > ol');
+    const list = root.locator(':scope > ol');
+    const directRows = target => target.locator(':scope > li > p');
+    const checkRows = async rows => {
+      await expect(directRows(list)).toHaveText(rows);
+      await expect(directRows(stockList)).toHaveText(rows, { timeout: 20_000 });
+    };
+    await expect(list).toHaveAttribute('start', '4');
+    await checkRows(original);
+    report.stage = 'split a numbered item at the marked suffix and indent it with Tab';
+    await directRows(list).nth(1).click();
+    await actor.page.keyboard.press('Home');
+    for (const _ of 'Write the ') await actor.page.keyboard.press('ArrowRight');
+    await actor.page.keyboard.press('Enter');
+    const split = [original[0], 'Write the', 'handoff for review.', original[2]];
+    const nested = list.locator(':scope > li > ol > li > p');
+    const stockNested = stockList.locator(':scope > li > ol > li > p');
+    await checkRows(split);
+    await expect(directRows(list).nth(2).locator('em')).toHaveText('handoff');
+    await actor.page.keyboard.press('Tab');
+    const indented = [original[0], 'Write the', original[2]];
+    await checkRows(indented);
+    await expect(nested.locator('em')).toHaveText('handoff');
+    await expect(stockNested.locator('em')).toHaveText('handoff', { timeout: 20_000 });
+    await actor.page.screenshot({ path: join(out, 'fountain-list-editing.png') });
+
+    report.stage = 'undo and redo the indent, then lift and rejoin the numbered item';
+    await actor.page.keyboard.press('Control+z');
+    await checkRows(split);
+    await expect(nested).toHaveCount(0);
+    await actor.page.keyboard.press('Control+Shift+z');
+    await checkRows(indented);
+    await expect(nested).toHaveText(split[2]);
+    await nested.click();
+    await actor.page.keyboard.press('Shift+Tab');
+    await checkRows(split);
+    await expect(nested).toHaveCount(0);
+    await directRows(list).nth(2).click();
+    await actor.page.keyboard.press('Home');
+    await actor.page.keyboard.press('Backspace');
+    await checkRows(original);
+    await expect(directRows(stockList).nth(1).locator('em')).toHaveText('handoff');
+
+    report.stage = 'exit the list with Enter on an empty item and persist the following paragraph';
+    await directRows(list).last().click();
+    await actor.page.keyboard.press('End');
+    await actor.page.keyboard.press('Enter');
+    await checkRows([...original, '']);
+    await actor.page.keyboard.press('Enter');
+    expected = 'Record the outcome.';
+    await actor.page.keyboard.insertText(expected);
+    await checkRows(original);
+    await expect(root.locator(':scope > p')).toHaveText([expected, tail]);
+    await expect(stock.locator(':scope > p')).toHaveText([expected, tail], { timeout: 20_000 });
+    await expect.poll(async () => (await read(author)).data.content.slice(1), { timeout: 30_000 }).toMatchObject([
+      { type: 'ordered_list', attrs: { order: 4, listStyle: 'number' }, content: original.map((text, index) => ({
+        type: 'list_item', content: [{ type: 'paragraph', content: index === 1 ? [
+          { type: 'text', text: 'Write the ' }, { type: 'text', text: 'handoff', marks: [{ type: 'em' }] },
+          { type: 'text', text: ' for review.' },
+        ] : [{ type: 'text', text }] }],
+      })) },
+      { type: 'paragraph', content: [{ type: 'text', text: expected }] },
+      { type: 'paragraph', content: [{ type: 'text', text: tail }] },
+    ]);
+    report.lists = { numberedStart: 4, enterSplitAndExit: true, tabAndShiftTab: true, indentUndoRedo: true,
+      backspaceJoin: true, markedTextAndFollowingParagraphPreserved: true, stockPeerAndSavedTreeMatched: true };
+    await actor.context.close();
+  } else if (formatting) {
     report.stage = 'create an existing comment on the text to be formatted';
     const phrase = 'Ready for review.';
     const comment = await author.api('comments.create', { documentId: document.id, anchorText: phrase, text: 'Keep this wording.' });
