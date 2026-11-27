@@ -49,6 +49,7 @@ import { checkBlockFormats, checkTableFormats } from './audit-block-formats.mjs'
 import { checkCustomFormats } from './audit-custom-formats.mjs';
 import { checkContributedMark } from './audit-contributed-mark.mjs';
 import { checkContributedBlock } from './audit-contributed-block.mjs';
+import { checkExtensionOptions } from './audit-extension-options.mjs';
 import { checkTableGuides } from './audit-table-guides.mjs';
 import { checkColors } from './audit-colors.mjs';
 import { checkFonts } from './audit-fonts.mjs';
@@ -79,6 +80,7 @@ const emptyCodeOnly = process.argv.includes('--empty-code');
 const mediaFormatsOnly = process.argv.includes('--media-formats');
 const contributedOnly = process.argv.includes('--contributed-mark');
 const contributedBlockOnly = process.argv.includes('--contributed-block');
+const extensionOptionsOnly = process.argv.includes('--extension-options');
 const tableFormatsOnly = process.argv.includes('--table-formats');
 const blockFormatsOnly = process.argv.includes('--block-formats');
 const customFormatsOnly = process.argv.includes('--custom-formats');
@@ -129,7 +131,7 @@ const fromWorkflow = process.argv.find(arg => arg.startsWith('--paired-from='))?
 if (fromWorkflow !== undefined && !runPaired) throw new Error('--paired-from requires --paired');
 const mediaOnly = process.argv.includes('--media');
 const embedOnly = process.argv.includes('--media-embed');
-const withRichText = contributedOnly || contributedBlockOnly || runPaired;
+const withRichText = contributedOnly || contributedBlockOnly || extensionOptionsOnly || runPaired;
 const paired = withRichText || commentClipboardOnly || containerParagraphsOnly || wrapperElementsOnly || htmlCommentsOnly || linkProtocolsOnly || uploadFolderOnly || legacyEmphasisOnly || legacyAttributesOnly || formElementsOnly || inlineStylesOnly || structuralStylesOnly || mediaStylesOnly || softLengthOnly || previewOnly || mediaFormatsOnly || tableFormatsOnly || blockFormatsOnly || customFormatsOnly || tableGuidesOnly || colorsOnly || fontsOnly || dateTimeOnly || textEntitiesOnly || emptyCodeOnly || codeBlocksOnly || tableSelectionOnly || tablesOnly || clipboardOnly || pageBreakOnly || directionOnly || alignmentOnly || listDepthOnly || embedOnly || mediaOnly || autoDraftOnly || normalizationOnly || fullscreenOnly || clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || assetTokenOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly;
 const fixture = fileURLToPath(new URL('./fixtures/editorial-review/', import.meta.url));
 const extension = fileURLToPath(new URL('../../artifacts/directus-extension/', import.meta.url));
@@ -491,7 +493,7 @@ try {
         checkLinkedImages, checkAssetAccess, checkRevisions, checkImagePresets, checkToolbar, checkHandover,
         checkTwoAuthors, checkDividers, checkClearFormatting, checkFullscreen, checkNormalization,
         checkVersions, checkLivePreview, checkAutoDraft,
-        checkAssetToken,
+        checkAssetToken, checkExtensionOptions,
       ];
       const first = fromWorkflow === undefined ? 0 : checks.findIndex(check => check.name === fromWorkflow);
       assert.ok(first >= 0, 'Unknown starting workflow: ' + fromWorkflow);
@@ -518,6 +520,7 @@ try {
   else if (softLengthOnly) await checkSoftLength({ api, collection, selectInterface, openItem, out, report });
   else if (previewOnly) await checkLivePreview({ api, reader, openItem, out, report });
   else if (contributedBlockOnly) await checkContributedBlock({ api, collection, selectInterface, openItem, out, report });
+  else if (extensionOptionsOnly) await checkExtensionOptions({ api, collection, selectInterface, openItem, out, report });
   else if (contributedOnly) await checkContributedMark({ api, collection, selectInterface, openItem, out, report });
   else if (mediaFormatsOnly) await checkMediaFormats({ api, collection, selectInterface, openItem, out, report });
   else if (tableFormatsOnly) await checkTableFormats({ api, collection, selectInterface, openItem, out, report });

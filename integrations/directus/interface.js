@@ -59,7 +59,7 @@ export default {
   group: 'standard',
   options: ({ field }) => {
     const settings = field?.meta?.options ?? {};
-    const bindings = buildFieldFormats(null, settings.extensions, settings.fountainMarks).choices;
+    const bindings = buildFieldFormats(null, settings.extensions, settings.fountainMarks, settings.extensionOptions).choices;
     const choices = [...toolbarOption.meta.options.choices, ...bindings.map(binding => ({ value: binding.button, text: binding.title }))];
     return { standard: [
       { ...toolbarOption, meta: { ...toolbarOption.meta, options: { ...toolbarOption.meta.options, choices } } },
@@ -70,6 +70,10 @@ export default {
         meta: { width: 'half', interface: 'input', note: '$t:interfaces.input-rich-text-html.imageToken_label' } },
       customFormatsOption,
       { field: 'extensions', name: 'Enabled rich-text extension IDs', type: 'json', meta: { interface: 'tags' } },
+      ...(Array.isArray(settings.extensions) && settings.extensions.length ? [{
+        field: 'extensionOptions', name: '$t:interfaces.input-rich-text-html.extension_options', type: 'json',
+        meta: { width: 'full', interface: 'system-richtext-extension-options', options: { extensions: settings.extensions } },
+      }] : []),
       { field: 'fountainMarks', name: 'Extension bindings', type: 'json',
         meta: { interface: 'input-code', options: { language: 'json' }, note: 'Map an enabled extension’s toolbar button to its inline mark or block container.' } },
     ], advanced: [{ field: 'softLength', name: '$t:soft_length', type: 'integer',
@@ -102,7 +106,7 @@ export default {
   },
   component: defineComponent({
     name: 'FountainDirectusHTML',
-    props: { toolbar: Array, extensions: Array, fountainMarks: [Array, String], customFormats: [Array, String], font: String, folder: String, imageToken: String, value: String, disabled: Boolean, nonEditable: Boolean, comparisonMode: Boolean, autoSwitchToDraft: Boolean,
+    props: { toolbar: Array, extensions: Array, extensionOptions: [Object, String], fountainMarks: [Array, String], customFormats: [Array, String], font: String, folder: String, imageToken: String, value: String, disabled: Boolean, nonEditable: Boolean, comparisonMode: Boolean, autoSwitchToDraft: Boolean,
       comparisonSide: String, collection: String, primaryKey: [String, Number], field: String, softLength: Number, keepLegacyEmphasisTags: Boolean, linkProtocols: Array, keepHtmlComments: Boolean, noContainerParagraphs: Boolean, keepWrapperElements: Boolean, keepLegacyAttributes: Boolean, keepFormElements: Boolean, keepInlineStyles: Boolean },
     emits: ['input', 'setFieldValue'],
     setup(props, { emit }) {
@@ -110,7 +114,7 @@ export default {
       const button = resolveComponent('v-button');
       const field = shallowRef(null);
       const canEdit = computed(() => !props.disabled && !props.nonEditable && !props.comparisonMode);
-      const formats = computed(() => buildFieldFormats(props.customFormats, props.extensions, props.fountainMarks));
+      const formats = computed(() => buildFieldFormats(props.customFormats, props.extensions, props.fountainMarks, props.extensionOptions));
       const protocols = computed(() => fieldLinkProtocols(props.linkProtocols));
       const schemaKey = computed(() => JSON.stringify([formats.value.key, props.keepLegacyEmphasisTags, protocols.value,
         props.keepHtmlComments, props.noContainerParagraphs, props.keepWrapperElements, props.keepLegacyAttributes, props.keepFormElements, props.keepInlineStyles]));

@@ -19,7 +19,7 @@ const styleChecks = new Map([
 const record = value => value && typeof value === 'object' && !Array.isArray(value);
 
 const containerTags = new Set(['aside', 'section', 'article', 'div']);
-function formatSpec(entry, container) {
+function formatSpec(entry, container, fieldOptions) {
   const tag = container ? entry.container : entry.inline;
   if (!(container ? containerTags : inlineTags).has(tag) || entry.wrapper || (container && entry.inline)) return;
   if (entry.attributes != null && !record(entry.attributes) || entry.styles != null && !record(entry.styles)) return;
@@ -45,32 +45,54 @@ function formatSpec(entry, container) {
     attrs[name] = value;
   }
   if (element.style.length) attrs.style = element.style.cssText;
+  const bound = {};
+  if (entry.attributeOptions !== undefined) {
+    if (!record(entry.attributeOptions)) return;
+    for (const [attribute, option] of Object.entries(entry.attributeOptions)) {
+      if (!Object.hasOwn(entry.attributes ?? {}, attribute) || typeof option !== 'string' || !option) return;
+      const value = record(fieldOptions) && Object.hasOwn(fieldOptions, option) ? fieldOptions[option] : undefined;
+      const scalar = typeof value === 'string' || typeof value === 'boolean' || Number.isFinite(value);
+      bound[attribute] = { default: scalar ? String(value) : attrs[attribute], validate: value => typeof value === 'string' };
+    }
+  }
+  const boundNames = Object.keys(bound);
   const entries = Object.entries(attrs);
   return {
     ...(container ? { group: 'block', content: 'block+' } : { ownsHTMLFormatting: true }),
-    parseDOM: [{ tag, priority: 200, getAttrs: el =>
-      el.attributes.length === entries.length && entries.every(([key, value]) => el.getAttribute(key) === value) ? {} : false }],
-    toDOM: () => [tag, attrs, 0],
+    ...(boundNames.length && { attrs: bound }),
+    parseDOM: [{ tag, priority: 200, getAttrs: el => {
+      if (el.attributes.length !== entries.length || !entries.every(([key, value]) =>
+        Object.hasOwn(bound, key) ? el.hasAttribute(key) : el.getAttribute(key) === value)) return false;
+      return Object.fromEntries(boundNames.map(name => [name, el.getAttribute(name)]));
+    } }],
+    toDOM: node => [tag, { ...attrs, ...Object.fromEntries(boundNames.map(name =>
+      [name, node?.attrs[name] ?? bound[name].default])) }, 0],
   };
 }
 
-function formatList(raw) {
+function parseOptions(raw) {
   if (typeof raw === 'string') {
-    try { raw = JSON.parse(raw); } catch { return []; }
+    try { return JSON.parse(raw); } catch { return; }
   }
-  return Array.isArray(raw) ? raw : [];
+  return raw;
 }
 
-export function buildFieldFormats(raw, enabledExtensions = [], bindings = []) {
+function formatList(raw) {
+  const result = parseOptions(raw);
+  return Array.isArray(result) ? result : [];
+}
+
+export function buildFieldFormats(raw, enabledExtensions = [], bindings = [], extensionOptions) {
   const marks = {}, nodes = {}, choices = [];
-  function add(entry, name, group, button) {
+  const stored = parseOptions(extensionOptions);
+  function add(entry, name, group, button, fieldOptions) {
     if (!record(entry) || typeof entry.title !== 'string' || !entry.title.trim()) return;
     if (!button && Array.isArray(entry.items) && group === undefined) {
       entry.items.forEach((child, index) => add(child, name + '_' + index, entry.title));
       return;
     }
     const container = !!button && entry.container !== undefined;
-    const spec = formatSpec(entry, container);
+    const spec = formatSpec(entry, container, fieldOptions);
     if (spec) {
       (container ? nodes : marks)[name] = spec;
       choices.push({ name, title: entry.title, group, button, container });
@@ -84,10 +106,14 @@ export function buildFieldFormats(raw, enabledExtensions = [], bindings = []) {
     const button = entry?.button;
     if (typeof button === 'string' && /^[a-z0-9-]+:[a-z0-9-]+$/.test(button)
       && enabledExtensions?.includes(button.split(':')[0]) && !choices.some(choice => choice.button === button)) {
-      add(entry, 'directus_format_extension_' + i, undefined, button);
+      const id = button.split(':')[0];
+      add(entry, 'directus_format_extension_' + i, undefined, button, record(stored) && Object.hasOwn(stored, id) ? stored[id] : undefined);
     }
   });
-  const key = JSON.stringify(choices.map(({ name, block, container }) => [name, block ?? (container ? nodes : marks)[name].toDOM()]));
+  const key = JSON.stringify(choices.map(({ name, block, container }) => {
+    const spec = (container ? nodes : marks)[name];
+    return block ? [name, block] : [name, spec.toDOM(), Object.keys(spec.attrs ?? {})];
+  }));
   return { marks, nodes, choices, key };
 }
 

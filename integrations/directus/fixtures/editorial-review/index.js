@@ -13,14 +13,25 @@ const editorialCallout = Node.create({
   group: 'block',
   content: 'block+',
   defining: true,
+  addOptions: () => ({ calloutKind: 'review' }),
+  addAttributes() {
+    return {
+      'data-editorial-callout': {
+        default: this.options.calloutKind,
+        parseHTML: el => el.getAttribute('data-editorial-callout'),
+      },
+    };
+  },
   parseHTML: () => [{ tag: 'aside[data-editorial-callout]' }],
-  renderHTML: () => ['aside', { 'data-editorial-callout': 'review' }, 0],
+  renderHTML: ({ HTMLAttributes }) => ['aside', HTMLAttributes, 0],
 });
 
 export default defineRichText({
   id: 'editorial-review',
   name: 'Editorial review',
-  extensions: [editorialCheck, editorialCallout],
+  options: [{ field: 'calloutKind', name: 'Callout kind', type: 'string', schema: { default_value: 'review' },
+    meta: { interface: 'input' } }],
+  extensions: ({ calloutKind }) => [editorialCheck, editorialCallout.configure({ calloutKind })],
   buttons: [{
     key: 'checked',
     label: 'Editorial check',

@@ -58,6 +58,43 @@ it('lifts the selected paragraph of a contributed container while retaining both
   } finally { editor.destroy(); }
 });
 
+it('uses the field option for new callouts and keeps existing values editable after a settings change', () => {
+  const binding = { title: 'Review callout', button: 'review:callout', container: 'aside',
+    attributes: { 'data-review': 'review' }, attributeOptions: { 'data-review': 'kind' } };
+  const configured = buildFieldFormats([], ['review'], [binding], '{"review":{"kind":"urgent"}}');
+  const unconfigured = buildFieldFormats([], ['review'], [binding], { review: { kind: ['invalid'] }, other: { kind: 'urgent' } });
+  expect(unconfigured.key).toBe(buildFieldFormats([], ['review'], [binding]).key);
+  expect(configured.key).not.toBe(unconfigured.key);
+  const schema = new Schema({ ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...configured.nodes } });
+  const old = '<aside data-review="review"><p>Already reviewed</p></aside>';
+  const source = old + '<p>Please review</p>';
+  const result = inspectFieldHTML(source, schema);
+  expect(result.exact).toBe(true);
+  const editor = createEditor({ schema: schema.spec, state: EditorState.create({
+    schema, doc: result.doc, selection: Selection.cursor([1, 0], 1),
+  }) });
+  try {
+    expect(toggleBlockWrapper(editor, configured.choices[0].name)).toBe(true);
+    const html = old + '<aside data-review="urgent"><p>Please review</p></aside>';
+    expect(serializeField(editor.state.doc)).toBe(html);
+    expect(serializeField(schema.nodeFromJSON(editor.state.doc.toJSON()))).toBe(html);
+    expect(inspectFieldHTML(html, schema).exact).toBe(true);
+  } finally { editor.destroy(); }
+});
+
+it('round-trips distinct values on an option-bound inline mark and rejects undeclared attributes', () => {
+  const binding = { title: 'Checked', button: 'review:checked', inline: 'span',
+    attributes: { 'data-check': 'review' }, attributeOptions: { 'data-check': 'kind' } };
+  const invalid = { ...binding, attributeOptions: { onclick: 'kind' } };
+  expect(buildFieldFormats([], ['review'], [invalid], { review: { kind: true } }).choices).toEqual([]);
+  const formats = buildFieldFormats([], ['review'], [binding], { review: { kind: true } });
+  const schema = new Schema({ ...StarterKit.schema, marks: { ...StarterKit.schema.marks, ...formats.marks } });
+  const newMark = schema.mark(formats.choices[0].name);
+  expect(newMark.attrs['data-check']).toBe('true');
+  const html = '<p><span data-check="review">Draft</span><span data-check="true">Approved</span></p>';
+  expect(inspectFieldHTML(html, schema).output).toBe(html);
+});
+
 it.each(['aside', 'section', 'article', 'div'])('reopens a configured %s as its own editable node', tag => {
   const binding = { title: 'Callout', button: 'review:callout', container: tag, classes: 'editorial-callout' };
   const formats = buildFieldFormats([], ['review'], [binding]);
