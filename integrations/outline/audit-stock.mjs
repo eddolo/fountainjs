@@ -242,9 +242,19 @@ try {
   if (mounted) author.page.on('request', request => stockRequests.add(new URL(request.url()).pathname));
   report.stage = 'create a collection and seed a document through the authenticated API';
   const collection = await author.api('collections.create', { name: 'Engineering handoffs', permission: permissions ? null : 'read_write' });
+  const codeText = 'const status = "pending";';
+  const legacyCode = '  legacy value\n\n  next line';
+  const sampleText = value => ({ type: 'text', text: value });
+  const sampleParagraph = value => ({ type: 'paragraph', content: [sampleText(value)] });
+  const sampleFence = (value, language, wrap) => ({ type: 'code_fence', attrs: { language, wrap }, content: [sampleText(value)] });
+  const codeTemplate = codeFences && await author.api('templates.create', { title: 'Deployment script template', data: { type: 'doc', content: [
+    sampleParagraph('Deployment script'), sampleFence(codeText, 'javascript', true),
+    sampleFence(legacyCode, null, false), sampleParagraph('Keep this paragraph.'),
+  ] } });
   const document = await author.api('documents.create', {
     title: templateInsertion ? '' : 'Release handoff',
-    text: templateInsertion ? '' : '## Checks\n\n' + (restoreRevision ? '**Ready for review.**' : 'Ready for review.'),
+    ...(codeTemplate ? { templateId: codeTemplate.id }
+      : { text: templateInsertion ? '' : '## Checks\n\n' + (restoreRevision ? '**Ready for review.**' : 'Ready for review.') }),
     collectionId: collection.id, publish: !draftPublication && !templateInsertion,
   });
   const listRevisions = () => author.api('revisions.list', { documentId: document.id });
@@ -279,7 +289,7 @@ try {
     const paragraph = saved.data.content.at(-1);
     return paragraph.type === 'paragraph' && paragraph.content.map(node => node.text).join('') === expected;
   };
-  if (!templateInsertion) {
+  if (!templateInsertion && !codeFences) {
     report.stage = 'edit the stock document and wait for persisted structured content';
     await author.page.goto(new URL(document.url, outline).href);
     await editor.getByText('Ready for review.', { exact: true }).click();
@@ -299,23 +309,32 @@ try {
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
   if (codeFences) {
-    report.stage = 'open existing Outline code with language and wrap settings';
-    const codeText = 'const status = "pending";';
-    const legacy = '  legacy value\n\n  next line';
+    report.stage = 'verify stock persistence of code metadata using the same template';
     const newCode = 'console.log(status);';
     const finalFirst = codeText + '\n  report(status);';
-    const text = value => ({ type: 'text', text: value });
-    const p = value => ({ type: 'paragraph', content: [text(value)] });
-    const codeFence = (value, language, wrap) => ({ type: 'code_fence', attrs: { language, wrap }, content: [text(value)] });
-    await author.api('documents.update', { id: document.id, data: { type: 'doc', content: [
-      p('Deployment script'), codeFence(codeText, 'javascript', true), codeFence(legacy, null, false), p('Keep this paragraph.'),
-    ] } });
     expected = 'Keep this paragraph.';
-    await expect.poll(() => hasEdit(author), { timeout: 30_000 }).toBe(true);
+    assert.deepEqual((await read(author)).data, codeTemplate.data);
+    const control = await author.api('documents.create', { collectionId: collection.id, title: 'Stock code control', templateId: codeTemplate.id, publish: true });
+    const readControl = async () => (await author.api('documents.info', { id: control.id })).document.data;
+    assert.deepEqual(await readControl(), codeTemplate.data);
+    const stock = author.page.locator('.ProseMirror[contenteditable=true]');
+    const controlNote = expected + ' Stock note.';
+    await author.page.goto(new URL(control.url, outline).href);
+    await stock.getByText(expected, { exact: true }).click();
+    await author.page.keyboard.press('End');
+    await author.page.keyboard.insertText(' Stock note.');
+    await expect.poll(async () => (await readControl()).content.at(-1), { timeout: 30_000 }).toEqual(sampleParagraph(controlNote));
+    const [stockIntro, stockCode, stockLegacy] = (await readControl()).content;
+    assert.deepEqual(stockIntro, sampleParagraph('Deployment script'));
+    assert.deepEqual(stockCode, sampleFence(codeText, 'javascript', true));
+    assert.ok([null, 'javascript'].includes(stockLegacy.attrs.language));
+    assert.deepEqual(stockLegacy, sampleFence(legacyCode, stockLegacy.attrs.language, false));
+    report.codeLanguageBaseline = { original: null, afterStockSave: stockLegacy.attrs.language };
+
+    report.stage = 'open existing Outline code with language and wrap settings';
     const actor = await signIn();
     const url = new URL(document.url, outline);
     await author.page.goto(url.href);
-    const stock = author.page.locator('.ProseMirror[contenteditable=true]');
     await expect(stock.locator('pre code').first()).toContainText(codeText);
     url.searchParams.set('editor', 'fountain');
     await actor.page.goto(url.href);
@@ -326,7 +345,7 @@ try {
     const first = blocks.first();
     const codeControls = fountain.getByRole('group', { name: 'Code block', exact: true });
     await expect(first).toHaveAttribute('data-outline-code-wrap', 'true');
-    await expect(blocks.nth(1).locator('code')).toHaveJSProperty('textContent', legacy);
+    await expect(blocks.nth(1).locator('code')).toHaveJSProperty('textContent', legacyCode);
     await expect(first.locator('.fjs-token--keyword')).toHaveText('const');
     await first.locator('.fjs-token--keyword').click();
     await actor.page.keyboard.press('End');
@@ -338,6 +357,10 @@ try {
     report.stage = 'edit language and wrap in Fountain and verify native metadata and undo';
     const language = codeControls.getByRole('textbox', { name: 'Code language' });
     await expect(language).toHaveValue('javascript');
+    await language.fill('');
+    await language.press('Enter');
+    await expect(first).toHaveAttribute('data-language', 'text');
+    await expect.poll(async () => (await read(actor)).data.content[1].attrs.language, { timeout: 30_000 }).toBe('text');
     await language.fill('typescript');
     await language.press('Enter');
     await expect(first).toHaveAttribute('data-language', 'typescript');
@@ -364,14 +387,15 @@ try {
     await expect(body.locator('p').last()).toHaveText(expected);
     await expect(stock.locator('pre code').last()).toContainText(newCode);
     const finalData = { type: 'doc', content: [
-      p('Deployment script'), codeFence(finalFirst, 'typescript', false), codeFence(legacy, null, false),
-      p('Keep this paragraph.'), codeFence(newCode + '\n', 'javascript', false), p(expected),
+      sampleParagraph('Deployment script'), sampleFence(finalFirst, 'typescript', false),
+      stockLegacy, sampleParagraph('Keep this paragraph.'),
+      sampleFence(newCode + '\n', 'javascript', false), sampleParagraph(expected),
     ] };
     await expect.poll(async () => (await read(actor)).data, { timeout: 30_000 }).toEqual(finalData);
     await first.locator('.fjs-token--keyword').click();
     await actor.page.screenshot({ path: join(out, 'fountain-code-blocks.png') });
-    report.codeFences = { openedLegacyNullLanguage: true, highlighted: true, preservedWhitespace: true, liveStockText: true,
-      languageAndWrapPersisted: true, metadataUndoRedo: true, insertedAndExited: true };
+    report.codeFences = { openedLegacyFixture: true, matchedStockLegacyLanguage: true, highlighted: true, preservedWhitespace: true, liveStockText: true,
+      languageAndWrapPersisted: true, explicitPlainTextPersisted: true, metadataUndoRedo: true, insertedAndExited: true };
     await actor.context.close();
   } else if (findAndReplace) {
     report.stage = 'open the same document in Fountain and in a stock collaborator session';

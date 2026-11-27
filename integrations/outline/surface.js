@@ -302,7 +302,8 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   }
   function setCodeLanguage() {
     if (!selectedCode) return;
-    setNodeAttributes(editor, selectedCode.path, { language: language.value.trim() || null });
+    // An explicit plain-text choice must survive Outline’s legacy null default.
+    setNodeAttributes(editor, selectedCode.path, { language: language.value.trim() || 'text' });
     language.value = selectedCode.node.attrs.language ?? '';
   }
   function onCodeLanguageKey(event) {
