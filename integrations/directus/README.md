@@ -71,7 +71,15 @@ In **Custom Formats**, an entry with `"block": "h2"` and `"classes": "section-le
 
 The stock and Fountain editors saved identical HTML after converting a paragraph containing bold text, applying approval metadata across two blocks, and using Undo and Redo. Fountain then reopened the stock item and cleared its section style. Stock reopened the heading with its original class, language and approval metadata, and saved a further text edit. Reproduce the Directus 12.7.0 desktop Chromium comparison with `node integrations/directus/audit-stock.mjs --block-formats` after building the adapter. [Build identities and saved HTML](../../artifacts/directus-handover/c2953bb4-435f-4429-91a8-14d5e814f26c/report.json) · [Fountain field](../../artifacts/directus-handover/c2953bb4-435f-4429-91a8-14d5e814f26c/fountain-block-formats.png) · [Stock field](../../artifacts/directus-handover/c2953bb4-435f-4429-91a8-14d5e814f26c/stock-block-formats.png)
 
-This workflow supports paragraph and heading targets with classes, titles, language, `aria-label` and supported `data-*` attributes. Other block targets, including tables and media, and contributed rich-text extensions remain open.
+These formats support classes, titles, language, `aria-label` and supported `data-*` attributes.
+
+### Named table styles
+
+Use `table`, `tr`, `th` or `td` to target parts of a Directus table. For example, give a style the title **Reviewed cell**, the selector `th,td` and the class `reviewed`. Place the cursor in a cell and choose **Styles → Reviewed cell**. The field writes the class onto the cell so project CSS can give reviewed cells their own appearance. Choose the style again to remove it. A `tr` style selected at the same cursor applies to the containing row.
+
+In Directus 12.7.0 and desktop Chromium, stock and Fountain applied a table class, a subtotal row attribute, and a visible green review style to a header spanning two columns and a body cell spanning two rows. Both saved identical HTML, including 120 px and 80 px column widths. Fountain reopened the stock item, cleared only the header style, used undo and redo, and saved. Stock reopened the result and edited the merged body cell. Run `node integrations/directus/audit-stock.mjs --table-formats` after building the extension. [Build identities and saved HTML](../../artifacts/directus-handover/4551deee-d00f-4c3e-b569-8278d9e3b123/report.json) · [Stock field](../../artifacts/directus-handover/4551deee-d00f-4c3e-b569-8278d9e3b123/stock-table-formats.png) · [Fountain field](../../artifacts/directus-handover/4551deee-d00f-4c3e-b569-8278d9e3b123/fountain-table-formats.png)
+
+Table-style commands currently target grids in the stock Directus HTML format. Other table encodings, custom media formats and contributed rich-text extensions remain outside this comparison.
 
 ### Field font and selected text
 
