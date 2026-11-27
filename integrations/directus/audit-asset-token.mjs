@@ -23,7 +23,7 @@ export async function checkAssetToken({ api, collection, selectInterface, openIt
   const audio = await upload('token-recording.wav', 'audio/wav', recording());
   const entries = [
     { file: image, title: 'Image', icon: 'image', paragraph: 'Figure:', preview: 'img[src*="access_token="]' },
-    { file: audio, title: 'Media', icon: 'slideshow', paragraph: 'Recording:', preview: 'audio' },
+    { file: audio, title: 'Media', icon: 'slideshow', paragraph: 'Recording:', preview: 'audio, video' },
   ];
   const items = '/items/' + collection;
   const options = { toolbar: ['customImage', 'customMedia'], imageToken: token };
@@ -50,7 +50,7 @@ export async function checkAssetToken({ api, collection, selectInterface, openIt
           await expect.poll(async () => {
             const player = drawer.locator(preview).last();
             if (!await player.count()) return false;
-            const src = await player.evaluate(el => el.currentSrc || el.src);
+            const src = await player.evaluate(el => el.currentSrc || el.src || el.querySelector('source')?.src);
             return src && new URL(src).searchParams.get('access_token') === token;
           }).toBe(true);
           await drawer.getByRole('button', {
