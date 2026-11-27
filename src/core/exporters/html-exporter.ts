@@ -99,7 +99,7 @@ function listAttributes(node: Node, item = false): string {
     + (style ? ` style="${escapeHTML(style)}"` : '');
 }
 
-function renderDOMOutputSpec(spec: DOMOutputSpec, content = ''): string {
+export function renderDOMOutputSpec(spec: DOMOutputSpec, content = ''): string {
   const tuple = typeof spec === 'string' ? [spec] : spec;
   const [tagName] = tuple;
   if (typeof tagName !== 'string') return content;
@@ -249,6 +249,8 @@ export interface HTMLSourceProjection {
   /** Match a host that stores browser-serialized text. Attributes retain their own escaping. */
   browserTextEntities?: boolean;
   render(node: Node, path: readonly number[], children: () => string): string | undefined;
+  /** Some hosts store several Fountain marks in one span across adjacent leaves. */
+  renderInlineChildren?(content: readonly Node[], renderChild: (node: Node, index: number) => string): string | undefined;
   textBlockAttributes?(node: Node, attrs: Attributes): Attributes;
   opaque(node: Node): boolean;
   omitMarkdownCaretHosts?: boolean;
@@ -291,6 +293,10 @@ function renderNodeContent(node: Node, document: Node, path: readonly number[], 
   const children = () => {
     if (!projection) return mergeAdjacentMarks(content
       .map((child, index) => renderNode(child, document, [...path, index])).join(''));
+    if (projection.renderInlineChildren && content.length && content.every(child => child.type.isInline && !projection.opaque(child))) {
+      const grouped = projection.renderInlineChildren(content, (child, index) => renderNode(child, document, [...path, index], projection));
+      if (grouped !== undefined) return mergeAdjacentMarks(grouped);
+    }
     // String-level mark coalescing must never rewrite a script/style body or
     // source attribute that happens to contain closing/opening markup strings.
     let ordinary = '', output = '';

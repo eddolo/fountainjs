@@ -3,6 +3,8 @@ import { canRedo, canUndo, deleteSelection, indentListItem, isMarkActive, outden
 import { clipboardAction } from './clipboard';
 import { FieldTableControl } from './table-control';
 import { FieldDateTimeControl } from './date-time';
+import { fontFamilies, fontSizes } from './fonts';
+import { getActiveTextStyle, setFontFamily, setFontSize, unsetFontFamily, unsetFontSize } from '../../src/text-style/commands';
 import { canToggleCode, toggleFieldCode } from './code-block';
 import { selectedBlockPaths } from '../../src/core/block-range';
 import { alignmentChoices, alignmentKey, applyAlignment, selectedAlignmentBlocks } from './alignment';
@@ -118,6 +120,8 @@ actions.set('customPre', { label: 'Code block', icon: 'code_blocks', available: 
 actions.set('hr', { label: 'Horizontal rule', icon: 'horizontal_rule', run: insertHorizontalRule });
 actions.set('pagebreak', { label: 'Page break', icon: 'insert_page_break', run: insertPageBreak });
 actions.set('table', { label: 'Table' });
+actions.set('fontfamily', { label: 'Select Font' });
+actions.set('fontsize', { label: 'Select Font Size' });
 actions.set('insertdatetime', { label: 'Insert Date/Time' });
 actions.set('removeformat', { label: 'Clear formatting', icon: 'format_clear', run: clearFormatting });
 actions.set('fullscreen', { label: 'Full screen', icon: 'zoom_out_map' });
@@ -142,6 +146,7 @@ export const FieldToolbar = defineComponent({
     const clipboardStatus = ref('');
     const structures = computed(() => state.value && selectedStructures(state.value));
     const alignedBlocks = computed(() => selectedAlignmentBlocks(state.value));
+    const fontStyle = computed(() => state.value && getActiveTextStyle(props.editor));
     // A peer can temporarily lock this field. Keep an author's existing tools
     // in place, while a field opened read-only starts without a toolbar.
     const showToolbar = computed(previous => !props.disabled || previous === true);
@@ -151,6 +156,26 @@ export const FieldToolbar = defineComponent({
       if (!showToolbar.value || !keys.length || !state.value) return null;
       return h('div', { class: 'fountain-directus-toolbar', role: 'group', 'aria-label': 'Rich text formatting' },
         [...keys.map(key => {
+          if (key === 'fontfamily' || key === 'fontsize') {
+            const family = key === 'fontfamily';
+            const property = family ? 'fontFamily' : 'fontSize';
+            const choices = family ? fontFamilies : fontSizes;
+            const mixed = fontStyle.value.mixed.includes(property);
+            const value = mixed ? 'mixed' : fontStyle.value[property] ?? '';
+            const label = actions.get(key).label;
+            return h('select', { key, title: label, 'aria-label': label, value, disabled: props.disabled,
+              onChange: event => {
+                if (props.disabled) return;
+                const choice = event.currentTarget.value;
+                if (choice === '') (family ? unsetFontFamily : unsetFontSize)(props.editor);
+                else if (choices.includes(choice)) (family ? setFontFamily : setFontSize)(props.editor, choice);
+                emit('refocus');
+              },
+            }, [h('option', { value: '' }, family ? 'Default font' : 'Default size'),
+              value && !choices.includes(value) && h('option', { value, disabled: true }, mixed ? 'Mixed' : value),
+              ...choices.map(choice => h('option', { key: choice, value: choice, style: family ? { fontFamily: choice } : undefined },
+                family ? choice.split(',')[0] : choice.slice(0, -2)))]);
+          }
           if (key === 'insertdatetime') return h(FieldDateTimeControl, { key, editor: props.editor,
             disabled: props.disabled, onRefocus: () => emit('refocus') });
           if (key === 'table') return h(FieldTableControl, { key, editor: props.editor, state: state.value,
