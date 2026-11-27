@@ -324,10 +324,12 @@ try {
     ],
   } });
   const fixtureTemplate = codeTemplate || tableTemplate || checklistTemplate;
+  const initialParagraph = formatting ? '==Ready for review.== Confirmed by the release owner.'
+    : restoreRevision ? '**Ready for review.**' : 'Ready for review.';
   const document = await author.api('documents.create', {
     title: templateInsertion ? '' : 'Release handoff',
     ...(fixtureTemplate ? { templateId: fixtureTemplate.id }
-      : { text: templateInsertion ? '' : '## Checks\n\n' + (restoreRevision ? '**Ready for review.**' : 'Ready for review.') }),
+      : { text: templateInsertion ? '' : '## Checks\n\n' + initialParagraph }),
     collectionId: collection.id, publish: !draftPublication && !templateInsertion,
   });
   const listRevisions = () => author.api('revisions.list', { documentId: document.id });
@@ -369,7 +371,7 @@ try {
     const paragraph = saved.data.content.at(-1);
     return paragraph.type === 'paragraph' && paragraph.content.map(node => node.text).join('') === expected;
   };
-  if (!templateInsertion && !fixtureTemplate) {
+  if (!templateInsertion && !fixtureTemplate && !formatting) {
     report.stage = 'edit the stock document and wait for persisted structured content';
     await author.page.goto(new URL(document.url, outline).href);
     await editor.getByText('Ready for review.', { exact: true }).click();
@@ -1884,12 +1886,8 @@ try {
     await actor.context.close();
   } else if (formatting) {
     const phrase = 'Ready for review.';
-    report.stage = 'add a default native highlight in stock Outline before opening Fountain';
-    await editor.locator('p').click();
-    await author.page.keyboard.press('Home');
-    for (const _ of phrase) await author.page.keyboard.press('Shift+ArrowRight');
-    await expect.poll(() => author.page.evaluate(() => document.getSelection()?.toString())).toBe(phrase);
-    await author.page.keyboard.press('Control+Shift+h');
+    report.stage = 'open the native highlight imported by stock Outline';
+    await author.page.goto(new URL(document.url, outline).href);
     const stockHighlight = editor.locator('p mark');
     await expect(stockHighlight).toHaveText(phrase);
     await expect.poll(async () => (await read(author)).data.content.at(-1).content[0].marks
