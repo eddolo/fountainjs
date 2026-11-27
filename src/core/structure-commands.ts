@@ -247,7 +247,8 @@ export function removeNode(editor: Editor, path: readonly number[]): boolean {
   const leaves = getTextLeaves(transaction.doc);
   if (!leaves.length) {
     const paragraph = emptyParagraph(editor);
-    transaction.replace(0, transaction.doc.childCount, [paragraph]).setSelection(Selection.cursor([0, 0], 0));
+    const end = transaction.doc.childCount;
+    transaction.replace(end, end, [paragraph]).setSelection(Selection.cursor([end, 0], 0));
   } else {
     const next = leaves.find((leaf) => {
       for (let index = 0; index < Math.min(path.length, leaf.path.length); index += 1) {
@@ -780,8 +781,7 @@ export function addTableRow(editor: Editor, position: 'before' | 'after' = 'afte
   const nextMap = TableMap.create(next, tablePath);
   const selected = nextMap.cellAt(insertionIndex, 0);
   if (selected) selectFirstText(transaction, selected.node, selected.path);
-  editor.dispatch(transaction);
-  return true;
+  return editor.dispatch(transaction);
 }
 
 export function deleteTableRow(editor: Editor): boolean {
@@ -815,8 +815,7 @@ export function deleteTableRow(editor: Editor): boolean {
   const nextMap = TableMap.create(next, tablePath);
   const selected = nextMap.cellAt(selectedRow, Math.min(active.column, nextMap.width - 1));
   if (selected) selectFirstText(transaction, selected.node, selected.path);
-  editor.dispatch(transaction);
-  return true;
+  return editor.dispatch(transaction);
 }
 
 export function addTableColumn(editor: Editor, position: 'before' | 'after' = 'after'): boolean {
@@ -853,8 +852,7 @@ export function addTableColumn(editor: Editor, position: 'before' | 'after' = 'a
   const nextMap = TableMap.create(next, tablePath);
   const selected = nextMap.cellAt(active.row, insertionColumn);
   if (selected) selectFirstText(transaction, selected.node, selected.path);
-  editor.dispatch(transaction);
-  return true;
+  return editor.dispatch(transaction);
 }
 
 export function deleteTableColumn(editor: Editor): boolean {
@@ -877,8 +875,7 @@ export function deleteTableColumn(editor: Editor): boolean {
   const nextMap = TableMap.create(next, tablePath);
   const selected = nextMap.cellAt(active.row, Math.min(column, nextMap.width - 1));
   if (selected) selectFirstText(transaction, selected.node, selected.path);
-  editor.dispatch(transaction);
-  return true;
+  return editor.dispatch(transaction);
 }
 
 /** Moves through table cells with spreadsheet-style Tab navigation. */

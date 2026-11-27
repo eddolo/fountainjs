@@ -388,6 +388,80 @@ try {
     await actor.page.screenshot({ path: join(out, 'fountain-outline-table.png') });
     report.tables = { headersAndSpans: true, colorAndAlignment: true, liveStockCellEdit: true, keyboardResize: true,
       tabAppendsRow: true, rowAndTextUndoRedo: true, exactStructuredSave: true };
+
+    report.stage = 'build a second table with author-selected dimensions';
+    const body = fountain.locator('.fountain-editor');
+    const allTables = body.locator('table');
+    const originalTable = allTables.first();
+    const added = allTables.nth(1);
+    const panel = fountain.getByRole('region', { name: 'Table controls' });
+    await body.getByText(expected, { exact: true }).click();
+    await fountain.getByRole('button', { name: 'Table', exact: true }).click();
+    await panel.getByRole('spinbutton', { name: 'Rows', exact: true }).fill('2');
+    await panel.getByRole('spinbutton', { name: 'Columns', exact: true }).fill('3');
+    await panel.getByRole('button', { name: 'Insert table', exact: true }).click();
+    await expect(allTables).toHaveCount(2);
+    await expect(added.locator('tr')).toHaveCount(2);
+    await expect(added.getByRole('columnheader')).toHaveCount(3);
+    const lastRow = added.locator('tr').last();
+    const bodyCells = lastRow.locator('td');
+    await expect(bodyCells).toHaveCount(3);
+    await bodyCells.first().locator('p').click();
+    await actor.page.keyboard.insertText('Draft');
+    await bodyCells.nth(1).locator('p').click();
+    await actor.page.keyboard.insertText('Review');
+    await expect(bodyCells.nth(1).locator('p')).toHaveText('Review');
+
+    report.stage = 'edit the new table from its contextual row and column controls';
+    const command = name => panel.getByRole('button', { name, exact: true }).click();
+    await command('Add row below');
+    await expect(added.locator('tr')).toHaveCount(3);
+    await command('Delete row');
+    await expect(added.locator('tr')).toHaveCount(2);
+    await bodyCells.last().locator('p').click();
+    await command('Add column after');
+    await expect(bodyCells).toHaveCount(4);
+    await command('Delete column');
+    await expect(bodyCells).toHaveCount(3);
+    await added.locator('th p').first().click();
+    await command('Toggle header row');
+    await expect(added.locator('th')).toHaveCount(0);
+    await command('Toggle header row');
+    await expect(added.locator('th')).toHaveCount(3);
+
+    report.stage = 'merge selected cells and split the result without dropping their text';
+    await bodyCells.first().locator('p').click();
+    await actor.page.keyboard.press('Alt+Shift+ArrowRight');
+    await command('Merge selected cells');
+    await expect(bodyCells).toHaveCount(2);
+    await expect(bodyCells.first()).toHaveAttribute('colspan', '2');
+    await expect(bodyCells.first().locator('p')).toHaveText(['Draft', 'Review']);
+    await command('Split cell');
+    await expect(bodyCells).toHaveCount(3);
+    await expect(bodyCells.first().locator('p')).toHaveText(['Draft', 'Review']);
+    const savedNew = structuredClone(cell('td', 'Draft', null));
+    savedNew.content.push(sampleParagraph('Review'));
+    const newTable = { type: 'table', attrs: { layout: null }, content: [
+      row(cell('th', '', null), cell('th', '', null), cell('th', '', null)),
+      row(savedNew, cell('td', '', null), cell('td', '', null)),
+    ] };
+    await expect.poll(async () => (await read(actor)).data, { timeout: 30_000 }).toEqual({
+      ...finalData, content: [...finalData.content, newTable],
+    });
+    await actor.page.screenshot({ path: join(out, 'fountain-outline-table-controls.png') });
+
+    report.stage = 'delete only the new table, undo it, then redo it';
+    await command('Delete table');
+    await expect(allTables).toHaveCount(1);
+    await expect(originalTable.locator('tr')).toHaveCount(4);
+    await actor.page.keyboard.press('Control+z');
+    await expect(allTables).toHaveCount(2);
+    await expect(bodyCells.first().locator('p')).toHaveText(['Draft', 'Review']);
+    await actor.page.keyboard.press('Control+Shift+z');
+    await expect(allTables).toHaveCount(1);
+    await expect.poll(async () => (await read(actor)).data, { timeout: 30_000 }).toEqual(finalData);
+    report.tableAuthoring = { customDimensions: [2, 3], addAndDeleteRow: true, addAndDeleteColumn: true,
+      toggleHeaderRow: true, mergeAndSplit: true, preservedMergedText: true, deleteUndoRedo: true, originalTableUnchanged: true, savedNewTable: newTable };
     await actor.context.close();
   } else if (codeFences) {
     report.stage = 'verify stock persistence of code metadata using the same template';

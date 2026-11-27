@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { EditorState, Selection, Transaction, addTableRow, createEditor, indentListItem, insertDocument, insertPlainText,
+import { EditorState, Selection, Transaction, addTableRow, createEditor, deleteTable, indentListItem, insertDocument, insertPlainText,
   joinBackward, outdentListItem, replaceAllText, resizeTableColumn, setNodeAttributes, splitBlock, textPointToPosition, type Node } from '../src';
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
 import { outlineSchema, readOutlineDocument, writeOutlineDocument } from '../integrations/outline/document.js';
@@ -526,6 +526,37 @@ it('resizes and extends a native Outline table without replacing existing cells 
     expect(table.length).toBe(2);
     expect(history.undo()).not.toBeNull();
     expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(stock);
+  } finally {
+    editor.destroy();
+    history.destroy();
+    room.destroy();
+  }
+});
+
+it('deletes a table and adds an editable caret without deleting an unrelated divider', () => {
+  const room = new Y.Doc();
+  const origin = Symbol('table deletion');
+  const fragment = room.getXmlFragment('default');
+  const [table, row, cell, paragraph, divider] = ['table', 'tr', 'td', 'paragraph', 'hr'].map(name => new Y.XmlElement(name));
+  room.transact(() => {
+    fragment.push([table!, divider!]);
+    table!.push([row!]);
+    row!.push([cell!]);
+    cell!.push([paragraph!]);
+  });
+  const initial: Node = readOutlineRoom(room);
+  const editor = createEditor({ schema: outlineSchema.spec, state: EditorState.create({
+    schema: outlineSchema, doc: initial, selection: Selection.cursor([0, 0, 0, 0, 0], 0),
+  }), onUpdate(_state, transaction) { applyOutlineTransaction(room, transaction, origin); } });
+  const history = createOutlineUndoManager(room, origin);
+  try {
+    expect(deleteTable(editor)).toBe(true);
+    expect(fragment.toArray().map(node => (node as Y.XmlElement).nodeName)).toEqual(['hr', 'paragraph']);
+    expect(fragment.get(0)).toBe(divider);
+    expect(editor.state.selection).toEqual(Selection.cursor([1, 0], 0));
+    expect(history.undo()).not.toBeNull();
+    expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(writeOutlineDocument(initial));
+    expect(fragment.get(1)).toBe(divider);
   } finally {
     editor.destroy();
     history.destroy();

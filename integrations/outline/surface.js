@@ -9,6 +9,7 @@ import { outlineSchema, readOutlineDocument, writeOutlineDocument } from './docu
 import { OUTLINE_PASTE, OUTLINE_REVISION, captureOutlineCaret, createOutlineUndoManager, isOutlineInlineTyping,
   prepareOutlineTransaction, readOutlineRoom, resolveOutlineCaret } from './room';
 import { createOutlineSearch, outlineSearch } from './search';
+import { createOutlineTableControls } from './table-controls';
 
 export const buildId = __FOUNTAIN_OUTLINE_BUILD__;
 const codeHighlight = createSyntaxHighlightPlugin({ lineNumbers: false });
@@ -162,6 +163,8 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     state: EditorState.create({ schema: outlineSchema, doc, plugins: [authorize, outlineSearch, codeHighlight, ...collaboration.plugins] }),
   });
   const search = createOutlineSearch(host, editor, () => view.focus());
+  const tableControls = createOutlineTableControls(owner, editor, () => view.focus());
+  blockFormatting.append(tableControls.toggle);
   let commentOrder = [];
   let bodyEmpty;
   function publishCommentOrder(document) {
@@ -179,6 +182,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     if (transaction.docChanged) publishCommentOrder(state.doc);
     if (transaction.docChanged || transaction.selectionSet) updateCommentAction();
     if (transaction.docChanged || transaction.selectionSet || transaction.storedMarksSet) updateFormatting();
+    if (transaction.docChanged || transaction.selectionSet) tableControls.refresh();
   });
   function updateFormatting() {
     const { doc, selection } = editor.state;
@@ -220,6 +224,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   function updateAccess() {
     editor.setEditable(compatible && connected && editable);
     search.refresh();
+    tableControls.refresh();
     updateCommentAction();
     formatting.hidden = !editor.editable;
     blockFormatting.hidden = !editor.editable;
@@ -364,6 +369,23 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       }
       [data-fountain-outline-build] .fountain-outline-find label { display: inline-flex; align-items: center; gap: .35rem; }
       [data-fountain-outline-build] .fountain-outline-find input:not([type="checkbox"]) { width: min(9rem, 35vw); }
+      [data-fountain-outline-build] .fountain-outline-table-panel {
+        margin-block: .75rem;
+        padding: .65rem;
+        border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+        border-radius: .45rem;
+      }
+      [data-fountain-outline-build] .fountain-outline-table-panel > :is(form, [role="group"]):not([hidden]) {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: .4rem .65rem;
+        margin-block-end: .5rem;
+      }
+      [data-fountain-outline-build] .fountain-outline-table-panel label { display: inline-flex; align-items: center; gap: .35rem; }
+      [data-fountain-outline-build] .fountain-outline-table-panel input[type="number"] { width: 4.5rem; }
+      [data-fountain-outline-build] .fountain-outline-table-panel button:disabled { opacity: .55; }
+      [data-fountain-outline-build] .fountain-outline-table-panel [data-destructive] { color: #b83239; }
       [data-fountain-outline-build] .fountain-outline-formatting:not([hidden]) {
         display: inline-flex;
         flex-wrap: wrap;
@@ -376,6 +398,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       [data-fountain-outline-build] .fountain-outline-comment-action,
       [data-fountain-outline-build] .fountain-outline-find-toggle,
       [data-fountain-outline-build] .fountain-outline-find :is(button, input:not([type="checkbox"])),
+      [data-fountain-outline-build] .fountain-outline-table-panel :is(button, input[type="number"]),
       [data-fountain-outline-build] .fountain-outline-formatting :is(button, select, input) {
         padding: .3rem .6rem;
         border: 1px solid currentColor;
@@ -390,7 +413,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       [data-fountain-outline-build] .fountain-outline-code-controls input { width: 8rem; }
     `;
     owner.head.append(style);
-    host.replaceChildren(status, formatting, blockFormatting, codeControls, comment, search.toggle, search.panel, surface);
+    host.replaceChildren(status, formatting, blockFormatting, codeControls, comment, search.toggle, search.panel, tableControls.panel, surface);
     view = new EditorView(surface, editor);
     view.dom.setAttribute('aria-label', 'Fountain document body');
     surface.addEventListener('click', handleCommentClick);

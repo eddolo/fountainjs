@@ -1,6 +1,6 @@
 import * as Y from 'yjs';
 import { AddMarkRangeStep, AddMarkStep, RemoveMarkRangeStep, RemoveMarkStep,
-  ReplaceNodeStep, ReplaceRangeStep, ReplaceTextRangeStep, ReplaceTextStep, Selection, SetNodeAttrsStep, resolveDocumentPoint,
+  ReplaceNodeStep, ReplaceRangeStep, ReplaceStep, ReplaceTextRangeStep, ReplaceTextStep, Selection, SetNodeAttrsStep, resolveDocumentPoint,
   textPointToPosition } from '../../src/core';
 import { SplitNodeStep } from '../../src/core/transaction/split-node-step';
 import { ReplaceDocumentStep } from '../../src/core/transaction/replace-document-step';
@@ -580,7 +580,11 @@ export function prepareOutlineTransaction(room, transaction) {
   const end = structural && first.from !== first.to ? resolveDocumentPoint(before, first.to, -1) : start;
   const range = transaction.steps.length === 1 && asTextRange(first, start, end);
   const resize = transaction.steps.length === 1 && transaction.getMeta('table$resize') === true;
-  const selected = transaction.steps.length === 1 && (first instanceof ReplaceNodeStep || resize)
+  const tableDeletionCaret = transaction.steps.length === 2 && first instanceof ReplaceNodeStep && !first.content.length
+    && second instanceof ReplaceStep && second.from === transaction.doc.childCount - 1 && second.to === second.from
+    && second.content.length === 1 && second.content[0].type.name === 'paragraph' && !second.content[0].textContent
+    && modelAt(before, first.path).type.name === 'table';
+  const selected = (transaction.steps.length === 1 && (first instanceof ReplaceNodeStep || resize) || tableDeletionCaret)
     ? modelAt(before, first.path) : undefined;
   let apply;
   if (range)
