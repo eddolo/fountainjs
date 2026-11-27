@@ -33,9 +33,11 @@ export async function checkLegacyEmphasis({ api, collection, selectInterface, op
       }
     }
     await expect(editor.locator('p').last().locator('strong')).toHaveText('Reviewed');
-    await page.keyboard.press('Control+z');
+    // Formatting can finish before the toolbar returns focus to the editor.
+    await expect(editor).toBeFocused();
+    await editor.press('Control+z');
     await expect(editor.locator('p').last().locator('strong')).toHaveCount(0);
-    await page.keyboard.press('Control+Shift+z');
+    await editor.press('Control+Shift+z');
     await expect(editor.locator('p').last().locator('strong')).toHaveText('Reviewed');
     await page.keyboard.press('Control+s');
     await expect.poll(() => body(id)).toBe(expected);

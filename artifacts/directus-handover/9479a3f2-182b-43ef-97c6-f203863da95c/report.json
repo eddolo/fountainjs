@@ -1,0 +1,612 @@
+{
+  "passed": true,
+  "version": "12.7.0",
+  "revision": "3e3bdddd20bc5f80200452d2b1aad4e3029c95e4",
+  "image": "directus/directus@sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "source": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review.</p>",
+  "expected": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved.</p>",
+  "scope": "partial-paired",
+  "imageId": "sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "fieldInterface": "input-rich-text-html",
+  "browser": "151.0.7922.34",
+  "fountain": {
+    "buildId": "c4fa895dec8210eb677246b8c23f0b45a73f53b94594482f2ad1d7804cadcb0c",
+    "bundleSHA256": "5e4c72c0fa31a76dd2bd5e35cae0f065d25ae7d3f5918da76966a4bc309bb989",
+    "repositoryHead": "868171fb6e4a8c8e44a28f00b7b00f29118555db"
+  },
+  "stage": "complete",
+  "editorChunk": {
+    "path": "/admin/assets/input-rich-text-html-BYwQ77hj.js",
+    "sha256": "edf141a4f2da3f48b12a590b78a32039579a6183cfa78632b33a6ed5f7aaf9f2"
+  },
+  "saved": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved.</p>",
+  "restoredAfterRestart": true,
+  "layout": {
+    "stock": {
+      "headingSize": "22px",
+      "headingWeight": "700",
+      "bodySize": "14px",
+      "bodyWeight": "500",
+      "strongWeight": "700",
+      "headingInset": 45.5,
+      "textInset": 18,
+      "afterHeading": 7,
+      "betweenParagraphs": 21
+    }
+  },
+  "workflows": {
+    "skipped": [
+      "checkStructure",
+      "checkListDepth",
+      "checkAlignment",
+      "checkDirection",
+      "checkPageBreak",
+      "checkTables",
+      "checkTableSelection",
+      "checkClipboard",
+      "checkCodeBlocks",
+      "checkMediaFormats",
+      "checkContributedMark",
+      "checkContributedBlock",
+      "checkTableFormats",
+      "checkBlockFormats",
+      "checkCustomFormats",
+      "checkTableGuides",
+      "checkColors",
+      "checkFonts",
+      "checkDateTime"
+    ],
+    "completed": [
+      "checkLegacyEmphasis",
+      "checkLegacyAttributes",
+      "checkUploadFolder",
+      "checkSoftLength",
+      "checkTextEntities",
+      "checkEmptyCode",
+      "checkQuotes",
+      "checkContainerParagraphs",
+      "checkWrapperElements",
+      "checkFormElements",
+      "checkSource"
+    ],
+    "deferred": [
+      "checkCommentClipboard",
+      "checkHtmlComments",
+      "checkInlineStyles",
+      "checkStructuralStyles",
+      "checkMediaStyles",
+      "checkLinks",
+      "checkLinkProtocols",
+      "checkImages",
+      "checkMedia",
+      "checkMediaEmbed",
+      "checkInlineImages",
+      "checkLinkedImages",
+      "checkAssetAccess",
+      "checkRevisions",
+      "checkImagePresets",
+      "checkToolbar",
+      "checkHandover",
+      "checkTwoAuthors",
+      "checkDividers",
+      "checkClearFormatting",
+      "checkFullscreen",
+      "checkNormalization",
+      "checkVersions",
+      "checkLivePreview",
+      "checkAutoDraft",
+      "checkAssetToken",
+      "checkExtensionOptions"
+    ]
+  },
+  "legacyEmphasis": {
+    "stock": {
+      "id": 2,
+      "saved": "<p><b>Release notes</b></p><p><i>Morning edition</i></p><p><strong>Desk</strong> <em>copy</em></p><p><strong>Reviewed</strong></p>"
+    },
+    "fountain": {
+      "id": 3,
+      "saved": "<p><b>Release notes</b></p><p><i>Morning edition</i></p><p><strong>Desk</strong> <em>copy</em></p><p><strong>Reviewed</strong></p>"
+    },
+    "rollback": "<p><b>Release notes</b></p><p><i>M!orning edition</i></p><p><strong>Desk</strong> <em>copy</em></p><p><strong>Reviewed</strong></p>"
+  },
+  "legacyAttributes": {
+    "stock": {
+      "id": 4,
+      "afterTableEdit": "<p>Estimates</p><table border=\"1\" cellpadding=\"4\" cellspacing=\"0\" width=\"100%\" summary=\"Estimates\" style=\"min-width: 145px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"width: 120px;\"></colgroup><tbody><tr valign=\"top\" bgcolor=\"#ffffff\"><th scope=\"col\" abbr=\"N\" width=\"50%\" align=\"right\" nowrap=\"\" colspan=\"1\" rowspan=\"1\"><p>Estimate</p></th><td valign=\"middle\" bgcolor=\"#e8f4ff\" colspan=\"1\" rowspan=\"1\" colwidth=\"120\" style=\"text-align: center;\"><p>42 hours confirmed</p></td></tr></tbody></table><iframe frameborder=\"0\" allow=\"fullscreen\" allowfullscreen=\"\" scrolling=\"no\" marginwidth=\"0\" marginheight=\"0\" src=\"/assets/22782568-e27a-4a84-ad37-90c6086983de\" width=\"280\" height=\"100\"></iframe><p>End.</p>",
+      "afterResize": "<p>Estimates</p><table border=\"1\" cellpadding=\"4\" cellspacing=\"0\" width=\"100%\" summary=\"Estimates\" style=\"min-width: 145px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"width: 120px;\"></colgroup><tbody><tr valign=\"top\" bgcolor=\"#ffffff\"><th scope=\"col\" abbr=\"N\" width=\"50%\" align=\"right\" nowrap=\"\" colspan=\"1\" rowspan=\"1\"><p>Estimate</p></th><td valign=\"middle\" bgcolor=\"#e8f4ff\" colspan=\"1\" rowspan=\"1\" colwidth=\"120\" style=\"text-align: center;\"><p>42 hours confirmed</p></td></tr></tbody></table><iframe src=\"/assets/22782568-e27a-4a84-ad37-90c6086983de\" width=\"320\" height=\"100\"></iframe><p>End.</p>"
+    },
+    "fountain": {
+      "id": 5,
+      "afterTableEdit": "<p>Estimates</p><table border=\"1\" cellpadding=\"4\" cellspacing=\"0\" width=\"100%\" summary=\"Estimates\" style=\"min-width: 145px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"width: 120px;\"></colgroup><tbody><tr valign=\"top\" bgcolor=\"#ffffff\"><th scope=\"col\" abbr=\"N\" width=\"50%\" align=\"right\" nowrap=\"\" colspan=\"1\" rowspan=\"1\"><p>Estimate</p></th><td valign=\"middle\" bgcolor=\"#e8f4ff\" colspan=\"1\" rowspan=\"1\" colwidth=\"120\" style=\"text-align: center;\"><p>42 hours confirmed</p></td></tr></tbody></table><iframe frameborder=\"0\" allow=\"fullscreen\" allowfullscreen=\"\" scrolling=\"no\" marginwidth=\"0\" marginheight=\"0\" src=\"/assets/22782568-e27a-4a84-ad37-90c6086983de\" width=\"280\" height=\"100\"></iframe><p>End.</p>",
+      "afterResize": "<p>Estimates</p><table border=\"1\" cellpadding=\"4\" cellspacing=\"0\" width=\"100%\" summary=\"Estimates\" style=\"min-width: 145px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"width: 120px;\"></colgroup><tbody><tr valign=\"top\" bgcolor=\"#ffffff\"><th scope=\"col\" abbr=\"N\" width=\"50%\" align=\"right\" nowrap=\"\" colspan=\"1\" rowspan=\"1\"><p>Estimate</p></th><td valign=\"middle\" bgcolor=\"#e8f4ff\" colspan=\"1\" rowspan=\"1\" colwidth=\"120\" style=\"text-align: center;\"><p>42 hours confirmed</p></td></tr></tbody></table><iframe frameborder=\"0\" allow=\"fullscreen\" allowfullscreen=\"\" scrolling=\"no\" marginwidth=\"0\" marginheight=\"0\" src=\"/assets/22782568-e27a-4a84-ad37-90c6086983de\" width=\"320\" height=\"100\"></iframe><p>End.</p>"
+    },
+    "rollback": {
+      "id": 5,
+      "saved": "<p>Estimates</p><table border=\"1\" cellpadding=\"4\" cellspacing=\"0\" width=\"100%\" summary=\"Estimates\" style=\"min-width: 145px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"width: 120px;\"></colgroup><tbody><tr valign=\"top\" bgcolor=\"#ffffff\"><th scope=\"col\" abbr=\"N\" width=\"50%\" align=\"right\" nowrap=\"\" colspan=\"1\" rowspan=\"1\"><p>Estimate</p></th><td valign=\"middle\" bgcolor=\"#e8f4ff\" colspan=\"1\" rowspan=\"1\" colwidth=\"120\" style=\"text-align: center;\"><p>42 hours confirmed</p></td></tr></tbody></table><iframe frameborder=\"0\" allow=\"fullscreen\" allowfullscreen=\"\" scrolling=\"no\" marginwidth=\"0\" marginheight=\"0\" src=\"/assets/22782568-e27a-4a84-ad37-90c6086983de\" width=\"320\" height=\"100\"></iframe><p>End. Reviewed.</p>"
+    }
+  },
+  "uploadFolders": {
+    "stock": {
+      "id": 6,
+      "folder": {
+        "id": "6ee40397-45e7-48a7-91dc-db269af6785a",
+        "name": "Editorial intake",
+        "parent": null,
+        "type": "files"
+      },
+      "files": [
+        {
+          "id": "4eb12a8d-266c-48d8-ac8e-c8e75544234e",
+          "folder": "6ee40397-45e7-48a7-91dc-db269af6785a",
+          "filename_download": "release-figure.png",
+          "sha256": "e0c8ccf7ff92c5af314f34de55da109854b5971c04f20767ae8c16ce545c39b5"
+        },
+        {
+          "id": "c1c54633-1deb-45b3-9d52-8f15ea5311c1",
+          "folder": "6ee40397-45e7-48a7-91dc-db269af6785a",
+          "filename_download": "briefing.wav",
+          "sha256": "f50caacbdaa9a1f305670e3b9c1e10fa28384caddc2229983d684a602731f1d6"
+        }
+      ],
+      "html": "<p>Release artwork</p><img src=\"http://127.0.0.1:56180/assets/4eb12a8d-266c-48d8-ac8e-c8e75544234e.png?width=400&amp;height=60\" alt=\"Release Figure\"><p>Recorded briefing</p><audio width=\"300\" height=\"150\" controls=\"\"><source src=\"http://127.0.0.1:56180/assets/c1c54633-1deb-45b3-9d52-8f15ea5311c1\" type=\"audio/wav\"></audio><p></p>"
+    },
+    "fountain": {
+      "id": 7,
+      "folder": {
+        "id": "f98a8d51-7f4a-4d51-9f48-16d0c545895a",
+        "name": "Release assets",
+        "parent": null,
+        "type": "files"
+      },
+      "files": [
+        {
+          "id": "57f57d19-6b69-4984-bcd5-f89be27aac68",
+          "folder": "f98a8d51-7f4a-4d51-9f48-16d0c545895a",
+          "filename_download": "release-figure.png",
+          "sha256": "e0c8ccf7ff92c5af314f34de55da109854b5971c04f20767ae8c16ce545c39b5"
+        },
+        {
+          "id": "7887a80e-79e9-4e02-b6dc-2f7530e602c8",
+          "folder": "f98a8d51-7f4a-4d51-9f48-16d0c545895a",
+          "filename_download": "briefing.wav",
+          "sha256": "f50caacbdaa9a1f305670e3b9c1e10fa28384caddc2229983d684a602731f1d6"
+        }
+      ],
+      "html": "<p>Release artwork</p><img src=\"http://127.0.0.1:56180/assets/57f57d19-6b69-4984-bcd5-f89be27aac68.png?width=400&amp;height=60\" alt=\"Release Figure\"><p>Recorded briefing</p><audio width=\"300\" height=\"150\" controls=\"\"><source src=\"http://127.0.0.1:56180/assets/7887a80e-79e9-4e02-b6dc-2f7530e602c8\" type=\"audio/wav\"></audio><p></p>"
+    }
+  },
+  "softLength": {
+    "stock": {
+      "id": 8,
+      "saved": "<h2>📰 Desk</h2><p><strong>Open</strong><br>at noon locally. 📅</p>",
+      "observations": [
+        {
+          "amount": 11,
+          "warning": false,
+          "danger": false
+        },
+        {
+          "amount": 3,
+          "warning": false,
+          "danger": false
+        },
+        {
+          "amount": 2,
+          "warning": true,
+          "danger": false
+        },
+        {
+          "amount": 1,
+          "warning": true,
+          "danger": true
+        },
+        {
+          "amount": -1,
+          "warning": true,
+          "danger": true
+        },
+        {
+          "amount": 1,
+          "warning": true,
+          "danger": true
+        },
+        {
+          "amount": -1,
+          "warning": true,
+          "danger": true
+        }
+      ],
+      "forwardDeleteRemaining": 1,
+      "undoRemaining": -1
+    },
+    "fountain": {
+      "id": 9,
+      "saved": "<h2>📰 Desk</h2><p><strong>Open</strong><br>at noon locally. 📅</p>",
+      "observations": [
+        {
+          "amount": 11,
+          "warning": false,
+          "danger": false
+        },
+        {
+          "amount": 3,
+          "warning": false,
+          "danger": false
+        },
+        {
+          "amount": 2,
+          "warning": true,
+          "danger": false
+        },
+        {
+          "amount": 1,
+          "warning": true,
+          "danger": true
+        },
+        {
+          "amount": -1,
+          "warning": true,
+          "danger": true
+        },
+        {
+          "amount": 1,
+          "warning": true,
+          "danger": true
+        },
+        {
+          "amount": -1,
+          "warning": true,
+          "danger": true
+        }
+      ],
+      "forwardDeleteRemaining": 1,
+      "undoRemaining": -1
+    },
+    "afterDisabling": "<h2>📰 Desk</h2><p><strong>Open</strong><br>at noon locally. 📅</p>"
+  },
+  "textEntities": {
+    "stock": "<p>Editorial note</p><p><strong>Mina's \"A&amp;B\" weighs 12&nbsp;kg. &lt;draft&gt; literally &amp;quot;.</strong></p>",
+    "stockHandover": {
+      "item": 10,
+      "saved": "<p>Editorial note approved</p><p><strong>Mina's \"A&amp;B\" weighs 12&nbsp;kg. &lt;draft&gt; literally &amp;quot;.</strong></p>"
+    },
+    "legacyFountain": {
+      "item": 11,
+      "saved": "<p>Editorial note approved</p><p><strong>Mina&#39;s &quot;A&amp;B&quot; weighs 12 kg. &lt;draft&gt; literally &amp;quot;.</strong></p>"
+    },
+    "rollback": "<p>Editorial note approved</p><p><strong>Mina's \"A&amp;B\" weighs 12&nbsp;kg. &lt;draft&gt; literally &amp;quot;. OK</strong></p>"
+  },
+  "emptyCode": {
+    "stock": {
+      "id": 12,
+      "saved": "<p>Example</p><p>Explanation</p><p>Notes</p>"
+    },
+    "fountain": {
+      "id": 13,
+      "saved": "<p>Example</p><p>Explanation</p><p>Notes</p>"
+    }
+  },
+  "quotes": {
+    "stock": {
+      "item": 14,
+      "quoted": "<h2>Editor’s note</h2><blockquote><p>Before the review.</p><p>Keep <strong>this evidence</strong>.</p><p>After the review.</p></blockquote><p>Attribution.</p>",
+      "revised": "<h2>Editor’s note</h2><blockquote><p>Before the review.</p></blockquote><p>Keep <strong>this evidence</strong>. Verified.</p><blockquote><p>After the review.</p></blockquote><p>Follow-up.</p><p>Attribution.</p>",
+      "geometry": {
+        "border": "2px",
+        "indent": "14px",
+        "inset": 18
+      },
+      "exitAtExpectedPosition": true
+    },
+    "fountain": {
+      "item": 15,
+      "quoted": "<h2>Editor’s note</h2><blockquote><p>Before the review.</p><p>Keep <strong>this evidence</strong>.</p><p>After the review.</p></blockquote><p>Attribution.</p>",
+      "revised": "<h2>Editor’s note</h2><blockquote><p>Before the review.</p></blockquote><p>Keep <strong>this evidence</strong>. Verified.</p><blockquote><p>After the review.</p></blockquote><p>Follow-up.</p><p>Attribution.</p>",
+      "geometry": {
+        "border": "2px",
+        "indent": "14px",
+        "inset": 18
+      },
+      "exitAtExpectedPosition": true
+    },
+    "rollback": {
+      "item": 15,
+      "saved": "<h2>Editor’s note</h2><blockquote><p>Before the review.</p></blockquote><p>Keep <strong>this evidence</strong>. Verified.</p><blockquote><p>After the review. Approved.</p></blockquote><p>Follow-up.</p><p>Attribution.</p>"
+    }
+  },
+  "quoteKeyboard": {
+    "stock": [
+      {
+        "blocks": [
+          [
+            "h2",
+            "Editor’s note",
+            0
+          ],
+          [
+            "blockquote",
+            "Before the review.",
+            1
+          ],
+          [
+            "p",
+            "Keep this evidence. Verified.",
+            1
+          ],
+          [
+            "blockquote",
+            "After the review.",
+            1
+          ],
+          [
+            "p",
+            "Attribution.",
+            0
+          ]
+        ],
+        "browser": [
+          "After the review.",
+          17
+        ],
+        "model": [
+          "After the review.",
+          17
+        ]
+      },
+      {
+        "blocks": [
+          [
+            "h2",
+            "Editor’s note",
+            0
+          ],
+          [
+            "blockquote",
+            "Before the review.",
+            1
+          ],
+          [
+            "p",
+            "Keep this evidence. Verified.",
+            1
+          ],
+          [
+            "blockquote",
+            "After the review.",
+            2
+          ],
+          [
+            "p",
+            "Attribution.",
+            0
+          ]
+        ],
+        "browser": [
+          "",
+          0
+        ],
+        "model": [
+          "",
+          0
+        ]
+      },
+      {
+        "blocks": [
+          [
+            "h2",
+            "Editor’s note",
+            0
+          ],
+          [
+            "blockquote",
+            "Before the review.",
+            1
+          ],
+          [
+            "p",
+            "Keep this evidence. Verified.",
+            1
+          ],
+          [
+            "blockquote",
+            "After the review.",
+            1
+          ],
+          [
+            "p",
+            "",
+            1
+          ],
+          [
+            "p",
+            "Attribution.",
+            0
+          ]
+        ],
+        "browser": [
+          "",
+          0
+        ],
+        "model": [
+          "",
+          0
+        ]
+      }
+    ],
+    "fountain": [
+      {
+        "blocks": [
+          [
+            "h2",
+            "Editor’s note",
+            1
+          ],
+          [
+            "blockquote",
+            "Before the review.",
+            1
+          ],
+          [
+            "p",
+            "Keep this evidence. Verified.",
+            3
+          ],
+          [
+            "blockquote",
+            "After the review.",
+            1
+          ],
+          [
+            "p",
+            "Attribution.",
+            1
+          ]
+        ],
+        "browser": [
+          "After the review.",
+          17
+        ],
+        "model": null
+      },
+      {
+        "blocks": [
+          [
+            "h2",
+            "Editor’s note",
+            1
+          ],
+          [
+            "blockquote",
+            "Before the review.",
+            1
+          ],
+          [
+            "p",
+            "Keep this evidence. Verified.",
+            3
+          ],
+          [
+            "blockquote",
+            "After the review.",
+            2
+          ],
+          [
+            "p",
+            "Attribution.",
+            1
+          ]
+        ],
+        "browser": [
+          "",
+          0
+        ],
+        "model": null
+      },
+      {
+        "blocks": [
+          [
+            "h2",
+            "Editor’s note",
+            1
+          ],
+          [
+            "blockquote",
+            "Before the review.",
+            1
+          ],
+          [
+            "p",
+            "Keep this evidence. Verified.",
+            3
+          ],
+          [
+            "blockquote",
+            "After the review.",
+            1
+          ],
+          [
+            "p",
+            "",
+            1
+          ],
+          [
+            "p",
+            "Attribution.",
+            1
+          ]
+        ],
+        "browser": [
+          "",
+          0
+        ],
+        "model": null
+      }
+    ]
+  },
+  "containerParagraphs": {
+    "stock": {
+      "id": 16,
+      "saved": "<ul><li>Bare <strong>item</strong></li><li><p>Wrapped</p></li><li>Follow-up</li></ul><blockquote>Bare quote amended<p>Second paragraph.</p></blockquote><table style=\"min-width: 50px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><th colspan=\"1\" rowspan=\"1\">Column</th><td colspan=\"1\" rowspan=\"1\">Cell verified</td></tr></tbody></table><p>End.</p>"
+    },
+    "fountain": {
+      "id": 17,
+      "saved": "<ul><li>Bare <strong>item</strong></li><li><p>Wrapped</p></li><li>Follow-up</li></ul><blockquote>Bare quote amended<p>Second paragraph.</p></blockquote><table style=\"min-width: 50px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><th colspan=\"1\" rowspan=\"1\">Column</th><td colspan=\"1\" rowspan=\"1\">Cell verified</td></tr></tbody></table><p>End.</p>"
+    },
+    "rollback": {
+      "id": 17,
+      "saved": "<ul><li>Bare <strong>item</strong></li><li><p>Wrapped</p></li><li>Follow-up complete</li></ul><blockquote>Bare quote amended<p>Second paragraph.</p></blockquote><table style=\"min-width: 50px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><th colspan=\"1\" rowspan=\"1\">Column</th><td colspan=\"1\" rowspan=\"1\">Cell verified</td></tr></tbody></table><p>End.</p>"
+    }
+  },
+  "layoutTags": {
+    "stock": {
+      "id": 18,
+      "saved": "<main class=\"layout\" id=\"release\"><header><h2>Editorial brief</h2></header><div data-role=\"intro\">Final Planning <strong>brief</strong></div><aside aria-label=\"Notes\"><p>Schedule confirmed.</p></aside><footer>Credits</footer></main><p>End.</p>"
+    },
+    "fountain": {
+      "id": 19,
+      "saved": "<main class=\"layout\" id=\"release\"><header><h2>Editorial brief</h2></header><div data-role=\"intro\">Final Planning <strong>brief</strong></div><aside aria-label=\"Notes\"><p>Schedule confirmed.</p></aside><footer>Credits</footer></main><p>End.</p>"
+    },
+    "rollback": {
+      "id": 19,
+      "saved": "<main class=\"layout\" id=\"release\"><header><h2>Editorial brief</h2></header><div data-role=\"intro\">Final Planning <strong>brief</strong></div><aside aria-label=\"Notes\"><p>Schedule confirmed.</p></aside><footer>Credits updated</footer></main><p>End.</p>"
+    }
+  },
+  "formElements": {
+    "stock": {
+      "id": 20,
+      "saved": "<p>Updated search guide.</p><form action=\"/search\" method=\"get\" class=\"search-form\" id=\"site-search\"><label for=\"q\">Search</label><input type=\"text\" id=\"q\" name=\"q\" placeholder=\"Keywords\" required=\"\"><select name=\"scope\"><option value=\"all\" selected=\"\">All</option></select><textarea name=\"note\" rows=\"3\"></textarea><button type=\"submit\" formaction=\"/search/advanced\">Go</button></form><p><label for=\"alias\">Short alias</label> <input id=\"alias\" name=\"alias\"></p><p>End.</p>"
+    },
+    "fountain": {
+      "id": 21,
+      "saved": "<p>Updated search guide.</p><form action=\"/search\" method=\"get\" class=\"search-form\" id=\"site-search\"><label for=\"q\">Search</label><input type=\"text\" id=\"q\" name=\"q\" placeholder=\"Keywords\" required=\"\"><select name=\"scope\"><option value=\"all\" selected=\"\">All</option></select><textarea name=\"note\" rows=\"3\"></textarea><button type=\"submit\" formaction=\"/search/advanced\">Go</button></form><p><label for=\"alias\">Short alias</label> <input id=\"alias\" name=\"alias\"></p><p>End.</p>"
+    },
+    "rollback": {
+      "id": 21,
+      "saved": "<p>Updated search guide.</p><form action=\"/search\" method=\"get\" class=\"search-form\" id=\"site-search\"><label for=\"q\">Search</label><input type=\"text\" id=\"q\" name=\"q\" placeholder=\"Keywords\" required=\"\"><select name=\"scope\"><option value=\"all\" selected=\"\">All</option></select><textarea name=\"note\" rows=\"3\"></textarea><button type=\"submit\" formaction=\"/search/advanced\">Go</button></form><p><label for=\"alias\">Short alias</label> <input id=\"alias\" name=\"alias\"></p><p>End. Reviewed.</p>"
+    }
+  },
+  "sourceEditing": {
+    "stock": {
+      "brief": 22,
+      "archived": 23,
+      "savedHTML": "<p>Reviewed by <strong>Ada</strong>.</p>",
+      "preservedHTML": "<marquee data-edition='print'>Reviewed wording.</marquee>"
+    },
+    "fountain": {
+      "brief": 24,
+      "archived": 25,
+      "savedHTML": "<p>Reviewed by <strong>Ada</strong>.</p>",
+      "preservedHTML": "<marquee data-edition='print'>Reviewed wording.</marquee>",
+      "preservedLineEndings": {
+        "item": 26,
+        "saved": "<marquee data-edition='print'>\r\nFirst line. Edited.\r\n\nSecond line.\rLast line.\r\n</marquee>",
+        "afterBackspace": "<marquee data-edition='print'>\r\nFirst line. Edited.\nSecond line.\rLast line.\r\n</marquee>"
+      }
+    },
+    "rollback": {
+      "item": 25,
+      "saved": "<p>Reviewed by <strong>Ada</strong>. Published.</p>"
+    }
+  }
+}
