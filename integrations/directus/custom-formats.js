@@ -5,7 +5,7 @@ import { blockFormat } from './block-formats';
 
 export const customFormatsOption = {
   field: 'customFormats', name: '$t:interfaces.input-rich-text-html.custom_formats', type: 'json',
-  meta: { interface: 'code', options: { language: 'json' } },
+  meta: { interface: 'input-code', options: { language: 'json' } },
 };
 
 const inlineTags = new Set(['span', 'cite', 'abbr', 'kbd', 'samp', 'small', 'sub', 'sup', 'em', 'strong', 'mark']);

@@ -51,8 +51,8 @@ export default {
       fieldFontOption, customFormatsOption,
       { field: 'extensions', name: 'Enabled rich-text extension IDs', type: 'json', meta: { interface: 'tags' } },
       { field: 'fountainMarks', name: 'Extension mark bindings', type: 'json',
-        meta: { interface: 'code', options: { language: 'json' }, note: 'Map an enabled extension’s toolbar button to the inline HTML it saves.' } },
-    ] };
+        meta: { interface: 'input-code', options: { language: 'json' }, note: 'Map an enabled extension’s toolbar button to the inline HTML it saves.' } },
+    ], advanced: [] };
   },
   component: defineComponent({
     name: 'FountainDirectusHTML',

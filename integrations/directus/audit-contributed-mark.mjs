@@ -1,6 +1,42 @@
 import { expect } from '@playwright/test';
 import { join } from 'node:path';
 
+async function configureMarkInStudio({ page, api, collection, binding, out, report }) {
+  const fieldPath = '/fields/' + collection + '/body';
+  const settingsURL = new URL('/admin/settings/data-model/' + collection + '/body', page.url()).href;
+  async function openSettings() {
+    await page.goto(settingsURL);
+    await page.getByText('Interface', { exact: true }).click();
+  }
+  await openSettings();
+  report.stage = 'enter extension ID and mark definition in field settings';
+  const ids = page.locator('[data-field="extensions"]');
+  await ids.locator('input').fill('editorial-review');
+  await ids.locator('input').press('Enter');
+  await expect(ids.locator('.tag')).toHaveText('editorial-review');
+  const definition = page.locator('[data-field="fountainMarks"] .CodeMirror');
+  await expect(definition).toBeVisible();
+  await definition.click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.insertText(JSON.stringify([binding], null, 2));
+  const toolbar = page.locator('[data-field="toolbar"]');
+  await toolbar.locator('.v-input').click();
+  await page.getByText(binding.title, { exact: true }).click();
+  await page.locator('.v-drawer .sidebar').click({ position: { x: 4, y: 4 } });
+  const save = page.locator('.v-drawer .header-button:has([data-icon="check"])');
+  await save.click();
+  const expected = { extensions: ['editorial-review'], toolbar: ['undo', 'redo', binding.button], fountainMarks: [binding] };
+  await expect.poll(async () => (await api(fieldPath)).meta.options).toMatchObject(expected);
+
+  report.stage = 'reopen and inspect persisted extension field settings';
+  await openSettings();
+  await expect(ids.locator('.tag')).toHaveText('editorial-review');
+  await expect(definition.locator('.CodeMirror-code')).toContainText(binding.button);
+  await expect(toolbar).toContainText(binding.title);
+  await definition.screenshot({ path: join(out, 'extension-mark-settings.png') });
+  return expected;
+}
+
 export async function checkContributedMark({ api, collection, selectInterface, openItem, out, report }) {
   const stock = 'input-rich-text-html', fountain = 'fountain-rich-text-html';
   const source = '<p>Release timing</p>';
@@ -17,7 +53,14 @@ export async function checkContributedMark({ api, collection, selectInterface, o
   const span = 'span[data-editorial-check]';
 
   for (const [side, name, settings] of [['stock', stock, stockOptions], ['fountain', fountain, options]]) {
-    await selectInterface(name, settings);
+    if (side === 'stock') {
+      await selectInterface(name, settings);
+    } else {
+      await selectInterface(name, { toolbar: ['undo', 'redo'] });
+      const admin = await openItem(side, route, { protectedSource: true });
+      results.adminConfiguration = await configureMarkInStudio({ page: admin.page, api, collection, binding, out, report });
+      await admin.context.close();
+    }
     const { editor, page, context } = await openItem(side, route);
     report.stage = 'apply the contributed mark in ' + side;
     const control = side === 'stock' ? page.locator('.wysiwyg .toolbar button:has([data-icon="fact_check"])') :
