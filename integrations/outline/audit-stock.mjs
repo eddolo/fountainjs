@@ -306,8 +306,19 @@ try {
     const query = actor.page.getByRole('searchbox');
     await query.fill(phrase);
     await query.press('Enter');
-    await actor.page.locator('[aria-label="Search Results"]').getByRole('link', { name: /Release handoff/ }).click();
-    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    const result = actor.page.locator('[aria-label="Search Results"]').getByRole('link', { name: /Release handoff/ });
+    const href = await result.getAttribute('href');
+    report.searchRoute = { results: actor.page.url(), href };
+    assert.equal(new URL(href, outline).searchParams.get('editor'), 'fountain');
+    await result.hover();
+    await expect(result.getByRole('button', { name: 'Document options' })).toBeVisible();
+    await result.getByText('Release handoff', { exact: true }).click();
+    try { await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId, { timeout: 15_000 }); }
+    catch (error) {
+      report.searchRoute.afterClick = actor.page.url();
+      await actor.page.screenshot({ path: join(out, 'fountain-search-diagnostic.png') });
+      throw error;
+    }
     assert.equal(new URL(actor.page.url()).searchParams.get('q'), phrase);
     assert.equal(new URL(actor.page.url()).searchParams.get('editor'), 'fountain');
 
