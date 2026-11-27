@@ -23,6 +23,8 @@ import { createOutlineMathControls } from './math-controls';
 import { createOutlineMentionControls } from './mention-controls';
 import { setOutlineEmojiResolver } from './emoji';
 import { createOutlineEmojiControls } from './emoji-controls';
+import { setOutlineEmbedPreview } from './embed';
+import { createOutlineEmbedControls } from './embed-controls';
 
 export const buildId = __FOUNTAIN_OUTLINE_BUILD__;
 const codeHighlight = createSyntaxHighlightPlugin({ lineNumbers: false });
@@ -43,7 +45,7 @@ function copyOutlineContent(node, newOutlineId) {
 /** Mount Fountain over an existing Outline document. The caller owns the room and connection. */
 export function mountOutlineRoom(host, { room, editable = false, connected = true, nonce, openComment, onCommentOrder, onBodyEmptyChange,
   uploadAttachment, getVideoDimensions, allowPdfPreviews = false, createBlockId, checklistVisibility, toggleVisibility,
-  searchDocuments, searchMentions, mentionActorId, resolveEmojiGlyph, searchEmoji, highlightColors = [] }) {
+  searchDocuments, searchMentions, mentionActorId, resolveEmojiGlyph, searchEmoji, renderEmbedPreview, highlightColors = [] }) {
   const doc = readOutlineRoom(room);
   const origin = Symbol('fountain-outline');
   const untrackedOrigin = Symbol('fountain-outline-untracked');
@@ -236,6 +238,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     state: EditorState.create({ schema: outlineSchema, doc, plugins: [authorize, outlineSearch, codeHighlight, ...collaboration.plugins] }),
   });
   setOutlineEmojiResolver(editor, resolveEmojiGlyph);
+  setOutlineEmbedPreview(editor, renderEmbedPreview);
   const hiddenChecklists = new Set();
   setChecklistVisibilityPreferences(editor, checklistVisibility ?? {
     isHidden: id => hiddenChecklists.has(id),
@@ -297,6 +300,9 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     const transaction = editor.createTransaction().replace(index, index, inserted).setMeta(OUTLINE_PASTE, true);
     return editor.dispatch(transaction.setSelection(new NodeSelection(transaction.doc, [index])));
   }
+  const embeds = createOutlineEmbedControls(owner, editor, fragment,
+    attrs => insertAssetBlock('outline_embed', attrs), () => view.focus());
+  blockFormatting.append(embeds.toggle);
   const attachments = createOutlineAttachmentControls(owner, editor, file => uploadAtCaret(file, 'file', href =>
     insertAssetBlock('outline_attachment', { href, title: file.name, size: file.size, contentType: file.type || 'application/octet-stream' }),
   ), () => view.focus(), allowPdfPreviews);
@@ -327,6 +333,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     if (transaction.docChanged || transaction.selectionSet) math.refresh();
     if (transaction.docChanged || transaction.selectionSet) mentions?.refresh(transaction);
     if (transaction.docChanged || transaction.selectionSet) emojis?.refresh();
+    if (transaction.docChanged || transaction.selectionSet) embeds.refresh();
     if (transaction.docChanged || transaction.selectionSet) tableControls.refresh();
     if (transaction.docChanged || transaction.selectionSet) images.refresh();
     if (transaction.docChanged || transaction.selectionSet) attachments.refresh();
@@ -388,6 +395,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     math.refresh();
     mentions?.refresh();
     emojis?.refresh();
+    embeds.refresh();
     tableControls.refresh();
     images.refresh();
     attachments.refresh();
@@ -793,12 +801,25 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       [data-fountain-outline-build] .fountain-outline-video > figcaption { padding: .35rem; }
       [data-fountain-outline-build] .fountain-outline-video > a { font-size: .875em; }
       [data-fountain-outline-build] .fountain-outline-video-details input[type="number"] { width: 5rem; }
+      [data-fountain-outline-build] .fountain-outline-embed {
+        margin: 1rem auto;
+        border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+        border-radius: .45rem;
+        overflow: hidden;
+      }
+      [data-fountain-outline-build] .fountain-outline-embed__source {
+        padding: .4rem .65rem;
+        font-size: .875em;
+        overflow-wrap: anywhere;
+      }
+      [data-fountain-outline-build] .fountain-outline-embed-details input[type="number"] { width: 5rem; }
       [data-fountain-outline-build] .fountain-outline-table-panel button[data-destructive] { color: #b83239; }
     `;
     owner.head.append(style);
     host.replaceChildren(status, formatting, blockFormatting, codeControls, comment, search.toggle, links.panel, math.panel,
       ...(mentions ? [mentions.panel] : []), ...(emojis ? [emojis.panel] : []), search.panel,
-      tableControls.panel, images.file, images.panel, attachments.file, attachments.panel, videos.file, videos.panel, surface);
+      tableControls.panel, images.file, images.panel, attachments.file, attachments.panel, videos.file, videos.panel,
+      embeds.panel, surface);
     view = new EditorView(surface, editor);
     view.dom.setAttribute('aria-label', 'Fountain document body');
     mentions?.attach(view.dom);

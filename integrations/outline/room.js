@@ -472,7 +472,7 @@ function prepareRangeProjection(fragment, before, after, commentKeys, startEdge,
 function prepareBlockInsertion(value, commentKeys) {
   if (value.type === 'text' || value.type === 'br')
     throw new TypeError('Outline block insertion reached inline content outside a text block');
-  const contents = ['paragraph', 'heading', 'code_fence', 'math_block'].includes(value.type) ? encodeInline(value, commentKeys) : null;
+  const contents = ['paragraph', 'heading', 'code_fence', 'math_block', 'embed'].includes(value.type) ? encodeInline(value, commentKeys) : null;
   if (contents) assertInlineTransfer(value);
   const children = contents ? [] : (value.content ?? []).map(child => prepareBlockInsertion(child, commentKeys));
   return (parent, index) => {
@@ -660,7 +660,7 @@ export function prepareOutlineTransaction(room, transaction) {
     else apply = prepareRangeProjection(fragment, before, transaction.doc, commentKeys);
   } else if (mathEdit) {
     apply = prepareMathSource(fragment, before, mathEdit, selected, first.content[0]);
-  } else if (['horizontal_rule', 'code_block', 'outline_attachment', 'outline_video', 'math_block'].includes(selected?.type.name))
+  } else if (['horizontal_rule', 'code_block', 'outline_attachment', 'outline_video', 'outline_embed', 'math_block'].includes(selected?.type.name))
     apply = prepareRangeProjection(fragment, before, transaction.doc, commentKeys);
   else if (['hard_break', 'outline_image', 'inline_math', 'outline_mention', 'outline_emoji'].includes(selected?.type.name)) {
     const block = modelAt(before, first.path.slice(0, -1));
@@ -674,7 +674,7 @@ export function prepareOutlineTransaction(room, transaction) {
   else if (transaction.steps.every(step => step instanceof SetBlockTypeStep))
     apply = prepareBlockTypes(fragment, before, transaction.doc, transaction.steps, commentKeys);
   else if (transaction.steps.length === 1 && first instanceof SetNodeAttrsStep
-    && ['code_block', 'outline_image', 'outline_attachment', 'outline_video', 'outline_notice', 'task_item'].includes(modelAt(before, first.path).type.name)) {
+    && ['code_block', 'outline_image', 'outline_attachment', 'outline_video', 'outline_embed', 'outline_notice', 'task_item'].includes(modelAt(before, first.path).type.name)) {
     const original = modelAt(before, first.path);
     const target = nativeNode(fragment, before, first.path, original);
     const previous = writeOutlineNode(original).attrs;

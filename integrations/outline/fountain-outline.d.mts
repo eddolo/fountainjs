@@ -18,6 +18,7 @@ interface Options extends Partial<Access> {
   uploadAttachment?: (file: File) => Promise<string>;
   getVideoDimensions?: (file: File) => Promise<{ width: number; height: number } | undefined>;
   allowPdfPreviews?: boolean;
+  renderEmbedPreview?: (target: HTMLElement, preview?: { href: string; height?: number }) => void;
   createBlockId?: () => string;
   highlightColors?: readonly { hex: string; name: string }[];
   checklistVisibility?: {

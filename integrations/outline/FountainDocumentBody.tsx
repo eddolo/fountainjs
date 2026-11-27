@@ -1,9 +1,13 @@
 import { WebSocketStatus } from "@hocuspocus/provider";
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { observer } from "mobx-react";
+import { type CSSProperties, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { v4 as uuidv4 } from "uuid";
 import type { Doc } from "yjs";
 import type { CommentAnchor } from "@shared/editor/commands/comment";
 import FileHelper from "@shared/editor/lib/FileHelper";
+import Frame from "@shared/editor/components/Frame";
+import { getMatchingEmbed } from "@shared/editor/lib/embeds";
 import { emojiMartToGemoji, loadEmojiData, snakeCase } from "@shared/editor/lib/emoji";
 import { AttachmentPreset, type ProsemirrorData } from "@shared/types";
 import Storage from "@shared/utils/Storage";
@@ -11,6 +15,7 @@ import { LRUCache } from "@shared/utils/LRUCache";
 import { presetColors } from "@shared/utils/color";
 import { useDocumentContext } from "~/components/DocumentContext";
 import { useLocationSelector } from "~/hooks/useLocationSelector";
+import useEmbeds from "~/hooks/useEmbeds";
 import useStores from "~/hooks/useStores";
 import type { CollaborationProvider } from "~/utils/multiplayer/CollaborationProvider";
 import { client } from "~/utils/ApiClient";
@@ -49,6 +54,29 @@ const toggleVisibility = {
   },
 };
 
+type EmbedPreview = { href: string; height?: number };
+const restrictedSandbox = "allow-scripts allow-forms allow-popups";
+
+const FountainEmbedPreviews = observer(({ previews }: { previews: ReadonlyMap<HTMLElement, EmbedPreview> }) => {
+  const embeds = useEmbeds(true);
+  return Array.from(previews, ([element, { href, height }]) => {
+    const match = getMatchingEmbed(embeds, href);
+    if (!match || match.embed.disabled) return null;
+    const { embed, matches } = match;
+    const style: CSSProperties = { width: "100%", height: height ?? 400 };
+    const Component = embed.component;
+    if (Component) {
+      const props = { embed, matches, attrs: { href }, isEditable: false, isSelected: false,
+        style, sandbox: restrictedSandbox };
+      return createPortal(<Component {...props} />, element, element.id);
+    }
+    const frame = embed.transformMatch?.(matches);
+    if (!frame || !/^https?:\/\//i.test(frame)) return null;
+    return createPortal(<Frame src={frame} style={style} title={embed.title} sandbox={restrictedSandbox}
+      referrerPolicy="strict-origin-when-cross-origin" />, element, element.id);
+  });
+});
+
 /** Renders the document body using the room owned by Outline's MultiplayerEditor. */
 export function FountainDocumentBody({
   documentId,
@@ -71,6 +99,16 @@ export function FountainDocumentBody({
   const surface = useRef<ReturnType<typeof mountOutlineRoom> | null>(null);
   const openComment = useRef(onOpenComment);
   const [cannotOpen, setCannotOpen] = useState(false);
+  const [embedPreviews, setEmbedPreviews] = useState<ReadonlyMap<HTMLElement, EmbedPreview>>(() => new Map());
+  const renderEmbedPreview = useCallback((target: HTMLElement, preview?: EmbedPreview) => {
+    setEmbedPreviews(current => {
+      if (!preview && !current.has(target)) return current;
+      const next = new Map(current);
+      if (preview) next.set(target, preview);
+      else next.delete(target);
+      return next;
+    });
+  }, []);
   const searchQuery = useLocationSelector(({ search }) => new URLSearchParams(search).get("q") ?? "");
   const stockLocation = useLocationSelector(({ pathname, search, hash }) => {
     const params = new URLSearchParams(search);
@@ -101,6 +139,7 @@ export function FountainDocumentBody({
         nonce: node.ownerDocument.querySelector<HTMLScriptElement>("script[nonce]")?.nonce,
         openComment: (id) => openComment.current?.(id),
         allowPdfPreviews: !embedsDisabled,
+        renderEmbedPreview: embedsDisabled ? undefined : renderEmbedPreview,
         createBlockId: uuidv4,
         toggleVisibility,
         highlightColors: presetColors,
@@ -170,7 +209,7 @@ export function FountainDocumentBody({
       surface.current = null;
       onDestroy?.();
     };
-  }, [documentId, documents, embedsDisabled, ready, room, userId, onInit, onDestroy, setFountainCommentOrder, setFountainBody, clearFountainBody]);
+  }, [documentId, documents, embedsDisabled, ready, renderEmbedPreview, room, userId, onInit, onDestroy, setFountainCommentOrder, setFountainBody, clearFountainBody]);
 
   useLayoutEffect(() => {
     surface.current?.setCommentAction(
@@ -216,6 +255,7 @@ export function FountainDocumentBody({
         </p>
       )}
       <section ref={host} aria-label="Fountain editor connected to Outline" />
+      {!embedsDisabled && embedPreviews.size > 0 && <FountainEmbedPreviews previews={embedPreviews} />}
     </>
   );
 }

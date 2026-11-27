@@ -11,6 +11,22 @@ import { OUTLINE_PASTE, applyOutlineTransaction, captureOutlineCaret, captureOut
 import { createOutlineCommentAnchor } from '../integrations/outline/comment-anchor.js';
 import baseline from '../artifacts/outline-stock/83d0e808-51fd-469a-832b-3d284f0cd22b/report.json';
 
+it('round-trips a native Outline embed and keeps an unsafe stored source inert', () => {
+  const source = { type: 'doc', content: [
+    { type: 'embed', attrs: { href: 'https://codepen.io/sample/pen/seed', width: '260', height: null },
+      content: [{ type: 'text', text: 'Legacy text', marks: [{ type: 'strong' }] }] },
+    { type: 'embed', attrs: { href: 'javascript:alert(1)' } },
+  ] };
+  const doc: Node = readOutlineDocument(source);
+  expect(writeOutlineDocument(doc)).toEqual(source);
+  const valid = doc.child(0);
+  const inert = doc.child(1);
+  expect(valid.type.spec.toDOM?.(valid)).toEqual(['a', expect.objectContaining({ href: source.content[0].attrs.href }), source.content[0].attrs.href]);
+  expect(inert.type.spec.toDOM?.(inert)).toEqual(['span', { class: 'fountain-outline-embed-link' }, 'javascript:alert(1)']);
+  const invalid = valid.withAttrs({ ...valid.attrs, legacyContent: [{ type: 'paragraph' }] });
+  expect(() => writeOutlineDocument(doc.copy([invalid]))).toThrow('expected legacy inline embed content');
+});
+
 it('preserves legacy emoji children in Outline while exposing one inline atom', () => {
   const nativeEmoji = { type: 'emoji', attrs: { 'data-name': 'thumbs_up' },
     content: [{ type: 'text', text: 'older stored representation' }] };

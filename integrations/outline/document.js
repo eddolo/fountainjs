@@ -7,6 +7,7 @@ import { OutlineToggleView } from './toggle-view';
 import { isOutlineMath, outlineMath } from './math';
 import { outlineMention } from './mention';
 import { outlineEmoji } from './emoji';
+import { outlineEmbed } from './embed';
 
 const coreLink = CoreSchemaSpec.marks.link;
 const coreCode = CoreSchemaSpec.nodes.code_block;
@@ -65,6 +66,7 @@ export const outlineSchema = new Schema({
     ...outlineMath,
     outline_mention: outlineMention,
     outline_emoji: outlineEmoji,
+    outline_embed: outlineEmbed,
     outline_image: outlineImage,
     outline_attachment: outlineAttachment,
     outline_video: outlineVideo,
@@ -159,7 +161,7 @@ const nodeNames = {
   attachment: 'outline_attachment', video: 'outline_video', checkbox_list: 'task_list', checkbox_item: 'task_item',
   container_notice: 'outline_notice', container_toggle: 'outline_toggle',
   math_inline: 'inline_math', math_block: 'math_block',
-  mention: 'outline_mention', emoji: 'outline_emoji',
+  mention: 'outline_mention', emoji: 'outline_emoji', embed: 'outline_embed',
 };
 const markNames = { strong: 'strong', em: 'em', underline: 'underline', strikethrough: 'strike',
   code_inline: 'code', link: 'link', highlight: 'highlight', comment: 'outline_comment' };
@@ -212,6 +214,15 @@ function importCellAttributes({ colspan = 1, rowspan = 1, colwidth = null, align
     }
   }
   return { colspan, rowspan, colwidth, outlineAlignment: alignment, background };
+}
+
+function normalizeEmbedContent(children, path, canonicalMarks) {
+  return children.map((child, index) => {
+    const at = path + '.content[' + index + ']';
+    const type = Object.hasOwn(nodeNames, child?.type) ? outlineSchema.nodes[nodeNames[child.type]] : undefined;
+    if (!type?.isInline) unsupported(at, 'expected legacy inline embed content');
+    return writeOutlineNode(importNode(child, at), at, canonicalMarks);
+  });
 }
 
 function importNode(input, path) {
@@ -267,12 +278,18 @@ function importNode(input, path) {
     : type === 'horizontal_rule' ? ['markup'] : type === 'code_block' ? ['language', 'wrap'] : type === 'table' ? ['layout']
       : cellNode(type) ? ['colspan', 'rowspan', 'colwidth', 'alignment', 'marks']
         : type === 'task_list' || type === 'outline_toggle' ? ['id'] : type === 'task_item' ? ['checked'] : type === 'outline_notice' ? ['style']
-          : nativeAttrs ? Object.keys(outlineSchema.nodes[type].spec.attrs) : [];
+          : type === 'outline_embed' ? ['href', 'width', 'height']
+            : nativeAttrs ? Object.keys(outlineSchema.nodes[type].spec.attrs) : [];
   checkKeys(attrs, allowed, path + '.attrs');
   if (attrs.listStyle !== undefined && attrs.listStyle !== 'number') unsupported(path, 'unsupported list style');
   if (attrs.markup !== undefined && attrs.markup !== '---') unsupported(path, 'unsupported rule markup');
   const children = input.content === undefined ? [] : input.content;
   if (!Array.isArray(children)) unsupported(path, 'expected a child list');
+  if (type === 'outline_embed') {
+    if (marks.length) unsupported(path, 'expected an unmarked embed');
+    const legacyContent = children.length ? normalizeEmbedContent(children, path, false) : undefined;
+    return outlineSchema.node(type, { ...attrs, legacyContent });
+  }
   const content = children.map((child, i) => importNode(child, path + '.content[' + i + ']'));
   if (!content.length && (type === 'paragraph' || type === 'heading' || type === 'code_block')) content.push(outlineSchema.text(''));
   const mapped = ['heading', 'code_block', 'task_item', 'outline_notice', 'outline_toggle'].includes(type) || nativeAttrs ? attrs
@@ -317,6 +334,12 @@ export function writeOutlineNode(node, path = 'doc', canonicalMarks = false) {
     checkDefaults(node.attrs, outlineEmoji.attrs, Object.keys(outlineEmoji.attrs), path);
     const { legacyText, ...attrs } = node.attrs;
     return { type, attrs, ...(legacyText && { content: [{ type: 'text', text: legacyText }] }) };
+  }
+  if (type === 'embed') {
+    checkDefaults(node.attrs, outlineEmbed.attrs, Object.keys(outlineEmbed.attrs), path);
+    const { legacyContent, ...attrs } = node.attrs;
+    return { type, attrs: Object.fromEntries(Object.entries(attrs).filter(([, value]) => value !== undefined)),
+      ...(legacyContent?.length && { content: normalizeEmbedContent(legacyContent, path, canonicalMarks) }) };
   }
   if (type === 'image') {
     checkDefaults(node.attrs, outlineImage.attrs, Object.keys(outlineImage.attrs), path);

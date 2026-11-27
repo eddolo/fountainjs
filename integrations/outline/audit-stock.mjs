@@ -103,6 +103,9 @@ if (mentionsWorkflow) assert.ok(mounted && !permissions && !comments && !createC
 const emojiWorkflow = process.argv.includes('--emoji');
 if (emojiWorkflow) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation && !findAndReplace && !codeFences && !tables && !imagesWorkflow && !attachmentsWorkflow && !videosWorkflow && !checklistsWorkflow && !linksWorkflow && !noticesWorkflow && !togglesWorkflow && !mathWorkflow && !mentionsWorkflow,
   'Use --emoji with an installed candidate in its own run');
+const embedsWorkflow = process.argv.includes('--embeds');
+if (embedsWorkflow) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation && !findAndReplace && !codeFences && !tables && !imagesWorkflow && !attachmentsWorkflow && !videosWorkflow && !checklistsWorkflow && !linksWorkflow && !noticesWorkflow && !togglesWorkflow && !mathWorkflow && !mentionsWorkflow && !emojiWorkflow,
+  'Use --embeds with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -274,6 +277,17 @@ try {
     await context.route(attachmentsWorkflow ? /^https?:\/\// : '**/*',
       route => [outline, new URL(issuer).origin].includes(new URL(route.request().url()).origin)
         ? route.continue() : route.abort());
+    if (embedsWorkflow) {
+      for (const [pattern, title] of [
+        ['https://codepen.io/sample/embed/release-chart', 'Release chart'],
+        [/^https:\/\/www\.youtube\.com\/embed\/dQw4w9WgXcQ\?/, 'Training video preview'],
+      ]) {
+        await context.route(pattern, route => route.fulfill({ contentType: 'text/html', body:
+          '<!doctype html><meta charset="utf-8"><style>body{font:16px system-ui;background:#eef7f2;color:#173e34;padding:12px}</style>'
+          + '<h1>' + title + '</h1><p>Local preview fixture</p>',
+        }));
+      }
+    }
     const page = await context.newPage();
     await page.goto(outline + '/auth/oidc');
     await page.locator('input[name=login], input[type=email]').first().fill(account.email);
@@ -359,6 +373,18 @@ try {
   const sampleEmoji = (name, legacy) => ({ type: 'emoji', attrs: { 'data-name': name },
     ...(legacy && { content: [sampleText(legacy)] }),
   });
+  const codePenUrl = 'https://codepen.io/sample/pen/release-chart';
+  const codePenFrame = 'https://codepen.io/sample/embed/release-chart';
+  const videoEmbedUrl = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=25';
+  const videoEmbedFrame = 'https://www.youtube.com/embed/dQw4w9WgXcQ?modestbranding=1&start=25';
+  const sampleEmbed = (href, width, height, content) => ({ type: 'embed', attrs: { href, width, height }, ...(content && { content }) });
+  const legacyEmbedText = [{ ...sampleText('Existing embed metadata'), marks: [{ type: 'strong' }] }];
+  const embedTemplate = embedsWorkflow && await author.api('templates.create', { title: 'Release embed fixture', data: {
+    type: 'doc', content: [
+      sampleParagraph('The release chart is attached below.'), sampleEmbed(codePenUrl, 350, 175, legacyEmbedText),
+      sampleParagraph('Add a training video here.'), sampleParagraph('Other release notes.'),
+    ],
+  } });
   let customEmoji, emojiTemplate;
   if (emojiWorkflow) {
     report.stage = 'upload a workspace emoji and seed native Outline emoji';
@@ -406,7 +432,7 @@ try {
       ],
     } });
   }
-  const fixtureTemplate = codeTemplate || tableTemplate || checklistTemplate || toggleTemplate || mentionTemplate || emojiTemplate;
+  const fixtureTemplate = codeTemplate || tableTemplate || checklistTemplate || toggleTemplate || mentionTemplate || emojiTemplate || embedTemplate;
   const noticeFixture = [':::warning', '**Pause** the deployment.', '', '- Verify the release tag.', ':::', '',
     'Escalation details.', '', 'Other release notes.'].join('\n');
   const importedDisplay = String.raw`\frac{1}{2}`;
@@ -477,7 +503,80 @@ try {
     const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
-  if (emojiWorkflow) {
+  if (embedsWorkflow) {
+    report.stage = 'compare the existing Outline embed and the document preview setting';
+    expected = 'Other release notes.';
+    const actor = await signIn();
+    const stockUrl = new URL(document.url, outline);
+    const candidateUrl = new URL(stockUrl);
+    candidateUrl.searchParams.set('editor', 'fountain');
+    await Promise.all([author.page.goto(stockUrl.href), actor.page.goto(candidateUrl.href)]);
+    const stock = author.page.locator('.ProseMirror[contenteditable=true]').first();
+    const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    const body = fountain.locator('.fountain-editor');
+    const getEmbeds = async view => (await read(view)).data.content.filter(block => block.type === 'embed');
+    const codePen = root => root.locator('iframe[src="' + codePenFrame + '"]');
+    await expect(codePen(stock)).toBeVisible();
+    await expect(codePen(body)).toBeVisible();
+    await expect(codePen(body).contentFrame().getByRole('heading', { name: 'Release chart' })).toBeVisible();
+    const sandbox = (await codePen(body).getAttribute('sandbox')).split(' ');
+    assert.equal(sandbox.includes('allow-same-origin'), false);
+    const initial = await getEmbeds(author);
+    assert.deepEqual(initial, [sampleEmbed(codePenUrl, 350, 175, legacyEmbedText)]);
+    const flipEmbeds = async () => {
+      await actor.page.getByRole('button', { name: 'Document options', exact: true }).click();
+      await actor.page.getByText('Enable embeds', { exact: true }).click();
+      await actor.page.keyboard.press('Escape');
+    };
+    await flipEmbeds();
+    await expect(body.locator('iframe')).toHaveCount(0);
+    await expect(body.getByRole('link', { name: codePenUrl, exact: true })).toBeVisible();
+    await flipEmbeds();
+    await expect(codePen(body)).toBeVisible();
+    assert.deepEqual(await getEmbeds(actor), initial);
+
+    report.stage = 'edit the native frame dimensions and add an embed using Outline’s provider renderer';
+    const details = fountain.getByRole('form', { name: 'Embed details' });
+    const width = details.getByLabel('Width (px)');
+    const height = details.getByLabel('Height (px)');
+    const firstCard = body.locator('[data-fountain-node="outline_embed"]').first();
+    await firstCard.locator('.fountain-outline-embed__source').click({ position: { x: 3, y: 8 } });
+    await expect(width).toHaveValue('350');
+    await height.fill('215');
+    await details.getByRole('button', { name: 'Apply embed details' }).click();
+    await expect.poll(async () => Math.round((await codePen(stock).boundingBox()).height)).toBe(215);
+    await actor.page.keyboard.press('Control+z');
+    await expect.poll(async () => Math.round((await codePen(stock).boundingBox()).height)).toBe(175);
+    await actor.page.keyboard.press('Control+Shift+z');
+    await expect.poll(async () => Math.round((await codePen(stock).boundingBox()).height)).toBe(215);
+
+    await body.getByText('Add a training video here.', { exact: true }).click();
+    await fountain.getByRole('button', { name: 'Add embed', exact: true }).click();
+    const address = details.getByLabel('Embed URL');
+    await expect(address).toBeFocused();
+    await address.fill('javascript:alert(1)');
+    await details.getByRole('button', { name: 'Insert embed', exact: true }).click();
+    await expect(details.getByText('Enter a complete HTTP or HTTPS URL.')).toBeVisible();
+    await address.fill(videoEmbedUrl);
+    await width.fill('340');
+    await height.fill('164');
+    await details.getByRole('button', { name: 'Insert embed', exact: true }).click();
+    const video = root => root.locator('iframe[src="' + videoEmbedFrame + '"]');
+    await expect(video(stock)).toBeVisible();
+    await expect(video(body)).toBeVisible();
+    await video(body).scrollIntoViewIfNeeded();
+    await expect(video(body).contentFrame().getByRole('heading', { name: 'Training video preview' })).toBeVisible();
+    await actor.page.screenshot({ path: join(out, 'fountain-outline-embeds.png') });
+
+    report.stage = 'persist exact embed source, dimensions and legacy content';
+    const embedData = [sampleEmbed(codePenUrl, 350, 215, legacyEmbedText), sampleEmbed(videoEmbedUrl, 340, 164)];
+    await expect.poll(() => getEmbeds(author), { timeout: 30_000 }).toEqual(embedData);
+    report.embeds = { exactNativeData: true, disabledPreviewKeepsSource: true, openedStockProviderPreviews: true,
+      frameDestinationsVerifiedWithLocalFixtures: [codePenFrame, videoEmbedFrame],
+      resizeUndoRedoObservedInStock: true, authoredProviderEmbed: true, invalidAuthorUrlRejected: true };
+    await actor.context.close();
+  } else if (emojiWorkflow) {
     report.stage = 'open existing built-in, custom and legacy emoji in both editors';
     expected = 'Other release notes.';
     const stockUrl = new URL(document.url, outline);
@@ -3262,6 +3361,12 @@ try {
       await expect(images).toHaveCount(2);
       for (const image of await images.all()) await expect.poll(() => image.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
       report.emoji.stockReopenedNativeEmoji = true;
+    }
+    if (embedsWorkflow) {
+      const stock = reopened.page.locator('.ProseMirror');
+      for (const src of report.embeds.frameDestinationsVerifiedWithLocalFixtures)
+        await expect(stock.locator('iframe[src="' + src + '"]')).toBeVisible();
+      report.embeds.stockReopenedNativeEmbeds = true;
     }
     if (checklistsWorkflow) {
       const checkboxes = reopened.page.locator('.ProseMirror').getByRole('checkbox');
