@@ -4,8 +4,9 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { chromium, expect } from '@playwright/test';
+import { hashOutlineFrontend } from './frontend-identity.mjs';
 import { outlineImage, outlineRevision, outlineVersion } from './pin.mjs';
 
 const images = {
@@ -15,8 +16,12 @@ const images = {
   dex: 'ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86',
 };
 const id = randomUUID();
-const compare = process.argv.includes('--fountain');
-const out = fileURLToPath(new URL('../../artifacts/outline-' + (compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
+const mountedIndex = process.argv.indexOf('--mounted');
+const mounted = mountedIndex !== -1;
+if (mounted) assert.ok(process.argv[mountedIndex + 1], 'Pass the candidate directory after --mounted');
+const hostBuild = mounted ? resolve(process.argv[mountedIndex + 1]) : undefined;
+const compare = mounted || process.argv.includes('--fountain');
+const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
 const composeFile = join(out, 'compose.json');
 const report = { version: outlineVersion, revision: outlineRevision, images, passed: false };
@@ -45,8 +50,18 @@ function redact(error) {
 await mkdir(out, { recursive: true });
 let browser, started = false;
 try {
-  let bundle;
-  if (compare) {
+  let bundle, fountainAsset;
+  if (mounted) {
+    report.stage = 'identify the installed Outline frontend';
+    report.candidate = JSON.parse(await readFile(join(hostBuild, 'identity.json'), 'utf8'));
+    assert.equal(report.candidate.outlineImage, images.outline);
+    assert.equal(report.candidate.outlineRevision, outlineRevision);
+    assert.equal(await hashOutlineFrontend(join(hostBuild, 'app')), report.candidate.frontendSHA256);
+    const manifest = JSON.parse(await readFile(join(hostBuild, 'app', '.vite', 'manifest.json'), 'utf8'));
+    const surface = manifest['app/scenes/Document/components/FountainDocumentBody.tsx'];
+    assert.ok(surface?.isDynamicEntry, 'Expected Fountain to be loaded on demand');
+    fountainAsset = '/static/' + surface.file;
+  } else if (compare) {
     report.stage = 'identify the Fountain browser candidate';
     report.candidate = JSON.parse(await readFile(new URL('identity.json', candidate), 'utf8'));
     bundle = await readFile(new URL('fountain-outline.js', candidate));
@@ -77,7 +92,7 @@ try {
     OIDC_AUTH_URI: issuer + '/auth', OIDC_TOKEN_URI: 'http://dex:5556/dex/token',
     OIDC_USERINFO_URI: 'http://dex:5556/dex/userinfo',
   };
-  await writeFile(composeFile, JSON.stringify({
+  const deployment = {
     services: {
       postgres: { image: images.postgres, environment: {
         POSTGRES_DB: 'outline', POSTGRES_USER: 'outline', POSTGRES_PASSWORD: databasePassword,
@@ -89,10 +104,13 @@ try {
         volumes: [{ type: 'bind', source: dexConfig, target: '/etc/dex/audit.json', read_only: true }] },
       outline: { image: images.outline, environment: settings, ports: ['127.0.0.1:' + outlinePort + ':3000'],
         depends_on: { postgres: { condition: 'service_healthy' }, redis: { condition: 'service_healthy' } },
-        volumes: ['attachments:/var/lib/outline/data'] },
+        volumes: ['attachments:/var/lib/outline/data', ...(mounted ? [{
+          type: 'bind', source: join(hostBuild, 'app'), target: '/opt/outline/build/app', read_only: true,
+        }] : [])] },
     },
     volumes: { pgdata: {}, attachments: {} },
-  }));
+  };
+  await writeFile(composeFile, JSON.stringify(deployment));
   started = true;
   compose('up', '--detach', '--pull', 'never');
   async function ready() {
@@ -132,6 +150,8 @@ try {
 
   report.stage = 'sign in through the real OIDC flow';
   const author = await signIn();
+  const stockRequests = new Set();
+  if (mounted) author.page.on('request', request => stockRequests.add(new URL(request.url()).pathname));
   report.stage = 'create a collection and seed a document through the authenticated API';
   const collection = await author.api('collections.create', { name: 'Engineering handoffs', permission: 'read_write' });
   const document = await author.api('documents.create', {
@@ -156,35 +176,47 @@ try {
     report.stage = 'mount Fountain on the authenticated Outline document page';
     const actor = await signIn();
     assert.ok(actor.collaborationToken, 'Expected the collaboration token issued to the browser session');
-    const url = new URL(document.url, outline).href;
-    await actor.page.goto(url);
-    const stock = actor.page.locator('.ProseMirror[contenteditable=true]').filter({ hasText: expected });
-    await expect(stock).toBeVisible({ timeout: 20_000 });
-    const scriptURL = outline + '/static/fountain-outline-audit.js';
-    await actor.page.route(scriptURL, route => route.fulfill({ contentType: 'text/javascript', body: bundle }));
-    await actor.page.evaluate(async ({ scriptURL, id, token }) => {
-      const script = window.document.createElement('script');
-      script.src = scriptURL;
-      script.nonce = window.document.querySelector('script[nonce]')?.nonce ?? '';
-      await new Promise((resolve, reject) => {
-        script.onload = resolve;
-        script.onerror = () => reject(new Error('Fountain’s script could not load in the Outline page'));
-        window.document.head.append(script);
+    const url = new URL(document.url, outline);
+    let openSockets = 0, peakSockets = 0;
+    if (mounted) {
+      url.searchParams.set('editor', 'fountain');
+      actor.page.on('websocket', socket => {
+        if (new URL(socket.url()).pathname !== '/collaboration') return;
+        peakSockets = Math.max(peakSockets, ++openSockets);
+        socket.on('close', () => { openSockets--; });
       });
-      const nativeBody = window.document.querySelector('.ProseMirror[contenteditable=true]');
-      const host = window.document.createElement('section');
-      host.setAttribute('aria-label', 'Fountain editor connected to Outline');
-      nativeBody.after(host);
-      const service = new URL('/collaboration', location.href);
-      service.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      await window.FountainOutline.mountOutlineEditor(host, {
-        documentId: id, token, url: service.href, editable: true, nonce: script.nonce,
-      });
-      // The original instance stays mounted as a host peer. Fountain owns input in this page.
-      nativeBody.hidden = true;
-    }, { scriptURL, id: document.id, token: actor.collaborationToken });
+    }
+    await actor.page.goto(url.href);
+    if (!mounted) {
+      const stock = actor.page.locator('.ProseMirror[contenteditable=true]').filter({ hasText: expected });
+      await expect(stock).toBeVisible({ timeout: 20_000 });
+      const scriptURL = outline + '/static/fountain-outline-audit.js';
+      await actor.page.route(scriptURL, route => route.fulfill({ contentType: 'text/javascript', body: bundle }));
+      await actor.page.evaluate(async ({ scriptURL, id, token }) => {
+        const script = window.document.createElement('script');
+        script.src = scriptURL;
+        script.nonce = window.document.querySelector('script[nonce]')?.nonce ?? '';
+        await new Promise((resolve, reject) => {
+          script.onload = resolve;
+          script.onerror = () => reject(new Error('Fountain’s script could not load in the Outline page'));
+          window.document.head.append(script);
+        });
+        const nativeBody = window.document.querySelector('.ProseMirror[contenteditable=true]');
+        const host = window.document.createElement('section');
+        host.setAttribute('aria-label', 'Fountain editor connected to Outline');
+        nativeBody.after(host);
+        const service = new URL('/collaboration', location.href);
+        service.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        await window.FountainOutline.mountOutlineEditor(host, {
+          documentId: id, token, url: service.href, editable: true, nonce: script.nonce,
+        });
+        // The original instance stays mounted as a host peer. Fountain owns input in this page.
+        nativeBody.hidden = true;
+      }, { scriptURL, id: document.id, token: actor.collaborationToken });
+    }
     const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
     await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    if (mounted) await expect(actor.page.locator('.ProseMirror[contenteditable=true]')).toHaveCount(0);
     const body = fountain.locator('.fountain-editor p').last();
     await expect(body).toHaveText(expected);
     const heading = fountain.locator('h2');
@@ -238,14 +270,26 @@ try {
     report.paragraphEditing = { splitSaved: split, joinedInStock: true };
     await actor.page.screenshot({ path: join(out, 'fountain-live-outline.png') });
     report.handover = { fountainToStock: true, stockToFountain: true, sameAccountSeparateBrowserSessions: true };
+    if (mounted) {
+      assert.equal(peakSockets, 1);
+      assert.equal(stockRequests.has(fountainAsset), false, 'The stock tab should not download the Fountain editor');
+      report.hostMount = { noStockBodyInFountainTab: true, peakDocumentSockets: peakSockets, stockDidNotRequestFountain: true };
+    }
     await actor.context.close();
   }
   const beforeRestart = await read(author);
   report.savedBeforeRestart = beforeRestart.data;
   await author.context.close();
 
-  report.stage = 'restart Outline and reopen with a fresh authenticated session';
-  compose('restart', 'outline');
+  if (mounted) {
+    report.stage = 'remove the frontend mount and recreate Outline with stock assets';
+    deployment.services.outline.volumes.pop();
+    await writeFile(composeFile, JSON.stringify(deployment));
+    compose('up', '--detach', '--pull', 'never', '--no-deps', '--force-recreate', 'outline');
+  } else {
+    report.stage = 'restart Outline and reopen with a fresh authenticated session';
+    compose('restart', 'outline');
+  }
   await ready();
   const reopened = await signIn();
   assert.equal(reopened.userId, author.userId);
@@ -261,7 +305,9 @@ try {
   report.nativeRoom = { field: 'default', updateBase64: Buffer.from(state, 'hex').toString('base64') };
   try {
     await expect(reopened.page.getByRole('link', { name: 'Home', exact: true })).toBeVisible({ timeout: 15_000 });
-    const response = await reopened.page.goto(new URL(document.url, outline).href);
+    const url = new URL(document.url, outline);
+    if (mounted) url.searchParams.set('editor', 'fountain');
+    const response = await reopened.page.goto(url.href);
     assert.equal(response?.status(), 200, 'Expected the saved document route to load');
     await expect(reopened.page.locator('.ProseMirror p').filter({ hasText: expected })).toHaveText(expected, { timeout: 20_000 });
   } catch (error) {
@@ -272,6 +318,10 @@ try {
   }
   await reopened.page.screenshot({ path: join(out, 'reopened-stock.png') });
   report.workflow = { authenticated: true, postRestart: true, content: saved.data };
+  if (mounted) {
+    await expect(reopened.page.locator('[data-fountain-outline-build]')).toHaveCount(0);
+    report.rollback = { removedFrontendMount: true, reopenedInStock: true, structuredContentUnchanged: true };
+  }
   report.stage = 'complete';
   report.passed = true;
 } catch (error) {
