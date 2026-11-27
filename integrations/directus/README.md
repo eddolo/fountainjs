@@ -91,6 +91,14 @@ Place the caret where two sections should separate and choose **Horizontal rule*
 
 Build the extension and run `node integrations/directus/audit-stock.mjs --dividers`. Stock Directus 12.7.0 and Fountain saved identical HTML for rules inserted at the beginning, middle and end of paragraphs in desktop Chromium. Both rendered the rules one CSS pixel high, and stock reopened the Fountain-edited item after rollback. [Matched results](../../artifacts/directus-handover/70bf462b-ca28-4c0f-b485-77edc140773d/report.json) · [Fountain](../../artifacts/directus-handover/70bf462b-ca28-4c0f-b485-77edc140773d/fountain-dividers.png) · [Stock](../../artifacts/directus-handover/70bf462b-ca28-4c0f-b485-77edc140773d/stock-dividers.png)
 
+### Clipboard and selection
+
+Enable **Copy**, **Cut**, **Paste**, **Select all**, or **Delete selection** in the field’s Toolbar settings. Select a word and choose **Copy** to put rich HTML and plain text on the clipboard. Select a destination word and choose **Paste** to replace it. **Select all** selects the field document, and **Undo** can restore a deleted selection. If the browser declines a toolbar clipboard operation, the field shows the platform keyboard shortcut.
+
+Build the extension and run `node integrations/directus/audit-stock.mjs --clipboard` to compare the toolbar in both editors. The workflow pastes into a separate browser editing surface, pastes back into the original field, cuts and pastes at the same caret, checks saved formatting, and reopens the Fountain-edited item in stock Directus.
+
+In Directus 12.7.0 on desktop Chromium, both editors copied the bold word “draft” into the external field with its formatting intact. When replacing “pending” in “Inbox: pending” via the toolbar, Fountain saved “Inbox: **draft**” in one paragraph. Stock Directus saved the bold word in a separate paragraph. The difference remained visible after reopening. [Builds and saved HTML](../../artifacts/directus-handover/0aa12323-4da6-40e2-9064-c9d0b98482e4/report.json) · [Fountain result](../../artifacts/directus-handover/0aa12323-4da6-40e2-9064-c9d0b98482e4/fountain-clipboard.png) · [Stock result](../../artifacts/directus-handover/0aa12323-4da6-40e2-9064-c9d0b98482e4/stock-clipboard.png)
+
 ### Page breaks
 
 Enable **Page break** in the field’s Toolbar settings. Place the caret between two words and choose **Page break** to split the paragraph there. The field shows a dashed line labeled **Page break**. Click the line and press Delete to remove it. Saving writes the Directus storage marker `<!-- pagebreak -->`, which the stock editor can reopen. The application that publishes the field determines how to paginate that content.
