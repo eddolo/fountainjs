@@ -88,7 +88,7 @@ export function selectNextMatch(editor: Editor, query: string, options: SearchOp
 /** Replaces all matches in one transaction so the entire operation is one undo step. */
 export function replaceAllText(editor: Editor, query: string, replacement: string, options: SearchOptions = {}): number {
   if (!editor.editable) return 0;
-  const matches = findText(editor.state.doc, query, options);
+  const matches = findText(editor.state.doc, query, options).filter(match => match.text !== replacement);
   if (!matches.length) return 0;
   const transaction = editor.state.createTransaction();
   [...matches].reverse().forEach((match) => {

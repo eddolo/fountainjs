@@ -64,6 +64,9 @@ if (templateInsertion) assert.ok(mounted && !permissions && !comments && !create
 const searchNavigation = process.argv.includes('--search-navigation');
 if (searchNavigation) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion,
   'Use --search-navigation with an installed candidate in its own run');
+const findAndReplace = process.argv.includes('--find-and-replace');
+if (findAndReplace) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation,
+  'Use --find-and-replace with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -76,7 +79,7 @@ const ownerAccount = { email: 'editor@fountain-audit.example', password: token()
 const memberAccount = { email: 'collaborator@fountain-audit.example', password: token(), name: 'Collaborating Editor', id: randomUUID(), role: 'member' };
 const viewerAccount = { email: 'viewer@fountain-audit.example', password: token(), name: 'Release Viewer', id: randomUUID(), role: 'viewer' };
 const accounts = permissions ? [ownerAccount, memberAccount, viewerAccount]
-  : createComment ? [ownerAccount, viewerAccount] : concurrentListMove || overlappingText || overlappingRanges ? [ownerAccount, memberAccount] : [ownerAccount];
+  : createComment ? [ownerAccount, viewerAccount] : concurrentListMove || overlappingText || overlappingRanges || findAndReplace ? [ownerAccount, memberAccount] : [ownerAccount];
 const compose = (...args) => execFileSync('docker', ['compose', '-p', 'fountain-outline-' + id,
   '-f', composeFile, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000 }).trim();
 
@@ -226,7 +229,7 @@ try {
     };
     const session = await api('auth.info');
     assert.equal(session.user.email, account.email);
-    if (permissions || createComment || concurrentListMove || overlappingText || overlappingRanges) assert.equal(session.user.role, account.role);
+    if (permissions || createComment || concurrentListMove || overlappingText || overlappingRanges || findAndReplace) assert.equal(session.user.role, account.role);
     return { context, page, api, request, userId: session.user.id, collaborationToken: session.collaborationToken };
   }
 
@@ -292,7 +295,70 @@ try {
     const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
-  if (searchNavigation) {
+  if (findAndReplace) {
+    report.stage = 'open the same document in Fountain and in a stock collaborator session';
+    const { sent } = await author.api('users.invite', { invites: [{ email: memberAccount.email, name: memberAccount.name, role: memberAccount.role }], suppressEmail: true });
+    assert.equal(sent.length, 1);
+    const original = ['İpek marked pending and pending now.', 'The pending approval is here.'];
+    expected = original[1];
+    await author.api('documents.update', { id: document.id, text: '## Checks\n\nİpek marked **pending** and pending now.\n\nThe *pending* approval is here.' });
+    await expect.poll(() => hasEdit(author), { timeout: 30_000 }).toBe(true);
+    const peer = await signIn(memberAccount);
+    const url = new URL(document.url, outline);
+    await peer.page.goto(url.href);
+    const stock = peer.page.locator('.ProseMirror[contenteditable=true]');
+    await expect(stock.locator('p')).toHaveText(original, { timeout: 20_000 });
+    url.searchParams.set('editor', 'fountain');
+    await author.page.goto(url.href);
+    const fountain = author.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    const body = fountain.locator('.fountain-editor');
+    const panel = fountain.getByRole('search', { name: 'Find and replace' });
+
+    report.stage = 'find three matches, navigate and replace one formatted match';
+    await body.getByText(original[0]).click();
+    await author.page.keyboard.press('Control+f');
+    const find = panel.getByRole('searchbox', { name: 'Find text' });
+    await expect(find).toBeFocused();
+    await find.fill('PENDING');
+    await expect(panel.locator('output')).toHaveText('1 of 3 matches');
+    await panel.getByRole('checkbox', { name: 'Match case' }).check();
+    await expect(panel.locator('output')).toHaveText('No matches');
+    await panel.getByRole('checkbox', { name: 'Match case' }).uncheck();
+    await panel.getByRole('button', { name: 'Previous match' }).click();
+    await expect(panel.locator('output')).toHaveText('3 of 3 matches');
+    await panel.getByRole('button', { name: 'Next match' }).click();
+    await expect(panel.locator('output')).toHaveText('1 of 3 matches');
+    await expect(body.locator('.fountain-outline-search-current')).toHaveText('pending');
+    await panel.getByRole('textbox', { name: 'Replace with' }).fill('ready');
+    await author.page.screenshot({ path: join(out, 'fountain-find-and-replace.png') });
+    await panel.getByRole('button', { name: 'Replace', exact: true }).click();
+    await expect(body.locator('strong')).toHaveText('ready');
+    await expect(stock.locator('strong')).toHaveText('ready');
+    await expect(panel.locator('output')).toHaveText('1 of 2 matches');
+
+    report.stage = 'replace both remaining matches and undo the batch while retaining a peer edit';
+    await panel.getByRole('button', { name: 'Replace all', exact: true }).click();
+    await expect(panel.locator('output')).toHaveText('No matches');
+    await expect(stock.locator('p')).toHaveText(['İpek marked ready and ready now.', 'The ready approval is here.']);
+    await expect(stock.locator('em')).toHaveText('ready');
+    await stock.locator('p').last().click();
+    await peer.page.keyboard.press('End');
+    await peer.page.keyboard.insertText(' Peer note.');
+    expected = 'The ready approval is here. Peer note.';
+    await expect(body.locator('p').last()).toHaveText(expected);
+    await panel.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(body).toBeFocused();
+    await author.page.keyboard.press('Control+z');
+    await expect(stock.locator('p')).toHaveText(['İpek marked ready and pending now.', 'The pending approval is here. Peer note.']);
+    await expect(stock.locator('strong')).toHaveText('ready');
+    await author.page.keyboard.press('Control+Shift+z');
+    await expect(stock.locator('p')).toHaveText(['İpek marked ready and ready now.', expected]);
+    await expect.poll(() => hasEdit(author), { timeout: 30_000 }).toBe(true);
+    report.findAndReplace = { keyboardOpened: true, matchCase: true, navigationWraps: true, singleReplace: true,
+      replaceAll: true, stockPeerSawEdits: true, oneStepUndo: true, preservedMarksAndPeerText: true, redo: true };
+    await peer.context.close();
+  } else if (searchNavigation) {
     report.stage = 'index a formatted search phrase after a Unicode prefix';
     const phrase = 'release owner';
     expected = 'İpek asked the release owner to confirm the handoff.';

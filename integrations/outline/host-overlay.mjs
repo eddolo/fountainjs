@@ -68,6 +68,7 @@ context = replaceOnce(context, 'class DocumentContext {', `interface FountainBod
   empty: boolean;
   read: () => ProsemirrorData | undefined;
   focus: () => void;
+  openFindAndReplace: () => void;
   insertTemplate: (data: ProsemirrorData) => boolean;
   restore: (data: ProsemirrorData) => boolean;
 }
@@ -97,6 +98,14 @@ context = replaceOnce(context, '  /** Whether the editor has been initialized */
 
   /** Whether the editor has been initialized */`);
 await writeFile(contextFile, context);
+
+const headerFile = join(document, 'Header.tsx');
+let header = await readFile(headerFile, 'utf8');
+header = replaceOnce(header, 'const { hasHeadings, editor } = useDocumentContext();',
+  'const { hasHeadings, editor, fountainBody } = useDocumentContext();');
+header = replaceOnce(header, 'onFindAndReplace={editor?.commands.openFindAndReplace}',
+  'onFindAndReplace={fountainBody?.documentId === document.id ? fountainBody.openFindAndReplace : editor?.commands.openFindAndReplace}');
+await writeFile(headerFile, header);
 
 const saveFile = 'app/scenes/Document/hooks/useDocumentSave.ts';
 let save = await readFile(saveFile, 'utf8');

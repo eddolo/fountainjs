@@ -1,6 +1,6 @@
 import * as Y from 'yjs';
 import { AddMarkRangeStep, AddMarkStep, RemoveMarkRangeStep, RemoveMarkStep,
-  ReplaceNodeStep, ReplaceRangeStep, ReplaceTextRangeStep, ReplaceTextStep, Selection, resolveDocumentPoint } from '../../src/core';
+  ReplaceNodeStep, ReplaceRangeStep, ReplaceTextRangeStep, ReplaceTextStep, Selection, resolveDocumentPoint, textPointToPosition } from '../../src/core';
 import { SplitNodeStep } from '../../src/core/transaction/split-node-step';
 import { ReplaceDocumentStep } from '../../src/core/transaction/replace-document-step';
 import { SetBlockTypeStep } from '../../src/core/transaction/set-block-type-step';
@@ -284,6 +284,21 @@ function asTextRange(step, start, end) {
     return new ReplaceTextRangeStep(start.path, start.offset, end.path, end.offset, step.text);
 }
 
+function prepareTextReplacements(fragment, before, steps, commentKeys) {
+  let upperBound = Infinity;
+  const edits = steps.map(step => {
+    const blockPath = step.startPath.slice(0, -1);
+    const from = textPointToPosition(before, step.startPath, step.from);
+    const to = textPointToPosition(before, step.endPath, step.to);
+    if (!same(blockPath, step.endPath.slice(0, -1)) || to <= from || to > upperBound)
+      throw new TypeError('Outline replacements must be disjoint and ordered from end to start');
+    upperBound = from;
+    // Edits to the right cannot invalidate an earlier range in the same native text.
+    return prepareTextRange(fragment, before, before, step, commentKeys);
+  });
+  return () => { for (const edit of edits) edit(); };
+}
+
 function assertInlineTransfer(value) {
   if (value.marks || value.content?.some(child => child.type !== 'text'
     && (child.type !== 'br' || child.marks || child.attrs || child.content)))
@@ -563,6 +578,8 @@ export function prepareOutlineTransaction(room, transaction) {
   let apply;
   if (range)
     apply = prepareTextRange(fragment, before, transaction.doc, range, commentKeys);
+  else if (transaction.steps.every(step => step instanceof ReplaceTextRangeStep))
+    apply = prepareTextReplacements(fragment, before, transaction.steps, commentKeys);
   else if (structural)
     apply = prepareRangeProjection(fragment, before, transaction.doc, commentKeys, inlineEdge(before, start), inlineEdge(before, end));
   else if (selected?.type.name === 'horizontal_rule')

@@ -1,5 +1,5 @@
-import { Decoration, EditorState, Plugin, PluginKey, ReplaceTextStep, createEditor, findText, insertDocument,
-  isMarkActive, setBlockType, textPointToPosition, toggleList, toggleMark } from '../../src/core';
+import { EditorState, Plugin, ReplaceTextStep, createEditor, insertDocument,
+  isMarkActive, setBlockType, toggleList, toggleMark } from '../../src/core';
 import { COLLABORATION_REMOTE_META, createCoreCollaborationExtension } from '../../src/extensions/collaboration-core';
 import { EditorView } from '../../src/view';
 import styles from '../../src/styles.css?inline';
@@ -7,26 +7,9 @@ import { createOutlineCommentAnchor, outlineCommentSelection } from './comment-a
 import { outlineSchema, readOutlineDocument, writeOutlineDocument } from './document';
 import { OUTLINE_PASTE, OUTLINE_REVISION, captureOutlineCaret, createOutlineUndoManager, isOutlineInlineTyping,
   prepareOutlineTransaction, readOutlineRoom, resolveOutlineCaret } from './room';
+import { createOutlineSearch, outlineSearch } from './search';
 
 export const buildId = __FOUNTAIN_OUTLINE_BUILD__;
-const searchKey = new PluginKey('outline-search');
-const searchHighlight = new Plugin({
-  key: searchKey,
-  state: {
-    init: () => ({ query: '', decorations: [] }),
-    apply(transaction, previous) {
-      const query = transaction.getMeta(searchKey.id) ?? previous.query;
-      if (query === previous.query && !transaction.docChanged) return previous;
-      const decorations = findText(transaction.doc, query).map(match => Decoration.inline(
-        textPointToPosition(transaction.doc, match.path, match.from),
-        textPointToPosition(transaction.doc, match.endPath, match.to),
-        { class: 'fountain-outline-search-match' },
-      ));
-      return { query, decorations };
-    },
-  },
-  props: { decorations: state => searchKey.get(state)?.decorations },
-});
 
 function withoutCopiedComments(node) {
   if (node.marks.some(mark => mark.type.name === 'outline_comment'))
@@ -146,8 +129,9 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     }),
   });
   const editor = createEditor({ schema: outlineSchema.spec, editable: connected && editable,
-    state: EditorState.create({ schema: outlineSchema, doc, plugins: [authorize, searchHighlight, ...collaboration.plugins] }),
+    state: EditorState.create({ schema: outlineSchema, doc, plugins: [authorize, outlineSearch, ...collaboration.plugins] }),
   });
+  const search = createOutlineSearch(host, editor, () => view.focus());
   let commentOrder = [];
   let bodyEmpty;
   function publishCommentOrder(document) {
@@ -195,6 +179,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   }
   function updateAccess() {
     editor.setEditable(compatible && connected && editable);
+    search.refresh();
     updateCommentAction();
     formatting.hidden = !editor.editable;
     blockFormatting.hidden = !editor.editable;
@@ -279,6 +264,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     blockFormatting.removeEventListener('mousedown', keepListSelection);
     blockFormatting.removeEventListener('click', applyListStyle);
     unsubscribe();
+    search.destroy();
     onCommentOrder?.([]);
     view?.destroy();
     editor.destroy();
@@ -303,16 +289,28 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
         text-decoration-style: dashed;
       }
       [data-fountain-outline-build] .fountain-outline-search-match { background: #ffe391; color: #262000; }
+      [data-fountain-outline-build] .fountain-outline-search-current { background: #ffd166; box-shadow: inset 0 -2px #a66000; }
+      [data-fountain-outline-build] .fountain-outline-find:not([hidden]) {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: .4rem .65rem;
+        margin-block: .75rem;
+      }
+      [data-fountain-outline-build] .fountain-outline-find label { display: inline-flex; align-items: center; gap: .35rem; }
+      [data-fountain-outline-build] .fountain-outline-find input:not([type="checkbox"]) { width: min(9rem, 35vw); }
       [data-fountain-outline-build] .fountain-outline-formatting:not([hidden]) {
         display: inline-flex;
         flex-wrap: wrap;
         gap: .25rem;
         margin-inline-start: .75rem;
       }
-      [data-fountain-outline-build] .fountain-outline-comment-action {
+      [data-fountain-outline-build] :is(.fountain-outline-comment-action, .fountain-outline-find-toggle) {
         margin-inline-start: .75rem;
       }
       [data-fountain-outline-build] .fountain-outline-comment-action,
+      [data-fountain-outline-build] .fountain-outline-find-toggle,
+      [data-fountain-outline-build] .fountain-outline-find :is(button, input:not([type="checkbox"])),
       [data-fountain-outline-build] .fountain-outline-formatting :is(button, select) {
         padding: .3rem .6rem;
         border: 1px solid currentColor;
@@ -320,13 +318,13 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
         color: inherit;
         font: inherit;
       }
-      [data-fountain-outline-build] .fountain-outline-comment-action:disabled { opacity: .55; }
+      [data-fountain-outline-build] :is(.fountain-outline-comment-action, .fountain-outline-find button):disabled { opacity: .55; }
       [data-fountain-outline-build] .fountain-outline-formatting button[aria-pressed="true"] {
         background: color-mix(in srgb, currentColor 16%, transparent);
       }
     `;
     owner.head.append(style);
-    host.replaceChildren(status, formatting, blockFormatting, comment, surface);
+    host.replaceChildren(status, formatting, blockFormatting, comment, search.toggle, search.panel, surface);
     view = new EditorView(surface, editor);
     view.dom.setAttribute('aria-label', 'Fountain document body');
     surface.addEventListener('click', handleCommentClick);
@@ -344,11 +342,8 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     host.dataset.fountainOutlineBuild = buildId;
     return {
       destroy,
-      setSearchQuery(query) {
-        if (searchKey.get(editor.state)?.query === query) return;
-        editor.dispatch(editor.createTransaction().setMeta(searchKey.id, query).setMeta('force', true).setMeta('addToHistory', false));
-        if (query) view.dom.querySelector('.fountain-outline-search-match')?.scrollIntoView({ block: 'center', inline: 'nearest' });
-      },
+      setSearchQuery: search.setUrlQuery,
+      openFindAndReplace: search.open,
       readDocument() {
         return compatible && connected && editable ? writeOutlineDocument(editor.state.doc) : undefined;
       },

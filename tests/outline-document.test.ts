@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { EditorState, Selection, Transaction, createEditor, indentListItem, insertDocument, insertPlainText,
-  joinBackward, outdentListItem, splitBlock, textPointToPosition, type Node } from '../src';
+  joinBackward, outdentListItem, replaceAllText, splitBlock, textPointToPosition, type Node } from '../src';
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
 import { outlineSchema, readOutlineDocument, writeOutlineDocument } from '../integrations/outline/document.js';
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
@@ -435,6 +435,45 @@ it('formats text across Outline paragraphs without replacing native text or comm
     expect(applyOutlineTransaction(room, remove, 'fountain')).toBe(true);
     expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(writeOutlineDocument(original));
   } finally {
+    room.destroy();
+  }
+});
+
+it('replaces disjoint matches atomically without replacing native runs or unchanged marks', () => {
+  const room = new Y.Doc();
+  const origin = Symbol('find and replace');
+  const fragment = room.getXmlFragment('default');
+  const first = new Y.XmlElement('paragraph'), second = new Y.XmlElement('paragraph');
+  const firstRun = new Y.XmlText(), secondRun = new Y.XmlText();
+  room.transact(() => {
+    fragment.push([first, second]);
+    first.push([firstRun]);
+    second.push([secondRun]);
+    firstRun.applyDelta([{ insert: 'pen', attributes: { strong: {} } }, { insert: 'ding then pending.' }]);
+    secondRun.applyDelta([{ insert: 'pending', attributes: { em: {} } }, { insert: ' stays.' }]);
+  });
+  const history = createOutlineUndoManager(room, origin);
+  const original: Node = readOutlineRoom(room);
+  const editor = createEditor({ schema: outlineSchema.spec, state: EditorState.create({
+    schema: outlineSchema, doc: original,
+  }), onUpdate(_state, transaction) { applyOutlineTransaction(room, transaction, origin); } });
+  const anchor = Y.createRelativePositionFromTypeIndex(secondRun, 10);
+  try {
+    expect(replaceAllText(editor, 'pending', 'pending')).toBe(0);
+    expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(writeOutlineDocument(original));
+    expect(replaceAllText(editor, 'pending', 'ready')).toBe(3);
+    expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(writeOutlineDocument(editor.state.doc));
+    expect(first.get(0)).toBe(firstRun);
+    expect(second.get(0)).toBe(secondRun);
+    expect(Y.createAbsolutePositionFromRelativePosition(anchor, room)).toMatchObject({ type: secondRun, index: 8 });
+    secondRun.insert(secondRun.length, ' Peer note.');
+    expect(history.undo()).not.toBeNull();
+    expect(history.canUndo()).toBe(false);
+    expect(firstRun.toDelta()).toEqual([{ insert: 'pen', attributes: { strong: {} } }, { insert: 'ding then pending.' }]);
+    expect(secondRun.toDelta()).toEqual([{ insert: 'pending', attributes: { em: {} } }, { insert: ' stays. Peer note.' }]);
+  } finally {
+    editor.destroy();
+    history.destroy();
     room.destroy();
   }
 });
