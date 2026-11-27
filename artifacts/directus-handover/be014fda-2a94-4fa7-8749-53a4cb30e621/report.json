@@ -1,0 +1,799 @@
+{
+  "passed": false,
+  "version": "12.7.0",
+  "revision": "3e3bdddd20bc5f80200452d2b1aad4e3029c95e4",
+  "image": "directus/directus@sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "source": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review.</p>",
+  "expected": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved.</p>",
+  "imageId": "sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "fieldInterface": "input-rich-text-html",
+  "browser": "151.0.7922.34",
+  "fountain": {
+    "buildId": "b064b74c9db4bdb3c1486c14ed51c9114cf7ad55ec166531eb24ea9711f11900",
+    "bundleSHA256": "f360885cdf7aef44e8a990cfd54c300578673219a3643f9af15db52e51f1adfe",
+    "repositoryHead": "5d45a3e0e81d159ba58ad6d17f1c340e55622467"
+  },
+  "stage": "sign in to Data Studio",
+  "editorChunk": {
+    "path": "/admin/assets/input-rich-text-html-BYwQ77hj.js",
+    "sha256": "edf141a4f2da3f48b12a590b78a32039579a6183cfa78632b33a6ed5f7aaf9f2"
+  },
+  "saved": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved.</p>",
+  "restoredAfterRestart": true,
+  "layout": {
+    "stock": {
+      "headingSize": "22px",
+      "headingWeight": "700",
+      "bodySize": "14px",
+      "bodyWeight": "500",
+      "strongWeight": "700",
+      "headingInset": 45.5,
+      "textInset": 18,
+      "afterHeading": 7,
+      "betweenParagraphs": 21
+    }
+  },
+  "structure": {
+    "stock": {
+      "item": 2,
+      "levels": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "saved": "<h2>Release notes</h2><h2>Highlights</h2><ol><li><p>Pack <strong>assets</strong>.</p></li><li><p>Ship build.</p></li></ol><p>Owner: Ava.</p>",
+      "marker": {
+        "display": "list-item",
+        "type": "decimal",
+        "indent": "40px"
+      },
+      "switchedHTML": "<h2>Release notes</h2><h2>Highlights</h2><ul><li><p>Pack <strong>assets</strong>.</p></li><li><p>Ship build. Ready.</p></li></ul><p>Owner: Ava.</p>"
+    },
+    "fountain": {
+      "item": 3,
+      "levels": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "saved": "<h2>Release notes</h2><h2>Highlights</h2><ol><li><p>Pack <strong>assets</strong>.</p></li><li><p>Ship build.</p></li></ol><p>Owner: Ava.</p>",
+      "marker": {
+        "display": "list-item",
+        "type": "decimal",
+        "indent": "40px"
+      },
+      "switchedHTML": "<h2>Release notes</h2><h2>Highlights</h2><ul><li><p>Pack <strong>assets</strong>.</p></li><li><p>Ship build. Ready.</p></li></ul><p>Owner: Ava.</p>"
+    },
+    "rollback": {
+      "item": 3,
+      "saved": "<h2>Release notes</h2><h2>Highlights</h2><ul><li><p>Pack <strong>assets</strong>.</p></li><li><p>Ship build. Ready. Checked.</p></li></ul><p>Owner: Ava.</p>"
+    }
+  },
+  "caretListSwitch": {
+    "stock": [
+      {
+        "type": "ul",
+        "text": "Pack assets."
+      },
+      {
+        "type": "ul",
+        "text": "Ship build. Ready."
+      }
+    ],
+    "fountain": [
+      {
+        "type": "ul",
+        "text": "Pack assets."
+      },
+      {
+        "type": "ul",
+        "text": "Ship build. Ready."
+      }
+    ]
+  },
+  "listDepth": {
+    "stock": {
+      "item": 4,
+      "saved": "<p>Release</p><ul><li><p>Plan</p><ul><li><p><strong>Research</strong></p></li></ul></li><li><p>Re!view</p><ul><li><p>Publish</p></li></ul></li><li><p>Archive</p></li></ul><p>Owner: Ava.</p>",
+      "selectionAfterIndent": {
+        "text": "Review Publish",
+        "direction": "backward"
+      },
+      "markers": [
+        "disc",
+        "circle",
+        "disc",
+        "circle",
+        "disc"
+      ]
+    },
+    "fountain": {
+      "item": 5,
+      "saved": "<p>Release</p><ul><li><p>Plan</p><ul><li><p><strong>Research</strong></p></li></ul></li><li><p>Re!view</p><ul><li><p>Publish</p></li></ul></li><li><p>Archive</p></li></ul><p>Owner: Ava.</p>",
+      "selectionAfterIndent": {
+        "text": "Review Publish",
+        "direction": "backward"
+      },
+      "markers": [
+        "disc",
+        "circle",
+        "disc",
+        "circle",
+        "disc"
+      ]
+    },
+    "rollback": {
+      "item": 5,
+      "saved": "<p>Release</p><ul><li><p>Plan</p><ul><li><p><strong>Research</strong></p></li></ul></li><li><p>Re!view</p><ul><li><p>Publish today</p></li></ul></li><li><p>Archive</p></li></ul><p>Owner: Ava.</p>"
+    }
+  },
+  "alignment": {
+    "stock": {
+      "item": 6,
+      "saved": "<h2 dir=\"rtl\">نشرة</h2><p style=\"text-align: center;\">Morning edition</p><p style=\"text-align: center;\">Field notes</p><p>Owner: Ava.</p>",
+      "focusAfterChoice": [
+        {
+          "value": "none",
+          "editorFocused": false
+        },
+        {
+          "value": "left",
+          "editorFocused": false
+        },
+        {
+          "value": "right",
+          "editorFocused": false
+        },
+        {
+          "value": "justify",
+          "editorFocused": false
+        },
+        {
+          "value": "none",
+          "editorFocused": false
+        },
+        {
+          "value": "center",
+          "editorFocused": false
+        }
+      ]
+    },
+    "fountain": {
+      "item": 7,
+      "saved": "<h2 dir=\"rtl\">نشرة</h2><p style=\"text-align: center;\">Morning edition</p><p style=\"text-align: center;\">Field notes</p><p>Owner: Ava.</p>",
+      "focusAfterChoice": [
+        {
+          "value": "none",
+          "editorFocused": true
+        },
+        {
+          "value": "left",
+          "editorFocused": true
+        },
+        {
+          "value": "right",
+          "editorFocused": true
+        },
+        {
+          "value": "justify",
+          "editorFocused": true
+        },
+        {
+          "value": "none",
+          "editorFocused": true
+        },
+        {
+          "value": "center",
+          "editorFocused": true
+        }
+      ]
+    },
+    "rollback": {
+      "item": 7,
+      "saved": "<h2 dir=\"rtl\">نشرة</h2><p style=\"text-align: center;\">Morning edition</p><p style=\"text-align: center;\">Field notes updated</p><p>Owner: Ava.</p>"
+    }
+  },
+  "direction": {
+    "stock": {
+      "item": 8,
+      "saved": "<h2 dir=\"rtl\" style=\"text-align: center;\">Regional edition</h2><p dir=\"ltr\">Editorial desk</p><p dir=\"ltr\">Field notes</p><blockquote dir=\"rtl\"><ul><li><p>Projects</p><ul dir=\"rtl\"><li dir=\"rtl\"><p dir=\"rtl\">١القاهرة</p></li><li><p>Alexandria</p></li></ul></li><li><p>London</p></li></ul></blockquote><p>Owner: Ava.</p>",
+      "caretOffset": 0
+    },
+    "fountain": {
+      "item": 9,
+      "saved": "<h2 dir=\"rtl\" style=\"text-align: center;\">Regional edition</h2><p dir=\"ltr\">Editorial desk</p><p dir=\"ltr\">Field notes</p><blockquote dir=\"rtl\"><ul><li><p>Projects</p><ul dir=\"rtl\"><li dir=\"rtl\"><p dir=\"rtl\">١القاهرة</p></li><li><p>Alexandria</p></li></ul></li><li><p>London</p></li></ul></blockquote><p>Owner: Ava.</p>",
+      "caretOffset": 0
+    },
+    "rollback": {
+      "item": 9,
+      "saved": "<h2 dir=\"rtl\" style=\"text-align: center;\">Regional edition</h2><p dir=\"ltr\">Editorial desk</p><p dir=\"ltr\">Field notes updated</p><blockquote dir=\"rtl\"><ul><li><p>Projects</p><ul dir=\"rtl\"><li dir=\"rtl\"><p dir=\"rtl\">١القاهرة</p></li><li><p>Alexandria</p></li></ul></li><li><p>London</p></li></ul></blockquote><p>Owner: Ava.</p>"
+    }
+  },
+  "pageBreak": {
+    "stock": {
+      "item": 10,
+      "saved": "<h2>Print brief</h2><!-- pagebreak --><p>First</p><!-- pagebreak --><p>Next: Second</p><p>End</p>",
+      "removed": "<h2>Print brief</h2><!-- pagebreak --><p>First</p><p>Next: Second</p><p>End</p>"
+    },
+    "fountain": {
+      "item": 11,
+      "saved": "<h2>Print brief</h2><!-- pagebreak --><p>First</p><!-- pagebreak --><p>Next: Second</p><p>End</p>",
+      "removed": "<h2>Print brief</h2><!-- pagebreak --><p>First</p><p>Next: Second</p><p>End</p>"
+    },
+    "rollback": {
+      "item": 11,
+      "saved": "<h2>Print brief</h2><!-- pagebreak --><p>First</p><p>Next: Second</p><p>End of brief</p>"
+    }
+  },
+  "tables": {
+    "stock": {
+      "item": 12,
+      "saved": "<p>Estimate</p><table style=\"min-width: 75px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><th colspan=\"1\" rowspan=\"1\"><p>Design</p></th><th colspan=\"1\" rowspan=\"1\"><p></p></th><th colspan=\"1\" rowspan=\"1\"><p></p></th></tr><tr><td colspan=\"1\" rowspan=\"1\"><p></p></td><td colspan=\"1\" rowspan=\"1\"><p></p></td><td colspan=\"1\" rowspan=\"1\"><p>42</p></td></tr></tbody></table><p>End</p>",
+      "dragStart": {
+        "before": {
+          "x": 347.5,
+          "y": 254.484375,
+          "width": 177,
+          "height": 32.984375
+        },
+        "x": 523,
+        "y": 270,
+        "target": "<th colspan=\"1\" rowspan=\"1\"><p>Design</p></th>"
+      },
+      "tablePlugins": [
+        "editable$",
+        "tableBubbleMenu$"
+      ],
+      "drag": "No resize handle or geometry change at the column edge in this stock field"
+    },
+    "fountain": {
+      "item": 13,
+      "saved": "<p>Estimate</p><table style=\"min-width: 75px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><th colspan=\"1\" rowspan=\"1\"><p>Design</p></th><th colspan=\"1\" rowspan=\"1\"><p></p></th><th colspan=\"1\" rowspan=\"1\"><p></p></th></tr><tr><td colspan=\"1\" rowspan=\"1\"><p></p></td><td colspan=\"1\" rowspan=\"1\"><p></p></td><td colspan=\"1\" rowspan=\"1\"><p>42</p></td></tr></tbody></table><p>End</p>",
+      "dragStart": {
+        "before": {
+          "x": 347.5,
+          "y": 254.484375,
+          "width": 177,
+          "height": 32.984375
+        },
+        "x": 523,
+        "y": 270,
+        "target": "<span class=\"fountain-table-cell__resize-handle\" contenteditable=\"false\" tabindex=\"0\" role=\"separator\" aria-orientation=\"vertical\" aria-label=\"Resize table column\" aria-valuemin=\"40\" aria-valuemax=\"20"
+      },
+      "resized": "<p>Estimate</p><table style=\"min-width: 273px;\"><colgroup><col style=\"width: 223px;\"><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><th colspan=\"1\" rowspan=\"1\" colwidth=\"223\"><p>Design</p></th><th colspan=\"1\" rowspan=\"1\"><p></p></th><th colspan=\"1\" rowspan=\"1\"><p></p></th></tr><tr><td colspan=\"1\" rowspan=\"1\" colwidth=\"223\"><p></p></td><td colspan=\"1\" rowspan=\"1\"><p></p></td><td colspan=\"1\" rowspan=\"1\"><p>42</p></td></tr></tbody></table><p>End</p>",
+      "width": 223
+    },
+    "rollback": "Stock reopened the table and saved an edit to its last cell"
+  },
+  "cellActions": [
+    {
+      "side": "stock",
+      "selection": null,
+      "rows": []
+    },
+    {
+      "side": "stock",
+      "label": "Add Row Below",
+      "selection": [
+        1,
+        2
+      ],
+      "rows": [
+        "Design",
+        "42"
+      ]
+    },
+    {
+      "side": "stock",
+      "label": "Delete Row",
+      "selection": [
+        2,
+        0
+      ],
+      "rows": [
+        "Design",
+        "42",
+        "Discard row"
+      ]
+    },
+    {
+      "side": "stock",
+      "label": "Add Column Right",
+      "selection": [
+        0,
+        2
+      ],
+      "rows": [
+        "Design",
+        "42"
+      ]
+    },
+    {
+      "side": "stock",
+      "label": "Delete Column",
+      "selection": [
+        0,
+        3
+      ],
+      "rows": [
+        "DesignDiscard column",
+        "42"
+      ]
+    },
+    {
+      "side": "stock",
+      "label": "Toggle Header Row",
+      "selection": [
+        0,
+        0
+      ],
+      "rows": [
+        "Design",
+        "42"
+      ]
+    },
+    {
+      "side": "stock",
+      "label": "Delete Table",
+      "selection": [
+        0,
+        0
+      ],
+      "rows": [
+        "Design",
+        "42"
+      ]
+    },
+    {
+      "side": "fountain",
+      "selection": null,
+      "rows": []
+    },
+    {
+      "side": "fountain",
+      "label": "Add row below",
+      "selection": [
+        1,
+        2
+      ],
+      "rows": [
+        "Design",
+        "42"
+      ]
+    },
+    {
+      "side": "fountain",
+      "label": "Delete row",
+      "selection": [
+        2,
+        0
+      ],
+      "rows": [
+        "Design",
+        "42",
+        "Discard row"
+      ]
+    },
+    {
+      "side": "fountain",
+      "label": "Add column right",
+      "selection": [
+        0,
+        2
+      ],
+      "rows": [
+        "Design",
+        "42"
+      ]
+    },
+    {
+      "side": "fountain",
+      "label": "Delete column",
+      "selection": [
+        0,
+        3
+      ],
+      "rows": [
+        "DesignDiscard column",
+        "42"
+      ]
+    },
+    {
+      "side": "fountain",
+      "label": "Toggle header row",
+      "selection": [
+        0,
+        0
+      ],
+      "rows": [
+        "Design",
+        "42"
+      ]
+    },
+    {
+      "side": "fountain",
+      "label": "Delete table",
+      "selection": [
+        0,
+        0
+      ],
+      "rows": [
+        "Design",
+        "42"
+      ]
+    }
+  ],
+  "tableSelection": {
+    "stock": {
+      "width": 223,
+      "afterRowDelete": [
+        "DesignCost",
+        ""
+      ]
+    },
+    "fountain": {
+      "width": 223,
+      "afterRowDelete": [
+        "DesignCost",
+        "Testing42"
+      ],
+      "split": "<p>Estimate</p><table style=\"min-width: 248px;\"><colgroup><col style=\"width: 223px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><td colspan=\"1\" rowspan=\"1\" colwidth=\"223\"><p>Design</p><p>Cost</p></td><td colspan=\"1\" rowspan=\"1\"><p></p></td></tr><tr><td colspan=\"1\" rowspan=\"1\" colwidth=\"223\"><p>Testing</p></td><td colspan=\"1\" rowspan=\"1\"><p>42</p></td></tr></tbody></table><p>End</p>"
+    }
+  },
+  "clipboard": {
+    "stock": {
+      "item": 16,
+      "saved": "<p>Send <strong>draft</strong></p><p>Inbox: </p><p><strong>draft</strong></p><p>Archive</p>",
+      "externalRichPaste": "bold draft"
+    },
+    "fountain": {
+      "item": 17,
+      "saved": "<p>Send <strong>draft</strong></p><p>Inbox: <strong>draft</strong></p><p>Archive</p>",
+      "externalRichPaste": "bold draft"
+    },
+    "rollback": {
+      "item": 17,
+      "saved": "<p>Send <strong>draft</strong></p><p>Inbox: <strong>draft</strong></p><p>Archive today</p>"
+    }
+  },
+  "codeBlocks": {
+    "stock": {
+      "id": 18,
+      "saved": "<pre><code class=\"language-js\">if (a &lt; b) {\n  log(\"A&amp;B\");\n}</code></pre><pre><code>Run check\n  done</code></pre><p>Verified</p><p>Appendix</p>",
+      "restored": "<pre><code class=\"language-js\">if (a &lt; b) {\n  log(\"A&amp;B\");\n}</code></pre><p>Run check<br>  done</p><p>Verified</p><p>Appendix</p>",
+      "normalization": [
+        "<p>Run check<br>  done</p>",
+        "<p>Run check<br>done</p>"
+      ]
+    },
+    "fountain": {
+      "id": 19,
+      "saved": "<pre><code class=\"language-js\">if (a &lt; b) {\n  log(\"A&amp;B\");\n}</code></pre><pre><code>Run check\n  done</code></pre><p>Verified</p><p>Appendix</p>",
+      "restored": "<pre><code class=\"language-js\">// if (a &lt; b) {\n  log(\"A&amp;B\");\n}</code></pre><p>Run check<br>  done</p><p>Verified</p><p>Appendix</p>",
+      "normalization": [
+        "<p>Run check<br>  done</p>",
+        "<p>Run check<br>done</p>"
+      ]
+    },
+    "rollback": "Stock edited the Fountain code block visually. Both indented prose conversions reopened with a stock normalization warning and retained every byte in raw editing."
+  },
+  "mediaFormats": {
+    "stock": {
+      "id": 20,
+      "html": "<p>Key <img class=\"approved-art\" title=\"Approved artwork\" src=\"/assets/eccdf183-631d-461e-a62e-8a2dfd5b44f4?width=160&amp;height=24\" alt=\"Inline legend\"></p><figure class=\"release-figure\"><a href=\"/release\"><img class=\"approved-art\" title=\"Approved artwork\" src=\"/assets/eccdf183-631d-461e-a62e-8a2dfd5b44f4?width=160&amp;height=24\" alt=\"Release legend\"></a><figcaption data-kind=\"credit\">Release <strong>legend</strong></figcaption></figure><video class=\"reviewed-clip\" width=\"160\" height=\"90\" controls=\"\"><source src=\"/assets/0e639fe6-8b8d-49aa-af50-8a02a689a79f\" type=\"video/webm\"></video><audio class=\"reviewed-clip\" controls=\"\"><source src=\"/assets/d623d304-6850-4578-946a-9c638412c9a0\" type=\"audio/wav\"></audio><iframe class=\"reference\" title=\"Release key\" src=\"/assets/eccdf183-631d-461e-a62e-8a2dfd5b44f4?width=160\" width=\"180\" height=\"60\"></iframe><p>Notes</p>"
+    },
+    "fountain": {
+      "id": 21,
+      "html": "<p>Key <img class=\"approved-art\" title=\"Approved artwork\" src=\"/assets/eccdf183-631d-461e-a62e-8a2dfd5b44f4?width=160&amp;height=24\" alt=\"Inline legend\"></p><figure class=\"release-figure\"><a href=\"/release\"><img class=\"approved-art\" title=\"Approved artwork\" src=\"/assets/eccdf183-631d-461e-a62e-8a2dfd5b44f4?width=160&amp;height=24\" alt=\"Release legend\"></a><figcaption data-kind=\"credit\">Release <strong>legend</strong></figcaption></figure><video class=\"reviewed-clip\" width=\"160\" height=\"90\" controls=\"\"><source src=\"/assets/0e639fe6-8b8d-49aa-af50-8a02a689a79f\" type=\"video/webm\"></video><audio class=\"reviewed-clip\" controls=\"\"><source src=\"/assets/d623d304-6850-4578-946a-9c638412c9a0\" type=\"audio/wav\"></audio><iframe class=\"reference\" title=\"Release key\" src=\"/assets/eccdf183-631d-461e-a62e-8a2dfd5b44f4?width=160\" width=\"180\" height=\"60\"></iframe><p>Notes</p>"
+    },
+    "rollback": "<p>Key <img class=\"approved-art\" title=\"Approved artwork\" src=\"/assets/eccdf183-631d-461e-a62e-8a2dfd5b44f4?width=160&amp;height=24\" alt=\"Inline legend\"></p><figure class=\"release-figure\"><a href=\"/release\"><img class=\"approved-art\" title=\"Approved artwork\" src=\"/assets/eccdf183-631d-461e-a62e-8a2dfd5b44f4?width=160&amp;height=24\" alt=\"Release diagram\"></a><figcaption data-kind=\"credit\">Final Release <strong>legend</strong></figcaption></figure><video class=\"reviewed-clip\" width=\"240\" height=\"90\" controls=\"\"><source src=\"/assets/0e639fe6-8b8d-49aa-af50-8a02a689a79f\" type=\"video/webm\"></video><audio class=\"reviewed-clip\" controls=\"\"><source src=\"/assets/d623d304-6850-4578-946a-9c638412c9a0\" type=\"audio/wav\"></audio><iframe class=\"reference\" title=\"Release key\" src=\"/assets/eccdf183-631d-461e-a62e-8a2dfd5b44f4?width=160\" width=\"180\" height=\"60\"></iframe><p>Notes</p>"
+  },
+  "contributedMark": {
+    "extension": "editorial-review",
+    "button": "editorial-review:checked",
+    "item": 22,
+    "stock": "<p><span data-editorial-check=\"\">Release timing</span></p>",
+    "adminConfiguration": {
+      "extensions": [
+        "editorial-review"
+      ],
+      "toolbar": [
+        "undo",
+        "redo",
+        "editorial-review:checked"
+      ],
+      "fountainMarks": [
+        {
+          "title": "Editorial check",
+          "button": "editorial-review:checked",
+          "inline": "span",
+          "attributes": {
+            "data-editorial-check": ""
+          }
+        }
+      ]
+    },
+    "fountain": "<p><span data-editorial-check=\"\">Release timing</span></p>",
+    "rollback": "<p><span data-editorial-check=\"\">R!elease timing</span></p>"
+  },
+  "contributedBlock": {
+    "stock": {
+      "id": 23,
+      "html": "<aside data-editorial-callout=\"review\"><p>Review steps</p><p>Read the <strong>brief</strong>.</p><p>Contact the owner.</p></aside><p>Publication notes</p>"
+    },
+    "fountain": {
+      "id": 24,
+      "html": "<aside data-editorial-callout=\"review\"><p>Review steps</p><p>Read the <strong>brief</strong>.</p><p>Contact the owner.</p></aside><p>Publication notes</p>"
+    },
+    "edited": "<aside data-editorial-callout=\"review\"><p>Review steps</p></aside><p>Read the <strong>brief</strong>.</p><aside data-editorial-callout=\"review\"><p>Contact the owner.</p><p>Confirm approval.</p></aside><p>Publication notes</p>",
+    "rollback": "<aside data-editorial-callout=\"review\"><p>Review steps</p></aside><p>Read the <strong>brief</strong>.</p><aside data-editorial-callout=\"review\"><p>Contact the owner.</p><p>Confirm approval. Done.</p></aside><p>Publication notes</p>"
+  },
+  "tableFormats": {
+    "stock": {
+      "id": 25,
+      "html": "<table class=\"estimate\" style=\"width: 200px;\"><colgroup><col style=\"width: 120px;\"><col style=\"width: 80px;\"></colgroup><tbody><tr><th class=\"reviewed\" title=\"Reviewed\" colspan=\"2\" rowspan=\"1\" colwidth=\"120,80\"><p>Estimate</p></th></tr><tr><td class=\"reviewed\" title=\"Reviewed\" colspan=\"1\" rowspan=\"2\" colwidth=\"120\"><p>Design</p></td><td colspan=\"1\" rowspan=\"1\" colwidth=\"80\"><p>40</p></td></tr><tr data-kind=\"subtotal\"><td colspan=\"1\" rowspan=\"1\" colwidth=\"80\"><p>20</p></td></tr></tbody></table><p>Notes</p>"
+    },
+    "fountain": {
+      "id": 26,
+      "html": "<table class=\"estimate\" style=\"width: 200px;\"><colgroup><col style=\"width: 120px;\"><col style=\"width: 80px;\"></colgroup><tbody><tr><th class=\"reviewed\" title=\"Reviewed\" colspan=\"2\" rowspan=\"1\" colwidth=\"120,80\"><p>Estimate</p></th></tr><tr><td class=\"reviewed\" title=\"Reviewed\" colspan=\"1\" rowspan=\"2\" colwidth=\"120\"><p>Design</p></td><td colspan=\"1\" rowspan=\"1\" colwidth=\"80\"><p>40</p></td></tr><tr data-kind=\"subtotal\"><td colspan=\"1\" rowspan=\"1\" colwidth=\"80\"><p>20</p></td></tr></tbody></table><p>Notes</p>"
+    },
+    "rollback": "<table class=\"estimate\" style=\"width: 200px;\"><colgroup><col style=\"width: 120px;\"><col style=\"width: 80px;\"></colgroup><tbody><tr><th colspan=\"2\" rowspan=\"1\" colwidth=\"120,80\"><p>Estimate</p></th></tr><tr><td class=\"reviewed\" title=\"Reviewed\" colspan=\"1\" rowspan=\"2\" colwidth=\"120\"><p>Design approved</p></td><td colspan=\"1\" rowspan=\"1\" colwidth=\"80\"><p>40</p></td></tr><tr data-kind=\"subtotal\"><td colspan=\"1\" rowspan=\"1\" colwidth=\"80\"><p>20</p></td></tr></tbody></table><p>Notes</p>"
+  },
+  "blockFormats": {
+    "stock": {
+      "id": 27,
+      "html": "<h2 class=\"existing section-lead\" lang=\"en\" data-stage=\"review\" title=\"Section lead\">Dispatch <strong>update</strong></h2><p data-stage=\"review\">For review</p>"
+    },
+    "fountain": {
+      "id": 28,
+      "html": "<h2 class=\"existing section-lead\" lang=\"en\" data-stage=\"review\" title=\"Section lead\">Dispatch <strong>update</strong></h2><p data-stage=\"review\">For review</p>"
+    },
+    "rollback": "<h2 class=\"existing\" lang=\"en\" data-stage=\"review\">Morning Dispatch <strong>update</strong></h2><p data-stage=\"review\">For review</p>"
+  },
+  "customFormats": {
+    "stock": {
+      "id": 29,
+      "html": "<p><span class=\"notice\" title=\"Editorial notice\" style=\"color: rgb(32, 88, 128); font-size: 20px;\">Dispatch <strong>update</strong></span></p><p>For review</p>"
+    },
+    "fountain": {
+      "id": 30,
+      "html": "<p><span class=\"notice\" title=\"Editorial notice\" style=\"color: rgb(32, 88, 128); font-size: 20px;\">Dispatch <strong>update</strong></span></p><p>For review</p>"
+    },
+    "rollback": "<p><span class=\"notice\" title=\"Editorial notice\" style=\"color: rgb(32, 88, 128); font-size: 20px;\">Dispatch </span><strong>update</strong></p><p><cite class=\"attribution\">F!or review</cite></p>"
+  },
+  "tableGuides": {
+    "stock": {
+      "id": 31,
+      "saved": "<table style=\"min-width: 50px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><th colspan=\"2\" rowspan=\"1\"><p>Delivery estimate</p></th></tr><tr><td colspan=\"1\" rowspan=\"1\"><p>Stage</p></td><td colspan=\"1\" rowspan=\"1\"><p>Draft ready</p></td></tr></tbody></table><p>Delivery notes</p>",
+      "layout": {
+        "topInset": 39,
+        "followingGap": 21
+      }
+    },
+    "fountain": {
+      "id": 32,
+      "saved": "<table style=\"min-width: 50px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><th colspan=\"2\" rowspan=\"1\"><p>Delivery estimate</p></th></tr><tr><td colspan=\"1\" rowspan=\"1\"><p>Stage</p></td><td colspan=\"1\" rowspan=\"1\"><p>Draft ready</p></td></tr></tbody></table><p>Delivery notes</p>",
+      "layout": {
+        "topInset": 39,
+        "followingGap": 21
+      }
+    },
+    "rollback": "<table style=\"min-width: 50px;\"><colgroup><col style=\"min-width: 25px;\"><col style=\"min-width: 25px;\"></colgroup><tbody><tr><th colspan=\"2\" rowspan=\"1\"><p>Delivery estimate</p></th></tr><tr><td colspan=\"1\" rowspan=\"1\"><p>Stage</p></td><td colspan=\"1\" rowspan=\"1\"><p>Draft ready today</p></td></tr></tbody></table><p>Delivery notes</p>"
+  },
+  "colors": {
+    "stock": {
+      "id": 33,
+      "saved": "<p><span style=\"background-color: rgb(255, 194, 59); color: rgb(102, 68, 255); font-size: 24px;\">Review <strong>budget</strong></span></p><p>Notes</p>",
+      "painted": {
+        "color": "rgb(102, 68, 255)",
+        "fontSize": "24px",
+        "background": "rgb(255, 194, 59)"
+      }
+    },
+    "fountain": {
+      "id": 34,
+      "saved": "<p><span style=\"background-color: rgb(255, 194, 59); color: rgb(102, 68, 255); font-size: 24px;\">Review <strong>budget</strong></span></p><p>Notes</p>",
+      "painted": {
+        "color": "rgb(102, 68, 255)",
+        "fontSize": "24px",
+        "background": "rgb(255, 194, 59)"
+      }
+    },
+    "cleared": "<p><span style=\"background-color: rgb(255, 194, 59); color: rgb(102, 68, 255); font-size: 24px;\">Review </span><span style=\"color: rgb(102, 68, 255); font-size: 24px;\"><strong>budget</strong></span></p><p><span style=\"color: rgb(38, 75, 115);\">Notes</span></p>",
+    "rollback": "<p><span style=\"background-color: rgb(255, 194, 59); color: rgb(102, 68, 255); font-size: 24px;\">Review </span><span style=\"color: rgb(102, 68, 255); font-size: 24px;\"><strong>budget</strong></span></p><p><span style=\"color: rgb(38, 75, 115);\">Notices</span></p>"
+  },
+  "fonts": {
+    "stock": {
+      "id": 35,
+      "saved": "<p><span style=\"font-family: &quot;Courier New&quot;, Courier, monospace; font-size: 24px;\">Quarterly <strong>report</strong></span></p><p>Notes</p>",
+      "fieldFont": "Merriweather, serif"
+    },
+    "fountain": {
+      "id": 36,
+      "saved": "<p><span style=\"font-family: &quot;Courier New&quot;, Courier, monospace; font-size: 24px;\">Quarterly <strong>report</strong></span></p><p>Notes</p>",
+      "fieldFont": "Merriweather, serif"
+    },
+    "resized": "<p><span style=\"font-family: &quot;Courier New&quot;, Courier, monospace; font-size: 24px;\">Quarterly </span><span style=\"font-family: &quot;Courier New&quot;, Courier, monospace; font-size: 16px;\"><strong>report</strong></span></p><p>Notes</p>",
+    "rollback": "<p><span style=\"font-family: &quot;Courier New&quot;, Courier, monospace; font-size: 24px;\">Quarterly </span><span style=\"font-family: &quot;Courier New&quot;, Courier, monospace; font-size: 16px;\"><strong>report</strong></span></p><p>Notes approved</p>"
+  },
+  "dateTime": {
+    "accountLanguage": "en-GB",
+    "stock": {
+      "id": 37,
+      "saved": "<p>Date — <strong>2030-03-09</strong>.</p><p>Time — <strong>05:06:07</strong>.</p><p>Date &amp; Time — <strong>2030-03-09 05:06:07</strong>.</p><p>Localized — <strong>09/03/2030, 05:06:07</strong>.</p><p>Localized — <strong>10/03/2030, 05:06:07</strong>.</p>"
+    },
+    "fountain": {
+      "id": 38,
+      "saved": "<p>Date — <strong>2030-03-09</strong>.</p><p>Time — <strong>05:06:07</strong>.</p><p>Date &amp; Time — <strong>2030-03-09 05:06:07</strong>.</p><p>Localized — <strong>09/03/2030, 05:06:07</strong>.</p><p>Localized — <strong>10/03/2030, 05:06:07</strong>.</p>"
+    },
+    "rollback": "<p>Date — <strong>2030-03-09</strong>.</p><p>Time — <strong>05:06:07</strong>.</p><p>Date &amp; Time — <strong>2030-03-09 05:06:07</strong>.</p><p>Localized — <strong>09/03/2030, 05:06:07</strong>.</p><p>Localized — <strong>10/03/2030, 05:06:07</strong>. Reviewed.</p>"
+  },
+  "legacyEmphasis": {
+    "stock": {
+      "id": 39,
+      "saved": "<p><b>Release notes</b></p><p><i>Morning edition</i></p><p><strong>Desk</strong> <em>copy</em></p><p><strong>Reviewed</strong></p>"
+    },
+    "fountain": {
+      "id": 40,
+      "saved": "<p><b>Release notes</b></p><p><i>Morning edition</i></p><p><strong>Desk</strong> <em>copy</em></p><p><strong>Reviewed</strong></p>"
+    },
+    "rollback": "<p><b>Release notes</b></p><p><i>M!orning edition</i></p><p><strong>Desk</strong> <em>copy</em></p><p><strong>Reviewed</strong></p>"
+  },
+  "uploadFolders": {
+    "stock": {
+      "id": 41,
+      "folder": {
+        "id": "662e0142-81e4-4439-a103-2decabd96dc7",
+        "name": "Editorial intake",
+        "parent": null,
+        "type": "files"
+      },
+      "files": [
+        {
+          "id": "a10bc99b-5ca7-4699-8a99-9be002855465",
+          "folder": "662e0142-81e4-4439-a103-2decabd96dc7",
+          "filename_download": "release-figure.png",
+          "sha256": "e0c8ccf7ff92c5af314f34de55da109854b5971c04f20767ae8c16ce545c39b5"
+        },
+        {
+          "id": "38add4c6-5ea2-4f18-a470-04d809dd8f0a",
+          "folder": "662e0142-81e4-4439-a103-2decabd96dc7",
+          "filename_download": "briefing.wav",
+          "sha256": "f50caacbdaa9a1f305670e3b9c1e10fa28384caddc2229983d684a602731f1d6"
+        }
+      ],
+      "html": "<p>Release artwork</p><img src=\"http://127.0.0.1:54074/assets/a10bc99b-5ca7-4699-8a99-9be002855465.png?width=400&amp;height=60\" alt=\"Release Figure\"><p>Recorded briefing</p><audio width=\"300\" height=\"150\" controls=\"\"><source src=\"http://127.0.0.1:54074/assets/38add4c6-5ea2-4f18-a470-04d809dd8f0a\" type=\"audio/wav\"></audio><p></p>"
+    },
+    "fountain": {
+      "id": 42,
+      "folder": {
+        "id": "17bf23cf-b964-48ba-91a1-3f68c02f8aca",
+        "name": "Release assets",
+        "parent": null,
+        "type": "files"
+      },
+      "files": [
+        {
+          "id": "3db14f6f-6ac1-4881-a837-f74f79a8b7d5",
+          "folder": "17bf23cf-b964-48ba-91a1-3f68c02f8aca",
+          "filename_download": "release-figure.png",
+          "sha256": "e0c8ccf7ff92c5af314f34de55da109854b5971c04f20767ae8c16ce545c39b5"
+        },
+        {
+          "id": "988e1372-9229-4818-926c-b95d59fd249b",
+          "folder": "17bf23cf-b964-48ba-91a1-3f68c02f8aca",
+          "filename_download": "briefing.wav",
+          "sha256": "f50caacbdaa9a1f305670e3b9c1e10fa28384caddc2229983d684a602731f1d6"
+        }
+      ],
+      "html": "<p>Release artwork</p><img src=\"http://127.0.0.1:54074/assets/3db14f6f-6ac1-4881-a837-f74f79a8b7d5.png?width=400&amp;height=60\" alt=\"Release Figure\"><p>Recorded briefing</p><audio width=\"300\" height=\"150\" controls=\"\"><source src=\"http://127.0.0.1:54074/assets/988e1372-9229-4818-926c-b95d59fd249b\" type=\"audio/wav\"></audio><p></p>"
+    }
+  },
+  "softLength": {
+    "stock": {
+      "id": 43,
+      "saved": "<h2>📰 Desk</h2><p><strong>Open</strong><br>at noon locally. 📅</p>",
+      "observations": [
+        {
+          "amount": 11,
+          "warning": false,
+          "danger": false
+        },
+        {
+          "amount": 3,
+          "warning": false,
+          "danger": false
+        },
+        {
+          "amount": 2,
+          "warning": true,
+          "danger": false
+        },
+        {
+          "amount": 1,
+          "warning": true,
+          "danger": true
+        },
+        {
+          "amount": -1,
+          "warning": true,
+          "danger": true
+        },
+        {
+          "amount": 1,
+          "warning": true,
+          "danger": true
+        },
+        {
+          "amount": -1,
+          "warning": true,
+          "danger": true
+        }
+      ],
+      "forwardDeleteRemaining": 1,
+      "undoRemaining": -1
+    },
+    "fountain": {
+      "id": 44,
+      "saved": "<h2>📰 Desk</h2><p><strong>Open</strong><br>at noon locally. 📅</p>",
+      "observations": [
+        {
+          "amount": 11,
+          "warning": false,
+          "danger": false
+        },
+        {
+          "amount": 3,
+          "warning": false,
+          "danger": false
+        },
+        {
+          "amount": 2,
+          "warning": true,
+          "danger": false
+        },
+        {
+          "amount": 1,
+          "warning": true,
+          "danger": true
+        },
+        {
+          "amount": -1,
+          "warning": true,
+          "danger": true
+        },
+        {
+          "amount": 1,
+          "warning": true,
+          "danger": true
+        },
+        {
+          "amount": -1,
+          "warning": true,
+          "danger": true
+        }
+      ],
+      "forwardDeleteRemaining": 1,
+      "undoRemaining": -1
+    },
+    "afterDisabling": "<h2>📰 Desk</h2><p><strong>Open</strong><br>at noon locally. 📅</p>"
+  },
+  "textEntities": {
+    "stock": "<p>Editorial note</p><p><strong>Mina's \"A&amp;B\" weighs 12&nbsp;kg. &lt;draft&gt; literally &amp;quot;.</strong></p>",
+    "stockHandover": {
+      "item": 45,
+      "saved": "<p>Editorial note approved</p><p><strong>Mina's \"A&amp;B\" weighs 12&nbsp;kg. &lt;draft&gt; literally &amp;quot;.</strong></p>"
+    },
+    "legacyFountain": {
+      "item": 46,
+      "saved": "<p>Editorial note approved</p><p><strong>Mina&#39;s &quot;A&amp;B&quot; weighs 12 kg. &lt;draft&gt; literally &amp;quot;.</strong></p>"
+    }
+  },
+  "error": "Error: page.goto: net::ERR_NO_BUFFER_SPACE at http://127.0.0.1:54074/admin/login\nCall log:\n\u001b[2m  - navigating to \"http://127.0.0.1:54074/admin/login\", waiting until \"load\"\u001b[22m\n"
+}

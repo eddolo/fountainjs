@@ -109,6 +109,8 @@ const clearOnly = process.argv.includes('--clear-formatting');
 const fullscreenOnly = process.argv.includes('--fullscreen');
 const normalizationOnly = process.argv.includes('--normalization');
 const runPaired = process.argv.includes('--paired');
+const fromWorkflow = process.argv.find(arg => arg.startsWith('--paired-from='))?.slice('--paired-from='.length);
+if (fromWorkflow !== undefined && !runPaired) throw new Error('--paired-from requires --paired');
 const mediaOnly = process.argv.includes('--media');
 const embedOnly = process.argv.includes('--media-embed');
 const withRichText = contributedOnly || contributedBlockOnly || runPaired;
@@ -124,6 +126,7 @@ const licensedFileAudit = filteredAssets && Boolean(process.env.FOUNTAIN_DIRECTU
 if (licensedFileAudit) env.LICENSE_TOKEN = process.env.FOUNTAIN_DIRECTUS_AUDIT_LICENSE_TOKEN;
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', env, timeout: 120000 }).trim();
 const report = { passed: false, ...pin, source, expected };
+if (runPaired) report.scope = fromWorkflow === undefined ? 'full-paired' : 'partial-paired';
 await mkdir(out, { recursive: true });
 let container, browser, activePage, reader, origin;
 try {
@@ -158,11 +161,16 @@ try {
   const login = async () => {
     const res = await fetch(origin + '/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(credentials) });
     assert.equal(res.status, 200);
-    return (await res.json()).data.access_token;
+    const { access_token, expires } = (await res.json()).data;
+    assert.ok(access_token && Number.isFinite(expires) && expires > 0, 'Expected a timed Directus audit session');
+    return { token: access_token, expiresAt: Date.now() + expires };
   };
-  let token = await login();
+  let session = await login();
   const api = async (path, options = {}) => {
-    const res = await fetch(origin + path, { ...options, headers: { authorization: 'Bearer ' + token, ...(options.body instanceof FormData ? {} : {'content-type':'application/json'}) } });
+    // The aggregate run outlasts the fixture administrator's access token.
+    // Renew before sending a request so writes never need to be replayed.
+    if (Date.now() >= session.expiresAt - 5000) session = await login();
+    const res = await fetch(origin + path, { ...options, headers: { authorization: 'Bearer ' + session.token, ...(options.body instanceof FormData ? {} : {'content-type':'application/json'}) } });
     if (!res.ok) {
       const failure = await res.json().catch(() => ({}));
       if (filteredAssets && path === '/permissions' && report.stage === 'configure filtered file read' && res.status === 403
@@ -373,6 +381,57 @@ try {
     }
     assert.deepEqual(report.toolbar.fountain.inlineCodeStyle, report.toolbar.stock.inlineCodeStyle);
   }
+  async function checkHandover() {
+    await selectInterface('input-rich-text-html');
+    report.optionalField = { stock: await checkOptionalField('stock') };
+    await selectInterface('fountain-rich-text-html');
+    report.optionalField.fountain = await checkOptionalField('fountain');
+    const replacement = await openItem('fountain');
+    report.stage = 'Fountain edit and save';
+    const last = replacement.editor.locator('p').last();
+    await expect(last).toHaveText('Ready for review. Approved.');
+    await expect(replacement.editor.locator('strong')).toHaveText('Research');
+    await last.click();
+    await replacement.page.keyboard.press('End');
+    await replacement.page.keyboard.insertText(' Scheduled.');
+    await expect(last).toHaveText('Ready for review. Approved. Scheduled.');
+    await replacement.page.keyboard.press('Control+z');
+    await expect(last).toHaveText('Ready for review. Approved.');
+    await replacement.page.keyboard.press('Control+Shift+z');
+    await expect(last).toHaveText('Ready for review. Approved. Scheduled.');
+    assert.equal((await api(itemPath)).body,expected);
+    const finalHTML = expected.replace(' Approved.', ' Approved. Scheduled.');
+    await replacement.page.keyboard.press('Control+s');
+    await expect.poll(async ()=>(await api(itemPath)).body,{timeout:15000}).toBe(finalHTML);
+    await replacement.context.close();
+    docker('restart',container);
+    origin = publishedOrigin();
+    await ready();
+    session = await login();
+    assert.equal((await api(itemPath)).body,finalHTML);
+    const fresh = await openItem('fountain');
+    await expect(fresh.editor.locator('p').last()).toHaveText('Ready for review. Approved. Scheduled.');
+    await expect(fresh.editor.locator('h2')).toBeVisible();
+    await fresh.editor.screenshot({path:join(out,'fountain.png')});
+    report.layout.fountain = await measureContent(fresh.editor);
+    assert.deepEqual(report.layout.fountain, report.layout.stock, 'Reopened rich field typography and spacing');
+    await fresh.context.close();
+    await selectInterface('input-rich-text-html');
+    const rollback = await openItem();
+    const restored = rollback.editor.locator('p').last();
+    await expect(restored).toHaveText('Ready for review. Approved. Scheduled.');
+    await restored.click();
+    await rollback.page.keyboard.press('End');
+    await rollback.page.keyboard.insertText(' Published.');
+    await rollback.page.keyboard.press('Control+s');
+    const rollbackHTML=finalHTML.replace(' Scheduled.', ' Scheduled. Published.');
+    await expect.poll(async ()=>(await api(itemPath)).body,{timeout:15000}).toBe(rollbackHTML);
+    const stockReopened = await openItem();
+    await expect(stockReopened.editor.locator('p').last()).toHaveText('Ready for review. Approved. Scheduled. Published.');
+    await stockReopened.editor.screenshot({path:join(out,'stock-rollback.png')});
+    report.handover={itemId:item.id,saved:finalHTML,rollbackSaved:rollbackHTML};
+    await stockReopened.context.close();
+  }
   async function checkSavedItem() {
     const {context,page,editor} = await openItem();
     await expect(editor.locator('h2')).toHaveText('Publication brief');
@@ -395,7 +454,7 @@ try {
     docker('restart', container);
     origin = publishedOrigin();
     await ready();
-    token = await login();
+    session = await login();
     assert.equal((await api(itemPath)).body, expected);
     const reopened = await openItem();
     await expect(reopened.editor.locator('p').last()).toHaveText('Ready for review. Approved.');
@@ -405,102 +464,30 @@ try {
     if (paired) {
       report.layout = { stock: await measureContent(reopened.editor) };
       await reopened.context.close();
-      await checkStructure();
-      await checkListDepth({ api, collection, selectInterface, openItem, out, report });
-      await checkAlignment({ api, collection, selectInterface, openItem, out, report });
-      await checkDirection({ api, collection, selectInterface, openItem, out, report });
-      await checkPageBreak({ api, collection, selectInterface, openItem, out, report });
-      await checkTables({ api, collection, selectInterface, openItem, out, report });
-      await checkTableSelection({ api, collection, selectInterface, openItem, out, report });
-      await checkClipboard({ api, collection, selectInterface, openItem, out, report });
-      await checkCodeBlocks({ api, collection, selectInterface, openItem, out, report });
-      await checkMediaFormats({ api, collection, selectInterface, openItem, out, report });
-      await checkContributedMark({ api, collection, selectInterface, openItem, out, report });
-      await checkContributedBlock({ api, collection, selectInterface, openItem, out, report });
-      await checkTableFormats({ api, collection, selectInterface, openItem, out, report });
-      await checkBlockFormats({ api, collection, selectInterface, openItem, out, report });
-      await checkCustomFormats({ api, collection, selectInterface, openItem, out, report });
-      await checkTableGuides({ api, collection, selectInterface, openItem, out, report });
-      await checkColors({ api, collection, selectInterface, openItem, out, report });
-      await checkFonts({ api, collection, selectInterface, openItem, out, report });
-      await checkDateTime({ api, collection, selectInterface, openItem, out, report });
-      await checkLegacyEmphasis({ api, collection, selectInterface, openItem, out, report });
-      await checkUploadFolder({ api, collection, openItem, out, report });
-      await checkSoftLength({ api, collection, selectInterface, openItem, out, report });
-      await checkTextEntities({ api, collection, selectInterface, openItem, out, report });
-      await checkEmptyCode({ api, collection, selectInterface, openItem, out, report });
-      await checkQuotes();
-      await checkSource();
-      await checkCommentClipboard({ api, collection, selectInterface, openItem, out, report });
-      await checkHtmlComments({ api, collection, selectInterface, openItem, out, report });
-      await checkLinks();
-      await checkLinkProtocols({ api, collection, selectInterface, openItem, out, report });
-      await checkImages();
-      await checkMedia({ api, collection, selectInterface, openItem, out, report });
-      await checkMediaEmbed({ api, collection, selectInterface, openItem, out, report });
-      await checkInlineImages({ api,collection,selectInterface,openItem,out,report });
-      await checkLinkedImages({ api,collection,selectInterface,openItem,out,report });
-      await checkAssetAccess({ api,collection,selectInterface,openItem,out,report });
-      await checkRevisions({ api,collection,selectInterface,openItem,out,report });
-      await checkImagePresets({ api,collection,selectInterface,openItem,origin,out,report });
-      await checkToolbar();
-      await selectInterface('input-rich-text-html');
-      report.optionalField = { stock: await checkOptionalField('stock') };
-      await selectInterface('fountain-rich-text-html');
-      report.optionalField.fountain = await checkOptionalField('fountain');
-      const replacement = await openItem('fountain');
-      report.stage = 'Fountain edit and save';
-      const last = replacement.editor.locator('p').last();
-      await expect(last).toHaveText('Ready for review. Approved.');
-      await expect(replacement.editor.locator('strong')).toHaveText('Research');
-      await last.click();
-      await replacement.page.keyboard.press('End');
-      await replacement.page.keyboard.insertText(' Scheduled.');
-      await expect(last).toHaveText('Ready for review. Approved. Scheduled.');
-      await replacement.page.keyboard.press('Control+z');
-      await expect(last).toHaveText('Ready for review. Approved.');
-      await replacement.page.keyboard.press('Control+Shift+z');
-      await expect(last).toHaveText('Ready for review. Approved. Scheduled.');
-      assert.equal((await api(itemPath)).body,expected);
-      const finalHTML = expected.replace(' Approved.', ' Approved. Scheduled.');
-      await replacement.page.keyboard.press('Control+s');
-      await expect.poll(async ()=>(await api(itemPath)).body,{timeout:15000}).toBe(finalHTML);
-      await replacement.context.close();
-      docker('restart',container);
-      origin = publishedOrigin();
-      await ready();
-      token = await login();
-      assert.equal((await api(itemPath)).body,finalHTML);
-      const fresh = await openItem('fountain');
-      await expect(fresh.editor.locator('p').last()).toHaveText('Ready for review. Approved. Scheduled.');
-      await expect(fresh.editor.locator('h2')).toBeVisible();
-      await fresh.editor.screenshot({path:join(out,'fountain.png')});
-      report.layout.fountain = await measureContent(fresh.editor);
-      assert.deepEqual(report.layout.fountain, report.layout.stock, 'Reopened rich field typography and spacing');
-      await fresh.context.close();
-      await selectInterface('input-rich-text-html');
-      const rollback = await openItem();
-      const restored = rollback.editor.locator('p').last();
-      await expect(restored).toHaveText('Ready for review. Approved. Scheduled.');
-      await restored.click();
-      await rollback.page.keyboard.press('End');
-      await rollback.page.keyboard.insertText(' Published.');
-      await rollback.page.keyboard.press('Control+s');
-      const rollbackHTML=finalHTML.replace(' Scheduled.', ' Scheduled. Published.');
-      await expect.poll(async ()=>(await api(itemPath)).body,{timeout:15000}).toBe(rollbackHTML);
-      const stockReopened = await openItem();
-      await expect(stockReopened.editor.locator('p').last()).toHaveText('Ready for review. Approved. Scheduled. Published.');
-      await stockReopened.editor.screenshot({path:join(out,'stock-rollback.png')});
-      report.handover={itemId:item.id,saved:finalHTML,rollbackSaved:rollbackHTML};
-      await stockReopened.context.close();
-      await checkTwoAuthors({ api, collection, selectInterface, openItem, out, report });
-      await checkDividers({ api, collection, selectInterface, openItem, out, report });
-      await checkClearFormatting({ api, collection, selectInterface, openItem, out, report });
-      await checkFullscreen({ api, collection, selectInterface, openItem, out, report });
-      await checkNormalization({ api, collection, selectInterface, openItem, out, report });
-      await checkVersions({ api, origin, collection, selectInterface, openItem, out, report });
-      await checkLivePreview({ api, reader, openItem, out, report });
-      await checkAutoDraft({ api, collection, selectInterface, openItem, out, report });
+      const checks = [
+        checkStructure, checkListDepth, checkAlignment, checkDirection, checkPageBreak, checkTables,
+        checkTableSelection, checkClipboard, checkCodeBlocks, checkMediaFormats, checkContributedMark,
+        checkContributedBlock, checkTableFormats, checkBlockFormats, checkCustomFormats, checkTableGuides,
+        checkColors, checkFonts, checkDateTime, checkLegacyEmphasis, checkUploadFolder, checkSoftLength,
+        checkTextEntities, checkEmptyCode, checkQuotes, checkSource, checkCommentClipboard, checkHtmlComments,
+        checkLinks, checkLinkProtocols, checkImages, checkMedia, checkMediaEmbed, checkInlineImages,
+        checkLinkedImages, checkAssetAccess, checkRevisions, checkImagePresets, checkToolbar, checkHandover,
+        checkTwoAuthors, checkDividers, checkClearFormatting, checkFullscreen, checkNormalization,
+        checkVersions, checkLivePreview, checkAutoDraft,
+      ];
+      const first = fromWorkflow === undefined ? 0 : checks.findIndex(check => check.name === fromWorkflow);
+      assert.ok(first >= 0, 'Unknown starting workflow: ' + fromWorkflow);
+      report.workflows = { skipped: checks.slice(0, first).map(check => check.name), completed: [] };
+      for (const check of checks.slice(first)) {
+        report.workflows.current = check.name;
+        console.log(check.name);
+        await check({ api, collection, selectInterface, openItem, origin, reader, out, report });
+        // Each workflow owns its browser state. Close any contexts it left
+        // behind before the next workflow opens fresh author sessions.
+        await Promise.all(browser.contexts().map(context => context.close()));
+        report.workflows.completed.push(check.name);
+      }
+      delete report.workflows.current;
     }
   }
   if (uploadFolderOnly) await checkUploadFolder({ api, collection, openItem, out, report });
@@ -560,10 +547,14 @@ try {
   }
   process.exitCode = 1;
 } finally {
-  try { await browser?.close(); } finally {
-    await reader?.close();
-    if (container) docker('stop', container);
+  try {
     await writeFile(join(out,'report.json'), JSON.stringify(report,null,2)+'\n');
     console.log(JSON.stringify({out,passed:report.passed,error:report.error}));
+  } finally {
+    try { await browser?.close(); } finally {
+      try { await reader?.close(); } finally {
+        if (container) docker('stop', container);
+      }
+    }
   }
 }
