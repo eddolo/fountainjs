@@ -1,0 +1,292 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "9212537242eac6d0e537abb04c21f54387297ca8929eb312a101b0368737c8eb",
+    "bundleSHA256": "5cd78eb021017520089da9baab80a2f1b0239dccc916f7f1465f72f10f42fa03",
+    "frontendSHA256": "1f706a2af8dac003ccf022ac6198f9921ccb852fde5fe4faac4665b03d090434",
+    "source": "cd3008aff51aa482f03d2d949a6a68adc2a70fdf",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "browser": "151.0.7922.34",
+  "math": {
+    "stockMathRendered": true,
+    "editedInBlock": true,
+    "keptPeerEditInActiveField": true,
+    "localUndoRedoPreservedPeerSource": true,
+    "invalidSourceVisible": true,
+    "insertedInlineAndDisplay": true,
+    "deletedAndRestoredInline": true,
+    "exactSavedSource": {
+      "inline": [
+        "x^2+y+z",
+        "a+b"
+      ],
+      "display": [
+        "\\sqrt{2}",
+        "\\frac{3}{5}"
+      ]
+    },
+    "stockReopenedNativeMath": true
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Use ",
+            "type": "text"
+          },
+          {
+            "type": "math_inline",
+            "content": [
+              {
+                "text": "x^2+y+z",
+                "type": "text"
+              }
+            ]
+          },
+          {
+            "text": " in this proof.",
+            "type": "text"
+          },
+          {
+            "type": "math_inline",
+            "content": [
+              {
+                "text": "a+b",
+                "type": "text"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "math_block",
+        "content": [
+          {
+            "text": "\\sqrt{2}",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph"
+      },
+      {
+        "type": "math_block",
+        "content": [
+          {
+            "text": "\\frac{3}{5}",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Other release notes.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Use ",
+            "type": "text"
+          },
+          {
+            "type": "math_inline",
+            "content": [
+              {
+                "text": "x^2+y+z",
+                "type": "text"
+              }
+            ]
+          },
+          {
+            "text": " in this proof.",
+            "type": "text"
+          },
+          {
+            "type": "math_inline",
+            "content": [
+              {
+                "text": "a+b",
+                "type": "text"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "math_block",
+        "content": [
+          {
+            "text": "\\sqrt{2}",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph"
+      },
+      {
+        "type": "math_block",
+        "content": [
+          {
+            "text": "\\frac{3}{5}",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Other release notes.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "AwzapqG5DwCBpu7h/wwBAsSm7uH/DAHapqG5DwACK3qEv7f5UzEFM317NX2Bv7f5UxUBAATHv7f5UxXapqG5DwkDC21hdGhfaW5saW5lBwDapqG5Dw4GBADapqG5Dw8DYStix7+3+VMKv7f5UyUDCm1hdGhfYmxvY2sHANqmobkPEwYEANqmobkPFAhcc3FydHsyfcfapqG5DxO/t/lTJQMJcGFyYWdyYXBoAabu4f8MAIS/t/lTFAIreRS/t/lTAAcBB2RlZmF1bHQDB2hlYWRpbmcHAL+3+VMABgQAv7f5UwEGQ2hlY2tzKAC/t/lTAAVsZXZlbAF9AigAv7f5UwAJY29sbGFwc2VkAX+Hv7f5UwADCXBhcmFncmFwaAcAv7f5UwoGBAC/t/lTCwRVc2Ugh7+3+VMLAwttYXRoX2lubGluZQcAv7f5UxAGBAC/t/lTEQN4XjKHv7f5UxAGBAC/t/lTFQ8gaW4gdGhpcyBwcm9vZi6Hv7f5UwoDCm1hdGhfYmxvY2sHAL+3+VMlBgQAv7f5UyYGXGZyYWN7gb+3+VMsBYe/t/lTJQMJcGFyYWdyYXBoBwC/t/lTMgYEAL+3+VMzFE90aGVyIHJlbGVhc2Ugbm90ZXMuAtqmobkPAgACCQW/t/lTAS0F"
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "text": "Checks",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Use ",
+              "type": "text"
+            },
+            {
+              "type": "math_inline",
+              "content": [
+                {
+                  "text": "x^2+y+z",
+                  "type": "text"
+                }
+              ]
+            },
+            {
+              "text": " in this proof.",
+              "type": "text"
+            },
+            {
+              "type": "math_inline",
+              "content": [
+                {
+                  "text": "a+b",
+                  "type": "text"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "math_block",
+          "content": [
+            {
+              "text": "\\sqrt{2}",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph"
+        },
+        {
+          "type": "math_block",
+          "content": [
+            {
+              "text": "\\frac{3}{5}",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Other release notes.",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}
