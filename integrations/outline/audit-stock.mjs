@@ -28,6 +28,8 @@ const createComment = process.argv.includes('--create-comment');
 if (createComment) assert.ok(mounted && !permissions && !comments, 'Use --create-comment with an installed candidate in its own run');
 const rangeEdits = process.argv.includes('--range-edits');
 if (rangeEdits) assert.ok(mounted && !permissions && !comments && !createComment, 'Use --range-edits with an installed candidate in its own run');
+const paste = process.argv.includes('--paste');
+if (paste) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits, 'Use --paste with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -201,7 +203,82 @@ try {
     const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
-  if (rangeEdits) {
+  if (paste) {
+    report.stage = 'seed the Outline document and prepare its browser clipboard';
+    const prefix = 'Keep prefix. ';
+    const selection = 'Replace this.';
+    const unchanged = 'Keep the following paragraph.';
+    const originalParagraph = prefix + selection + ' Keep bold.';
+    await author.api('documents.update', {
+      id: document.id,
+      text: ['## Checks', prefix + selection + ' **Keep bold.**', unchanged].join('\n\n'),
+    });
+    const stock = author.page.locator('.ProseMirror[contenteditable=true]');
+    await expect(stock.locator('p')).toHaveText([originalParagraph, unchanged], { timeout: 20_000 });
+    const actor = await signIn();
+    await actor.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: outline });
+    const url = new URL(document.url, outline);
+    url.searchParams.set('editor', 'fountain');
+    await actor.page.goto(url.href);
+    const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    const paragraphs = fountain.locator('.fountain-editor p');
+    await expect(paragraphs).toHaveText([originalParagraph, unchanged]);
+    await paragraphs.first().click();
+    await actor.page.keyboard.press('Home');
+    for (const _character of prefix) await actor.page.keyboard.press('ArrowRight');
+    for (const _character of selection) await actor.page.keyboard.press('Shift+ArrowRight');
+    await expect.poll(() => actor.page.evaluate(() => document.getSelection()?.toString())).toBe(selection);
+
+    report.stage = 'paste multiline text with a blank line and undo and redo it as one edit';
+    await actor.page.evaluate(() => navigator.clipboard.writeText('First line\r\n\r\nLast line'));
+    await actor.page.keyboard.press('Control+v');
+    const plain = [prefix + 'First line', '', 'Last line Keep bold.', unchanged];
+    await expect(paragraphs).toHaveText(plain);
+    await expect(stock.locator('p')).toHaveText(plain, { timeout: 20_000 });
+    await expect(paragraphs.nth(2).locator('strong')).toHaveText('Keep bold.');
+    await actor.page.keyboard.press('Control+z');
+    await expect(paragraphs).toHaveText([originalParagraph, unchanged]);
+    await expect(stock.locator('p')).toHaveText([originalParagraph, unchanged], { timeout: 20_000 });
+    await actor.page.keyboard.press('Control+Shift+z');
+    await expect(paragraphs).toHaveText(plain);
+    await expect(stock.locator('p')).toHaveText(plain, { timeout: 20_000 });
+
+    report.stage = 'paste a formatted heading paragraph and list into the same Outline document';
+    await actor.page.evaluate(() => navigator.clipboard.write([new ClipboardItem({
+      'text/html': new Blob([
+        '<p><strong>Release checklist</strong></p><ul><li>Verify the build</li><li><em>Write the handoff</em></li></ul>',
+      ], { type: 'text/html' }),
+      'text/plain': new Blob(['Release checklist\nVerify the build\nWrite the handoff'], { type: 'text/plain' }),
+    })]));
+    await paragraphs.last().click();
+    await actor.page.keyboard.press('Control+End');
+    await actor.page.keyboard.press('Control+v');
+    await expect(fountain.locator('ul li')).toHaveText(['Verify the build', 'Write the handoff']);
+    await expect(stock.locator('ul li')).toHaveText(['Verify the build', 'Write the handoff'], { timeout: 20_000 });
+    await expect(fountain.locator('strong').filter({ hasText: 'Release checklist' })).toHaveText('Release checklist');
+    await expect(fountain.locator('li em')).toHaveText('Write the handoff');
+    const savedBody = [
+      { type: 'paragraph', content: [{ type: 'text', text: plain[0] }] },
+      { type: 'paragraph' },
+      { type: 'paragraph', content: [
+        { type: 'text', text: 'Last line ' },
+        { type: 'text', text: 'Keep bold.', marks: [{ type: 'strong' }] },
+      ] },
+      { type: 'paragraph', content: [{ type: 'text', text: unchanged }] },
+      { type: 'paragraph', content: [{ type: 'text', text: 'Release checklist', marks: [{ type: 'strong' }] }] },
+      { type: 'bullet_list', content: [
+        { type: 'list_item', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Verify the build' }] }] },
+        { type: 'list_item', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Write the handoff', marks: [{ type: 'em' }] }] }] },
+      ] },
+      { type: 'paragraph' },
+    ];
+    await expect.poll(async () => (await read(author)).data.content.slice(1), { timeout: 30_000 }).toEqual(savedBody);
+    expected = plain[0];
+    await actor.page.screenshot({ path: join(out, 'fountain-multiline-paste.png') });
+    report.paste = { plainBlankLinePreserved: true, plainUndoRedo: true, richListAndMarksSaved: true };
+    await actor.context.close();
+  } else if (rangeEdits) {
     report.stage = 'seed real Outline paragraphs and a formatted suffix';
     const original = ['Ready to remove this.', 'Remove this middle paragraph.', 'Discard this, retain the emphasis.', 'Keep this paragraph untouched.'];
     await author.api('documents.update', {

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { EditorState, Selection, Transaction, createEditor, joinBackward, splitBlock, textPointToPosition, type Node } from '../src';
+import { EditorState, Selection, Transaction, createEditor, insertPlainText, joinBackward, splitBlock, textPointToPosition, type Node } from '../src';
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
 import { outlineSchema, readOutlineDocument, writeOutlineDocument } from '../integrations/outline/document.js';
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
@@ -250,6 +250,39 @@ it('deletes an inline range across a hard break without recreating the unselecte
     expect(Y.createAbsolutePositionFromRelativePosition(anchor, room)).toMatchObject({ type: suffix, index: 2 });
     expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(writeOutlineDocument(edit.doc));
   } finally {
+    room.destroy();
+  }
+});
+
+it('commits multiline plain-text paste as one local Yjs transaction and keeps a leading anchor', () => {
+  const room = new Y.Doc();
+  Y.applyUpdate(room, Buffer.from(baseline.nativeRoom.updateBase64, 'base64'));
+  const fragment = room.getXmlFragment('default');
+  const originalBlock = fragment.get(1) as Y.XmlElement;
+  const lead = originalBlock.get(0) as Y.XmlText;
+  const anchor = Y.createRelativePositionFromTypeIndex(lead, 2);
+  const before: Node = readOutlineRoom(room);
+  const history = createOutlineUndoManager(room, 'fountain');
+  const reversibleUpdates: Uint8Array[] = [];
+  room.on('update', (update, origin) => { if (origin === 'fountain') reversibleUpdates.push(update); });
+  const editor = createEditor({ schema: outlineSchema.spec, state: EditorState.create({
+    schema: outlineSchema, doc: before, selection: new Selection([1, 0], 6, 10),
+  }), onUpdate(_state, transaction) { applyOutlineTransaction(room, transaction, 'fountain'); } });
+  try {
+    expect(editor.runCommandBatch(() => insertPlainText(editor, 'Alpha\r\n\r\nOmega'))).toBe(true);
+    expect(reversibleUpdates).toHaveLength(1);
+    expect(fragment.get(1)).toBe(originalBlock);
+    expect(Y.createAbsolutePositionFromRelativePosition(anchor, room)?.type).toBe(lead);
+    const written = writeOutlineDocument(readOutlineRoom(room));
+    expect(written).toEqual(writeOutlineDocument(editor.state.doc));
+    expect(written.content[2]).toEqual({ type: 'paragraph' });
+    expect(history.undo()).not.toBeNull();
+    expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(writeOutlineDocument(before));
+    expect(history.redo()).not.toBeNull();
+    expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(written);
+  } finally {
+    history.destroy();
+    editor.destroy();
     room.destroy();
   }
 });

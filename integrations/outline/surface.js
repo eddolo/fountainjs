@@ -1,12 +1,19 @@
-import { EditorState, Plugin, ReplaceTextStep, createEditor } from '../../src/core';
+import { EditorState, Plugin, ReplaceTextStep, createEditor, insertDocument } from '../../src/core';
 import { COLLABORATION_REMOTE_META, createCoreCollaborationExtension } from '../../src/extensions/collaboration-core';
 import { EditorView } from '../../src/view';
 import styles from '../../src/styles.css?inline';
 import { createOutlineCommentAnchor, outlineCommentSelection } from './comment-anchor';
 import { outlineSchema } from './document';
-import { createOutlineUndoManager, prepareOutlineTransaction, readOutlineRoom } from './room';
+import { OUTLINE_BLOCK_PASTE, createOutlineUndoManager, prepareOutlineTransaction, readOutlineRoom } from './room';
 
 export const buildId = __FOUNTAIN_OUTLINE_BUILD__;
+
+function withoutCopiedComments(node) {
+  if (node.marks.some(mark => mark.type.name === 'outline_comment'))
+    return node.withMarks(node.marks.filter(mark => mark.type.name !== 'outline_comment'));
+  const children = node.content.map(withoutCopiedComments);
+  return children.some((child, index) => child !== node.content[index]) ? node.copy(children) : node;
+}
 
 /** Mount Fountain over an existing Outline document. The caller owns the room and connection. */
 export function mountOutlineRoom(host, { room, editable = false, connected = true, nonce, openComment, onCommentOrder }) {
@@ -28,6 +35,13 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   const prepared = new WeakMap();
   let compatible = true, context, view;
   const authorize = new Plugin({
+    props: {
+      handlePasteDocument(activeEditor, document, transfer) {
+        if (document.childCount < 2) return undefined;
+        if (!insertDocument(activeEditor, transfer.move ? document : withoutCopiedComments(document))) return false;
+        return activeEditor.dispatch(activeEditor.createTransaction().setMeta(OUTLINE_BLOCK_PASTE, true).setMeta('force', true));
+      },
+    },
     filterTransaction(transaction) {
       if (!transaction.docChanged || transaction.getMeta(COLLABORATION_REMOTE_META)) return true;
       if (!editor.editable) return false;
