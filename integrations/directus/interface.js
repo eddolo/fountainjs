@@ -57,7 +57,10 @@ export default {
     const choices = [...toolbarOption.meta.options.choices, ...bindings.map(binding => ({ value: binding.button, text: binding.title }))];
     return { standard: [
       { ...toolbarOption, meta: { ...toolbarOption.meta, options: { ...toolbarOption.meta.options, choices } } },
-      fieldFontOption, customFormatsOption,
+      fieldFontOption,
+      { field: 'folder', name: '$t:folder', type: 'uuid', meta: { width: 'half', interface: 'system-folder',
+        note: '$t:interfaces.input-rich-text-html.folder_note' } },
+      customFormatsOption,
       { field: 'extensions', name: 'Enabled rich-text extension IDs', type: 'json', meta: { interface: 'tags' } },
       { field: 'fountainMarks', name: 'Extension bindings', type: 'json',
         meta: { interface: 'input-code', options: { language: 'json' }, note: 'Map an enabled extension’s toolbar button to its inline mark or block container.' } },
