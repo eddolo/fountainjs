@@ -1,0 +1,71 @@
+{
+  "passed": true,
+  "version": "12.7.0",
+  "revision": "3e3bdddd20bc5f80200452d2b1aad4e3029c95e4",
+  "image": "directus/directus@sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "source": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review.</p>",
+  "expected": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved.</p>",
+  "imageId": "sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "fieldInterface": "input-rich-text-html",
+  "browser": "151.0.7922.34",
+  "fountain": {
+    "buildId": "4b7c4ee4b552541d33359dd96e18cdb462ebca2d35703b56a02c7c6204305db5",
+    "bundleSHA256": "9cb9cd8092d6993beb1514a377eb826d94ce25c635c117db89e79e98cd564964",
+    "repositoryHead": "83297e682b290b40a89a848e8e065367735ffba4"
+  },
+  "uploadFolders": {
+    "stock": {
+      "id": 2,
+      "folder": {
+        "id": "52b68380-4f40-4668-861a-a7c63f5f1fb8",
+        "name": "Editorial intake",
+        "parent": null,
+        "type": "files"
+      },
+      "files": [
+        {
+          "id": "68aff272-aa4f-4f31-94d8-b5eef2d45b87",
+          "folder": "52b68380-4f40-4668-861a-a7c63f5f1fb8",
+          "filename_download": "release-figure.png",
+          "sha256": "e0c8ccf7ff92c5af314f34de55da109854b5971c04f20767ae8c16ce545c39b5"
+        },
+        {
+          "id": "c8909d23-7977-45b9-b7d7-9282cee42bb6",
+          "folder": "52b68380-4f40-4668-861a-a7c63f5f1fb8",
+          "filename_download": "briefing.wav",
+          "sha256": "f50caacbdaa9a1f305670e3b9c1e10fa28384caddc2229983d684a602731f1d6"
+        }
+      ],
+      "html": "<p>Release artwork</p><img src=\"http://127.0.0.1:59583/assets/68aff272-aa4f-4f31-94d8-b5eef2d45b87.png?width=400&amp;height=60\" alt=\"Release Figure\"><p>Recorded briefing</p><audio width=\"300\" height=\"150\" controls=\"\"><source src=\"http://127.0.0.1:59583/assets/c8909d23-7977-45b9-b7d7-9282cee42bb6\" type=\"audio/wav\"></audio><p></p>"
+    },
+    "fountain": {
+      "id": 3,
+      "folder": {
+        "id": "e166acff-b8f3-48c1-8bc0-0d1730d39712",
+        "name": "Release assets",
+        "parent": null,
+        "type": "files"
+      },
+      "files": [
+        {
+          "id": "ef27a1eb-b026-42a7-aa45-c1b726c2a91a",
+          "folder": "e166acff-b8f3-48c1-8bc0-0d1730d39712",
+          "filename_download": "release-figure.png",
+          "sha256": "e0c8ccf7ff92c5af314f34de55da109854b5971c04f20767ae8c16ce545c39b5"
+        },
+        {
+          "id": "de5fe8a4-4880-429a-8c19-f0e91a86977d",
+          "folder": "e166acff-b8f3-48c1-8bc0-0d1730d39712",
+          "filename_download": "briefing.wav",
+          "sha256": "f50caacbdaa9a1f305670e3b9c1e10fa28384caddc2229983d684a602731f1d6"
+        }
+      ],
+      "html": "<p>Release artwork</p><img src=\"http://127.0.0.1:59583/assets/ef27a1eb-b026-42a7-aa45-c1b726c2a91a.png?width=400&amp;height=60\" alt=\"Release Figure\"><p>Recorded briefing</p><audio width=\"300\" height=\"150\" controls=\"\"><source src=\"http://127.0.0.1:59583/assets/de5fe8a4-4880-429a-8c19-f0e91a86977d\" type=\"audio/wav\"></audio><p></p>"
+    }
+  },
+  "stage": "complete",
+  "editorChunk": {
+    "path": "/admin/assets/input-rich-text-html-BYwQ77hj.js",
+    "sha256": "edf141a4f2da3f48b12a590b78a32039579a6183cfa78632b33a6ed5f7aaf9f2"
+  }
+}

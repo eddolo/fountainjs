@@ -44,6 +44,7 @@ import { checkFonts } from './audit-fonts.mjs';
 import { checkDateTime } from './audit-date-time.mjs';
 import { checkTextEntities } from './audit-text-entities.mjs';
 import { checkLegacyEmphasis } from './audit-legacy-emphasis.mjs';
+import { checkUploadFolder } from './audit-upload-folder.mjs';
 import { checkSoftLength } from './audit-soft-length.mjs';
 import { checkTables, checkTableSelection } from './audit-tables.mjs';
 import { auditToolbar } from './audit-toolbar.mjs';
@@ -93,6 +94,7 @@ const revisionsOnly = process.argv.includes('--revisions');
 const versionsOnly = process.argv.includes('--versions');
 const previewOnly = process.argv.includes('--live-preview');
 const legacyEmphasisOnly = process.argv.includes('--legacy-emphasis');
+const uploadFolderOnly = process.argv.includes('--upload-folder');
 const softLengthOnly = process.argv.includes('--soft-length');
 const autoDraftOnly = process.argv.includes('--auto-draft');
 const twoAuthorsOnly = process.argv.includes('--two-authors');
@@ -104,7 +106,7 @@ const runPaired = process.argv.includes('--paired');
 const mediaOnly = process.argv.includes('--media');
 const embedOnly = process.argv.includes('--media-embed');
 const withRichText = contributedOnly || contributedBlockOnly || runPaired;
-const paired = withRichText || legacyEmphasisOnly || softLengthOnly || previewOnly || mediaFormatsOnly || tableFormatsOnly || blockFormatsOnly || customFormatsOnly || tableGuidesOnly || colorsOnly || fontsOnly || dateTimeOnly || textEntitiesOnly || emptyCodeOnly || codeBlocksOnly || tableSelectionOnly || tablesOnly || clipboardOnly || pageBreakOnly || directionOnly || alignmentOnly || listDepthOnly || embedOnly || mediaOnly || autoDraftOnly || normalizationOnly || fullscreenOnly || clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly;
+const paired = withRichText || uploadFolderOnly || legacyEmphasisOnly || softLengthOnly || previewOnly || mediaFormatsOnly || tableFormatsOnly || blockFormatsOnly || customFormatsOnly || tableGuidesOnly || colorsOnly || fontsOnly || dateTimeOnly || textEntitiesOnly || emptyCodeOnly || codeBlocksOnly || tableSelectionOnly || tablesOnly || clipboardOnly || pageBreakOnly || directionOnly || alignmentOnly || listDepthOnly || embedOnly || mediaOnly || autoDraftOnly || normalizationOnly || fullscreenOnly || clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly;
 const fixture = fileURLToPath(new URL('./fixtures/editorial-review/', import.meta.url));
 const extension = fileURLToPath(new URL('../../artifacts/directus-extension/', import.meta.url));
 const candidate = paired ? JSON.parse(await readFile(join(extension,'identity.json'),'utf8')) : null;
@@ -185,6 +187,11 @@ try {
       await page.addLocatorHandler(action,()=>action.click());
     }
     report.stage = 'open item form';
+    let stockChunk;
+    if (side === 'stock') page.on('response', response => {
+      const url = new URL(response.url());
+      if (url.origin === origin && /\/input-rich-text-html[-.][^/]*\.js$/.test(url.pathname)) stockChunk = response;
+    });
     await page.goto(origin + route);
     const selector = side === 'stock' ? '.tiptap.ProseMirror' : (protectedSource ? '.fountain-directus-field' : '.fountain-editor');
     const editor = page.locator(selector + (protectedSource ? '' : '[contenteditable=' + !readOnly + ']'));
@@ -194,13 +201,9 @@ try {
     }
     await expect(editor).toBeVisible({timeout:30000});
     report.stage = 'identify loaded editor';
-    const asset = await page.evaluate(() => performance.getEntriesByType('resource').map(e=>e.name)
-      .find(name=>new URL(name).pathname.match(/\/input-rich-text-html[-.][^/]*\.js$/)));
-    assert.ok(asset, 'Expected a loaded Directus rich HTML field chunk');
-    assert.equal(new URL(asset).origin, origin);
-    const chunk = await page.request.get(asset);
-    assert.equal(chunk.status(),200);
-    const identity = { path:new URL(asset).pathname, sha256:createHash('sha256').update(await chunk.body()).digest('hex') };
+    assert.ok(stockChunk, 'Expected a loaded Directus rich HTML field chunk');
+    assert.equal(stockChunk.status(), 200);
+    const identity = { path: new URL(stockChunk.url()).pathname, sha256: createHash('sha256').update(await stockChunk.body()).digest('hex') };
     if(report.editorChunk) assert.deepEqual(identity,report.editorChunk);
     report.editorChunk = identity;
     return {context,page,editor};
@@ -409,6 +412,7 @@ try {
       await checkFonts({ api, collection, selectInterface, openItem, out, report });
       await checkDateTime({ api, collection, selectInterface, openItem, out, report });
       await checkLegacyEmphasis({ api, collection, selectInterface, openItem, out, report });
+      await checkUploadFolder({ api, collection, openItem, out, report });
       await checkSoftLength({ api, collection, selectInterface, openItem, out, report });
       await checkTextEntities({ api, collection, selectInterface, openItem, out, report });
       await checkEmptyCode({ api, collection, selectInterface, openItem, out, report });
@@ -483,7 +487,8 @@ try {
       await checkAutoDraft({ api, collection, selectInterface, openItem, out, report });
     }
   }
-  if (legacyEmphasisOnly) await checkLegacyEmphasis({ api, collection, selectInterface, openItem, out, report });
+  if (uploadFolderOnly) await checkUploadFolder({ api, collection, openItem, out, report });
+  else if (legacyEmphasisOnly) await checkLegacyEmphasis({ api, collection, selectInterface, openItem, out, report });
   else if (softLengthOnly) await checkSoftLength({ api, collection, selectInterface, openItem, out, report });
   else if (previewOnly) await checkLivePreview({ api, reader, openItem, out, report });
   else if (contributedBlockOnly) await checkContributedBlock({ api, collection, selectInterface, openItem, out, report });
@@ -530,7 +535,7 @@ try {
   report.stage = 'complete';
   report.passed = true;
 } catch(error) {
-  report.error = String(error);
+  report.error = String(error).replace(/\b(cookie|set-cookie|authorization):[^\r\n]*/gi, '$1: [redacted]');
   if (activePage && !activePage.isClosed()) {
     await activePage.screenshot({path:join(out,'interrupted.png'),mask:[activePage.locator('input[type=password]')]}).catch(()=>{});
   }

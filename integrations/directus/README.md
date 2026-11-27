@@ -257,6 +257,12 @@ Build the extension and run `node integrations/directus/audit-stock.mjs --links`
 
 The text-link workflow uses Fountain’s URL policy. Field-specific additional protocols and text selections spanning multiple blocks still need qualification.
 
+### Choose the folder for new uploads
+
+In **Settings → Data Model**, open the HTML field, choose **Interface → Folder**, select a folder in the Directus file library, and save. When an author uploads a new file through **Image** or **Media**, Directus files it in that folder. Changing the setting affects subsequent uploads. Existing articles keep their asset references and previously uploaded files stay in their original folders.
+
+Build the extension and run `node integrations/directus/audit-stock.mjs --upload-folder`. The local Chromium comparison on Directus 12.7.0 verifies the saved field setting, the folder and original bytes of all four uploads, and reopening the Fountain brief in stock after rollback. Both editors produced the same HTML apart from the new file IDs assigned by Directus. [Builds and file records](../../artifacts/directus-handover/9e6d2313-3033-4470-8a87-775e4b14fffc/report.json) · [Fountain folder picker](../../artifacts/directus-handover/9e6d2313-3033-4470-8a87-775e4b14fffc/fountain-upload-folder.png) · [Fountain brief](../../artifacts/directus-handover/9e6d2313-3033-4470-8a87-775e4b14fffc/fountain-uploaded-brief.png) · [Stock brief](../../artifacts/directus-handover/9e6d2313-3033-4470-8a87-775e4b14fffc/stock-uploaded-brief.png)
+
 ### File-library images and captions
 
 Place the caret in a paragraph and choose **Image**. Use the folder button to choose a Directus file. The drawer previews the original image and lets you set alternative text, a caption and lazy loading. On a project allowing image transformations, you can set the dimensions. **Apply image** places the figure in the form. Choose **Save** on the item to persist it. To change a saved image, select it in the editor and reopen **Image**.
