@@ -115,6 +115,9 @@ const candidate = paired ? JSON.parse(await readFile(join(extension,'identity.js
 const out = fileURLToPath(new URL('../../artifacts/directus-'+(paired?'handover':'stock')+'/' + id + '/', import.meta.url));
 const credentials = { email: 'fountain-audit@example.org', password: randomBytes(30).toString('base64url') };
 const env = { ...process.env, ADMIN_EMAIL: credentials.email, ADMIN_PASSWORD: credentials.password, SECRET: randomBytes(48).toString('hex') };
+// A licensed operator can explicitly supply the offline token for this disposable run.
+const licensedFileAudit = filteredAssets && Boolean(process.env.FOUNTAIN_DIRECTUS_AUDIT_LICENSE_TOKEN);
+if (licensedFileAudit) env.LICENSE_TOKEN = process.env.FOUNTAIN_DIRECTUS_AUDIT_LICENSE_TOKEN;
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', env, timeout: 120000 }).trim();
 const report = { passed: false, ...pin, source, expected };
 await mkdir(out, { recursive: true });
@@ -126,6 +129,7 @@ try {
   }
   container = docker('run', '--detach', '--rm', '--name', 'fountain-directus-' + id,
     '--publish', '127.0.0.1::8055', '-e', 'SECRET', '-e', 'ADMIN_EMAIL', '-e', 'ADMIN_PASSWORD',
+    ...(licensedFileAudit ? ['-e', 'LICENSE_TOKEN'] : []),
     '-e', 'TELEMETRY=false', '-e', 'DB_CLIENT=sqlite3', '-e', 'DB_FILENAME=/directus/database/audit.sqlite',
     ...(twoAuthorsOnly || runPaired ? ['-e','WEBSOCKETS_ENABLED=true'] : []),
     ...(reader ? ['-e', "CONTENT_SECURITY_POLICY_DIRECTIVES__FRAME_SRC=array:'self'," + reader.origin] : []),
@@ -145,9 +149,8 @@ try {
     throw new Error('The local Directus API did not become ready.');
   };
   await ready();
-  const metadata = JSON.parse(docker('inspect', container))[0];
-  assert.equal(metadata.Config.Image, pin.image);
-  report.imageId = metadata.Image;
+  assert.equal(docker('inspect', '--format', '{{.Config.Image}}', container), pin.image);
+  report.imageId = docker('inspect', '--format', '{{.Image}}', container);
   const login = async () => {
     const res = await fetch(origin + '/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(credentials) });
     assert.equal(res.status, 200);
@@ -158,6 +161,10 @@ try {
     const res = await fetch(origin + path, { ...options, headers: { authorization: 'Bearer ' + token, ...(options.body instanceof FormData ? {} : {'content-type':'application/json'}) } });
     if (!res.ok) {
       const failure = await res.json().catch(() => ({}));
+      if (filteredAssets && path === '/permissions' && report.stage === 'configure filtered file read' && res.status === 403
+        && failure.errors?.some(e => e.extensions?.code === 'RESOURCE_RESTRICTED' && e.extensions?.category === 'custom_permission_rules_enabled')) {
+        report.verification = { status: 'needs-verification', reason: 'The Directus instance lacks the Custom Rules entitlement.' };
+      }
       throw new Error(path + ' returned ' + res.status + ': ' + (failure.errors?.map(e => e.message).join(', ') || res.statusText));
     }
     return res.status === 204 ? null : (await res.json()).data;

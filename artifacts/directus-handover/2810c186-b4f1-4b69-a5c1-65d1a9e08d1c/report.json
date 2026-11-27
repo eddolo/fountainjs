@@ -1,0 +1,22 @@
+{
+  "passed": false,
+  "version": "12.7.0",
+  "revision": "3e3bdddd20bc5f80200452d2b1aad4e3029c95e4",
+  "image": "directus/directus@sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "source": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review.</p>",
+  "expected": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved.</p>",
+  "imageId": "sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "fieldInterface": "input-rich-text-html",
+  "browser": "151.0.7922.34",
+  "fountain": {
+    "buildId": "b20c1e445e9189ed8a1d83082b83415c5689de075f9dd43b361af320cf7b4c6d",
+    "bundleSHA256": "d98115035040c52b4b9322f6823a0272dec91d593036bb68e90619dd837e91ce",
+    "repositoryHead": "922dff6959b6d418a5adbca9749a1c5b08b5db96"
+  },
+  "stage": "configure filtered file read",
+  "verification": {
+    "status": "needs-verification",
+    "reason": "The Directus instance lacks the Custom Rules entitlement."
+  },
+  "error": "Error: /permissions returned 403: custom_permission_rules_enabled is a restricted resource."
+}
