@@ -445,8 +445,9 @@ try {
       row(cell('th', '', null), cell('th', '', null), cell('th', '', null)),
       row(savedNew, cell('td', '', null), cell('td', '', null)),
     ] };
+    const trailingParagraph = { type: 'paragraph' };
     await expect.poll(async () => (await read(actor)).data, { timeout: 30_000 }).toEqual({
-      ...finalData, content: [...finalData.content, newTable],
+      ...finalData, content: [...finalData.content, newTable, trailingParagraph],
     });
     await actor.page.screenshot({ path: join(out, 'fountain-outline-table-controls.png') });
 
@@ -459,7 +460,9 @@ try {
     await expect(bodyCells.first().locator('p')).toHaveText(['Draft', 'Review']);
     await actor.page.keyboard.press('Control+Shift+z');
     await expect(allTables).toHaveCount(1);
-    await expect.poll(async () => (await read(actor)).data, { timeout: 30_000 }).toEqual(finalData);
+    await expect.poll(async () => (await read(actor)).data, { timeout: 30_000 }).toEqual({
+      ...finalData, content: [...finalData.content, trailingParagraph],
+    });
     report.tableAuthoring = { customDimensions: [2, 3], addAndDeleteRow: true, addAndDeleteColumn: true,
       toggleHeaderRow: true, mergeAndSplit: true, preservedMergedText: true, deleteUndoRedo: true, originalTableUnchanged: true, savedNewTable: newTable };
     await actor.context.close();

@@ -98,9 +98,17 @@ export function createOutlineTableControls(owner, editor, focusEditor) {
   create.addEventListener('submit', event => {
     event.preventDefault();
     if (getActiveTableCell(editor)) return;
-    if (editor.runCommandBatch(() => insertTable(editor, {
-      rows: rows.valueAsNumber, columns: columns.valueAsNumber, headerRow: headers.checked,
-    }) && editor.dispatch(editor.createTransaction().setMeta(OUTLINE_PASTE, true).setMeta('force', true)))) focusEditor();
+    const inserted = editor.runCommandBatch(() => {
+      if (!insertTable(editor, { rows: rows.valueAsNumber, columns: columns.valueAsNumber, headerRow: headers.checked })) return false;
+      const { doc, schema } = editor.state;
+      const transaction = editor.createTransaction().setMeta(OUTLINE_PASTE, true).setMeta('force', true);
+      if (doc.content.at(-1)?.type.name === 'table') {
+        // Match Outline’s trailing paragraph and leave authors a way to type below the table.
+        transaction.replace(doc.childCount, doc.childCount, [schema.node('paragraph', {}, [schema.text('')])]);
+      }
+      return editor.dispatch(transaction);
+    });
+    if (inserted) focusEditor();
   });
   close.addEventListener('click', () => {
     setOpen(false);
