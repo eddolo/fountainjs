@@ -3,6 +3,7 @@ import { canRedo, canUndo, deleteSelection, indentListItem, isMarkActive, outden
 import { clipboardAction } from './clipboard';
 import { FieldTableControl } from './table-control';
 import { FieldDateTimeControl } from './date-time';
+import { FieldColorControl } from './color-control';
 import { fontFamilies, fontSizes } from './fonts';
 import { getActiveTextStyle, setFontFamily, setFontSize, unsetFontFamily, unsetFontSize } from '../../src/text-style/commands';
 import { canToggleCode, toggleFieldCode } from './code-block';
@@ -122,6 +123,8 @@ actions.set('pagebreak', { label: 'Page break', icon: 'insert_page_break', run: 
 actions.set('table', { label: 'Table' });
 actions.set('fontfamily', { label: 'Select Font' });
 actions.set('fontsize', { label: 'Select Font Size' });
+actions.set('forecolor', { label: 'Foreground Color' });
+actions.set('backcolor', { label: 'Background Color' });
 actions.set('insertdatetime', { label: 'Insert Date/Time' });
 actions.set('removeformat', { label: 'Clear formatting', icon: 'format_clear', run: clearFormatting });
 actions.set('fullscreen', { label: 'Full screen', icon: 'zoom_out_map' });
@@ -146,7 +149,7 @@ export const FieldToolbar = defineComponent({
     const clipboardStatus = ref('');
     const structures = computed(() => state.value && selectedStructures(state.value));
     const alignedBlocks = computed(() => selectedAlignmentBlocks(state.value));
-    const fontStyle = computed(() => state.value && getActiveTextStyle(props.editor));
+    const textStyle = computed(() => state.value && getActiveTextStyle(props.editor));
     // A peer can temporarily lock this field. Keep an author's existing tools
     // in place, while a field opened read-only starts without a toolbar.
     const showToolbar = computed(previous => !props.disabled || previous === true);
@@ -156,12 +159,18 @@ export const FieldToolbar = defineComponent({
       if (!showToolbar.value || !keys.length || !state.value) return null;
       return h('div', { class: 'fountain-directus-toolbar', role: 'group', 'aria-label': 'Rich text formatting' },
         [...keys.map(key => {
+          if (key === 'forecolor' || key === 'backcolor') {
+            const foreground = key === 'forecolor';
+            const property = foreground ? 'color' : 'backgroundColor';
+            return h(FieldColorControl, { key, editor: props.editor, disabled: props.disabled, foreground,
+              current: textStyle.value[property], mixed: textStyle.value.mixed.includes(property) });
+          }
           if (key === 'fontfamily' || key === 'fontsize') {
             const family = key === 'fontfamily';
             const property = family ? 'fontFamily' : 'fontSize';
             const choices = family ? fontFamilies : fontSizes;
-            const mixed = fontStyle.value.mixed.includes(property);
-            const value = mixed ? 'mixed' : fontStyle.value[property] ?? '';
+            const mixed = textStyle.value.mixed.includes(property);
+            const value = mixed ? 'mixed' : textStyle.value[property] ?? '';
             const label = actions.get(key).label;
             return h('select', { key, title: label, 'aria-label': label, value, disabled: props.disabled,
               onChange: event => {

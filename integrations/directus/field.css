@@ -162,6 +162,7 @@
   border: var(--theme--border-width) solid var(--theme--form--field--input--border-color);
   border-radius: var(--theme--border-radius);
 }
+.fountain-directus-color-picker { inline-size: min(18rem, 90vw); padding: 0.5rem; }
 
 .fountain-directus-field:focus-within {
   outline: var(--focus-ring-width) solid var(--theme--form--field--input--focus-ring-color);

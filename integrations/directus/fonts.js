@@ -1,5 +1,6 @@
 import { fontFamilyCSS } from '../../src/text-style/values';
 import { renderDOMOutputSpec } from '../../src/core/exporters/html-exporter';
+import { fieldColorCSS } from './colors';
 
 export const fontFamilies = [
   'Andale Mono, monospace', 'Arial, Helvetica, sans-serif', 'Arial Black, sans-serif',
@@ -17,12 +18,13 @@ export const fieldFontOption = {
   ] } },
 };
 
-const isFont = mark => mark.type.name === 'font_family' || mark.type.name === 'font_size';
+const isFieldStyle = mark => mark.type.name === 'font_family' || mark.type.name === 'font_size' ||
+  (mark.type.name === 'text_color' || mark.type.name === 'highlight') && !!mark.attrs.fieldColor;
 
 // Directus stores a single outer textStyle span. Bold and other semantic marks
 // may start or end inside it; a link, if present, sits outside the span.
-export function renderFontRuns(content, renderChild) {
-  if (!content.some(child => child.marks.some(isFont))) return;
+export function renderFieldStyleRuns(content, renderChild) {
+  if (!content.some(child => child.marks.some(isFieldStyle))) return;
   let output = '', inner = '', style = '', link;
   function flush() {
     if (!inner) return;
@@ -33,18 +35,21 @@ export function renderFontRuns(content, renderChild) {
   content.forEach((child, index) => {
     const family = child.marks.find(mark => mark.type.name === 'font_family')?.attrs.family;
     const size = child.marks.find(mark => mark.type.name === 'font_size')?.attrs.size;
-    if (!family && !size) {
+    const foreground = fieldColorCSS(child.marks.find(mark => mark.type.name === 'text_color'));
+    const background = fieldColorCSS(child.marks.find(mark => mark.type.name === 'highlight'));
+    if (!family && !size && !foreground && !background) {
       flush();
       output += renderChild(child, index);
       return;
     }
-    const nextStyle = [family && 'font-family: ' + fontFamilyCSS(family).replaceAll(',', ', ') + ';',
+    const nextStyle = [background && 'background-color: ' + background + ';', foreground && 'color: ' + foreground + ';',
+      family && 'font-family: ' + fontFamilyCSS(family).replaceAll(',', ', ') + ';',
       size && 'font-size: ' + size + ';'].filter(Boolean).join(' ');
     const nextLink = child.marks.find(mark => mark.type.name === 'link');
     if (nextStyle !== style || !(link === nextLink || (nextLink && link?.eq(nextLink)))) flush();
     style = nextStyle;
     link = nextLink;
-    inner += renderChild(child.withMarks(child.marks.filter(mark => !isFont(mark) && mark !== link)), index);
+    inner += renderChild(child.withMarks(child.marks.filter(mark => !isFieldStyle(mark) && mark !== link)), index);
   });
   flush();
   return output;

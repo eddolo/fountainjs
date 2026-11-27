@@ -6,6 +6,7 @@ import { fieldCodeBlock, fieldCodeKeys } from './code-block';
 import { fontFamily } from '../../src/extensions/marks/font-family';
 import { fontSize } from '../../src/extensions/marks/font-size';
 import { fieldFontOption } from './fonts';
+import { fieldColors } from './colors';
 import { FountainDocumentField } from '../../src/vue';
 import { defaultToolbar, FieldToolbar, toolbarOption } from './toolbar';
 import { directusLink, linkSelection } from './links';
@@ -20,7 +21,7 @@ import { RevisionField } from './revision-field';
 import fieldCss from './field.css?inline';
 import { directedTextBlocks, inspectFieldHTML, serializeField as serialize } from './field-html';
 
-const fieldSchema = { ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...tableNodes, ...directedTextBlocks, ...imageNodes, code_block: fieldCodeBlock, directus_media:mediaNode, directus_page_break:pageBreakNode }, marks: { ...StarterKit.schema.marks, link: directusLink, font_family: fontFamily, font_size: fontSize } };
+const fieldSchema = { ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...tableNodes, ...directedTextBlocks, ...imageNodes, code_block: fieldCodeBlock, directus_media:mediaNode, directus_page_break:pageBreakNode }, marks: { ...StarterKit.schema.marks, ...fieldColors, link: directusLink, font_family: fontFamily, font_size: fontSize } };
 const schema = new Schema(fieldSchema);
 const config = { schema: fieldSchema, plugins: [fieldCodeKeys, ...StarterKit.plugins] };
 const options = { ariaLabel: 'Rich text', attributes: { 'data-fountain-directus-build': __FOUNTAIN_DIRECTUS_BUILD__ } };
