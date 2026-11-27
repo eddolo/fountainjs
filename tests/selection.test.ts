@@ -126,6 +126,29 @@ describe('semantic selections', () => {
     }
   });
 
+  it.each([
+    ['📅', ''], ['e', '\u0301'], ['👩', '\u200d💻'], ['🇮', '🇹'],
+  ])('deletes a whole character across text runs and restores it with undo (%s%s)', (left, right) => {
+    for (const backward of [true, false]) {
+      const editor = createEditor({
+        schema: CoreSchemaSpec, plugins: [historyPlugin],
+        content: { type: 'doc', content: [{ type: 'paragraph', content: [
+          { type: 'text', text: 'A' + left },
+          { type: 'text', text: right + 'Z', marks: [{ type: 'strong' }] },
+        ] }] },
+      });
+      const original = editor.state.doc.toJSON();
+      const caret = backward ? Selection.cursor([0, 1], right.length) : Selection.cursor([0, 0], 1);
+      editor.dispatch(editor.createTransaction().setSelection(caret));
+      expect((backward ? deleteBackward : deleteForward)(editor)).toBe(true);
+      expect(editor.getText()).toBe('AZ');
+      expect(editor.state.doc.child(0).child(1).marks[0]?.type.name).toBe('strong');
+      expect(undo(editor)).toBe(true);
+      expect(editor.state.doc.toJSON()).toEqual(original);
+      expect(editor.state.selection.eq(caret)).toBe(true);
+    }
+  });
+
   it('inserts and deletes adjacent blocks from an exact structural gap', () => {
     const editor = createEditor({
       schema: CoreSchemaSpec,

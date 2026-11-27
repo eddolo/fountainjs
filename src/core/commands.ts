@@ -1,4 +1,5 @@
 import type { Editor } from './editor';
+import { deleteTextGrapheme } from './delete-grapheme';
 import { textReplacementSelection } from './text-replacement-selection';
 import {
   AllSelection,
@@ -467,13 +468,8 @@ export function deleteBackward(editor: Editor): boolean {
   }
   const { state } = editor;
   const { path, from } = state.selection;
-  if (from > 0) {
-    const transaction = state.createTransaction()
-      .replaceText(path, from - 1, from, '')
-      .setSelection(Selection.cursor(path, from - 1));
-    editor.dispatch(transaction);
-    return true;
-  }
+  const deleted = deleteTextGrapheme(editor, path, from, true);
+  if (deleted !== undefined) return deleted;
   if (deleteInlineSibling(editor, path, (path.at(-1) as number) - 1)) return true;
   const leaves = getTextLeaves(state.doc);
   const index = leaves.findIndex((leaf) => comparePaths(leaf.path, path) === 0);
@@ -482,13 +478,7 @@ export function deleteBackward(editor: Editor): boolean {
   const sameParent = path.slice(0, -1).every((part, pathIndex) => part === previous.path[pathIndex])
     && path.length === previous.path.length;
   if (!sameParent) return joinBackward(editor);
-  const length = previous.node.text?.length ?? 0;
-  if (!length) return false;
-  const transaction = state.createTransaction()
-    .replaceText(previous.path, length - 1, length, '')
-    .setSelection(Selection.cursor(previous.path, length - 1));
-  editor.dispatch(transaction);
-  return true;
+  return false;
 }
 
 export function deleteForward(editor: Editor): boolean {
@@ -503,15 +493,8 @@ export function deleteForward(editor: Editor): boolean {
   }
   const { state } = editor;
   const { path, from } = state.selection;
-  const target = getNodeAtPath(state.doc, path);
-  const length = target.text?.length ?? 0;
-  if (from < length) {
-    const transaction = state.createTransaction()
-      .replaceText(path, from, from + 1, '')
-      .setSelection(Selection.cursor(path, from));
-    editor.dispatch(transaction);
-    return true;
-  }
+  const deleted = deleteTextGrapheme(editor, path, from, false);
+  if (deleted !== undefined) return deleted;
   if (deleteInlineSibling(editor, path, (path.at(-1) as number) + 1)) return true;
   const leaves = getTextLeaves(state.doc);
   const index = leaves.findIndex((leaf) => comparePaths(leaf.path, path) === 0);
@@ -520,12 +503,7 @@ export function deleteForward(editor: Editor): boolean {
   const sameParent = path.slice(0, -1).every((part, pathIndex) => part === next.path[pathIndex])
     && path.length === next.path.length;
   if (!sameParent) return joinForward(editor);
-  if (!sameParent || !(next.node.text?.length)) return false;
-  const transaction = state.createTransaction()
-    .replaceText(next.path, 0, 1, '')
-    .setSelection(Selection.cursor(path, from));
-  editor.dispatch(transaction);
-  return true;
+  return false;
 }
 
 export function setContent(editor: Editor, content: Node): boolean {
