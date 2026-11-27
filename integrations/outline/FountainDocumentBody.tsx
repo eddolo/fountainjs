@@ -109,7 +109,7 @@ export function FountainDocumentBody({
           const { data } = await client.post<{ data: {
             users: Named[]; documents: { id: string; title: string }[]; groups: Named[];
             collections: (Named & { ownerId?: string | null })[];
-          } }>("/suggestions.mention", { query, limit: 25 });
+          } }>("/suggestions.mention", { query, limit: query ? 25 : 5 });
           return [
             ...data.users.map(({ id, name }) => ({ id, title: name, type: "user" as const, kindLabel: "Person" })),
             ...data.documents.map(({ id, title }) => ({ id, title, type: "document" as const, kindLabel: "Document" })),

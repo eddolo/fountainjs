@@ -155,6 +155,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
         const { selection } = activeEditor.state;
         if (event.isComposing || event.altKey) return false;
         const modifier = event.ctrlKey || event.metaKey;
+        if (!modifier && mentions?.handleKeyDown(event)) return true;
         if (modifier && !event.shiftKey && event.key.toLowerCase() === 'k') return links.open();
         if (modifier && event.shiftKey && event.key.toLowerCase() === 'h' && !highlightColor.disabled)
           return toggleMark(activeEditor, 'highlight');
@@ -319,7 +320,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     if (transaction.docChanged || transaction.selectionSet || transaction.storedMarksSet) updateFormatting();
     if (transaction.docChanged || transaction.selectionSet) links.refresh();
     if (transaction.docChanged || transaction.selectionSet) math.refresh();
-    if (transaction.docChanged || transaction.selectionSet) mentions?.refresh();
+    if (transaction.docChanged || transaction.selectionSet) mentions?.refresh(transaction);
     if (transaction.docChanged || transaction.selectionSet) tableControls.refresh();
     if (transaction.docChanged || transaction.selectionSet) images.refresh();
     if (transaction.docChanged || transaction.selectionSet) attachments.refresh();
@@ -639,6 +640,18 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       }
       [data-fountain-outline-build] .fountain-outline-suggestion-search { flex-basis: 100%; }
       [data-fountain-outline-build] .fountain-outline-mentions { align-items: center; margin-block: .5rem; }
+      [data-fountain-outline-build] .fountain-outline-mentions[data-typed-mention] {
+        position: fixed;
+        z-index: 20;
+        inline-size: max-content;
+        max-inline-size: min(22rem, calc(100vw - 1rem));
+        margin: 0;
+        padding: .4rem;
+        border: 1px solid var(--fountain-toolbar-border, #7d7899);
+        border-radius: .45rem;
+        background: var(--fountain-toolbar-background, Canvas);
+        box-shadow: 0 .5rem 1.7rem #0002;
+      }
       [data-fountain-outline-build] .fountain-outline-mention {
         padding: .03em .28em;
         border-radius: .3em;
@@ -668,6 +681,8 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       [data-fountain-outline-build] .fountain-outline-suggestion-search li:is(:hover, [aria-selected="true"]) {
         background: color-mix(in srgb, currentColor 12%, transparent);
       }
+      [data-fountain-outline-build] .fountain-outline-mentions[data-typed-mention] output:empty { position: absolute; }
+      [data-fountain-outline-build] .fountain-outline-mentions[data-typed-mention] ul { margin: 0; }
       [data-fountain-outline-build] .fountain-outline-code-controls input { width: 8rem; }
       [data-fountain-outline-build] .fountain-outline-notice {
         --outline-notice-color: #4269c4;
@@ -769,6 +784,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       tableControls.panel, images.file, images.panel, attachments.file, attachments.panel, videos.file, videos.panel, surface);
     view = new EditorView(surface, editor);
     view.dom.setAttribute('aria-label', 'Fountain document body');
+    mentions?.attach(view.dom);
     surface.addEventListener('click', handleCommentClick);
     surface.addEventListener('keydown', handleCommentShortcut);
     comment.addEventListener('mousedown', keepSelection);

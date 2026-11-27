@@ -350,7 +350,7 @@ try {
   const mentionTemplate = mentionsWorkflow && await author.api('templates.create', { title: 'Release mention fixture', data: {
     type: 'doc', content: [
       { type: 'paragraph', content: [sampleText('Owner '), originalMention, sampleText(' approves.')] },
-      sampleParagraph('Escalate to'), sampleParagraph('Other release notes.'),
+      sampleParagraph('Escalate to'), sampleParagraph('Names: a fallback remains.'), sampleParagraph('Other release notes.'),
     ],
   } });
   const fixtureTemplate = codeTemplate || tableTemplate || checklistTemplate || toggleTemplate || mentionTemplate;
@@ -492,11 +492,52 @@ try {
     await expect(nativeUser).toHaveCount(2);
     await actor.page.keyboard.press('Control+Shift+z');
     await expect(nativeDocument).toHaveAttribute('data-id', reference.id);
+
+    report.stage = 'use the native-style inline mention shortcut without moving the document caret';
+    const typedParagraph = body.locator('p').nth(2);
+    const popup = picker.and(fountain.locator('[data-typed-mention]'));
+    await typedParagraph.click();
+    await actor.page.keyboard.press('Home');
+    for (const _ of 'Names: ') await actor.page.keyboard.press('ArrowRight');
+    await actor.page.keyboard.type('team@example.test ');
+    await expect(picker).toBeHidden();
+    await actor.page.keyboard.type('@');
+    await expect(popup).toBeVisible();
+    await actor.page.keyboard.press('Escape');
+    await expect(picker).toBeHidden();
+    await actor.page.keyboard.type(' as a literal. ');
+    await expect(picker).toBeHidden();
+    await actor.page.keyboard.insertText('＠');
+    await actor.page.keyboard.type(ownerAccount.name);
+    const typedPerson = popup.getByRole('option', { name: ownerAccount.name + ' Person', exact: true });
+    await expect(typedPerson).toHaveAttribute('aria-selected', 'true');
+    await expect(body).toBeFocused();
+    await expect(body).toHaveAttribute('aria-activedescendant', await typedPerson.getAttribute('id'));
+    const stockTyped = stock.locator('p').nth(2);
+    await stockTyped.click();
+    await author.page.keyboard.press('Home');
+    await author.page.keyboard.insertText('Owner note: ');
+    await expect(typedParagraph).toContainText('Owner note: Names:');
+    await expect(typedPerson).toBeVisible();
+    await expect(body).toBeFocused();
+    await actor.page.screenshot({ path: join(out, 'fountain-outline-inline-mention.png') });
+    await actor.page.keyboard.press('Enter');
+    await expect(picker).toBeHidden();
+    await expect(typedParagraph.locator('[data-outline-mention-kind=user]')).toHaveText('@' + ownerAccount.name);
+    await expect(nativeUser).toHaveCount(3);
+    await expect(typedParagraph).toHaveText('Owner note: Names: team@example.test @ as a literal. @Release Editor a fallback remains.');
+    await actor.page.keyboard.press('Control+z');
+    await expect(nativeUser).toHaveCount(2);
+    await expect(typedParagraph).toContainText('Owner note: Names: team@example.test @ as a literal. ＠Release Editora fallback remains.');
+    await expect(picker).toBeHidden();
+    await actor.page.keyboard.press('Control+Shift+z');
+    await expect(nativeUser).toHaveCount(3);
+    await expect(picker).toBeHidden();
     await actor.page.screenshot({ path: join(out, 'fountain-outline-mentions.png') });
 
     report.stage = 'verify native mention identity, author and targets after persistence';
     const mentions = block => block.content.filter(node => node.type === 'mention');
-    await expect.poll(async () => mentions((await read(author)).data.content[1]).length, { timeout: 30_000 }).toBe(2);
+    await expect.poll(async () => mentions((await read(author)).data.content[2]).length, { timeout: 30_000 }).toBe(1);
     const { content } = (await read(author)).data;
     assert.deepEqual(mentions(content[0]), [savedOriginal]);
     const [personData, documentData] = mentions(content[1]).map(node => node.attrs);
@@ -506,10 +547,16 @@ try {
     assert.equal(documentData.modelId, reference.id);
     assert.equal(personData.actorId, actor.userId);
     assert.equal(documentData.actorId, actor.userId);
-    assert.equal(new Set([savedOriginal.attrs.id, personData.id, documentData.id]).size, 3);
-    for (const mention of [personData, documentData]) assert.match(mention.id, /^[a-f0-9-]{36}$/i);
+    const [typedData] = mentions(content[2]).map(node => node.attrs);
+    assert.equal(typedData.type, 'user');
+    assert.equal(typedData.modelId, author.userId);
+    assert.equal(typedData.actorId, actor.userId);
+    assert.equal(new Set([savedOriginal.attrs.id, personData.id, documentData.id, typedData.id]).size, 4);
+    for (const mention of [personData, documentData, typedData]) assert.match(mention.id, /^[a-f0-9-]{36}$/i);
     report.mentions = { existingMentionPreserved: true, personInsertedByKeyboard: true, documentInsertedByPointer: true,
       privateDocumentExcluded: true, distinctNativeIdsAndAuthenticActor: true, undoRedoObservedInStock: true,
+      inlineAsciiAndFullwidthTriggers: true, emailIgnoredAndEscapePreservedLiteral: true,
+      inlineCaretAndSuffixPreservedDuringPeerEdit: true, inlineUndoRedoPreservedPeerEdit: true,
       documentTarget: reference.id, personTarget: author.userId };
     await actor.context.close();
   } else if (mathWorkflow) {
@@ -3055,7 +3102,7 @@ try {
     }
     if (mentionsWorkflow) {
       const stock = reopened.page.locator('.ProseMirror');
-      await expect(stock.locator('.mention[data-type=user][data-id="' + report.mentions.personTarget + '"]')).toHaveCount(2);
+      await expect(stock.locator('.mention[data-type=user][data-id="' + report.mentions.personTarget + '"]')).toHaveCount(3);
       await expect(stock.locator('.mention[data-type=document]')).toHaveAttribute('data-id', report.mentions.documentTarget);
       report.mentions.stockReopenedNativeMentions = true;
     }
