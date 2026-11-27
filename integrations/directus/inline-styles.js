@@ -5,7 +5,11 @@ function validInlineStyle(value) {
     && !/[<>\\@{}\u0000-\u001f]|\/\*|(?:url|image|image-set|expression|var|attr)\s*\(|-moz-binding|behavior\s*:|(?:^|;)\s*--/i.test(value);
 }
 
-const inlineStyle = { default: undefined, validate: value => value === undefined || validInlineStyle(value) };
+export const inlineStyle = { default: undefined, validate: value => value === undefined || validInlineStyle(value) };
+export function readContainerStyle(element) {
+  const source = element.getAttribute('style');
+  return validInlineStyle(source) ? element.style.cssText || undefined : undefined;
+}
 const alignmentNames = ['left', 'center', 'right', 'justify'];
 const hasMarkStyle = (property, value, style) => {
   if (property === 'font-weight') return value === 'bold' || value === 'bolder' || Number(value) >= 500;
@@ -20,7 +24,7 @@ const hasMarkStyle = (property, value, style) => {
   return false;
 };
 
-function readResidualStyle(element, ownAlignment = false) {
+export function readResidualStyle(element, ownAlignment = false) {
   const source = element.getAttribute('style');
   if (!validInlineStyle(source)) return;
   const style = element.style;
@@ -35,6 +39,26 @@ function readResidualStyle(element, ownAlignment = false) {
       || hasMarkStyle(property, value, style)) residual.removeProperty(property);
   }
   return residual.cssText || undefined;
+}
+
+const containerTypes = ['blockquote', 'bullet_list', 'ordered_list', 'list_item'];
+export function withStyledContainers(nodes) {
+  return Object.fromEntries(containerTypes.map(name => {
+    const spec = nodes[name];
+    return [name, {
+      ...spec,
+      attrs: { ...spec.attrs, directusInlineStyle: inlineStyle },
+      readContainerDOMAttributes: element => ({ directusInlineStyle: readResidualStyle(element) }),
+      toDOM(node, context) {
+        const rendered = spec.toDOM(node, context);
+        if (!node.attrs.directusInlineStyle) return rendered;
+        const [tag, attrs, ...content] = rendered;
+        return attrs && typeof attrs === 'object'
+          ? [tag, addInlineStyle(attrs, node.attrs.directusInlineStyle), ...content]
+          : [tag, addInlineStyle({}, node.attrs.directusInlineStyle), attrs, ...content];
+      },
+    }];
+  }));
 }
 
 export function addInlineStyle(attrs, residual) {

@@ -91,11 +91,14 @@ function renderDOMAttributes(attrs: Attributes, anchorProtocols?: readonly strin
   }).join('');
 }
 
-function listAttributes(node: Node, item = false): string {
+function listAttributes(node: Node, item = false, projection?: HTMLSourceProjection): string {
   // Only this validated, generated projection can carry quoted marker content.
   // Arbitrary/custom DOM styles still pass through the stricter safeStyle gate.
   const { style, ...attrs } = item ? listItemDOMAttributes(node) : listLayoutDOMAttributes(node.attrs.layout);
-  return renderDOMAttributes({ ...textDirectionDOMAttributes(node.attrs), ...attrs })
+  const attributes = { ...textDirectionDOMAttributes(node.attrs), ...attrs };
+  if (projection?.containerAttributes && !style)
+    return renderDOMAttributes(projection.containerAttributes(node, attributes));
+  return renderDOMAttributes(attributes)
     + (style ? ` style="${escapeHTML(style)}"` : '');
 }
 
@@ -253,6 +256,7 @@ export interface HTMLSourceProjection {
   renderInlineChildren?(content: readonly Node[], renderChild: (node: Node, index: number) => string,
     mergeMarks: (markup: string) => string): string | undefined;
   renderBlockChild?(parent: Node, index: number, html: string): string;
+  containerAttributes?(node: Node, attrs: Attributes): Attributes;
   textBlockAttributes?(node: Node, attrs: Attributes): Attributes;
   opaque(node: Node): boolean;
   omitMarkdownCaretHosts?: boolean;
@@ -331,12 +335,15 @@ function renderNodeContent(node: Node, document: Node, path: readonly number[], 
       const marker = empty ? ` data-fountain-empty="${heading ? 'text' : 'block'}"` : '';
       return `<${tag}${marker}${renderDOMAttributes(projection?.textBlockAttributes?.(node, attrs) ?? attrs)}>${children()}</${tag}>`;
     }
-    case 'blockquote': return `<blockquote${renderDOMAttributes(quoteDOMAttributes(node.attrs))}>${children()}</blockquote>`;
-    case 'bullet_list': return `<ul${listAttributes(node)}>${children()}</ul>`;
-    case 'ordered_list': return `<ol${node.attrs.start !== 1 ? ` start="${node.attrs.start}"` : ''}${listAttributes(node)}>${children()}</ol>`;
+    case 'blockquote': {
+      const attrs = quoteDOMAttributes(node.attrs);
+      return `<blockquote${renderDOMAttributes(projection?.containerAttributes?.(node, attrs) ?? attrs)}>${children()}</blockquote>`;
+    }
+    case 'bullet_list': return `<ul${listAttributes(node, false, projection)}>${children()}</ul>`;
+    case 'ordered_list': return `<ol${node.attrs.start !== 1 ? ` start="${node.attrs.start}"` : ''}${listAttributes(node, false, projection)}>${children()}</ol>`;
     case 'list_item': {
       const parent = path.slice(0, -1).reduce((ancestor, index) => ancestor.child(index), document);
-      return `<li${parent.type.name === 'task_list' ? ' data-type="list-item"' : ''}${listAttributes(node, true)}>${children()}</li>`;
+      return `<li${parent.type.name === 'task_list' ? ' data-type="list-item"' : ''}${listAttributes(node, true, projection)}>${children()}</li>`;
     }
     case 'task_list': return `<ul data-type="task-list"${renderDOMAttributes(textDirectionDOMAttributes(node.attrs))}>${children()}</ul>`;
     case 'task_item': return `<li data-type="task-item" data-checked="${node.attrs.checked === 'inapplicable' ? 'inapplicable' : Boolean(node.attrs.checked)}"${renderDOMAttributes(textDirectionDOMAttributes(node.attrs))}><input type="checkbox" disabled${node.attrs.checked === true ? ' checked' : ''} aria-label="${escapeHTML(taskCheckboxLabel(node))}">${children()}</li>`;

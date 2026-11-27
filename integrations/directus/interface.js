@@ -27,7 +27,7 @@ import { directedTextBlocks, inspectFieldHTML, serializeField as serialize } fro
 import { withContainerParagraphs } from './container-paragraphs';
 import { directusContainerNode } from './wrapper-elements';
 import { formLabelMarks, formNodes } from './form-elements';
-import { styleTagNode, withInlineStyleMarks, withStyledTextBlock } from './inline-styles';
+import { styleTagNode, withInlineStyleMarks, withStyledContainers, withStyledTextBlock } from './inline-styles';
 
 const fieldSchema = { ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...tableNodes, ...directedTextBlocks, ...imageNodes, code_block: fieldCodeBlock, directus_media:mediaNode, directus_page_break:pageBreakNode, html_container: directusContainerNode() }, marks: { ...StarterKit.schema.marks, ...fieldColors, link: directusLink, font_family: fontFamily, font_size: fontSize } };
 function fieldRuntime(spec) {
@@ -119,14 +119,18 @@ export default {
         const nodes = { ...fieldSchema.nodes, ...(protocols.value.length && createImageNodes(protocols.value)) };
         if (formats.value.choices.some(choice => choice.block)) Object.assign(nodes, withBlockFormats(nodes));
         if (props.keepInlineStyles) {
+          Object.assign(nodes, withStyledContainers(nodes));
           nodes.paragraph = withStyledTextBlock(nodes.paragraph, 'paragraph');
           nodes.heading = withStyledTextBlock(nodes.heading, 'heading');
           nodes.directus_stylesheet = styleTagNode;
         }
         if (props.noContainerParagraphs || props.keepWrapperElements)
           nodes.paragraph = withContainerParagraphs(nodes.paragraph, props.noContainerParagraphs, props.keepWrapperElements);
-        if (props.keepWrapperElements) nodes.html_container = directusContainerNode(true);
-        if (props.keepLegacyAttributes) Object.assign(nodes, createTableNodes(true), { directus_media: createMediaNode(true) });
+        if (props.keepWrapperElements || props.keepInlineStyles)
+          nodes.html_container = directusContainerNode(props.keepWrapperElements, props.keepInlineStyles);
+        if (props.keepLegacyAttributes || props.keepInlineStyles)
+          Object.assign(nodes, createTableNodes(props.keepLegacyAttributes, props.keepInlineStyles));
+        if (props.keepLegacyAttributes) nodes.directus_media = createMediaNode(true);
         const marks = { ...fieldSchema.marks, link: createDirectusLink(protocols.value),
           ...(props.keepLegacyEmphasisTags && legacyEmphasisMarks), ...formats.value.marks,
           ...(props.keepFormElements && formLabelMarks) };

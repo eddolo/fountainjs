@@ -1,4 +1,5 @@
 import { htmlContainer } from '../../src/extensions/html-containers';
+import { addInlineStyle, inlineStyle, readResidualStyle } from './inline-styles';
 
 export const layoutTags = ['div', 'aside', 'header', 'footer', 'nav', 'main'];
 const semanticTags = ['section', 'article'];
@@ -16,13 +17,14 @@ function beforeListText(element) {
   return true;
 }
 
-export function directusContainerNode(keepWrapperElements = false) {
+export function directusContainerNode(keepWrapperElements = false, keepStyles = false) {
   const tags = keepWrapperElements ? [...layoutTags, ...semanticTags] : semanticTags;
   return {
     ...htmlContainer,
     attrs: {
       tag: { default: tags[0], validate: value => tags.includes(value) },
       wrapperAttrs: { default: {}, validate: validAttributes },
+      ...(keepStyles && { directusInlineStyle: inlineStyle }),
     },
     parseHTML: [],
     parseDOM: tags.map(tag => ({
@@ -30,11 +32,13 @@ export function directusContainerNode(keepWrapperElements = false) {
       // A contributed extension or page-break marker owns its own element.
       priority: 10,
       getAttrs(element) {
+        const style = keepStyles ? readResidualStyle(element) : undefined;
         if ((layoutTags.includes(tag) && beforeListText(element))
-          || element.getAttributeNames().some(name => !isWrapperAttribute(name))) return false;
-        return { tag, wrapperAttrs: Object.fromEntries(Array.from(element.attributes, ({ name, value }) => [name, value])) };
+          || element.getAttributeNames().some(name => !isWrapperAttribute(name) && !(style && name === 'style'))) return false;
+        return { tag, wrapperAttrs: Object.fromEntries(Array.from(element.attributes, ({ name, value }) => [name, value])
+          .filter(([name]) => name !== 'style')), ...(style && { directusInlineStyle: style }) };
       },
     })),
-    toDOM: ({ attrs }) => [attrs.tag, attrs.wrapperAttrs, 0],
+    toDOM: ({ attrs }) => [attrs.tag, addInlineStyle(attrs.wrapperAttrs, keepStyles && attrs.directusInlineStyle), 0],
   };
 }

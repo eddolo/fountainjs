@@ -83,6 +83,8 @@ const directusProjection = {
   browserTextEntities: true,
   opaque: node => isFormNode(node) || node.type.name === 'directus_stylesheet',
   renderBlockChild: writeContainerParagraph,
+  containerAttributes: (node, attrs) =>
+    addInlineStyle(attrs, node.type.spec.attrs?.directusInlineStyle && node.attrs.directusInlineStyle),
   render(node) {
     if (isFormNode(node)) return formSource(node);
     if (node.type.name === 'directus_stylesheet') return writeStyleTag(node);

@@ -312,7 +312,9 @@ function projectBlock(element: Element, schema: Schema): FountainNode[] {
   if (tag === 'p') return [paragraph(element, schema)];
   if (tag === 'blockquote') {
     const children = blockChildren(element as HTMLElement, schema);
-    return [schema.node('blockquote', { ...readExplicitQuoteAppearance(element), ...readContainerDirection(element, schema) }, children.length ? children : [paragraph(element, schema, true)])];
+    return [schema.node('blockquote', { ...readExplicitQuoteAppearance(element), ...readContainerDirection(element, schema),
+      ...schema.nodes.blockquote?.spec.readContainerDOMAttributes?.(element as HTMLElement) },
+    children.length ? children : [paragraph(element, schema, true)])];
   }
   if (tag === 'pre') return [schema.node('code_block', {
     language: element.getAttribute('data-language') || directChild(element, 'code')?.className.match(/(?:^|\s)language-(\S+)(?=\s|$)/u)?.[1] || 'text',
@@ -328,13 +330,17 @@ function projectBlock(element: Element, schema: Schema): FountainNode[] {
       const itemType = task ? 'task_item' : 'list_item';
       return schema.node(
         itemType,
-        { ...readContainerDirection(item, schema), ...(!task && schema.nodes[itemType]?.spec.attrs?.layout ? readListLayout(item) : {}), ...(task ? { checked: item.getAttribute('data-checked') === 'inapplicable' ? 'inapplicable' : item.getAttribute('data-checked') === 'true' || item.querySelector('input')?.checked === true } : {}) },
+        { ...readContainerDirection(item, schema), ...(!task && schema.nodes[itemType]?.spec.attrs?.layout ? readListLayout(item) : {}),
+          ...schema.nodes[itemType]?.spec.readContainerDOMAttributes?.(item as HTMLElement),
+          ...(task ? { checked: item.getAttribute('data-checked') === 'inapplicable' ? 'inapplicable' : item.getAttribute('data-checked') === 'true' || item.querySelector('input')?.checked === true } : {}) },
         listItemContent(item, schema),
       );
     });
     const listType = tag === 'ol' ? 'ordered_list' : isTask ? 'task_list' : 'bullet_list';
     const start = htmlOrderedListStart(element.getAttribute('start'));
-    return [schema.node(listType, { ...readContainerDirection(element, schema), ...(!isTask && schema.nodes[listType]?.spec.attrs?.layout ? readListLayout(element) : {}), ...(tag === 'ol' ? { start: start >= 0 ? start : 1 } : {}) }, items)];
+    return [schema.node(listType, { ...readContainerDirection(element, schema), ...(!isTask && schema.nodes[listType]?.spec.attrs?.layout ? readListLayout(element) : {}),
+      ...schema.nodes[listType]?.spec.readContainerDOMAttributes?.(element as HTMLElement),
+      ...(tag === 'ol' ? { start: start >= 0 ? start : 1 } : {}) }, items)];
   }
   if (tag === 'figure') {
     const figure = element as HTMLElement;

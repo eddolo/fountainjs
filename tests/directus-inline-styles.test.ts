@@ -8,16 +8,24 @@ import { fieldColors } from '../integrations/directus/colors.js';
 // @ts-expect-error Standalone Directus interface.
 import { directedTextBlocks, inspectFieldHTML, serializeField } from '../integrations/directus/field-html.js';
 // @ts-expect-error Standalone Directus interface.
-import { styleTagNode, withInlineStyleMarks, withStyledTextBlock } from '../integrations/directus/inline-styles.js';
+import { styleTagNode, withInlineStyleMarks, withStyledContainers, withStyledTextBlock } from '../integrations/directus/inline-styles.js';
 // @ts-expect-error Standalone Directus interface.
 import { directusLink } from '../integrations/directus/links.js';
+// @ts-expect-error Standalone Directus interface.
+import { createTableNodes } from '../integrations/directus/tables.js';
+// @ts-expect-error Standalone Directus interface.
+import { directusContainerNode } from '../integrations/directus/wrapper-elements.js';
 
 const marks = { ...StarterKit.schema.marks, ...fieldColors, link: directusLink };
 const spec = { ...StarterKit.schema, marks: { ...marks, ...withInlineStyleMarks(marks) },
-  nodes: { ...StarterKit.schema.nodes, ...directedTextBlocks, directus_stylesheet: styleTagNode,
+  nodes: { ...StarterKit.schema.nodes, ...directedTextBlocks, ...withStyledContainers(StarterKit.schema.nodes),
+    ...createTableNodes(false, true), html_container: directusContainerNode(true, true), directus_stylesheet: styleTagNode,
     paragraph: withStyledTextBlock(directedTextBlocks.paragraph, 'paragraph'),
     heading: withStyledTextBlock(directedTextBlocks.heading, 'heading') } };
 const schema = new Schema(spec);
+const styledTable = '<table style="width: 100%; min-width: 25px;"><colgroup><col style="min-width: 25px;"></colgroup>'
+  + '<tbody><tr style="height: 40px;"><td colspan="1" rowspan="1" style="padding: 4px; background-color: rgb(230, 240, 250);">'
+  + '<p>Cell</p></td></tr></tbody></table>';
 
 it.each([
   '<p style="margin-left: 40px;">Paragraph</p>',
@@ -29,11 +37,34 @@ it.each([
     + '<p><span style="color: rgb(255, 0, 0); white-space: pre-wrap;">Budget</span></p><p>End.</p>',
   '<h2><span style="font-weight: 400; letter-spacing: 2px;">Heading</span></h2>',
   '<style media="print">.brief > p::before { content: "Print"; }</style><p>Paragraph</p>',
+  '<ul style="list-style-type: square;"><li style="margin-bottom: 4px;"><p>List</p></li></ul>',
+  '<ol start="3" style="padding-left: 24px;"><li><p>Third</p></li></ol>',
+  '<blockquote style="padding-left: 8px;"><p>Quote</p></blockquote>',
+  '<aside class="layout" style="padding: 8px;"><p>Aside</p></aside>',
+  styledTable,
+  styledTable.replace('width: 100%; min-width: 25px;', 'min-width: 25px; width: 100%;'),
 ])('round-trips the supported CSS in %s', html => {
   const result = inspectFieldHTML(html, schema);
   expect(result?.output).toBe(html);
   expect(result?.exact).toBe(true);
   expect(serializeField(schema.nodeFromJSON(result.doc.toJSON()))).toBe(html);
+});
+
+it('keeps the table cell style through a visual text edit and view refresh', () => {
+  const { doc } = inspectFieldHTML(styledTable, schema);
+  const editor = createEditor({ schema: spec, state: EditorState.create({
+    schema, doc, selection: Selection.cursor([0, 0, 0, 0, 0], 4),
+  }) });
+  const mount = document.createElement('div');
+  document.body.append(mount);
+  const view = new EditorView(mount, editor);
+  try {
+    const cell = view.dom.querySelector('td');
+    expect(cell?.style.padding).toBe('4px');
+    expect(editor.dispatch(editor.createTransaction().replaceText([0, 0, 0, 0, 0], 4, 4, ' checked'))).toBe(true);
+    expect(cell?.style.padding).toBe('4px');
+    expect(serializeField(editor.state.doc)).toBe(styledTable.replace('Cell', 'Cell checked'));
+  } finally { view.destroy(); editor.destroy(); mount.remove(); }
 });
 
 it('keeps residual declarations through alignment changes and shows stylesheet text inertly', () => {

@@ -158,6 +158,8 @@ export interface NodeSpec {
   validate?: (node: Node) => boolean;
   /** Safe HTML-import rules owned by this node extension. */
   parseDOM?: readonly DOMParseRule[];
+  /** Add attributes while the browser importer retains native quote/list structure. */
+  readContainerDOMAttributes?: (element: GlobalConstructorInstance<'HTMLElement', any>) => Attributes;
   /** HTML-import rules usable by both browser and server parsers. */
   parseHTML?: readonly HTMLParseRule[];
   /**
