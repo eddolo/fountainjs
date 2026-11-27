@@ -129,6 +129,8 @@ export function projectHTMLFormatting(element: MarkElement, tag: string, schema:
     .filter(mark => !(mark.type.name === 'font_family' && fontContext?.fontFamily !== undefined)
       && !(mark.type.name === 'font_size' && fontContext?.fontSize !== undefined));
   const marks: Mark[] = [];
+  const owner = configuredMarks.find(mark => mark.type.spec.ownsHTMLFormatting);
+  if (owner) return { marks: [owner], hasConfiguredMarks: true, nativeMark: undefined };
   configuredMarks.forEach(mark => addMark(marks, mark));
 
   const nativeMark = Object.hasOwn(tagMarks, tag) ? tagMarks[tag] : undefined;

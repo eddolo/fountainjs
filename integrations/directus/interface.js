@@ -7,6 +7,7 @@ import { fontFamily } from '../../src/extensions/marks/font-family';
 import { fontSize } from '../../src/extensions/marks/font-size';
 import { fieldFontOption } from './fonts';
 import { fieldColors } from './colors';
+import { buildFieldFormats, customFormatsOption } from './custom-formats';
 import { FountainDocumentField } from '../../src/vue';
 import { defaultToolbar, FieldToolbar, toolbarOption } from './toolbar';
 import { directusLink, linkSelection } from './links';
@@ -22,8 +23,10 @@ import fieldCss from './field.css?inline';
 import { directedTextBlocks, inspectFieldHTML, serializeField as serialize } from './field-html';
 
 const fieldSchema = { ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...tableNodes, ...directedTextBlocks, ...imageNodes, code_block: fieldCodeBlock, directus_media:mediaNode, directus_page_break:pageBreakNode }, marks: { ...StarterKit.schema.marks, ...fieldColors, link: directusLink, font_family: fontFamily, font_size: fontSize } };
-const schema = new Schema(fieldSchema);
-const config = { schema: fieldSchema, plugins: [fieldCodeKeys, ...StarterKit.plugins] };
+function fieldRuntime(spec) {
+  return { schema: new Schema(spec), config: { schema: spec, plugins: [fieldCodeKeys, ...StarterKit.plugins] } };
+}
+const defaultRuntime = fieldRuntime(fieldSchema);
 const options = { ariaLabel: 'Rich text', attributes: { 'data-fountain-directus-build': __FOUNTAIN_DIRECTUS_BUILD__ } };
 
 function fieldValue(doc, output) {
@@ -38,10 +41,10 @@ export default {
   icon: 'format_quote',
   types: ['text'],
   group: 'standard',
-  options: [toolbarOption, fieldFontOption],
+  options: [toolbarOption, fieldFontOption, customFormatsOption],
   component: defineComponent({
     name: 'FountainDirectusHTML',
-    props: { toolbar: Array, font: String, folder: String, value: String, disabled: Boolean, nonEditable: Boolean, comparisonMode: Boolean, autoSwitchToDraft: Boolean,
+    props: { toolbar: Array, customFormats: [Array, String], font: String, folder: String, value: String, disabled: Boolean, nonEditable: Boolean, comparisonMode: Boolean, autoSwitchToDraft: Boolean,
       comparisonSide: String, collection: String, primaryKey: [String, Number], field: String },
     emits: ['input', 'setFieldValue'],
     setup(props, { emit }) {
@@ -49,21 +52,25 @@ export default {
       const button = resolveComponent('v-button');
       const field = shallowRef(null);
       const canEdit = computed(() => !props.disabled && !props.nonEditable && !props.comparisonMode);
+      const formats = computed(() => buildFieldFormats(props.customFormats));
+      const runtime = computed(() => formats.value.choices.length
+        ? fieldRuntime({ ...fieldSchema, marks: { ...fieldSchema.marks, ...formats.value.marks } })
+        : defaultRuntime);
       // Directus echoes each input as HTML. Parsing our own echo can coalesce
       // adjacent text runs and look like an external replacement, clearing undo.
       let lastEmission;
-      const projection = computed(() => inspectFieldHTML(props.value ?? '', schema));
+      const projection = computed(() => inspectFieldHTML(props.value ?? '', runtime.value.schema));
       const revision = computed(() => props.comparisonMode && projection.value?.exact ? projection.value.doc : null);
       const reviewing = shallowRef(null);
       const accepted = shallowRef(null);
       const difference = computed(() => reviewing.value && changedRegion(props.value ?? '', fieldValue(reviewing.value.doc, reviewing.value.output) ?? ''));
-      watch([() => props.collection, () => props.primaryKey, () => props.field, () => props.value, canEdit], () => {
+      watch([() => props.collection, () => props.primaryKey, () => props.field, () => props.value, () => formats.value.key, canEdit], () => {
         accepted.value = null;
         reviewing.value = null;
       }, { flush: 'sync' });
       const incoming = computed(() => {
         if (props.comparisonMode) return null;
-        if (lastEmission && props.value === lastEmission.html) return lastEmission.doc;
+        if (lastEmission?.key === formats.value.key && props.value === lastEmission.html) return lastEmission.doc;
         lastEmission = undefined;
         const result = projection.value;
         return result && (result.exact || accepted.value === result) ? result.doc.toJSON() : null;
@@ -134,9 +141,9 @@ export default {
       }
       function publish(value) {
         if (applying || !canEdit.value) return;
-        const doc = schema.nodeFromJSON(value);
+        const doc = runtime.value.schema.nodeFromJSON(value);
         const html = fieldValue(doc);
-        lastEmission = { html, doc: value };
+        lastEmission = { html, doc: value, key: formats.value.key };
         emit('input', html);
       }
       return () => h('div', { class: ['fountain-directus-field', { 'fountain-directus-fullscreen': fullscreen.value }], ...options.attributes,
@@ -175,14 +182,14 @@ export default {
         ] : incoming.value ? [
           !props.nonEditable && h(FieldToolbar, {
             key: JSON.stringify([props.collection, props.primaryKey, props.field]),
-            editor: field.value?.editor, buttons: props.toolbar, disabled: !canEdit.value, fullscreen: fullscreen.value, visualAid: visualAid.value,
+            editor: field.value?.editor, buttons: props.toolbar, formats: formats.value.choices, disabled: !canEdit.value, fullscreen: fullscreen.value, visualAid: visualAid.value,
             onVisualaid: () => { visualAid.value = !visualAid.value; nextTick(() => field.value?.focus()); },
             onFullscreen: () => { fullscreen.value = !fullscreen.value; nextTick(() => field.value?.focus()); },
             onRefocus: () => field.value?.focus(), onSource: openSource, onLink: openLink, onImage: openImage,
             onMedia: () => { if (canEdit.value) selectedMedia.value = mediaTarget(field.value?.editor); },
           }),
           h(FountainDocumentField, {
-            ref: field, config, options, modelValue: incoming.value, readOnly: !canEdit.value, 'onUpdate:modelValue': publish,
+            key: formats.value.key, ref: field, config: runtime.value.config, options, modelValue: incoming.value, readOnly: !canEdit.value, 'onUpdate:modelValue': publish,
           }),
         ] : [
           h('div', { class: 'fountain-directus-stored' }, [

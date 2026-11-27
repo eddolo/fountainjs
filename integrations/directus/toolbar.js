@@ -143,7 +143,7 @@ export const toolbarOption = {
 
 export const FieldToolbar = defineComponent({
   name: 'FountainDirectusToolbar',
-  props: { editor: Object, buttons: Array, disabled: Boolean, fullscreen: Boolean, visualAid: Boolean },
+  props: { editor: Object, buttons: Array, formats: Array, disabled: Boolean, fullscreen: Boolean, visualAid: Boolean },
   emits: ['refocus', 'source', 'link', 'image', 'media', 'fullscreen', 'visualaid'],
   setup(props, { emit }) {
     const icon = resolveComponent('v-icon');
@@ -158,10 +158,33 @@ export const FieldToolbar = defineComponent({
     return () => {
       const configured = (props.buttons ?? defaultToolbar).flatMap(key => key === 'ltr rtl' ? ['ltr', 'rtl'] : [key]);
       const keys = [...new Set(configured)].filter(key => actions.has(key) || Object.hasOwn(alignmentChoices, key));
+      if (props.formats?.length) keys.push('styles');
       const alignKeys = keys.filter(key => Object.hasOwn(alignmentChoices, key));
       if (!showToolbar.value || !keys.length || !state.value) return null;
       return h('div', { class: 'fountain-directus-toolbar', role: 'group', 'aria-label': 'Rich text formatting' },
         [...keys.map(key => {
+          if (key === 'styles') {
+            const choices = [];
+            let group, items;
+            for (const format of props.formats) {
+              if (format.group && format.group !== group) {
+                items = [];
+                choices.push(h('optgroup', { label: format.group }, items));
+              }
+              group = format.group;
+              (group ? items : choices).push(h('option', { value: format.name }, format.title));
+            }
+            const active = props.formats.find(format => isMarkActive(props.editor, format.name));
+            return h('select', { key, 'aria-label': 'Styles', title: 'Styles', disabled: props.disabled, value: '',
+              onChange: ({ currentTarget }) => {
+                const choice = currentTarget.value;
+                currentTarget.value = '';
+                if (props.disabled || !props.formats.some(format => format.name === choice)) return;
+                toggleMark(props.editor, choice);
+                emit('refocus');
+              },
+            }, [h('option', { value: '', disabled: true }, active?.title ?? 'Styles'), ...choices]);
+          }
           if (key === 'forecolor' || key === 'backcolor') {
             const foreground = key === 'forecolor';
             const property = foreground ? 'color' : 'backgroundColor';

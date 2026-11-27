@@ -3,7 +3,7 @@ import { renderHTMLSourceFragment } from '../../src/core/exporters/html-exporter
 import { storedMediaFrame } from './media';
 import { renderDirectusTable } from './tables';
 import { renderFieldCode } from './code-block';
-import { renderFieldStyleRuns } from './fonts';
+import { renderFormattedRuns } from './custom-formats';
 import { htmlCommentSource } from '../../src/core/html-comment';
 import { parseFieldHTML } from './page-break';
 
@@ -39,7 +39,7 @@ export const directedTextBlocks = {
 };
 
 const directusProjection = {
-  renderInlineChildren: renderFieldStyleRuns,
+  renderInlineChildren: renderFormattedRuns,
   browserTextEntities: true,
   opaque: () => false,
   render(node) {
