@@ -18,7 +18,7 @@ export const fieldFontOption = {
   ] } },
 };
 
-const isFieldStyle = mark => mark.type.name === 'font_family' || mark.type.name === 'font_size' ||
+const isFieldStyle = mark => mark.type.name === 'font_family' || mark.type.name === 'font_size' || mark.type.name === 'directus_residual_style' ||
   (mark.type.name === 'text_color' || mark.type.name === 'highlight') && !!mark.attrs.fieldColor;
 
 // Directus stores a single outer textStyle span. Bold and other semantic marks
@@ -37,14 +37,15 @@ export function renderFieldStyleRuns(content, renderChild) {
     const size = child.marks.find(mark => mark.type.name === 'font_size')?.attrs.size;
     const foreground = fieldColorCSS(child.marks.find(mark => mark.type.name === 'text_color'));
     const background = fieldColorCSS(child.marks.find(mark => mark.type.name === 'highlight'));
-    if (!family && !size && !foreground && !background) {
+    const residual = child.marks.find(mark => mark.type.name === 'directus_residual_style')?.attrs.css;
+    if (!family && !size && !foreground && !background && !residual) {
       flush();
       output += renderChild(child, index);
       return;
     }
     const nextStyle = [background && 'background-color: ' + background + ';', foreground && 'color: ' + foreground + ';',
       family && 'font-family: ' + fontFamilyCSS(family).replaceAll(',', ', ') + ';',
-      size && 'font-size: ' + size + ';'].filter(Boolean).join(' ');
+      size && 'font-size: ' + size + ';', residual].filter(Boolean).join(' ');
     const nextLink = child.marks.find(mark => mark.type.name === 'link');
     if (nextStyle !== style || !(link === nextLink || (nextLink && link?.eq(nextLink)))) flush();
     style = nextStyle;

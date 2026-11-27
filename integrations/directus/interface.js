@@ -27,6 +27,7 @@ import { directedTextBlocks, inspectFieldHTML, serializeField as serialize } fro
 import { withContainerParagraphs } from './container-paragraphs';
 import { directusContainerNode } from './wrapper-elements';
 import { formLabelMarks, formNodes } from './form-elements';
+import { styleTagNode, withInlineStyleMarks, withStyledTextBlock } from './inline-styles';
 
 const fieldSchema = { ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...tableNodes, ...directedTextBlocks, ...imageNodes, code_block: fieldCodeBlock, directus_media:mediaNode, directus_page_break:pageBreakNode, html_container: directusContainerNode() }, marks: { ...StarterKit.schema.marks, ...fieldColors, link: directusLink, font_family: fontFamily, font_size: fontSize } };
 function fieldRuntime(spec) {
@@ -90,6 +91,9 @@ export default {
       { field: 'keepFormElements', name: '$t:interfaces.input-rich-text-html.keep_form_elements', type: 'boolean',
         schema: { default_value: false }, meta: { interface: 'boolean', width: 'half',
           note: '$t:interfaces.input-rich-text-html.keep_form_elements_note' } },
+      { field: 'keepInlineStyles', name: '$t:interfaces.input-rich-text-html.keep_inline_styles', type: 'boolean',
+        schema: { default_value: false }, meta: { interface: 'boolean', width: 'half',
+          note: 'Preserve supported text styles and keep stylesheet tags as source.' } },
       { field: 'keepLegacyEmphasisTags', name: '$t:interfaces.input-rich-text-html.keep_legacy_emphasis_tags', type: 'boolean',
         schema: { default_value: false }, meta: { interface: 'boolean', width: 'half',
           note: '$t:interfaces.input-rich-text-html.keep_legacy_emphasis_tags_note' } }] };
@@ -97,7 +101,7 @@ export default {
   component: defineComponent({
     name: 'FountainDirectusHTML',
     props: { toolbar: Array, extensions: Array, fountainMarks: [Array, String], customFormats: [Array, String], font: String, folder: String, value: String, disabled: Boolean, nonEditable: Boolean, comparisonMode: Boolean, autoSwitchToDraft: Boolean,
-      comparisonSide: String, collection: String, primaryKey: [String, Number], field: String, softLength: Number, keepLegacyEmphasisTags: Boolean, linkProtocols: Array, keepHtmlComments: Boolean, noContainerParagraphs: Boolean, keepWrapperElements: Boolean, keepLegacyAttributes: Boolean, keepFormElements: Boolean },
+      comparisonSide: String, collection: String, primaryKey: [String, Number], field: String, softLength: Number, keepLegacyEmphasisTags: Boolean, linkProtocols: Array, keepHtmlComments: Boolean, noContainerParagraphs: Boolean, keepWrapperElements: Boolean, keepLegacyAttributes: Boolean, keepFormElements: Boolean, keepInlineStyles: Boolean },
     emits: ['input', 'setFieldValue'],
     setup(props, { emit }) {
       const drawer = resolveComponent('v-drawer');
@@ -107,20 +111,27 @@ export default {
       const formats = computed(() => buildFieldFormats(props.customFormats, props.extensions, props.fountainMarks));
       const protocols = computed(() => fieldLinkProtocols(props.linkProtocols));
       const schemaKey = computed(() => JSON.stringify([formats.value.key, props.keepLegacyEmphasisTags, protocols.value,
-        props.keepHtmlComments, props.noContainerParagraphs, props.keepWrapperElements, props.keepLegacyAttributes, props.keepFormElements]));
+        props.keepHtmlComments, props.noContainerParagraphs, props.keepWrapperElements, props.keepLegacyAttributes, props.keepFormElements, props.keepInlineStyles]));
       const runtime = computed(() => {
         if (!formats.value.choices.length && !props.keepLegacyEmphasisTags && !protocols.value.length
           && !props.keepHtmlComments && !props.noContainerParagraphs && !props.keepWrapperElements
-          && !props.keepLegacyAttributes && !props.keepFormElements) return defaultRuntime;
+          && !props.keepLegacyAttributes && !props.keepFormElements && !props.keepInlineStyles) return defaultRuntime;
         const nodes = { ...fieldSchema.nodes, ...(protocols.value.length && createImageNodes(protocols.value)) };
         if (formats.value.choices.some(choice => choice.block)) Object.assign(nodes, withBlockFormats(nodes));
+        if (props.keepInlineStyles) {
+          nodes.paragraph = withStyledTextBlock(nodes.paragraph, 'paragraph');
+          nodes.heading = withStyledTextBlock(nodes.heading, 'heading');
+          nodes.directus_stylesheet = styleTagNode;
+        }
         if (props.noContainerParagraphs || props.keepWrapperElements)
           nodes.paragraph = withContainerParagraphs(nodes.paragraph, props.noContainerParagraphs, props.keepWrapperElements);
         if (props.keepWrapperElements) nodes.html_container = directusContainerNode(true);
         if (props.keepLegacyAttributes) Object.assign(nodes, createTableNodes(true), { directus_media: createMediaNode(true) });
-        return fieldRuntime({ ...fieldSchema, marks: { ...fieldSchema.marks, link: createDirectusLink(protocols.value),
+        const marks = { ...fieldSchema.marks, link: createDirectusLink(protocols.value),
           ...(props.keepLegacyEmphasisTags && legacyEmphasisMarks), ...formats.value.marks,
-          ...(props.keepFormElements && formLabelMarks) },
+          ...(props.keepFormElements && formLabelMarks) };
+        if (props.keepInlineStyles) Object.assign(marks, withInlineStyleMarks(marks));
+        return fieldRuntime({ ...fieldSchema, marks,
           nodes: { ...nodes, ...formats.value.nodes,
             ...(props.keepHtmlComments && commentNodes), ...(props.keepFormElements && formNodes(protocols.value)) } });
       });

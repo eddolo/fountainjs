@@ -8,6 +8,7 @@ import { htmlCommentSource } from '../../src/core/html-comment';
 import { parseFieldHTML } from './page-break';
 import { writeContainerParagraph } from './container-paragraphs';
 import { formSource, isFormNode, labelOf, renderFormLabel } from './form-elements';
+import { addInlineStyle, writeStyleTag } from './inline-styles';
 
 // Directus stores an explicit direction independently of CSS alignment.
 // Retain that distinction when importing bare directed paragraphs and headings.
@@ -80,10 +81,11 @@ function renderFieldInline(content, renderChild, mergeMarks) {
 const directusProjection = {
   renderInlineChildren: renderFieldInline,
   browserTextEntities: true,
-  opaque: isFormNode,
+  opaque: node => isFormNode(node) || node.type.name === 'directus_stylesheet',
   renderBlockChild: writeContainerParagraph,
   render(node) {
     if (isFormNode(node)) return formSource(node);
+    if (node.type.name === 'directus_stylesheet') return writeStyleTag(node);
     if (node.type.name === 'code_block') return renderFieldCode(node);
     if (node.type.name === 'table' && node.attrs.directusGrid)
       return renderDirectusTable(node, (block, index, cell) =>
@@ -98,11 +100,13 @@ const directusProjection = {
     if (node.attrs.directusAlignment && !node.attrs.layout && !node.attrs.emphasis && !node.attrs.directionGroup) {
       const { dir, style, 'data-fountain-align-explicit': explicit, ...rest } = attrs;
       const css = { style: style?.replace(/^text-align:(left|center|right|justify)$/, 'text-align: $1;') };
-      return node.attrs.directusDirectionFirst ? { ...rest, dir, ...css } : { ...rest, ...css, dir };
+      attrs = node.attrs.directusDirectionFirst ? { ...rest, dir, ...css } : { ...rest, ...css, dir };
     }
-    if (!node.attrs.directusImplicitAlignment || node.attrs.align !== 'start' || node.attrs.alignExplicit) return attrs;
-    const rest = attrs.style?.split(';').filter(part => part !== 'text-align:start').join(';');
-    return { ...attrs, style: rest || undefined };
+    if (node.attrs.directusImplicitAlignment && node.attrs.align === 'start' && !node.attrs.alignExplicit) {
+      const rest = attrs.style?.split(';').filter(part => part !== 'text-align:start').join(';');
+      attrs = { ...attrs, style: rest || undefined };
+    }
+    return addInlineStyle(attrs, node.type.spec.attrs?.directusInlineStyle && node.attrs.directusInlineStyle);
   },
 };
 

@@ -20,7 +20,8 @@ export const LinkDrawer = defineComponent({
       const authorTokens = String(attrs?.rel ?? '').split(/\s+/).filter(value => value && !['noopener', 'noreferrer'].includes(value));
       const rel = [...(form.newTab ? ['noopener', 'noreferrer'] : []), ...authorTokens].join(' ') || null;
       const href = form.href.trim();
-      const updated = remove ? null : { href, title: form.title, target: form.newTab ? '_blank' : null, rel };
+      const updated = remove ? null : { href, title: form.title, target: form.newTab ? '_blank' : null, rel,
+        ...(attrs?.directusInlineStyle && { directusInlineStyle: attrs.directusInlineStyle }) };
       if (writeLink(props.editor, props.range, updated, form.label || href)) close();
       else message.value = 'The field changed. Close this drawer and select the link again.';
     }
