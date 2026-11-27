@@ -254,6 +254,38 @@ it('deletes an inline range across a hard break without recreating the unselecte
   }
 });
 
+it('formats text across Outline paragraphs without replacing native text or comment marks', () => {
+  const room = new Y.Doc();
+  Y.applyUpdate(room, Buffer.from(baseline.nativeRoom.updateBase64, 'base64'));
+  const fragment = room.getXmlFragment('default');
+  const first = (fragment.get(1) as Y.XmlElement).get(0) as Y.XmlText;
+  const second = new Y.XmlText();
+  const paragraph = new Y.XmlElement('paragraph');
+  fragment.push([paragraph]);
+  paragraph.push([second]);
+  second.insert(0, 'Release notes.');
+  const originalComment = { id: '46304bcc-98e1-4ab9-9768-4d8c3df6c669', userId: '1808cd89-e516-4063-841d-c081cb7ddad6' };
+  first.format(6, 6, { 'comment--abcdabcd': originalComment });
+  const anchor = Y.createRelativePositionFromTypeIndex(first, 9);
+  const original: Node = readOutlineRoom(room);
+  const selection = Selection.range([1, 1], 0, [2, 0], 7);
+  const bold = outlineSchema.mark('strong');
+  const add = new Transaction(original, selection).addMarkRange([1, 1], 0, [2, 0], 7, bold);
+  const remove = new Transaction(add.doc, selection).removeMarkRange([1, 1], 0, [2, 0], 7, bold.type);
+  try {
+    expect(applyOutlineTransaction(room, add, 'fountain')).toBe(true);
+    expect(first.toDelta()[1].attributes).toEqual({ 'comment--abcdabcd': originalComment, strong: {} });
+    expect(second.toDelta()[0].attributes).toEqual({ strong: {} });
+    const retained = Y.createAbsolutePositionFromRelativePosition(anchor, room);
+    expect(retained?.type).toBe(first);
+    expect(retained?.index).toBe(9);
+    expect(applyOutlineTransaction(room, remove, 'fountain')).toBe(true);
+    expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(writeOutlineDocument(original));
+  } finally {
+    room.destroy();
+  }
+});
+
 it('commits multiline plain-text paste as one local Yjs transaction and keeps a leading anchor', () => {
   const room = new Y.Doc();
   Y.applyUpdate(room, Buffer.from(baseline.nativeRoom.updateBase64, 'base64'));

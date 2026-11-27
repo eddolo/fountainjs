@@ -30,6 +30,9 @@ const rangeEdits = process.argv.includes('--range-edits');
 if (rangeEdits) assert.ok(mounted && !permissions && !comments && !createComment, 'Use --range-edits with an installed candidate in its own run');
 const paste = process.argv.includes('--paste');
 if (paste) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits, 'Use --paste with an installed candidate in its own run');
+const formatting = process.argv.includes('--formatting');
+if (formatting) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste,
+  'Use --formatting with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -203,7 +206,74 @@ try {
     const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
-  if (paste) {
+  if (formatting) {
+    report.stage = 'create an existing comment on the text to be formatted';
+    const phrase = 'Ready for review.';
+    const comment = await author.api('comments.create', { documentId: document.id, anchorText: phrase, text: 'Keep this wording.' });
+    anchors.push({ id: comment.id, author: author.userId, text: phrase });
+    assert.deepEqual(await readAnchors(author), anchors);
+    const actor = await signIn();
+    const url = new URL(document.url, outline);
+    url.searchParams.set('editor', 'fountain');
+    await actor.page.goto(url.href);
+    const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    const paragraph = fountain.locator('.fountain-editor p');
+    await expect(paragraph).toHaveText(expected);
+    const controls = fountain.getByRole('group', { name: 'Text formatting' });
+    const bold = controls.getByRole('button', { name: 'Bold', exact: true });
+    const italic = controls.getByRole('button', { name: 'Italic', exact: true });
+    const underline = controls.getByRole('button', { name: 'Underline', exact: true });
+    await paragraph.click();
+    await actor.page.keyboard.press('Home');
+    for (const _character of phrase) await actor.page.keyboard.press('Shift+ArrowRight');
+    await expect.poll(() => actor.page.evaluate(() => document.getSelection()?.toString())).toBe(phrase);
+
+    report.stage = 'add and remove native text styling through the toolbar and keyboard';
+    await bold.click();
+    await expect(bold).toHaveAttribute('aria-pressed', 'true');
+    await expect(paragraph.locator('strong')).toHaveText(phrase);
+    await expect(editor.locator('p strong')).toHaveText(phrase, { timeout: 20_000 });
+    await actor.page.keyboard.press('Control+i');
+    await expect(italic).toHaveAttribute('aria-pressed', 'true');
+    await expect(paragraph.locator('em')).toHaveText(phrase);
+    await bold.click();
+    await expect(bold).toHaveAttribute('aria-pressed', 'false');
+    await expect(paragraph.locator('strong')).toHaveCount(0);
+    await underline.click();
+    await expect(underline).toHaveAttribute('aria-pressed', 'true');
+    await expect(paragraph.locator('u')).toHaveText(phrase);
+    await expect(editor.locator('p em')).toHaveText(phrase, { timeout: 20_000 });
+    assert.deepEqual(await readAnchors(author), anchors);
+
+    report.stage = 'type with an active bold mark and undo and redo the typed run';
+    await paragraph.click();
+    await actor.page.keyboard.press('Control+End');
+    await expect(bold).toHaveAttribute('aria-pressed', 'false');
+    await bold.click();
+    await expect(bold).toHaveAttribute('aria-pressed', 'true');
+    const typed = ' Follow-up.';
+    await actor.page.keyboard.type(typed);
+    await expect(paragraph.locator('strong')).toHaveText(typed.trim());
+    await expect(editor.locator('p strong')).toHaveText(typed.trim(), { timeout: 20_000 });
+    await actor.page.keyboard.press('Control+z');
+    await expect(paragraph).toHaveText(expected);
+    await expect(paragraph.locator('strong')).toHaveCount(0);
+    await actor.page.keyboard.press('Control+Shift+z');
+    expected += typed;
+    await expect(paragraph).toHaveText(expected);
+    await expect(paragraph.locator('strong')).toHaveText(typed.trim());
+    await expect.poll(() => hasEdit(author), { timeout: 30_000 }).toBe(true);
+    const final = (await read(author)).data.content.at(-1).content;
+    assert.equal(final[0].text, phrase);
+    assert.deepEqual(final[0].marks.map(mark => mark.type).sort(), ['comment', 'em', 'underline']);
+    assert.deepEqual(final.at(-1), { type: 'text', text: typed, marks: [{ type: 'strong' }] });
+    assert.deepEqual(await readAnchors(author), anchors);
+    await actor.page.screenshot({ path: join(out, 'fountain-inline-formatting.png') });
+    report.formatting = { selectionBoldItalicUnderline: true, boldRemovedIndependently: true,
+      typedBoldUndoRedo: true, existingCommentUnchanged: true };
+    await actor.context.close();
+  } else if (paste) {
     report.stage = 'seed the Outline document and prepare its browser clipboard';
     const prefix = 'Keep prefix. ';
     const selection = 'Replace this.';
@@ -783,9 +853,9 @@ try {
   report.savedAfterRestart = saved.data;
   assert.equal(saved.collectionId, collection.id);
   assert.deepEqual(saved.data, beforeRestart.data);
-  if (comments || createComment) {
+  if (comments || createComment || formatting) {
     assert.deepEqual(await readAnchors(reopened), anchors);
-    (comments ? report.comments : report.commentCreation).anchorsPreservedAfterRollback = true;
+    (comments ? report.comments : formatting ? report.formatting : report.commentCreation).anchorsPreservedAfterRollback = true;
   }
   // Capture the native room from this disposable database for adapter tests.
   assert.match(document.id, /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i);
@@ -800,7 +870,7 @@ try {
     const response = await reopened.page.goto(url.href);
     assert.equal(response?.status(), 200, 'Expected the saved document route to load');
     const savedParagraph = reopened.page.locator('.ProseMirror p').filter({ hasText: expected });
-    if (comments || createComment) await expect.poll(() => stockParagraphText(savedParagraph), { timeout: 20_000 }).toBe(expected);
+    if (comments || createComment || formatting) await expect.poll(() => stockParagraphText(savedParagraph), { timeout: 20_000 }).toBe(expected);
     else await expect(savedParagraph).toHaveText(expected, { timeout: 20_000 });
   } catch (error) {
     report.reopened = { path: new URL(reopened.page.url()).pathname,

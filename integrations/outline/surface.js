@@ -1,10 +1,10 @@
-import { EditorState, Plugin, ReplaceTextStep, createEditor, insertDocument } from '../../src/core';
+import { EditorState, Plugin, ReplaceTextStep, createEditor, insertDocument, isMarkActive, toggleMark } from '../../src/core';
 import { COLLABORATION_REMOTE_META, createCoreCollaborationExtension } from '../../src/extensions/collaboration-core';
 import { EditorView } from '../../src/view';
 import styles from '../../src/styles.css?inline';
 import { createOutlineCommentAnchor, outlineCommentSelection } from './comment-anchor';
 import { outlineSchema } from './document';
-import { OUTLINE_PASTE, createOutlineUndoManager, prepareOutlineTransaction, readOutlineRoom } from './room';
+import { OUTLINE_PASTE, createOutlineUndoManager, isOutlineInlineTyping, prepareOutlineTransaction, readOutlineRoom } from './room';
 
 export const buildId = __FOUNTAIN_OUTLINE_BUILD__;
 
@@ -25,6 +25,19 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   const owner = host.ownerDocument;
   const status = owner.createElement('output');
   status.setAttribute('aria-live', 'polite');
+  const formatting = owner.createElement('span');
+  formatting.className = 'fountain-outline-formatting';
+  formatting.setAttribute('role', 'group');
+  formatting.setAttribute('aria-label', 'Text formatting');
+  const formatButtons = [['strong', 'Bold', 'B'], ['em', 'Italic', 'I'], ['underline', 'Underline', 'U']].map(([mark, label, key]) => {
+    const button = owner.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.dataset.outlineFormat = mark;
+    button.setAttribute('aria-keyshortcuts', 'Control+' + key + ' Meta+' + key);
+    formatting.append(button);
+    return { mark, button };
+  });
   const comment = owner.createElement('button');
   comment.type = 'button';
   comment.className = 'fountain-outline-comment-action';
@@ -69,7 +82,8 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
         if (!apply) return;
         prepared.delete(transaction);
         const tracked = transaction.getMeta('addToHistory') !== false;
-        const standalone = !tracked || transaction.steps.some(step => !(step instanceof ReplaceTextStep));
+        const standalone = !tracked || (!isOutlineInlineTyping(transaction)
+          && transaction.steps.some(step => !(step instanceof ReplaceTextStep)));
         if (standalone) history.stopCapturing();
         apply(tracked ? origin : untrackedOrigin);
         if (standalone) history.stopCapturing();
@@ -101,7 +115,11 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   const unsubscribe = editor.subscribe((state, transaction) => {
     if (transaction.docChanged) publishCommentOrder(state.doc);
     if (transaction.docChanged || transaction.selectionSet) updateCommentAction();
+    if (transaction.docChanged || transaction.selectionSet || transaction.storedMarksSet) updateFormatting();
   });
+  function updateFormatting() {
+    for (const { mark, button } of formatButtons) button.setAttribute('aria-pressed', String(isMarkActive(editor, mark)));
+  }
   function updateCommentAction() {
     comment.hidden = !startComment;
     comment.disabled = !compatible || !connected || !outlineCommentSelection(editor.state.selection);
@@ -109,6 +127,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   function updateAccess() {
     editor.setEditable(compatible && connected && editable);
     updateCommentAction();
+    formatting.hidden = !editor.editable;
     status.removeAttribute('title');
     status.textContent = !compatible ? 'This Outline document contains content this editor cannot preserve.'
       : !connected ? 'Waiting for the Outline connection.'
@@ -147,11 +166,17 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   function keepSelection(event) {
     if (event.button === 0) event.preventDefault();
   }
+  function applyFormatting(event) {
+    const button = formatButtons.find(control => control.button === event.target);
+    if (button && editor.editable) toggleMark(editor, button.mark);
+  }
   function destroy() {
     surface.removeEventListener('click', handleCommentClick);
     surface.removeEventListener('keydown', handleCommentShortcut);
     comment.removeEventListener('mousedown', keepSelection);
     comment.removeEventListener('click', startSelectionComment);
+    formatting.removeEventListener('mousedown', keepSelection);
+    formatting.removeEventListener('click', applyFormatting);
     unsubscribe();
     onCommentOrder?.([]);
     view?.destroy();
@@ -174,8 +199,16 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       [data-fountain-outline-build] .fountain-outline-comment[data-outline-draft] {
         text-decoration-style: dashed;
       }
+      [data-fountain-outline-build] .fountain-outline-formatting:not([hidden]) {
+        display: inline-flex;
+        gap: .25rem;
+        margin-inline-start: .75rem;
+      }
       [data-fountain-outline-build] .fountain-outline-comment-action {
         margin-inline-start: .75rem;
+      }
+      [data-fountain-outline-build] .fountain-outline-comment-action,
+      [data-fountain-outline-build] .fountain-outline-formatting button {
         padding: .3rem .6rem;
         border: 1px solid currentColor;
         border-radius: .3rem;
@@ -183,16 +216,22 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
         font: inherit;
       }
       [data-fountain-outline-build] .fountain-outline-comment-action:disabled { opacity: .55; }
+      [data-fountain-outline-build] .fountain-outline-formatting button[aria-pressed="true"] {
+        background: color-mix(in srgb, currentColor 16%, transparent);
+      }
     `;
     owner.head.append(style);
-    host.replaceChildren(status, comment, surface);
+    host.replaceChildren(status, formatting, comment, surface);
     view = new EditorView(surface, editor);
     view.dom.setAttribute('aria-label', 'Fountain document body');
     surface.addEventListener('click', handleCommentClick);
     surface.addEventListener('keydown', handleCommentShortcut);
     comment.addEventListener('mousedown', keepSelection);
     comment.addEventListener('click', startSelectionComment);
+    formatting.addEventListener('mousedown', keepSelection);
+    formatting.addEventListener('click', applyFormatting);
     updateAccess();
+    updateFormatting();
     publishCommentOrder(doc);
     host.dataset.fountainOutlineBuild = buildId;
     return {

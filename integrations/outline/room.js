@@ -1,6 +1,8 @@
 import * as Y from 'yjs';
-import { ReplaceNodeStep, ReplaceRangeStep, ReplaceTextRangeStep, ReplaceTextStep, resolveDocumentPoint } from '../../src/core';
+import { AddMarkRangeStep, AddMarkStep, RemoveMarkRangeStep, RemoveMarkStep,
+  ReplaceNodeStep, ReplaceRangeStep, ReplaceTextRangeStep, ReplaceTextStep, resolveDocumentPoint } from '../../src/core';
 import { SplitNodeStep } from '../../src/core/transaction/split-node-step';
+import { getTextRangeSegments } from '../../src/core/transaction/path';
 import { hasSharedBlockLineage } from '../../src/core/schema/block-lineage';
 import { readOutlineDocument, writeOutlineDocument, writeOutlineNode } from './document';
 
@@ -120,9 +122,24 @@ function appendInline(block, content) {
   insertInline(block, at, content);
 }
 
+function inlineSegments(block, from, to) {
+  const segments = [];
+  let position = 0;
+  for (const [index, child] of block.toArray().entries()) {
+    const length = child instanceof Y.XmlText ? child.length : 1;
+    const start = Math.max(from - position, 0);
+    const end = Math.min(to - position, length);
+    if (end > start) segments.push({ child, index, start, length: end - start });
+    position += length;
+    if (position >= to) break;
+  }
+  if (position < to) throw new RangeError('The Outline inline range is missing');
+  return segments;
+}
+
 function prepareInlineReplacement(block, from, to, content = []) {
   const at = locateInline(block, from);
-  const deletions = [];
+  const deletions = inlineSegments(block, from, to).reverse();
   // Outline stores a line break as an XmlElement. Only the surviving text
   // in the interrupted XmlText has to move to a following native text node.
   const tailStart = at.offset + to - from;
@@ -131,26 +148,44 @@ function prepareInlineReplacement(block, from, to, content = []) {
       type: 'text', text: insert, attributes: attributes ?? {},
     })), tailStart)
     : [];
-  let position = 0;
-  for (const [index, child] of block.toArray().entries()) {
-    const length = child instanceof Y.XmlText ? child.length : 1;
-    const start = Math.max(from - position, 0);
-    const end = Math.min(to - position, length);
-    if (end > start) {
-      deletions.push(child instanceof Y.XmlText
-        ? () => child.delete(start, end - start)
-        : () => block.delete(index, 1));
-    }
-    position += length;
-    if (position >= to) break;
-  }
-  if (position < to) throw new RangeError('The Outline inline range is missing');
-  deletions.reverse();
   return () => {
-    for (const remove of deletions) remove();
+    for (const { child, index, start, length } of deletions) {
+      if (child instanceof Y.XmlText) child.delete(start, length);
+      else block.delete(index, 1);
+    }
     if (tail.length) at.text.delete(at.offset, at.text.length - at.offset);
     insertInline(block, at, [...content, ...tail]);
   };
+}
+
+const isMarkAddition = step => step instanceof AddMarkRangeStep || step instanceof AddMarkStep;
+const isMarkChange = step => isMarkAddition(step) || step instanceof RemoveMarkRangeStep || step instanceof RemoveMarkStep;
+
+function prepareMarkChanges(fragment, before, steps, commentKeys) {
+  const edits = [];
+  let document = before;
+  for (const step of steps) {
+    const adding = isMarkAddition(step);
+    const type = adding ? step.mark.type : step.markType;
+    if (type.name === 'outline_comment') throw new TypeError('Outline comment marks are managed by Outline');
+    const startPath = step.startPath ?? step.path, endPath = step.endPath ?? step.path;
+    for (const segment of getTextRangeSegments(document, startPath, step.from, endPath, step.to)) {
+      if (segment.from === segment.to) continue;
+      const marks = adding ? [step.mark] : segment.node.marks.filter(mark => mark.type === type);
+      if (!marks.length) continue;
+      const attributes = markAttributes(writeOutlineNode(segment.node.withMarks(marks)), commentKeys);
+      if (!adding) for (const key of Object.keys(attributes)) attributes[key] = null;
+      const path = segment.path.slice(0, -1), leaf = segment.path.at(-1);
+      const model = modelAt(document, path), block = roomAt(fragment, path);
+      const from = inlineOffset(model, leaf, segment.from);
+      for (const { child, start, length } of inlineSegments(block, from, from + segment.to - segment.from)) {
+        if (!(child instanceof Y.XmlText)) throw new TypeError('Outline formatting must refer to native text');
+        edits.push(() => child.format(start, length, attributes));
+      }
+    }
+    document = step.apply(document);
+  }
+  return () => { for (const edit of edits) edit(); };
 }
 
 function prepareTextRange(fragment, before, step, commentKeys) {
@@ -331,6 +366,14 @@ function preparePaste(fragment, transaction, commentKeys) {
   };
 }
 
+export function isOutlineInlineTyping(transaction) {
+  const [step] = transaction.steps;
+  const selection = transaction.originalSelection;
+  return transaction.steps.length === 1 && step instanceof ReplaceNodeStep && step.content.length > 0
+    && !transaction.getMeta(OUTLINE_PASTE) && selection.kind === 'text' && selection.isCollapsed
+    && same(selection.path, step.path) && step.content.every(node => node.isText);
+}
+
 export function prepareOutlineTransaction(room, transaction) {
   if (!transaction.docChanged) return;
   const before = transaction.originalDoc;
@@ -348,9 +391,11 @@ export function prepareOutlineTransaction(room, transaction) {
   let apply;
   if (range)
     apply = prepareTextRange(fragment, before, range, commentKeys);
+  else if (transaction.steps.every(isMarkChange))
+    apply = prepareMarkChanges(fragment, before, transaction.steps, commentKeys);
   else if (transaction.steps.length === 1 && first instanceof SplitNodeStep)
     apply = prepareSplit(fragment, before, transaction.doc, first, commentKeys);
-  else if (transaction.getMeta(OUTLINE_PASTE) === true
+  else if (transaction.getMeta(OUTLINE_PASTE) === true || isOutlineInlineTyping(transaction)
     || (transaction.steps.some(step => step instanceof SplitNodeStep)
       && transaction.steps.every(step => step instanceof SplitNodeStep || step instanceof ReplaceTextStep
         || step instanceof ReplaceTextRangeStep || step instanceof ReplaceRangeStep)))
