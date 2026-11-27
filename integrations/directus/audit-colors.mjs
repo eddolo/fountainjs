@@ -73,13 +73,13 @@ export async function checkColors({ api, collection, selectInterface, openItem, 
   const input = custom.locator('input:not([type=color])');
   await input.click();
   await input.pressSequentially('#264B73');
-  await expect(notes.locator('span')).toHaveCSS('color', 'rgb(38, 75, 115)');
+  await expect(notes.locator('span[style*=color]')).toHaveCSS('color', 'rgb(38, 75, 115)');
   await input.press('Tab');
   await dismiss(changed.page);
   await history.getByRole('button', { name: 'Undo' }).click();
-  await expect(notes.locator('span')).toHaveCount(0);
+  await expect(notes.locator('span[style*=color]')).toHaveCount(0);
   await history.getByRole('button', { name: 'Redo' }).click();
-  await expect(notes.locator('span')).toHaveCSS('color', 'rgb(38, 75, 115)');
+  await expect(notes.locator('span[style*=color]')).toHaveCSS('color', 'rgb(38, 75, 115)');
   await changed.page.keyboard.press('Control+s');
   await expect.poll(() => body(results.stock.id)).not.toBe(results.stock.saved);
   results.cleared = await body(results.stock.id);
