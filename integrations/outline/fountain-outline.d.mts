@@ -18,6 +18,7 @@ interface Options extends Partial<Access> {
   uploadAttachment?: (file: File) => Promise<string>;
   getVideoDimensions?: (file: File) => Promise<{ width: number; height: number } | undefined>;
   allowPdfPreviews?: boolean;
+  createChecklistId?: () => string;
   openComment?: (id: string) => void;
   onCommentOrder?: (ids: string[]) => void;
   onBodyEmptyChange?: (empty: boolean) => void;

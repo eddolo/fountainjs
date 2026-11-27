@@ -77,6 +77,7 @@ export function FountainDocumentBody({
         nonce: node.ownerDocument.querySelector<HTMLScriptElement>("script[nonce]")?.nonce,
         openComment: (id) => openComment.current?.(id),
         allowPdfPreviews: !embedsDisabled,
+        createChecklistId: uuidv4,
         getVideoDimensions: FileHelper.getVideoDimensions,
         uploadAttachment: async (file) => {
           const upload = file.type ? file : new File([file], file.name, { type: "application/octet-stream" });

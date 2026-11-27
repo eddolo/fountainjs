@@ -82,6 +82,9 @@ if (attachmentsWorkflow) assert.ok(mounted && !permissions && !comments && !crea
 const videosWorkflow = process.argv.includes('--videos');
 if (videosWorkflow) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation && !findAndReplace && !codeFences && !tables && !imagesWorkflow && !attachmentsWorkflow,
   'Use --videos with an installed candidate in its own run');
+const checklistsWorkflow = process.argv.includes('--checklists');
+if (checklistsWorkflow) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation && !findAndReplace && !codeFences && !tables && !imagesWorkflow && !attachmentsWorkflow && !videosWorkflow,
+  'Use --checklists with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -305,7 +308,19 @@ try {
   const tableTemplate = tables && await author.api('templates.create', { title: 'Handoff table template', data: { type: 'doc', content: [
     sampleParagraph('Release checklist'), tableFixture, sampleParagraph('Table notes remain.'),
   ] } });
-  const fixtureTemplate = codeTemplate || tableTemplate;
+  const outerChecklistId = randomUUID(), nestedChecklistId = randomUUID();
+  const task = (value, checked, ...nested) => ({
+    type: 'checkbox_item', attrs: { checked }, content: [sampleParagraph(value), ...nested],
+  });
+  const checklist = (id, ...content) => ({ type: 'checkbox_list', attrs: { id }, content });
+  const checklistTemplate = checklistsWorkflow && await author.api('templates.create', { title: 'Release checklist template', data: {
+    type: 'doc', content: [
+      checklist(outerChecklistId, task('Prepare release', true), task('Verify package', false,
+        checklist(nestedChecklistId, task('Check license', true)))),
+      sampleParagraph('Follow-on task'), sampleParagraph('Task notes remain.'),
+    ],
+  } });
+  const fixtureTemplate = codeTemplate || tableTemplate || checklistTemplate;
   const document = await author.api('documents.create', {
     title: templateInsertion ? '' : 'Release handoff',
     ...(fixtureTemplate ? { templateId: fixtureTemplate.id }
@@ -370,7 +385,75 @@ try {
     const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
-  if (videosWorkflow) {
+  if (checklistsWorkflow) {
+    report.stage = 'toggle a native checkbox from Fountain and compare with stock Outline';
+    expected = 'Task notes remain.';
+    assert.deepEqual((await read(author)).data, checklistTemplate.data);
+    const actor = await signIn();
+    const url = new URL(document.url, outline);
+    await author.page.goto(url.href);
+    const stock = author.page.locator('.ProseMirror[contenteditable=true]');
+    const stockCheck = label => stock.getByRole('checkbox', { name: label, exact: true });
+    await expect(stockCheck('Prepare release')).toHaveAttribute('aria-checked', 'true');
+    url.searchParams.set('editor', 'fountain');
+    await actor.page.goto(url.href);
+    const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    const body = fountain.locator('.fountain-editor');
+    const check = label => body.getByRole('checkbox', { name: label, exact: true });
+    const prepare = check('Prepare release');
+    await expect(prepare).toBeChecked();
+    await prepare.click();
+    await expect(prepare).not.toBeChecked();
+    await expect(stockCheck('Prepare release')).toHaveAttribute('aria-checked', 'false');
+    await body.getByText('Prepare release', { exact: true }).click();
+    await actor.page.keyboard.press('Control+Enter');
+    await expect(prepare).toBeChecked();
+    await actor.page.keyboard.press('Control+z');
+    await expect(stockCheck('Prepare release')).toHaveAttribute('aria-checked', 'false');
+    await actor.page.keyboard.press('Control+Shift+z');
+    await expect(stockCheck('Prepare release')).toHaveAttribute('aria-checked', 'true');
+
+    report.stage = 'split, indent, and outdent a task while preserving existing checklist identities';
+    await body.getByText('Prepare release', { exact: true }).click();
+    await actor.page.keyboard.press('End');
+    await actor.page.keyboard.press('Enter');
+    await actor.page.keyboard.insertText('Publish release');
+    await expect(check('Publish release')).not.toBeChecked();
+    await expect(stockCheck('Publish release')).toHaveAttribute('aria-checked', 'false');
+    // Close the stock document so it cannot supply IDs for newly created lists.
+    await author.page.goto(outline + '/');
+    await actor.page.keyboard.press('Tab');
+    const nativeList = async () => (await read(actor)).data.content[0];
+    await expect.poll(async () => (await nativeList()).content[0].content[1]?.attrs?.id, { timeout: 30_000 })
+      .toMatch(/^[0-9a-f-]{36}$/i);
+    const addedNested = (await nativeList()).content[0].content[1];
+    assert.notEqual(addedNested.attrs.id, outerChecklistId);
+    assert.notEqual(addedNested.attrs.id, nestedChecklistId);
+    assert.deepEqual(addedNested.content, [task('Publish release', false)]);
+    await actor.page.keyboard.press('Shift+Tab');
+    const expectedList = checklist(outerChecklistId, task('Prepare release', true), task('Publish release', false),
+      task('Verify package', false, checklist(nestedChecklistId, task('Check license', true))));
+    await expect.poll(nativeList, { timeout: 30_000 }).toEqual(expectedList);
+    await expect(check('Check license')).toBeChecked();
+
+    report.stage = 'create a new checklist from the toolbar without stock ID repair';
+    await body.getByText('Follow-on task', { exact: true }).click();
+    await fountain.getByRole('button', { name: 'Task list', exact: true }).click();
+    await expect(check('Follow-on task')).not.toBeChecked();
+    await expect.poll(async () => (await read(actor)).data.content[1].attrs?.id, { timeout: 30_000 })
+      .toMatch(/^[0-9a-f-]{36}$/i);
+    const newList = (await read(actor)).data.content[1];
+    assert.notEqual(newList.attrs.id, outerChecklistId);
+    assert.notEqual(newList.attrs.id, addedNested.attrs.id);
+    assert.deepEqual((await read(actor)).data, { type: 'doc', content: [
+      expectedList, checklist(newList.attrs.id, task('Follow-on task', false)), sampleParagraph(expected),
+    ] });
+    await actor.page.screenshot({ path: join(out, 'fountain-outline-checklists.png') });
+    report.checklists = { existingIdsPreserved: true, pointerAndKeyboardToggle: true, stockSawChecksLive: true, checkUndoRedo: true,
+      splitProducesUncheckedItem: true, indentAndOutdent: true, newIdsWithoutStockEditor: true };
+    await actor.context.close();
+  } else if (videosWorkflow) {
     report.stage = 'upload a real WebM from the stock Outline Video command';
     const fixture = await readFile(new URL('../../tests/fixtures/directus-motion.webm', import.meta.url));
     const savedVideos = async actor => (await read(actor)).data.content.filter(node => node.type === 'video');
@@ -2326,6 +2409,12 @@ try {
       await expect(stockVideos).toHaveCount(2);
       await playVideo(stockVideos.first());
       report.videos.fountainUploadPlayedAfterRollback = true;
+    }
+    if (checklistsWorkflow) {
+      const checkboxes = reopened.page.locator('.ProseMirror').getByRole('checkbox');
+      await expect(checkboxes).toHaveCount(5);
+      await expect(checkboxes.first()).toHaveAttribute('aria-checked', 'true');
+      report.checklists.stockReopenedNativeChecklist = true;
     }
     if (templateInsertion) {
       report.stage = 'compare template discovery in stock Outline after rollback';

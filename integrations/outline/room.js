@@ -64,6 +64,7 @@ const roomAt = (fragment, path) => path.reduce((parent, index) => parent?.get(in
 const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 const proseBlock = node => node.type.name === 'paragraph' || node.type.name === 'heading';
 const textBlock = node => proseBlock(node) || node.type.name === 'code_block';
+const listItem = node => node.type.name === 'list_item' || node.type.name === 'task_item';
 export const OUTLINE_PASTE = 'outline:paste';
 export const OUTLINE_REVISION = 'outline:revision';
 
@@ -318,7 +319,7 @@ function prepareSplit(fragment, before, after, step, commentKeys) {
   const index = step.path.at(-1);
   const source = modelAt(before, step.path);
   const next = modelAt(after, [...parentPath, index + 1]);
-  const inList = source.type.name === 'list_item' && next.type.name === 'list_item' && step.splitPath.length === 2;
+  const inList = listItem(source) && next.type === source.type && step.splitPath.length === 2;
   const [blockIndex, textIndex] = inList ? step.splitPath : [undefined, step.splitPath[0]];
   const block = inList ? source.child(blockIndex) : source;
   if ((!inList && step.splitPath.length !== 1) || !proseBlock(block) || !proseBlock(inList ? next.child(0) : next))
@@ -345,7 +346,7 @@ function prepareJoin(fragment, before, first, second, commentKeys) {
   const source = modelAt(before, first.path);
   const removed = modelAt(before, second.path);
   const result = first.content[0];
-  const inList = source.type.name === 'list_item' && removed.type.name === 'list_item';
+  const inList = listItem(source) && removed.type === source.type;
   const blockIndex = inList ? source.content.findLastIndex(textBlock) : 0;
   const left = inList ? source.content[blockIndex] : source;
   const right = inList ? removed.content[0] : removed;
@@ -465,7 +466,7 @@ function prepareBlockTypes(fragment, before, after, steps, commentKeys) {
   return () => updates.forEach(update => update?.());
 }
 
-const listNode = node => ['bullet_list', 'ordered_list', 'list_item'].includes(node.type.name);
+const listNode = node => ['bullet_list', 'ordered_list', 'task_list'].includes(node.type.name) || listItem(node);
 const nodeIdentity = node => blockLineage(node) ?? node;
 
 function prepareBlockChildren(parent, start, previous, content, commentKeys, updateRetainedText) {
@@ -616,7 +617,7 @@ export function prepareOutlineTransaction(room, transaction) {
   else if (transaction.steps.every(step => step instanceof SetBlockTypeStep))
     apply = prepareBlockTypes(fragment, before, transaction.doc, transaction.steps, commentKeys);
   else if (transaction.steps.length === 1 && first instanceof SetNodeAttrsStep
-    && ['code_block', 'outline_image', 'outline_attachment', 'outline_video'].includes(modelAt(before, first.path).type.name)) {
+    && ['code_block', 'outline_image', 'outline_attachment', 'outline_video', 'task_item'].includes(modelAt(before, first.path).type.name)) {
     const original = modelAt(before, first.path);
     const parentPath = first.path.slice(0, -1);
     const from = original.type.isInline ? inlineOffset(modelAt(before, parentPath), first.path.at(-1), 0) : 0;
@@ -631,10 +632,17 @@ export function prepareOutlineTransaction(room, transaction) {
   }
   else if (transaction.steps.length === 1 && first instanceof SplitNodeStep)
     apply = prepareSplit(fragment, before, transaction.doc, first, commentKeys);
-  else if (transaction.steps.length === 1 && first instanceof RestructureChildrenStep
-    && [...first.before, ...first.content].some(listNode))
-    apply = prepareBlockChildren(roomAt(fragment, first.parentPath), first.from, first.before, first.content, commentKeys);
-  else if (transaction.getMeta(OUTLINE_PASTE) === true || isOutlineInlineTyping(transaction)
+  else if (first instanceof RestructureChildrenStep && [...first.before, ...first.content].some(listNode)
+    && transaction.steps.slice(1).every(step => step instanceof SetNodeAttrsStep
+      && modelAt(transaction.doc, step.path).type.name === 'task_list'
+      && Object.keys(step.attrs).length === 1 && Object.hasOwn(step.attrs, 'outlineChecklistId'))) {
+    if (transaction.steps.length === 1)
+      apply = prepareBlockChildren(roomAt(fragment, first.parentPath), first.from, first.before, first.content, commentKeys);
+    else {
+      const { path, start, old, next } = changedSiblings(before, transaction.doc);
+      apply = prepareBlockChildren(roomAt(fragment, path), start, old, next, commentKeys);
+    }
+  } else if (transaction.getMeta(OUTLINE_PASTE) === true || isOutlineInlineTyping(transaction)
     || (transaction.steps.some(step => step instanceof SplitNodeStep)
       && transaction.steps.every(step => step instanceof SplitNodeStep || step instanceof ReplaceTextStep
         || step instanceof ReplaceTextRangeStep || step instanceof ReplaceRangeStep)))

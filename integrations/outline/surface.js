@@ -1,5 +1,5 @@
-import { EditorState, NodeSelection, Plugin, ReplaceTextStep, createEditor, insertBlock, insertDocument,
-  isMarkActive, setBlockType, setNodeAttributes, toggleList, toggleMark } from '../../src/core';
+import { EditorState, NodeSelection, Plugin, ReplaceTextStep, createEditor, indentListItem, insertBlock, insertDocument,
+  isMarkActive, outdentListItem, setBlockType, setNodeAttributes, toggleList, toggleMark, toggleTaskItem } from '../../src/core';
 import { COLLABORATION_REMOTE_META, createCoreCollaborationExtension } from '../../src/extensions/collaboration-core';
 import { createSyntaxHighlightPlugin } from '../../src/extensions/plugins/syntax-highlight';
 import { insertInlineAtom } from '../../src/extensions/inline-atom';
@@ -18,24 +18,26 @@ import { createOutlineVideoControls } from './video-controls';
 export const buildId = __FOUNTAIN_OUTLINE_BUILD__;
 const codeHighlight = createSyntaxHighlightPlugin({ lineNumbers: false });
 
-function withoutCopiedComments(node) {
+function copyOutlineContent(node, newChecklistId) {
   if (node.type.name === 'outline_image' && node.attrs.assetMarks?.some(mark => mark.type === 'comment'))
     return node.withAttrs({ ...node.attrs, assetMarks: node.attrs.assetMarks.filter(mark => mark.type !== 'comment') });
   if (node.marks.some(mark => mark.type.name === 'outline_comment'))
     return node.withMarks(node.marks.filter(mark => mark.type.name !== 'outline_comment'));
-  const children = node.content.map(withoutCopiedComments);
-  return children.some((child, index) => child !== node.content[index]) ? node.copy(children) : node;
+  const children = node.content.map(child => copyOutlineContent(child, newChecklistId));
+  const copy = children.some((child, index) => child !== node.content[index]) ? node.copy(children) : node;
+  return node.type.name === 'task_list' ? copy.withAttrs({ ...copy.attrs, outlineChecklistId: newChecklistId() }) : copy;
 }
 
 /** Mount Fountain over an existing Outline document. The caller owns the room and connection. */
 export function mountOutlineRoom(host, { room, editable = false, connected = true, nonce, openComment, onCommentOrder, onBodyEmptyChange,
-  uploadAttachment, getVideoDimensions, allowPdfPreviews = false }) {
+  uploadAttachment, getVideoDimensions, allowPdfPreviews = false, createChecklistId }) {
   const doc = readOutlineRoom(room);
   const origin = Symbol('fountain-outline');
   const untrackedOrigin = Symbol('fountain-outline-untracked');
   const history = createOutlineUndoManager(room, origin);
   const fragment = room.getXmlFragment('default');
   const owner = host.ownerDocument;
+  const newChecklistId = createChecklistId ?? (() => owner.defaultView.crypto.randomUUID());
   const status = owner.createElement('output');
   status.setAttribute('aria-live', 'polite');
   const formatting = owner.createElement('span');
@@ -69,7 +71,8 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     blockStyle.append(option);
   }
   blockFormatting.append(blockStyle);
-  const listButtons = [['bullet', 'bullet_list', 'Bulleted list'], ['ordered', 'ordered_list', 'Numbered list']].map(([kind, type, label]) => {
+  const listButtons = [['bullet', 'bullet_list', 'Bulleted list'], ['ordered', 'ordered_list', 'Numbered list'],
+    ['task', 'task_list', 'Task list']].map(([kind, type, label]) => {
     const button = owner.createElement('button');
     button.type = 'button';
     button.textContent = label;
@@ -93,7 +96,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   wrap.type = 'button';
   wrap.textContent = 'Wrap code';
   codeControls.append(languageLabel, wrap);
-  let selectedCode;
+  let selectedCode, selectedTask;
   const comment = owner.createElement('button');
   comment.type = 'button';
   comment.className = 'fountain-outline-comment-action';
@@ -109,8 +112,16 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     props: {
       handleKeyDown(activeEditor, event) {
         const { selection } = activeEditor.state;
-        if (!selectedCode || event.isComposing || event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey
-          || selection.kind !== 'text' || !selection.isCollapsed) return false;
+        if (event.isComposing || event.altKey || selection.kind !== 'text' || !selection.isCollapsed) return false;
+        const modifier = event.ctrlKey || event.metaKey;
+        if (selectedTask && !modifier && event.key === 'Tab')
+          return withChecklistIds(() => event.shiftKey ? outdentListItem(activeEditor) : indentListItem(activeEditor));
+        if (selectedTask && event.key === 'Enter' && !event.shiftKey) {
+          if (modifier) return toggleTaskItem(activeEditor);
+          if (selectedTask.childCount === 1 && !selectedTask.textContent)
+            return withChecklistIds(() => outdentListItem(activeEditor));
+        }
+        if (!selectedCode || event.key !== 'Enter' || event.shiftKey || modifier) return false;
         const { node } = selectedCode;
         const last = node.content.at(-1);
         if (selection.path.at(-1) !== node.childCount - 1 || selection.from !== last?.text.length
@@ -118,7 +129,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
         return insertOutlineBlock('paragraph');
       },
       handlePasteDocument(activeEditor, document, transfer) {
-        if (!insertDocument(activeEditor, transfer.move ? document : withoutCopiedComments(document))) return false;
+        if (!insertDocument(activeEditor, transfer.move ? document : copyOutlineContent(document, newChecklistId))) return false;
         return activeEditor.dispatch(activeEditor.createTransaction().setMeta(OUTLINE_PASTE, true).setMeta('force', true));
       },
     },
@@ -240,20 +251,22 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   function updateFormatting() {
     const { doc, selection } = editor.state;
     const getBlockContext = path => {
-      let node = doc, list, style, code;
+      let node = doc, list, style, code, task;
       for (const [depth, index] of path.entries()) {
         node = node.content[index];
         if (!node) break;
         if (node.type.name === 'heading') style = 'heading-' + node.attrs.level;
         else if (node.type.name === 'paragraph') style = 'paragraph';
-        else if (node.type.name === 'bullet_list' || node.type.name === 'ordered_list') list = node;
+        else if (node.type.name === 'bullet_list' || node.type.name === 'ordered_list' || node.type.name === 'task_list') list = node;
+        else if (node.type.name === 'task_item') task = node;
         else if (node.type.name === 'code_block') code = { node, path: path.slice(0, depth + 1) };
       }
-      return { list, style, code };
+      return { list, style, code, task };
     };
     const start = getBlockContext(selection.nodePath ?? selection.path);
     const end = getBlockContext(selection.nodePath ?? selection.endPath);
     selectedCode = start.code && start.code.node === end.code?.node ? start.code : undefined;
+    selectedTask = start.list?.type.name === 'task_list' && start.task === end.task ? start.task : undefined;
     for (const { mark, button } of formatButtons) {
       button.disabled = Boolean(start.code || end.code);
       button.setAttribute('aria-pressed', String(isMarkActive(editor, mark)));
@@ -350,7 +363,21 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   }
   function applyListStyle(event) {
     const list = listButtons.find(control => control.button === event.target);
-    if (list && editor.editable && toggleList(editor, list.kind, 'list')) view.focus();
+    if (list && editor.editable && withChecklistIds(() => toggleList(editor, list.kind, 'list'))) view.focus();
+  }
+  function withChecklistIds(action) {
+    return editor.runCommandBatch(() => {
+      if (!action()) return false;
+      const transaction = editor.createTransaction();
+      const seen = new Set();
+      editor.state.doc.descendants((node, path) => {
+        if (node.type.name !== 'task_list') return;
+        const id = node.attrs.outlineChecklistId;
+        if (!id || seen.has(id)) transaction.setNodeAttrs(path, { outlineChecklistId: newChecklistId() });
+        else seen.add(id);
+      });
+      return !transaction.docChanged || editor.dispatch(transaction);
+    });
   }
   function keepListSelection(event) {
     if (event.target === addCode || listButtons.some(({ button }) => button === event.target)) keepSelection(event);
@@ -539,7 +566,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       insertTemplate(value) {
         if (!editor.editable) return false;
         try {
-          const template = withoutCopiedComments(readOutlineDocument(value));
+          const template = copyOutlineContent(readOutlineDocument(value), newChecklistId);
           const applied = editor.runCommandBatch(() => insertDocument(editor, template)
             && editor.dispatch(editor.createTransaction().setMeta(OUTLINE_PASTE, true).setMeta('force', true)));
           if (applied) view.focus();

@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { EditorState, Selection, Transaction, addTableRow, createEditor, deleteTable, indentListItem, insertDocument, insertPlainText,
-  joinBackward, outdentListItem, replaceAllText, resizeTableColumn, setNodeAttributes, splitBlock, textPointToPosition, type Node } from '../src';
+  joinBackward, outdentListItem, replaceAllText, resizeTableColumn, setNodeAttributes, splitBlock, textPointToPosition,
+  toggleTaskItem, type Node } from '../src';
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
 import { outlineSchema, readOutlineDocument, writeOutlineDocument } from '../integrations/outline/document.js';
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
@@ -652,6 +653,42 @@ it('updates a native Outline video caption and dimensions without replacing the 
     expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(writeOutlineDocument(editor.state.doc));
     const unsafe = outlineSchema.node('outline_video', { title: 'Video', src: 'javascript:alert(1)' });
     expect(JSON.stringify(unsafe.type.spec.toDOM(unsafe))).not.toContain('javascript:');
+  } finally {
+    editor.destroy();
+    room.destroy();
+  }
+});
+
+it('checks and splits a native checklist item while retaining its list ID and leading native text', () => {
+  const room = new Y.Doc();
+  const fragment = room.getXmlFragment('default');
+  const list = new Y.XmlElement('checkbox_list'), item = new Y.XmlElement('checkbox_item');
+  const paragraph = new Y.XmlElement('paragraph'), text = new Y.XmlText();
+  room.transact(() => {
+    fragment.push([list]);
+    list.setAttribute('id', '1808cd89-e516-4063-841d-c081cb7ddad6');
+    list.push([item]);
+    item.push([paragraph]);
+    paragraph.push([text]);
+    text.insert(0, 'Confirm release');
+  });
+  const initial: Node = readOutlineRoom(room);
+  const editor = createEditor({ schema: outlineSchema.spec, state: EditorState.create({
+    schema: outlineSchema, doc: initial, selection: Selection.cursor([0, 0, 0, 0], 8),
+  }), onUpdate(_state, transaction) { applyOutlineTransaction(room, transaction, 'checklist'); } });
+  try {
+    expect(toggleTaskItem(editor, true)).toBe(true);
+    expect(splitBlock(editor)).toBe(true);
+    expect(fragment.get(0)).toBe(list);
+    expect(list.get(0)).toBe(item);
+    expect(paragraph.get(0)).toBe(text);
+    const result = writeOutlineDocument(readOutlineRoom(room));
+    expect(result.content[0].attrs.id).toBe('1808cd89-e516-4063-841d-c081cb7ddad6');
+    expect(result.content[0].content).toEqual([
+      { type: 'checkbox_item', attrs: { checked: true }, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Confirm ' }] }] },
+      { type: 'checkbox_item', attrs: { checked: false }, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'release' }] }] },
+    ]);
+    expect(result).toEqual(writeOutlineDocument(editor.state.doc));
   } finally {
     editor.destroy();
     room.destroy();
