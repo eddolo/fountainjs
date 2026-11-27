@@ -400,10 +400,16 @@ Check the field’s existing interface options before switching it to Fountain.
 | `keepWrapperElements` | Verified for the nested layout workflow below. Enable **Layout Tags** to keep `div`, `aside`, `header`, `footer`, `nav` and `main`. |
 | `noContainerParagraphs` | Verified for the mixed list, quote and table workflow below. Keep this setting enabled when switching a field that already uses it. |
 | `extensionOptions` | Open. The tested contributed mark and callout use explicit Fountain bindings. Field-specific settings for installed Directus extensions need a matching binding and verification. |
-| `imageToken` | Open. Projects relying on a configured asset token need matching image and media URL behavior. The file-picker checks cover the signed-in account’s permissions. |
+| `imageToken` | Verified for image and audio inserted from the file library. The setting applies to Directus asset URLs in drawer previews and new library inserts. |
 | Per-file permission rules | Needs verification on a Directus instance with the Custom Rules entitlement. The local permission results above cover collection-level file access. |
 
 Directus itself treats the earlier `tinymceOverrides` setting as deprecated and ignores it. [Pinned field behavior](https://github.com/directus/directus/blob/3e3bdddd20bc5f80200452d2b1aad4e3029c95e4/app/src/interfaces/input-rich-text-html/input-rich-text-html.vue)
+
+### Use the configured asset access token
+
+Keep the field's existing **Image Token** setting when switching to Fountain. It applies to both the Image and Media drawers, including audio. A newly inserted library asset carries the configured token in its saved URL, where readers of the field's HTML can see it. Editing the field does not rewrite previously stored URLs. Drawer previews use the current setting for absolute asset URLs on the configured Directus origin and API path. External URLs and pasted embeds keep their own sources.
+
+On Directus 12.7.0 in desktop Chromium, both editors previewed a private image and audio file picked from the library and saved identical HTML. The saved URLs returned HTTP 200 with the disposable read-only token and HTTP 403 without it. Run `node integrations/directus/audit-stock.mjs --asset-token` after building the extension. [Build identities and access results](../../artifacts/directus-handover/25a7b2f2-6588-4c7a-a663-fd38d6b3cc01/report.json)
 
 ### Keep existing paragraph wrappers during migration
 
