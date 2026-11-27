@@ -450,8 +450,11 @@ try {
     await stockInline.locator('.math-render').click();
     const stockSource = stockInline.locator('.math-src .ProseMirror');
     await expect(stockSource).toBeVisible();
-    await author.page.keyboard.press('End');
-    await author.page.keyboard.insertText('+y');
+    await stockSource.click();
+    await expect(stockSource).toBeFocused();
+    await stockSource.press('End');
+    await author.page.keyboard.type('+y');
+    await expect(stockSource).toHaveText('x^2+y');
     await expect(inlineInput).toHaveValue('x^2+y');
     await expect(inlineInput).toBeFocused();
     await inlineInput.press('End');
