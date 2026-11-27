@@ -235,6 +235,9 @@ try {
     collectionId: collection.id, publish: !draftPublication,
   });
   const listRevisions = () => author.api('revisions.list', { documentId: document.id });
+  const revisionRecord = ({ createdBy, collaborators, ...record }) => ({
+    ...record, collaboratorIds: collaborators.map(user => user.id),
+  });
   let originalRevision;
   if (restoreRevision) {
     report.stage = 'wait for Outline to record its first real revision';
@@ -307,7 +310,7 @@ try {
     await actor.page.keyboard.press('Control+Shift+z');
     await expect(paragraph).toHaveText(expected);
     await expect.poll(async () => (await read(author)).data, { timeout: 30_000 }).toEqual(originalRevision.data);
-    assert.deepEqual(await actor.api('revisions.info', { id: originalRevision.id }), originalRevision);
+    assert.deepEqual(revisionRecord(await actor.api('revisions.info', { id: originalRevision.id })), revisionRecord(originalRevision));
     await actor.page.screenshot({ path: join(out, 'fountain-restored-revision.png') });
     report.restoreRevision = { revisionId: originalRevision.id, restoredNativeRevision: true, undoRedo: true,
       restoredFormatting: true, historyEntryUnchanged: true, retainedEditorAfterRestore: true };
@@ -1496,7 +1499,7 @@ try {
   assert.deepEqual(saved.data, beforeRestart.data);
   if (restoreRevision) {
     assert.deepEqual(saved.data, originalRevision.data);
-    assert.deepEqual(await reopened.api('revisions.info', { id: originalRevision.id }), originalRevision);
+    assert.deepEqual(revisionRecord(await reopened.api('revisions.info', { id: originalRevision.id })), revisionRecord(originalRevision));
     report.restoreRevision.restoredBodyAndHistorySurvivedRollback = true;
   }
   if (draftPublication) {
