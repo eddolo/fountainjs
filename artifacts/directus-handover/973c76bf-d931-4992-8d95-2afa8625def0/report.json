@@ -1,0 +1,33 @@
+{
+  "passed": true,
+  "version": "12.7.0",
+  "revision": "3e3bdddd20bc5f80200452d2b1aad4e3029c95e4",
+  "image": "directus/directus@sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "source": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review.</p>",
+  "expected": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved.</p>",
+  "imageId": "sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "fieldInterface": "input-rich-text-html",
+  "browser": "151.0.7922.34",
+  "fountain": {
+    "buildId": "9c1dc7da1fbe63c2b9f3bba64da82e0f8be9d6bd090eda8275b38e635c8bd883",
+    "bundleSHA256": "84e98471ea097cae8851acd58d321f24e6b4492180af9dde98ca049adb44be51",
+    "repositoryHead": "8176e2ab698212a393bd2fedcf4a52b4e6335f54"
+  },
+  "textEntities": {
+    "stock": "<p>Editorial note</p><p><strong>Mina's \"A&amp;B\" weighs 12&nbsp;kg. &lt;draft&gt; literally &amp;quot;.</strong></p>",
+    "stockHandover": {
+      "item": 2,
+      "saved": "<p>Editorial note approved</p><p><strong>Mina's \"A&amp;B\" weighs 12&nbsp;kg. &lt;draft&gt; literally &amp;quot;.</strong></p>"
+    },
+    "legacyFountain": {
+      "item": 3,
+      "saved": "<p>Editorial note approved</p><p><strong>Mina&#39;s &quot;A&amp;B&quot; weighs 12 kg. &lt;draft&gt; literally &amp;quot;.</strong></p>"
+    },
+    "rollback": "<p>Editorial note approved</p><p><strong>Mina's \"A&amp;B\" weighs 12&nbsp;kg. &lt;draft&gt; literally &amp;quot;. OK</strong></p>"
+  },
+  "stage": "complete",
+  "editorChunk": {
+    "path": "/admin/assets/input-rich-text-html-BYwQ77hj.js",
+    "sha256": "edf141a4f2da3f48b12a590b78a32039579a6183cfa78632b33a6ed5f7aaf9f2"
+  }
+}
