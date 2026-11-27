@@ -8,8 +8,9 @@ export async function checkExtensionOptions({ api, collection, selectInterface, 
   const binding = { title: 'Review callout', button, container: 'aside',
     attributes: { 'data-editorial-callout': 'review' }, attributeOptions: { 'data-editorial-callout': 'calloutKind' } };
   const earlier = '<aside data-editorial-callout="review"><p>Earlier review</p></aside>';
-  const source = earlier + '<p>Check this release.</p>';
-  const expected = earlier + '<aside data-editorial-callout="urgent"><p>Check this release.</p></aside>';
+  const notes = '<p>Publication notes.</p>';
+  const source = earlier + '<p>Check this release.</p>' + notes;
+  const expected = earlier + '<aside data-editorial-callout="urgent"><p>Check this release.</p></aside>' + notes;
   const items = '/items/' + collection;
   const field = '/fields/' + collection + '/body';
   const result = report.extensionOptions = { source, expected };
