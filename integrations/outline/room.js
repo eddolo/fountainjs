@@ -579,7 +579,9 @@ export function prepareOutlineTransaction(room, transaction) {
   const start = structural ? resolveDocumentPoint(before, first.from, 1) : undefined;
   const end = structural && first.from !== first.to ? resolveDocumentPoint(before, first.to, -1) : start;
   const range = transaction.steps.length === 1 && asTextRange(first, start, end);
-  const selected = transaction.steps.length === 1 && first instanceof ReplaceNodeStep ? modelAt(before, first.path) : undefined;
+  const resize = transaction.steps.length === 1 && transaction.getMeta('table$resize') === true;
+  const selected = transaction.steps.length === 1 && (first instanceof ReplaceNodeStep || resize)
+    ? modelAt(before, first.path) : undefined;
   let apply;
   if (range)
     apply = prepareTextRange(fragment, before, transaction.doc, range, commentKeys);
@@ -587,7 +589,13 @@ export function prepareOutlineTransaction(room, transaction) {
     apply = prepareTextReplacements(fragment, before, transaction.steps, commentKeys);
   else if (structural)
     apply = prepareRangeProjection(fragment, before, transaction.doc, commentKeys, inlineEdge(before, start), inlineEdge(before, end));
-  else if (selected?.type.name === 'horizontal_rule' || selected?.type.name === 'code_block')
+  else if (selected?.type.name === 'table') {
+    const next = resize ? modelAt(transaction.doc, first.path) : first.content[0];
+    if (next?.type === selected.type && hasSharedBlockLineage(selected, next) && (resize || first.content.length === 1))
+      apply = prepareBlockChildren(roomAt(fragment, first.path), 0, selected.content, next.content, commentKeys);
+    else if (resize) throw new TypeError('Outline could not retain the resized table');
+    else apply = prepareRangeProjection(fragment, before, transaction.doc, commentKeys);
+  } else if (selected?.type.name === 'horizontal_rule' || selected?.type.name === 'code_block')
     apply = prepareRangeProjection(fragment, before, transaction.doc, commentKeys);
   else if (selected?.type.name === 'hard_break') {
     const block = modelAt(before, first.path.slice(0, -1));

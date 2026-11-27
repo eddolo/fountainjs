@@ -2,6 +2,7 @@ import { readDelimitedRows } from './delimited-text';
 import type { Editor } from './editor';
 import { HTMLExporter } from './exporters/html-exporter';
 import { Node, type Attributes } from './schema';
+import { inheritBlockLineage } from './schema/block-lineage';
 import { CellSelection, Selection } from './selection';
 import { TableMap, type TableCellInfo, type TableRect } from './table-map';
 import type { EditorState } from './state';
@@ -76,7 +77,9 @@ function cellAttrs(cell: Node, overrides: Attributes = {}, targetName = cell.typ
 function recreateCell(cell: Node, attrs: Attributes = {}, targetName = cell.type.name, content = cell.content): Node {
   const type = cell.type.schema.nodes[targetName];
   if (!type) throw new Error(`Schema is missing ${targetName}.`);
-  return type.create(cellAttrs(cell, attrs, targetName), content);
+  const retained = Object.fromEntries(Object.entries(cell.attrs).filter(([name]) => Object.hasOwn(type.spec.attrs ?? {}, name)));
+  const next = type.create({ ...retained, ...cellAttrs(cell, attrs, targetName) }, content);
+  return type === cell.type ? inheritBlockLineage(cell, next) : next;
 }
 
 function emptyCell(reference: Node, targetName = reference.type.name, attrs: Attributes = {}): Node {
@@ -115,8 +118,7 @@ function replaceTable(editor: Editor, tablePath: readonly number[], table: Node,
   }
   try { editor.state.schema.validate(transaction.doc); }
   catch { return false; }
-  editor.dispatch(transaction);
-  return true;
+  return editor.dispatch(transaction);
 }
 
 function selectionContext(editor: Editor): { selection: CellSelection; tablePath: readonly number[]; table: Node; map: TableMap } | null {

@@ -70,6 +70,9 @@ if (findAndReplace) assert.ok(mounted && !permissions && !comments && !createCom
 const codeFences = process.argv.includes('--code-fences');
 if (codeFences) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation && !findAndReplace,
   'Use --code-fences with an installed candidate in its own run');
+const tables = process.argv.includes('--tables');
+if (tables) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation && !findAndReplace && !codeFences,
+  'Use --tables with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -251,9 +254,24 @@ try {
     sampleParagraph('Deployment script'), sampleFence(codeText, 'javascript', true),
     sampleFence(legacyCode, null, false), sampleParagraph('Keep this paragraph.'),
   ] } });
+  const row = (...cells) => ({ type: 'tr', content: cells });
+  const cell = (type, value, widths, attrs = {}) => ({
+    type, attrs: { colspan: 1, rowspan: 1, alignment: null, colwidth: widths, ...attrs },
+    content: [value ? sampleParagraph(value) : { type: 'paragraph' }],
+  });
+  const tableFixture = { type: 'table', attrs: { layout: 'full-width' }, content: [
+    row(cell('th', 'Phase', [160]), cell('th', 'Owners and checks', [200, 180], { colspan: 2, alignment: 'center' })),
+    row(cell('td', 'Launch', [160], { rowspan: 2, alignment: 'center', marks: [{ type: 'background', attrs: { color: '#fbcfe8' } }] }),
+      cell('td', 'Ada', [200]), cell('td', 'Pending', [180], { alignment: 'right' })),
+    row(cell('td', 'Grace', [200]), cell('td', 'Ready', [180])),
+  ] };
+  const tableTemplate = tables && await author.api('templates.create', { title: 'Handoff table template', data: { type: 'doc', content: [
+    sampleParagraph('Release checklist'), tableFixture, sampleParagraph('Table notes remain.'),
+  ] } });
+  const fixtureTemplate = codeTemplate || tableTemplate;
   const document = await author.api('documents.create', {
     title: templateInsertion ? '' : 'Release handoff',
-    ...(codeTemplate ? { templateId: codeTemplate.id }
+    ...(fixtureTemplate ? { templateId: fixtureTemplate.id }
       : { text: templateInsertion ? '' : '## Checks\n\n' + (restoreRevision ? '**Ready for review.**' : 'Ready for review.') }),
     collectionId: collection.id, publish: !draftPublication && !templateInsertion,
   });
@@ -289,7 +307,7 @@ try {
     const paragraph = saved.data.content.at(-1);
     return paragraph.type === 'paragraph' && paragraph.content.map(node => node.text).join('') === expected;
   };
-  if (!templateInsertion && !codeFences) {
+  if (!templateInsertion && !fixtureTemplate) {
     report.stage = 'edit the stock document and wait for persisted structured content';
     await author.page.goto(new URL(document.url, outline).href);
     await editor.getByText('Ready for review.', { exact: true }).click();
@@ -308,7 +326,70 @@ try {
     const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
-  if (codeFences) {
+  if (tables) {
+    report.stage = 'open the native merged table in stock and Fountain';
+    expected = 'Table notes remain.';
+    assert.deepEqual((await read(author)).data, tableTemplate.data);
+    const actor = await signIn();
+    const url = new URL(document.url, outline);
+    await author.page.goto(url.href);
+    const stock = author.page.locator('.ProseMirror[contenteditable=true] table');
+    await expect(stock.locator('tr')).toHaveCount(3);
+    url.searchParams.set('editor', 'fountain');
+    await actor.page.goto(url.href);
+    const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    const table = fountain.locator('.fountain-editor table');
+    const launch = table.getByRole('cell', { name: /Launch/ });
+    const header = table.getByRole('columnheader', { name: /Owners and checks/ });
+    const pending = table.getByRole('cell', { name: /Pending/ });
+    await expect(table).toHaveAttribute('data-outline-table-layout', 'full-width');
+    await expect(header).toHaveAttribute('colspan', '2');
+    await expect(launch).toHaveAttribute('rowspan', '2');
+    await expect(launch).toHaveCSS('background-color', 'rgb(251, 207, 232)');
+    await expect(pending).toHaveCSS('text-align', 'right');
+
+    report.stage = 'edit a cell and resize one column without changing spans or styles';
+    await pending.locator('p').click();
+    await actor.page.keyboard.press('End');
+    await actor.page.keyboard.insertText(' and checked');
+    await expect.poll(() => stockParagraphText(stock.getByText('Pending and checked', { exact: true }))).toBe('Pending and checked');
+    const resize = launch.getByRole('separator', { name: 'Resize table column' });
+    await resize.focus();
+    await resize.press('ArrowRight');
+    await expect(launch).toHaveAttribute('data-colwidth', '165');
+    await expect(table.getByRole('columnheader', { name: /Phase/ })).toHaveAttribute('data-colwidth', '165');
+    await expect(launch).toHaveCSS('text-align', 'center');
+
+    report.stage = 'append a row from the final cell and verify undo and redo';
+    await table.getByRole('cell', { name: /Ready/ }).locator('p').click();
+    await actor.page.keyboard.press('Tab');
+    await expect(table.locator('tr')).toHaveCount(4);
+    await expect(table.locator('tr').last().locator('td')).toHaveCount(3);
+    await actor.page.keyboard.insertText('Follow-up');
+    await expect(table.locator('tr').last().locator('td').first().locator('p')).toHaveText('Follow-up');
+    await expect(stock.locator('tr')).toHaveCount(4);
+    await actor.page.keyboard.press('Control+z');
+    await expect(table.locator('tr').last().locator('td').first().locator('p')).toHaveText('');
+    await actor.page.keyboard.press('Control+z');
+    await expect(table.locator('tr')).toHaveCount(3);
+    await expect(launch).toHaveAttribute('data-colwidth', '165');
+    await actor.page.keyboard.press('Control+Shift+z');
+    await expect(table.locator('tr')).toHaveCount(4);
+    await actor.page.keyboard.press('Control+Shift+z');
+    await expect(stock.locator('tr').last().locator('td').first().locator('p')).toContainText('Follow-up');
+    const finalData = structuredClone(tableTemplate.data);
+    const rows = finalData.content[1].content;
+    rows[0].content[0].attrs.colwidth = [165];
+    rows[1].content[0].attrs.colwidth = [165];
+    rows[1].content[2].content = [sampleParagraph('Pending and checked')];
+    rows.push(row(cell('td', 'Follow-up', [165]), cell('td', '', [200]), cell('td', '', [180])));
+    await expect.poll(async () => (await read(actor)).data, { timeout: 30_000 }).toEqual(finalData);
+    await actor.page.screenshot({ path: join(out, 'fountain-outline-table.png') });
+    report.tables = { headersAndSpans: true, colorAndAlignment: true, liveStockCellEdit: true, keyboardResize: true,
+      tabAppendsRow: true, rowAndTextUndoRedo: true, exactStructuredSave: true };
+    await actor.context.close();
+  } else if (codeFences) {
     report.stage = 'verify stock persistence of code metadata using the same template';
     const newCode = 'console.log(status);';
     const finalFirst = codeText + '\n  report(status);';

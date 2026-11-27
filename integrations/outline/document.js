@@ -1,13 +1,67 @@
-import { CoreSchemaSpec, Schema } from '../../src/index';
+import { CoreSchemaSpec, Schema, TableMap } from '../../src/index';
 
 const coreLink = CoreSchemaSpec.marks.link;
 const coreCode = CoreSchemaSpec.nodes.code_block;
+const coreTable = CoreSchemaSpec.nodes.table;
+const cellColor = /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i;
 const outlineId = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
 const commentAttributes = ['id', 'userId', 'resolved', 'draft'];
+
+function outlineTableCell(coreCell) {
+  const BaseView = coreCell.nodeView;
+  return {
+    ...coreCell,
+    attrs: { ...coreCell.attrs, outlineAlignment: { default: null, validate: value =>
+      value === null || ['left', 'center', 'right'].includes(value) } },
+    validate: node => (!node.attrs.colwidth || node.attrs.colwidth.length === node.attrs.colspan)
+      && (!node.attrs.background || cellColor.test(node.attrs.background)),
+    nodeView: class extends BaseView {
+      constructor(node, ...args) {
+        super(node, ...args);
+        this.outlineCell = node;
+        this.updateAppearance();
+      }
+      update(node) {
+        if (!super.update(node)) return false;
+        this.outlineCell = node;
+        this.updateAppearance();
+        return true;
+      }
+      updateDocument() {
+        super.updateDocument();
+        this.updateAppearance();
+      }
+      updateAppearance() {
+        const { outlineAlignment, background } = this.outlineCell.attrs;
+        this.dom.style.textAlign = outlineAlignment ?? '';
+        if (background) this.dom.style.backgroundColor = background;
+      }
+    },
+    toDOM(node, context) {
+      const [tag, attrs, content] = coreCell.toDOM(node, context);
+      const { outlineAlignment, background } = node.attrs;
+      const style = [attrs.style, outlineAlignment && 'text-align:' + outlineAlignment,
+        background && 'background-color:' + background].filter(Boolean).join(';');
+      return [tag, { ...attrs, ...(style && { style }) }, content];
+    },
+  };
+}
+
 export const outlineSchema = new Schema({
   ...CoreSchemaSpec,
   nodes: {
     ...CoreSchemaSpec.nodes,
+    table: {
+      ...coreTable,
+      attrs: { ...coreTable.attrs, outlineLayout: { default: null, validate: value => value === null || value === 'full-width' } },
+      validate: node => TableMap.create(node).valid,
+      toDOM(node) {
+        const [tag, attrs, ...content] = coreTable.toDOM(node);
+        return [tag, { ...attrs, ...(node.attrs.outlineLayout && { 'data-outline-table-layout': node.attrs.outlineLayout }) }, ...content];
+      },
+    },
+    table_cell: outlineTableCell(CoreSchemaSpec.nodes.table_cell),
+    table_header: outlineTableCell(CoreSchemaSpec.nodes.table_header),
     code_block: {
       ...coreCode,
       attrs: {
@@ -49,6 +103,7 @@ const nodeNames = {
   doc: 'doc', paragraph: 'paragraph', heading: 'heading', text: 'text', br: 'hard_break',
   hr: 'horizontal_rule', blockquote: 'blockquote', bullet_list: 'bullet_list',
   ordered_list: 'ordered_list', list_item: 'list_item', code_fence: 'code_block',
+  table: 'table', tr: 'table_row', td: 'table_cell', th: 'table_header',
 };
 const markNames = { strong: 'strong', em: 'em', underline: 'underline', strikethrough: 'strike',
   code_inline: 'code', link: 'link', comment: 'outline_comment' };
@@ -85,6 +140,23 @@ function importMarks(marks = [], path) {
   });
 }
 
+const cellNode = type => type === 'table_cell' || type === 'table_header';
+function importCellAttributes({ colspan = 1, rowspan = 1, colwidth = null, alignment = null, marks }, path) {
+  let background = '';
+  if (marks != null) {
+    if (!Array.isArray(marks) || marks.length > 1) unsupported(path, 'unsupported cell marks');
+    if (marks.length) {
+      const [mark] = marks;
+      checkKeys(mark, ['type', 'attrs'], path);
+      checkKeys(mark.attrs, ['color'], path);
+      if (mark.type !== 'background' || typeof mark.attrs.color !== 'string' || !cellColor.test(mark.attrs.color))
+        unsupported(path, 'unsupported cell mark');
+      background = mark.attrs.color;
+    }
+  }
+  return { colspan, rowspan, colwidth, outlineAlignment: alignment, background };
+}
+
 function importNode(input, path) {
   checkKeys(input, ['type', 'attrs', 'text', 'content', 'marks'], path);
   const type = nameOf(nodeNames, input.type, path);
@@ -98,7 +170,8 @@ function importNode(input, path) {
   }
   if (input.text !== undefined) unsupported(path, 'non-text node contains text');
   const allowed = type === 'heading' ? ['level'] : type === 'ordered_list' ? ['order', 'listStyle']
-    : type === 'horizontal_rule' ? ['markup'] : type === 'code_block' ? ['language', 'wrap'] : [];
+    : type === 'horizontal_rule' ? ['markup'] : type === 'code_block' ? ['language', 'wrap'] : type === 'table' ? ['layout']
+      : cellNode(type) ? ['colspan', 'rowspan', 'colwidth', 'alignment', 'marks'] : [];
   checkKeys(attrs, allowed, path + '.attrs');
   if (attrs.listStyle !== undefined && attrs.listStyle !== 'number') unsupported(path, 'unsupported list style');
   if (attrs.markup !== undefined && attrs.markup !== '---') unsupported(path, 'unsupported rule markup');
@@ -107,7 +180,9 @@ function importNode(input, path) {
   const content = children.map((child, i) => importNode(child, path + '.content[' + i + ']'));
   if (!content.length && (type === 'paragraph' || type === 'heading' || type === 'code_block')) content.push(outlineSchema.text(''));
   const mapped = type === 'heading' || type === 'code_block' ? attrs
-    : type === 'ordered_list' && attrs.order !== undefined ? { start: attrs.order } : {};
+    : type === 'ordered_list' && attrs.order !== undefined ? { start: attrs.order }
+      : type === 'table' ? { outlineLayout: attrs.layout ?? null }
+        : cellNode(type) ? importCellAttributes(attrs, path + '.attrs') : {};
   return outlineSchema.node(type, mapped, content, undefined, marks);
 }
 
@@ -127,13 +202,18 @@ function checkDefaults(attrs, specs, allowed, path) {
 
 export function writeOutlineNode(node, path = 'doc', canonicalMarks = false) {
   const type = nameOf(stockNodes, node.type.name, path);
+  const { colspan, rowspan, colwidth, background, outlineAlignment } = node.attrs;
   const allowed = type === 'heading' ? ['level'] : type === 'ordered_list' ? ['start']
-    : type === 'code_fence' ? ['language', 'wrap'] : [];
+    : type === 'code_fence' ? ['language', 'wrap'] : type === 'table' ? ['outlineLayout']
+      : cellNode(node.type.name) ? ['colspan', 'rowspan', 'colwidth', 'background', 'outlineAlignment', 'scope'] : [];
   checkDefaults(node.attrs, outlineSchema.nodes[node.type.name].spec.attrs, allowed, path);
   const attrs = type === 'heading' ? { level: node.attrs.level }
     : type === 'ordered_list' ? { order: node.attrs.start, listStyle: 'number' }
       : type === 'hr' ? { markup: '---' }
-        : type === 'code_fence' ? { language: node.attrs.language, wrap: node.attrs.wrap } : undefined;
+        : type === 'code_fence' ? { language: node.attrs.language, wrap: node.attrs.wrap }
+          : type === 'table' ? { layout: node.attrs.outlineLayout }
+            : cellNode(node.type.name) ? { colspan, rowspan, colwidth, alignment: outlineAlignment,
+              ...(background && { marks: [{ type: 'background', attrs: { color: background } }] }) } : undefined;
   const marks = node.marks.map((mark, i) => {
     const at = path + '.marks[' + i + ']';
     const type = nameOf(stockMarks, mark.type.name, at);

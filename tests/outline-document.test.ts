@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { EditorState, Selection, Transaction, createEditor, indentListItem, insertDocument, insertPlainText,
-  joinBackward, outdentListItem, replaceAllText, setNodeAttributes, splitBlock, textPointToPosition, type Node } from '../src';
+import { EditorState, Selection, Transaction, addTableRow, createEditor, indentListItem, insertDocument, insertPlainText,
+  joinBackward, outdentListItem, replaceAllText, resizeTableColumn, setNodeAttributes, splitBlock, textPointToPosition, type Node } from '../src';
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
 import { outlineSchema, readOutlineDocument, writeOutlineDocument } from '../integrations/outline/document.js';
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
@@ -474,6 +474,58 @@ it('keeps legacy Outline code metadata, line endings and comments in native text
     expect(readOutlineRoom(room).textContent).toBe('  pending\n\n  return value;\n');
     expect(history.undo()).not.toBeNull();
     expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(writeOutlineDocument(original));
+  } finally {
+    editor.destroy();
+    history.destroy();
+    room.destroy();
+  }
+});
+
+it('resizes and extends a native Outline table without replacing existing cells or dropping their metadata', () => {
+  const room = new Y.Doc();
+  const origin = Symbol('table actions');
+  const fragment = room.getXmlFragment('default');
+  function add(parent: Y.XmlFragment, name: string, attrs: Record<string, unknown> = {}) {
+    const element = new Y.XmlElement(name);
+    parent.push([element]);
+    for (const [key, value] of Object.entries(attrs)) element.setAttribute(key, value as string);
+    return element;
+  }
+  const color = [{ type: 'background', attrs: { color: '#fbcfe8' } }];
+  const table = add(fragment, 'table', { layout: 'full-width' });
+  const firstRow = add(table, 'tr'), lastRow = add(table, 'tr');
+  const retainedCell = add(firstRow, 'th', { rowspan: 2, colwidth: [160], alignment: 'center', marks: color });
+  const run = new Y.XmlText();
+  add(retainedCell, 'paragraph').push([run]);
+  run.insert(0, 'Launch');
+  add(add(firstRow, 'td', { colwidth: [200] }), 'paragraph');
+  add(add(lastRow, 'td', { colwidth: [200], alignment: 'right' }), 'paragraph');
+  const history = createOutlineUndoManager(room, origin);
+  const original: Node = readOutlineRoom(room);
+  const anchor = Y.createRelativePositionFromTypeIndex(run, 2);
+  const editor = createEditor({ schema: outlineSchema.spec, state: EditorState.create({
+    schema: outlineSchema, doc: original, selection: Selection.cursor([0, 0, 0, 0, 0], 2),
+  }), onUpdate(_state, transaction) { applyOutlineTransaction(room, transaction, origin); } });
+  try {
+    const stock = writeOutlineDocument(original);
+    expect(stock.content[0].content[0].content[0].attrs).toEqual({
+      colspan: 1, rowspan: 2, colwidth: [160], alignment: 'center', marks: color,
+    });
+    expect(() => readOutlineDocument({ type: 'doc', content: [{ type: 'table', content: [{ type: 'tr' }] }] })).toThrow();
+    expect(resizeTableColumn(editor, 180)).toBe(true);
+    expect(retainedCell.getAttributes()).toMatchObject({ colwidth: [180], alignment: 'center', marks: color });
+    history.stopCapturing();
+    expect(addTableRow(editor)).toBe(true);
+    expect(table.length).toBe(3);
+    expect(table.get(2)).toBe(lastRow);
+    expect(firstRow.get(0)).toBe(retainedCell);
+    expect(retainedCell.getAttribute('rowspan')).toBe(3);
+    expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(writeOutlineDocument(editor.state.doc));
+    expect(Y.createAbsolutePositionFromRelativePosition(anchor, room)).toMatchObject({ type: run, index: 2 });
+    expect(history.undo()).not.toBeNull();
+    expect(table.length).toBe(2);
+    expect(history.undo()).not.toBeNull();
+    expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(stock);
   } finally {
     editor.destroy();
     history.destroy();
