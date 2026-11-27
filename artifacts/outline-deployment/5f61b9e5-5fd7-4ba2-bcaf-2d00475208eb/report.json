@@ -1,0 +1,239 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "8bca2b955a9e37b02802a01e471ce186a2c85b7be3e694ae54e12aa40ae1949c",
+    "bundleSHA256": "caa52f08edcdd0ed3140050c1d796cdc02346c6b5765226ec7b01f2c8d9ed036",
+    "frontendSHA256": "ef2fec62390566366264be0e12a0ef73dad6a2c9567d92d8f8b95451f18e3f5a",
+    "source": "992a75fcf629567ed71b037b4ad3426944b74a61",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "browser": "151.0.7922.34",
+  "formatting": {
+    "selectionBoldItalicUnderline": true,
+    "boldRemovedIndependently": true,
+    "typedBoldUndoRedo": true,
+    "existingCommentUnchanged": true,
+    "highlight": {
+      "openedNativeDefault": true,
+      "recoloredInStockLive": true,
+      "undoRedo": true,
+      "removedIndependently": true,
+      "color": "#3CBEFC",
+      "stockReopenedColoredHighlight": true
+    },
+    "anchorsPreservedAfterRollback": true
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Ready for review.",
+            "type": "text",
+            "marks": [
+              {
+                "type": "comment",
+                "attrs": {
+                  "id": "a7ebd243-b984-4c6c-860e-9b59a488a638",
+                  "draft": false,
+                  "userId": "29e9c578-0788-4299-b2af-6d3cc6e6247d",
+                  "resolved": false
+                }
+              },
+              {
+                "type": "em"
+              },
+              {
+                "type": "underline"
+              },
+              {
+                "type": "highlight",
+                "attrs": {
+                  "color": "#3CBEFC"
+                }
+              }
+            ]
+          },
+          {
+            "text": " Confirmed by the release owner.",
+            "type": "text"
+          },
+          {
+            "text": " Follow-up.",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Ready for review.",
+            "type": "text",
+            "marks": [
+              {
+                "type": "comment",
+                "attrs": {
+                  "id": "a7ebd243-b984-4c6c-860e-9b59a488a638",
+                  "draft": false,
+                  "userId": "29e9c578-0788-4299-b2af-6d3cc6e6247d",
+                  "resolved": false
+                }
+              },
+              {
+                "type": "em"
+              },
+              {
+                "type": "underline"
+              },
+              {
+                "type": "highlight",
+                "attrs": {
+                  "color": "#3CBEFC"
+                }
+              }
+            ]
+          },
+          {
+            "text": " Confirmed by the release owner.",
+            "type": "text"
+          },
+          {
+            "text": " Follow-up.",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "AxXD4M3LCABBr7azUQwBwa+2s1Eer7azUR8BRsPgzcsIAAJlbQJ7fcbD4M3LCAGvtrNRHwJlbQRudWxsRsPgzcsIAgl1bmRlcmxpbmUCe33Gw+DNywgDr7azUR8JdW5kZXJsaW5lBG51bGxBw+DNywgEAcGaj/2gBgGvtrNRHgHBw+DNywgAr7azUQwBQcPgzcsIBgHGmo/9oAYBw+DNywgHCWhpZ2hsaWdodA57ImNvbG9yIjpudWxsfcGaj/2gBgHD4M3LCAoBRsPgzcsICQloaWdobGlnaHQTeyJjb2xvciI6IiMzQ0JFRkMifYGvtrNRPgGBw+DNywgNAYHD4M3LCA4BwcPgzcsIDsPgzcsIDwrGr7azUT7D4M3LCA0Gc3Ryb25nAnt9xMPgzcsIDcPgzcsIDgEgxsPgzcsIGcPgzcsIDwZzdHJvbmcEbnVsbMTD4M3LCA7D4M3LCBAKRm9sbG93LXVwLgKaj/2gBgDGr7azUQyvtrNRDRFjb21tZW50LS1KalppdVovYnx7ImlkIjoiYTdlYmQyNDMtYjk4NC00YzZjLTg2MGUtOWI1OWE0ODhhNjM4IiwidXNlcklkIjoiMjllOWM1NzgtMDc4OC00Mjk5LWIyYWYtNmQzY2M2ZTYyNDdkIiwicmVzb2x2ZWQiOmZhbHNlLCJkcmFmdCI6ZmFsc2V9xq+2s1Edr7azUR4RY29tbWVudC0tSmpaaXVaL2IEbnVsbAuvtrNRAAcBB2RlZmF1bHQDB2hlYWRpbmcHAK+2s1EABgQAr7azUQEGQ2hlY2tzKACvtrNRAAVsZXZlbAF9AigAr7azUQAJY29sbGFwc2VkAX+Hr7azUQADCXBhcmFncmFwaAcAr7azUQoGAQCvtrNRCwGEr7azUQwRUmVhZHkgZm9yIHJldmlldy6Gr7azUR0JaGlnaGxpZ2h0BG51bGyEr7azUR4gIENvbmZpcm1lZCBieSB0aGUgcmVsZWFzZSBvd25lci4Cw+DNywgEAAIGBAsBDQ2vtrNRAQwB"
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "text": "Checks",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Ready for review.",
+              "type": "text",
+              "marks": [
+                {
+                  "type": "comment",
+                  "attrs": {
+                    "id": "a7ebd243-b984-4c6c-860e-9b59a488a638",
+                    "draft": false,
+                    "userId": "29e9c578-0788-4299-b2af-6d3cc6e6247d",
+                    "resolved": false
+                  }
+                },
+                {
+                  "type": "em"
+                },
+                {
+                  "type": "underline"
+                },
+                {
+                  "type": "highlight",
+                  "attrs": {
+                    "color": "#3CBEFC"
+                  }
+                }
+              ]
+            },
+            {
+              "text": " Confirmed by the release owner.",
+              "type": "text"
+            },
+            {
+              "text": " Follow-up.",
+              "type": "text",
+              "marks": [
+                {
+                  "type": "strong"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}
