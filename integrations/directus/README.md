@@ -45,6 +45,12 @@ In Data Studio, open **Settings → Data Model**, select the collection and open
 
 The [paired Chromium workflow](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/report.json) applied each mark to a selected word, used the toolbar to undo and redo, and checked the complete stored HTML on both editors. In the [administrator screen](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/toolbar-settings.png), the administrator then enabled only Italic. An author reopened the item, removed that mark with the keyboard, regained editor focus and saved the remaining formatting intact. [Fountain toolbar](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/fountain-toolbar.png) · [Stock toolbar](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/stock-toolbar.png).
 
+### Field font and selected text
+
+In the field's **Interface** settings, **Font** sets the base typeface for unformatted text. Enable **Select Font** and **Select Font Size** in the toolbar to let authors override it within a paragraph. Choose **Default font** to remove a family override from the selection while keeping its size. These controls also indicate mixed selections.
+
+In Directus 12.7.0 and desktop Chromium, both editors displayed the same serif field font and saved identical HTML after applying 24 px Courier New across regular and bold text. Fountain reopened the stock item, resized just the bold word to 16 px, and retained the surrounding 24 px text through save and rollback. Stock reopened the result and saved a further edit. Reproduce it with `node integrations/directus/audit-stock.mjs --fonts` after building the extension. [Results and build identities](../../artifacts/directus-handover/90524d75-c099-4a87-a1db-40194e0c1558/report.json) · [Stock field](../../artifacts/directus-handover/90524d75-c099-4a87-a1db-40194e0c1558/stock-fonts.png) · [Fountain field](../../artifacts/directus-handover/90524d75-c099-4a87-a1db-40194e0c1558/fountain-fonts.png)
+
 ### Insert a date or time
 
 Enable **Insert Date/Time** in the field toolbar. Place the caret or select text, then choose **Date**, **Time**, **Date & Time** or **Localized**. The field inserts the current local date or time as editable text. **Localized** uses the author's Data Studio language.
