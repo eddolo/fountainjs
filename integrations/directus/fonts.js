@@ -9,6 +9,13 @@ export const fontFamilies = [
   'Trebuchet MS, Geneva, sans-serif', 'Verdana, Geneva, sans-serif', 'Webdings', 'Wingdings, Zapf Dingbats',
 ];
 export const fontSizes = [12, 14, 16, 18, 24, 30, 36, 48].map(size => size + 'px');
+export const fieldFontOption = {
+  field: 'font', name: '$t:font', type: 'string', schema: { default_value: 'sans-serif' },
+  meta: { width: 'half', interface: 'select-dropdown', options: { choices: [
+    { text: '$t:sans_serif', value: 'sans-serif' }, { text: '$t:serif', value: 'serif' },
+    { text: '$t:monospace', value: 'monospace' },
+  ] } },
+};
 
 const isFont = mark => mark.type.name === 'font_family' || mark.type.name === 'font_size';
 

@@ -5,6 +5,7 @@ import { tableNodes } from './tables';
 import { fieldCodeBlock, fieldCodeKeys } from './code-block';
 import { fontFamily } from '../../src/extensions/marks/font-family';
 import { fontSize } from '../../src/extensions/marks/font-size';
+import { fieldFontOption } from './fonts';
 import { FountainDocumentField } from '../../src/vue';
 import { defaultToolbar, FieldToolbar, toolbarOption } from './toolbar';
 import { directusLink, linkSelection } from './links';
@@ -36,10 +37,10 @@ export default {
   icon: 'format_quote',
   types: ['text'],
   group: 'standard',
-  options: [toolbarOption],
+  options: [toolbarOption, fieldFontOption],
   component: defineComponent({
     name: 'FountainDirectusHTML',
-    props: { toolbar: Array, folder: String, value: String, disabled: Boolean, nonEditable: Boolean, comparisonMode: Boolean, autoSwitchToDraft: Boolean,
+    props: { toolbar: Array, font: String, folder: String, value: String, disabled: Boolean, nonEditable: Boolean, comparisonMode: Boolean, autoSwitchToDraft: Boolean,
       comparisonSide: String, collection: String, primaryKey: [String, Number], field: String },
     emits: ['input', 'setFieldValue'],
     setup(props, { emit }) {
@@ -136,6 +137,7 @@ export default {
         emit('input', html);
       }
       return () => h('div', { class: ['fountain-directus-field', { 'fountain-directus-fullscreen': fullscreen.value }], ...options.attributes,
+        'data-field-font': props.font,
         onClick: event => {
           if (canEdit.value && event.target.closest?.('.fountain-editor a[href] img')) event.preventDefault();
         },

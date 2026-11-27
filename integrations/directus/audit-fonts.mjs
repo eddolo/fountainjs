@@ -7,11 +7,19 @@ export async function checkFonts({ api, collection, selectInterface, openItem, o
   const route = id => '/admin/content/' + collection + '/' + id;
   const body = async id => (await api(path + '/' + id)).body;
   const results = report.fonts = {};
-  const options = { toolbar: ['fontfamily', 'fontsize', 'undo', 'redo'] };
+  const options = { font: 'serif', toolbar: ['fontfamily', 'fontsize', 'undo', 'redo'] };
   for (const side of ['stock', 'fountain']) {
     const { id } = await api(path, { method: 'POST', body: JSON.stringify({ body: source }) });
     await selectInterface(side === 'stock' ? 'input-rich-text-html' : 'fountain-rich-text-html', options);
     const { editor, page, context } = await openItem(side, route(id));
+    const fieldFont = await editor.evaluate(root => getComputedStyle(root).fontFamily);
+    const themeFont = await editor.evaluate(root => {
+      const sample = root.ownerDocument.createElement('span');
+      sample.style.fontFamily = 'var(--theme--fonts--serif--font-family)';
+      root.parentElement.append(sample);
+      try { return getComputedStyle(sample).fontFamily; } finally { sample.remove(); }
+    });
+    expect(fieldFont).toBe(themeFont);
     const paragraph = editor.locator('p').first();
     async function font(key, label) {
       if (side === 'stock') {
@@ -36,11 +44,11 @@ export async function checkFonts({ api, collection, selectInterface, openItem, o
     await page.keyboard.press('Control+s');
     await expect.poll(() => body(id)).toContain('24px');
     const saved = await body(id);
-    results[side] = { id, saved };
+    results[side] = { id, saved, fieldFont };
     await context.close();
   }
   expect(results.fountain.saved).toBe(results.stock.saved);
-  await selectInterface('fountain-rich-text-html', { toolbar: [...options.toolbar, 'fullscreen'] });
+  await selectInterface('fountain-rich-text-html', { ...options, toolbar: [...options.toolbar, 'fullscreen'] });
   const reopened = await openItem('fountain', route(results.stock.id));
   report.stage = 'resize only the bold word in a stock-authored formatted paragraph';
   const bold = reopened.editor.locator('strong');

@@ -5,6 +5,8 @@
   border-radius: var(--theme--border-radius);
 }
 
+.fountain-directus-field[data-field-font="serif"] { --field-font: var(--theme--fonts--serif--font-family); }
+.fountain-directus-field[data-field-font="monospace"] { --field-font: var(--theme--fonts--monospace--font-family); }
 .fountain-directus-stored, .fountain-directus-source { padding: var(--content-padding, 1rem); }
 .fountain-directus-field.fountain-directus-fullscreen {
   position: fixed;
