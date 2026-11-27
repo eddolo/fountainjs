@@ -1,0 +1,243 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "64bd51ed069471fb12b063596c1ee18ba2821dd9c396b5c58cc81a52c5f4d5c8",
+    "bundleSHA256": "28803a9478f81912fe39341b0a95ac7bf5f174ea2881a9a006da3b59fbf266cf",
+    "frontendSHA256": "c5d51e4e01ae495cad0ce84dfe6eeecd39cab23ea7a4a652c088a58e9308bc66",
+    "source": "fa9cf003098b9fcc029dca1a9d7ad3a3fffac1b7",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "browser": "151.0.7922.34",
+  "links": {
+    "selectedTextKeptAfterPeerEdit": true,
+    "invalidAddressRejected": true,
+    "changedDestination": true,
+    "undoRedo": true,
+    "removedWithoutChangingBold": true,
+    "insertedAtCaret": true,
+    "persistedHref": "/doc/release-bridge-guide-jx1LO6QFOG",
+    "documentPicker": {
+      "nativeTitleSearch": true,
+      "omittedPrivateArchivedAndDrafts": true,
+      "staleResponseIgnored": true,
+      "keyboardUpdatedExistingLink": true,
+      "pointerInsertedTitleAndPath": true,
+      "insertedTitle": "Operations recovery log",
+      "insertedHref": "/doc/operations-recovery-log-6FUE4Ikhz0"
+    },
+    "stockReopenedNativeLink": true
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Latest: Review the ",
+            "type": "text"
+          },
+          {
+            "text": "handoff",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          },
+          {
+            "text": " notes. ",
+            "type": "text"
+          },
+          {
+            "text": "Operations recovery log",
+            "type": "text",
+            "marks": [
+              {
+                "type": "link",
+                "attrs": {
+                  "href": "/doc/operations-recovery-log-6FUE4Ikhz0",
+                  "title": ""
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Contact ",
+            "type": "text"
+          },
+          {
+            "text": "release engineering",
+            "type": "text",
+            "marks": [
+              {
+                "type": "link",
+                "attrs": {
+                  "href": "/doc/release-bridge-guide-jx1LO6QFOG",
+                  "title": ""
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Latest: Review the ",
+            "type": "text"
+          },
+          {
+            "text": "handoff",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          },
+          {
+            "text": " notes. ",
+            "type": "text"
+          },
+          {
+            "text": "Operations recovery log",
+            "type": "text",
+            "marks": [
+              {
+                "type": "link",
+                "attrs": {
+                  "href": "/doc/operations-recovery-log-6FUE4Ikhz0",
+                  "title": ""
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Contact ",
+            "type": "text"
+          },
+          {
+            "text": "release engineering",
+            "type": "text",
+            "marks": [
+              {
+                "type": "link",
+                "attrs": {
+                  "href": "/doc/release-bridge-guide-jx1LO6QFOG",
+                  "title": ""
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "BQWzutfFDQABAQdkZWZhdWx0AQAJh7O618UNAAMJcGFyYWdyYXBoBwCzutfFDQoGAQCzutfFDQsREsTj5oQKAMGt0/zcCROt0/zcCRQBxq3T/NwJHK3T/NwJHQRsaW5rBG51bGzBrdP83AkTxOPmhAoAAcGt0/zcCRzE4+aECgEBwcTj5oQKAsTj5oQKAAHBrdP83AkTxOPmhAoCAcat0/zcCRzE4+aECgMEbGluayh7ImhyZWYiOiIvcy9yZWxlYXNlLWd1aWRlIiwidGl0bGUiOm51bGx9xq3T/NwJHMTj5oQKBgRsaW5rM3siaHJlZiI6Im1haWx0bzpyZWxlYXNlQGV4YW1wbGUudGVzdCIsInRpdGxlIjpudWxsfYSt0/zcCQYBIIHE4+aECggBhMTj5oQKCRNyZWxlYXNlIGVuZ2luZWVyaW5nhsTj5oQKHARsaW5rBG51bGzGxOPmhAoIxOPmhAoJBGxpbms6eyJocmVmIjoiL2RvYy9yZWxlYXNlLWJyaWRnZS1ndWlkZS1qeDFMTzZRRk9HIiwidGl0bGUiOiIifcbE4+aEChzE4+aECh0EbGluazF7ImhyZWYiOiJtYWlsdG86cmVsZWFzZUBleGFtcGxlLnRlc3QiLCJ0aXRsZSI6IiJ9hK3T/NwJIwEghsTj5oQKIARsaW5rPXsiaHJlZiI6Ii9kb2Mvb3BlcmF0aW9ucy1yZWNvdmVyeS1sb2ctNkZVRTRJa2h6MCIsInRpdGxlIjoiIn2ExOPmhAohF09wZXJhdGlvbnMgcmVjb3ZlcnkgbG9nhsTj5oQKOARsaW5rBG51bGwIrdP83AkAhKWq0LkGHwdDb250YWN0R7O618UNAAMJcGFyYWdyYXBoBwCt0/zcCQcGBACt0/zcCQgLUmV2aWV3IHRoZSCGrdP83AkTBnN0cm9uZwJ7fYSt0/zcCRQHaGFuZG9mZoat0/zcCRsGc3Ryb25nBG51bGyErdP83AkcByBub3Rlcy4BhfCh+QgARK3T/NwJCQhMYXRlc3Q6IAGlqtC5BgCBs7rXxQ0cIAOzutfFDQIACgwRxOPmhAoDAAECBAkBparQuQYBACA="
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Latest: Review the ",
+              "type": "text"
+            },
+            {
+              "text": "handoff",
+              "type": "text",
+              "marks": [
+                {
+                  "type": "strong"
+                }
+              ]
+            },
+            {
+              "text": " notes. ",
+              "type": "text"
+            },
+            {
+              "text": "Operations recovery log",
+              "type": "text",
+              "marks": [
+                {
+                  "type": "link",
+                  "attrs": {
+                    "href": "/doc/operations-recovery-log-6FUE4Ikhz0",
+                    "title": ""
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Contact ",
+              "type": "text"
+            },
+            {
+              "text": "release engineering",
+              "type": "text",
+              "marks": [
+                {
+                  "type": "link",
+                  "attrs": {
+                    "href": "/doc/release-bridge-guide-jx1LO6QFOG",
+                    "title": ""
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}
