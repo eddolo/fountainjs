@@ -116,6 +116,25 @@ it('reads an actual Outline Yjs room saved and reopened by stock', () => {
   } finally { room.destroy(); }
 });
 
+it('retains default and custom native highlight values while rendering only validated colors', () => {
+  const colors = [null, '#123a', '#3CBEFC', 'rgba(1, 2, 3, 1);color:red'];
+  const stock = { type: 'doc', content: [{ type: 'paragraph', content: colors.map((color, index) => ({
+    type: 'text', text: String(index), marks: [{ type: 'highlight', attrs: { color } }],
+  })) }] };
+  const document = readOutlineDocument(stock);
+  expect(writeOutlineDocument(document)).toEqual(stock);
+  const styles = [
+    'background-color:#FDEA9B66;color:inherit',
+    'background-color:#11223366;color:inherit',
+    'background-color:#3CBEFC66;color:inherit',
+    'background-color:#FDEA9B66;color:inherit',
+  ];
+  document.child(0).content.forEach((node: Node, index: number) => {
+    const mark = node.marks[0]!;
+    expect(mark.type.spec.toDOM?.(mark)).toEqual(['mark', { 'data-color': colors[index], style: styles[index] }, 0]);
+  });
+});
+
 it('writes a Fountain text transaction into the native room without replacing unchanged blocks', () => {
   const update = Buffer.from(baseline.nativeRoom.updateBase64, 'base64');
   const room = new Y.Doc();

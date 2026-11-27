@@ -1,5 +1,5 @@
 import { EditorState, NodeSelection, Plugin, ReplaceTextStep, createEditor, indentListItem, insertBlock, insertDocument,
-  isMarkActive, outdentListItem, setBlockType, setNodeAttributes, toggleList, toggleMark, toggleTaskItem } from '../../src/core';
+  isMarkActive, outdentListItem, setBlockType, setMark, setNodeAttributes, toggleList, toggleMark, toggleTaskItem } from '../../src/core';
 import { COLLABORATION_REMOTE_META, createCoreCollaborationExtension } from '../../src/extensions/collaboration-core';
 import { createSyntaxHighlightPlugin } from '../../src/extensions/plugins/syntax-highlight';
 import { insertInlineAtom } from '../../src/extensions/inline-atom';
@@ -32,7 +32,7 @@ function copyOutlineContent(node, newChecklistId) {
 
 /** Mount Fountain over an existing Outline document. The caller owns the room and connection. */
 export function mountOutlineRoom(host, { room, editable = false, connected = true, nonce, openComment, onCommentOrder, onBodyEmptyChange,
-  uploadAttachment, getVideoDimensions, allowPdfPreviews = false, createChecklistId, checklistVisibility, searchDocuments }) {
+  uploadAttachment, getVideoDimensions, allowPdfPreviews = false, createChecklistId, checklistVisibility, searchDocuments, highlightColors = [] }) {
   const doc = readOutlineRoom(room);
   const origin = Symbol('fountain-outline');
   const untrackedOrigin = Symbol('fountain-outline-untracked');
@@ -46,7 +46,8 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   formatting.className = 'fountain-outline-formatting';
   formatting.setAttribute('role', 'group');
   formatting.setAttribute('aria-label', 'Text formatting');
-  const formatButtons = [['strong', 'Bold', 'B'], ['em', 'Italic', 'I'], ['underline', 'Underline', 'U']].map(([mark, label, key]) => {
+  const formatButtons = [['strong', 'Bold', 'B'], ['em', 'Italic', 'I'], ['underline', 'Underline', 'U'],
+    ['highlight', 'Highlight', 'Shift+H']].map(([mark, label, key]) => {
     const button = owner.createElement('button');
     button.type = 'button';
     button.textContent = label;
@@ -55,6 +56,17 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     formatting.append(button);
     return { mark, button };
   });
+  const highlightColor = owner.createElement('select');
+  highlightColor.setAttribute('aria-label', 'Highlight color');
+  for (const [value, name] of [['', 'Highlight color'], ['default', 'Default'], ...highlightColors.map(({ hex, name }) => [hex, name])]) {
+    const option = owner.createElement('option');
+    option.value = value;
+    option.textContent = name;
+    option.disabled = !value;
+    highlightColor.append(option);
+  }
+  highlightColor.value = '';
+  formatting.append(highlightColor);
   const blockFormatting = owner.createElement('span');
   blockFormatting.className = 'fountain-outline-formatting';
   blockFormatting.setAttribute('role', 'group');
@@ -117,6 +129,8 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
         if (event.isComposing || event.altKey) return false;
         const modifier = event.ctrlKey || event.metaKey;
         if (modifier && !event.shiftKey && event.key.toLowerCase() === 'k') return links.open();
+        if (modifier && event.shiftKey && event.key.toLowerCase() === 'h' && !highlightColor.disabled)
+          return toggleMark(activeEditor, 'highlight');
         if (selection.kind !== 'text' || !selection.isCollapsed) return false;
         if (selectedTask && !modifier && event.key === 'Tab')
           return withChecklistIds(() => event.shiftKey ? outdentListItem(activeEditor) : indentListItem(activeEditor));
@@ -287,6 +301,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       button.disabled = Boolean(start.code || end.code);
       button.setAttribute('aria-pressed', String(isMarkActive(editor, mark)));
     }
+    highlightColor.disabled = Boolean(start.code || end.code);
     codeControls.hidden = !editor.editable || !selectedCode;
     if (selectedCode) {
       if (owner.activeElement !== language) language.value = selectedCode.node.attrs.language ?? '';
@@ -370,6 +385,14 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     const button = formatButtons.find(control => control.button === event.target);
     if (button && editor.editable) toggleMark(editor, button.mark);
   }
+  function applyHighlightColor() {
+    const value = highlightColor.value;
+    highlightColor.value = '';
+    if (value && editor.editable && setMark(editor, 'highlight', { color: value === 'default' ? null : value })) view.focus();
+  }
+  function keepFormattingSelection(event) {
+    if (event.target.closest?.('button')) keepSelection(event);
+  }
   function applyBlockStyle() {
     const selected = blockStyles.get(blockStyle.value);
     if (selected && editor.editable) {
@@ -424,8 +447,9 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     surface.removeEventListener('keydown', handleCommentShortcut);
     comment.removeEventListener('mousedown', keepSelection);
     comment.removeEventListener('click', startSelectionComment);
-    formatting.removeEventListener('mousedown', keepSelection);
+    formatting.removeEventListener('mousedown', keepFormattingSelection);
     formatting.removeEventListener('click', applyFormatting);
+    highlightColor.removeEventListener('change', applyHighlightColor);
     blockStyle.removeEventListener('change', applyBlockStyle);
     blockFormatting.removeEventListener('mousedown', keepListSelection);
     blockFormatting.removeEventListener('click', applyListStyle);
@@ -596,8 +620,9 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     surface.addEventListener('keydown', handleCommentShortcut);
     comment.addEventListener('mousedown', keepSelection);
     comment.addEventListener('click', startSelectionComment);
-    formatting.addEventListener('mousedown', keepSelection);
+    formatting.addEventListener('mousedown', keepFormattingSelection);
     formatting.addEventListener('click', applyFormatting);
+    highlightColor.addEventListener('change', applyHighlightColor);
     blockStyle.addEventListener('change', applyBlockStyle);
     blockFormatting.addEventListener('mousedown', keepListSelection);
     blockFormatting.addEventListener('click', applyListStyle);

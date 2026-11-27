@@ -6,6 +6,7 @@ import type { CommentAnchor } from "@shared/editor/commands/comment";
 import FileHelper from "@shared/editor/lib/FileHelper";
 import { AttachmentPreset, type ProsemirrorData } from "@shared/types";
 import Storage from "@shared/utils/Storage";
+import { presetColors } from "@shared/utils/color";
 import { useDocumentContext } from "~/components/DocumentContext";
 import { useLocationSelector } from "~/hooks/useLocationSelector";
 import useStores from "~/hooks/useStores";
@@ -82,6 +83,7 @@ export function FountainDocumentBody({
         openComment: (id) => openComment.current?.(id),
         allowPdfPreviews: !embedsDisabled,
         createChecklistId: uuidv4,
+        highlightColors: presetColors,
         searchDocuments: async (query) => {
           const matches = await documents.searchTitles({
             query,

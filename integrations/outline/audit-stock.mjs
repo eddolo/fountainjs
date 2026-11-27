@@ -1888,6 +1888,15 @@ try {
     const comment = await author.api('comments.create', { documentId: document.id, anchorText: phrase, text: 'Keep this wording.' });
     anchors.push({ id: comment.id, author: author.userId, text: phrase });
     assert.deepEqual(await readAnchors(author), anchors);
+    report.stage = 'add a default native highlight in stock Outline before opening Fountain';
+    await editor.locator('p').click();
+    await author.page.keyboard.press('Home');
+    for (const _ of phrase) await author.page.keyboard.press('Shift+ArrowRight');
+    await author.page.keyboard.press('Control+Shift+h');
+    const stockHighlight = editor.locator('p mark');
+    await expect(stockHighlight).toHaveText(phrase);
+    await expect.poll(async () => (await read(author)).data.content.at(-1).content[0].marks
+      .find(mark => mark.type === 'highlight'), { timeout: 30_000 }).toEqual({ type: 'highlight', attrs: { color: null } });
     const actor = await signIn();
     const url = new URL(document.url, outline);
     url.searchParams.set('editor', 'fountain');
@@ -1900,6 +1909,11 @@ try {
     const bold = controls.getByRole('button', { name: 'Bold', exact: true });
     const italic = controls.getByRole('button', { name: 'Italic', exact: true });
     const underline = controls.getByRole('button', { name: 'Underline', exact: true });
+    const highlight = controls.getByRole('button', { name: 'Highlight', exact: true });
+    const highlightColor = controls.getByRole('combobox', { name: 'Highlight color' });
+    const marked = paragraph.locator('mark');
+    await expect(marked).toHaveText(phrase);
+    await expect(marked).toHaveCSS('background-color', 'rgba(253, 234, 155, 0.4)');
     await paragraph.click();
     await actor.page.keyboard.press('Home');
     for (const _character of phrase) await actor.page.keyboard.press('Shift+ArrowRight');
@@ -1922,6 +1936,26 @@ try {
     await expect(editor.locator('p em')).toHaveText(phrase, { timeout: 20_000 });
     assert.deepEqual(await readAnchors(author), anchors);
 
+    report.stage = 'recolor the native highlight, undo and redo it, and remove it with the shortcut';
+    const blue = '#3CBEFC';
+    await expect(highlight).toHaveAttribute('aria-pressed', 'true');
+    await highlightColor.selectOption(blue);
+    await expect(marked).toHaveAttribute('data-color', blue);
+    await expect(stockHighlight).toHaveAttribute('data-color', blue);
+    await expect(marked).toHaveCSS('background-color', 'rgba(60, 190, 252, 0.4)');
+    await actor.page.keyboard.press('Control+z');
+    await expect(stockHighlight).not.toHaveAttribute('data-color');
+    await actor.page.keyboard.press('Control+Shift+z');
+    await expect(stockHighlight).toHaveAttribute('data-color', blue);
+    await paragraph.click();
+    await actor.page.keyboard.press('Home');
+    for (const _ of phrase) await actor.page.keyboard.press('Shift+ArrowRight');
+    await actor.page.keyboard.press('Control+Shift+h');
+    await expect(stockHighlight).toHaveCount(0);
+    await expect(paragraph.locator('em')).toHaveText(phrase);
+    await actor.page.keyboard.press('Control+z');
+    await expect(stockHighlight).toHaveAttribute('data-color', blue);
+
     report.stage = 'type with an active bold mark and undo and redo the typed run';
     await paragraph.click();
     await actor.page.keyboard.press('Control+End');
@@ -1942,12 +1976,14 @@ try {
     await expect.poll(() => hasEdit(author), { timeout: 30_000 }).toBe(true);
     const final = (await read(author)).data.content.at(-1).content;
     assert.equal(final[0].text, phrase);
-    assert.deepEqual(final[0].marks.map(mark => mark.type).sort(), ['comment', 'em', 'underline']);
+    assert.deepEqual(final[0].marks.map(mark => mark.type).sort(), ['comment', 'em', 'highlight', 'underline']);
+    assert.deepEqual(final[0].marks.find(mark => mark.type === 'highlight'), { type: 'highlight', attrs: { color: blue } });
     assert.deepEqual(final.at(-1), { type: 'text', text: typed, marks: [{ type: 'strong' }] });
     assert.deepEqual(await readAnchors(author), anchors);
     await actor.page.screenshot({ path: join(out, 'fountain-inline-formatting.png') });
     report.formatting = { selectionBoldItalicUnderline: true, boldRemovedIndependently: true,
-      typedBoldUndoRedo: true, existingCommentUnchanged: true };
+      typedBoldUndoRedo: true, existingCommentUnchanged: true,
+      highlight: { openedNativeDefault: true, recoloredInStockLive: true, undoRedo: true, removedIndependently: true, color: blue } };
     await actor.context.close();
   } else if (paste) {
     report.stage = 'seed the Outline document and prepare its browser clipboard';
@@ -2604,6 +2640,10 @@ try {
       const { insertedHref, insertedTitle } = report.links.documentPicker;
       await expect(reopened.page.locator('.ProseMirror').getByRole('link', { name: insertedTitle })).toHaveAttribute('href', insertedHref);
       report.links.stockReopenedNativeLink = true;
+    }
+    if (formatting) {
+      await expect(reopened.page.locator('.ProseMirror mark')).toHaveAttribute('data-color', report.formatting.highlight.color);
+      report.formatting.highlight.stockReopenedColoredHighlight = true;
     }
     if (checklistsWorkflow) {
       const checkboxes = reopened.page.locator('.ProseMirror').getByRole('checkbox');

@@ -8,7 +8,8 @@ const coreLink = CoreSchemaSpec.marks.link;
 const coreCode = CoreSchemaSpec.nodes.code_block;
 const coreTable = CoreSchemaSpec.nodes.table;
 const coreTaskList = CoreSchemaSpec.nodes.task_list;
-const cellColor = /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i;
+const outlineHexColor = /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i;
+const highlightDefault = '#FDEA9B';
 const outlineId = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
 const commentAttributes = ['id', 'userId', 'resolved', 'draft'];
 
@@ -19,7 +20,7 @@ function outlineTableCell(coreCell) {
     attrs: { ...coreCell.attrs, outlineAlignment: { default: null, validate: value =>
       value === null || ['left', 'center', 'right'].includes(value) } },
     validate: node => (!node.attrs.colwidth || node.attrs.colwidth.length === node.attrs.colspan)
-      && (!node.attrs.background || cellColor.test(node.attrs.background)),
+      && (!node.attrs.background || outlineHexColor.test(node.attrs.background)),
     nodeView: class extends BaseView {
       constructor(node, ...args) {
         super(node, ...args);
@@ -93,6 +94,16 @@ export const outlineSchema = new Schema({
   },
   marks: {
     ...CoreSchemaSpec.marks,
+    highlight: {
+      attrs: { color: { default: null, validate: value => value === null || typeof value === 'string' } },
+      retainAttributesOnToggle: true,
+      toDOM(mark) {
+        const { color } = mark.attrs;
+        const hex = outlineHexColor.test(color ?? '') ? color : highlightDefault;
+        const rgb = hex.length < 6 ? '#' + [...hex.slice(1, 4)].map(digit => digit.repeat(2)).join('') : hex.slice(0, 7);
+        return ['mark', { 'data-color': color, style: 'background-color:' + rgb + '66;color:inherit' }, 0];
+      },
+    },
     link: { ...coreLink, attrs: { ...coreLink.attrs,
       title: { default: null, validate: value => value === null || (typeof value === 'string' && value.length <= 1000) },
     } },
@@ -121,7 +132,8 @@ const nodeNames = {
   attachment: 'outline_attachment', video: 'outline_video', checkbox_list: 'task_list', checkbox_item: 'task_item',
 };
 const markNames = { strong: 'strong', em: 'em', underline: 'underline', strikethrough: 'strike',
-  code_inline: 'code', link: 'link', comment: 'outline_comment' };
+  code_inline: 'code', link: 'link', highlight: 'highlight', comment: 'outline_comment' };
+const allowedMarkAttributes = { link: ['href', 'title'], highlight: ['color'], outline_comment: commentAttributes };
 const invert = map => Object.fromEntries(Object.entries(map).map(([key, value]) => [value, key]));
 const stockNodes = invert(nodeNames);
 const stockMarks = invert(markNames);
@@ -150,7 +162,7 @@ function importMarks(marks = [], path) {
     checkKeys(mark, ['type', 'attrs'], at);
     const type = nameOf(markNames, mark.type, at);
     const attrs = mark.attrs === undefined ? {} : mark.attrs;
-    checkKeys(attrs, type === 'link' ? ['href', 'title'] : type === 'outline_comment' ? commentAttributes : [], at + '.attrs');
+    checkKeys(attrs, allowedMarkAttributes[type] ?? [], at + '.attrs');
     return outlineSchema.mark(type, attrs);
   });
 }
@@ -164,7 +176,7 @@ function importCellAttributes({ colspan = 1, rowspan = 1, colwidth = null, align
       const [mark] = marks;
       checkKeys(mark, ['type', 'attrs'], path);
       checkKeys(mark.attrs, ['color'], path);
-      if (mark.type !== 'background' || typeof mark.attrs.color !== 'string' || !cellColor.test(mark.attrs.color))
+      if (mark.type !== 'background' || typeof mark.attrs.color !== 'string' || !outlineHexColor.test(mark.attrs.color))
         unsupported(path, 'unsupported cell mark');
       background = mark.attrs.color;
     }
@@ -262,9 +274,9 @@ export function writeOutlineNode(node, path = 'doc', canonicalMarks = false) {
   const marks = node.marks.map((mark, i) => {
     const at = path + '.marks[' + i + ']';
     const type = nameOf(stockMarks, mark.type.name, at);
-    checkDefaults(mark.attrs, outlineSchema.marks[mark.type.name].spec.attrs,
-      type === 'link' ? ['href', 'title'] : type === 'comment' ? commentAttributes : [], at);
+    checkDefaults(mark.attrs, outlineSchema.marks[mark.type.name].spec.attrs, allowedMarkAttributes[mark.type.name] ?? [], at);
     if (type === 'comment') return { type, attrs: { ...mark.attrs } };
+    if (type === 'highlight') return { type, attrs: { color: mark.attrs.color } };
     return type === 'link' ? { type, attrs: { href: mark.attrs.href, title: mark.attrs.title } } : { type };
   });
   if (canonicalMarks && marks.length > 1) {
