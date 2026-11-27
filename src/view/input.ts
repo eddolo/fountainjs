@@ -650,7 +650,12 @@ export class InputManager {
           if (!fountain) richSource = normalized.source;
           richIssues = Object.freeze([...richIssues, ...normalized.issues]);
         }
-        document = copySharedDirectionGroups(HTMLImporter.parse(normalizedHTML, this.editor.state.schema));
+        if (normalizedHTML) {
+          document = copySharedDirectionGroups(HTMLImporter.parse(normalizedHTML, this.editor.state.schema));
+        } else if (!text) {
+          this.rejectPaste(event, richSource, html, richIssues);
+          return;
+        }
       } catch (error) {
         this.options.onError?.(error);
         richIssues = Object.freeze([...richIssues, Object.freeze({

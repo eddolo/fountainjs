@@ -362,6 +362,23 @@ function stripMetadata(
   const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_COMMENT);
   let comment = walker.nextNode() as Comment | null;
   while (comment) { comments.push(comment); comment = walker.nextNode() as Comment | null; }
+  // An editor can copy just a hidden comment inside ordinary paragraph/inline
+  // wrappers. An independently empty paragraph, line break or embed is content.
+  const wrappers = new Set<Element>();
+  for (const node of comments) {
+    if (/^(?:Start|End)Fragment$/i.test(node.data.trim())) continue;
+    for (let el = node.parentElement; el && !wrappers.has(el); el = el.parentElement) wrappers.add(el);
+  }
+  if (wrappers.size) {
+    const content = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    let node = content.nextNode();
+    while (node) {
+      if (node.nodeType === 3 ? /[^\t\n\f\r ]/.test(node.nodeValue ?? '')
+        : !wrappers.has(node as Element) || !(node as Element).matches('p,div,span,b,strong,i,em,u,s,sub,sup')) break;
+      node = content.nextNode();
+    }
+    if (!node) root.replaceChildren();
+  }
   comments.forEach((candidate) => candidate.remove());
   count += comments.length;
 

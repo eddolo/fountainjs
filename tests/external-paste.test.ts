@@ -36,6 +36,31 @@ function clipboardEvent(type: 'copy' | 'paste', values: Record<string, string> =
 }
 
 describe('external clipboard normalization', () => {
+  it('does not replace a selection when an external HTML paste contains only a stripped comment', () => {
+    const editor = createEditor({ schema: composeExtensions([CoreExtension]).schema,
+      content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Keep me' }] }] } });
+    const mount = document.createElement('div'); document.body.append(mount);
+    const reports: ExternalPasteReport[] = [];
+    const view = new EditorView(mount, editor, { paste: { onReport: report => reports.push(report) } });
+    try {
+      editor.dispatch(editor.createTransaction().setSelection(new AllSelection(editor.state.doc)));
+      const before = editor.state;
+      view.dom.dispatchEvent(clipboardEvent('paste', { 'text/html': '<p><!-- private note --></p>', 'text/plain': '' }).event);
+      expect(reports.at(-1)?.outcome).toBe('rejected');
+      expect(editor.state).toBe(before);
+      view.dom.dispatchEvent(clipboardEvent('paste', {
+        'text/html': '<span><!-- private note --></span>', 'text/plain': 'Available text',
+      }).event);
+      expect(reports.at(-1)?.outcome).toBe('inserted-plain-text');
+      expect(editor.state.doc.textContent).toBe('Available text');
+    } finally { view.destroy(); editor.destroy(); mount.remove(); }
+  });
+  it('keeps independent blank paragraphs, hard breaks and literal spaces beside a removed comment', () => {
+    for (const fragment of ['<p></p>', '<p> </p>', '<p><br></p>', '<p>&nbsp;</p>', '<hr>']) {
+      expect(normalizeExternalPasteHTML('<div><!-- note --></div>' + fragment).html).toBe('<div></div>' + fragment);
+    }
+    expect(normalizeExternalPasteHTML('<p><!--StartFragment--><!--EndFragment--></p>').html).toBe('<p></p>');
+  });
   it('copies a shared direction group with distinct lines and zero-based numbering', () => {
     const p = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
     const editor = createEditor({ schema: composeExtensions([CoreExtension]).schema, content: { type: 'doc', content: [{

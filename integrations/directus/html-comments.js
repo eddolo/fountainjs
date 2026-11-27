@@ -86,10 +86,16 @@ export function commentPlugin() {
     handlePasteDocument(editor, doc) {
       const allowed = copied.get(editor);
       if (![...texts(doc)].some(data => !allowed?.has(data))) return;
-      const clean = node => node.isText || node.type.spec.atom ? node
-        : node.copy(node.content.filter(child => !isComment(child) || allowed?.has(child.attrs.data)).map(clean));
+      let hasContent = false;
+      const clean = node => {
+        if (!node.childCount) {
+          hasContent = true;
+          return node;
+        }
+        return node.copy(node.content.filter(child => !isComment(child) || allowed?.has(child.attrs.data)).map(clean));
+      };
       const filtered = clean(doc);
-      return filtered.childCount > 0 && insertDocument(editor, filtered);
+      return hasContent && insertDocument(editor, filtered);
     },
   } });
 }

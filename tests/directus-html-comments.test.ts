@@ -46,3 +46,11 @@ it('accepts copied comments only from a prior copy in this editor', () => {
   expect(plugin.spec.props.handlePasteDocument(editor, doc)).toBeUndefined();
   expect(inspectFieldHTML('<div data-directus-block-comment="">invented</div>', schema).exact).toBe(false);
 });
+it('leaves the document and selected text intact when a foreign clipboard fragment contains only comments', () => {
+  const selection = Selection.range([1, 0], 0, [1, 0], 5);
+  const { editor, plugin } = setup(selection);
+  const { doc } = inspectFieldHTML('<p><!-- external note --></p>', schema);
+  const before = editor.state;
+  expect(plugin.spec.props.handlePasteDocument(editor, doc)).toBe(false);
+  expect(editor.state).toBe(before);
+});
