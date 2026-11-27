@@ -257,6 +257,17 @@ try {
   const editor = author.page.locator('.ProseMirror[contenteditable=true]').filter({ hasText: 'Ready for review.' });
   let expected = templateInsertion ? '' : 'Ready for review. Confirmed by the release owner.';
   const read = async view => (await view.api('documents.info', { id: document.id })).document;
+  const templateMenuItem = (page, name) => page.getByRole('menuitem', { name, exact: true });
+  const openTemplateMenu = async page => {
+    await page.getByRole('button', { name: 'Document options', exact: true }).click({ timeout: 5000 });
+    await templateMenuItem(page, 'Apply template').press('ArrowRight', { timeout: 5000 });
+  };
+  const checkTemplateScope = async (page, title) => {
+    await expect(templateMenuItem(page, title)).toBeVisible();
+    await expect(templateMenuItem(page, 'Verification appendix')).toBeVisible();
+    await expect(templateMenuItem(page, 'Another collection handoff')).toHaveCount(0);
+    await expect(templateMenuItem(page, 'Unpublished handoff')).toHaveCount(0);
+  };
   const hasEdit = async view => {
     const saved = await read(view);
     const paragraph = saved.data.content.at(-1);
@@ -340,17 +351,27 @@ try {
       scrolledIntoView: true, nativeClear: true, savedDocumentUnchanged: true };
     await actor.context.close();
   } else if (templateInsertion) {
-    report.stage = 'publish two Outline workspace templates and open a blank draft';
+    report.stage = 'create scoped and workspace templates and open a blank draft';
     const text = (value, bold = false) => ({ type: 'text', text: value, ...(bold && { marks: [{ type: 'strong' }] }) });
     const p = (...content) => ({ type: 'paragraph', content });
     const h = (level, value) => ({ type: 'heading', attrs: { level }, content: [text(value)] });
     const lead = 'Before the handoff. ', tail = 'After the handoff.';
     const mainData = { type: 'doc', content: [h(2, 'Deployment handoff'), p(text('Prepared by '), text('{author}', true), text('.')), p(text(lead + tail))] };
     const appendixData = { type: 'doc', content: [h(3, 'Verification appendix'), p(text('Confirm the schedule.'))] };
-    const main = await author.api('templates.create', { title: 'Deployment handoff for {author}', data: mainData, publish: true });
+    const otherCollection = await author.api('collections.create', { name: 'Operations handoffs', permission: 'read_write' });
+    const main = await author.api('templates.create', { title: 'Deployment handoff for {author}', data: mainData, collectionId: collection.id, publish: true });
     const appendix = await author.api('templates.create', { title: 'Verification appendix', data: appendixData, publish: true });
-    const available = await author.api('templates.list');
-    assert.ok([main, appendix].every(template => available.some(item => item.id === template.id && item.publishedAt)));
+    const other = await author.api('templates.create', { title: 'Another collection handoff', data: mainData, collectionId: otherCollection.id, publish: true });
+    const unpublished = await author.api('templates.create', { title: 'Unpublished handoff', data: mainData, collectionId: collection.id, publish: false });
+    assert.equal(main.collectionId, collection.id);
+    assert.equal(appendix.collectionId, null);
+    assert.equal(other.collectionId, otherCollection.id);
+    // Outline briefly caches the account’s visible collection IDs.
+    const templateIds = new Set([main.id, appendix.id, other.id, unpublished.id]);
+    await expect.poll(async () => (await author.api('templates.list'))
+      .filter(item => templateIds.has(item.id))
+      .map(item => [item.id, Boolean(item.publishedAt)]).sort(), { timeout: 15_000 })
+      .toEqual([[main.id, true], [appendix.id, true], [other.id, true], [unpublished.id, false]].sort());
     const actor = await signIn();
     const templateSaves = [];
     report.templateSaves = templateSaves;
@@ -366,12 +387,14 @@ try {
     await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
     const root = fountain.locator('.fountain-editor');
     const title = actor.page.getByRole('textbox', { name: 'Document title' });
-    const options = actor.page.getByRole('button', { name: 'Document options', exact: true });
-    const selectTemplate = async name => {
+    const selectTemplate = async (name, checkScope = false) => {
       try {
-        await options.click({ timeout: 5000 });
-        await actor.page.getByRole('menuitem', { name: 'Apply template', exact: true }).press('ArrowRight', { timeout: 5000 });
-        await actor.page.getByRole('menuitem', { name, exact: true }).press('Enter', { timeout: 5000 });
+        await openTemplateMenu(actor.page);
+        if (checkScope) {
+          await checkTemplateScope(actor.page, name);
+          await actor.page.screenshot({ path: join(out, 'fountain-template-menu.png') });
+        }
+        await templateMenuItem(actor.page, name).press('Enter', { timeout: 5000 });
       } catch (error) {
         report.templateDiagnostic = await actor.page.locator('body').innerText({ timeout: 2000 }).catch(() => '');
         await actor.page.screenshot({ path: join(out, 'fountain-template-diagnostic.png') });
@@ -383,7 +406,7 @@ try {
     await expect(title).toHaveText('');
     await expect(root.locator('p')).toHaveText('');
     report.stage = 'apply the native template picker to a blank Fountain draft';
-    await selectTemplate(titleText);
+    await selectTemplate(titleText, true);
     await expect(title).toHaveText(titleText);
     await expect(root.locator('h2')).toHaveText('Deployment handoff');
     await expect(root.locator('p')).toHaveText([prepared, lead + tail]);
@@ -415,7 +438,8 @@ try {
     }, { timeout: 30_000 }).toEqual({ data: finalData, title: titleText, templateId: appendix.id });
     assert.deepEqual((await actor.api('templates.info', { id: main.id })).data, mainData);
     await actor.page.screenshot({ path: join(out, 'fountain-template-insertion.png') });
-    report.templates = { title: titleText, templateId: appendix.id, filledDraft: true, expandedAuthor: true,
+    report.templates = { title: titleText, templateId: appendix.id, scopedTemplateId: main.id, filledDraft: true, expandedAuthor: true,
+      fountainMenu: { collectionAndWorkspace: true, excludedOtherCollectionAndUnpublished: true },
       insertedAtCaret: true, undoRedo: true, templateSourceUnchanged: true };
     await actor.context.close();
   } else if (restoreRevision) {
@@ -1678,6 +1702,15 @@ try {
     if (draftPublication) await expect(reopened.page.locator('[aria-label="Document title"]')).toHaveText(report.draftPublication.title);
     if (comments || createComment || formatting || blockStyles) await expect.poll(() => stockParagraphText(savedParagraph), { timeout: 20_000 }).toBe(expected);
     else await expect(savedParagraph).toHaveText(expected, { timeout: 20_000 });
+    if (templateInsertion) {
+      report.stage = 'compare template discovery in stock Outline after rollback';
+      await openTemplateMenu(reopened.page);
+      await checkTemplateScope(reopened.page, report.templates.title);
+      report.templates.stockMenu = { collectionAndWorkspace: true, excludedOtherCollectionAndUnpublished: true };
+      await reopened.page.screenshot({ path: join(out, 'stock-template-menu.png') });
+      await reopened.page.keyboard.press('Escape');
+      await reopened.page.keyboard.press('Escape');
+    }
   } catch (error) {
     report.reopened = { path: new URL(reopened.page.url()).pathname,
       text: await reopened.page.locator('body').innerText({ timeout: 1000 }).catch(() => '') };

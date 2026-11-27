@@ -1,0 +1,301 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "2e6628a8a36b49440c52c9893158bbee007acdf0cce676167f8202752b18cdfa",
+    "bundleSHA256": "9629b3963549dffabb53ffd5f31ff5e077beaa0e939d6429b38b02397be7932f",
+    "frontendSHA256": "836562c4a68be7a44b33fdd1183fcbff87f5beb2ce93d1e8c36bfed5301e2a94",
+    "source": "62035b53bc35d483d1f94fa8874c19b6e8226257",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "browser": "151.0.7922.34",
+  "templateSaves": [
+    {
+      "title": "Deployment handoff for Release Editor",
+      "templateId": "8909dce2-420b-4fbe-b89b-4c11c3a3273d"
+    },
+    {
+      "title": "Deployment handoff for Release Editor",
+      "templateId": "ca144c0c-177d-453d-b497-d69fe9fa6b26"
+    }
+  ],
+  "templates": {
+    "title": "Deployment handoff for Release Editor",
+    "templateId": "ca144c0c-177d-453d-b497-d69fe9fa6b26",
+    "scopedTemplateId": "8909dce2-420b-4fbe-b89b-4c11c3a3273d",
+    "filledDraft": true,
+    "expandedAuthor": true,
+    "fountainMenu": {
+      "collectionAndWorkspace": true,
+      "excludedOtherCollectionAndUnpublished": true
+    },
+    "insertedAtCaret": true,
+    "undoRedo": true,
+    "templateSourceUnchanged": true,
+    "titleAndContentSurvivedRollback": true,
+    "stockMenu": {
+      "collectionAndWorkspace": true,
+      "excludedOtherCollectionAndUnpublished": true
+    }
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Deployment handoff",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Prepared by ",
+            "type": "text"
+          },
+          {
+            "text": "Release Editor",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          },
+          {
+            "text": ".",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Before the handoff. ",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 3
+        },
+        "content": [
+          {
+            "text": "Verification appendix",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Confirm the schedule.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "After the handoff.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Deployment handoff",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Prepared by ",
+            "type": "text"
+          },
+          {
+            "text": "Release Editor",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          },
+          {
+            "text": ".",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Before the handoff. ",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 3
+        },
+        "content": [
+          {
+            "text": "Verification appendix",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Confirm the schedule.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "After the handoff.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "AiCEsOnyBQBHkrTMyQUAAwdoZWFkaW5nKACEsOnyBQAFbGV2ZWwBfQIHAISw6fIFAAYEAISw6fIFAhJEZXBsb3ltZW50IGhhbmRvZmbHhLDp8gUAkrTMyQUAAwlwYXJhZ3JhcGgHAISw6fIFFQYEAISw6fIFFgxQcmVwYXJlZCBieSCGhLDp8gUiBnN0cm9uZwJ7fYSEsOnyBSMOUmVsZWFzZSBFZGl0b3KGhLDp8gUxBnN0cm9uZwRudWxshISw6fIFMgEux4Sw6fIFFZK0zMkFAAMJcGFyYWdyYXBoBwCEsOnyBTQGBACEsOnyBTUUQmVmb3JlIHRoZSBoYW5kb2ZmLiCBhLDp8gVJEsGEsOnyBTSStMzJBQABABfBhLDp8gVckrTMyQUAAQAWwYSw6fIFdJK0zMkFAAEAE8GEsOnyBUmEsOnyBUoSx4Sw6fIFNISw6fIFXAMHaGVhZGluZygAhLDp8gWxAQVsZXZlbAF9AwcAhLDp8gWxAQYEAISw6fIFswEVVmVyaWZpY2F0aW9uIGFwcGVuZGl4x4Sw6fIFXISw6fIFdAMJcGFyYWdyYXBoBwCEsOnyBckBBgQAhLDp8gXKARVDb25maXJtIHRoZSBzY2hlZHVsZS7HhLDp8gV0hLDp8gWLAQMJcGFyYWdyYXBoBwCEsOnyBeABBgQAhLDp8gXhARJBZnRlciB0aGUgaGFuZG9mZi4BkrTMyQUAAQEHZGVmYXVsdAEChLDp8gUBSmeStMzJBQEAAQ=="
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "text": "Deployment handoff",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Prepared by ",
+              "type": "text"
+            },
+            {
+              "text": "Release Editor",
+              "type": "text",
+              "marks": [
+                {
+                  "type": "strong"
+                }
+              ]
+            },
+            {
+              "text": ".",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Before the handoff. ",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 3
+          },
+          "content": [
+            {
+              "text": "Verification appendix",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Confirm the schedule.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "After the handoff.",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}
