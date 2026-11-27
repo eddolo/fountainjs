@@ -4,6 +4,7 @@ import { insertStandaloneBlock } from './horizontal-rule';
 import { prepareBlockComment } from './html-comments';
 import { prepareContainerParagraphs } from './container-paragraphs';
 import { prepareLegacyTableCells } from './tables';
+import { formSourceSelector, prepareFormElements } from './form-elements';
 
 const isMarker = data => isHTMLCommentData(data) && /^\s*pagebreak\s*$/u.test(data);
 export const pageBreakNode = {
@@ -21,8 +22,9 @@ export function parseFieldHTML(html, schema) {
   const comments = !!schema.nodes.html_block_comment;
   const bareParagraphTags = schema.nodes.paragraph.spec.bareParagraphTags;
   const legacyTables = !!schema.nodes.table_cell?.spec.attrs?.directusLegacyAttrs;
+  const keepForms = !!schema.nodes.directus_form;
   const hasMarkers = html.includes('<!--') && (comments || html.includes('pagebreak'));
-  if (!hasMarkers && !bareParagraphTags && !legacyTables) return HTMLImporter.parse(html, schema);
+  if (!hasMarkers && !bareParagraphTags && !legacyTables && !keepForms) return HTMLImporter.parse(html, schema);
   // Directus values are fragments. Start in the body so a leading marker
   // stays in the field. Inspect comment nodes, never attribute or code text.
   const body = new DOMParser().parseFromString('<body>' + html, 'text/html').body;
@@ -31,9 +33,10 @@ export function parseFieldHTML(html, schema) {
   const markers = [];
   for (let comment = walker.nextNode(); comment; comment = walker.nextNode()) {
     if ((comments || isMarker(comment.data)) && comment.parentElement?.namespaceURI === body.namespaceURI &&
-        !comment.parentElement.closest('pre,code,template,textarea,script,style')) markers.push(comment);
+        !comment.parentElement.closest('pre,code,template,textarea,script,style')
+        && !(keepForms && comment.parentElement.closest(formSourceSelector))) markers.push(comment);
   }
-  if (!markers.length && !bareParagraphTags && !legacyTables) return HTMLImporter.parse(html, schema);
+  if (!markers.length && !bareParagraphTags && !legacyTables && !keepForms) return HTMLImporter.parse(html, schema);
   for (const comment of markers) {
     if (!isMarker(comment.data)) { prepareBlockComment(comment); continue; }
     const placeholder = doc.createElement('div');
@@ -41,8 +44,9 @@ export function parseFieldHTML(html, schema) {
     placeholder.setAttribute('data-directus-marker', comment.data);
     comment.replaceWith(placeholder);
   }
-  if (legacyTables) prepareLegacyTableCells(body);
-  if (bareParagraphTags) prepareContainerParagraphs(body, bareParagraphTags);
+  if (keepForms) prepareFormElements(body);
+  if (legacyTables) prepareLegacyTableCells(body, keepForms ? formSourceSelector : undefined);
+  if (bareParagraphTags) prepareContainerParagraphs(body, bareParagraphTags, keepForms ? formSourceSelector : undefined);
   return HTMLImporter.parseBody(body, schema);
 }
 

@@ -22,8 +22,9 @@ const outputAttributes = node => ({
   ...(node.type.spec.attrs?.directusLegacyAttrs?.validate(node.attrs.directusLegacyAttrs) && node.attrs.directusLegacyAttrs),
 });
 
-export function prepareLegacyTableCells(body) {
+export function prepareLegacyTableCells(body, excluded) {
   for (const cell of body.querySelectorAll('td,th')) {
+    if (excluded && cell.closest(excluded)) continue;
     const directusCellAlign = readCellAlign(cell);
     if (!cell.hasAttribute('align') && !directusCellAlign) continue;
     cellPresentation.set(cell, { ...readLegacyAttributes(cell, cellLegacyNames), directusCellAlign });

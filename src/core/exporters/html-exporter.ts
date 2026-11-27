@@ -250,7 +250,8 @@ export interface HTMLSourceProjection {
   browserTextEntities?: boolean;
   render(node: Node, path: readonly number[], children: () => string): string | undefined;
   /** Some hosts store several Fountain marks in one span across adjacent leaves. */
-  renderInlineChildren?(content: readonly Node[], renderChild: (node: Node, index: number) => string): string | undefined;
+  renderInlineChildren?(content: readonly Node[], renderChild: (node: Node, index: number) => string,
+    mergeMarks: (markup: string) => string): string | undefined;
   renderBlockChild?(parent: Node, index: number, html: string): string;
   textBlockAttributes?(node: Node, attrs: Attributes): Attributes;
   opaque(node: Node): boolean;
@@ -294,9 +295,10 @@ function renderNodeContent(node: Node, document: Node, path: readonly number[], 
   const children = () => {
     if (!projection) return mergeAdjacentMarks(content
       .map((child, index) => renderNode(child, document, [...path, index])).join(''));
-    if (projection.renderInlineChildren && content.length && content.every(child => child.type.isInline && !projection.opaque(child))) {
-      const grouped = projection.renderInlineChildren(content, (child, index) => renderNode(child, document, [...path, index], projection));
-      if (grouped !== undefined) return mergeAdjacentMarks(grouped);
+    if (projection.renderInlineChildren && content.length && content.every(child => child.type.isInline)) {
+      const grouped = projection.renderInlineChildren(content,
+        (child, index) => renderNode(child, document, [...path, index], projection), mergeAdjacentMarks);
+      if (grouped !== undefined) return content.some(child => projection.opaque(child)) ? grouped : mergeAdjacentMarks(grouped);
     }
     // String-level mark coalescing must never rewrite a script/style body or
     // source attribute that happens to contain closing/opening markup strings.

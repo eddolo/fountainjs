@@ -1,5 +1,5 @@
 import { StarterKit } from '../../src/index';
-import { renderHTMLSourceFragment } from '../../src/core/exporters/html-exporter';
+import { renderDOMOutputSpec, renderHTMLSourceFragment } from '../../src/core/exporters/html-exporter';
 import { storedMediaFrame } from './media';
 import { renderDirectusTable } from './tables';
 import { renderFieldCode } from './code-block';
@@ -7,6 +7,7 @@ import { renderFormattedRuns } from './custom-formats';
 import { htmlCommentSource } from '../../src/core/html-comment';
 import { parseFieldHTML } from './page-break';
 import { writeContainerParagraph } from './container-paragraphs';
+import { formSource, isFormNode, labelOf, renderFormLabel } from './form-elements';
 
 // Directus stores an explicit direction independently of CSS alignment.
 // Retain that distinction when importing bare directed paragraphs and headings.
@@ -39,12 +40,50 @@ export const directedTextBlocks = {
   heading: directedBlock('heading', ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']),
 };
 
+function renderFieldInline(content, renderChild, mergeMarks) {
+  const hasControls = content.some(isFormNode);
+  if (!hasControls && !content.some(labelOf)) return renderFormattedRuns(content, renderChild);
+  // One editable label or link can wrap both text and a protected control.
+  // Coalesce marks only in normal inline runs, outside the control's source.
+  const outer = node => labelOf(node) ?? (hasControls && node.marks.find(mark => mark.type.name === 'link'));
+  let html = '';
+  for (let start = 0; start < content.length;) {
+    const mark = outer(content[start]);
+    if (!mark && isFormNode(content[start])) {
+      html += renderChild(content[start], start++);
+      continue;
+    }
+    let end = start + 1;
+    while (end < content.length) {
+      const next = outer(content[end]);
+      if (mark ? !next || !mark.eq(next) : next || isFormNode(content[end])) break;
+      end++;
+    }
+    const render = (child, index) => renderChild(child, start + index);
+    const run = content.slice(start, end);
+    if (mark) {
+      const inner = run.map(node => {
+        const current = outer(node);
+        return node.withMarks(node.marks.filter(candidate => candidate !== current));
+      });
+      const nested = renderFieldInline(inner, render, mergeMarks) ?? mergeMarks(inner.map(render).join(''));
+      html += mark === labelOf(run[0]) ? renderFormLabel(mark, nested)
+        : renderDOMOutputSpec((mark.type.spec.toHTML ?? mark.type.spec.toDOM)(mark), nested, mark.type.spec.linkProtocols);
+    } else {
+      html += mergeMarks(renderFormattedRuns(run, render) ?? run.map(render).join(''));
+    }
+    start = end;
+  }
+  return html;
+}
+
 const directusProjection = {
-  renderInlineChildren: renderFormattedRuns,
+  renderInlineChildren: renderFieldInline,
   browserTextEntities: true,
-  opaque: () => false,
+  opaque: isFormNode,
   renderBlockChild: writeContainerParagraph,
   render(node) {
+    if (isFormNode(node)) return formSource(node);
     if (node.type.name === 'code_block') return renderFieldCode(node);
     if (node.type.name === 'table' && node.attrs.directusGrid)
       return renderDirectusTable(node, (block, index, cell) =>

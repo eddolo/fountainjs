@@ -124,6 +124,16 @@
   border-radius: var(--theme--border-radius);
 }
 .fountain-directus-player { display: inline-block; max-inline-size: 100%; }
+.fountain-directus-form {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px solid var(--theme--border-color);
+  border-radius: var(--theme--border-radius);
+  background: var(--theme--background-subdued);
+  color: var(--theme--foreground-subdued);
+  font-size: 0.875em;
+}
+.fountain-directus-form[data-fountain-selected-node] { outline: 2px solid var(--theme--primary); }
 .fountain-directus-player.audio { padding: 0.5rem; }
 .fountain-directus-player :is(audio, video) { display: block; max-inline-size: 100%; }
 .fountain-directus-player video { block-size: auto; border-radius: var(--theme--border-radius); }

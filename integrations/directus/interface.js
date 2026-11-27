@@ -26,6 +26,7 @@ import fieldCss from './field.css?inline';
 import { directedTextBlocks, inspectFieldHTML, serializeField as serialize } from './field-html';
 import { withContainerParagraphs } from './container-paragraphs';
 import { directusContainerNode } from './wrapper-elements';
+import { formLabelMarks, formNodes } from './form-elements';
 
 const fieldSchema = { ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...tableNodes, ...directedTextBlocks, ...imageNodes, code_block: fieldCodeBlock, directus_media:mediaNode, directus_page_break:pageBreakNode, html_container: directusContainerNode() }, marks: { ...StarterKit.schema.marks, ...fieldColors, link: directusLink, font_family: fontFamily, font_size: fontSize } };
 function fieldRuntime(spec) {
@@ -86,6 +87,9 @@ export default {
       { field: 'keepLegacyAttributes', name: '$t:interfaces.input-rich-text-html.keep_legacy_attributes', type: 'boolean',
         schema: { default_value: false }, meta: { interface: 'boolean', width: 'half',
           note: '$t:interfaces.input-rich-text-html.keep_legacy_attributes_note' } },
+      { field: 'keepFormElements', name: '$t:interfaces.input-rich-text-html.keep_form_elements', type: 'boolean',
+        schema: { default_value: false }, meta: { interface: 'boolean', width: 'half',
+          note: '$t:interfaces.input-rich-text-html.keep_form_elements_note' } },
       { field: 'keepLegacyEmphasisTags', name: '$t:interfaces.input-rich-text-html.keep_legacy_emphasis_tags', type: 'boolean',
         schema: { default_value: false }, meta: { interface: 'boolean', width: 'half',
           note: '$t:interfaces.input-rich-text-html.keep_legacy_emphasis_tags_note' } }] };
@@ -93,7 +97,7 @@ export default {
   component: defineComponent({
     name: 'FountainDirectusHTML',
     props: { toolbar: Array, extensions: Array, fountainMarks: [Array, String], customFormats: [Array, String], font: String, folder: String, value: String, disabled: Boolean, nonEditable: Boolean, comparisonMode: Boolean, autoSwitchToDraft: Boolean,
-      comparisonSide: String, collection: String, primaryKey: [String, Number], field: String, softLength: Number, keepLegacyEmphasisTags: Boolean, linkProtocols: Array, keepHtmlComments: Boolean, noContainerParagraphs: Boolean, keepWrapperElements: Boolean, keepLegacyAttributes: Boolean },
+      comparisonSide: String, collection: String, primaryKey: [String, Number], field: String, softLength: Number, keepLegacyEmphasisTags: Boolean, linkProtocols: Array, keepHtmlComments: Boolean, noContainerParagraphs: Boolean, keepWrapperElements: Boolean, keepLegacyAttributes: Boolean, keepFormElements: Boolean },
     emits: ['input', 'setFieldValue'],
     setup(props, { emit }) {
       const drawer = resolveComponent('v-drawer');
@@ -102,10 +106,12 @@ export default {
       const canEdit = computed(() => !props.disabled && !props.nonEditable && !props.comparisonMode);
       const formats = computed(() => buildFieldFormats(props.customFormats, props.extensions, props.fountainMarks));
       const protocols = computed(() => fieldLinkProtocols(props.linkProtocols));
-      const schemaKey = computed(() => JSON.stringify([formats.value.key, props.keepLegacyEmphasisTags, protocols.value, props.keepHtmlComments, props.noContainerParagraphs, props.keepWrapperElements, props.keepLegacyAttributes]));
+      const schemaKey = computed(() => JSON.stringify([formats.value.key, props.keepLegacyEmphasisTags, protocols.value,
+        props.keepHtmlComments, props.noContainerParagraphs, props.keepWrapperElements, props.keepLegacyAttributes, props.keepFormElements]));
       const runtime = computed(() => {
         if (!formats.value.choices.length && !props.keepLegacyEmphasisTags && !protocols.value.length
-          && !props.keepHtmlComments && !props.noContainerParagraphs && !props.keepWrapperElements && !props.keepLegacyAttributes) return defaultRuntime;
+          && !props.keepHtmlComments && !props.noContainerParagraphs && !props.keepWrapperElements
+          && !props.keepLegacyAttributes && !props.keepFormElements) return defaultRuntime;
         const nodes = { ...fieldSchema.nodes, ...(protocols.value.length && createImageNodes(protocols.value)) };
         if (formats.value.choices.some(choice => choice.block)) Object.assign(nodes, withBlockFormats(nodes));
         if (props.noContainerParagraphs || props.keepWrapperElements)
@@ -113,9 +119,10 @@ export default {
         if (props.keepWrapperElements) nodes.html_container = directusContainerNode(true);
         if (props.keepLegacyAttributes) Object.assign(nodes, createTableNodes(true), { directus_media: createMediaNode(true) });
         return fieldRuntime({ ...fieldSchema, marks: { ...fieldSchema.marks, link: createDirectusLink(protocols.value),
-          ...(props.keepLegacyEmphasisTags && legacyEmphasisMarks), ...formats.value.marks },
+          ...(props.keepLegacyEmphasisTags && legacyEmphasisMarks), ...formats.value.marks,
+          ...(props.keepFormElements && formLabelMarks) },
           nodes: { ...nodes, ...formats.value.nodes,
-            ...(props.keepHtmlComments && commentNodes) } });
+            ...(props.keepHtmlComments && commentNodes), ...(props.keepFormElements && formNodes(protocols.value)) } });
       });
       // Directus echoes each input as HTML. Parsing our own echo can coalesce
       // adjacent text runs and look like an external replacement, clearing undo.

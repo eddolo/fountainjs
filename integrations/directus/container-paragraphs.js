@@ -43,8 +43,9 @@ export function withContainerParagraphs(spec, noContainerParagraphs = true, keep
 
 // The general importer treats a bare image as a block. In the first inline
 // run of these Directus containers it belongs to the editable text paragraph.
-export function prepareContainerParagraphs(body, tags) {
+export function prepareContainerParagraphs(body, tags, excluded) {
   for (const container of body.querySelectorAll(tags.join(','))) {
+    if (excluded && container.closest(excluded)) continue;
     const layout = layoutTags.includes(container.localName);
     if (layout && container.hasAttribute('data-page-break')) continue;
     const inline = [];
