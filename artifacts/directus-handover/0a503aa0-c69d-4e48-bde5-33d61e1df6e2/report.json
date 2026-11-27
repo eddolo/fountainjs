@@ -1,0 +1,110 @@
+{
+  "passed": true,
+  "version": "12.7.0",
+  "revision": "3e3bdddd20bc5f80200452d2b1aad4e3029c95e4",
+  "image": "directus/directus@sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "source": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review.</p>",
+  "expected": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved.</p>",
+  "imageId": "sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "fieldInterface": "input-rich-text-html",
+  "browser": "151.0.7922.34",
+  "fountain": {
+    "buildId": "184078394d7ccaa5ffff5f2fe6f6ecfd339e95eb1a1d6552cf31e08ba4acb313",
+    "bundleSHA256": "0ecd9084d625b9cff0617a86e0f768a5a26245aa093a6cbcb881925f57df7e3f",
+    "repositoryHead": "5b099e9243f071b6f9caf0b4cc3f8701aa8894a2"
+  },
+  "softLength": {
+    "stock": {
+      "id": 2,
+      "saved": "<h2>📰 Desk</h2><p><strong>Open</strong><br>at noon locally. 📅</p>",
+      "observations": [
+        {
+          "amount": 11,
+          "warning": false,
+          "danger": false
+        },
+        {
+          "amount": 3,
+          "warning": false,
+          "danger": false
+        },
+        {
+          "amount": 2,
+          "warning": true,
+          "danger": false
+        },
+        {
+          "amount": 1,
+          "warning": true,
+          "danger": true
+        },
+        {
+          "amount": -1,
+          "warning": true,
+          "danger": true
+        },
+        {
+          "amount": 1,
+          "warning": true,
+          "danger": true
+        },
+        {
+          "amount": -1,
+          "warning": true,
+          "danger": true
+        }
+      ],
+      "forwardDeleteRemaining": 1,
+      "undoRemaining": -1
+    },
+    "fountain": {
+      "id": 3,
+      "saved": "<h2>📰 Desk</h2><p><strong>Open</strong><br>at noon locally. 📅</p>",
+      "observations": [
+        {
+          "amount": 11,
+          "warning": false,
+          "danger": false
+        },
+        {
+          "amount": 3,
+          "warning": false,
+          "danger": false
+        },
+        {
+          "amount": 2,
+          "warning": true,
+          "danger": false
+        },
+        {
+          "amount": 1,
+          "warning": true,
+          "danger": true
+        },
+        {
+          "amount": -1,
+          "warning": true,
+          "danger": true
+        },
+        {
+          "amount": 1,
+          "warning": true,
+          "danger": true
+        },
+        {
+          "amount": -1,
+          "warning": true,
+          "danger": true
+        }
+      ],
+      "forwardDeleteRemaining": 1,
+      "undoRemaining": -1
+    },
+    "afterDisabling": "<h2>📰 Desk</h2><p><strong>Open</strong><br>at noon locally. 📅</p>"
+  },
+  "stage": "complete",
+  "editorChunk": {
+    "path": "/admin/assets/input-rich-text-html-BYwQ77hj.js",
+    "sha256": "edf141a4f2da3f48b12a590b78a32039579a6183cfa78632b33a6ed5f7aaf9f2"
+  }
+}

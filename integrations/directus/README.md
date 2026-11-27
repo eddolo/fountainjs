@@ -45,6 +45,14 @@ In Data Studio, open **Settings → Data Model**, select the collection and open
 
 The [paired Chromium workflow](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/report.json) applied each mark to a selected word, used the toolbar to undo and redo, and checked the complete stored HTML on both editors. In the [administrator screen](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/toolbar-settings.png), the administrator then enabled only Italic. An author reopened the item, removed that mark with the keyboard, regained editor focus and saved the remaining formatting intact. [Fountain toolbar](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/fountain-toolbar.png) · [Stock toolbar](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/stock-toolbar.png).
 
+### Show a soft character limit
+
+In the HTML field’s interface settings, open **Advanced** and enter a positive **Soft Length**. Authors see the remaining count in the lower corner of the field. It changes to the warning color below 10% remaining and the danger color below 5%. Authors can keep typing and save over the limit. Clear the setting to hide the count.
+
+The stock field counts UTF-16 code units, so a calendar emoji uses two units. Backspace or Delete removes the whole emoji in one keystroke. Reproduce the stock and Fountain workflow with `node integrations/directus/audit-stock.mjs --soft-length` after building the extension.
+
+On Directus 12.7.0 in Chromium, both editors saved the same formatted HTML at one unit over the limit. The comparison checks Backspace during composition of the brief and forward Delete and Undo on a freshly reopened item. The stock field showed the same count after rollback. [Builds, counts and saved HTML](../../artifacts/directus-handover/0a503aa0-c69d-4e48-bde5-33d61e1df6e2/report.json) · [Fountain](../../artifacts/directus-handover/0a503aa0-c69d-4e48-bde5-33d61e1df6e2/fountain-soft-limit.png) · [Stock](../../artifacts/directus-handover/0a503aa0-c69d-4e48-bde5-33d61e1df6e2/stock-soft-limit.png)
+
 ### Named inline styles
 
 Set **Custom Formats** in the field's Interface settings to offer named styles in the editor. For example, this configuration adds **Notice** to the **Styles** menu.
