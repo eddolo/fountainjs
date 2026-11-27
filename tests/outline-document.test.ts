@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { EditorState, Selection, Transaction, createEditor, joinBackward, splitBlock, type Node } from '../src';
+import { EditorState, Selection, Transaction, createEditor, joinBackward, splitBlock, textPointToPosition, type Node } from '../src';
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
 import { outlineSchema, readOutlineDocument, writeOutlineDocument } from '../integrations/outline/document.js';
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
@@ -185,6 +185,52 @@ it('keeps numbered lists, supported marks, and empty paragraph caret positions t
   const document = readOutlineDocument(source);
   expect(document.child(2).child(0).text).toBe('');
   expect(writeOutlineDocument(document)).toEqual(source);
+});
+
+it('keeps the leading native block and marked suffix when replacing text across three Outline paragraphs', () => {
+  const room = new Y.Doc();
+  const peer = new Y.Doc();
+  Y.applyUpdate(room, Buffer.from(baseline.nativeRoom.updateBase64, 'base64'));
+  const fragment = room.getXmlFragment('default');
+  const start = fragment.get(1) as Y.XmlElement;
+  const startText = start.get(0) as Y.XmlText;
+  const firstAnchor = Y.createRelativePositionFromTypeIndex(startText, 3);
+  function append(text: string, suffix?: string) {
+    const block = new Y.XmlElement('paragraph');
+    const content = new Y.XmlText();
+    fragment.push([block]);
+    block.push([content]);
+    content.insert(0, text);
+    if (suffix) content.insert(text.length, suffix, { strong: {} });
+    return block;
+  }
+  append('Remove the middle paragraph.');
+  append('Discard ', 'retain the emphasis.');
+  const untouched = append('Keep the last paragraph.');
+
+  const original: Node = readOutlineRoom(room);
+  const from = textPointToPosition(original, [1, 0], 6);
+  const to = textPointToPosition(original, [3, 0], 'Discard '.length);
+  const edit = new Transaction(original, Selection.cursor([1, 0], 6)).replaceRange(from, to, 'ship: ');
+  const history = createOutlineUndoManager(room, 'fountain');
+  try {
+    expect(applyOutlineTransaction(room, edit, 'fountain')).toBe(true);
+    expect(fragment.get(1)).toBe(start);
+    expect(fragment.get(2)).toBe(untouched);
+    expect(Y.createAbsolutePositionFromRelativePosition(firstAnchor, room)?.type).toBe(startText);
+    Y.applyUpdate(peer, Y.encodeStateAsUpdate(room));
+    expect(writeOutlineDocument(readOutlineRoom(peer))).toEqual(writeOutlineDocument(edit.doc));
+    expect(writeOutlineDocument(readOutlineRoom(peer)).content[1].content).toEqual([
+      { type: 'text', text: 'Ready ship: ' },
+      { type: 'text', text: 'retain the emphasis.', marks: [{ type: 'strong' }] },
+    ]);
+    expect(history.undo()).not.toBeNull();
+    expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(writeOutlineDocument(original));
+  } finally {
+    history.destroy();
+    peer.destroy();
+    room.destroy();
+  }
 });
 
 it('retains both native mark keys when overlapping Outline comments move into a new paragraph', () => {

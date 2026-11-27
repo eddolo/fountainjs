@@ -26,6 +26,8 @@ const comments = process.argv.includes('--comments');
 if (comments) assert.ok(mounted && !permissions, 'Use --comments with an installed candidate in its own run');
 const createComment = process.argv.includes('--create-comment');
 if (createComment) assert.ok(mounted && !permissions && !comments, 'Use --create-comment with an installed candidate in its own run');
+const rangeEdits = process.argv.includes('--range-edits');
+if (rangeEdits) assert.ok(mounted && !permissions && !comments && !createComment, 'Use --range-edits with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -199,7 +201,73 @@ try {
     const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
-  if (createComment) {
+  if (rangeEdits) {
+    report.stage = 'seed real Outline paragraphs and a formatted suffix';
+    const original = ['Ready to remove this.', 'Remove this middle paragraph.', 'Discard this, retain the emphasis.', 'Keep this paragraph untouched.'];
+    await author.api('documents.update', {
+      id: document.id,
+      text: ['## Checks', original[0], original[1], 'Discard this, **retain the emphasis.**', original[3]].join('\n\n'),
+    });
+    const stock = author.page.locator('.ProseMirror[contenteditable=true]');
+    await expect(stock.locator('p')).toHaveText(original, { timeout: 20_000 });
+    const actor = await signIn();
+    const url = new URL(document.url, outline);
+    url.searchParams.set('editor', 'fountain');
+    await actor.page.goto(url.href);
+    const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    const paragraphs = fountain.locator('.fountain-editor p');
+    await expect(paragraphs).toHaveText(original);
+
+    async function selectRange() {
+      const point = (paragraph, offset) => paragraph.locator('[data-fountain-text-path]').first().evaluate((leaf, at) => {
+        const node = leaf.ownerDocument.createTreeWalker(leaf, NodeFilter.SHOW_TEXT).nextNode();
+        const range = leaf.ownerDocument.createRange();
+        range.setStart(node, at);
+        range.collapse(true);
+        const box = range.getBoundingClientRect();
+        return [box.left, box.top + box.height / 2];
+      }, offset);
+      const start = await point(paragraphs.nth(0), 'Ready '.length);
+      const end = await point(paragraphs.nth(2), 'Discard this, '.length);
+      await actor.page.mouse.move(...end);
+      await actor.page.mouse.down();
+      await actor.page.mouse.move(...start, { steps: 16 });
+      await actor.page.mouse.up();
+      await expect.poll(() => actor.page.evaluate(() => document.getSelection()?.toString().replace(/\s+/g, ' ').trim()))
+        .toBe('to remove this. Remove this middle paragraph. Discard this,');
+    }
+
+    report.stage = 'delete a backward selection across three paragraphs and undo';
+    await selectRange();
+    await actor.page.keyboard.press('Backspace');
+    const deleted = ['Ready retain the emphasis.', original[3]];
+    await expect(paragraphs).toHaveText(deleted);
+    await expect(stock.locator('p')).toHaveText(deleted, { timeout: 20_000 });
+    await actor.page.keyboard.press('Control+z');
+    await expect(paragraphs).toHaveText(original);
+    await expect(stock.locator('p')).toHaveText(original, { timeout: 20_000 });
+    await expect(paragraphs.nth(2).locator('strong')).toHaveText('retain the emphasis.');
+
+    report.stage = 'replace the same selection and check the saved structure and marks';
+    await selectRange();
+    await actor.page.keyboard.insertText('ship: ');
+    expected = 'Ready ship: retain the emphasis.';
+    await expect(paragraphs).toHaveText([expected, original[3]]);
+    await expect(stock.locator('p')).toHaveText([expected, original[3]], { timeout: 20_000 });
+    await expect(paragraphs.first().locator('strong')).toHaveText('retain the emphasis.');
+    const expectedBody = [
+      { type: 'paragraph', content: [
+        { type: 'text', text: 'Ready ship: ' },
+        { type: 'text', text: 'retain the emphasis.', marks: [{ type: 'strong' }] },
+      ] },
+      { type: 'paragraph', content: [{ type: 'text', text: original[3] }] },
+    ];
+    await expect.poll(async () => (await read(author)).data.content.slice(1), { timeout: 30_000 }).toEqual(expectedBody);
+    await actor.page.screenshot({ path: join(out, 'fountain-range-replacement.png') });
+    report.rangeEdits = { backwardSelection: true, deletedAndUndone: true, replacementSavedWithMarks: true };
+    await actor.context.close();
+  } else if (createComment) {
     report.stage = 'set up duplicate text and share the document with a comment-only viewer';
     const phrase = 'Ready for review.';
     const appended = ' Later: ' + phrase;

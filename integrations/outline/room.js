@@ -1,5 +1,5 @@
 import * as Y from 'yjs';
-import { ReplaceNodeStep, ReplaceTextStep } from '../../src/core';
+import { ReplaceNodeStep, ReplaceRangeStep, ReplaceTextRangeStep, ReplaceTextStep, resolveDocumentPoint } from '../../src/core';
 import { SplitNodeStep } from '../../src/core/transaction/split-node-step';
 import { readOutlineDocument, writeOutlineDocument, writeOutlineNode } from './document';
 
@@ -63,12 +63,11 @@ function inlineOffset(block, index, offset) {
 
 // A single native XmlText can contain several Fountain leaves, and adjacent
 // equally marked Fountain leaves can share one native run after a join.
-function locateInline(block, offset, preferFollowingText = false) {
+function locateInline(block, offset) {
   const children = block.toArray();
   for (const [index, child] of children.entries()) {
     if (child instanceof Y.XmlText) {
-      if (offset < child.length || (offset === child.length && !preferFollowingText))
-        return { index, text: child, offset };
+      if (offset <= child.length) return { index, text: child, offset };
       offset -= child.length;
     } else {
       if (offset === 0) return { index, offset };
@@ -108,24 +107,75 @@ function appendInline(block, content) {
   }
 }
 
-function prepareText(fragment, before, step, commentKeys) {
-  const path = step.path.slice(0, -1);
-  const block = roomAt(fragment, path);
-  if (!(block instanceof Y.XmlElement)) throw new Error('The Outline text block is missing');
-  const model = modelAt(before, path);
-  const leafIndex = step.path.at(-1);
-  const removed = step.to - step.from;
-  const at = locateInline(block, inlineOffset(model, leafIndex, step.from), removed > 0);
-  const attributes = step.text ? markAttributes(writeOutlineNode(model.child(leafIndex)), commentKeys) : undefined;
-  if (removed && (!at.text || at.offset + removed > at.text.length))
-    throw new Error('The Outline text replacement crosses native text nodes');
+function prepareInlineReplacement(block, from, to, text, attributes) {
+  const at = locateInline(block, from);
+  const deletions = [];
+  let position = 0;
+  for (const [index, child] of block.toArray().entries()) {
+    const length = child instanceof Y.XmlText ? child.length : 1;
+    const start = Math.max(from - position, 0);
+    const end = Math.min(to - position, length);
+    if (end > start) {
+      deletions.push(child instanceof Y.XmlText
+        ? () => child.delete(start, end - start)
+        : () => block.delete(index, 1));
+    }
+    position += length;
+    if (position >= to) break;
+  }
+  if (position < to) throw new RangeError('The Outline inline range is missing');
+  deletions.reverse();
   return () => {
-    if (removed) at.text.delete(at.offset, removed);
-    if (!step.text) return;
-    const text = at.text ?? new Y.XmlText();
-    if (!at.text) block.insert(at.index, [text]);
-    text.insert(at.offset, step.text, attributes);
+    for (const remove of deletions) remove();
+    if (!text) return;
+    const target = at.text ?? new Y.XmlText();
+    if (!at.text) block.insert(at.index, [target]);
+    target.insert(at.offset, text, attributes);
   };
+}
+
+function prepareTextRange(fragment, before, step, commentKeys) {
+  const firstPath = step.startPath.slice(0, -1);
+  const lastPath = step.endPath.slice(0, -1);
+  const left = modelAt(before, firstPath);
+  const right = modelAt(before, lastPath);
+  if (!textBlock(left) || !textBlock(right)) throw new TypeError('An Outline text range requires text blocks');
+  const target = roomAt(fragment, firstPath);
+  const firstLeaf = step.startPath.at(-1), lastLeaf = step.endPath.at(-1);
+  const from = inlineOffset(left, firstLeaf, step.from);
+  const attributes = step.text ? markAttributes(writeOutlineNode(left.child(firstLeaf)), commentKeys) : undefined;
+  if (same(firstPath, lastPath)) {
+    return prepareInlineReplacement(target, from, inlineOffset(left, lastLeaf, step.to), step.text, attributes);
+  }
+
+  const parentPath = firstPath.slice(0, -1);
+  if (!same(parentPath, lastPath.slice(0, -1))) throw new TypeError('An Outline text range cannot cross different block parents yet');
+  const first = firstPath.at(-1), last = lastPath.at(-1);
+  const finalLeaf = right.child(lastLeaf);
+  const suffix = writeOutlineNode(right.copy([
+    finalLeaf.withText(finalLeaf.text.slice(step.to)), ...right.content.slice(lastLeaf + 1),
+  ]));
+  assertInlineTransfer(suffix);
+  const content = encodeInline(suffix, commentKeys);
+  const replace = prepareInlineReplacement(target, from, inlineOffset(left, left.childCount, 0), step.text, attributes);
+  const parent = roomAt(fragment, parentPath);
+  return () => {
+    replace();
+    appendInline(target, content);
+    parent.delete(first + 1, last - first);
+  };
+}
+
+function asTextRange(step, document) {
+  if (step instanceof ReplaceTextRangeStep) return step;
+  if (step instanceof ReplaceTextStep)
+    return new ReplaceTextRangeStep(step.path, step.from, step.path, step.to, step.text);
+  if (step instanceof ReplaceRangeStep) {
+    const start = resolveDocumentPoint(document, step.from, 1);
+    const end = step.from === step.to ? start : resolveDocumentPoint(document, step.to, -1);
+    if (start.kind === 'text' && end.kind === 'text')
+      return new ReplaceTextRangeStep(start.path, start.offset, end.path, end.offset, step.text);
+  }
 }
 
 function assertInlineTransfer(value) {
@@ -192,9 +242,10 @@ export function prepareOutlineTransaction(room, transaction) {
 
   const fragment = room.getXmlFragment('default');
   const [first, second] = transaction.steps;
+  const range = transaction.steps.length === 1 && asTextRange(first, before);
   let apply;
-  if (transaction.steps.length === 1 && first instanceof ReplaceTextStep)
-    apply = prepareText(fragment, before, first, commentKeys);
+  if (range)
+    apply = prepareTextRange(fragment, before, range, commentKeys);
   else if (transaction.steps.length === 1 && first instanceof SplitNodeStep)
     apply = prepareSplit(fragment, before, transaction.doc, first, commentKeys);
   else if (transaction.steps.length === 2 && first instanceof ReplaceNodeStep && second instanceof ReplaceNodeStep)
