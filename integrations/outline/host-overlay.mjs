@@ -34,6 +34,9 @@ editor = replaceOnce(editor, '  // while the collaborative document is loading',
           provider={remoteProvider}
           ready={isRemoteSynced}
           editable={!props.readOnly && !editorVersionBehind}
+          onOpenComment={props.onClickCommentMark}
+          onInit={props.onInit}
+          onDestroy={props.onDestroy}
         />
       </Suspense>
     );
@@ -41,6 +44,28 @@ editor = replaceOnce(editor, '  // while the collaborative document is loading',
 
   // while the collaborative document is loading`);
 await writeFile(editorFile, editor);
+
+const contextFile = 'app/components/DocumentContext.tsx';
+let context = await readFile(contextFile, 'utf8');
+context = replaceOnce(context, '  /** Whether the editor has been initialized */', `  /** Anchored comments in the document order reported by Fountain. */
+  @observable.ref
+  fountainCommentOrder: string[] = [];
+
+  @action
+  setFountainCommentOrder = (ids: string[]) => {
+    this.fountainCommentOrder = ids;
+  };
+
+  /** Whether the editor has been initialized */`);
+await writeFile(contextFile, context);
+
+const sidebarFile = join(document, 'Comments', 'Comments.tsx');
+let sidebar = await readFile(sidebarFile, 'utf8');
+sidebar = replaceOnce(sidebar, 'const { editor, isEditorInitialized, setFocusedCommentId }',
+  'const { editor, isEditorInitialized, setFocusedCommentId, fountainCommentOrder }');
+sidebar = replaceOnce(sidebar, 'editor?.getComments().map((c) => c.id) ?? []',
+  'editor?.getComments().map((c) => c.id) ?? fountainCommentOrder');
+await writeFile(sidebarFile, sidebar);
 
 // These packages are build-only and absent from the official runtime image.
 // Use Vite's default target and skip the analytics output for the local build.

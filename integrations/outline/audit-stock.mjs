@@ -22,6 +22,8 @@ if (mounted) assert.ok(process.argv[mountedIndex + 1], 'Pass the candidate direc
 const hostBuild = mounted ? resolve(process.argv[mountedIndex + 1]) : undefined;
 const permissions = process.argv.includes('--permissions');
 if (permissions) assert.ok(mounted, 'The permissions workflow requires an installed candidate');
+const comments = process.argv.includes('--comments');
+if (comments) assert.ok(mounted && !permissions, 'Use --comments with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -184,7 +186,98 @@ try {
     return paragraph.type === 'paragraph' && paragraph.content.map(node => node.text).join('') === expected;
   };
   await expect.poll(() => hasEdit(author), { timeout: 30_000 }).toBe(true);
-  if (permissions) {
+  const anchors = [];
+  const stockParagraphText = locator => locator.evaluate(node => {
+    const paragraph = node.cloneNode(true);
+    paragraph.querySelectorAll('.comment-gutter').forEach(gutter => gutter.remove());
+    return paragraph.textContent;
+  });
+  const readAnchors = view => Promise.all(anchors.map(async anchor => {
+    const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
+    return { id: result.id, text: result.anchorText, author: result.createdById };
+  }));
+  if (comments) {
+    const originalText = expected;
+    const prefix = 'Status:';
+    await editor.locator('p').click();
+    await author.page.keyboard.press('Home');
+    await author.page.keyboard.insertText(prefix + ' ');
+    expected = prefix + ' ' + originalText;
+    await expect.poll(() => hasEdit(author), { timeout: 30_000 }).toBe(true);
+    report.stage = 'create overlapping stock Outline comment anchors';
+    const message = 'Check this wording before publication.';
+    const siblingMessage = 'Confirm the review step.';
+    for (const [text, body] of [['for review.', siblingMessage], ['Ready for review.', message]]) {
+      const result = await author.api('comments.create', { documentId: document.id, anchorText: text, text: body });
+      anchors.unshift({ id: result.id, text, author: author.userId });
+    }
+    assert.deepEqual(await readAnchors(author), anchors);
+    const actor = await signIn();
+    const url = new URL(document.url, outline);
+    url.searchParams.set('editor', 'fountain');
+    // Outline skips fetching comments on documents created in the last ten seconds.
+    await expect.poll(() => Date.now() - new Date(document.createdAt).getTime(), { timeout: 15_000 }).toBeGreaterThan(10_000);
+    const commentsLoaded = actor.page.waitForResponse(response =>
+      new URL(response.url()).pathname === '/api/comments.list' && response.ok());
+    await actor.page.goto(url.href);
+    await commentsLoaded;
+    const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    const paragraphs = fountain.locator('.fountain-editor p');
+    const marksFor = ({ id }) => fountain.locator('[data-outline-comment="' + id + '"]');
+    async function checkMarks() {
+      for (const anchor of anchors) {
+        await expect.poll(async () => (await marksFor(anchor).allTextContents()).join('')).toBe(anchor.text);
+      }
+    }
+    await checkMarks();
+
+    report.stage = 'move both comment anchors through a paragraph split and join';
+    await paragraphs.last().click();
+    await actor.page.keyboard.press('Home');
+    for (const _character of prefix) await actor.page.keyboard.press('ArrowRight');
+    await actor.page.keyboard.press('Enter');
+    await expect(paragraphs).toHaveText([prefix, originalText]);
+    await checkMarks();
+    await expect.poll(async () => (await read(author)).data.content.length, { timeout: 30_000 }).toBe(3);
+    assert.deepEqual(await readAnchors(author), anchors);
+    await paragraphs.first().click();
+    await actor.page.keyboard.press('End');
+    await actor.page.keyboard.press('Delete');
+    try {
+      await expect(paragraphs).toHaveText([expected]);
+    } catch (error) {
+      report.joinStatus = await fountain.locator('output').innerText().catch(() => '');
+      report.joinReason = await fountain.locator('output').getAttribute('title').catch(() => '');
+      await actor.page.screenshot({ path: join(out, 'comment-join-diagnostic.png') }).catch(() => {});
+      throw error;
+    }
+    const addition = ' Approved after review.';
+    await actor.page.keyboard.press('Control+End');
+    await actor.page.keyboard.insertText(addition);
+    expected += addition;
+    await expect(paragraphs).toHaveText([expected]);
+    await checkMarks();
+    await expect.poll(() => stockParagraphText(editor.locator('p')), { timeout: 20_000 }).toBe(expected);
+    await expect.poll(() => hasEdit(author), { timeout: 30_000 }).toBe(true);
+    assert.deepEqual(await readAnchors(author), anchors);
+
+    report.stage = 'open the original Outline thread from a Fountain highlight';
+    await marksFor(anchors[0]).first().click();
+    try {
+      const sidebar = actor.page.locator('#comments');
+      await expect(sidebar.getByText(message, { exact: true })).toBeVisible({ timeout: 10_000 });
+      await expect(sidebar.getByText(siblingMessage, { exact: true })).toBeVisible();
+      assert.equal(await sidebar.evaluate((element, [first, second]) =>
+        element.textContent.indexOf(first) < element.textContent.indexOf(second), [message, siblingMessage]), true);
+    } catch (error) {
+      await actor.page.screenshot({ path: join(out, 'comment-thread-diagnostic.png') }).catch(() => {});
+      throw error;
+    }
+    await actor.page.screenshot({ path: join(out, 'fountain-comment-thread.png') });
+    report.comments = { overlappingAnchors: anchors, joinedAndEdited: true, openedNativeThread: true };
+    await actor.context.close();
+  } else if (permissions) {
     report.stage = 'invite distinct workspace members through Outline and sign in through Dex';
     const invited = await author.api('users.invite', {
       invites: [memberAccount, viewerAccount].map(({ email, name, role }) => ({ email, name, role })),
@@ -401,6 +494,10 @@ try {
   report.savedAfterRestart = saved.data;
   assert.equal(saved.collectionId, collection.id);
   assert.deepEqual(saved.data, beforeRestart.data);
+  if (comments) {
+    assert.deepEqual(await readAnchors(reopened), anchors);
+    report.comments.anchorsPreservedAfterRollback = true;
+  }
   // Capture the native room from this disposable database for adapter tests.
   assert.match(document.id, /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i);
   const state = compose('exec', '-T', 'postgres', 'psql', '-U', 'outline', '-d', 'outline', '-Atc',
@@ -413,7 +510,9 @@ try {
     if (mounted) url.searchParams.set('editor', 'fountain');
     const response = await reopened.page.goto(url.href);
     assert.equal(response?.status(), 200, 'Expected the saved document route to load');
-    await expect(reopened.page.locator('.ProseMirror p').filter({ hasText: expected })).toHaveText(expected, { timeout: 20_000 });
+    const savedParagraph = reopened.page.locator('.ProseMirror p').filter({ hasText: expected });
+    if (comments) await expect.poll(() => stockParagraphText(savedParagraph), { timeout: 20_000 }).toBe(expected);
+    else await expect(savedParagraph).toHaveText(expected, { timeout: 20_000 });
   } catch (error) {
     report.reopened = { path: new URL(reopened.page.url()).pathname,
       text: await reopened.page.locator('body').innerText({ timeout: 1000 }).catch(() => '') };

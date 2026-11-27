@@ -8,6 +8,8 @@ interface Access {
 interface Options extends Partial<Access> {
   room: Doc;
   nonce?: string;
+  openComment?: (id: string) => void;
+  onCommentOrder?: (ids: string[]) => void;
 }
 
 interface OutlineSurface {

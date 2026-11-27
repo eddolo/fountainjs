@@ -8,7 +8,7 @@ import { createOutlineUndoManager, prepareOutlineTransaction, readOutlineRoom } 
 export const buildId = __FOUNTAIN_OUTLINE_BUILD__;
 
 /** Mount Fountain over an existing Outline document. The caller owns the room and connection. */
-export function mountOutlineRoom(host, { room, editable = false, connected = true, nonce }) {
+export function mountOutlineRoom(host, { room, editable = false, connected = true, nonce, openComment, onCommentOrder }) {
   const doc = readOutlineRoom(room);
   const origin = Symbol('fountain-outline');
   const untrackedOrigin = Symbol('fountain-outline-untracked');
@@ -28,8 +28,9 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       try {
         prepared.set(transaction, prepareOutlineTransaction(room, transaction));
         return true;
-      } catch {
+      } catch (error) {
         status.textContent = 'This edit could not be applied to the Outline room.';
+        status.title = error instanceof Error ? error.message : '';
         return false;
       }
     },
@@ -66,8 +67,24 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   const editor = createEditor({ schema: outlineSchema.spec, editable: connected && editable,
     state: EditorState.create({ schema: outlineSchema, doc, plugins: [authorize, ...collaboration.plugins] }),
   });
+  let commentOrder = [];
+  function publishCommentOrder(document) {
+    if (!onCommentOrder) return;
+    const ids = new Set();
+    document.descendants(node => {
+      for (const mark of node.marks) if (mark.type.name === 'outline_comment') ids.add(mark.attrs.id);
+    });
+    const next = [...ids];
+    if (next.length === commentOrder.length && next.every((id, index) => id === commentOrder[index])) return;
+    commentOrder = next;
+    onCommentOrder(next);
+  }
+  const unsubscribe = editor.subscribe((state, transaction) => {
+    if (transaction.docChanged) publishCommentOrder(state.doc);
+  });
   function updateAccess() {
     editor.setEditable(compatible && connected && editable);
+    status.removeAttribute('title');
     status.textContent = !compatible ? 'This Outline document contains content this editor cannot preserve.'
       : !connected ? 'Waiting for the Outline connection.'
         : editable ? 'Connected to Outline' : 'Connected to Outline in read-only mode';
@@ -83,7 +100,17 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     }
     updateAccess();
   }
+  function handleCommentClick(event) {
+    if (!openComment || event.defaultPrevented || event.button !== 0 || event.altKey
+      || event.ctrlKey || event.metaKey || event.shiftKey || owner.getSelection()?.isCollapsed === false) return;
+    const mark = event.target instanceof Element
+      ? event.target.closest('[data-outline-comment]:not([data-outline-resolved]):not([data-outline-draft])') : null;
+    if (mark && surface.contains(mark)) openComment(mark.getAttribute('data-outline-comment'));
+  }
   function destroy() {
+    surface.removeEventListener('click', handleCommentClick);
+    unsubscribe();
+    onCommentOrder?.([]);
     view?.destroy();
     editor.destroy();
     style.remove();
@@ -97,12 +124,21 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
         /* Outline's document wrapper adds badges with more specific selectors. */
         content: none !important;
       }
+      [data-fountain-outline-build] .fountain-outline-comment:not([data-outline-resolved]) {
+        background: color-mix(in srgb, #f6c344 34%, transparent);
+        text-decoration: underline #a66900;
+      }
+      [data-fountain-outline-build] .fountain-outline-comment[data-outline-draft] {
+        text-decoration-style: dashed;
+      }
     `;
     owner.head.append(style);
     host.replaceChildren(status, surface);
     view = new EditorView(surface, editor);
     view.dom.setAttribute('aria-label', 'Fountain document body');
+    surface.addEventListener('click', handleCommentClick);
     updateAccess();
+    publishCommentOrder(doc);
     host.dataset.fountainOutlineBuild = buildId;
     return {
       destroy,

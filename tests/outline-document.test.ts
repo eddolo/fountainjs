@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { EditorState, Selection, Transaction, createEditor, joinBackward, splitBlock } from '../src';
+import { EditorState, Selection, Transaction, createEditor, joinBackward, splitBlock, type Node } from '../src';
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
 import { outlineSchema, readOutlineDocument, writeOutlineDocument } from '../integrations/outline/document.js';
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
@@ -163,13 +163,50 @@ it('keeps numbered lists, supported marks, and empty paragraph caret positions t
   expect(writeOutlineDocument(document)).toEqual(source);
 });
 
+it('retains both native mark keys when overlapping Outline comments move into a new paragraph', () => {
+  const room = new Y.Doc();
+  Y.applyUpdate(room, Buffer.from(baseline.nativeRoom.updateBase64, 'base64'));
+  const fragment = room.getXmlFragment('default');
+  const text = (fragment.get(1) as Y.XmlElement).get(0) as Y.XmlText;
+  const userId = '1808cd89-e516-4063-841d-c081cb7ddad6';
+  const first = { id: '46304bcc-98e1-4ab9-9768-4d8c3df6c669', userId };
+  const second = { id: '6d0def93-2924-4234-aa9f-f0d82e4b399a', userId, resolved: true, draft: false };
+  text.format(5, 10, { 'comment--other123': second });
+  text.format(0, 10, { 'comment--abcdabcd': first });
+  const original = readOutlineRoom(room);
+  const editor = createEditor({ schema: outlineSchema.spec, state: EditorState.create({
+    schema: outlineSchema, doc: original, selection: Selection.cursor([1, 0], 0),
+  }), onUpdate(_state, transaction) { applyOutlineTransaction(room, transaction, 'fountain'); } });
+  try {
+    expect(splitBlock(editor)).toBe(true);
+    const moved = (fragment.get(2) as Y.XmlElement).get(0) as Y.XmlText;
+    expect(moved.toDelta()[1].attributes).toEqual({ 'comment--abcdabcd': first, 'comment--other123': second });
+    const actual: Node = readOutlineRoom(room);
+    expect(writeOutlineDocument(actual)).toEqual(writeOutlineDocument(editor.state.doc));
+    expect(actual.child(2).child(1).marks.map((mark) => mark.attrs.id)).toEqual([first.id, second.id]);
+    expect(joinBackward(editor)).toBe(true);
+    expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(writeOutlineDocument(original));
+
+    const paragraph = original.child(1);
+    const overlap = paragraph.child(1);
+    const reordered = paragraph.copy([paragraph.child(0), overlap.withMarks([...overlap.marks].reverse()), ...paragraph.content.slice(2)]);
+    const snapshot = original.copy([original.child(0), reordered]);
+    const insert = new Transaction(snapshot, Selection.cursor([1, 1], 1)).insertText([1, 1], 1, '!');
+    expect(applyOutlineTransaction(room, insert, 'fountain')).toBe(true);
+    expect(readOutlineRoom(room).child(1).textContent).toBe(insert.doc.child(1).textContent);
+  } finally {
+    editor.destroy();
+    room.destroy();
+  }
+});
+
 it('refuses to convert structures and metadata it cannot preserve', () => {
   expect(() => readOutlineDocument({ type: 'doc', content: [
     { type: 'heading', attrs: { level: 2, collapsed: true } },
   ] })).toThrow(/doc\.content\[0\]\.attrs.*collapsed/);
   expect(() => readOutlineDocument({ type: 'doc', content: [
-    { type: 'paragraph', content: [{ type: 'text', text: 'Reviewed', marks: [{ type: 'comment', attrs: { id: '1' } }] }] },
-  ] })).toThrow(/doc\.content\[0\]\.content\[0\]\.marks\[0\].*comment/);
+    { type: 'paragraph', content: [{ type: 'text', text: 'Reviewed', marks: [{ type: 'comment', attrs: { unknown: '1' } }] }] },
+  ] })).toThrow(/doc\.content\[0\]\.content\[0\]\.marks\[0\].*unknown/);
   const aligned = outlineSchema.node('doc', {}, [outlineSchema.node('paragraph', { align: 'right' })]);
   expect(() => writeOutlineDocument(aligned)).toThrow(/doc\.content\[0\].*align/);
 });

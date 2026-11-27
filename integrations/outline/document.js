@@ -1,6 +1,8 @@
 import { CoreSchemaSpec, Schema } from '../../src/index';
 
 const coreLink = CoreSchemaSpec.marks.link;
+const outlineId = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
+const commentAttributes = ['id', 'userId', 'resolved', 'draft'];
 export const outlineSchema = new Schema({
   ...CoreSchemaSpec,
   marks: {
@@ -8,6 +10,20 @@ export const outlineSchema = new Schema({
     link: { ...coreLink, attrs: { ...coreLink.attrs,
       title: { default: null, validate: value => value === null || (typeof value === 'string' && value.length <= 1000) },
     } },
+    outline_comment: {
+      attrs: {
+        id: { required: true, validate: outlineId },
+        userId: { required: true, validate: outlineId },
+        resolved: { default: false, validate: value => typeof value === 'boolean' },
+        draft: { default: false, validate: value => typeof value === 'boolean' },
+      },
+      toDOM: mark => ['span', {
+        class: 'fountain-outline-comment',
+        'data-outline-comment': mark.attrs.id,
+        ...(mark.attrs.resolved && { 'data-outline-resolved': 'true' }),
+        ...(mark.attrs.draft && { 'data-outline-draft': 'true' }),
+      }, 0],
+    },
   },
 });
 
@@ -16,7 +32,8 @@ const nodeNames = {
   hr: 'horizontal_rule', blockquote: 'blockquote', bullet_list: 'bullet_list',
   ordered_list: 'ordered_list', list_item: 'list_item',
 };
-const markNames = { strong: 'strong', em: 'em', underline: 'underline', strikethrough: 'strike', code_inline: 'code', link: 'link' };
+const markNames = { strong: 'strong', em: 'em', underline: 'underline', strikethrough: 'strike',
+  code_inline: 'code', link: 'link', comment: 'outline_comment' };
 const invert = map => Object.fromEntries(Object.entries(map).map(([key, value]) => [value, key]));
 const stockNodes = invert(nodeNames);
 const stockMarks = invert(markNames);
@@ -45,7 +62,7 @@ function importMarks(marks = [], path) {
     checkKeys(mark, ['type', 'attrs'], at);
     const type = nameOf(markNames, mark.type, at);
     const attrs = mark.attrs === undefined ? {} : mark.attrs;
-    checkKeys(attrs, type === 'link' ? ['href', 'title'] : [], at + '.attrs');
+    checkKeys(attrs, type === 'link' ? ['href', 'title'] : type === 'outline_comment' ? commentAttributes : [], at + '.attrs');
     return outlineSchema.mark(type, attrs);
   });
 }
@@ -89,7 +106,7 @@ function checkDefaults(attrs, specs, allowed, path) {
   }
 }
 
-export function writeOutlineNode(node, path = 'doc') {
+export function writeOutlineNode(node, path = 'doc', canonicalMarks = false) {
   const type = nameOf(stockNodes, node.type.name, path);
   const allowed = type === 'heading' ? ['level'] : type === 'ordered_list' ? ['start'] : [];
   checkDefaults(node.attrs, outlineSchema.nodes[node.type.name].spec.attrs, allowed, path);
@@ -99,12 +116,20 @@ export function writeOutlineNode(node, path = 'doc') {
   const marks = node.marks.map((mark, i) => {
     const at = path + '.marks[' + i + ']';
     const type = nameOf(stockMarks, mark.type.name, at);
-    checkDefaults(mark.attrs, outlineSchema.marks[mark.type.name].spec.attrs, type === 'link' ? ['href', 'title'] : [], at);
+    checkDefaults(mark.attrs, outlineSchema.marks[mark.type.name].spec.attrs,
+      type === 'link' ? ['href', 'title'] : type === 'comment' ? commentAttributes : [], at);
+    if (type === 'comment') return { type, attrs: { ...mark.attrs } };
     return type === 'link' ? { type, attrs: { href: mark.attrs.href, title: mark.attrs.title } } : { type };
   });
+  if (canonicalMarks && marks.length > 1) {
+    marks.sort((left, right) => {
+      const a = JSON.stringify(left), b = JSON.stringify(right);
+      return a < b ? -1 : a > b ? 1 : 0;
+    });
+  }
   const content = [];
   for (const [index, child] of node.content.entries()) {
-    const value = writeOutlineNode(child, path + '.content[' + index + ']');
+    const value = writeOutlineNode(child, path + '.content[' + index + ']', canonicalMarks);
     const previous = content.at(-1);
     // Stock collapses adjacent like-marked runs and omits empty caret leaves.
     if (value.type === 'text' && value.text === '') continue;
@@ -116,8 +141,8 @@ export function writeOutlineNode(node, path = 'doc') {
     ...(marks.length && { marks }), ...(content.length && { content }) };
 }
 
-export function writeOutlineDocument(document) {
+export function writeOutlineDocument(document, { canonicalMarks = false } = {}) {
   if (document.type !== outlineSchema.nodes.doc) unsupported('doc', 'expected a document in the Outline schema');
   outlineSchema.validate(document);
-  return writeOutlineNode(document);
+  return writeOutlineNode(document, 'doc', canonicalMarks);
 }
