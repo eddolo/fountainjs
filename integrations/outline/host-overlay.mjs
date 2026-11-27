@@ -108,6 +108,7 @@ save = replaceOnce(save, '  // State\n', `  const documentContext = useDocumentC
   const fountainRequested = useLocationSelector(({ search }) => new URLSearchParams(search).get("editor") === "fountain");
   const fountainRequestedRef = useRef(fountainRequested);
   fountainRequestedRef.current = fountainRequested;
+  const pendingTemplate = useRef<{ documentId: string; templateId: string } | undefined>(undefined);
   const fountain = fountainRequested && documentContext.fountainBody?.documentId === document.id
     ? documentContext.fountainBody : undefined;
 
@@ -134,7 +135,8 @@ save = replaceOnce(save, `      if (!doc) {
       }
 
       document.data = doc.toJSON();
-      document.tasks = ProsemirrorHelper.getTasksSummary(doc);`, `      const data = doc?.toJSON() ?? fountain?.read();
+      document.tasks = ProsemirrorHelper.getTasksSummary(doc);`, `      const body = documentContext.fountainBody;
+      const data = doc?.toJSON() ?? (fountainRequestedRef.current && body?.documentId === document.id ? body.read() : undefined);
       if (!data) return;
 
       // Preserve Outline's empty-draft rule for either document body.
@@ -149,16 +151,17 @@ save = replaceOnce(save, `            pathname: savedDocument.path,\n`, `       
 save = replaceOnce(save, `            pathname: documentEditPath(savedDocument),\n`, `            pathname: documentEditPath(savedDocument),
             search: fountain ? "?editor=fountain" : undefined,
 `);
-save = replaceOnce(save, '[document, editorRef, history, sidebarContext, ui]', '[document, editorRef, fountain, history, sidebarContext, ui]');
-save = replaceOnce(save, `        publish?: boolean;
-        autosave?: boolean;
-      } = {}`, `        publish?: boolean;
-        autosave?: boolean;
-        templateId?: string;
-      } = {}`);
-save = replaceOnce(save, '        options.autosave &&\n', '        options.autosave &&\n        !options.templateId &&\n');
-save = replaceOnce(save, '        const savedDocument = await document.save(undefined, {', `        const fields = options.templateId ? { ...document.toAPI(), templateId: options.templateId } : undefined;
+save = replaceOnce(save, '[document, editorRef, history, sidebarContext, ui]', '[document, documentContext, editorRef, fountain, history, sidebarContext, ui]');
+save = replaceOnce(save, '      // prevent autosave if nothing has changed', `      const appliedTemplate = pendingTemplate.current?.documentId === document.id ? pendingTemplate.current : undefined;
+
+      // prevent autosave if nothing has changed`);
+save = replaceOnce(save, '        options.autosave &&\n', '        options.autosave &&\n        !appliedTemplate &&\n');
+save = replaceOnce(save, '        const savedDocument = await document.save(undefined, {', `        const fields = appliedTemplate ? { ...document.toAPI(), templateId: appliedTemplate.templateId } : undefined;
         const savedDocument = await document.save(fields, {`);
+save = replaceOnce(save, '        isEditorDirtyRef.current = false;', `        if (appliedTemplate && pendingTemplate.current === appliedTemplate && savedDocument.templateId === appliedTemplate.templateId) {
+          pendingTemplate.current = undefined;
+        }
+        isEditorDirtyRef.current = false;`);
 save = replaceOnce(save, '    (template: Template | Revision, selection?: Selection) => {',
   '    (template: Template | Revision, selection?: Selection, applyingTemplate = template instanceof Template) => {');
 save = replaceOnce(save, `      const editor = editorRef.current;
@@ -199,16 +202,19 @@ save = replaceOnce(save, `      if (template instanceof Template) {
       }`, `      if (applyingTemplate) {
         document.templateId = template.id;
         if ("fullWidth" in template) document.fullWidth = template.fullWidth;
+        if (!editor) pendingTemplate.current = { documentId: document.id, templateId: template.id };
       }`);
 save = replaceOnce(save, '      document.data = cloneDeep(template.data);',
   '      document.data = editor ? data : body?.read() ?? document.data;');
-save = replaceOnce(save, `        autosave: true,
+save = replaceOnce(save, `      return onSaveRef.current({
+        autosave: true,
         publish: false,
         done: false,
-      });`, `        autosave: true,
+      });`, `      if (!editor && applyingTemplate) autosave();
+      return onSaveRef.current({
+        autosave: true,
         publish: false,
         done: false,
-        templateId: !editor && applyingTemplate ? template.id : undefined,
       });`);
 save = replaceOnce(save, `    async (template: Template | Revision) => {
       const editor = editorRef.current;
@@ -222,7 +228,7 @@ save = replaceOnce(save, `    async (template: Template | Revision) => {
         return;
       }
 `);
-save = replaceOnce(save, '[auth, document, editorRef]', '[auth, document, documentContext, editorRef]');
+save = replaceOnce(save, '[auth, document, editorRef]', '[auth, autosave, document, documentContext, editorRef]');
 save = replaceOnce(save, `      const isEditorEmpty =
         !currentDoc || ProsemirrorHelper.isEmpty(currentDoc);`, `      const currentFountain = documentContext.fountainBody;
       const isEditorEmpty = currentDoc ? ProsemirrorHelper.isEmpty(currentDoc)
