@@ -1,0 +1,185 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "42ec03675de103dc0719af33d0376dc29521379468ea3f2a78cd283a9774a93b",
+    "bundleSHA256": "fec3fcae2ca11363cf44d3ca92acc124fcc40a49c6042923ab0135e46b6432a8",
+    "frontendSHA256": "08ba6cb2f9714304fcb75944016580c07a3e233e43cdd3ac25a9c2b07ef7353e",
+    "source": "8dc989262aad92fafd640fb95f5f6f9ad59b3ac4",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "browser": "151.0.7922.34",
+  "overlappingText": {
+    "transport": {
+      "paths": [
+        "/realtime/",
+        "/collaboration/document.5ef9d1bf-47d1-472e-9e04-4055f17f697f",
+        "/realtime/",
+        "/collaboration/document.57a9c74d-05ef-484e-9b32-3309d5917774"
+      ],
+      "intercepted": 2,
+      "pending": [
+        {
+          "length": 41,
+          "containsInsertion": true
+        },
+        {
+          "length": 351,
+          "containsInsertion": false
+        },
+        {
+          "length": 345,
+          "containsInsertion": false
+        },
+        {
+          "length": 345,
+          "containsInsertion": false
+        },
+        {
+          "length": 289,
+          "containsInsertion": false
+        },
+        {
+          "length": 41,
+          "containsInsertion": true
+        },
+        {
+          "length": 349,
+          "containsInsertion": false
+        }
+      ]
+    },
+    "stock": {
+      "merged": "Release notes checked by Lee reviewed by Alex are ready.",
+      "caretStayedAfterTail": true,
+      "ownInsertUndoRedo": true,
+      "persisted": {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Release notes checked by Lee reviewed by Alex are ready.",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "fountain": {
+      "merged": "Release notes reviewed by Alex checked by Lee are ready.",
+      "caretStayedAfterTail": true,
+      "ownInsertUndoRedo": true,
+      "persisted": {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Release notes reviewed by Alex checked by Lee are ready.",
+            "type": "text"
+          }
+        ]
+      }
+    }
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Release notes reviewed by Alex checked by Lee are ready.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Release notes reviewed by Alex checked by Lee are ready.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "BQP2+8f4DADEgpmi0wwegpmi0wwfC2xlYXNlIG5vdGVzxPb7x/gMCoKZotMMHwEgxPb7x/gMC4KZotMMHwlhcmUgcmVhZHkCgpmi0wwAgeGNo6sMHB+Egpmi0wweAS4J4Y2jqwwABwEHZGVmYXVsdAMHaGVhZGluZwcA4Y2jqwwABgQA4Y2jqwwBBkNoZWNrcygA4Y2jqwwABWxldmVsAX0CKADhjaOrDAAJY29sbGFwc2VkAX+H4Y2jqwwAAwlwYXJhZ3JhcGgHAOGNo6sMCgYEAOGNo6sMCwJSZYHhjaOrDA0PArueofUIAMH2+8f4DAr2+8f4DAsRxPb7x/gMCrueofUIABEgcmV2aWV3ZWQgYnkgQWxleAK9zuvbAQDB9vvH+AwL9vvH+AwMD8T2+8f4DAu9zuvbAQAPY2hlY2tlZCBieSBMZWUgBIKZotMMAQAf4Y2jqwwBDg+7nqH1CAEAEb3O69sBAQAP"
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "text": "Checks",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Release notes reviewed by Alex checked by Lee are ready.",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}
