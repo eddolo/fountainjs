@@ -128,7 +128,9 @@ const fullscreenOnly = process.argv.includes('--fullscreen');
 const normalizationOnly = process.argv.includes('--normalization');
 const runPaired = process.argv.includes('--paired');
 const fromWorkflow = process.argv.find(arg => arg.startsWith('--paired-from='))?.slice('--paired-from='.length);
-if (fromWorkflow !== undefined && !runPaired) throw new Error('--paired-from requires --paired');
+const throughWorkflow = process.argv.find(arg => arg.startsWith('--paired-through='))?.slice('--paired-through='.length);
+if ((fromWorkflow !== undefined || throughWorkflow !== undefined) && !runPaired)
+  throw new Error('Paired workflow bounds require --paired');
 const mediaOnly = process.argv.includes('--media');
 const embedOnly = process.argv.includes('--media-embed');
 const withRichText = contributedOnly || contributedBlockOnly || extensionOptionsOnly || runPaired;
@@ -144,7 +146,7 @@ const licensedFileAudit = filteredAssets && Boolean(process.env.FOUNTAIN_DIRECTU
 if (licensedFileAudit) env.LICENSE_TOKEN = process.env.FOUNTAIN_DIRECTUS_AUDIT_LICENSE_TOKEN;
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', env, timeout: 120000 }).trim();
 const report = { passed: false, ...pin, source, expected };
-if (runPaired) report.scope = fromWorkflow === undefined ? 'full-paired' : 'partial-paired';
+if (runPaired) report.scope = fromWorkflow === undefined && throughWorkflow === undefined ? 'full-paired' : 'partial-paired';
 await mkdir(out, { recursive: true });
 let container, browser, activePage, reader, origin;
 try {
@@ -496,9 +498,13 @@ try {
         checkAssetToken, checkExtensionOptions,
       ];
       const first = fromWorkflow === undefined ? 0 : checks.findIndex(check => check.name === fromWorkflow);
+      const last = throughWorkflow === undefined ? checks.length - 1 : checks.findIndex(check => check.name === throughWorkflow);
       assert.ok(first >= 0, 'Unknown starting workflow: ' + fromWorkflow);
-      report.workflows = { skipped: checks.slice(0, first).map(check => check.name), completed: [] };
-      for (const check of checks.slice(first)) {
+      assert.ok(last >= 0, 'Unknown ending workflow: ' + throughWorkflow);
+      assert.ok(last >= first, 'Ending workflow must run at or after starting workflow');
+      report.workflows = { skipped: checks.slice(0, first).map(check => check.name), completed: [],
+        ...(last < checks.length - 1 && { deferred: checks.slice(last + 1).map(check => check.name) }) };
+      for (const check of checks.slice(first, last + 1)) {
         report.workflows.current = check.name;
         console.log(check.name);
         await check({ api, collection, selectInterface, openItem, origin, reader, out, report });
