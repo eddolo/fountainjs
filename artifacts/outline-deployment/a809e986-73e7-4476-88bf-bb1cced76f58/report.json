@@ -1,0 +1,195 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "e5f5a2f61b48aecd152d50b8395b799335e36f3d166e3de939c99901766fe360",
+    "bundleSHA256": "95791a48d53d9c871ed705338b50cc8c20559f542f8e82b26892cb00ce905622",
+    "frontendSHA256": "3b30a0accae2fd5d82c1345e4bfe36d7b934f3318d7720f6ff0d1e7c02da5fdf",
+    "source": "7569de54ff52488afbe996080d8919340eef1ecb",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "browser": "151.0.7922.34",
+  "links": {
+    "selectedTextKeptAfterPeerEdit": true,
+    "invalidAddressRejected": true,
+    "changedDestination": true,
+    "undoRedo": true,
+    "removedWithoutChangingBold": true,
+    "insertedAtCaret": true,
+    "persistedHref": "mailto:release@example.test",
+    "stockReopenedNativeLink": true
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Latest: Review the ",
+            "type": "text"
+          },
+          {
+            "text": "handoff",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          },
+          {
+            "text": " notes.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Contact ",
+            "type": "text"
+          },
+          {
+            "text": "release engineering",
+            "type": "text",
+            "marks": [
+              {
+                "type": "link",
+                "attrs": {
+                  "href": "mailto:release@example.test",
+                  "title": ""
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Latest: Review the ",
+            "type": "text"
+          },
+          {
+            "text": "handoff",
+            "type": "text",
+            "marks": [
+              {
+                "type": "strong"
+              }
+            ]
+          },
+          {
+            "text": " notes.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Contact ",
+            "type": "text"
+          },
+          {
+            "text": "release engineering",
+            "type": "text",
+            "marks": [
+              {
+                "type": "link",
+                "attrs": {
+                  "href": "mailto:release@example.test",
+                  "title": ""
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "BQi49M/EDgCEpOHs0ggfB0NvbnRhY3RHwJyFnw0AAwlwYXJhZ3JhcGgHALj0z8QOBwYEALj0z8QOCAtSZXZpZXcgdGhlIIa49M/EDhMGc3Ryb25nAnt9hLj0z8QOFAdoYW5kb2Zmhrj0z8QOGwZzdHJvbmcEbnVsbIS49M/EDhwHIG5vdGVzLgzm666wDQDBuPTPxA4TuPTPxA4UAca49M/EDhy49M/EDh0EbGluawRudWxswbj0z8QOE+brrrANAAHBuPTPxA4c5uuusA0BAcHm666wDQLm666wDQABwbj0z8QOE+brrrANAgHGuPTPxA4c5uuusA0DBGxpbmsoeyJocmVmIjoiL3MvcmVsZWFzZS1ndWlkZSIsInRpdGxlIjpudWxsfca49M/EDhzm666wDQYEbGluazN7ImhyZWYiOiJtYWlsdG86cmVsZWFzZUBleGFtcGxlLnRlc3QiLCJ0aXRsZSI6bnVsbH2EuPTPxA4GASCG5uuusA0IBGxpbmsxeyJocmVmIjoibWFpbHRvOnJlbGVhc2VAZXhhbXBsZS50ZXN0IiwidGl0bGUiOiIifYTm666wDQkTcmVsZWFzZSBlbmdpbmVlcmluZ4bm666wDRwEbGluawRudWxsBcCchZ8NAAEBB2RlZmF1bHQBAAmHwJyFnw0AAwlwYXJhZ3JhcGgHAMCchZ8NCgYBAMCchZ8NCxEB55WMzgkARLj0z8QOCQhMYXRlc3Q6IAGk4ezSCACBwJyFnw0cIAPm666wDQIAAQIEwJyFnw0CAAoMEaTh7NIIAQAg"
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Latest: Review the ",
+              "type": "text"
+            },
+            {
+              "text": "handoff",
+              "type": "text",
+              "marks": [
+                {
+                  "type": "strong"
+                }
+              ]
+            },
+            {
+              "text": " notes.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Contact ",
+              "type": "text"
+            },
+            {
+              "text": "release engineering",
+              "type": "text",
+              "marks": [
+                {
+                  "type": "link",
+                  "attrs": {
+                    "href": "mailto:release@example.test",
+                    "title": ""
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}
