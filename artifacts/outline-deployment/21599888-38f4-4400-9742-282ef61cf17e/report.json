@@ -1,0 +1,260 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "c396998b382e7b6a4d7065b4f97ee775d579aad33f48683f0f9d49b2f164daee",
+    "bundleSHA256": "779ab13caf6ccaca2fa65ae92529b6bc2e645e72c6a858633e750312805906b2",
+    "frontendSHA256": "7ca769836401ad5dd4f11212980ad952a49e0d95288b53ba1b3476a07da73435",
+    "source": "5b6d9e514a77fc65a993395de29af33c9cd41245",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "browser": "151.0.7922.34",
+  "rangeEdits": {
+    "crossedListBoundary": true,
+    "backwardSelection": true,
+    "deletedAndUndone": true,
+    "replacementSavedWithMarks": true
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "ordered_list",
+        "attrs": {
+          "order": 3,
+          "listStyle": "number"
+        },
+        "content": [
+          {
+            "type": "list_item",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "text": "Keep this list item.",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "list_item",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "text": "Ready ship: ",
+                    "type": "text"
+                  },
+                  {
+                    "text": "retain the emphasis.",
+                    "type": "text",
+                    "marks": [
+                      {
+                        "type": "strong"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Keep this paragraph untouched.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "ordered_list",
+        "attrs": {
+          "order": 3,
+          "listStyle": "number"
+        },
+        "content": [
+          {
+            "type": "list_item",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "text": "Keep this list item.",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "list_item",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "text": "Ready ship: ",
+                    "type": "text"
+                  },
+                  {
+                    "text": "retain the emphasis.",
+                    "type": "text",
+                    "marks": [
+                      {
+                        "type": "strong"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Keep this paragraph untouched.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "BAj6yLL7BQAHAQdkZWZhdWx0AwdoZWFkaW5nBwD6yLL7BQAGBAD6yLL7BQEGQ2hlY2tzKAD6yLL7BQAFbGV2ZWwBfQIoAPrIsvsFAAljb2xsYXBzZWQBf4f6yLL7BQADCXBhcmFncmFwaAcA+siy+wUKBgEA+siy+wULERGG5OCiBADEpPy6hQIepPy6hQIfHUtlZXAgdGhpcyBwYXJhZ3JhcGggdW50b3VjaGVkx/rIsvsFAPrIsvsFCgMMb3JkZXJlZF9saXN0BwCG5OCiBB0DCWxpc3RfaXRlbQcAhuTgogQeAwlwYXJhZ3JhcGgHAIbk4KIEHwYEAIbk4KIEIBRLZWVwIHRoaXMgbGlzdCBpdGVtLoeG5OCiBB4DCWxpc3RfaXRlbQcAhuTgogQ1AwlwYXJhZ3JhcGgHAIbk4KIENgYEAIbk4KIENwZSZWFkeSCBhuTgogQ9DygAhuTgogQdBW9yZGVyAX0DKACG5OCiBB0JbGlzdFN0eWxlAXcGbnVtYmVywYbk4KIEHfrIsvsFCgEAHsGG5OCiBE/6yLL7BQoBACUK4omq8wIAgYbk4KIETBbBhuTgogQ9huTgogQ+D8GG5OCiBB2G5OCiBE8BAB7BhuTgogRPhuTgogRuAQAlhOKJqvMCFQZzaGlwOiCG4omq8wJvBnN0cm9uZwJ7fYTiiarzAnAUcmV0YWluIHRoZSBlbXBoYXNpcy6G4omq8wKEAQZzdHJvbmcEbnVsbAKk/LqFAgCB+siy+wUcH4Sk/LqFAh4BLgT6yLL7BQEMEYbk4KIEAj4PT0XiiarzAgEAaqT8uoUCAQAf"
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "text": "Checks",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "ordered_list",
+          "attrs": {
+            "order": 3,
+            "listStyle": "number"
+          },
+          "content": [
+            {
+              "type": "list_item",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "text": "Keep this list item.",
+                      "type": "text"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "list_item",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "text": "Ready ship: ",
+                      "type": "text"
+                    },
+                    {
+                      "text": "retain the emphasis.",
+                      "type": "text",
+                      "marks": [
+                        {
+                          "type": "strong"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Keep this paragraph untouched.",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}
