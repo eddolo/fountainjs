@@ -45,6 +45,12 @@ In Data Studio, open **Settings → Data Model**, select the collection and open
 
 The [paired Chromium workflow](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/report.json) applied each mark to a selected word, used the toolbar to undo and redo, and checked the complete stored HTML on both editors. In the [administrator screen](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/toolbar-settings.png), the administrator then enabled only Italic. An author reopened the item, removed that mark with the keyboard, regained editor focus and saved the remaining formatting intact. [Fountain toolbar](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/fountain-toolbar.png) · [Stock toolbar](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/stock-toolbar.png).
 
+### Insert a date or time
+
+Enable **Insert Date/Time** in the field toolbar. Place the caret or select text, then choose **Date**, **Time**, **Date & Time** or **Localized**. The field inserts the current local date or time as editable text. **Localized** uses the author's Data Studio language.
+
+On Directus 12.7.0 in desktop Chromium, the stock and Fountain fields replaced bold text, undid and redid the edit, and saved identical HTML for all four choices. A UK account produced day/month/year timestamps, including when the author chose **Localized** again the following day. After rollback, the stock editor reopened and edited the Fountain item. Run `node integrations/directus/audit-stock.mjs --date-time` after building the extension. [Matched results and build identities](../../artifacts/directus-handover/86de2e8a-9e15-460b-998b-ff05ccfa56d1/report.json) · [Stock field](../../artifacts/directus-handover/86de2e8a-9e15-460b-998b-ff05ccfa56d1/stock-timestamps.png) · [Fountain field](../../artifacts/directus-handover/86de2e8a-9e15-460b-998b-ff05ccfa56d1/fountain-timestamps.png)
+
 ### Full-screen editing
 
 Choose **Full screen** to expand the field. The toolbar stays visible while the document scrolls. Press **Escape** to return to the item and continue typing at the same caret. **Save** on the item writes the draft. In Fountain, if the HTML source drawer is open, the first Escape closes the drawer and keeps the field expanded.
