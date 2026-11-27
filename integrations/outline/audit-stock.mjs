@@ -385,7 +385,7 @@ try {
     type: 'doc', content: [
       sampleParagraph('The release chart is attached below.'), sampleEmbed(codePenUrl, 350, 175, legacyEmbedText),
       sampleParagraph('Add a training video here.'), sampleParagraph('Clip: follow-up.'),
-      sampleParagraph('Keep source:'), sampleParagraph('Plain source:'), sampleParagraph('Other release notes.'),
+      sampleParagraph('Keep source:'), sampleParagraph('Keep in Fountain:'), sampleParagraph('Plain source:'), sampleParagraph('Other release notes.'),
     ],
   } });
   let customEmoji, emojiTemplate;
@@ -582,10 +582,21 @@ try {
     await stockChoice.click();
     await author.page.keyboard.press('End');
     await author.page.keyboard.insertText(' ');
+    const checkResponses = [];
+    author.page.on('response', response => {
+      if (response.url().endsWith('/api/urls.checkEmbed')) checkResponses.push(response.status());
+    });
     await pasteUrl(author);
     const nativeMenu = author.page.getByRole('listbox', { name: 'Suggestions' });
-    await expect(nativeMenu.getByRole('option', { name: 'Embed', exact: true })).toBeVisible();
-    await nativeMenu.getByRole('option', { name: 'Keep as link', exact: true }).click();
+    try {
+      await expect(nativeMenu.getByText('Embed', { exact: true })).toBeVisible();
+      await nativeMenu.getByText('Keep as link', { exact: true }).click();
+    } catch (error) {
+      report.stockPaste = { checkResponses, options: await author.page.getByRole('option').allTextContents(),
+        text: await stock.locator('p').filter({ hasText: 'Keep source:' }).first().textContent() };
+      await author.page.screenshot({ path: join(out, 'stock-paste-diagnostic.png') });
+      throw error;
+    }
     await expect(stock.getByRole('link', { name: pastedEmbedUrl, exact: true })).toHaveCount(1);
 
     const menu = fountain.getByRole('group', { name: 'Pasted link' });
@@ -597,9 +608,10 @@ try {
     await expect(menu.getByRole('button', { name: 'Embed', exact: true })).toBeVisible();
     await expect(body.getByRole('link', { name: pastedEmbedUrl, exact: true })).toHaveCount(2);
     const stockClip = stock.locator('p').filter({ hasText: 'Clip:' });
-    await stockClip.click();
+    await stockClip.click({ position: { x: 3, y: 9 } });
     await author.page.keyboard.press('Home');
     await author.page.keyboard.insertText('Peer ');
+    await expect(stockClip).toContainText('Peer Clip:');
     await expect(body.locator('p').filter({ hasText: 'Peer Clip:' })).toContainText(pastedEmbedUrl);
     await expect(menu).toBeVisible();
     await actor.page.screenshot({ path: join(out, 'fountain-outline-paste-embed.png') });
@@ -613,6 +625,17 @@ try {
     await expect(body.locator('p').filter({ hasText: 'Peer Clip:' })).toContainText(pastedEmbedUrl + 'follow-up.');
     await actor.page.keyboard.press('Control+Shift+z');
     await expect(converted(stock)).toBeAttached();
+
+    await body.getByText('Keep in Fountain:', { exact: true }).click();
+    await actor.page.keyboard.press('End');
+    await actor.page.keyboard.insertText(' ');
+    await pasteUrl(actor);
+    await expect(menu).toBeVisible();
+    await actor.page.keyboard.press('ArrowDown');
+    await expect(menu.getByRole('button', { name: 'Keep as link' })).toBeFocused();
+    await actor.page.keyboard.press('Enter');
+    await expect(menu).toBeHidden();
+    await expect(stock.locator('p').filter({ hasText: 'Keep in Fountain:' }).getByRole('link')).toHaveAttribute('href', pastedEmbedUrl);
 
     const plain = body.getByText('Plain source:', { exact: true });
     await plain.click();
@@ -630,7 +653,7 @@ try {
     report.embeds = { exactNativeData: true, disabledPreviewKeepsSource: true, openedStockProviderPreviews: true,
       frameDestinationsVerifiedWithLocalFixtures: [codePenFrame, videoEmbedFrame, pastedEmbedFrame],
       resizeUndoRedoObservedInStock: true, authoredProviderEmbed: true, invalidAuthorUrlRejected: true,
-      stockOffersLinkOrEmbed: true, convertedPastedLinkAfterPeerEdit: true, pasteConversionUndoRedo: true,
+      stockOffersLinkOrEmbed: true, convertedPastedLinkAfterPeerEdit: true, pasteConversionUndoRedo: true, keptLinkByKeyboard: true,
       explicitPlainPasteStaysPlain: true };
     await actor.context.close();
   } else if (emojiWorkflow) {
