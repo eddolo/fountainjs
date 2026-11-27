@@ -368,7 +368,7 @@ try {
     await details.getByRole('button', { name: 'Apply image details' }).click();
     const captioned = { ...stockImage, attrs: { ...stockImage.attrs, alt: 'Stock deployment diagram', layoutClass: 'right-50' } };
     await expect.poll(() => nativeImages(actor), { timeout: 30_000 }).toEqual([captioned]);
-    await expect(stock.locator('img').first()).toHaveAttribute('alt', captioned.attrs.alt);
+    await expect(stock.locator('img[src]').first()).toHaveAttribute('alt', captioned.attrs.alt);
     await actor.page.keyboard.press('Control+z');
     await expect.poll(() => nativeImages(actor), { timeout: 30_000 }).toEqual([stockImage]);
     await actor.page.keyboard.press('Control+Shift+z');
@@ -388,7 +388,7 @@ try {
     await details.getByRole('button', { name: 'Apply image details' }).click();
     const fountainAsset = body.getByRole('img', { name: 'Fountain upload', exact: true });
     await expect.poll(() => fountainAsset.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
-    await expect(stock.locator('img')).toHaveCount(2);
+    await expect(stock.locator('img[src]')).toHaveCount(2);
     await expect.poll(async () => (await nativeImages(actor)).find(image => image.attrs.alt === 'Fountain upload')?.attrs.src,
       { timeout: 30_000 }).toContain('attachments.redirect');
     const saved = await nativeImages(actor);
@@ -2107,7 +2107,7 @@ try {
     if (comments || createComment || formatting || blockStyles) await expect.poll(() => stockParagraphText(savedParagraph), { timeout: 20_000 }).toBe(expected);
     else await expect(savedParagraph).toHaveText(expected, { timeout: 20_000 });
     if (imagesWorkflow) {
-      const reopenedImages = reopened.page.locator('.ProseMirror img');
+      const reopenedImages = reopened.page.locator('.ProseMirror img[src]');
       await expect(reopenedImages).toHaveCount(2);
       await expect.poll(() => reopenedImages.evaluateAll(images => images.every(image => image.complete && image.naturalWidth > 0))).toBe(true);
       report.images.bothLoadedAfterRollback = true;
