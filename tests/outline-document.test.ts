@@ -172,6 +172,19 @@ it('changes a native callout style without replacing the callout, its text, or i
   }
 });
 
+it('round-trips nested Outline toggles and legacy toggles without an ID', () => {
+  const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  const document = { type: 'doc', content: [{
+    type: 'container_toggle',
+    attrs: { id: '9bff4852-4659-4976-95c4-c32908a0e221' },
+    content: [
+      { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Open issues' }] },
+      { type: 'container_toggle', attrs: {}, content: [paragraph('Details'), paragraph('An older section')] },
+    ],
+  }] };
+  expect(writeOutlineDocument(readOutlineDocument(document))).toEqual(document);
+});
+
 it('writes a Fountain text transaction into the native room without replacing unchanged blocks', () => {
   const update = Buffer.from(baseline.nativeRoom.updateBase64, 'base64');
   const room = new Y.Doc();

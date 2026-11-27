@@ -1,5 +1,7 @@
 import { EditorState, NodeSelection, Plugin, ReplaceTextStep, createEditor, indentListItem, insertBlock, insertDocument,
   isMarkActive, outdentListItem, setBlockType, setMark, setNodeAttributes, toggleBlockWrapper, toggleList, toggleMark, toggleTaskItem } from '../../src/core';
+import { blockSelectionRange } from '../../src/core/block-range';
+import { getNodeAtPath } from '../../src/core/transaction/path';
 import { COLLABORATION_REMOTE_META, createCoreCollaborationExtension } from '../../src/extensions/collaboration-core';
 import { createSyntaxHighlightPlugin } from '../../src/extensions/plugins/syntax-highlight';
 import { insertInlineAtom } from '../../src/extensions/inline-atom';
@@ -16,30 +18,34 @@ import { createOutlineAttachmentControls } from './attachment-controls';
 import { createOutlineVideoControls } from './video-controls';
 import { setChecklistVisibilityPreferences } from './checklist-view';
 import { createOutlineLinkControls } from './link-controls';
+import { setOutlineTogglePreferences } from './toggle-view';
 
 export const buildId = __FOUNTAIN_OUTLINE_BUILD__;
 const codeHighlight = createSyntaxHighlightPlugin({ lineNumbers: false });
 
-function copyOutlineContent(node, newChecklistId) {
+function copyOutlineContent(node, newOutlineId) {
   if (node.type.name === 'outline_image' && node.attrs.assetMarks?.some(mark => mark.type === 'comment'))
     return node.withAttrs({ ...node.attrs, assetMarks: node.attrs.assetMarks.filter(mark => mark.type !== 'comment') });
   if (node.marks.some(mark => mark.type.name === 'outline_comment'))
     return node.withMarks(node.marks.filter(mark => mark.type.name !== 'outline_comment'));
-  const children = node.content.map(child => copyOutlineContent(child, newChecklistId));
+  const children = node.content.map(child => copyOutlineContent(child, newOutlineId));
   const copy = children.some((child, index) => child !== node.content[index]) ? node.copy(children) : node;
-  return node.type.name === 'task_list' ? copy.withAttrs({ ...copy.attrs, outlineChecklistId: newChecklistId() }) : copy;
+  if (node.type.name === 'task_list') return copy.withAttrs({ ...copy.attrs, outlineChecklistId: newOutlineId() });
+  if (node.type.name === 'outline_toggle') return copy.withAttrs({ ...copy.attrs, id: newOutlineId() });
+  return copy;
 }
 
 /** Mount Fountain over an existing Outline document. The caller owns the room and connection. */
 export function mountOutlineRoom(host, { room, editable = false, connected = true, nonce, openComment, onCommentOrder, onBodyEmptyChange,
-  uploadAttachment, getVideoDimensions, allowPdfPreviews = false, createChecklistId, checklistVisibility, searchDocuments, highlightColors = [] }) {
+  uploadAttachment, getVideoDimensions, allowPdfPreviews = false, createBlockId, checklistVisibility, toggleVisibility,
+  searchDocuments, highlightColors = [] }) {
   const doc = readOutlineRoom(room);
   const origin = Symbol('fountain-outline');
   const untrackedOrigin = Symbol('fountain-outline-untracked');
   const history = createOutlineUndoManager(room, origin);
   const fragment = room.getXmlFragment('default');
   const owner = host.ownerDocument;
-  const newChecklistId = createChecklistId ?? (() => owner.defaultView.crypto.randomUUID());
+  const newOutlineId = createBlockId ?? (() => owner.defaultView.crypto.randomUUID());
   const status = owner.createElement('output');
   status.setAttribute('aria-live', 'polite');
   const formatting = owner.createElement('span');
@@ -111,6 +117,10 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   }
   noticeStyle.hidden = true;
   blockFormatting.append(noticeToggle, noticeStyle);
+  const sectionToggle = owner.createElement('button');
+  sectionToggle.type = 'button';
+  sectionToggle.textContent = 'Collapsible section';
+  blockFormatting.append(sectionToggle);
   const codeControls = owner.createElement('span');
   codeControls.className = 'fountain-outline-formatting fountain-outline-code-controls';
   codeControls.setAttribute('role', 'group');
@@ -124,7 +134,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   wrap.type = 'button';
   wrap.textContent = 'Wrap code';
   codeControls.append(languageLabel, wrap);
-  let selectedCode, selectedTask, selectedNotice;
+  let selectedCode, selectedTask, selectedNotice, selectedSection;
   const comment = owner.createElement('button');
   comment.type = 'button';
   comment.className = 'fountain-outline-comment-action';
@@ -165,7 +175,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
           && Boolean(event.target.closest?.('a')?.closest('[data-fountain-text-path]'));
       },
       handlePasteDocument(activeEditor, document, transfer) {
-        if (!insertDocument(activeEditor, transfer.move ? document : copyOutlineContent(document, newChecklistId))) return false;
+        if (!insertDocument(activeEditor, transfer.move ? document : copyOutlineContent(document, newOutlineId))) return false;
         return activeEditor.dispatch(activeEditor.createTransaction().setMeta(OUTLINE_PASTE, true).setMeta('force', true));
       },
     },
@@ -222,6 +232,16 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     isHidden: id => hiddenChecklists.has(id),
     setHidden: (id, hidden) => hidden ? hiddenChecklists.add(id) : hiddenChecklists.delete(id),
   });
+  // A newly wrapped section starts open in the author’s view.
+  const sectionFolds = new Map();
+  const sectionPreferences = {
+    isFolded: id => sectionFolds.get(id) ?? toggleVisibility?.isFolded(id),
+    setFolded(id, folded) {
+      sectionFolds.set(id, folded);
+      toggleVisibility?.setFolded(id, folded);
+    },
+  };
+  setOutlineTogglePreferences(editor, sectionPreferences);
   const search = createOutlineSearch(host, editor, () => view.focus());
   const links = createOutlineLinkControls(owner, editor, fragment, () => view.focus(), searchDocuments);
   formatting.append(links.toggle);
@@ -295,7 +315,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   function updateFormatting() {
     const { doc, selection } = editor.state;
     const getBlockContext = path => {
-      let node = doc, list, style, code, task, notice;
+      let node = doc, list, style, code, task, notice, section;
       for (const [depth, index] of path.entries()) {
         node = node.content[index];
         if (!node) break;
@@ -305,8 +325,9 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
         else if (node.type.name === 'task_item') task = node;
         else if (node.type.name === 'code_block') code = { node, path: path.slice(0, depth + 1) };
         else if (node.type.name === 'outline_notice') notice = { node, path: path.slice(0, depth + 1) };
+        else if (node.type.name === 'outline_toggle') section = node;
       }
-      return { list, style, code, task, notice };
+      return { list, style, code, task, notice, section };
     };
     const start = getBlockContext(selection.nodePath ?? selection.path);
     const end = getBlockContext(selection.nodePath ?? selection.endPath);
@@ -316,6 +337,9 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     noticeToggle.setAttribute('aria-pressed', String(Boolean(selectedNotice)));
     noticeStyle.hidden = !selectedNotice;
     noticeStyle.value = noticeStyles.has(selectedNotice?.node.attrs.style) ? selectedNotice.node.attrs.style : '';
+    selectedSection = start.section && start.section === end.section ? start.section : undefined;
+    sectionToggle.setAttribute('aria-pressed', String(Boolean(selectedSection)));
+    sectionToggle.disabled = selection.kind === 'cell' || !selectedSection && Boolean(start.section || end.section);
     for (const { mark, button } of formatButtons) {
       button.disabled = Boolean(start.code || end.code);
       button.setAttribute('aria-pressed', String(isMarkActive(editor, mark)));
@@ -432,14 +456,36 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       editor.state.doc.descendants((node, path) => {
         if (node.type.name !== 'task_list') return;
         const id = node.attrs.outlineChecklistId;
-        if (!id || seen.has(id)) transaction.setNodeAttrs(path, { outlineChecklistId: newChecklistId() });
+        if (!id || seen.has(id)) transaction.setNodeAttrs(path, { outlineChecklistId: newOutlineId() });
         else seen.add(id);
       });
       return !transaction.docChanged || editor.dispatch(transaction);
     });
   }
   function keepListSelection(event) {
-    if (event.target === addCode || event.target === noticeToggle || listButtons.some(({ button }) => button === event.target)) keepSelection(event);
+    if ([addCode, noticeToggle, sectionToggle].includes(event.target)
+      || listButtons.some(({ button }) => button === event.target)) keepSelection(event);
+  }
+  function toggleSection() {
+    if (!editor.editable || sectionToggle.disabled) return;
+    const toggle = () => toggleBlockWrapper(editor, 'outline_toggle', 'wrapper');
+    if (selectedSection) {
+      if (toggle()) view.focus();
+      return;
+    }
+    const { doc, selection } = editor.state;
+    const range = blockSelectionRange(doc, selection);
+    if (!range) return;
+    const path = [...range.parentPath, range.from];
+    const id = newOutlineId();
+    sectionFolds.set(id, false);
+    const created = editor.runCommandBatch(() => toggle()
+      && getNodeAtPath(editor.state.doc, path).type.name === 'outline_toggle'
+      && setNodeAttributes(editor, path, { id }));
+    if (created) {
+      sectionPreferences.setFolded(id, false);
+      view.focus();
+    } else sectionFolds.delete(id);
   }
   function toggleNotice() {
     if (toggleBlockWrapper(editor, 'outline_notice', 'wrapper')) view.focus();
@@ -481,6 +527,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     blockFormatting.removeEventListener('click', applyListStyle);
     noticeToggle.removeEventListener('click', toggleNotice);
     noticeStyle.removeEventListener('change', applyNoticeStyle);
+    sectionToggle.removeEventListener('click', toggleSection);
     unsubscribe();
     links.destroy();
     search.destroy();
@@ -607,6 +654,30 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       }
       [data-fountain-outline-build] .fountain-outline-notice-content > :first-child { margin-block-start: 0; }
       [data-fountain-outline-build] .fountain-outline-notice-content > :last-child { margin-block-end: 0; }
+      [data-fountain-outline-build] .fountain-outline-toggle {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: start;
+        gap: .4rem;
+        margin-block: .45rem;
+      }
+      [data-fountain-outline-build] .fountain-outline-toggle > button {
+        min-width: 2rem;
+        min-height: 2rem;
+        border: 1px solid transparent;
+        border-radius: .3rem;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
+      [data-fountain-outline-build] .fountain-outline-toggle > button:is(:hover, :focus-visible) {
+        border-color: color-mix(in srgb, currentColor 40%, transparent);
+      }
+      [data-fountain-outline-build] .fountain-outline-toggle-content > :first-child { margin-block-start: 0; }
+      [data-fountain-outline-build] .fountain-outline-toggle[data-outline-folded] > .fountain-outline-toggle-content > [data-fountain-node] ~ * {
+        display: none;
+      }
       [data-fountain-outline-build] .fountain-outline-checklist > button {
         margin-block-end: .25rem;
         padding: .15rem .5rem;
@@ -675,6 +746,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     blockFormatting.addEventListener('click', applyListStyle);
     noticeToggle.addEventListener('click', toggleNotice);
     noticeStyle.addEventListener('change', applyNoticeStyle);
+    sectionToggle.addEventListener('click', toggleSection);
     addCode.addEventListener('click', () => insertOutlineBlock('code_block'));
     language.addEventListener('change', setCodeLanguage);
     language.addEventListener('keydown', onCodeLanguageKey);
@@ -696,7 +768,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       insertTemplate(value) {
         if (!editor.editable) return false;
         try {
-          const template = copyOutlineContent(readOutlineDocument(value), newChecklistId);
+          const template = copyOutlineContent(readOutlineDocument(value), newOutlineId);
           const applied = editor.runCommandBatch(() => insertDocument(editor, template)
             && editor.dispatch(editor.createTransaction().setMeta(OUTLINE_PASTE, true).setMeta('force', true)));
           if (applied) view.focus();

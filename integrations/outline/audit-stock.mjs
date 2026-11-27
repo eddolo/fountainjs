@@ -91,6 +91,9 @@ if (linksWorkflow) assert.ok(mounted && !permissions && !comments && !createComm
 const noticesWorkflow = process.argv.includes('--notices');
 if (noticesWorkflow) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation && !findAndReplace && !codeFences && !tables && !imagesWorkflow && !attachmentsWorkflow && !videosWorkflow && !checklistsWorkflow && !linksWorkflow,
   'Use --notices with an installed candidate in its own run');
+const togglesWorkflow = process.argv.includes('--toggles');
+if (togglesWorkflow) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation && !findAndReplace && !codeFences && !tables && !imagesWorkflow && !attachmentsWorkflow && !videosWorkflow && !checklistsWorkflow && !linksWorkflow && !noticesWorkflow,
+  'Use --toggles with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -326,7 +329,15 @@ try {
       sampleParagraph('Follow-on task'), sampleParagraph('Task notes remain.'),
     ],
   } });
-  const fixtureTemplate = codeTemplate || tableTemplate || checklistTemplate;
+  const outerToggleId = randomUUID(), innerToggleId = randomUUID();
+  const toggle = (id, ...content) => ({ type: 'container_toggle', attrs: { id }, content });
+  const toggleFixture = toggle(outerToggleId, { type: 'heading', attrs: { level: 2 }, content: [sampleText('Recovery plan')] },
+    sampleParagraph('Start with the latest backup.'),
+    toggle(innerToggleId, sampleParagraph('Restore checks'), sampleParagraph('Verify the replica.')));
+  const toggleTemplate = togglesWorkflow && await author.api('templates.create', { title: 'Release recovery template', data: {
+    type: 'doc', content: [toggleFixture, sampleParagraph('Operations checklist.'), sampleParagraph('Other release notes.')],
+  } });
+  const fixtureTemplate = codeTemplate || tableTemplate || checklistTemplate || toggleTemplate;
   const noticeFixture = [':::warning', '**Pause** the deployment.', '', '- Verify the release tag.', ':::', '',
     'Escalation details.', '', 'Other release notes.'].join('\n');
   const initialParagraph = noticesWorkflow ? noticeFixture : formatting ? '==Ready for review.== Confirmed by the release owner.'
@@ -395,7 +406,77 @@ try {
     const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
-  if (noticesWorkflow) {
+  if (togglesWorkflow) {
+    report.stage = 'open native nested toggle blocks and verify local fold preferences';
+    expected = 'Other release notes.';
+    assert.deepEqual((await read(author)).data, toggleTemplate.data);
+    const actor = await signIn();
+    const stockUrl = new URL(document.url, outline);
+    const candidateUrl = new URL(stockUrl);
+    candidateUrl.searchParams.set('editor', 'fountain');
+    await Promise.all([author.page.goto(stockUrl.href), actor.page.goto(candidateUrl.href)]);
+    const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    const body = fountain.locator('.fountain-editor');
+    const buttons = (title, label) => body.getByRole('button', { name: label + ' ' + title, exact: true });
+    const replica = body.getByText('Verify the replica.', { exact: true });
+    await expect(body.getByRole('heading', { name: 'Recovery plan' })).toBeVisible();
+    await expect(replica).toBeHidden();
+    await buttons('Recovery plan', 'Expand').focus();
+    await actor.page.keyboard.press('Space');
+    await expect(buttons('Recovery plan', 'Collapse')).toBeFocused();
+    await expect(body.getByText('Start with the latest backup.', { exact: true })).toBeVisible();
+    await expect(replica).toBeHidden();
+    await buttons('Restore checks', 'Expand').click();
+    await expect(replica).toBeVisible();
+    await buttons('Recovery plan', 'Collapse').click();
+    await expect(replica).toBeHidden();
+    await buttons('Recovery plan', 'Expand').click();
+    await expect(replica).toBeVisible();
+    const stockEditor = author.page.locator('.ProseMirror[contenteditable=true]');
+    await expect(stockEditor.getByText('Verify the replica.', { exact: true })).toBeHidden();
+    assert.deepEqual((await read(actor)).data, toggleTemplate.data);
+
+    report.stage = 'reopen the same nested sections in stock with the browser fold choices';
+    await actor.page.goto(stockUrl.href);
+    const actorStock = actor.page.locator('.ProseMirror[contenteditable=true]');
+    await expect(actorStock.getByText('Verify the replica.', { exact: true })).toBeVisible();
+    await actor.page.goto(candidateUrl.href);
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    await expect(replica).toBeVisible();
+
+    report.stage = 'edit the nested body and verify stock and Fountain retain their existing IDs';
+    await replica.click();
+    await actor.page.keyboard.press('End');
+    await actor.page.keyboard.insertText(' Confirmed.');
+    await expect(stockEditor.locator('p').filter({ hasText: 'Verify the replica.' })).toHaveText('Verify the replica. Confirmed.');
+    const edited = structuredClone(toggleFixture);
+    edited.content[2].content[1].content[0].text += ' Confirmed.';
+    await expect.poll(async () => (await read(actor)).data.content[0], { timeout: 30_000 }).toEqual(edited);
+
+    report.stage = 'wrap a paragraph, add a body, and persist a new ID with the stock editor closed';
+    await author.page.goto(outline + '/');
+    await body.getByText('Operations checklist.', { exact: true }).click();
+    await fountain.getByRole('button', { name: 'Collapsible section' }).click();
+    await expect(buttons('Operations checklist.', 'Collapse')).toBeVisible();
+    await actor.page.keyboard.press('End');
+    await actor.page.keyboard.press('Enter');
+    await actor.page.keyboard.insertText('Notify the release owner.');
+    await expect(body.getByText('Notify the release owner.', { exact: true })).toBeVisible();
+    const readNew = async () => (await read(actor)).data.content[1];
+    await expect.poll(async () => (await readNew()).attrs?.id, { timeout: 30_000 }).toMatch(/^[0-9a-f-]{36}$/i);
+    const newId = (await readNew()).attrs.id;
+    assert.notEqual(newId, outerToggleId);
+    assert.notEqual(newId, innerToggleId);
+    const saved = { type: 'doc', content: [edited,
+      toggle(newId, sampleParagraph('Operations checklist.'), sampleParagraph('Notify the release owner.')), sampleParagraph(expected)] };
+    await expect.poll(async () => (await read(actor)).data, { timeout: 30_000 }).toEqual(saved);
+    await actor.page.screenshot({ path: join(out, 'fountain-outline-toggles.png') });
+    report.toggles = { nestedViewPreferences: true, keyboardAndPointer: true, stockReusedBrowserPreference: true,
+      otherBrowserStayedFolded: true, foldingLeftSavedDocumentIdentical: true,
+      liveNativeTextUpdate: true, preservedExistingIds: true, generatedIdWithoutStockEditor: true, continuedTypingInBody: true };
+    await actor.context.close();
+  } else if (noticesWorkflow) {
     report.stage = 'open a native warning with bold text and a list in stock and Fountain';
     expected = 'Other release notes.';
     const noticeBlocks = async () => (await read(author)).data.content.filter(block => block.type === 'container_notice');
@@ -2727,6 +2808,13 @@ try {
       await expect(stock.locator('.notice-block.tip li')).toHaveText('Verify the release tag.');
       await expect(stock.locator('.notice-block.info p')).toHaveText(['Escalation details.', 'Notify the owner.']);
       report.notices.stockReopenedBothCallouts = true;
+    }
+    if (togglesWorkflow) {
+      const stock = reopened.page.locator('.ProseMirror');
+      await expect(stock.locator('.toggle-block')).toHaveCount(3);
+      await expect(stock.getByRole('heading', { name: 'Recovery plan' })).toBeVisible();
+      await expect(stock.getByText('Notify the release owner.', { exact: true })).toBeHidden();
+      report.toggles.stockReopenedNativeSections = true;
     }
     if (checklistsWorkflow) {
       const checkboxes = reopened.page.locator('.ProseMirror').getByRole('checkbox');

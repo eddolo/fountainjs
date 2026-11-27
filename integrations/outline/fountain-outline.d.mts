@@ -18,11 +18,15 @@ interface Options extends Partial<Access> {
   uploadAttachment?: (file: File) => Promise<string>;
   getVideoDimensions?: (file: File) => Promise<{ width: number; height: number } | undefined>;
   allowPdfPreviews?: boolean;
-  createChecklistId?: () => string;
+  createBlockId?: () => string;
   highlightColors?: readonly { hex: string; name: string }[];
   checklistVisibility?: {
     isHidden(id: string): boolean;
     setHidden(id: string, hidden: boolean): void;
+  };
+  toggleVisibility?: {
+    isFolded(id: string): boolean | undefined;
+    setFolded(id: string, fold: boolean): void;
   };
   searchDocuments?: (query: string) => Promise<readonly { title: string; path: string }[]>;
   openComment?: (id: string) => void;

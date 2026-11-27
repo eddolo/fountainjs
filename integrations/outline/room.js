@@ -632,13 +632,14 @@ export function prepareOutlineTransaction(room, transaction) {
   }
   else if (transaction.steps.length === 1 && first instanceof SplitNodeStep)
     apply = prepareSplit(fragment, before, transaction.doc, first, commentKeys);
-  else if (transaction.steps.length === 1 && first instanceof RestructureChildrenStep
-    && [...first.before, ...first.content].some(node => node.type.name === 'outline_notice'))
-    apply = prepareBlockChildren(roomAt(fragment, first.parentPath), first.from, first.before, first.content, commentKeys);
-  else if (first instanceof RestructureChildrenStep && [...first.before, ...first.content].some(listNode)
-    && transaction.steps.slice(1).every(step => step instanceof SetNodeAttrsStep
-      && modelAt(transaction.doc, step.path).type.name === 'task_list'
-      && Object.keys(step.attrs).length === 1 && Object.hasOwn(step.attrs, 'outlineChecklistId'))) {
+  else if (first instanceof RestructureChildrenStep
+    && [...first.before, ...first.content].some(node => listNode(node) || ['outline_notice', 'outline_toggle'].includes(node.type.name))
+    && transaction.steps.slice(1).every(step => {
+      if (!(step instanceof SetNodeAttrsStep) || Object.keys(step.attrs).length !== 1) return false;
+      const type = modelAt(transaction.doc, step.path).type.name;
+      return type === 'task_list' && Object.hasOwn(step.attrs, 'outlineChecklistId')
+        || type === 'outline_toggle' && Object.hasOwn(step.attrs, 'id');
+    })) {
     if (transaction.steps.length === 1)
       apply = prepareBlockChildren(roomAt(fragment, first.parentPath), first.from, first.before, first.content, commentKeys);
     else {

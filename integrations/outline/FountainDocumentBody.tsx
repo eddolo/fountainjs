@@ -6,6 +6,7 @@ import type { CommentAnchor } from "@shared/editor/commands/comment";
 import FileHelper from "@shared/editor/lib/FileHelper";
 import { AttachmentPreset, type ProsemirrorData } from "@shared/types";
 import Storage from "@shared/utils/Storage";
+import { LRUCache } from "@shared/utils/LRUCache";
 import { presetColors } from "@shared/utils/color";
 import { useDocumentContext } from "~/components/DocumentContext";
 import { useLocationSelector } from "~/hooks/useLocationSelector";
@@ -29,6 +30,21 @@ interface Props {
   onDestroy?: () => void;
   onSynced?: () => Promise<void>;
 }
+
+const foldId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const toggleVisibility = {
+  isFolded(id: string) {
+    if (!foldId.test(id)) return undefined;
+    const saved: unknown = Storage.get(`toggle:${id}`);
+    if (saved && typeof saved === "object" && "fold" in saved && typeof saved.fold === "boolean") return saved.fold;
+    return undefined;
+  },
+  setFolded(id: string, fold: boolean) {
+    if (!foldId.test(id)) return;
+    // Hydrate the stock index when writing so another editor’s stored keys stay intact.
+    new LRUCache<{ fold: boolean }>({ max: 500, namespace: "toggle", storage: "localStorage" }).set(id, { fold });
+  },
+};
 
 /** Renders the document body using the room owned by Outline's MultiplayerEditor. */
 export function FountainDocumentBody({
@@ -82,7 +98,8 @@ export function FountainDocumentBody({
         nonce: node.ownerDocument.querySelector<HTMLScriptElement>("script[nonce]")?.nonce,
         openComment: (id) => openComment.current?.(id),
         allowPdfPreviews: !embedsDisabled,
-        createChecklistId: uuidv4,
+        createBlockId: uuidv4,
+        toggleVisibility,
         highlightColors: presetColors,
         searchDocuments: async (query) => {
           const matches = await documents.searchTitles({

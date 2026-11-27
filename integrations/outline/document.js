@@ -3,6 +3,7 @@ import { outlineImage } from './image';
 import { outlineAttachment } from './attachment';
 import { outlineVideo } from './video';
 import { OutlineChecklistView } from './checklist-view';
+import { OutlineToggleView } from './toggle-view';
 
 const coreLink = CoreSchemaSpec.marks.link;
 const coreCode = CoreSchemaSpec.nodes.code_block;
@@ -61,6 +62,13 @@ export const outlineSchema = new Schema({
     outline_image: outlineImage,
     outline_attachment: outlineAttachment,
     outline_video: outlineVideo,
+    outline_toggle: {
+      group: 'block',
+      content: '(paragraph | heading) block*',
+      attrs: { id: { default: undefined, validate: value => value == null || typeof value === 'string' } },
+      nodeView: OutlineToggleView,
+      toDOM: () => ['div', { 'data-type': 'container_toggle' }, ['div', 0]],
+    },
     outline_notice: {
       group: 'block',
       content: '(bullet_list | ordered_list | task_list | blockquote | horizontal_rule | paragraph | heading | code_block | outline_attachment | table)+',
@@ -143,7 +151,7 @@ const nodeNames = {
   ordered_list: 'ordered_list', list_item: 'list_item', code_fence: 'code_block',
   table: 'table', tr: 'table_row', td: 'table_cell', th: 'table_header', image: 'outline_image',
   attachment: 'outline_attachment', video: 'outline_video', checkbox_list: 'task_list', checkbox_item: 'task_item',
-  container_notice: 'outline_notice',
+  container_notice: 'outline_notice', container_toggle: 'outline_toggle',
 };
 const markNames = { strong: 'strong', em: 'em', underline: 'underline', strikethrough: 'strike',
   code_inline: 'code', link: 'link', highlight: 'highlight', comment: 'outline_comment' };
@@ -226,7 +234,7 @@ function importNode(input, path) {
   const allowed = type === 'heading' ? ['level'] : type === 'ordered_list' ? ['order', 'listStyle']
     : type === 'horizontal_rule' ? ['markup'] : type === 'code_block' ? ['language', 'wrap'] : type === 'table' ? ['layout']
       : cellNode(type) ? ['colspan', 'rowspan', 'colwidth', 'alignment', 'marks']
-        : type === 'task_list' ? ['id'] : type === 'task_item' ? ['checked'] : type === 'outline_notice' ? ['style']
+        : type === 'task_list' || type === 'outline_toggle' ? ['id'] : type === 'task_item' ? ['checked'] : type === 'outline_notice' ? ['style']
           : blockMedia ? Object.keys(outlineSchema.nodes[type].spec.attrs) : [];
   checkKeys(attrs, allowed, path + '.attrs');
   if (attrs.listStyle !== undefined && attrs.listStyle !== 'number') unsupported(path, 'unsupported list style');
@@ -235,7 +243,7 @@ function importNode(input, path) {
   if (!Array.isArray(children)) unsupported(path, 'expected a child list');
   const content = children.map((child, i) => importNode(child, path + '.content[' + i + ']'));
   if (!content.length && (type === 'paragraph' || type === 'heading' || type === 'code_block')) content.push(outlineSchema.text(''));
-  const mapped = type === 'heading' || type === 'code_block' || type === 'task_item' || type === 'outline_notice' || blockMedia ? attrs
+  const mapped = ['heading', 'code_block', 'task_item', 'outline_notice', 'outline_toggle'].includes(type) || blockMedia ? attrs
     : type === 'ordered_list' && attrs.order !== undefined ? { start: attrs.order }
       : type === 'task_list' ? { outlineChecklistId: attrs.id ?? null }
       : type === 'table' ? { outlineLayout: attrs.layout ?? null }
@@ -275,7 +283,7 @@ export function writeOutlineNode(node, path = 'doc', canonicalMarks = false) {
     : type === 'code_fence' ? ['language', 'wrap'] : type === 'table' ? ['outlineLayout']
       : cellNode(node.type.name) ? ['colspan', 'rowspan', 'colwidth', 'background', 'outlineAlignment', 'scope']
         : type === 'checkbox_list' ? ['outlineChecklistId'] : type === 'checkbox_item' ? ['checked']
-          : type === 'container_notice' ? ['style'] : [];
+          : type === 'container_notice' ? ['style'] : type === 'container_toggle' ? ['id'] : [];
   checkDefaults(node.attrs, outlineSchema.nodes[node.type.name].spec.attrs, allowed, path);
   const attrs = type === 'heading' ? { level: node.attrs.level }
     : type === 'ordered_list' ? { order: node.attrs.start, listStyle: 'number' }
@@ -284,6 +292,7 @@ export function writeOutlineNode(node, path = 'doc', canonicalMarks = false) {
           : type === 'checkbox_list' ? { id: node.attrs.outlineChecklistId }
             : type === 'checkbox_item' ? { checked: node.attrs.checked }
           : type === 'container_notice' ? { style: node.attrs.style }
+          : type === 'container_toggle' ? (node.attrs.id === undefined ? {} : { id: node.attrs.id })
           : type === 'table' ? { layout: node.attrs.outlineLayout }
             : cellNode(node.type.name) ? { colspan, rowspan, colwidth, alignment: outlineAlignment,
               ...(background && { marks: [{ type: 'background', attrs: { color: background } }] }) } : undefined;
