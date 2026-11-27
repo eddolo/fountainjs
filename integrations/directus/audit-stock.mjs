@@ -43,6 +43,7 @@ import { checkColors } from './audit-colors.mjs';
 import { checkFonts } from './audit-fonts.mjs';
 import { checkDateTime } from './audit-date-time.mjs';
 import { checkTextEntities } from './audit-text-entities.mjs';
+import { checkLegacyEmphasis } from './audit-legacy-emphasis.mjs';
 import { checkSoftLength } from './audit-soft-length.mjs';
 import { checkTables, checkTableSelection } from './audit-tables.mjs';
 import { auditToolbar } from './audit-toolbar.mjs';
@@ -91,6 +92,7 @@ const assetAccessOnly = filteredAssets || process.argv.includes('--asset-access'
 const revisionsOnly = process.argv.includes('--revisions');
 const versionsOnly = process.argv.includes('--versions');
 const previewOnly = process.argv.includes('--live-preview');
+const legacyEmphasisOnly = process.argv.includes('--legacy-emphasis');
 const softLengthOnly = process.argv.includes('--soft-length');
 const autoDraftOnly = process.argv.includes('--auto-draft');
 const twoAuthorsOnly = process.argv.includes('--two-authors');
@@ -102,7 +104,7 @@ const runPaired = process.argv.includes('--paired');
 const mediaOnly = process.argv.includes('--media');
 const embedOnly = process.argv.includes('--media-embed');
 const withRichText = contributedOnly || contributedBlockOnly || runPaired;
-const paired = withRichText || softLengthOnly || previewOnly || mediaFormatsOnly || tableFormatsOnly || blockFormatsOnly || customFormatsOnly || tableGuidesOnly || colorsOnly || fontsOnly || dateTimeOnly || textEntitiesOnly || emptyCodeOnly || codeBlocksOnly || tableSelectionOnly || tablesOnly || clipboardOnly || pageBreakOnly || directionOnly || alignmentOnly || listDepthOnly || embedOnly || mediaOnly || autoDraftOnly || normalizationOnly || fullscreenOnly || clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly;
+const paired = withRichText || legacyEmphasisOnly || softLengthOnly || previewOnly || mediaFormatsOnly || tableFormatsOnly || blockFormatsOnly || customFormatsOnly || tableGuidesOnly || colorsOnly || fontsOnly || dateTimeOnly || textEntitiesOnly || emptyCodeOnly || codeBlocksOnly || tableSelectionOnly || tablesOnly || clipboardOnly || pageBreakOnly || directionOnly || alignmentOnly || listDepthOnly || embedOnly || mediaOnly || autoDraftOnly || normalizationOnly || fullscreenOnly || clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly;
 const fixture = fileURLToPath(new URL('./fixtures/editorial-review/', import.meta.url));
 const extension = fileURLToPath(new URL('../../artifacts/directus-extension/', import.meta.url));
 const candidate = paired ? JSON.parse(await readFile(join(extension,'identity.json'),'utf8')) : null;
@@ -406,6 +408,7 @@ try {
       await checkColors({ api, collection, selectInterface, openItem, out, report });
       await checkFonts({ api, collection, selectInterface, openItem, out, report });
       await checkDateTime({ api, collection, selectInterface, openItem, out, report });
+      await checkLegacyEmphasis({ api, collection, selectInterface, openItem, out, report });
       await checkSoftLength({ api, collection, selectInterface, openItem, out, report });
       await checkTextEntities({ api, collection, selectInterface, openItem, out, report });
       await checkEmptyCode({ api, collection, selectInterface, openItem, out, report });
@@ -480,7 +483,8 @@ try {
       await checkAutoDraft({ api, collection, selectInterface, openItem, out, report });
     }
   }
-  if (softLengthOnly) await checkSoftLength({ api, collection, selectInterface, openItem, out, report });
+  if (legacyEmphasisOnly) await checkLegacyEmphasis({ api, collection, selectInterface, openItem, out, report });
+  else if (softLengthOnly) await checkSoftLength({ api, collection, selectInterface, openItem, out, report });
   else if (previewOnly) await checkLivePreview({ api, reader, openItem, out, report });
   else if (contributedBlockOnly) await checkContributedBlock({ api, collection, selectInterface, openItem, out, report });
   else if (contributedOnly) await checkContributedMark({ api, collection, selectInterface, openItem, out, report });

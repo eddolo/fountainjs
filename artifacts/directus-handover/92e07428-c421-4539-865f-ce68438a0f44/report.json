@@ -1,0 +1,32 @@
+{
+  "passed": true,
+  "version": "12.7.0",
+  "revision": "3e3bdddd20bc5f80200452d2b1aad4e3029c95e4",
+  "image": "directus/directus@sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "source": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review.</p>",
+  "expected": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved.</p>",
+  "imageId": "sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "fieldInterface": "input-rich-text-html",
+  "browser": "151.0.7922.34",
+  "fountain": {
+    "buildId": "7f6704d1f8827eed24308ba3ee5b519a1d07db8f73d428448f019a56ff0e088f",
+    "bundleSHA256": "2a1598aa1f87c9ecd03ad83f7ffdefa91d1b6167317bf4c4838bf8ab93ba6b03",
+    "repositoryHead": "577cbe8e726c09d0b1ee30dc0ced33e0c8a57a89"
+  },
+  "legacyEmphasis": {
+    "stock": {
+      "id": 2,
+      "saved": "<p><b>Release notes</b></p><p><i>Morning edition</i></p><p><strong>Desk</strong> <em>copy</em></p><p><strong>Reviewed</strong></p>"
+    },
+    "fountain": {
+      "id": 3,
+      "saved": "<p><b>Release notes</b></p><p><i>Morning edition</i></p><p><strong>Desk</strong> <em>copy</em></p><p><strong>Reviewed</strong></p>"
+    },
+    "rollback": "<p><b>Release notes</b></p><p><i>M!orning edition</i></p><p><strong>Desk</strong> <em>copy</em></p><p><strong>Reviewed</strong></p>"
+  },
+  "stage": "complete",
+  "editorChunk": {
+    "path": "/admin/assets/input-rich-text-html-BYwQ77hj.js",
+    "sha256": "edf141a4f2da3f48b12a590b78a32039579a6183cfa78632b33a6ed5f7aaf9f2"
+  }
+}

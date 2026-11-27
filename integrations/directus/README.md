@@ -53,6 +53,12 @@ The stock field counts UTF-16 code units, so a calendar emoji uses two units. Ba
 
 On Directus 12.7.0 in Chromium, both editors saved the same formatted HTML at one unit over the limit. The comparison checks Backspace during composition of the brief and forward Delete and Undo on a freshly reopened item. The stock field showed the same count after rollback. [Builds, counts and saved HTML](../../artifacts/directus-handover/0a503aa0-c69d-4e48-bde5-33d61e1df6e2/report.json) · [Fountain](../../artifacts/directus-handover/0a503aa0-c69d-4e48-bde5-33d61e1df6e2/fountain-soft-limit.png) · [Stock](../../artifacts/directus-handover/0a503aa0-c69d-4e48-bde5-33d61e1df6e2/stock-soft-limit.png)
 
+### Preserve legacy bold and italic HTML
+
+Enable **Legacy Formatting Tags** in the field’s advanced interface settings when existing articles use `<b>` or `<i>`. For example, if only “Release” in “Release notes” is wrapped in `<b>`, selecting both words and clicking **Bold** extends that same tag over the phrase. Applying Bold to a new, unformatted word writes `<strong>`. Italic works the same way with `<i>` and `<em>`. With the option off, Fountain offers source review for markup that visual editing would rewrite.
+
+The local Directus 12.7.0 Chromium comparison exercised both toolbar buttons, undo, redo, saving, and a further edit in stock after rollback. Both editors stored identical HTML. Build the extension and run `node integrations/directus/audit-stock.mjs --legacy-emphasis`. [Exact builds and saved HTML](../../artifacts/directus-handover/92e07428-c421-4539-865f-ce68438a0f44/report.json) · [Stock field](../../artifacts/directus-handover/92e07428-c421-4539-865f-ce68438a0f44/stock-legacy-emphasis.png) · [Fountain field](../../artifacts/directus-handover/92e07428-c421-4539-865f-ce68438a0f44/fountain-legacy-emphasis.png)
+
 ### Named inline styles
 
 Set **Custom Formats** in the field's Interface settings to offer named styles in the editor. For example, this configuration adds **Notice** to the **Styles** menu.
