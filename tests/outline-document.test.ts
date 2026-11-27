@@ -233,6 +233,27 @@ it('keeps the leading native block and marked suffix when replacing text across 
   }
 });
 
+it('deletes an inline range across a hard break without recreating the unselected native suffix', () => {
+  const room = new Y.Doc();
+  Y.applyUpdate(room, Buffer.from(baseline.nativeRoom.updateBase64, 'base64'));
+  const paragraph = room.getXmlFragment('default').get(1) as Y.XmlElement;
+  const suffix = new Y.XmlText();
+  paragraph.push([new Y.XmlElement('br'), suffix]);
+  suffix.insert(0, 'Remove this, keep this.', { em: {} });
+  const anchor = Y.createRelativePositionFromTypeIndex(suffix, 15);
+  const original: Node = readOutlineRoom(room);
+  const edit = new Transaction(original, Selection.cursor([1, 0], 6))
+    .replaceTextRange([1, 0], 6, [1, 2], 'Remove this, '.length, '');
+  try {
+    expect(applyOutlineTransaction(room, edit, 'fountain')).toBe(true);
+    expect(paragraph.get(1)).toBe(suffix);
+    expect(Y.createAbsolutePositionFromRelativePosition(anchor, room)).toMatchObject({ type: suffix, index: 2 });
+    expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(writeOutlineDocument(edit.doc));
+  } finally {
+    room.destroy();
+  }
+});
+
 it('retains both native mark keys when overlapping Outline comments move into a new paragraph', () => {
   const room = new Y.Doc();
   Y.applyUpdate(room, Buffer.from(baseline.nativeRoom.updateBase64, 'base64'));
