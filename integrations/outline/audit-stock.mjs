@@ -227,6 +227,7 @@ try {
     assert.equal(await heading.evaluate(node => getComputedStyle(node, '::before').content), 'none');
 
     report.stage = 'type in Fountain and observe the stock peer and persisted Outline record';
+    const base = expected;
     const addition = ' Fountain verified the checklist.';
     await body.click();
     await actor.page.keyboard.press('End');
@@ -244,6 +245,30 @@ try {
     expected += stockAddition;
     await expect(body).toHaveText(expected, { timeout: 20_000 });
     await expect.poll(() => hasEdit(author), { timeout: 30_000 }).toBe(true);
+
+    report.stage = 'undo and redo independently in Fountain and stock Outline';
+    await body.click();
+    await actor.page.keyboard.press('Control+z');
+    expected = base + stockAddition;
+    await expect(body).toHaveText(expected);
+    await expect(editor.locator('p').last()).toHaveText(expected, { timeout: 20_000 });
+    await expect.poll(() => hasEdit(author), { timeout: 30_000 }).toBe(true);
+    await actor.page.keyboard.press('Control+Shift+z');
+    expected = base + addition + stockAddition;
+    await expect(body).toHaveText(expected);
+    await expect(editor.locator('p').last()).toHaveText(expected, { timeout: 20_000 });
+
+    await editor.locator('p').last().click();
+    await author.page.keyboard.press('Control+z');
+    expected = base + addition;
+    await expect(editor.locator('p').last()).toHaveText(expected);
+    await expect(body).toHaveText(expected, { timeout: 20_000 });
+    await author.page.keyboard.press('Control+Shift+z');
+    expected = base + addition + stockAddition;
+    await expect(editor.locator('p').last()).toHaveText(expected);
+    await expect(body).toHaveText(expected, { timeout: 20_000 });
+    await expect.poll(() => hasEdit(author), { timeout: 30_000 }).toBe(true);
+    report.undoRedo = { fountainKeptStockEdit: true, stockKeptFountainEdit: true, bothRestored: true };
 
     report.stage = 'split a paragraph in Fountain and observe the stock editor and saved outline';
     const original = (await read(author)).data;

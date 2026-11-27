@@ -4,7 +4,7 @@ import { EditorState, Selection, Transaction, createEditor, joinBackward, splitB
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
 import { outlineSchema, readOutlineDocument, writeOutlineDocument } from '../integrations/outline/document.js';
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
-import { applyOutlineTransaction, readOutlineRoom } from '../integrations/outline/room.js';
+import { applyOutlineTransaction, createOutlineUndoManager, readOutlineRoom } from '../integrations/outline/room.js';
 import baseline from '../artifacts/outline-stock/83d0e808-51fd-469a-832b-3d284f0cd22b/report.json';
 
 it('opens the captured stock document, applies a Fountain transaction, and writes the stock structure', () => {
@@ -21,6 +21,38 @@ it('opens the captured stock document, applies a Fountain transaction, and write
     expect(editor.dispatch(editor.createTransaction().replaceText([1, 0], text.length, text.length, ' Ready to publish.'))).toBe(true);
     expect(writeOutlineDocument(editor.state.doc)).toEqual(expected);
   } finally { editor.destroy(); }
+});
+
+it('preserves text a remote peer added to a paragraph created by a local split when undoing the split', () => {
+  const room = new Y.Doc();
+  const peer = new Y.Doc();
+  const origin = Symbol('local');
+  Y.applyUpdate(room, Buffer.from(baseline.nativeRoom.updateBase64, 'base64'));
+  const original = readOutlineRoom(room);
+  const paragraph = original.child(1).textContent;
+  const history = createOutlineUndoManager(room, origin);
+  const editor = createEditor({ schema: outlineSchema.spec, state: EditorState.create({
+    schema: outlineSchema, doc: original, selection: Selection.cursor([1, 0], paragraph.length - 1),
+  }), onUpdate(_state, transaction) { applyOutlineTransaction(room, transaction, origin); } });
+  try {
+    expect(splitBlock(editor)).toBe(true);
+    Y.applyUpdate(peer, Y.encodeStateAsUpdate(room));
+    const newParagraph = peer.getXmlFragment('default').get(2) as Y.XmlElement;
+    const remoteText = newParagraph.get(0) as Y.XmlText;
+    remoteText.insert(remoteText.length, 'Remote peer’s note.');
+    Y.applyUpdate(room, Y.encodeStateAsUpdate(peer, Y.encodeStateVector(room)));
+
+    expect(history.undo()).not.toBeNull();
+    const undone = readOutlineRoom(room);
+    expect(undone.child(1).textContent).toBe(paragraph);
+    expect(undone.child(2).textContent).toBe('Remote peer’s note.');
+    expect(history.canUndo()).toBe(false);
+  } finally {
+    editor.destroy();
+    history.destroy();
+    peer.destroy();
+    room.destroy();
+  }
 });
 
 it('reads an actual Outline Yjs room saved and reopened by stock', () => {

@@ -27,6 +27,19 @@ export function readOutlineRoom(room) {
   return readOutlineDocument({ type: 'doc', content });
 }
 
+export function createOutlineUndoManager(room, origin) {
+  return new Y.UndoManager(room.getXmlFragment('default'), {
+    trackedOrigins: new Set([origin]),
+    deleteFilter(item) {
+      if (!(item.content instanceof Y.ContentType)) return true;
+      const child = item.content.type;
+      // Yjs filters parent deletions after deleting the local children. Any
+      // surviving content may have been added by someone else to this block.
+      return !(child instanceof Y.XmlElement || child instanceof Y.XmlText) || child.length === 0;
+    },
+  });
+}
+
 const modelAt = (document, path) => path.reduce((node, index) => node.child(index), document);
 const roomAt = (fragment, path) => path.reduce((parent, index) => parent?.get(index), fragment);
 const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);

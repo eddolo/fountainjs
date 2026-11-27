@@ -1,8 +1,9 @@
-import { EditorState, Plugin, createEditor } from '../../src/core';
+import { EditorState, Plugin, ReplaceTextStep, createEditor } from '../../src/core';
+import { COLLABORATION_REMOTE_META, createCoreCollaborationExtension } from '../../src/extensions/collaboration-core';
 import { EditorView } from '../../src/view';
 import styles from '../../src/styles.css?inline';
 import { outlineSchema } from './document';
-import { prepareOutlineTransaction, readOutlineRoom } from './room';
+import { createOutlineUndoManager, prepareOutlineTransaction, readOutlineRoom } from './room';
 
 export const buildId = __FOUNTAIN_OUTLINE_BUILD__;
 
@@ -10,6 +11,8 @@ export const buildId = __FOUNTAIN_OUTLINE_BUILD__;
 export function mountOutlineRoom(host, { room, editable = false, connected = true, nonce }) {
   const doc = readOutlineRoom(room);
   const origin = Symbol('fountain-outline');
+  const untrackedOrigin = Symbol('fountain-outline-untracked');
+  const history = createOutlineUndoManager(room, origin);
   const fragment = room.getXmlFragment('default');
   const owner = host.ownerDocument;
   const status = owner.createElement('output');
@@ -17,10 +20,10 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   const surface = owner.createElement('div');
   const style = owner.createElement('style');
   const prepared = new WeakMap();
-  let compatible = true, view;
+  let compatible = true, context, view;
   const authorize = new Plugin({
     filterTransaction(transaction) {
-      if (!transaction.docChanged || transaction.getMeta('outlineRemote')) return true;
+      if (!transaction.docChanged || transaction.getMeta(COLLABORATION_REMOTE_META)) return true;
       if (!editor.editable) return false;
       try {
         prepared.set(transaction, prepareOutlineTransaction(room, transaction));
@@ -31,15 +34,37 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       }
     },
   });
+  const collaboration = createCoreCollaborationExtension({
+    adapter: activeEditor => ({
+      connect(next) {
+        context = next;
+        fragment.observeDeep(receive);
+      },
+      disconnect() {
+        fragment.unobserveDeep(receive);
+        context = undefined;
+      },
+      onLocalUpdate({ transaction }) {
+        const apply = prepared.get(transaction);
+        if (!apply) return;
+        prepared.delete(transaction);
+        const tracked = transaction.getMeta('addToHistory') !== false;
+        const standalone = !tracked || transaction.steps.some(step => !(step instanceof ReplaceTextStep));
+        if (standalone) history.stopCapturing();
+        apply(tracked ? origin : untrackedOrigin);
+        if (standalone) history.stopCapturing();
+        updateAccess();
+      },
+      destroy: () => history.destroy(),
+      canUndo: () => activeEditor.editable && history.canUndo(),
+      canRedo: () => activeEditor.editable && history.canRedo(),
+      undo: () => activeEditor.editable && history.undo() !== null,
+      redo: () => activeEditor.editable && history.redo() !== null,
+      stopCapturing: () => history.stopCapturing(),
+    }),
+  });
   const editor = createEditor({ schema: outlineSchema.spec, editable: connected && editable,
-    state: EditorState.create({ schema: outlineSchema, doc, plugins: [authorize] }),
-    onUpdate(_state, transaction) {
-      const apply = prepared.get(transaction);
-      if (!apply) return;
-      prepared.delete(transaction);
-      apply(origin);
-      updateAccess();
-    },
+    state: EditorState.create({ schema: outlineSchema, doc, plugins: [authorize, ...collaboration.plugins] }),
   });
   function updateAccess() {
     editor.setEditable(compatible && connected && editable);
@@ -48,11 +73,10 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
         : editable ? 'Connected to Outline' : 'Connected to Outline in read-only mode';
   }
   function receive(_events, transaction) {
-    if (transaction.origin === origin) return;
+    if (transaction.origin === origin || transaction.origin === untrackedOrigin) return;
     try {
       const latest = readOutlineRoom(room);
-      if (!latest.eq(editor.state.doc)) editor.dispatch(editor.createTransaction().replaceDocument(latest)
-        .setMeta('outlineRemote', true).setMeta('addToHistory', false));
+      context?.applyRemoteDocument(latest, { origin: transaction.origin });
       compatible = true;
     } catch {
       compatible = false;
@@ -60,7 +84,6 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     updateAccess();
   }
   function destroy() {
-    fragment.unobserveDeep(receive);
     view?.destroy();
     editor.destroy();
     style.remove();
@@ -79,7 +102,6 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     host.replaceChildren(status, surface);
     view = new EditorView(surface, editor);
     view.dom.setAttribute('aria-label', 'Fountain document body');
-    fragment.observeDeep(receive);
     updateAccess();
     host.dataset.fountainOutlineBuild = buildId;
     return {
