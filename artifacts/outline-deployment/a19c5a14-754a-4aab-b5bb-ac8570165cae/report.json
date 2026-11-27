@@ -1,0 +1,271 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "6a8621aa71450cf394915d9806fdf084bf94e6abd1a547bac862a8d7db9209ff",
+    "bundleSHA256": "9a85618bb6aa88c4f147444b4fa594232aa5fbb7072320a08656c34f115c576f",
+    "frontendSHA256": "75f12f94e1938a6b285b8c4c2f91271ce900f12d7352bcbf1d48ee6c78530436",
+    "source": "d3172bd903ef3253ab68005096a50644e23bca3d",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "browser": "151.0.7922.34",
+  "mentions": {
+    "existingMentionPreserved": true,
+    "personInsertedByKeyboard": true,
+    "documentInsertedByPointer": true,
+    "privateDocumentExcluded": true,
+    "distinctNativeIdsAndAuthenticActor": true,
+    "undoRedoObservedInStock": true,
+    "documentTarget": "14775a15-9e97-4b3e-8f06-13367156a5bb",
+    "personTarget": "07e29a43-05c8-484f-8a87-84f455319034",
+    "stockReopenedNativeMentions": true
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Today: Owner ",
+            "type": "text"
+          },
+          {
+            "type": "mention",
+            "attrs": {
+              "id": "450300c0-04fc-480b-93a7-4e8108511559",
+              "type": "user",
+              "label": "Release Editor",
+              "actorId": "07e29a43-05c8-484f-8a87-84f455319034",
+              "modelId": "07e29a43-05c8-484f-8a87-84f455319034"
+            }
+          },
+          {
+            "text": " approves.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Escalate to ",
+            "type": "text"
+          },
+          {
+            "type": "mention",
+            "attrs": {
+              "id": "749533ba-e4f8-4c9b-800f-abf707bd285a",
+              "type": "user",
+              "label": "Release Editor",
+              "actorId": "2c754bb8-1466-4d4c-901e-3643e2a97ef4",
+              "modelId": "07e29a43-05c8-484f-8a87-84f455319034"
+            }
+          },
+          {
+            "text": " and ",
+            "type": "text"
+          },
+          {
+            "type": "mention",
+            "attrs": {
+              "id": "0ac4856a-2b84-4d6d-8b74-54a06820aa66",
+              "type": "document",
+              "label": "Release recovery guide",
+              "actorId": "2c754bb8-1466-4d4c-901e-3643e2a97ef4",
+              "modelId": "14775a15-9e97-4b3e-8f06-13367156a5bb"
+            }
+          },
+          {
+            "text": " ",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Other release notes.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Today: Owner ",
+            "type": "text"
+          },
+          {
+            "type": "mention",
+            "attrs": {
+              "id": "450300c0-04fc-480b-93a7-4e8108511559",
+              "type": "user",
+              "label": "Release Editor",
+              "actorId": "07e29a43-05c8-484f-8a87-84f455319034",
+              "modelId": "07e29a43-05c8-484f-8a87-84f455319034"
+            }
+          },
+          {
+            "text": " approves.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Escalate to ",
+            "type": "text"
+          },
+          {
+            "type": "mention",
+            "attrs": {
+              "id": "749533ba-e4f8-4c9b-800f-abf707bd285a",
+              "type": "user",
+              "label": "Release Editor",
+              "actorId": "2c754bb8-1466-4d4c-901e-3643e2a97ef4",
+              "modelId": "07e29a43-05c8-484f-8a87-84f455319034"
+            }
+          },
+          {
+            "text": " and ",
+            "type": "text"
+          },
+          {
+            "type": "mention",
+            "attrs": {
+              "id": "0ac4856a-2b84-4d6d-8b74-54a06820aa66",
+              "type": "document",
+              "label": "Release recovery guide",
+              "actorId": "2c754bb8-1466-4d4c-901e-3643e2a97ef4",
+              "modelId": "14775a15-9e97-4b3e-8f06-13367156a5bb"
+            }
+          },
+          {
+            "text": " ",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Other release notes.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "AhaM5uyJDgBEzsCR+gwCB1RvZGF5OiCEzsCR+gwpASCHzsCR+gweAwdtZW50aW9uKACM5uyJDggEdHlwZQF3BHVzZXIoAIzm7IkOCAVsYWJlbAF3DlJlbGVhc2UgRWRpdG9yKACM5uyJDggHbW9kZWxJZAF3JDA3ZTI5YTQzLTA1YzgtNDg0Zi04YTg3LTg0ZjQ1NTMxOTAzNCgAjObsiQ4IB2FjdG9ySWQBdyQyYzc1NGJiOC0xNDY2LTRkNGMtOTAxZS0zNjQzZTJhOTdlZjQoAIzm7IkOCAJpZAF3JDc0OTUzM2JhLWU0ZjgtNGM5Yi04MDBmLWFiZjcwN2JkMjg1YYeM5uyJDggGBACM5uyJDg4FIGFuZCCBjObsiQ4OAQAFgYzm7IkOFAEAAceM5uyJDg6M5uyJDhQDB21lbnRpb24oAIzm7IkOHAR0eXBlAXcIZG9jdW1lbnQoAIzm7IkOHAVsYWJlbAF3FlJlbGVhc2UgcmVjb3ZlcnkgZ3VpZGUoAIzm7IkOHAdtb2RlbElkAXckMTQ3NzVhMTUtOWU5Ny00YjNlLThmMDYtMTMzNjcxNTZhNWJiKACM5uyJDhwHYWN0b3JJZAF3JDJjNzU0YmI4LTE0NjYtNGQ0Yy05MDFlLTM2NDNlMmE5N2VmNCgAjObsiQ4cAmlkAXckMGFjNDg1NmEtMmI4NC00ZDZkLThiNzQtNTRhMDY4MjBhYTY2x4zm7IkOFIzm7IkOGgYEAIzm7IkOIgEgFc7AkfoMAAcBB2RlZmF1bHQDCXBhcmFncmFwaAcAzsCR+gwABgQAzsCR+gwBBk93bmVyIIfOwJH6DAEDB21lbnRpb24oAM7AkfoMCAR0eXBlAXcEdXNlcigAzsCR+gwIBWxhYmVsAXcOUmVsZWFzZSBFZGl0b3IoAM7AkfoMCAdtb2RlbElkAXckMDdlMjlhNDMtMDVjOC00ODRmLThhODctODRmNDU1MzE5MDM0KADOwJH6DAgHYWN0b3JJZAF3JDA3ZTI5YTQzLTA1YzgtNDg0Zi04YTg3LTg0ZjQ1NTMxOTAzNCgAzsCR+gwIAmlkAXckNDUwMzAwYzAtMDRmYy00ODBiLTkzYTctNGU4MTA4NTExNTU5KADOwJH6DAgIYW5jaG9ySWQBfygAzsCR+gwIBGhyZWYBfygAzsCR+gwIBnVuZnVybAF/KADOwJH6DAgHZGlzcGxheQF/h87AkfoMCAYEAM7AkfoMEgogYXBwcm92ZXMuh87AkfoMAAMJcGFyYWdyYXBoBwDOwJH6DB0GBADOwJH6DB4LRXNjYWxhdGUgdG+HzsCR+gwdAwlwYXJhZ3JhcGgHAM7AkfoMKgYEAM7AkfoMKxRPdGhlciByZWxlYXNlIG5vdGVzLgGM5uyJDgEUCA=="
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Today: Owner ",
+              "type": "text"
+            },
+            {
+              "type": "mention",
+              "attrs": {
+                "id": "450300c0-04fc-480b-93a7-4e8108511559",
+                "type": "user",
+                "label": "Release Editor",
+                "actorId": "07e29a43-05c8-484f-8a87-84f455319034",
+                "modelId": "07e29a43-05c8-484f-8a87-84f455319034"
+              }
+            },
+            {
+              "text": " approves.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Escalate to ",
+              "type": "text"
+            },
+            {
+              "type": "mention",
+              "attrs": {
+                "id": "749533ba-e4f8-4c9b-800f-abf707bd285a",
+                "type": "user",
+                "label": "Release Editor",
+                "actorId": "2c754bb8-1466-4d4c-901e-3643e2a97ef4",
+                "modelId": "07e29a43-05c8-484f-8a87-84f455319034"
+              }
+            },
+            {
+              "text": " and ",
+              "type": "text"
+            },
+            {
+              "type": "mention",
+              "attrs": {
+                "id": "0ac4856a-2b84-4d6d-8b74-54a06820aa66",
+                "type": "document",
+                "label": "Release recovery guide",
+                "actorId": "2c754bb8-1466-4d4c-901e-3643e2a97ef4",
+                "modelId": "14775a15-9e97-4b3e-8f06-13367156a5bb"
+              }
+            },
+            {
+              "text": " ",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Other release notes.",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}
