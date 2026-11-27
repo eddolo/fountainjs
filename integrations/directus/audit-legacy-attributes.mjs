@@ -17,8 +17,10 @@ export async function checkLegacyAttributes({ api, collection, selectInterface, 
   const frameSource = '/assets/' + asset;
   const frame = '<iframe frameborder="0" allow="fullscreen" allowfullscreen="" scrolling="no" marginwidth="0" marginheight="0"'
     + ' src="' + frameSource + '" width="280" height="100"></iframe>';
+  const stockResizedFrame = '<iframe src="' + frameSource + '" width="320" height="100"></iframe>';
   const original = '<p>Estimates</p>' + table + frame + '<p>End.</p>';
-  const edited = original.replace('42 hours', '42 hours confirmed').replace('width="280"', 'width="320"');
+  const afterTableEdit = original.replace('42 hours', '42 hours confirmed');
+  const edited = afterTableEdit.replace('width="280"', 'width="320"');
   const items = '/items/' + collection;
   const read = async id => (await api(items + '/' + id)).body;
   const route = id => '/admin/content/' + collection + '/' + id;
@@ -29,17 +31,23 @@ export async function checkLegacyAttributes({ api, collection, selectInterface, 
     const stock = side === 'stock';
     await selectInterface(stock ? 'input-rich-text-html' : 'fountain-rich-text-html', options);
     const { id } = await api(items, { method: 'POST', body: JSON.stringify({ body: original }) });
-    const { page, editor, context } = await openItem(side, route(id));
+    const author = await openItem(side, route(id));
     report.stage = side + ' edit a legacy estimate cell';
-    await expect(editor.locator('table')).toHaveAttribute('cellpadding', '4');
-    await expect(editor.locator('th')).toHaveAttribute('align', 'right');
-    await expect(editor.locator('td')).toHaveAttribute('bgcolor', '#e8f4ff');
-    const hours = editor.locator('td > p, td .fountain-table-cell__content > p');
+    await expect(author.editor.locator('table')).toHaveAttribute('cellpadding', '4');
+    await expect(author.editor.locator('th')).toHaveAttribute('align', 'right');
+    await expect(author.editor.locator('td')).toHaveAttribute('bgcolor', '#e8f4ff');
+    const hours = author.editor.locator('td > p, td .fountain-table-cell__content > p');
     await hours.click();
-    await page.keyboard.press('End');
-    await page.keyboard.insertText(' confirmed');
+    await author.page.keyboard.press('End');
+    await author.page.keyboard.insertText(' confirmed');
     await expect(hours).toHaveText('42 hours confirmed');
+    expect(await read(id)).toBe(original);
+    await author.page.keyboard.press('Control+s');
+    await expect.poll(() => read(id)).toBe(afterTableEdit);
+    result[side] = { id, afterTableEdit: await read(id) };
+    await author.context.close();
 
+    const { page, editor, context } = await openItem(side, route(id));
     report.stage = side + ' resize a legacy iframe using the media drawer';
     const iframe = editor.locator('iframe');
     await expect(iframe).toHaveAttribute('width', '280');
@@ -55,9 +63,9 @@ export async function checkLegacyAttributes({ api, collection, selectInterface, 
     await width.fill('320');
     await dialog.getByRole('button', { name: 'Save Media', exact: true }).click();
     await expect(iframe).toHaveAttribute('width', '320');
-    expect(await read(id)).toBe(original);
+    expect(await read(id)).toBe(afterTableEdit);
     await page.keyboard.press('Control+s');
-    await expect.poll(() => read(id)).toBe(edited);
+    await expect.poll(() => read(id)).toBe(stock ? afterTableEdit.replace(frame, stockResizedFrame) : edited);
     await context.close();
 
     const reopened = await openItem(side, route(id));
@@ -65,7 +73,7 @@ export async function checkLegacyAttributes({ api, collection, selectInterface, 
     await expect(reopened.editor.locator('iframe').contentFrame().locator('img')).toBeVisible();
     await expect(reopened.editor.locator('td')).toContainText('42 hours confirmed');
     await reopened.editor.screenshot({ path: join(out, side + '-legacy-attributes.png') });
-    result[side] = { id, saved: await read(id) };
+    result[side].afterResize = await read(id);
     await reopened.context.close();
   }
 
