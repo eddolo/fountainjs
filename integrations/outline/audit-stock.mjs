@@ -456,7 +456,7 @@ try {
 
     await fountain.getByRole('button', { name: 'Find and replace' }).click();
     const findPanel = fountain.getByRole('search', { name: 'Find and replace' });
-    const findText = findPanel.getByRole('textbox', { name: 'Find text' });
+    const findText = findPanel.getByRole('searchbox', { name: 'Find text' });
     await findText.fill('Recovery plan');
     await expect(recovery.locator('.fountain-outline-search-current')).toHaveText('Recovery plan');
     await expect(replica).toBeHidden();
