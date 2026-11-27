@@ -67,8 +67,8 @@
   border: var(--theme--border-width) solid var(--theme--form--field--input--border-color);
   border-radius: var(--theme--border-radius);
 }
-.fountain-directus-field .fountain-editor a { color: var(--theme--primary); text-decoration: underline; }
-.fountain-directus-field .fountain-editor hr {
+:where(.fountain-directus-field) .fountain-editor a { color: var(--theme--primary); text-decoration: underline; }
+:where(.fountain-directus-field) .fountain-editor hr {
   background: var(--theme--form--field--input--border-color);
   block-size: 0.0625rem;
   border: 0;
@@ -84,7 +84,7 @@
   background: var(--theme--success-background);
   text-decoration: underline;
 }
-.fountain-directus-field .fountain-editor :not(pre) > code {
+:where(.fountain-directus-field) .fountain-editor :not(pre) > code {
   padding: 0.125rem 0.25rem;
   font-family: var(--theme--fonts--monospace--font-family), monospace;
   background-color: var(--theme--background-normal);
@@ -106,7 +106,7 @@
   border-radius: var(--theme--border-radius);
 }
 .fountain-directus-image-preview { width: 100%; height: 9rem; object-fit: contain; }
-.fountain-directus-field .fountain-editor img {
+:where(.fountain-directus-field) .fountain-editor img {
   max-inline-size: 100%;
   block-size: auto;
   border-radius: var(--theme--border-radius);
@@ -121,11 +121,11 @@
 .fountain-directus-field [data-fountain-node="directus_media"][data-fountain-selected-node] {
   outline: 2px solid var(--theme--primary);
 }
-.fountain-directus-field .fountain-editor :is(img[data-fountain-selected-node], a[data-fountain-selected-node] > img) {
+:where(.fountain-directus-field) .fountain-editor :is(img[data-fountain-selected-node], a[data-fountain-selected-node] > img) {
   outline: 2px solid var(--theme--primary);
 }
-.fountain-directus-field .fountain-editor figure { display: table; margin: 0.8125rem auto; }
-.fountain-directus-field .fountain-editor figcaption {
+:where(.fountain-directus-field) .fountain-editor figure { display: table; margin: 0.8125rem auto; }
+:where(.fountain-directus-field) .fountain-editor figcaption {
   display: block;
   color: var(--theme--foreground-subdued);
   margin-block-start: 0.1875rem;
@@ -169,7 +169,7 @@
   outline-offset: var(--focus-ring-offset-invert);
 }
 
-.fountain-directus-field .fountain-editor {
+:where(.fountain-directus-field) .fountain-editor {
   padding: 1.125rem;
   min-block-size: var(--input-height-tall);
   color: var(--theme--form--field--input--foreground);
@@ -204,7 +204,7 @@
 .fountain-directus-field ol { list-style-type: decimal; }
 .fountain-directus-field li :is(ul, ol) { margin-block: 0; }
 .fountain-directus-field li > p { margin: 0; }
-.fountain-directus-field .fountain-editor pre {
+:where(.fountain-directus-field) .fountain-editor pre {
   padding: 1em;
   font-family: var(--theme--fonts--monospace--font-family), monospace;
   white-space: pre;
@@ -217,17 +217,17 @@
 }
 .fountain-directus-table-control input { width: 3.5rem; padding: 0.25rem; border: 1px solid var(--theme--border-color); }
 .fountain-directus-table-control button { width: auto; padding-inline: 0.5rem; }
-.fountain-directus-field .fountain-editor table { border-collapse: collapse; }
-.fountain-directus-field .fountain-editor table[data-directus-grid] { width: 100%; table-layout: fixed; margin-block: 1.5em; }
-.fountain-directus-field .fountain-editor :is(td, th) {
+:where(.fountain-directus-field) .fountain-editor table { border-collapse: collapse; }
+:where(.fountain-directus-field) .fountain-editor table[data-directus-grid] { width: 100%; table-layout: fixed; margin-block: 1.5em; }
+:where(.fountain-directus-field) .fountain-editor :is(td, th) {
   position: relative; min-width: 25px; border: 1px solid var(--theme--form--field--input--border-color); padding: 0.3125rem; vertical-align: top;
 }
-.fountain-directus-field .fountain-editor th { background: var(--theme--background-subdued); font-weight: 700; text-align: start; }
-.fountain-directus-field .fountain-editor [data-fountain-selected-cell="true"] { box-shadow: inset 0 0 0 2px var(--theme--primary); }
+:where(.fountain-directus-field) .fountain-editor th { background: var(--theme--background-subdued); font-weight: 700; text-align: start; }
+:where(.fountain-directus-field) .fountain-editor [data-fountain-selected-cell="true"] { box-shadow: inset 0 0 0 2px var(--theme--primary); }
 @media screen {
   .fountain-directus-field[data-table-guides] .fountain-editor table :is(th, td) { border: 1px dashed var(--theme--primary); }
 }
-.fountain-directus-field .fountain-editor :is(td, th) p { margin: 0; }
+:where(.fountain-directus-field) .fountain-editor :is(td, th) p { margin: 0; }
 .fountain-directus-field .fountain-table-cell__resize-handle {
   position: absolute; inset-block: 0; inset-inline-end: -4px; width: 8px; z-index: 1; cursor: col-resize; touch-action: none;
 }
