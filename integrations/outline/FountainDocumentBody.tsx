@@ -3,10 +3,11 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "re
 import { v4 as uuidv4 } from "uuid";
 import type { Doc } from "yjs";
 import type { CommentAnchor } from "@shared/editor/commands/comment";
-import type { ProsemirrorData } from "@shared/types";
+import { AttachmentPreset, type ProsemirrorData } from "@shared/types";
 import { useDocumentContext } from "~/components/DocumentContext";
 import { useLocationSelector } from "~/hooks/useLocationSelector";
 import type { CollaborationProvider } from "~/utils/multiplayer/CollaborationProvider";
+import { uploadFile } from "~/utils/files";
 import { mountOutlineRoom } from "./fountain-outline.mjs";
 
 interface Props {
@@ -72,6 +73,7 @@ export function FountainDocumentBody({
         connected: false,
         nonce: node.ownerDocument.querySelector<HTMLScriptElement>("script[nonce]")?.nonce,
         openComment: (id) => openComment.current?.(id),
+        uploadImage: async (file) => (await uploadFile(file, { documentId, preset: AttachmentPreset.DocumentAttachment })).url,
         onCommentOrder: setFountainCommentOrder,
         onBodyEmptyChange: (empty) => setFountainBody({ documentId, empty, read, focus, openFindAndReplace, insertTemplate, restore }),
       });

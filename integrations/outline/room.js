@@ -161,7 +161,10 @@ function insertInline(block, at, content) {
       text.insert(offset, child.text, child.attributes);
       offset += child.text.length;
     } else {
-      block.insert(index++, [new Y.XmlElement(child.type)]);
+      const inline = new Y.XmlElement(child.type);
+      for (const [name, value] of Object.entries(child.attrs ?? {})) inline.setAttribute(name, value);
+      block.insert(index++, [inline]);
+      if (child.content?.length) appendInline(inline, child.content.map(leaf => ({ ...leaf, attributes: {} })));
       text = undefined;
     }
   }
@@ -193,10 +196,10 @@ function inlineSegments(block, from, to) {
 function prepareInlineReplacement(block, from, to, content = []) {
   const at = locateInline(block, from);
   const deletions = inlineSegments(block, from, to).reverse();
-  // Outline stores a line break as an XmlElement. Only the surviving text
-  // in the interrupted XmlText has to move to a following native text node.
+  // Inline elements interrupt a native XmlText. Keep its leading run and
+  // move the surviving tail into a text node after the element.
   const tailStart = at.offset + to - from;
-  const tail = at.text && tailStart < at.text.length && content.some(child => child.type === 'br')
+  const tail = at.text && tailStart < at.text.length && content.some(child => child.type !== 'text')
     ? sliceInline(at.text.toDelta().map(({ insert, attributes }) => ({
       type: 'text', text: insert, attributes: attributes ?? {},
     })), tailStart)
@@ -306,7 +309,7 @@ function prepareTextReplacements(fragment, before, steps, commentKeys) {
 
 function assertInlineTransfer(value) {
   if (value.marks || value.content?.some(child => child.type !== 'text'
-    && (child.type !== 'br' || child.marks || child.attrs || child.content)))
+    && (child.marks || child.type !== 'image' && (child.type !== 'br' || child.attrs || child.content))))
     throw new TypeError('The Outline block contains inline content this structural edit cannot preserve');
 }
 
@@ -601,7 +604,7 @@ export function prepareOutlineTransaction(room, transaction) {
     else apply = prepareRangeProjection(fragment, before, transaction.doc, commentKeys);
   } else if (selected?.type.name === 'horizontal_rule' || selected?.type.name === 'code_block')
     apply = prepareRangeProjection(fragment, before, transaction.doc, commentKeys);
-  else if (selected?.type.name === 'hard_break') {
+  else if (selected?.type.name === 'hard_break' || selected?.type.name === 'outline_image') {
     const block = modelAt(before, first.path.slice(0, -1));
     const offset = inlineOffset(block, first.path.at(-1), 0);
     apply = prepareRangeProjection(fragment, before, transaction.doc, commentKeys, { block, offset }, { block, offset: offset + 1 });
@@ -613,12 +616,17 @@ export function prepareOutlineTransaction(room, transaction) {
   else if (transaction.steps.every(step => step instanceof SetBlockTypeStep))
     apply = prepareBlockTypes(fragment, before, transaction.doc, transaction.steps, commentKeys);
   else if (transaction.steps.length === 1 && first instanceof SetNodeAttrsStep
-    && modelAt(before, first.path).type.name === 'code_block') {
-    const target = roomAt(fragment, first.path);
-    const previous = writeOutlineNode(modelAt(before, first.path)).attrs;
+    && ['code_block', 'outline_image'].includes(modelAt(before, first.path).type.name)) {
+    const original = modelAt(before, first.path);
+    const parentPath = first.path.slice(0, -1);
+    const from = original.type.isInline ? inlineOffset(modelAt(before, parentPath), first.path.at(-1), 0) : 0;
+    const target = original.type.isInline ? inlineSegments(roomAt(fragment, parentPath), from, from + 1)[0]?.child : roomAt(fragment, first.path);
+    const previous = writeOutlineNode(original).attrs;
+    if (!(target instanceof Y.XmlElement) || target.nodeName !== writeOutlineNode(original).type)
+      throw new TypeError('The native Outline node could not be found');
     const next = writeOutlineNode(modelAt(transaction.doc, first.path)).attrs;
     apply = () => {
-      for (const [key, value] of Object.entries(next)) if (previous[key] !== value) target.setAttribute(key, value);
+      for (const [key, value] of Object.entries(next)) if (!same(previous[key], value)) target.setAttribute(key, value);
     };
   }
   else if (transaction.steps.length === 1 && first instanceof SplitNodeStep)

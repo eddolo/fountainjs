@@ -1,4 +1,5 @@
 import { CoreSchemaSpec, Schema, TableMap } from '../../src/index';
+import { outlineImage } from './image';
 
 const coreLink = CoreSchemaSpec.marks.link;
 const coreCode = CoreSchemaSpec.nodes.code_block;
@@ -51,6 +52,7 @@ export const outlineSchema = new Schema({
   ...CoreSchemaSpec,
   nodes: {
     ...CoreSchemaSpec.nodes,
+    outline_image: outlineImage,
     table: {
       ...coreTable,
       attrs: { ...coreTable.attrs, outlineLayout: { default: null, validate: value => value === null || value === 'full-width' } },
@@ -103,7 +105,7 @@ const nodeNames = {
   doc: 'doc', paragraph: 'paragraph', heading: 'heading', text: 'text', br: 'hard_break',
   hr: 'horizontal_rule', blockquote: 'blockquote', bullet_list: 'bullet_list',
   ordered_list: 'ordered_list', list_item: 'list_item', code_fence: 'code_block',
-  table: 'table', tr: 'table_row', td: 'table_cell', th: 'table_header',
+  table: 'table', tr: 'table_row', td: 'table_cell', th: 'table_header', image: 'outline_image',
 };
 const markNames = { strong: 'strong', em: 'em', underline: 'underline', strikethrough: 'strike',
   code_inline: 'code', link: 'link', comment: 'outline_comment' };
@@ -169,6 +171,18 @@ function importNode(input, path) {
     return outlineSchema.text(input.text, marks);
   }
   if (input.text !== undefined) unsupported(path, 'non-text node contains text');
+  if (type === 'outline_image') {
+    checkKeys(attrs, ['src', 'width', 'height', 'alt', 'source', 'layoutClass', 'title', 'marks'], path + '.attrs');
+    const { marks: assetMarks, ...image } = attrs;
+    const nativeText = input.content ?? [];
+    if (marks.length || !Array.isArray(nativeText)) unsupported(path, 'unsupported image content');
+    const legacyText = nativeText.map((leaf, index) => {
+      checkKeys(leaf, ['type', 'text'], path + '.content[' + index + ']');
+      if (leaf.type !== 'text' || typeof leaf.text !== 'string') unsupported(path, 'unsupported image caption text');
+      return leaf.text;
+    }).join('');
+    return outlineSchema.node(type, { ...image, assetMarks, legacyText: legacyText || undefined });
+  }
   const allowed = type === 'heading' ? ['level'] : type === 'ordered_list' ? ['order', 'listStyle']
     : type === 'horizontal_rule' ? ['markup'] : type === 'code_block' ? ['language', 'wrap'] : type === 'table' ? ['layout']
       : cellNode(type) ? ['colspan', 'rowspan', 'colwidth', 'alignment', 'marks'] : [];
@@ -202,6 +216,12 @@ function checkDefaults(attrs, specs, allowed, path) {
 
 export function writeOutlineNode(node, path = 'doc', canonicalMarks = false) {
   const type = nameOf(stockNodes, node.type.name, path);
+  if (type === 'image') {
+    checkDefaults(node.attrs, outlineImage.attrs, Object.keys(outlineImage.attrs), path);
+    const { assetMarks, legacyText, ...attrs } = node.attrs;
+    return { type, attrs: { ...attrs, ...(assetMarks !== undefined && { marks: assetMarks }) },
+      ...(legacyText && { content: [{ type: 'text', text: legacyText }] }) };
+  }
   const { colspan, rowspan, colwidth, background, outlineAlignment } = node.attrs;
   const allowed = type === 'heading' ? ['level'] : type === 'ordered_list' ? ['start']
     : type === 'code_fence' ? ['language', 'wrap'] : type === 'table' ? ['outlineLayout']

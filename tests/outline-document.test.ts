@@ -564,6 +564,48 @@ it('deletes a table and adds an editable caret without deleting an unrelated div
   }
 });
 
+it('round-trips an Outline image and writes its caption to the correct native node after formatted text', () => {
+  const room = new Y.Doc();
+  const fragment = room.getXmlFragment('default');
+  const paragraph = new Y.XmlElement('paragraph');
+  const text = new Y.XmlText();
+  const image = new Y.XmlElement('image');
+  const caption = new Y.XmlText();
+  const marks = [{ type: 'link', attrs: { href: '/doc/diagram' } }];
+  room.transact(() => {
+    fragment.push([paragraph]);
+    paragraph.push([text, image]);
+    text.applyDelta([{ insert: 'See ', attributes: { strong: {} } }, { insert: 'the figure. ' }]);
+    image.setAttribute('src', '/api/attachments.redirect?id=asset');
+    image.setAttribute('width', 220 as unknown as string);
+    image.setAttribute('height', 120 as unknown as string);
+    image.setAttribute('alt', 'Original caption');
+    image.setAttribute('marks', marks as unknown as string);
+    image.push([caption]);
+    caption.insert(0, 'Legacy inline text');
+  });
+  const original: Node = readOutlineRoom(room);
+  const editor = createEditor({ schema: outlineSchema.spec, state: EditorState.create({ schema: outlineSchema, doc: original }),
+    onUpdate(_state, transaction) { applyOutlineTransaction(room, transaction, 'image edit'); } });
+  try {
+    const before = writeOutlineDocument(original);
+    expect(before.content[0].content[2]).toMatchObject({ type: 'image', attrs: { width: 220, marks },
+      content: [{ type: 'text', text: 'Legacy inline text' }] });
+    expect(setNodeAttributes(editor, [0, 2], { alt: 'New caption', layoutClass: 'right-50' })).toBe(true);
+    expect(paragraph.get(0)).toBe(text);
+    expect(paragraph.get(1)).toBe(image);
+    expect(image.getAttribute('alt')).toBe('New caption');
+    expect(image.getAttribute('layoutClass')).toBe('right-50');
+    expect(image.getAttribute('marks')).toEqual(marks);
+    expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(writeOutlineDocument(editor.state.doc));
+    const unsafe = outlineSchema.node('outline_image', { src: 'javascript:alert(1)' });
+    expect(JSON.stringify(unsafe.type.spec.toDOM(unsafe))).not.toContain('javascript:');
+  } finally {
+    editor.destroy();
+    room.destroy();
+  }
+});
+
 it('replaces disjoint matches atomically without replacing native runs or unchanged marks', () => {
   const room = new Y.Doc();
   const origin = Symbol('find and replace');

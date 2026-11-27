@@ -2,6 +2,7 @@ import { EditorState, Plugin, ReplaceTextStep, createEditor, insertBlock, insert
   isMarkActive, setBlockType, setNodeAttributes, toggleList, toggleMark } from '../../src/core';
 import { COLLABORATION_REMOTE_META, createCoreCollaborationExtension } from '../../src/extensions/collaboration-core';
 import { createSyntaxHighlightPlugin } from '../../src/extensions/plugins/syntax-highlight';
+import { insertInlineAtom } from '../../src/extensions/inline-atom';
 import { EditorView } from '../../src/view';
 import styles from '../../src/styles.css?inline';
 import { createOutlineCommentAnchor, outlineCommentSelection } from './comment-anchor';
@@ -10,11 +11,14 @@ import { OUTLINE_PASTE, OUTLINE_REVISION, captureOutlineCaret, createOutlineUndo
   prepareOutlineTransaction, readOutlineRoom, resolveOutlineCaret } from './room';
 import { createOutlineSearch, outlineSearch } from './search';
 import { createOutlineTableControls } from './table-controls';
+import { createOutlineImageControls } from './image-controls';
 
 export const buildId = __FOUNTAIN_OUTLINE_BUILD__;
 const codeHighlight = createSyntaxHighlightPlugin({ lineNumbers: false });
 
 function withoutCopiedComments(node) {
+  if (node.type.name === 'outline_image' && node.attrs.assetMarks?.some(mark => mark.type === 'comment'))
+    return node.withAttrs({ ...node.attrs, assetMarks: node.attrs.assetMarks.filter(mark => mark.type !== 'comment') });
   if (node.marks.some(mark => mark.type.name === 'outline_comment'))
     return node.withMarks(node.marks.filter(mark => mark.type.name !== 'outline_comment'));
   const children = node.content.map(withoutCopiedComments);
@@ -22,7 +26,7 @@ function withoutCopiedComments(node) {
 }
 
 /** Mount Fountain over an existing Outline document. The caller owns the room and connection. */
-export function mountOutlineRoom(host, { room, editable = false, connected = true, nonce, openComment, onCommentOrder, onBodyEmptyChange }) {
+export function mountOutlineRoom(host, { room, editable = false, connected = true, nonce, openComment, onCommentOrder, onBodyEmptyChange, uploadImage }) {
   const doc = readOutlineRoom(room);
   const origin = Symbol('fountain-outline');
   const untrackedOrigin = Symbol('fountain-outline-untracked');
@@ -165,6 +169,30 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   const search = createOutlineSearch(host, editor, () => view.focus());
   const tableControls = createOutlineTableControls(owner, editor, () => view.focus());
   blockFormatting.append(tableControls.toggle);
+  let destroyed = false;
+  const images = createOutlineImageControls(owner, editor, async file => {
+    const caret = captureOutlineCaret(fragment, editor.state.doc, editor.state.selection);
+    if (!caret || !uploadImage || !editor.editable) return;
+    try {
+      status.textContent = 'Uploading image…';
+      const src = await uploadImage(file);
+      if (destroyed) return;
+      const insertion = resolveOutlineCaret(fragment, editor.state.doc, caret);
+      if (!editor.editable || !insertion) {
+        status.textContent = 'The insertion point is no longer available.';
+        return;
+      }
+      const image = outlineSchema.node('outline_image', { src });
+      editor.dispatch(editor.createTransaction().setSelection(insertion));
+      const inserted = editor.runCommandBatch(() => insertInlineAtom(editor, image, undefined, '', true)
+        && editor.dispatch(editor.createTransaction().setMeta(OUTLINE_PASTE, true).setMeta('force', true)));
+      if (inserted) view.focus();
+      else status.textContent = 'The image could not be inserted at this position.';
+    } catch {
+      if (!destroyed) status.textContent = 'Outline could not upload this image.';
+    }
+  }, () => view.focus());
+  if (uploadImage) blockFormatting.append(images.add);
   let commentOrder = [];
   let bodyEmpty;
   function publishCommentOrder(document) {
@@ -172,6 +200,8 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     const ids = new Set();
     document.descendants(node => {
       for (const mark of node.marks) if (mark.type.name === 'outline_comment') ids.add(mark.attrs.id);
+      if (node.type.name === 'outline_image')
+        for (const mark of node.attrs.assetMarks ?? []) if (mark.type === 'comment') ids.add(mark.attrs.id);
     });
     const next = [...ids];
     if (next.length === commentOrder.length && next.every((id, index) => id === commentOrder[index])) return;
@@ -183,6 +213,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     if (transaction.docChanged || transaction.selectionSet) updateCommentAction();
     if (transaction.docChanged || transaction.selectionSet || transaction.storedMarksSet) updateFormatting();
     if (transaction.docChanged || transaction.selectionSet) tableControls.refresh();
+    if (transaction.docChanged || transaction.selectionSet) images.refresh();
   });
   function updateFormatting() {
     const { doc, selection } = editor.state;
@@ -225,6 +256,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     editor.setEditable(compatible && connected && editable);
     search.refresh();
     tableControls.refresh();
+    images.refresh();
     updateCommentAction();
     formatting.hidden = !editor.editable;
     blockFormatting.hidden = !editor.editable;
@@ -319,6 +351,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     }
   }
   function destroy() {
+    destroyed = true;
     surface.removeEventListener('click', handleCommentClick);
     surface.removeEventListener('keydown', handleCommentShortcut);
     comment.removeEventListener('mousedown', keepSelection);
@@ -385,7 +418,6 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       [data-fountain-outline-build] .fountain-outline-table-panel label { display: inline-flex; align-items: center; gap: .35rem; }
       [data-fountain-outline-build] .fountain-outline-table-panel input[type="number"] { width: 4.5rem; }
       [data-fountain-outline-build] .fountain-outline-table-panel button:disabled { opacity: .55; }
-      [data-fountain-outline-build] .fountain-outline-table-panel [data-destructive] { color: #b83239; }
       [data-fountain-outline-build] .fountain-outline-formatting:not([hidden]) {
         display: inline-flex;
         flex-wrap: wrap;
@@ -411,9 +443,26 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
         background: color-mix(in srgb, currentColor 16%, transparent);
       }
       [data-fountain-outline-build] .fountain-outline-code-controls input { width: 8rem; }
+      [data-fountain-outline-build] .fountain-outline-image {
+        display: block;
+        text-align: center;
+        margin-block: .75rem;
+      }
+      [data-fountain-outline-build] .fountain-outline-image.is-inline-icon {
+        display: inline-block;
+        margin-block: 0;
+        vertical-align: middle;
+      }
+      [data-fountain-outline-build] .fountain-outline-image img { display: inline-block; max-width: 100%; object-fit: contain; }
+      [data-fountain-outline-build] .fountain-outline-image[data-outline-image-layout="full-width"] img { width: 100%; height: auto; }
+      [data-fountain-outline-build] .fountain-outline-image[data-outline-image-layout$="-50"] { width: 50%; }
+      [data-fountain-outline-build] .fountain-outline-image[data-outline-image-layout="right-50"] { margin-inline-start: auto; }
+      [data-fountain-outline-build] .fountain-outline-image-caption { display: block; font-size: .875em; }
+      [data-fountain-outline-build] .fountain-outline-table-panel button[data-destructive] { color: #b83239; }
     `;
     owner.head.append(style);
-    host.replaceChildren(status, formatting, blockFormatting, codeControls, comment, search.toggle, search.panel, tableControls.panel, surface);
+    host.replaceChildren(status, formatting, blockFormatting, codeControls, comment, search.toggle, search.panel,
+      tableControls.panel, images.file, images.panel, surface);
     view = new EditorView(surface, editor);
     view.dom.setAttribute('aria-label', 'Fountain document body');
     surface.addEventListener('click', handleCommentClick);

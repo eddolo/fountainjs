@@ -73,6 +73,9 @@ if (codeFences) assert.ok(mounted && !permissions && !comments && !createComment
 const tables = process.argv.includes('--tables');
 if (tables) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation && !findAndReplace && !codeFences,
   'Use --tables with an installed candidate in its own run');
+const imagesWorkflow = process.argv.includes('--images');
+if (imagesWorkflow) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation && !findAndReplace && !codeFences && !tables,
+  'Use --images with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -326,7 +329,80 @@ try {
     const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
-  if (tables) {
+  if (imagesWorkflow) {
+    report.stage = 'upload a real PNG through the stock Outline editor';
+    const fixture = new URL('../../tests/fixtures/cross-container-figure.png', import.meta.url);
+    const bytes = await readFile(fixture);
+    const readImages = node => node.type === 'image' ? [node] : (node.content ?? []).flatMap(readImages);
+    const nativeImages = async view => readImages((await read(view)).data);
+    const stock = author.page.locator('.ProseMirror[contenteditable=true]');
+    await author.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: outline });
+    await stock.locator('p').last().click();
+    await author.page.keyboard.press('End');
+    await author.page.keyboard.press('Enter');
+    await author.page.evaluate(async encoded => {
+      const pixels = Uint8Array.from(atob(encoded), char => char.charCodeAt(0));
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': new Blob([pixels], { type: 'image/png' }) })]);
+    }, bytes.toString('base64'));
+    await author.page.keyboard.press('Control+v');
+    await expect.poll(async () => (await nativeImages(author)).length, { timeout: 30_000 }).toBe(1);
+    const [stockImage] = await nativeImages(author);
+    assert.ok(stockImage.attrs.src.includes('attachments.redirect'));
+
+    report.stage = 'change an existing image caption and layout in Fountain';
+    const actor = await signIn();
+    const url = new URL(document.url, outline);
+    url.searchParams.set('editor', 'fountain');
+    await actor.page.goto(url.href);
+    const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    const body = fountain.locator('.fountain-editor');
+    const originalImage = body.locator('img');
+    const details = fountain.getByRole('form', { name: 'Image details' });
+    const caption = details.getByRole('textbox', { name: 'Caption', exact: true });
+    await expect.poll(() => originalImage.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
+    await originalImage.click();
+    await expect(details).toBeVisible();
+    await caption.fill('Stock deployment diagram');
+    await details.getByRole('combobox', { name: 'Image layout' }).selectOption('right-50');
+    await details.getByRole('button', { name: 'Apply image details' }).click();
+    const captioned = { ...stockImage, attrs: { ...stockImage.attrs, alt: 'Stock deployment diagram', layoutClass: 'right-50' } };
+    await expect.poll(() => nativeImages(actor), { timeout: 30_000 }).toEqual([captioned]);
+    await expect(stock.locator('img').first()).toHaveAttribute('alt', captioned.attrs.alt);
+    await actor.page.keyboard.press('Control+z');
+    await expect.poll(() => nativeImages(actor), { timeout: 30_000 }).toEqual([stockImage]);
+    await actor.page.keyboard.press('Control+Shift+z');
+    await expect.poll(() => nativeImages(actor), { timeout: 30_000 }).toEqual([captioned]);
+
+    report.stage = 'upload a second PNG in Fountain through Outline storage';
+    await body.getByText(expected, { exact: true }).click();
+    await actor.page.keyboard.press('End');
+    await actor.page.keyboard.press('Enter');
+    await expect(fountain.getByRole('button', { name: 'Add image' })).toBeEnabled();
+    await fountain.getByLabel('Image file', { exact: true }).setInputFiles({
+      name: 'fountain-diagram.png', mimeType: 'image/png', buffer: bytes,
+    });
+    await expect(body.locator('img')).toHaveCount(2);
+    await expect(details).toBeVisible();
+    await caption.fill('Fountain upload');
+    await details.getByRole('button', { name: 'Apply image details' }).click();
+    const fountainAsset = body.getByRole('img', { name: 'Fountain upload', exact: true });
+    await expect.poll(() => fountainAsset.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
+    await expect(stock.locator('img')).toHaveCount(2);
+    await expect.poll(async () => (await nativeImages(actor)).find(image => image.attrs.alt === 'Fountain upload')?.attrs.src,
+      { timeout: 30_000 }).toContain('attachments.redirect');
+    const saved = await nativeImages(actor);
+    const uploaded = saved.find(image => image.attrs.alt === 'Fountain upload');
+    assert.notEqual(uploaded.attrs.src, stockImage.attrs.src);
+    const downloaded = await actor.context.request.get(new URL(uploaded.attrs.src, outline).href);
+    assert.equal(downloaded.status(), 200);
+    assert.deepEqual(await downloaded.body(), bytes);
+    assert.deepEqual(saved.find(image => image.attrs.src === stockImage.attrs.src), captioned);
+    await actor.page.screenshot({ path: join(out, 'fountain-outline-images.png') });
+    report.images = { nativeUpload: true, fountainUpload: true, hostedBytesUnchanged: true, existingImageMetadataPreserved: true,
+      captionAndLayoutUndoRedo: true, stockSawBothImages: true };
+    await actor.context.close();
+  } else if (tables) {
     report.stage = 'open the native merged table in stock and Fountain';
     expected = 'Table notes remain.';
     assert.deepEqual((await read(author)).data, tableTemplate.data);
@@ -2030,6 +2106,12 @@ try {
     if (draftPublication) await expect(reopened.page.locator('[aria-label="Document title"]')).toHaveText(report.draftPublication.title);
     if (comments || createComment || formatting || blockStyles) await expect.poll(() => stockParagraphText(savedParagraph), { timeout: 20_000 }).toBe(expected);
     else await expect(savedParagraph).toHaveText(expected, { timeout: 20_000 });
+    if (imagesWorkflow) {
+      const reopenedImages = reopened.page.locator('.ProseMirror img');
+      await expect(reopenedImages).toHaveCount(2);
+      await expect.poll(() => reopenedImages.evaluateAll(images => images.every(image => image.complete && image.naturalWidth > 0))).toBe(true);
+      report.images.bothLoadedAfterRollback = true;
+    }
     if (templateInsertion) {
       report.stage = 'compare template discovery in stock Outline after rollback';
       await openTemplateMenu(reopened.page);

@@ -15,6 +15,7 @@ export interface OutlineCommentAnchor {
 interface Options extends Partial<Access> {
   room: Doc;
   nonce?: string;
+  uploadImage?: (file: File) => Promise<string>;
   openComment?: (id: string) => void;
   onCommentOrder?: (ids: string[]) => void;
   onBodyEmptyChange?: (empty: boolean) => void;
