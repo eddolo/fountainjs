@@ -10,6 +10,7 @@ const coreTable = CoreSchemaSpec.nodes.table;
 const coreTaskList = CoreSchemaSpec.nodes.task_list;
 const outlineHexColor = /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i;
 const highlightDefault = '#FDEA9B';
+export const noticeStyles = new Map([['info', 'Info'], ['tip', 'Tip'], ['warning', 'Warning'], ['success', 'Success']]);
 const outlineId = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
 const commentAttributes = ['id', 'userId', 'resolved', 'draft'];
 
@@ -60,6 +61,18 @@ export const outlineSchema = new Schema({
     outline_image: outlineImage,
     outline_attachment: outlineAttachment,
     outline_video: outlineVideo,
+    outline_notice: {
+      group: 'block',
+      content: '(bullet_list | ordered_list | task_list | blockquote | horizontal_rule | paragraph | heading | code_block | outline_attachment | table)+',
+      attrs: { style: { default: 'info', validate: value => value === null || typeof value === 'string' } },
+      toDOM(node) {
+        const style = noticeStyles.has(node.attrs.style) ? node.attrs.style : 'info';
+        const label = noticeStyles.get(style);
+        return ['aside', { class: 'fountain-outline-notice', 'data-outline-notice': style, 'aria-label': label + ' callout' },
+          ['div', { class: 'fountain-outline-notice-label', contenteditable: 'false', 'aria-hidden': 'true' }, label],
+          ['div', { class: 'fountain-outline-notice-content' }, 0]];
+      },
+    },
     task_list: {
       ...coreTaskList,
       content: 'task_item+',
@@ -130,6 +143,7 @@ const nodeNames = {
   ordered_list: 'ordered_list', list_item: 'list_item', code_fence: 'code_block',
   table: 'table', tr: 'table_row', td: 'table_cell', th: 'table_header', image: 'outline_image',
   attachment: 'outline_attachment', video: 'outline_video', checkbox_list: 'task_list', checkbox_item: 'task_item',
+  container_notice: 'outline_notice',
 };
 const markNames = { strong: 'strong', em: 'em', underline: 'underline', strikethrough: 'strike',
   code_inline: 'code', link: 'link', highlight: 'highlight', comment: 'outline_comment' };
@@ -212,7 +226,7 @@ function importNode(input, path) {
   const allowed = type === 'heading' ? ['level'] : type === 'ordered_list' ? ['order', 'listStyle']
     : type === 'horizontal_rule' ? ['markup'] : type === 'code_block' ? ['language', 'wrap'] : type === 'table' ? ['layout']
       : cellNode(type) ? ['colspan', 'rowspan', 'colwidth', 'alignment', 'marks']
-        : type === 'task_list' ? ['id'] : type === 'task_item' ? ['checked']
+        : type === 'task_list' ? ['id'] : type === 'task_item' ? ['checked'] : type === 'outline_notice' ? ['style']
           : blockMedia ? Object.keys(outlineSchema.nodes[type].spec.attrs) : [];
   checkKeys(attrs, allowed, path + '.attrs');
   if (attrs.listStyle !== undefined && attrs.listStyle !== 'number') unsupported(path, 'unsupported list style');
@@ -221,7 +235,7 @@ function importNode(input, path) {
   if (!Array.isArray(children)) unsupported(path, 'expected a child list');
   const content = children.map((child, i) => importNode(child, path + '.content[' + i + ']'));
   if (!content.length && (type === 'paragraph' || type === 'heading' || type === 'code_block')) content.push(outlineSchema.text(''));
-  const mapped = type === 'heading' || type === 'code_block' || type === 'task_item' || blockMedia ? attrs
+  const mapped = type === 'heading' || type === 'code_block' || type === 'task_item' || type === 'outline_notice' || blockMedia ? attrs
     : type === 'ordered_list' && attrs.order !== undefined ? { start: attrs.order }
       : type === 'task_list' ? { outlineChecklistId: attrs.id ?? null }
       : type === 'table' ? { outlineLayout: attrs.layout ?? null }
@@ -260,7 +274,8 @@ export function writeOutlineNode(node, path = 'doc', canonicalMarks = false) {
   const allowed = type === 'heading' ? ['level'] : type === 'ordered_list' ? ['start']
     : type === 'code_fence' ? ['language', 'wrap'] : type === 'table' ? ['outlineLayout']
       : cellNode(node.type.name) ? ['colspan', 'rowspan', 'colwidth', 'background', 'outlineAlignment', 'scope']
-        : type === 'checkbox_list' ? ['outlineChecklistId'] : type === 'checkbox_item' ? ['checked'] : [];
+        : type === 'checkbox_list' ? ['outlineChecklistId'] : type === 'checkbox_item' ? ['checked']
+          : type === 'container_notice' ? ['style'] : [];
   checkDefaults(node.attrs, outlineSchema.nodes[node.type.name].spec.attrs, allowed, path);
   const attrs = type === 'heading' ? { level: node.attrs.level }
     : type === 'ordered_list' ? { order: node.attrs.start, listStyle: 'number' }
@@ -268,6 +283,7 @@ export function writeOutlineNode(node, path = 'doc', canonicalMarks = false) {
         : type === 'code_fence' ? { language: node.attrs.language, wrap: node.attrs.wrap }
           : type === 'checkbox_list' ? { id: node.attrs.outlineChecklistId }
             : type === 'checkbox_item' ? { checked: node.attrs.checked }
+          : type === 'container_notice' ? { style: node.attrs.style }
           : type === 'table' ? { layout: node.attrs.outlineLayout }
             : cellNode(node.type.name) ? { colspan, rowspan, colwidth, alignment: outlineAlignment,
               ...(background && { marks: [{ type: 'background', attrs: { color: background } }] }) } : undefined;

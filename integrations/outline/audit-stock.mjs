@@ -88,6 +88,9 @@ if (checklistsWorkflow) assert.ok(mounted && !permissions && !comments && !creat
 const linksWorkflow = process.argv.includes('--links');
 if (linksWorkflow) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation && !findAndReplace && !codeFences && !tables && !imagesWorkflow && !attachmentsWorkflow && !videosWorkflow && !checklistsWorkflow,
   'Use --links with an installed candidate in its own run');
+const noticesWorkflow = process.argv.includes('--notices');
+if (noticesWorkflow) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation && !findAndReplace && !codeFences && !tables && !imagesWorkflow && !attachmentsWorkflow && !videosWorkflow && !checklistsWorkflow && !linksWorkflow,
+  'Use --notices with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -324,7 +327,9 @@ try {
     ],
   } });
   const fixtureTemplate = codeTemplate || tableTemplate || checklistTemplate;
-  const initialParagraph = formatting ? '==Ready for review.== Confirmed by the release owner.'
+  const noticeFixture = [':::warning', '**Pause** the deployment.', '', '- Verify the release tag.', ':::', '',
+    'Escalation details.', '', 'Other release notes.'].join('\n');
+  const initialParagraph = noticesWorkflow ? noticeFixture : formatting ? '==Ready for review.== Confirmed by the release owner.'
     : restoreRevision ? '**Ready for review.**' : 'Ready for review.';
   const document = await author.api('documents.create', {
     title: templateInsertion ? '' : 'Release handoff',
@@ -371,7 +376,7 @@ try {
     const paragraph = saved.data.content.at(-1);
     return paragraph.type === 'paragraph' && paragraph.content.map(node => node.text).join('') === expected;
   };
-  if (!templateInsertion && !fixtureTemplate && !formatting) {
+  if (!templateInsertion && !fixtureTemplate && !formatting && !noticesWorkflow) {
     report.stage = 'edit the stock document and wait for persisted structured content';
     await author.page.goto(new URL(document.url, outline).href);
     await editor.getByText('Ready for review.', { exact: true }).click();
@@ -390,7 +395,80 @@ try {
     const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
-  if (linksWorkflow) {
+  if (noticesWorkflow) {
+    report.stage = 'open a native warning with bold text and a list in stock and Fountain';
+    expected = 'Other release notes.';
+    const noticeBlocks = async () => (await read(author)).data.content.filter(block => block.type === 'container_notice');
+    const initial = await noticeBlocks();
+    assert.equal(initial.length, 1);
+    assert.equal(initial[0].attrs.style, 'warning');
+    const actor = await signIn();
+    const stockUrl = new URL(document.url, outline);
+    const candidateUrl = new URL(stockUrl);
+    candidateUrl.searchParams.set('editor', 'fountain');
+    await Promise.all([author.page.goto(stockUrl.href), actor.page.goto(candidateUrl.href)]);
+    const stock = author.page.locator('.ProseMirror[contenteditable=true]');
+    const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    const body = fountain.locator('.fountain-editor');
+    const warning = body.locator('aside[data-outline-notice="warning"]');
+    const stockWarning = stock.locator('.notice-block.warning');
+    const noticeParagraph = warning.locator('p').first();
+    await expect(noticeParagraph).toHaveText('Pause the deployment.');
+    await expect(stockWarning.locator('li')).toHaveText('Verify the release tag.');
+    await expect(warning.locator('li')).toHaveText('Verify the release tag.');
+
+    report.stage = 'edit the warning text and update its native style with undo and redo';
+    await noticeParagraph.click();
+    await actor.page.keyboard.press('End');
+    await actor.page.keyboard.insertText(' Confirmed.');
+    await expect.poll(() => stockParagraphText(stockWarning.locator('p').first())).toBe('Pause the deployment. Confirmed.');
+    const style = fountain.getByRole('combobox', { name: 'Callout style' });
+    await expect(style).toHaveValue('warning');
+    await style.selectOption('tip');
+    const stockTip = stock.locator('.notice-block.tip');
+    await expect(stockTip).toBeVisible();
+    await expect(body.locator('aside[data-outline-notice="tip"] strong')).toHaveText('Pause');
+    await actor.page.keyboard.press('Control+z');
+    await expect(stockWarning).toBeVisible();
+    await actor.page.keyboard.press('Control+Shift+z');
+    await expect(stockTip).toBeVisible();
+
+    report.stage = 'wrap a paragraph in an info callout, continue typing, then lift and undo the lift';
+    const toggle = fountain.getByRole('button', { name: 'Callout', exact: true });
+    await body.getByText('Escalation details.', { exact: true }).click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await toggle.click();
+    const info = body.locator('aside[data-outline-notice="info"]');
+    const stockInfo = stock.locator('.notice-block.info');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(info.locator('p')).toHaveText('Escalation details.');
+    await expect(stockInfo.locator('p')).toHaveText('Escalation details.');
+    await actor.page.keyboard.press('End');
+    await actor.page.keyboard.press('Enter');
+    await actor.page.keyboard.insertText('Notify the owner.');
+    const newParagraphs = ['Escalation details.', 'Notify the owner.'];
+    await expect(info.locator('p')).toHaveText(newParagraphs);
+    await expect.poll(async () => Promise.all((await stockInfo.locator('p').all()).map(stockParagraphText))).toEqual(newParagraphs);
+    await toggle.click();
+    await expect(info).toHaveCount(0);
+    await expect(stockInfo).toHaveCount(0);
+    await expect.poll(async () => Promise.all((await stock.locator(':scope > p').all()).map(stockParagraphText)))
+      .toEqual([...newParagraphs, expected]);
+    await actor.page.keyboard.press('Control+z');
+    await expect(info.locator('p')).toHaveText(newParagraphs);
+    await expect.poll(async () => Promise.all((await stockInfo.locator('p').all()).map(stockParagraphText))).toEqual(newParagraphs);
+    const first = structuredClone(initial[0]);
+    first.attrs.style = 'tip';
+    first.content[0].content.at(-1).text += ' Confirmed.';
+    await expect.poll(noticeBlocks, { timeout: 30_000 }).toEqual([
+      first, { type: 'container_notice', attrs: { style: 'info' }, content: newParagraphs.map(sampleParagraph) },
+    ]);
+    await actor.page.screenshot({ path: join(out, 'fountain-outline-notices.png') });
+    report.notices = { nativeWarningOpened: true, nestedListRetained: true, editedTextLive: true, styleUndoRedo: true,
+      wrappedAndContinuedTyping: true, liftedAndUndidLift: true, exactSavedNoticeData: true };
+    await actor.context.close();
+  } else if (linksWorkflow) {
     report.stage = 'compose a link to formatted text while stock Outline edits elsewhere in the same paragraph';
     await author.page.goto(outline + '/');
     const guide = '/s/release-guide';
@@ -2643,6 +2721,12 @@ try {
     if (formatting) {
       await expect(reopened.page.locator('.ProseMirror mark')).toHaveAttribute('data-color', report.formatting.highlight.color);
       report.formatting.highlight.stockReopenedColoredHighlight = true;
+    }
+    if (noticesWorkflow) {
+      const stock = reopened.page.locator('.ProseMirror');
+      await expect(stock.locator('.notice-block.tip li')).toHaveText('Verify the release tag.');
+      await expect(stock.locator('.notice-block.info p')).toHaveText(['Escalation details.', 'Notify the owner.']);
+      report.notices.stockReopenedBothCallouts = true;
     }
     if (checklistsWorkflow) {
       const checkboxes = reopened.page.locator('.ProseMirror').getByRole('checkbox');

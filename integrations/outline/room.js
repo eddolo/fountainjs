@@ -617,7 +617,7 @@ export function prepareOutlineTransaction(room, transaction) {
   else if (transaction.steps.every(step => step instanceof SetBlockTypeStep))
     apply = prepareBlockTypes(fragment, before, transaction.doc, transaction.steps, commentKeys);
   else if (transaction.steps.length === 1 && first instanceof SetNodeAttrsStep
-    && ['code_block', 'outline_image', 'outline_attachment', 'outline_video', 'task_item'].includes(modelAt(before, first.path).type.name)) {
+    && ['code_block', 'outline_image', 'outline_attachment', 'outline_video', 'outline_notice', 'task_item'].includes(modelAt(before, first.path).type.name)) {
     const original = modelAt(before, first.path);
     const parentPath = first.path.slice(0, -1);
     const from = original.type.isInline ? inlineOffset(modelAt(before, parentPath), first.path.at(-1), 0) : 0;
@@ -632,6 +632,9 @@ export function prepareOutlineTransaction(room, transaction) {
   }
   else if (transaction.steps.length === 1 && first instanceof SplitNodeStep)
     apply = prepareSplit(fragment, before, transaction.doc, first, commentKeys);
+  else if (transaction.steps.length === 1 && first instanceof RestructureChildrenStep
+    && [...first.before, ...first.content].some(node => node.type.name === 'outline_notice'))
+    apply = prepareBlockChildren(roomAt(fragment, first.parentPath), first.from, first.before, first.content, commentKeys);
   else if (first instanceof RestructureChildrenStep && [...first.before, ...first.content].some(listNode)
     && transaction.steps.slice(1).every(step => step instanceof SetNodeAttrsStep
       && modelAt(transaction.doc, step.path).type.name === 'task_list'

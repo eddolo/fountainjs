@@ -135,6 +135,43 @@ it('retains default and custom native highlight values while rendering only vali
   });
 });
 
+it('changes a native callout style without replacing the callout, its text, or its text anchors', () => {
+  const room = new Y.Doc();
+  const origin = Symbol('callout-edit');
+  const fragment = room.getXmlFragment('default');
+  const callout = new Y.XmlElement('container_notice');
+  const paragraph = new Y.XmlElement('paragraph');
+  const text = new Y.XmlText();
+  text.insert(0, 'Check this.');
+  paragraph.insert(0, [text]);
+  callout.setAttribute('style', 'warning');
+  callout.insert(0, [paragraph]);
+  fragment.insert(0, [callout]);
+  const history = createOutlineUndoManager(room, origin);
+  try {
+    const document = readOutlineRoom(room);
+    const cursor = Selection.cursor([0, 0, 0], 5);
+    const bookmark = captureOutlineCaret(fragment, document, cursor);
+    const changed = new Transaction(document, cursor).setNodeAttrs([0], { style: 'tip' });
+    expect(applyOutlineTransaction(room, changed, origin)).toBe(true);
+    const updated = readOutlineRoom(room);
+    expect(writeOutlineDocument(updated).content[0]).toEqual({
+      type: 'container_notice', attrs: { style: 'tip' },
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Check this.' }] }],
+    });
+    expect(fragment.get(0)).toBe(callout);
+    expect(paragraph.get(0)).toBe(text);
+    expect(resolveOutlineCaret(fragment, updated, bookmark)).toEqual(cursor);
+    expect(history.undo()).not.toBeNull();
+    expect(callout.getAttribute('style')).toBe('warning');
+    expect(history.redo()).not.toBeNull();
+    expect(callout.getAttribute('style')).toBe('tip');
+  } finally {
+    history.destroy();
+    room.destroy();
+  }
+});
+
 it('writes a Fountain text transaction into the native room without replacing unchanged blocks', () => {
   const update = Buffer.from(baseline.nativeRoom.updateBase64, 'base64');
   const room = new Y.Doc();

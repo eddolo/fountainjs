@@ -1,12 +1,12 @@
 import { EditorState, NodeSelection, Plugin, ReplaceTextStep, createEditor, indentListItem, insertBlock, insertDocument,
-  isMarkActive, outdentListItem, setBlockType, setMark, setNodeAttributes, toggleList, toggleMark, toggleTaskItem } from '../../src/core';
+  isMarkActive, outdentListItem, setBlockType, setMark, setNodeAttributes, toggleBlockWrapper, toggleList, toggleMark, toggleTaskItem } from '../../src/core';
 import { COLLABORATION_REMOTE_META, createCoreCollaborationExtension } from '../../src/extensions/collaboration-core';
 import { createSyntaxHighlightPlugin } from '../../src/extensions/plugins/syntax-highlight';
 import { insertInlineAtom } from '../../src/extensions/inline-atom';
 import { EditorView } from '../../src/view';
 import styles from '../../src/styles.css?inline';
 import { createOutlineCommentAnchor, outlineCommentSelection } from './comment-anchor';
-import { outlineSchema, readOutlineDocument, writeOutlineDocument } from './document';
+import { noticeStyles, outlineSchema, readOutlineDocument, writeOutlineDocument } from './document';
 import { OUTLINE_PASTE, OUTLINE_REVISION, captureOutlineCaret, createOutlineUndoManager, isOutlineInlineTyping,
   prepareOutlineTransaction, readOutlineRoom, resolveOutlineCaret } from './room';
 import { createOutlineSearch, outlineSearch } from './search';
@@ -97,6 +97,20 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   addCode.type = 'button';
   addCode.textContent = 'Insert code block';
   blockFormatting.append(addCode);
+  const noticeToggle = owner.createElement('button');
+  noticeToggle.type = 'button';
+  noticeToggle.textContent = 'Callout';
+  const noticeStyle = owner.createElement('select');
+  noticeStyle.setAttribute('aria-label', 'Callout style');
+  for (const [value, label] of [['', 'Callout style'], ...noticeStyles]) {
+    const option = owner.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    option.disabled = !value;
+    noticeStyle.append(option);
+  }
+  noticeStyle.hidden = true;
+  blockFormatting.append(noticeToggle, noticeStyle);
   const codeControls = owner.createElement('span');
   codeControls.className = 'fountain-outline-formatting fountain-outline-code-controls';
   codeControls.setAttribute('role', 'group');
@@ -110,7 +124,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   wrap.type = 'button';
   wrap.textContent = 'Wrap code';
   codeControls.append(languageLabel, wrap);
-  let selectedCode, selectedTask;
+  let selectedCode, selectedTask, selectedNotice;
   const comment = owner.createElement('button');
   comment.type = 'button';
   comment.className = 'fountain-outline-comment-action';
@@ -281,7 +295,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   function updateFormatting() {
     const { doc, selection } = editor.state;
     const getBlockContext = path => {
-      let node = doc, list, style, code, task;
+      let node = doc, list, style, code, task, notice;
       for (const [depth, index] of path.entries()) {
         node = node.content[index];
         if (!node) break;
@@ -290,13 +304,18 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
         else if (node.type.name === 'bullet_list' || node.type.name === 'ordered_list' || node.type.name === 'task_list') list = node;
         else if (node.type.name === 'task_item') task = node;
         else if (node.type.name === 'code_block') code = { node, path: path.slice(0, depth + 1) };
+        else if (node.type.name === 'outline_notice') notice = { node, path: path.slice(0, depth + 1) };
       }
-      return { list, style, code, task };
+      return { list, style, code, task, notice };
     };
     const start = getBlockContext(selection.nodePath ?? selection.path);
     const end = getBlockContext(selection.nodePath ?? selection.endPath);
     selectedCode = start.code && start.code.node === end.code?.node ? start.code : undefined;
     selectedTask = start.list?.type.name === 'task_list' && start.task === end.task ? start.task : undefined;
+    selectedNotice = start.notice && start.notice.node === end.notice?.node ? start.notice : undefined;
+    noticeToggle.setAttribute('aria-pressed', String(Boolean(selectedNotice)));
+    noticeStyle.hidden = !selectedNotice;
+    noticeStyle.value = noticeStyles.has(selectedNotice?.node.attrs.style) ? selectedNotice.node.attrs.style : '';
     for (const { mark, button } of formatButtons) {
       button.disabled = Boolean(start.code || end.code);
       button.setAttribute('aria-pressed', String(isMarkActive(editor, mark)));
@@ -420,7 +439,14 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     });
   }
   function keepListSelection(event) {
-    if (event.target === addCode || listButtons.some(({ button }) => button === event.target)) keepSelection(event);
+    if (event.target === addCode || event.target === noticeToggle || listButtons.some(({ button }) => button === event.target)) keepSelection(event);
+  }
+  function toggleNotice() {
+    if (toggleBlockWrapper(editor, 'outline_notice', 'wrapper')) view.focus();
+  }
+  function applyNoticeStyle() {
+    if (selectedNotice && noticeStyles.has(noticeStyle.value)
+      && setNodeAttributes(editor, selectedNotice.path, { style: noticeStyle.value })) view.focus();
   }
   function insertOutlineBlock(type) {
     const inserted = editor.runCommandBatch(() => insertBlock(editor, type)
@@ -453,6 +479,8 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     blockStyle.removeEventListener('change', applyBlockStyle);
     blockFormatting.removeEventListener('mousedown', keepListSelection);
     blockFormatting.removeEventListener('click', applyListStyle);
+    noticeToggle.removeEventListener('click', toggleNotice);
+    noticeStyle.removeEventListener('change', applyNoticeStyle);
     unsubscribe();
     links.destroy();
     search.destroy();
@@ -560,6 +588,25 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
         background: color-mix(in srgb, currentColor 12%, transparent);
       }
       [data-fountain-outline-build] .fountain-outline-code-controls input { width: 8rem; }
+      [data-fountain-outline-build] .fountain-outline-notice {
+        --outline-notice-color: #4269c4;
+        border-inline-start: .25rem solid var(--outline-notice-color);
+        border-radius: .35rem;
+        padding: .65rem 1rem;
+        margin-block: .75rem;
+        background: color-mix(in srgb, var(--outline-notice-color) 13%, transparent);
+      }
+      [data-fountain-outline-build] .fountain-outline-notice[data-outline-notice="warning"] { --outline-notice-color: #b36a0b; }
+      [data-fountain-outline-build] .fountain-outline-notice[data-outline-notice="tip"] { --outline-notice-color: #8a59c1; }
+      [data-fountain-outline-build] .fountain-outline-notice[data-outline-notice="success"] { --outline-notice-color: #2b8253; }
+      [data-fountain-outline-build] .fountain-outline-notice-label {
+        margin-block-end: .4rem;
+        font-size: .8em;
+        font-weight: 650;
+        user-select: none;
+      }
+      [data-fountain-outline-build] .fountain-outline-notice-content > :first-child { margin-block-start: 0; }
+      [data-fountain-outline-build] .fountain-outline-notice-content > :last-child { margin-block-end: 0; }
       [data-fountain-outline-build] .fountain-outline-checklist > button {
         margin-block-end: .25rem;
         padding: .15rem .5rem;
@@ -626,6 +673,8 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     blockStyle.addEventListener('change', applyBlockStyle);
     blockFormatting.addEventListener('mousedown', keepListSelection);
     blockFormatting.addEventListener('click', applyListStyle);
+    noticeToggle.addEventListener('click', toggleNotice);
+    noticeStyle.addEventListener('change', applyNoticeStyle);
     addCode.addEventListener('click', () => insertOutlineBlock('code_block'));
     language.addEventListener('change', setCodeLanguage);
     language.addEventListener('keydown', onCodeLanguageKey);
