@@ -24,6 +24,8 @@ const permissions = process.argv.includes('--permissions');
 if (permissions) assert.ok(mounted, 'The permissions workflow requires an installed candidate');
 const comments = process.argv.includes('--comments');
 if (comments) assert.ok(mounted && !permissions, 'Use --comments with an installed candidate in its own run');
+const createComment = process.argv.includes('--create-comment');
+if (createComment) assert.ok(mounted && !permissions && !comments, 'Use --create-comment with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -35,7 +37,8 @@ const databasePassword = token(), oidcSecret = token(), secretKey = token(), uti
 const ownerAccount = { email: 'editor@fountain-audit.example', password: token(), name: 'Release Editor', id, role: 'admin' };
 const memberAccount = { email: 'collaborator@fountain-audit.example', password: token(), name: 'Collaborating Editor', id: randomUUID(), role: 'member' };
 const viewerAccount = { email: 'viewer@fountain-audit.example', password: token(), name: 'Release Viewer', id: randomUUID(), role: 'viewer' };
-const accounts = permissions ? [ownerAccount, memberAccount, viewerAccount] : [ownerAccount];
+const accounts = permissions ? [ownerAccount, memberAccount, viewerAccount]
+  : createComment ? [ownerAccount, viewerAccount] : [ownerAccount];
 const compose = (...args) => execFileSync('docker', ['compose', '-p', 'fountain-outline-' + id,
   '-f', composeFile, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000 }).trim();
 
@@ -158,7 +161,7 @@ try {
     };
     const session = await api('auth.info');
     assert.equal(session.user.email, account.email);
-    if (permissions) assert.equal(session.user.role, account.role);
+    if (permissions || createComment) assert.equal(session.user.role, account.role);
     return { context, page, api, request, userId: session.user.id, collaborationToken: session.collaborationToken };
   }
 
@@ -196,7 +199,94 @@ try {
     const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
-  if (comments) {
+  if (createComment) {
+    report.stage = 'set up duplicate text and share the document with a comment-only viewer';
+    const phrase = 'Ready for review.';
+    const appended = ' Later: ' + phrase;
+    await editor.locator('p').click();
+    await author.page.keyboard.press('Control+End');
+    await author.page.keyboard.insertText(appended);
+    expected += appended;
+    await expect.poll(() => hasEdit(author), { timeout: 30_000 }).toBe(true);
+    await author.api('users.invite', {
+      invites: [{ email: viewerAccount.email, name: viewerAccount.name, role: viewerAccount.role }], suppressEmail: true,
+    });
+    const viewer = await signIn(viewerAccount);
+    assert.notEqual(viewer.userId, author.userId);
+    await author.api('documents.add_user', { id: document.id, userId: viewer.userId, permission: 'read' });
+    const url = new URL(document.url, outline);
+    url.searchParams.set('editor', 'fountain');
+    await viewer.page.goto(url.href);
+    const fountain = viewer.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    const body = fountain.getByRole('textbox', { name: 'Fountain document body' });
+    await expect(body).toHaveAttribute('contenteditable', 'false');
+    const action = fountain.getByRole('button', { name: 'Comment on selection' });
+    await expect(action).toBeDisabled();
+    const original = (await read(author)).data;
+    const sidebar = viewer.page.locator('#comments');
+    async function selectOccurrence(last) {
+      const coordinates = await body.locator('p').evaluate((paragraph, { text, last: useLast }) => {
+        const leaf = paragraph.querySelector('[data-fountain-text-path]');
+        const walker = paragraph.ownerDocument.createTreeWalker(leaf, NodeFilter.SHOW_TEXT);
+        const node = walker.nextNode();
+        const offset = useLast ? node.textContent.lastIndexOf(text) : node.textContent.indexOf(text);
+        if (offset < 0) throw new Error('Expected the repeated phrase in the first text run');
+        const range = paragraph.ownerDocument.createRange();
+        range.setStart(node, offset);
+        range.setEnd(node, offset + text.length);
+        const rects = [...range.getClientRects()];
+        const first = rects[0], final = rects.at(-1);
+        return { start: [first.left + .2, first.top + first.height / 2],
+          end: [final.right - .2, final.top + final.height / 2] };
+      }, { text: phrase, last });
+      await viewer.page.mouse.move(...coordinates.end);
+      await viewer.page.mouse.down();
+      await viewer.page.mouse.move(...coordinates.start, { steps: 10 });
+      await viewer.page.mouse.up();
+      await expect.poll(() => viewer.page.evaluate(() => document.getSelection()?.toString())).toBe(phrase);
+      await expect(action).toBeEnabled();
+    }
+    report.stage = 'cancel a native draft without writing a comment or a mark';
+    await selectOccurrence(false);
+    await action.click();
+    const draft = sidebar.locator('[data-comment-thread]').filter({ hasText: phrase });
+    await expect(draft).toBeVisible();
+    await draft.locator('[contenteditable=true]').click();
+    await viewer.page.keyboard.insertText('This comment will be cancelled.');
+    await draft.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(draft).toHaveCount(0);
+    assert.deepEqual((await read(author)).data, original);
+    assert.equal((await author.api('comments.list', { documentId: document.id })).length, 0);
+
+    report.stage = 'post an anchored comment on the second occurrence through Outline’s native composer';
+    await selectOccurrence(true);
+    await action.click();
+    await expect(draft).toBeVisible();
+    await draft.locator('[contenteditable=true]').click();
+    const message = 'Please verify the final handoff.';
+    await viewer.page.keyboard.insertText(message);
+    const posted = viewer.page.waitForResponse(response => new URL(response.url()).pathname === '/api/comments.create');
+    await draft.getByRole('button', { name: 'Post', exact: true }).click();
+    const response = await posted;
+    assert.equal(response.ok(), true, 'Outline should accept the native anchored comment, HTTP ' + response.status());
+    const savedComment = (await response.json()).data;
+    assert.equal(savedComment.createdById, viewer.userId);
+    anchors.push({ id: savedComment.id, author: viewer.userId, text: phrase });
+    await expect(body.locator('[data-outline-comment="' + savedComment.id + '"]')).toHaveText(phrase);
+    await expect(sidebar.getByText(message, { exact: true })).toBeVisible();
+    await expect.poll(async () => {
+      const runs = (await read(author)).data.content.at(-1).content;
+      const marked = runs.findIndex(run => run.marks?.some(mark => mark.type === 'comment' && mark.attrs.id === savedComment.id));
+      return marked < 0 ? '' : runs.slice(0, marked).map(run => run.text).join('');
+    }, { timeout: 30_000 }).toBe(expected.slice(0, -phrase.length));
+    assert.ok(await hasEdit(author), 'Commenting should leave the document text intact');
+    assert.deepEqual(await readAnchors(author), anchors);
+    await expect(editor.locator('.comment-marker[id="comment-' + savedComment.id + '"]')).toHaveText(phrase, { timeout: 20_000 });
+    await viewer.page.screenshot({ path: join(out, 'fountain-new-comment.png') });
+    report.commentCreation = { fromReadOnlyViewer: true, draftCancelledWithoutWrite: true, anchoredToSecondOccurrence: true };
+    await viewer.context.close();
+  } else if (comments) {
     const originalText = expected;
     const prefix = 'Status:';
     await editor.locator('p').click();
@@ -494,9 +584,9 @@ try {
   report.savedAfterRestart = saved.data;
   assert.equal(saved.collectionId, collection.id);
   assert.deepEqual(saved.data, beforeRestart.data);
-  if (comments) {
+  if (comments || createComment) {
     assert.deepEqual(await readAnchors(reopened), anchors);
-    report.comments.anchorsPreservedAfterRollback = true;
+    (comments ? report.comments : report.commentCreation).anchorsPreservedAfterRollback = true;
   }
   // Capture the native room from this disposable database for adapter tests.
   assert.match(document.id, /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i);
@@ -511,7 +601,7 @@ try {
     const response = await reopened.page.goto(url.href);
     assert.equal(response?.status(), 200, 'Expected the saved document route to load');
     const savedParagraph = reopened.page.locator('.ProseMirror p').filter({ hasText: expected });
-    if (comments) await expect.poll(() => stockParagraphText(savedParagraph), { timeout: 20_000 }).toBe(expected);
+    if (comments || createComment) await expect.poll(() => stockParagraphText(savedParagraph), { timeout: 20_000 }).toBe(expected);
     else await expect(savedParagraph).toHaveText(expected, { timeout: 20_000 });
   } catch (error) {
     report.reopened = { path: new URL(reopened.page.url()).pathname,

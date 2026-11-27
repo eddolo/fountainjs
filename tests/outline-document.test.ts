@@ -5,7 +5,31 @@ import { EditorState, Selection, Transaction, createEditor, joinBackward, splitB
 import { outlineSchema, readOutlineDocument, writeOutlineDocument } from '../integrations/outline/document.js';
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
 import { applyOutlineTransaction, createOutlineUndoManager, readOutlineRoom } from '../integrations/outline/room.js';
+// @ts-expect-error Standalone Outline adapter code is JavaScript.
+import { createOutlineCommentAnchor } from '../integrations/outline/comment-anchor.js';
 import baseline from '../artifacts/outline-stock/83d0e808-51fd-469a-832b-3d284f0cd22b/report.json';
+
+it('projects an Outline comment across formatting and enough context to identify a repeated phrase', () => {
+  const context = 'the same introduction before ';
+  const ending = ' and the same explanation after';
+  const first = 'Early: ' + context + 'verify this' + ending;
+  const last = 'Late: ' + context + 'verify this' + ending;
+  const document = readOutlineDocument({ type: 'doc', content: [
+    { type: 'paragraph', content: [{ type: 'text', text: first }] },
+    { type: 'paragraph', content: [
+      { type: 'text', text: 'Late: ' + context },
+      { type: 'text', text: 'verify', marks: [{ type: 'strong' }] },
+      { type: 'text', text: ' this' + ending },
+    ] },
+  ] });
+  const anchor = createOutlineCommentAnchor(document, Selection.range([1, 1], 0, [1, 2], ' this'.length));
+  expect(anchor.anchorText).toBe('verify this');
+  const match = anchor.anchorPrefix + anchor.anchorText + anchor.anchorSuffix;
+  const full = first + '\n' + last;
+  expect(full.indexOf(match) + anchor.anchorPrefix.length).toBe(full.lastIndexOf('verify this'));
+  expect(full.lastIndexOf(match)).toBe(full.indexOf(match));
+  expect(createOutlineCommentAnchor(document, Selection.cursor([1, 1], 0))).toBeUndefined();
+});
 
 it('opens the captured stock document, applies a Fountain transaction, and writes the stock structure', () => {
   const saved = baseline.workflow.content;

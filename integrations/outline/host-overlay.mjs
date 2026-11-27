@@ -35,6 +35,9 @@ editor = replaceOnce(editor, '  // while the collaborative document is loading',
           ready={isRemoteSynced}
           editable={!props.readOnly && !editorVersionBehind}
           onOpenComment={props.onClickCommentMark}
+          onCreateComment={props.onCreateCommentMark}
+          onOpenCommentsSidebar={props.onOpenCommentsSidebar}
+          userId={props.userId}
           onInit={props.onInit}
           onDestroy={props.onDestroy}
         />

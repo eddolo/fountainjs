@@ -1,6 +1,8 @@
 import { WebSocketStatus } from "@hocuspocus/provider";
 import { useLayoutEffect, useRef, useState } from "react";
+import { v4 as uuidv4 } from "uuid";
 import type { Doc } from "yjs";
+import type { CommentAnchor } from "@shared/editor/commands/comment";
 import { useDocumentContext } from "~/components/DocumentContext";
 import { useLocationSelector } from "~/hooks/useLocationSelector";
 import type { CollaborationProvider } from "~/utils/multiplayer/CollaborationProvider";
@@ -12,6 +14,9 @@ interface Props {
   ready: boolean;
   editable: boolean;
   onOpenComment?: (id: string) => void;
+  onCreateComment?: (id: string, userId: string, options: { focus: boolean; anchor: CommentAnchor }) => void;
+  onOpenCommentsSidebar?: () => void;
+  userId?: string;
   onInit?: () => void;
   onDestroy?: () => void;
 }
@@ -23,6 +28,9 @@ export function FountainDocumentBody({
   ready,
   editable,
   onOpenComment,
+  onCreateComment,
+  onOpenCommentsSidebar,
+  userId,
   onInit,
   onDestroy,
 }: Props) {
@@ -66,6 +74,17 @@ export function FountainDocumentBody({
       onDestroy?.();
     };
   }, [ready, room, onInit, onDestroy, setFountainCommentOrder]);
+
+  useLayoutEffect(() => {
+    surface.current?.setCommentAction(
+      onCreateComment && onOpenCommentsSidebar && userId
+        ? (anchor) => {
+            onCreateComment(uuidv4(), userId, { focus: true, anchor });
+            onOpenCommentsSidebar();
+          }
+        : undefined
+    );
+  }, [ready, room, onInit, onDestroy, setFountainCommentOrder, onCreateComment, onOpenCommentsSidebar, userId]);
 
   useLayoutEffect(() => {
     function updateAccess() {

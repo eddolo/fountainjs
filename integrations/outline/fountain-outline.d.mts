@@ -5,6 +5,12 @@ interface Access {
   editable: boolean;
 }
 
+export interface OutlineCommentAnchor {
+  anchorText: string;
+  anchorPrefix: string;
+  anchorSuffix: string;
+}
+
 interface Options extends Partial<Access> {
   room: Doc;
   nonce?: string;
@@ -15,6 +21,7 @@ interface Options extends Partial<Access> {
 interface OutlineSurface {
   destroy(): void;
   setAccess(access: Access): void;
+  setCommentAction(action?: (anchor: OutlineCommentAnchor) => void): void;
 }
 
 export declare function mountOutlineRoom(host: HTMLElement, options: Options): OutlineSurface;
