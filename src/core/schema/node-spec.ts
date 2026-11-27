@@ -34,6 +34,8 @@ export interface AttributeSpec {
   /** An explicit undefined default makes this optional; unset values are omitted. */
   default?: unknown;
   validate?: (value: unknown) => boolean;
+  /** Set to false to use the default on the new text block after Enter. */
+  keepOnSplit?: false;
 }
 
 /** Import-time lexical data, never permission to create a live HTML element. */

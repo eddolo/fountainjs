@@ -6,6 +6,7 @@ import { renderFieldCode } from './code-block';
 import { renderFormattedRuns } from './custom-formats';
 import { htmlCommentSource } from '../../src/core/html-comment';
 import { parseFieldHTML } from './page-break';
+import { writeContainerParagraph } from './container-paragraphs';
 
 // Directus stores an explicit direction independently of CSS alignment.
 // Retain that distinction when importing bare directed paragraphs and headings.
@@ -42,10 +43,12 @@ const directusProjection = {
   renderInlineChildren: renderFormattedRuns,
   browserTextEntities: true,
   opaque: () => false,
+  renderBlockChild: writeContainerParagraph,
   render(node) {
     if (node.type.name === 'code_block') return renderFieldCode(node);
     if (node.type.name === 'table' && node.attrs.directusGrid)
-      return renderDirectusTable(node, block => renderHTMLSourceFragment(block, this));
+      return renderDirectusTable(node, (block, index, cell) =>
+        writeContainerParagraph(cell, index, renderHTMLSourceFragment(block, this)));
     if (node.type.name === 'directus_page_break') return htmlCommentSource(node.attrs.marker);
     if (node.type.name === 'directus_media' && node.attrs.tag === 'iframe') return storedMediaFrame(node.attrs);
   },

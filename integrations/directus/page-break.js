@@ -2,6 +2,7 @@ import { HTMLImporter } from '../../src/core/importers/html-importer';
 import { isHTMLCommentData } from '../../src/core/html-comment';
 import { insertStandaloneBlock } from './horizontal-rule';
 import { prepareBlockComment } from './html-comments';
+import { prepareContainerParagraphs } from './container-paragraphs';
 
 const isMarker = data => isHTMLCommentData(data) && /^\s*pagebreak\s*$/u.test(data);
 export const pageBreakNode = {
@@ -17,7 +18,9 @@ export const pageBreakNode = {
 
 export function parseFieldHTML(html, schema) {
   const comments = !!schema.nodes.html_block_comment;
-  if (!html.includes('<!--') || (!comments && !html.includes('pagebreak'))) return HTMLImporter.parse(html, schema);
+  const omitWrappers = !!schema.nodes.paragraph.spec.attrs?.directusKeepParagraph;
+  const hasMarkers = html.includes('<!--') && (comments || html.includes('pagebreak'));
+  if (!hasMarkers && !omitWrappers) return HTMLImporter.parse(html, schema);
   // Directus values are fragments. Start in the body so a leading marker
   // stays in the field. Inspect comment nodes, never attribute or code text.
   const body = new DOMParser().parseFromString('<body>' + html, 'text/html').body;
@@ -28,7 +31,7 @@ export function parseFieldHTML(html, schema) {
     if ((comments || isMarker(comment.data)) && comment.parentElement?.namespaceURI === body.namespaceURI &&
         !comment.parentElement.closest('pre,code,template,textarea,script,style')) markers.push(comment);
   }
-  if (!markers.length) return HTMLImporter.parse(html, schema);
+  if (!markers.length && !omitWrappers) return HTMLImporter.parse(html, schema);
   for (const comment of markers) {
     if (!isMarker(comment.data)) { prepareBlockComment(comment); continue; }
     const placeholder = doc.createElement('div');
@@ -36,6 +39,7 @@ export function parseFieldHTML(html, schema) {
     placeholder.setAttribute('data-directus-marker', comment.data);
     comment.replaceWith(placeholder);
   }
+  if (omitWrappers) prepareContainerParagraphs(body);
   return HTMLImporter.parseBody(body, schema);
 }
 

@@ -1312,7 +1312,8 @@ export function splitBlock(editor: Editor): boolean {
   }
   const rightText = (text.text ?? '').slice(to);
   const nextType = ['heading', 'html_flow', 'html_source_empty_body'].includes(block.type.name) ? state.schema.nodes.paragraph : block.type;
-  const nextAttrs = block.type === nextType ? block.attrs
+  const nextAttrs = block.type === nextType ? Object.fromEntries(Object.entries(block.attrs)
+    .filter(([key]) => nextType.spec.attrs?.[key]?.keepOnSplit !== false))
     : {
         ...(block.attrs.emphasis === 'explicit' && nextType.spec.attrs?.emphasis ? { emphasis: 'explicit' } : {}),
         ...(block.attrs.layout !== undefined && nextType.spec.attrs?.layout ? { layout: block.attrs.layout } : {}),

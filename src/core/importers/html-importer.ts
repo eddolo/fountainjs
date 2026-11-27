@@ -70,7 +70,9 @@ function configuredNode(
     if (/^block[+*?]$/.test(expression ?? '')) candidates.reverse();
     for (const candidate of candidates) {
       const content = relativeHTMLContent(restoreHTMLFlowCaret(type.name, contentRoot, candidate, schema), inheritedMarks);
-      const node = createHTMLRuleNode(type, attrs, content, inheritedMarks, schema);
+      const emptyParagraph = type.name === 'paragraph' && !content.length
+        && (element.childNodes.length > 0 || element.getAttribute('data-fountain-empty') !== 'block');
+      const node = createHTMLRuleNode(type, attrs, emptyParagraph ? [schema.text('')] : content, inheritedMarks, schema);
       if (node) return node;
     }
   }

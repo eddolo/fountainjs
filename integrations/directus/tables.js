@@ -103,7 +103,7 @@ export function renderDirectusTable(table, renderBlock) {
     const tag = cell.type.name === 'table_header' ? 'th' : 'td';
     const { colspan, rowspan, colwidth } = cell.attrs;
     const attrs = { ...cell.attrs.directusBlockAttrs, colspan, rowspan, colwidth: colwidth?.join(',') };
-    return renderDOMOutputSpec([tag, attrs, 0], cell.content.map(renderBlock).join(''));
+    return renderDOMOutputSpec([tag, attrs, 0], cell.content.map((block, index) => renderBlock(block, index, cell)).join(''));
   }).join(''))).join('');
   return renderDOMOutputSpec(['table', { ...table.attrs.directusBlockAttrs, style: gridWidth(widths) }, 0],
     '<colgroup>' + columns + '</colgroup><tbody>' + rows + '</tbody>');

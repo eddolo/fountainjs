@@ -26,6 +26,7 @@ import { auditImages } from './audit-images.mjs';
 import { auditLinks } from './audit-links.mjs';
 import { checkLinkProtocols } from './audit-link-protocols.mjs';
 import { checkCommentClipboard } from './audit-comment-clipboard.mjs';
+import { checkContainerParagraphs } from './audit-container-paragraphs.mjs';
 import { checkHtmlComments } from './audit-html-comments.mjs';
 import { auditSource } from './audit-source.mjs';
 import { auditQuote } from './audit-quote.mjs';
@@ -86,6 +87,7 @@ const sourceOnly = process.argv.includes('--source');
 const linksOnly = process.argv.includes('--links');
 const linkProtocolsOnly = process.argv.includes('--link-protocols');
 const commentClipboardOnly = process.argv.includes('--comment-clipboard');
+const containerParagraphsOnly = process.argv.includes('--container-paragraphs');
 const htmlCommentsOnly = process.argv.includes('--html-comments');
 const stockLinks = process.argv.includes('--stock-links');
 const imagesOnly = process.argv.includes('--images');
@@ -114,7 +116,7 @@ if (fromWorkflow !== undefined && !runPaired) throw new Error('--paired-from req
 const mediaOnly = process.argv.includes('--media');
 const embedOnly = process.argv.includes('--media-embed');
 const withRichText = contributedOnly || contributedBlockOnly || runPaired;
-const paired = withRichText || commentClipboardOnly || htmlCommentsOnly || linkProtocolsOnly || uploadFolderOnly || legacyEmphasisOnly || softLengthOnly || previewOnly || mediaFormatsOnly || tableFormatsOnly || blockFormatsOnly || customFormatsOnly || tableGuidesOnly || colorsOnly || fontsOnly || dateTimeOnly || textEntitiesOnly || emptyCodeOnly || codeBlocksOnly || tableSelectionOnly || tablesOnly || clipboardOnly || pageBreakOnly || directionOnly || alignmentOnly || listDepthOnly || embedOnly || mediaOnly || autoDraftOnly || normalizationOnly || fullscreenOnly || clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly;
+const paired = withRichText || commentClipboardOnly || containerParagraphsOnly || htmlCommentsOnly || linkProtocolsOnly || uploadFolderOnly || legacyEmphasisOnly || softLengthOnly || previewOnly || mediaFormatsOnly || tableFormatsOnly || blockFormatsOnly || customFormatsOnly || tableGuidesOnly || colorsOnly || fontsOnly || dateTimeOnly || textEntitiesOnly || emptyCodeOnly || codeBlocksOnly || tableSelectionOnly || tablesOnly || clipboardOnly || pageBreakOnly || directionOnly || alignmentOnly || listDepthOnly || embedOnly || mediaOnly || autoDraftOnly || normalizationOnly || fullscreenOnly || clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly;
 const fixture = fileURLToPath(new URL('./fixtures/editorial-review/', import.meta.url));
 const extension = fileURLToPath(new URL('../../artifacts/directus-extension/', import.meta.url));
 const candidate = paired ? JSON.parse(await readFile(join(extension,'identity.json'),'utf8')) : null;
@@ -469,7 +471,7 @@ try {
         checkTableSelection, checkClipboard, checkCodeBlocks, checkMediaFormats, checkContributedMark,
         checkContributedBlock, checkTableFormats, checkBlockFormats, checkCustomFormats, checkTableGuides,
         checkColors, checkFonts, checkDateTime, checkLegacyEmphasis, checkUploadFolder, checkSoftLength,
-        checkTextEntities, checkEmptyCode, checkQuotes, checkSource, checkCommentClipboard, checkHtmlComments,
+        checkTextEntities, checkEmptyCode, checkQuotes, checkContainerParagraphs, checkSource, checkCommentClipboard, checkHtmlComments,
         checkLinks, checkLinkProtocols, checkImages, checkMedia, checkMediaEmbed, checkInlineImages,
         checkLinkedImages, checkAssetAccess, checkRevisions, checkImagePresets, checkToolbar, checkHandover,
         checkTwoAuthors, checkDividers, checkClearFormatting, checkFullscreen, checkNormalization,
@@ -532,6 +534,7 @@ try {
   else if (imagesOnly || stockImages) await checkImages();
   else if (linksOnly || stockLinks) await checkLinks();
   else if (commentClipboardOnly) await checkCommentClipboard({ api, collection, selectInterface, openItem, out, report });
+  else if (containerParagraphsOnly) await checkContainerParagraphs({ api, collection, selectInterface, openItem, out, report });
   else if (htmlCommentsOnly) await checkHtmlComments({ api, collection, selectInterface, openItem, out, report });
   else if (linkProtocolsOnly) await checkLinkProtocols({ api, collection, selectInterface, openItem, out, report });
   else if (sourceOnly) await checkSource();

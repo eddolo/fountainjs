@@ -251,6 +251,7 @@ export interface HTMLSourceProjection {
   render(node: Node, path: readonly number[], children: () => string): string | undefined;
   /** Some hosts store several Fountain marks in one span across adjacent leaves. */
   renderInlineChildren?(content: readonly Node[], renderChild: (node: Node, index: number) => string): string | undefined;
+  renderBlockChild?(parent: Node, index: number, html: string): string;
   textBlockAttributes?(node: Node, attrs: Attributes): Attributes;
   opaque(node: Node): boolean;
   omitMarkdownCaretHosts?: boolean;
@@ -301,7 +302,8 @@ function renderNodeContent(node: Node, document: Node, path: readonly number[], 
     // source attribute that happens to contain closing/opening markup strings.
     let ordinary = '', output = '';
     content.forEach((child, index) => {
-      const rendered = renderNode(child, document, [...path, index], projection);
+      const html = renderNode(child, document, [...path, index], projection);
+      const rendered = child.type.isBlock ? projection.renderBlockChild?.(node, index, html) ?? html : html;
       if (projection.opaque(child)) { output += mergeAdjacentMarks(ordinary) + rendered; ordinary = ''; }
       else ordinary += rendered;
     });
