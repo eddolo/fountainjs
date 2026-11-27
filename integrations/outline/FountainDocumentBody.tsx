@@ -7,6 +7,7 @@ import type { Doc } from "yjs";
 import type { CommentAnchor } from "@shared/editor/commands/comment";
 import FileHelper from "@shared/editor/lib/FileHelper";
 import Frame from "@shared/editor/components/Frame";
+import type { EmbedDescriptor } from "@shared/editor/embeds";
 import { getMatchingEmbed } from "@shared/editor/lib/embeds";
 import { emojiMartToGemoji, loadEmojiData, snakeCase } from "@shared/editor/lib/emoji";
 import { AttachmentPreset, type ProsemirrorData } from "@shared/types";
@@ -57,8 +58,7 @@ const toggleVisibility = {
 type EmbedPreview = { href: string; height?: number };
 const restrictedSandbox = "allow-scripts allow-forms allow-popups";
 
-const FountainEmbedPreviews = observer(({ previews }: { previews: ReadonlyMap<HTMLElement, EmbedPreview> }) => {
-  const embeds = useEmbeds(true);
+function FountainEmbedPreviews({ previews, embeds }: { previews: ReadonlyMap<HTMLElement, EmbedPreview>; embeds: EmbedDescriptor[] }) {
   return Array.from(previews, ([element, { href, height }]) => {
     const match = getMatchingEmbed(embeds, href);
     if (!match || match.embed.disabled) return null;
@@ -75,10 +75,10 @@ const FountainEmbedPreviews = observer(({ previews }: { previews: ReadonlyMap<HT
     return createPortal(<Frame src={frame} style={style} title={embed.title} sandbox={restrictedSandbox}
       referrerPolicy="strict-origin-when-cross-origin" />, element, element.id);
   });
-});
+}
 
 /** Renders the document body using the room owned by Outline's MultiplayerEditor. */
-export function FountainDocumentBody({
+export const FountainDocumentBody = observer(function FountainDocumentBody({
   documentId,
   room,
   provider,
@@ -95,6 +95,8 @@ export function FountainDocumentBody({
 }: Props) {
   const host = useRef<HTMLElement>(null);
   const { documents } = useStores();
+  const embeds = useEmbeds(true);
+  const embedDescriptors = useRef(embeds);
   const { setFountainCommentOrder, setFountainBody, clearFountainBody } = useDocumentContext();
   const surface = useRef<ReturnType<typeof mountOutlineRoom> | null>(null);
   const openComment = useRef(onOpenComment);
@@ -120,6 +122,9 @@ export function FountainDocumentBody({
   useLayoutEffect(() => {
     openComment.current = onOpenComment;
   }, [onOpenComment]);
+  useLayoutEffect(() => {
+    embedDescriptors.current = embeds;
+  }, [embeds]);
 
   useLayoutEffect(() => {
     if (!ready || !host.current) {
@@ -140,6 +145,10 @@ export function FountainDocumentBody({
         openComment: (id) => openComment.current?.(id),
         allowPdfPreviews: !embedsDisabled,
         renderEmbedPreview: embedsDisabled ? undefined : renderEmbedPreview,
+        canPasteEmbed: embedsDisabled ? undefined : (href) => {
+          const embed = getMatchingEmbed(embedDescriptors.current, href)?.embed;
+          return embed?.matchOnInput === true && !embed.disabled;
+        },
         createBlockId: uuidv4,
         toggleVisibility,
         highlightColors: presetColors,
@@ -255,7 +264,7 @@ export function FountainDocumentBody({
         </p>
       )}
       <section ref={host} aria-label="Fountain editor connected to Outline" />
-      {!embedsDisabled && embedPreviews.size > 0 && <FountainEmbedPreviews previews={embedPreviews} />}
+      {!embedsDisabled && embedPreviews.size > 0 && <FountainEmbedPreviews previews={embedPreviews} embeds={embeds} />}
     </>
   );
-}
+});

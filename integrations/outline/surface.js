@@ -25,6 +25,7 @@ import { setOutlineEmojiResolver } from './emoji';
 import { createOutlineEmojiControls } from './emoji-controls';
 import { setOutlineEmbedPreview } from './embed';
 import { createOutlineEmbedControls } from './embed-controls';
+import { createOutlineUrlPaste } from './paste-url';
 
 export const buildId = __FOUNTAIN_OUTLINE_BUILD__;
 const codeHighlight = createSyntaxHighlightPlugin({ lineNumbers: false });
@@ -45,7 +46,7 @@ function copyOutlineContent(node, newOutlineId) {
 /** Mount Fountain over an existing Outline document. The caller owns the room and connection. */
 export function mountOutlineRoom(host, { room, editable = false, connected = true, nonce, openComment, onCommentOrder, onBodyEmptyChange,
   uploadAttachment, getVideoDimensions, allowPdfPreviews = false, createBlockId, checklistVisibility, toggleVisibility,
-  searchDocuments, searchMentions, mentionActorId, resolveEmojiGlyph, searchEmoji, renderEmbedPreview, highlightColors = [] }) {
+  searchDocuments, searchMentions, mentionActorId, resolveEmojiGlyph, searchEmoji, renderEmbedPreview, canPasteEmbed, highlightColors = [] }) {
   const doc = readOutlineRoom(room);
   const origin = Symbol('fountain-outline');
   const untrackedOrigin = Symbol('fountain-outline-untracked');
@@ -152,13 +153,15 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   const style = owner.createElement('style');
   const prepared = new WeakMap();
   const remoteCarets = new WeakMap();
-  let compatible = true, context, view, mathHistory;
+  let compatible = true, context, view, mathHistory, plainPasteUntil = 0;
   const authorize = new Plugin({
     props: {
       handleKeyDown(activeEditor, event) {
         const { selection } = activeEditor.state;
         if (event.isComposing || event.altKey) return false;
         const modifier = event.ctrlKey || event.metaKey;
+        if (modifier && event.key.toLowerCase() === 'v') plainPasteUntil = event.shiftKey ? Date.now() + 1000 : 0;
+        if (urlPaste.handleKeyDown(event)) return true;
         if (!modifier && mentions?.handleKeyDown(event)) return true;
         if (modifier && !event.shiftKey && event.key.toLowerCase() === 'k') return links.open();
         if (modifier && event.shiftKey && event.key.toLowerCase() === 'h' && !highlightColor.disabled)
@@ -181,6 +184,11 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       handleClick(activeEditor, event) {
         return activeEditor.editable && event.detail > 0 && !event.ctrlKey && !event.metaKey
           && Boolean(event.target.closest?.('a')?.closest('[data-fountain-text-path], [data-fountain-node="outline_mention"]'));
+      },
+      handlePaste(_activeEditor, event) {
+        const plain = Date.now() < plainPasteUntil;
+        plainPasteUntil = 0;
+        return !plain && urlPaste.paste(event, view.dom);
       },
       handlePasteDocument(activeEditor, document, transfer) {
         if (!insertDocument(activeEditor, transfer.move ? document : copyOutlineContent(document, newOutlineId))) return false;
@@ -303,6 +311,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   const embeds = createOutlineEmbedControls(owner, editor, fragment,
     attrs => insertAssetBlock('outline_embed', attrs), () => view.focus());
   blockFormatting.append(embeds.toggle);
+  const urlPaste = createOutlineUrlPaste(owner, editor, fragment, canPasteEmbed, () => view.focus());
   const attachments = createOutlineAttachmentControls(owner, editor, file => uploadAtCaret(file, 'file', href =>
     insertAssetBlock('outline_attachment', { href, title: file.name, size: file.size, contentType: file.type || 'application/octet-stream' }),
   ), () => view.focus(), allowPdfPreviews);
@@ -334,6 +343,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     if (transaction.docChanged || transaction.selectionSet) mentions?.refresh(transaction);
     if (transaction.docChanged || transaction.selectionSet) emojis?.refresh();
     if (transaction.docChanged || transaction.selectionSet) embeds.refresh();
+    if (transaction.docChanged) urlPaste.refresh();
     if (transaction.docChanged || transaction.selectionSet) tableControls.refresh();
     if (transaction.docChanged || transaction.selectionSet) images.refresh();
     if (transaction.docChanged || transaction.selectionSet) attachments.refresh();
@@ -396,6 +406,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     mentions?.refresh();
     emojis?.refresh();
     embeds.refresh();
+    urlPaste.refresh();
     tableControls.refresh();
     images.refresh();
     attachments.refresh();
@@ -567,6 +578,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     links.destroy();
     mentions?.destroy();
     emojis?.destroy();
+    urlPaste.destroy();
     search.destroy();
     onCommentOrder?.([]);
     view?.destroy();
@@ -813,13 +825,23 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
         overflow-wrap: anywhere;
       }
       [data-fountain-outline-build] .fountain-outline-embed-details input[type="number"] { width: 5rem; }
+      [data-fountain-outline-build] .fountain-outline-pasted-link:not([hidden]) {
+        position: fixed;
+        z-index: 20;
+        margin: 0;
+        padding: .3rem;
+        border: 1px solid var(--fountain-toolbar-border, #7d7899);
+        border-radius: .45rem;
+        background: var(--fountain-toolbar-background, Canvas);
+        box-shadow: 0 .5rem 1.7rem #0002;
+      }
       [data-fountain-outline-build] .fountain-outline-table-panel button[data-destructive] { color: #b83239; }
     `;
     owner.head.append(style);
     host.replaceChildren(status, formatting, blockFormatting, codeControls, comment, search.toggle, links.panel, math.panel,
       ...(mentions ? [mentions.panel] : []), ...(emojis ? [emojis.panel] : []), search.panel,
       tableControls.panel, images.file, images.panel, attachments.file, attachments.panel, videos.file, videos.panel,
-      embeds.panel, surface);
+      embeds.panel, surface, urlPaste.menu);
     view = new EditorView(surface, editor);
     view.dom.setAttribute('aria-label', 'Fountain document body');
     mentions?.attach(view.dom);

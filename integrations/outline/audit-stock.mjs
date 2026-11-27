@@ -377,12 +377,15 @@ try {
   const codePenFrame = 'https://codepen.io/sample/embed/release-chart';
   const videoEmbedUrl = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=25';
   const videoEmbedFrame = 'https://www.youtube.com/embed/dQw4w9WgXcQ?modestbranding=1&start=25';
+  const pastedEmbedUrl = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42';
+  const pastedEmbedFrame = 'https://www.youtube.com/embed/dQw4w9WgXcQ?modestbranding=1&start=42';
   const sampleEmbed = (href, width, height, content) => ({ type: 'embed', attrs: { href, width, height }, ...(content && { content }) });
   const legacyEmbedText = [{ ...sampleText('Existing embed metadata'), marks: [{ type: 'strong' }] }];
   const embedTemplate = embedsWorkflow && await author.api('templates.create', { title: 'Release embed fixture', data: {
     type: 'doc', content: [
       sampleParagraph('The release chart is attached below.'), sampleEmbed(codePenUrl, 350, 175, legacyEmbedText),
-      sampleParagraph('Add a training video here.'), sampleParagraph('Other release notes.'),
+      sampleParagraph('Add a training video here.'), sampleParagraph('Clip: follow-up.'),
+      sampleParagraph('Keep source:'), sampleParagraph('Plain source:'), sampleParagraph('Other release notes.'),
     ],
   } });
   let customEmoji, emojiTemplate;
@@ -569,12 +572,66 @@ try {
     await expect(video(body).contentFrame().getByRole('heading', { name: 'Training video preview' })).toBeVisible();
     await actor.page.screenshot({ path: join(out, 'fountain-outline-embeds.png') });
 
+    report.stage = 'compare the original and Fountain paste choices for the same video URL';
+    const pasteUrl = async (session, shortcut = 'Control+v') => {
+      await session.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: outline });
+      await session.page.evaluate(href => navigator.clipboard.writeText(href), pastedEmbedUrl);
+      await session.page.keyboard.press(shortcut);
+    };
+    const stockChoice = stock.getByText('Keep source:', { exact: true });
+    await stockChoice.click();
+    await author.page.keyboard.press('End');
+    await author.page.keyboard.insertText(' ');
+    await pasteUrl(author);
+    const nativeMenu = author.page.getByRole('listbox', { name: 'Suggestions' });
+    await expect(nativeMenu.getByRole('option', { name: 'Embed', exact: true })).toBeVisible();
+    await nativeMenu.getByRole('option', { name: 'Keep as link', exact: true }).click();
+    await expect(stock.getByRole('link', { name: pastedEmbedUrl, exact: true })).toHaveCount(1);
+
+    const menu = fountain.getByRole('group', { name: 'Pasted link' });
+    const clip = body.getByText('Clip: follow-up.', { exact: true });
+    await clip.click();
+    await actor.page.keyboard.press('Home');
+    for (const _ of 'Clip: ') await actor.page.keyboard.press('ArrowRight');
+    await pasteUrl(actor);
+    await expect(menu.getByRole('button', { name: 'Embed', exact: true })).toBeVisible();
+    await expect(body.getByRole('link', { name: pastedEmbedUrl, exact: true })).toHaveCount(2);
+    const stockClip = stock.locator('p').filter({ hasText: 'Clip:' });
+    await stockClip.click();
+    await author.page.keyboard.press('Home');
+    await author.page.keyboard.insertText('Peer ');
+    await expect(body.locator('p').filter({ hasText: 'Peer Clip:' })).toContainText(pastedEmbedUrl);
+    await expect(menu).toBeVisible();
+    await actor.page.screenshot({ path: join(out, 'fountain-outline-paste-embed.png') });
+    await menu.getByRole('button', { name: 'Embed', exact: true }).click();
+    const converted = root => root.locator('iframe[src="' + pastedEmbedFrame + '"]');
+    await expect(converted(stock)).toBeAttached();
+    await expect(body.getByText('Peer Clip:', { exact: true })).toBeVisible();
+    await expect(body.getByText('follow-up.', { exact: true })).toBeVisible();
+    await actor.page.keyboard.press('Control+z');
+    await expect(converted(stock)).toHaveCount(0);
+    await expect(body.locator('p').filter({ hasText: 'Peer Clip:' })).toContainText(pastedEmbedUrl + 'follow-up.');
+    await actor.page.keyboard.press('Control+Shift+z');
+    await expect(converted(stock)).toBeAttached();
+
+    const plain = body.getByText('Plain source:', { exact: true });
+    await plain.click();
+    await actor.page.keyboard.press('End');
+    await actor.page.keyboard.insertText(' ');
+    await pasteUrl(actor, 'Control+Shift+v');
+    await expect(body.locator('p').filter({ hasText: 'Plain source:' })).toHaveText('Plain source: ' + pastedEmbedUrl);
+    await expect(body.locator('p').filter({ hasText: 'Plain source:' }).locator('a')).toHaveCount(0);
+    await expect(menu).toBeHidden();
+
     report.stage = 'persist exact embed source, dimensions and legacy content';
-    const embedData = [sampleEmbed(codePenUrl, 350, 215, legacyEmbedText), sampleEmbed(videoEmbedUrl, 340, 164)];
+    const embedData = [sampleEmbed(codePenUrl, 350, 215, legacyEmbedText), sampleEmbed(videoEmbedUrl, 340, 164),
+      sampleEmbed(pastedEmbedUrl, null, null)];
     await expect.poll(() => getEmbeds(author), { timeout: 30_000 }).toEqual(embedData);
     report.embeds = { exactNativeData: true, disabledPreviewKeepsSource: true, openedStockProviderPreviews: true,
-      frameDestinationsVerifiedWithLocalFixtures: [codePenFrame, videoEmbedFrame],
-      resizeUndoRedoObservedInStock: true, authoredProviderEmbed: true, invalidAuthorUrlRejected: true };
+      frameDestinationsVerifiedWithLocalFixtures: [codePenFrame, videoEmbedFrame, pastedEmbedFrame],
+      resizeUndoRedoObservedInStock: true, authoredProviderEmbed: true, invalidAuthorUrlRejected: true,
+      stockOffersLinkOrEmbed: true, convertedPastedLinkAfterPeerEdit: true, pasteConversionUndoRedo: true,
+      explicitPlainPasteStaysPlain: true };
     await actor.context.close();
   } else if (emojiWorkflow) {
     report.stage = 'open existing built-in, custom and legacy emoji in both editors';
