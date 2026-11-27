@@ -334,8 +334,9 @@ try {
   const toggleFixture = toggle(outerToggleId, { type: 'heading', attrs: { level: 2 }, content: [sampleText('Recovery plan')] },
     sampleParagraph('Start with the latest backup.'),
     toggle(innerToggleId, sampleParagraph('Restore checks'), sampleParagraph('Verify the replica.')));
+  const siblingToggle = toggle(randomUUID(), sampleParagraph('Launch protocol'), sampleParagraph('Notify the on-call engineer.'));
   const toggleTemplate = togglesWorkflow && await author.api('templates.create', { title: 'Release recovery template', data: {
-    type: 'doc', content: [toggleFixture, sampleParagraph('Operations checklist.'), sampleParagraph('Other release notes.')],
+    type: 'doc', content: [toggleFixture, sampleParagraph('Operations checklist.'), siblingToggle, sampleParagraph('Other release notes.')],
   } });
   const fixtureTemplate = codeTemplate || tableTemplate || checklistTemplate || toggleTemplate;
   const noticeFixture = [':::warning', '**Pause** the deployment.', '', '- Verify the release tag.', ':::', '',
@@ -435,12 +436,41 @@ try {
     await expect(replica).toBeVisible();
     const stockEditor = author.page.locator('.ProseMirror[contenteditable=true]');
     await expect(stockEditor.getByText('Verify the replica.', { exact: true })).toBeHidden();
+
+    report.stage = 'fold a subtree by keyboard, fold all by pointer, then find text in a folded body';
+    const otherBody = body.getByText('Notify the on-call engineer.', { exact: true });
+    const recovery = body.getByRole('heading', { name: 'Recovery plan' });
+    await replica.click();
+    await buttons('Recovery plan', 'Collapse').press('Alt+Enter');
+    await expect(replica).toBeHidden();
+    await expect.poll(() => body.evaluate(() => document.getSelection()?.anchorNode?.parentElement?.closest('h2')?.textContent))
+      .toBe('Recovery plan');
+    await buttons('Recovery plan', 'Expand').press('Alt+Enter');
+    await expect(replica).toBeVisible();
+    await expect(otherBody).toBeHidden();
+    await buttons('Launch protocol', 'Expand').click({ modifiers: ['Control'] });
+    await expect(otherBody).toBeVisible();
+    await buttons('Recovery plan', 'Collapse').click({ modifiers: ['Control'] });
+    await expect(replica).toBeHidden();
+    await expect(otherBody).toBeHidden();
+
+    await fountain.getByRole('button', { name: 'Find and replace' }).click();
+    const findPanel = fountain.getByRole('search', { name: 'Find and replace' });
+    const findText = findPanel.getByRole('textbox', { name: 'Find text' });
+    await findText.fill('Recovery plan');
+    await expect(recovery.locator('.fountain-outline-search-current')).toHaveText('Recovery plan');
+    await expect(replica).toBeHidden();
+    await findText.fill('Verify the replica.');
+    await expect(replica).toBeVisible();
+    await expect(otherBody).toBeHidden();
+    await findPanel.getByRole('button', { name: 'Close' }).click();
     assert.deepEqual((await read(actor)).data, toggleTemplate.data);
 
     report.stage = 'reopen the same nested sections in stock with the browser fold choices';
     await actor.page.goto(stockUrl.href);
     const actorStock = actor.page.locator('.ProseMirror[contenteditable=true]');
     await expect(actorStock.getByText('Verify the replica.', { exact: true })).toBeVisible();
+    await expect(actorStock.getByText('Notify the on-call engineer.', { exact: true })).toBeHidden();
     await actor.page.goto(candidateUrl.href);
     await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
     await expect(replica).toBeVisible();
@@ -469,12 +499,13 @@ try {
     assert.notEqual(newId, outerToggleId);
     assert.notEqual(newId, innerToggleId);
     const saved = { type: 'doc', content: [edited,
-      toggle(newId, sampleParagraph('Operations checklist.'), sampleParagraph('Notify the release owner.')), sampleParagraph(expected)] };
+      toggle(newId, sampleParagraph('Operations checklist.'), sampleParagraph('Notify the release owner.')), siblingToggle, sampleParagraph(expected)] };
     await expect.poll(async () => (await read(actor)).data, { timeout: 30_000 }).toEqual(saved);
     await actor.page.screenshot({ path: join(out, 'fountain-outline-toggles.png') });
     report.toggles = { nestedViewPreferences: true, keyboardAndPointer: true, stockReusedBrowserPreference: true,
       otherBrowserStayedFolded: true, foldingLeftSavedDocumentIdentical: true,
-      liveNativeTextUpdate: true, preservedExistingIds: true, generatedIdWithoutStockEditor: true, continuedTypingInBody: true };
+      liveNativeTextUpdate: true, preservedExistingIds: true, generatedIdWithoutStockEditor: true, continuedTypingInBody: true,
+      bulkSubtreeAndDocument: true, caretMovedOutOfFold: true, searchRevealedOnlyMatchingBody: true };
     await actor.context.close();
   } else if (noticesWorkflow) {
     report.stage = 'open a native warning with bold text and a list in stock and Fountain';
@@ -2811,7 +2842,7 @@ try {
     }
     if (togglesWorkflow) {
       const stock = reopened.page.locator('.ProseMirror');
-      await expect(stock.locator('.toggle-block')).toHaveCount(3);
+      await expect(stock.locator('.toggle-block')).toHaveCount(4);
       await expect(stock.getByRole('heading', { name: 'Recovery plan' })).toBeVisible();
       await expect(stock.getByText('Notify the release owner.', { exact: true })).toBeHidden();
       report.toggles.stockReopenedNativeSections = true;

@@ -26,7 +26,7 @@ interface Options extends Partial<Access> {
   };
   toggleVisibility?: {
     isFolded(id: string): boolean | undefined;
-    setFolded(id: string, fold: boolean): void;
+    setFolded(ids: readonly string[], fold: boolean): void;
   };
   searchDocuments?: (query: string) => Promise<readonly { title: string; path: string }[]>;
   openComment?: (id: string) => void;

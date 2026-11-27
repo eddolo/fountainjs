@@ -39,10 +39,10 @@ const toggleVisibility = {
     if (saved && typeof saved === "object" && "fold" in saved && typeof saved.fold === "boolean") return saved.fold;
     return undefined;
   },
-  setFolded(id: string, fold: boolean) {
-    if (!foldId.test(id)) return;
+  setFolded(ids: readonly string[], fold: boolean) {
     // Hydrate the stock index when writing so another editor’s stored keys stay intact.
-    new LRUCache<{ fold: boolean }>({ max: 500, namespace: "toggle", storage: "localStorage" }).set(id, { fold });
+    const cache = new LRUCache<{ fold: boolean }>({ max: 500, namespace: "toggle", storage: "localStorage" });
+    for (const id of ids) if (foldId.test(id)) cache.set(id, { fold });
   },
 };
 

@@ -1,4 +1,5 @@
 import { Decoration, Plugin, PluginKey, findText, replaceAllText, textPointToPosition } from '../../src/core';
+import { revealOutlineToggleAncestors } from './toggle-view';
 
 const key = new PluginKey('outline-search');
 const matchClass = 'fountain-outline-search-match';
@@ -89,7 +90,10 @@ export function createOutlineSearch(host, editor, focusEditor) {
     editor.dispatch(editor.createTransaction().setMeta(key.id, settings).setMeta('force', true).setMeta('addToHistory', false));
   }
   function scroll(className, block = 'nearest') {
-    host.querySelector('.' + className)?.scrollIntoView({ block, inline: 'nearest' });
+    const target = host.querySelector('.' + className);
+    if (!target) return;
+    revealOutlineToggleAncestors(target);
+    target.scrollIntoView({ block, inline: 'nearest' });
   }
   function updateQuery() {
     set({ query: query.value, active: 0, caseSensitive: caseSensitive.checked, wholeWord: wholeWord.checked });

@@ -236,9 +236,9 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   const sectionFolds = new Map();
   const sectionPreferences = {
     isFolded: id => sectionFolds.get(id) ?? toggleVisibility?.isFolded(id),
-    setFolded(id, folded) {
-      sectionFolds.set(id, folded);
-      toggleVisibility?.setFolded(id, folded);
+    setFolded(ids, folded) {
+      ids.forEach(id => sectionFolds.set(id, folded));
+      toggleVisibility?.setFolded(ids, folded);
     },
   };
   setOutlineTogglePreferences(editor, sectionPreferences);
@@ -483,7 +483,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       && getNodeAtPath(editor.state.doc, path).type.name === 'outline_toggle'
       && setNodeAttributes(editor, path, { id }));
     if (created) {
-      sectionPreferences.setFolded(id, false);
+      sectionPreferences.setFolded([id], false);
       view.focus();
     } else sectionFolds.delete(id);
   }
