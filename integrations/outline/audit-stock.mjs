@@ -100,7 +100,7 @@ const ownerAccount = { email: 'editor@fountain-audit.example', password: token()
 const memberAccount = { email: 'collaborator@fountain-audit.example', password: token(), name: 'Collaborating Editor', id: randomUUID(), role: 'member' };
 const viewerAccount = { email: 'viewer@fountain-audit.example', password: token(), name: 'Release Viewer', id: randomUUID(), role: 'viewer' };
 const accounts = permissions ? [ownerAccount, memberAccount, viewerAccount]
-  : createComment ? [ownerAccount, viewerAccount] : concurrentListMove || overlappingText || overlappingRanges || findAndReplace ? [ownerAccount, memberAccount] : [ownerAccount];
+  : createComment ? [ownerAccount, viewerAccount] : concurrentListMove || overlappingText || overlappingRanges || findAndReplace || linksWorkflow ? [ownerAccount, memberAccount] : [ownerAccount];
 const compose = (...args) => execFileSync('docker', ['compose', '-p', 'fountain-outline-' + id,
   '-f', composeFile, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000 }).trim();
 
@@ -278,7 +278,7 @@ try {
     };
     const session = await api('auth.info');
     assert.equal(session.user.email, account.email);
-    if (permissions || createComment || concurrentListMove || overlappingText || overlappingRanges || findAndReplace) assert.equal(session.user.role, account.role);
+    if (permissions || createComment || concurrentListMove || overlappingText || overlappingRanges || findAndReplace || linksWorkflow) assert.equal(session.user.role, account.role);
     return { context, page, api, request, userId: session.user.id, collaborationToken: session.collaborationToken };
   }
 
@@ -395,7 +395,10 @@ try {
     const mail = 'mailto:release@example.test';
     expected = 'Contact release engineering';
     await author.api('documents.update', { id: document.id, text: 'Review the **handoff** notes.\n\nContact' });
-    const actor = await signIn();
+    const { sent } = await author.api('users.invite', { invites: [{ email: memberAccount.email, name: memberAccount.name, role: memberAccount.role }], suppressEmail: true });
+    assert.equal(sent.length, 1);
+    const actor = await signIn(memberAccount);
+    await author.api('documents.add_user', { id: document.id, userId: actor.userId, permission: 'read_write' });
     const stockUrl = new URL(document.url, outline);
     const candidateUrl = new URL(stockUrl);
     candidateUrl.searchParams.set('editor', 'fountain');
@@ -466,8 +469,76 @@ try {
     const bodyData = (await read(actor)).data;
     assert.deepEqual(bodyData.content.at(-1).content.at(-1).marks, [{ type: 'link', attrs: { href: mail, title: '' } }]);
     assert.equal(bodyData.content[0].content.map(node => node.text).join(''), 'Latest: Review the handoff notes.');
+
+    report.stage = 'search for published documents as a member and omit private, archived and draft matches';
+    const createTarget = (user, title, collectionId = collection.id, publish = true) =>
+      user.api('documents.create', { title, text: 'Reference for the release.', collectionId, publish });
+    const reference = await createTarget(author, 'Release bridge guide');
+    const log = await createTarget(author, 'Operations recovery log');
+    const draft = await createTarget(actor, 'Release bridge draft', collection.id, false);
+    const archived = await createTarget(author, 'Release bridge archived');
+    await author.api('documents.archive', { id: archived.id });
+    const privateCollection = await author.api('collections.create', { name: 'Private references', permission: null });
+    const privateDoc = await createTarget(author, 'Release bridge private', privateCollection.id);
+    assert.equal((await actor.request('documents.info', { id: privateDoc.id })).status(), 403);
+    assert.equal((await actor.request('documents.info', { id: draft.id })).status(), 200);
+
+    const contact = stock.getByRole('link', { name: 'release engineering' });
+    await body.locator('p').last().click();
+    await actor.page.keyboard.press('End');
+    await actor.page.keyboard.press('ArrowLeft');
+    await actor.page.keyboard.press('Control+k');
+    const search = panel.getByRole('combobox', { name: 'Find an Outline document' });
+    const options = panel.getByRole('option');
+    await search.fill('Release bridge');
+    await expect(options).toHaveText([reference.title]);
+    await search.press('ArrowDown');
+    await expect(options.first()).toHaveAttribute('aria-selected', 'true');
+    await actor.page.screenshot({ path: join(out, 'fountain-outline-document-picker.png') });
+    await search.press('Enter');
+    await expect(contact).toHaveAttribute('href', reference.path);
+    await expect(panel).toBeHidden();
+
+    report.stage = 'ignore a slower title search and insert the current result with its document title';
+    await paragraph.click();
+    await actor.page.keyboard.press('End');
+    await actor.page.keyboard.insertText(' ');
+    await actor.page.keyboard.press('Control+k');
+    const endpoint = '**/api/documents.search_titles';
+    const releaseOlder = Promise.withResolvers();
+    const isOlder = request => request.url().endsWith('documents.search_titles')
+      && request.postDataJSON().query === 'Release bridge';
+    const holdOlder = async route => {
+      if (!isOlder(route.request())) return route.fallback();
+      const response = await route.fetch();
+      await releaseOlder.promise;
+      await route.fulfill({ response });
+    };
+    await actor.page.route(endpoint, holdOlder);
+    try {
+      const olderStarted = actor.page.waitForRequest(isOlder, { timeout: 5_000 });
+      await search.fill('Release bridge');
+      await olderStarted;
+      await search.fill('Operations recovery');
+      await expect(options).toHaveText([log.title]);
+      const finishingOlder = actor.page.waitForResponse(response => isOlder(response.request()), { timeout: 5_000 });
+      releaseOlder.resolve();
+      await (await finishingOlder).finished();
+      await search.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await expect(options).toHaveText([log.title]);
+      await options.first().click();
+    } finally {
+      releaseOlder.resolve();
+      await actor.page.unroute(endpoint, holdOlder);
+    }
+    await expect(stock.getByRole('link', { name: log.title })).toHaveAttribute('href', log.path);
+    await expect.poll(async () => (await read(actor)).data.content.map(block =>
+      block.content.flatMap(node => (node.marks ?? []).filter(mark => mark.type === 'link').map(mark => mark.attrs.href)),
+    ), { timeout: 30_000 }).toEqual([[log.path], [reference.path]]);
     report.links = { selectedTextKeptAfterPeerEdit: true, invalidAddressRejected: true, changedDestination: true,
-      undoRedo: true, removedWithoutChangingBold: true, insertedAtCaret: true, persistedHref: mail };
+      undoRedo: true, removedWithoutChangingBold: true, insertedAtCaret: true, persistedHref: reference.path,
+      documentPicker: { nativeTitleSearch: true, omittedPrivateArchivedAndDrafts: true, staleResponseIgnored: true,
+        keyboardUpdatedExistingLink: true, pointerInsertedTitleAndPath: true, insertedTitle: log.title, insertedHref: log.path } };
     await actor.context.close();
   } else if (checklistsWorkflow) {
     report.stage = 'toggle a native checkbox from Fountain and compare with stock Outline';
@@ -2530,6 +2601,8 @@ try {
     if (linksWorkflow) {
       const link = reopened.page.locator('.ProseMirror').getByRole('link', { name: 'release engineering' });
       await expect(link).toHaveAttribute('href', report.links.persistedHref);
+      const { insertedHref, insertedTitle } = report.links.documentPicker;
+      await expect(reopened.page.locator('.ProseMirror').getByRole('link', { name: insertedTitle })).toHaveAttribute('href', insertedHref);
       report.links.stockReopenedNativeLink = true;
     }
     if (checklistsWorkflow) {

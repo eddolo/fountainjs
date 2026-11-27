@@ -2,6 +2,7 @@ import { Selection, setLink, unsetLink } from '../../src/core';
 import { comparePaths, getNodeAtPath, getTextRangeSegments } from '../../src/core/transaction/path';
 import { editLink, getActiveLink, normalizeLinkURL } from '../../src/extensions/link-behavior';
 import { OUTLINE_PASTE, captureOutlineCaret, resolveOutlineCaret } from './room';
+import { createOutlineDocumentLinkSearch } from './link-document-search';
 
 function describeRange(document, selection) {
   if (selection?.kind !== 'text') return;
@@ -25,7 +26,7 @@ function describeRange(document, selection) {
   };
 }
 
-export function createOutlineLinkControls(owner, editor, fragment, focusEditor) {
+export function createOutlineLinkControls(owner, editor, fragment, focusEditor, searchDocuments) {
   const toggle = owner.createElement('button');
   toggle.type = 'button';
   toggle.textContent = 'Link';
@@ -57,6 +58,12 @@ export function createOutlineLinkControls(owner, editor, fragment, focusEditor) 
   message.setAttribute('aria-live', 'polite');
   panel.append(urlLabel, textLabel, apply, remove, cancel, message);
   let pending;
+  const documentSearch = searchDocuments && createOutlineDocumentLinkSearch(owner, searchDocuments, ({ path, title }) => {
+    url.value = path;
+    if (pending?.insertion && !text.value.trim()) text.value = title;
+    submit();
+  });
+  if (documentSearch) panel.append(documentSearch.element);
 
   function selectedRange() {
     const { doc, selection } = editor.state;
@@ -77,6 +84,7 @@ export function createOutlineLinkControls(owner, editor, fragment, focusEditor) 
     const end = captureOutlineCaret(fragment, doc, Selection.cursor(selection.endPath, selection.to));
     if (!start || !end) return false;
     pending = { start, end, ...range, insertion: selection.isCollapsed };
+    documentSearch?.reset();
     message.textContent = '';
     url.value = range.destination?.[0] ?? '';
     text.value = '';
@@ -91,6 +99,7 @@ export function createOutlineLinkControls(owner, editor, fragment, focusEditor) 
 
   function close(restoreFocus = true) {
     pending = undefined;
+    documentSearch?.reset();
     panel.hidden = true;
     toggle.setAttribute('aria-expanded', 'false');
     if (restoreFocus) focusEditor();
@@ -139,6 +148,7 @@ export function createOutlineLinkControls(owner, editor, fragment, focusEditor) 
   });
   return {
     toggle, panel, open,
+    destroy: () => close(false),
     refresh() {
       toggle.disabled = !editor.editable || !describeRange(editor.state.doc, selectedRange());
       if (pending && !editor.editable) close(false);

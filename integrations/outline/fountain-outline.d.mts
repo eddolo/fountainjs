@@ -23,6 +23,7 @@ interface Options extends Partial<Access> {
     isHidden(id: string): boolean;
     setHidden(id: string, hidden: boolean): void;
   };
+  searchDocuments?: (query: string) => Promise<readonly { title: string; path: string }[]>;
   openComment?: (id: string) => void;
   onCommentOrder?: (ids: string[]) => void;
   onBodyEmptyChange?: (empty: boolean) => void;

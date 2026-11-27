@@ -8,6 +8,7 @@ import { AttachmentPreset, type ProsemirrorData } from "@shared/types";
 import Storage from "@shared/utils/Storage";
 import { useDocumentContext } from "~/components/DocumentContext";
 import { useLocationSelector } from "~/hooks/useLocationSelector";
+import useStores from "~/hooks/useStores";
 import type { CollaborationProvider } from "~/utils/multiplayer/CollaborationProvider";
 import { uploadFile } from "~/utils/files";
 import { mountOutlineRoom } from "./fountain-outline.mjs";
@@ -45,6 +46,7 @@ export function FountainDocumentBody({
   onSynced,
 }: Props) {
   const host = useRef<HTMLElement>(null);
+  const { documents } = useStores();
   const { setFountainCommentOrder, setFountainBody, clearFountainBody } = useDocumentContext();
   const surface = useRef<ReturnType<typeof mountOutlineRoom> | null>(null);
   const openComment = useRef(onOpenComment);
@@ -80,6 +82,17 @@ export function FountainDocumentBody({
         openComment: (id) => openComment.current?.(id),
         allowPdfPreviews: !embedsDisabled,
         createChecklistId: uuidv4,
+        searchDocuments: async (query) => {
+          const matches = await documents.searchTitles({
+            query,
+            limit: 25,
+            filters: [
+              { field: "archivedAt", operator: "isNull" },
+              { field: "publishedAt", operator: "isNotNull" },
+            ],
+          });
+          return matches.map(({ document }) => ({ title: document.title || "Untitled document", path: document.path }));
+        },
         checklistVisibility: {
           isHidden: (id) => Boolean(Storage.get(checklistKey(id))),
           setHidden: (id, hidden) => Storage.set(checklistKey(id), hidden),
@@ -104,7 +117,7 @@ export function FountainDocumentBody({
       surface.current = null;
       onDestroy?.();
     };
-  }, [documentId, embedsDisabled, ready, room, userId, onInit, onDestroy, setFountainCommentOrder, setFountainBody, clearFountainBody]);
+  }, [documentId, documents, embedsDisabled, ready, room, userId, onInit, onDestroy, setFountainCommentOrder, setFountainBody, clearFountainBody]);
 
   useLayoutEffect(() => {
     surface.current?.setCommentAction(
