@@ -251,11 +251,13 @@ Run `node integrations/directus/audit-stock.mjs --quote` after building the exte
 
 ### Text links
 
-Select text in a paragraph and choose **Link**, or place the caret in an existing link to edit it. The drawer shows its URL, display text, tooltip and **New Tab** setting. Applying a link updates the form. Save the item to persist it. **Unlink** removes the destination and leaves the text in place. The field undo and redo controls also work after unlinking.
+Select text and choose **Link**, or place the caret in an existing link to edit it. The drawer shows its URL, display text, tooltip and **New Tab** setting. When a selection spans two paragraphs, keep the display text to link both parts and retain their formatting. Enter a different display text to replace the selection with one linked phrase. Applying the link updates the form. Save the item to persist it. **Unlink** removes the destination and leaves the text in place. The field undo and redo controls also work after unlinking.
 
 Build the extension and run `node integrations/directus/audit-stock.mjs --links` to compare against the stock HTML field. In the [paired Chromium run](../../artifacts/directus-handover/9b23455d-4a18-4054-9393-147954b3fa52/report.json), the two editors saved identical HTML for creating a new-tab link, changing its label and destination, unlinking it, editing a partly bold link with an author-supplied `nofollow` relationship, and inserting a URL at an empty caret with Ctrl+K. Stock Directus then edited the tooltip on that same Fountain-authored link after rollback. [Fountain drawer](../../artifacts/directus-handover/9b23455d-4a18-4054-9393-147954b3fa52/fountain-link.png) · [Stock drawer](../../artifacts/directus-handover/9b23455d-4a18-4054-9393-147954b3fa52/stock-link.png)
 
-The text-link workflow uses Fountain’s URL policy. Field-specific additional protocols and text selections spanning multiple blocks still need qualification.
+In the [cross-paragraph comparison](../../artifacts/directus-handover/33977b65-d43f-46a9-aa0c-f3c939d4975b/report.json), an author dragged backward across two paragraphs, including a bold phrase. Both editors saved identical HTML when retaining the display text and when replacing it. One undo restored both paragraphs in each case. After rollback, the stock editor reopened the linked paragraphs, retained the bold text, and saved a further edit. [Fountain selection](../../artifacts/directus-handover/33977b65-d43f-46a9-aa0c-f3c939d4975b/fountain-linked-paragraphs.png) · [Stock selection](../../artifacts/directus-handover/33977b65-d43f-46a9-aa0c-f3c939d4975b/stock-linked-paragraphs.png)
+
+Mixed selections that include an atomic block, such as an image between paragraphs, are outside this text-link workflow. The adapter uses Fountain’s URL policy. Field-specific additional protocols still need qualification.
 
 ### Choose the folder for new uploads
 

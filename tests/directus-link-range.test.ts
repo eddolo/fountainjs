@@ -32,6 +32,21 @@ it('replaces the selected range with one linked label and preserves both outside
   expect(serializeField(editor.state.doc)).toBe('<p>Read <a href="/guide">this</a> Friday.</p>');
 });
 
+it('retains the direction of a backward selection when marking and unlinking across blocks', () => {
+  const editor = field();
+  const start = 6; // After "Read " in the first paragraph.
+  const end = editor.state.doc.child(0).nodeSize + 1 + 'before'.length;
+  const selection = new RangeSelection(editor.state.doc, end, start);
+  editor.dispatch(editor.createTransaction().setSelection(selection));
+  const range = linkSelection(editor);
+  expect(writeLink(editor, range, href, range.text)).toBe(true);
+  expect(editor.state.selection.eq(selection)).toBe(true);
+  const linked = linkSelection(editor);
+  expect(linked.active.attrs.href).toBe('/guide');
+  expect(writeLink(editor, linked, null)).toBe(true);
+  expect(serializeField(editor.state.doc)).toBe(source);
+});
+
 it('refuses a text replacement that spans an atomic block or selects only a structural gap', () => {
   const editor = field('<p>Keep</p><hr><p>both</p>', Selection.range([0, 0], 1, [2, 0], 2));
   expect(linkSelection(editor)).toBeNull();

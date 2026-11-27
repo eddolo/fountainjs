@@ -120,7 +120,8 @@ export async function auditLinks({ side, api, collection, selectInterface, openI
     await editor.scrollIntoViewIfNeeded();
     const point = (locator, offset) => locator.evaluate((element, at) => {
       const range = document.createRange();
-      range.setStart(element.firstChild, at);
+      const text = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode();
+      range.setStart(text, at);
       range.collapse(true);
       const { x, y, height } = range.getBoundingClientRect();
       return { x: x + 0.1, y: y + height / 2 };
