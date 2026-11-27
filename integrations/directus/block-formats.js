@@ -2,14 +2,22 @@ import { selectedAlignmentBlocks } from './alignment';
 import { getNodeAtPath } from '../../src/core/transaction/path';
 import { SetBlockTypeStep } from '../../src/core/transaction/set-block-type-step';
 import { nodeRangeAtPath } from '../../src/core/transaction/mapping';
+import { selectedBlockPaths } from '../../src/core/block-range';
 
 const textTag = /^(p|h[1-6])$/;
+const tableTags = { table: 'table', table_row: 'tr', table_header: 'th', table_cell: 'td' };
 const fixed = ['class', 'title', 'lang'];
 const metadataName = name => fixed.includes(name) || name === 'aria-label' ||
   /^data-(?!fountain(?:-|$)|directus(?:-|$)|pm(?:-|$))[a-z][a-z0-9-]*$/.test(name);
 const validAttrs = value => value && typeof value === 'object' && !Array.isArray(value) &&
   Object.entries(value).every(([key, val]) => metadataName(key) && typeof val === 'string');
 const tokens = value => (value ?? '').split(/\s+/).filter(Boolean);
+export const blockMetadata = { default: undefined, validate: value => value === undefined || validAttrs(value) };
+export const isBlockMetadata = metadataName;
+export function readBlockMetadata(element) {
+  const entries = Array.from(element.attributes).filter(a => metadataName(a.name)).map(a => [a.name, a.value]);
+  return entries.length ? { directusBlockAttrs: Object.fromEntries(entries) } : {};
+}
 
 export function blockFormat(entry) {
   if (entry.wrapper || entry.inline || (entry.attributes != null && !validAttrs(entry.attributes)) ||
@@ -18,11 +26,11 @@ export function blockFormat(entry) {
   const raw = convert ? entry.block : entry.selector;
   if (typeof raw !== 'string') return;
   const tags = raw.toLowerCase().split(',').map(tag => tag.trim());
-  if (!tags.every(tag => textTag.test(tag)) || (convert && tags.length !== 1)) return;
+  if (!tags.every(tag => textTag.test(tag) || Object.values(tableTags).includes(tag)) || (convert && tags.length !== 1)) return;
   const { class: otherClasses, ...attributes } = entry.attributes ?? {};
   const classes = [...new Set([...tokens(entry.classes), ...tokens(otherClasses)])];
   if (!classes.length && !Object.keys(attributes).length) return;
-  return { tags, convert, classes, attributes };
+  return { tags, convert: convert && textTag.test(tags[0]), classes, attributes };
 }
 
 // Stock stores ordinary HTML attributes on the block. Keep unrelated metadata
@@ -32,11 +40,10 @@ export function withBlockFormats(nodes) {
   for (const type of ['paragraph', 'heading']) {
     const spec = nodes[type];
     const rules = type === 'paragraph' ? ['p'] : Array.from({ length: 6 }, (_, i) => 'h' + (i + 1));
-    result[type] = { ...spec, attrs: { ...spec.attrs, directusBlockAttrs: { default: undefined,
-      validate: value => value === undefined || validAttrs(value) } },
+    result[type] = { ...spec, attrs: { ...spec.attrs, directusBlockAttrs: blockMetadata },
       parseDOM: [...rules.map(tag => ({ tag, priority: 100, getAttrs: el => {
-        const attrs = Object.fromEntries(Array.from(el.attributes).filter(a => metadataName(a.name)).map(a => [a.name, a.value]));
-        if (!Object.keys(attrs).length) return false;
+        const { directusBlockAttrs: attrs } = readBlockMetadata(el);
+        if (!attrs) return false;
         const bare = el.cloneNode(false);
         for (const name of Object.keys(attrs)) bare.removeAttribute(name);
         let base = {};
@@ -57,10 +64,10 @@ export function withBlockFormats(nodes) {
 }
 
 function tagOf(node) {
-  return node.type.name === 'heading' ? 'h' + node.attrs.level : 'p';
+  return tableTags[node.type.name] ?? (node.type.name === 'heading' ? 'h' + node.attrs.level : 'p');
 }
 
-function eligible(editor, format) {
+function textBlocks(editor, format) {
   const { doc, selection } = editor.state;
   return selectedAlignmentBlocks(editor.state).filter(({ node, path }) => {
     if (node.nodeSize === 2) {
@@ -77,6 +84,40 @@ function eligible(editor, format) {
     const parent = getNodeAtPath(doc, path.slice(0, -1));
     return !(parent.type.name === 'list_item' && path.at(-1) === 0 && format.tags[0] !== 'p');
   });
+}
+
+function eligible(editor, format) {
+  const blocks = format.tags.some(tag => textTag.test(tag)) ? textBlocks(editor, format) : [];
+  if (!format.tags.some(tag => Object.values(tableTags).includes(tag))) return blocks;
+  const { doc, selection } = editor.state;
+  const roots = selection.kind === 'cell' ? selection.cellPaths : selection.kind === 'text' && selection.isCollapsed
+    ? [selection.path] : selectedBlockPaths(doc, selection);
+  const seen = new Set();
+  function add(node, path, grid) {
+    if (node.type.name === 'table') grid = !!node.attrs.directusGrid;
+    const key = path.join('.');
+    if (grid && format.tags.includes(tableTags[node.type.name]) && !seen.has(key)) {
+      seen.add(key);
+      blocks.push({ node, path });
+    }
+    return grid;
+  }
+  function descend(node, path, grid) {
+    for (const [i, child] of node.content.entries()) {
+      if (!child.type.isBlock) continue;
+      const next = [...path, i];
+      descend(child, next, add(child, next, grid));
+    }
+  }
+  for (const path of roots) {
+    let node = doc, grid = false;
+    for (let i = 0; i < path.length; i++) {
+      node = node.child(path[i]);
+      grid = add(node, path.slice(0, i + 1), grid);
+    }
+    if (['cell', 'all', 'node'].includes(selection.kind)) descend(node, path, grid);
+  }
+  return blocks;
 }
 
 function carries(node, format) {
@@ -110,8 +151,13 @@ export function toggleBlockFormat(editor, format) {
     // Match the stock global attributes' registration order on new writes.
     const ordered = ['class', 'lang', ...Object.keys(meta).filter(key => key.startsWith('data-')), 'aria-label', 'title']
       .filter(key => Object.hasOwn(meta, key)).map(key => [key, meta[key]]);
-    const tag = !clear && format.convert ? format.tags[0] : tagOf(node);
-    const attrs = { ...node.attrs, directusBlockAttrs: ordered.length ? Object.fromEntries(ordered) : undefined };
+    const directusBlockAttrs = ordered.length ? Object.fromEntries(ordered) : undefined;
+    if (!format.convert || clear) {
+      tr.setNodeAttrs(path, { directusBlockAttrs });
+      continue;
+    }
+    const tag = format.tags[0];
+    const attrs = { ...node.attrs, directusBlockAttrs };
     if (tag === 'p') delete attrs.level;
     else attrs.level = Number(tag[1]);
     const type = editor.state.schema.nodes[tag === 'p' ? 'paragraph' : 'heading'];

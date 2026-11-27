@@ -1,6 +1,18 @@
 import { join } from 'node:path';
 import { expect } from '@playwright/test';
 
+async function apply(side, page, title) {
+  if (side === 'stock') {
+    await page.locator('.style-list-button').click();
+    await page.locator('.style-list:visible').getByText(title, { exact: true }).click();
+    await page.keyboard.press('Escape');
+  } else {
+    const menu = page.getByRole('combobox', { name: 'Styles' });
+    const option = menu.locator('option:enabled').filter({ hasText: title });
+    await menu.selectOption(await option.getAttribute('value'));
+  }
+}
+
 export async function checkBlockFormats({ api, collection, selectInterface, openItem, out, report }) {
   const source = '<p class="existing" lang="en">Dispatch <strong>update</strong></p><p>For review</p>';
   const options = { toolbar: ['undo', 'redo'], customFormats: [
@@ -11,17 +23,6 @@ export async function checkBlockFormats({ api, collection, selectInterface, open
   const body = async id => (await api(path + '/' + id)).body;
   const route = id => '/admin/content/' + collection + '/' + id;
   const results = report.blockFormats = {};
-  async function apply(side, page, title) {
-    if (side === 'stock') {
-      await page.locator('.style-list-button').click();
-      await page.locator('.style-list:visible').getByText(title, { exact: true }).click();
-      await page.keyboard.press('Escape');
-    } else {
-      const menu = page.getByRole('combobox', { name: 'Styles' });
-      const option = menu.locator('option:enabled').filter({ hasText: title });
-      await menu.selectOption(await option.getAttribute('value'));
-    }
-  }
   for (const side of ['stock', 'fountain']) {
     const { id } = await api(path, { method: 'POST', body: JSON.stringify({ body: source }) });
     await selectInterface(side === 'stock' ? 'input-rich-text-html' : 'fountain-rich-text-html', options);
@@ -77,4 +78,79 @@ export async function checkBlockFormats({ api, collection, selectInterface, open
   await expect.poll(() => body(id)).toBe(cleared.replace('Dispatch', 'Morning Dispatch'));
   results.rollback = await body(id);
   await stock.context.close();
+}
+
+export async function checkTableFormats({ api, collection, selectInterface, openItem, out, report }) {
+  const options = { toolbar: ['undo', 'redo', 'table'], customFormats: [
+    { title: 'Estimate', block: 'table', classes: 'estimate' },
+    { title: 'Subtotal row', block: 'tr', attributes: { 'data-kind': 'subtotal' } },
+    { title: 'Reviewed cell', selector: 'th,td', classes: 'reviewed', attributes: { title: 'Reviewed' } },
+  ] };
+  const source = '<table style="width: 200px;"><colgroup><col style="width: 120px;"><col style="width: 80px;"></colgroup><tbody>'
+    + '<tr><th colspan="2" rowspan="1" colwidth="120,80"><p>Estimate</p></th></tr>'
+    + '<tr><td colspan="1" rowspan="2" colwidth="120"><p>Design</p></td><td colspan="1" rowspan="1" colwidth="80"><p>40</p></td></tr>'
+    + '<tr><td colspan="1" rowspan="1" colwidth="80"><p>20</p></td></tr></tbody></table><p>Notes</p>';
+  const path = '/items/' + collection;
+  const body = async id => (await api(path + '/' + id)).body;
+  const route = id => '/admin/content/' + collection + '/' + id;
+  const results = report.tableFormats = {};
+  const original = (await api('/settings')).custom_css;
+  const setCSS = custom_css => api('/settings', { method: 'PATCH', body: JSON.stringify({ custom_css }) });
+  await setCSS((original ?? '') + '\n:is(.ProseMirror,.fountain-editor) table :is(th,td).reviewed { background: #bdebd2; }');
+  try {
+    for (const side of ['stock', 'fountain']) {
+      const { id } = await api(path, { method: 'POST', body: JSON.stringify({ body: source }) });
+      await selectInterface(side === 'stock' ? 'input-rich-text-html' : 'fountain-rich-text-html', options);
+      const { editor, page, context } = await openItem(side, route(id));
+      report.stage = side + ' apply styles to the table, subtotal row and merged cells';
+      const header = editor.locator('th');
+      await header.locator('p').click();
+      await apply(side, page, 'Estimate');
+      await header.locator('p').click();
+      await apply(side, page, 'Reviewed cell');
+      await expect(header).toHaveCSS('background-color', 'rgb(189, 235, 210)');
+      const design = editor.locator('td[rowspan="2"]');
+      await design.locator('p').click();
+      await apply(side, page, 'Reviewed cell');
+      await expect(design).toHaveCSS('background-color', 'rgb(189, 235, 210)');
+      await editor.getByText('20', { exact: true }).click();
+      await apply(side, page, 'Subtotal row');
+      await expect(editor.locator('tr[data-kind="subtotal"]')).toHaveText('20');
+      await editor.getByText('Notes', { exact: true }).click();
+      await editor.screenshot({ path: join(out, side + '-table-formats.png') });
+      await page.keyboard.press('Control+s');
+      await expect.poll(() => body(id)).toContain('class="estimate"');
+      results[side] = { id, html: await body(id) };
+      await context.close();
+    }
+    expect(results.fountain.html).toBe(results.stock.html);
+    const id = results.stock.id;
+    await selectInterface('fountain-rich-text-html', options);
+    const reopened = await openItem('fountain', route(id));
+    report.stage = 'remove only the merged header style and verify undo and redo';
+    const header = reopened.editor.locator('th');
+    await header.locator('p').click();
+    await apply('fountain', reopened.page, 'Reviewed cell');
+    await expect(header).not.toHaveAttribute('title');
+    await reopened.page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(header).toHaveAttribute('title', 'Reviewed');
+    await reopened.page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(header).not.toHaveAttribute('title');
+    const cleared = results.stock.html.replace(/<th\b[^>]*>/, tag => tag.replace(' class="reviewed"', '').replace(' title="Reviewed"', ''));
+    await reopened.page.keyboard.press('Control+s');
+    await expect.poll(() => body(id)).toBe(cleared);
+    await reopened.context.close();
+    await selectInterface('input-rich-text-html', options);
+    const stock = await openItem('stock', route(id));
+    report.stage = 'continue editing the merged body cell after stock rollback';
+    const cell = stock.editor.locator('td.reviewed[rowspan="2"]');
+    await expect(cell).toHaveCSS('background-color', 'rgb(189, 235, 210)');
+    await cell.getByText('Design').click();
+    await stock.page.keyboard.press('End');
+    await stock.page.keyboard.insertText(' approved');
+    await stock.page.keyboard.press('Control+s');
+    await expect.poll(() => body(id)).toBe(cleared.replace('Design', 'Design approved'));
+    results.rollback = await body(id);
+    await stock.context.close();
+  } finally { await setCSS(original); }
 }

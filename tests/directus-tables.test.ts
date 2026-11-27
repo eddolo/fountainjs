@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest';
-import { Schema, StarterKit } from '../src';
+import { CellSelection, createEditor, EditorState, Schema, StarterKit } from '../src';
+// @ts-expect-error The Directus adapter is authored in JavaScript.
+import { blockFormat, toggleBlockFormat } from '../integrations/directus/block-formats.js';
 // @ts-expect-error The Directus adapter is authored in JavaScript.
 import { parseFieldHTML } from '../integrations/directus/page-break.js';
 // @ts-expect-error The Directus adapter is authored in JavaScript.
@@ -25,4 +27,21 @@ it('keeps the exact-source guard active for unrepresented captions or legacy att
     sized.replace('<td colspan', '<td bgcolor="pink" colspan')]) {
     expect(serializeField(parseFieldHTML(html, schema))).not.toBe(html);
   }
+});
+
+it('applies a mixed table selector once per selected owner and retains widths, spans and unselected cells', () => {
+  const doc = parseFieldHTML(sized + ordinary, schema);
+  const selection = new CellSelection(doc, [0, 0, 0], [0, 0, 1]);
+  const editor = createEditor({ schema: schema.spec, state: EditorState.create({ schema, doc, selection }) });
+  const format = blockFormat({ selector: 'table,tr,th,td', classes: 'reviewed' });
+  try {
+    expect(toggleBlockFormat(editor, format)).toBe(true);
+    const expected = sized.replace('<table ', '<table class="reviewed" ').replace('<tr>', '<tr class="reviewed">')
+      .replaceAll('<th ', '<th class="reviewed" ') + ordinary;
+    const saved = serializeField(editor.state.doc);
+    expect(saved).toBe(expected);
+    expect(serializeField(parseFieldHTML(saved, schema))).toBe(saved);
+    expect(toggleBlockFormat(editor, format)).toBe(true);
+    expect(serializeField(editor.state.doc)).toBe(sized + ordinary);
+  } finally { editor.destroy(); }
 });
