@@ -32,6 +32,7 @@ import { checkLegacyAttributes } from './audit-legacy-attributes.mjs';
 import { checkFormElements } from './audit-form-elements.mjs';
 import { checkInlineStyles } from './audit-inline-styles.mjs';
 import { checkStructuralStyles } from './audit-structural-styles.mjs';
+import { checkMediaStyles } from './audit-media-styles.mjs';
 import { checkHtmlComments } from './audit-html-comments.mjs';
 import { auditSource } from './audit-source.mjs';
 import { auditQuote } from './audit-quote.mjs';
@@ -112,6 +113,7 @@ const legacyAttributesOnly = process.argv.includes('--legacy-attributes');
 const formElementsOnly = process.argv.includes('--form-elements');
 const inlineStylesOnly = process.argv.includes('--inline-styles');
 const structuralStylesOnly = process.argv.includes('--structural-styles');
+const mediaStylesOnly = process.argv.includes('--media-styles');
 const uploadFolderOnly = process.argv.includes('--upload-folder');
 const softLengthOnly = process.argv.includes('--soft-length');
 const autoDraftOnly = process.argv.includes('--auto-draft');
@@ -126,7 +128,7 @@ if (fromWorkflow !== undefined && !runPaired) throw new Error('--paired-from req
 const mediaOnly = process.argv.includes('--media');
 const embedOnly = process.argv.includes('--media-embed');
 const withRichText = contributedOnly || contributedBlockOnly || runPaired;
-const paired = withRichText || commentClipboardOnly || containerParagraphsOnly || wrapperElementsOnly || htmlCommentsOnly || linkProtocolsOnly || uploadFolderOnly || legacyEmphasisOnly || legacyAttributesOnly || formElementsOnly || inlineStylesOnly || structuralStylesOnly || softLengthOnly || previewOnly || mediaFormatsOnly || tableFormatsOnly || blockFormatsOnly || customFormatsOnly || tableGuidesOnly || colorsOnly || fontsOnly || dateTimeOnly || textEntitiesOnly || emptyCodeOnly || codeBlocksOnly || tableSelectionOnly || tablesOnly || clipboardOnly || pageBreakOnly || directionOnly || alignmentOnly || listDepthOnly || embedOnly || mediaOnly || autoDraftOnly || normalizationOnly || fullscreenOnly || clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly;
+const paired = withRichText || commentClipboardOnly || containerParagraphsOnly || wrapperElementsOnly || htmlCommentsOnly || linkProtocolsOnly || uploadFolderOnly || legacyEmphasisOnly || legacyAttributesOnly || formElementsOnly || inlineStylesOnly || structuralStylesOnly || mediaStylesOnly || softLengthOnly || previewOnly || mediaFormatsOnly || tableFormatsOnly || blockFormatsOnly || customFormatsOnly || tableGuidesOnly || colorsOnly || fontsOnly || dateTimeOnly || textEntitiesOnly || emptyCodeOnly || codeBlocksOnly || tableSelectionOnly || tablesOnly || clipboardOnly || pageBreakOnly || directionOnly || alignmentOnly || listDepthOnly || embedOnly || mediaOnly || autoDraftOnly || normalizationOnly || fullscreenOnly || clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly;
 const fixture = fileURLToPath(new URL('./fixtures/editorial-review/', import.meta.url));
 const extension = fileURLToPath(new URL('../../artifacts/directus-extension/', import.meta.url));
 const candidate = paired ? JSON.parse(await readFile(join(extension,'identity.json'),'utf8')) : null;
@@ -482,7 +484,7 @@ try {
         checkContributedBlock, checkTableFormats, checkBlockFormats, checkCustomFormats, checkTableGuides,
         checkColors, checkFonts, checkDateTime, checkLegacyEmphasis, checkLegacyAttributes, checkUploadFolder, checkSoftLength,
         checkTextEntities, checkEmptyCode, checkQuotes, checkContainerParagraphs, checkWrapperElements, checkFormElements, checkSource, checkCommentClipboard, checkHtmlComments,
-        checkInlineStyles, checkStructuralStyles,
+        checkInlineStyles, checkStructuralStyles, checkMediaStyles,
         checkLinks, checkLinkProtocols, checkImages, checkMedia, checkMediaEmbed, checkInlineImages,
         checkLinkedImages, checkAssetAccess, checkRevisions, checkImagePresets, checkToolbar, checkHandover,
         checkTwoAuthors, checkDividers, checkClearFormatting, checkFullscreen, checkNormalization,
@@ -509,6 +511,7 @@ try {
   else if (formElementsOnly) await checkFormElements({ api, collection, selectInterface, openItem, out, report });
   else if (inlineStylesOnly) await checkInlineStyles({ api, collection, selectInterface, openItem, out, report });
   else if (structuralStylesOnly) await checkStructuralStyles({ api, collection, selectInterface, openItem, out, report });
+  else if (mediaStylesOnly) await checkMediaStyles({ api, collection, selectInterface, openItem, out, report });
   else if (softLengthOnly) await checkSoftLength({ api, collection, selectInterface, openItem, out, report });
   else if (previewOnly) await checkLivePreview({ api, reader, openItem, out, report });
   else if (contributedBlockOnly) await checkContributedBlock({ api, collection, selectInterface, openItem, out, report });

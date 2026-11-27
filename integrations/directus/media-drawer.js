@@ -13,7 +13,9 @@ export const MediaDrawer = defineComponent({
     const markup = ref('');
     const message = ref('');
     const close = () => emit('close');
-    const keepLegacy = () => !!props.editor?.state.schema.nodes.directus_media.spec.attrs.frameAttributeOrder;
+    const mediaSpec = () => props.editor?.state.schema.nodes.directus_media.spec;
+    const keepLegacy = () => mediaSpec()?.keepLegacyMediaAttributes;
+    const keepStyles = () => !!mediaSpec()?.attrs.directusMediaStyle;
     function select(file) {
       const tag = file?.type?.split('/')[0];
       if (!['audio','video'].includes(tag)) { message.value = 'Choose an audio or video file.'; return; }
@@ -24,7 +26,7 @@ export const MediaDrawer = defineComponent({
       message.value = '';
     }
     function apply() {
-      const attrs = mode.value === 'Embed' ? parseMediaEmbed(markup.value, keepLegacy()) : form.value;
+      const attrs = mode.value === 'Embed' ? parseMediaEmbed(markup.value, keepLegacy(), keepStyles()) : form.value;
       if (mode.value === 'Embed' && !attrs) {
         message.value = 'Paste an audio, video or iframe with a supported source and dimensions. For additional sources, captions or other markup, use Edit HTML source.';
         return;
@@ -44,7 +46,7 @@ export const MediaDrawer = defineComponent({
       default:() => h('div', {class:'fountain-directus-image-form'}, [
         ...(mode.value === 'Embed' ? [h('label', ['Embed markup', h('textarea', {rows:7, spellcheck:false, value:markup.value,
           onInput:event => { markup.value = event.target.value; message.value = ''; }})])] : form.value ? [
-          isMediaSource(form.value.src, form.value.tag, keepLegacy()) && (form.value.tag === 'iframe'
+          isMediaSource(form.value.src, form.value.tag, keepLegacy() || keepStyles()) && (form.value.tag === 'iframe'
             ? h('iframe', {src:form.value.src, title:form.value.frameOptions.title || 'Embedded media', sandbox:'', referrerpolicy:'no-referrer', tabindex:-1})
             : h(form.value.tag, {src:form.value.src, controls:true, preload:'metadata', style:{maxWidth:'100%'}})),
           h('label', ['Source', h('input', {type:'text', value:form.value.src, onInput:event => { form.value.src = event.target.value; }})]),

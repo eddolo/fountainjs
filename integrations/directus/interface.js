@@ -93,7 +93,7 @@ export default {
           note: '$t:interfaces.input-rich-text-html.keep_form_elements_note' } },
       { field: 'keepInlineStyles', name: '$t:interfaces.input-rich-text-html.keep_inline_styles', type: 'boolean',
         schema: { default_value: false }, meta: { interface: 'boolean', width: 'half',
-          note: 'Preserve supported text styles and keep stylesheet tags as source.' } },
+          note: 'Preserve supported inline styles and keep stylesheet tags as source.' } },
       { field: 'keepLegacyEmphasisTags', name: '$t:interfaces.input-rich-text-html.keep_legacy_emphasis_tags', type: 'boolean',
         schema: { default_value: false }, meta: { interface: 'boolean', width: 'half',
           note: '$t:interfaces.input-rich-text-html.keep_legacy_emphasis_tags_note' } }] };
@@ -116,7 +116,7 @@ export default {
         if (!formats.value.choices.length && !props.keepLegacyEmphasisTags && !protocols.value.length
           && !props.keepHtmlComments && !props.noContainerParagraphs && !props.keepWrapperElements
           && !props.keepLegacyAttributes && !props.keepFormElements && !props.keepInlineStyles) return defaultRuntime;
-        const nodes = { ...fieldSchema.nodes, ...(protocols.value.length && createImageNodes(protocols.value)) };
+        const nodes = { ...fieldSchema.nodes, ...createImageNodes(protocols.value, props.keepInlineStyles) };
         if (formats.value.choices.some(choice => choice.block)) Object.assign(nodes, withBlockFormats(nodes));
         if (props.keepInlineStyles) {
           Object.assign(nodes, withStyledContainers(nodes));
@@ -130,7 +130,8 @@ export default {
           nodes.html_container = directusContainerNode(props.keepWrapperElements, props.keepInlineStyles);
         if (props.keepLegacyAttributes || props.keepInlineStyles)
           Object.assign(nodes, createTableNodes(props.keepLegacyAttributes, props.keepInlineStyles));
-        if (props.keepLegacyAttributes) nodes.directus_media = createMediaNode(true);
+        if (props.keepLegacyAttributes || props.keepInlineStyles)
+          nodes.directus_media = createMediaNode(props.keepLegacyAttributes, props.keepInlineStyles);
         const marks = { ...fieldSchema.marks, link: createDirectusLink(protocols.value),
           ...(props.keepLegacyEmphasisTags && legacyEmphasisMarks), ...formats.value.marks,
           ...(props.keepFormElements && formLabelMarks) };

@@ -6,15 +6,38 @@ import { blockFormat, toggleBlockFormat } from '../integrations/directus/block-f
 // @ts-expect-error Standalone Directus interface code is JavaScript.
 import { inspectFieldHTML, serializeField } from '../integrations/directus/field-html.js';
 // @ts-expect-error Standalone Directus interface code is JavaScript.
-import { imageNodes, imageTarget, saveImage } from '../integrations/directus/images.js';
+import { createImageNodes, imageNodes, imageTarget, saveImage } from '../integrations/directus/images.js';
+// @ts-expect-error Standalone Directus interface code is JavaScript.
+import { withInlineStyleMarks } from '../integrations/directus/inline-styles.js';
 // @ts-expect-error Standalone Directus interface code is JavaScript.
 import { directusLink } from '../integrations/directus/links.js';
 // @ts-expect-error Standalone Directus interface code is JavaScript.
-import { mediaNode, parseMediaEmbed } from '../integrations/directus/media.js';
+import { createMediaNode, mediaNode, parseMediaEmbed } from '../integrations/directus/media.js';
 
 const schema = new Schema({ ...StarterKit.schema, marks: { ...StarterKit.schema.marks, link: directusLink },
   nodes: { ...StarterKit.schema.nodes, ...imageNodes, directus_media: mediaNode } });
 const image = '<img src="/assets/key.png" alt="Key">';
+const styledSchema = new Schema({ ...schema.spec,
+  marks: { ...schema.spec.marks, ...withInlineStyleMarks(schema.spec.marks) },
+  nodes: { ...schema.spec.nodes, ...createImageNodes([], true), directus_media: createMediaNode(false, true) } });
+
+it('keeps styles on positioned images without adding missing alt text or moving CSS to the link', () => {
+  const html = '<p>See <a href="/notes"><img style="width: 24px;" src="/assets/key.png"></a>.</p>';
+  expect(inspectFieldHTML(html, styledSchema)?.exact).toBe(true);
+  expect(inspectFieldHTML(html, schema)?.exact).toBe(false);
+  expect(inspectFieldHTML(html.replace('width: 24px;', 'background: url(/pixel);'), styledSchema)?.exact).toBe(false);
+});
+
+it('keeps iframe and native media styles with the same source-review rules as text styles', () => {
+  const frame = '<iframe style="border: 0px;" src="about:blank"></iframe>';
+  const video = '<video style="border: 1px solid;" width="280" controls=""><source src="/sample"></video>';
+  expect(inspectFieldHTML(frame + video, styledSchema)?.exact).toBe(true);
+  expect(parseMediaEmbed(video, false, true).directusMediaStyle).toBe('border: 1px solid;');
+  expect(parseMediaEmbed(video, false, false)).toBeFalsy();
+  expect(parseMediaEmbed(frame.replace('border: 0px;', 'background: url(/pixel);'), false, true)).toBeFalsy();
+  expect(inspectFieldHTML(frame.replace('src=', 'scrolling="no" src='), styledSchema)?.exact).not.toBe(true);
+  expect(inspectFieldHTML(video.replace('/sample', 'about:blank'), styledSchema)?.exact).not.toBe(true);
+});
 
 it('styles the inline image reached by a text selection and leaves the adjacent one alone', () => {
   const html = '<p>A' + image + ' B ' + image + ' C</p>';
@@ -32,10 +55,12 @@ it('styles the inline image reached by a text selection and leaves the adjacent 
 });
 
 it('preserves metadata on all three parts of a linked figure when the image drawer edits its caption and alt text', () => {
-  const html = '<figure class="plate"><a href="/notes"><img class="proof" title="Approved" src="/assets/key.png" alt="Key"></a>'
-    + '<figcaption data-kind="credit">Old credit</figcaption></figure>';
-  const { doc, exact } = inspectFieldHTML(html, schema);
-  expect(exact).toBe(true);
+  const html = '<figure class="plate" style="margin: 4px;"><a href="/notes">'
+    + '<img class="proof" style="width: 120px;" title="Approved" src="/assets/key.png" alt="Key"></a>'
+    + '<figcaption data-kind="credit" style="letter-spacing: 1px;">Old credit</figcaption></figure>';
+  const schema = styledSchema;
+  const { doc, output } = inspectFieldHTML(html, schema);
+  expect(output).toBe(html);
   const editor = createEditor({ schema: schema.spec, state: EditorState.create({ schema, doc, selection: new NodeSelection(doc, [0, 0]) }) });
   try {
     expect(saveImage(editor, imageTarget(editor), { src: '/assets/key.png', alt: 'Legend' }, 'New credit')).toBe(true);

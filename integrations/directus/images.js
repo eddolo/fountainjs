@@ -1,61 +1,76 @@
 import { NodeSelection, isSafeLinkHref, isSafeURL } from '../../src/index';
 import { getNodeAtPath } from '../../src/core/transaction/path';
 import { blockMetadata, isBlockMetadata, readBlockMetadata } from './block-formats';
+import { addInlineStyle, inlineStyle, readContainerStyle, readResidualStyle } from './inline-styles';
 
 const asset = 'directus_asset';
 const inlineAsset = 'directus_inline_asset';
 const figure = 'directus_figure';
 const caption = 'directus_caption';
-const isAsset = el => el?.matches('img[src][alt]') &&
-  el.getAttributeNames().every(name => ['src','alt','title','loading'].includes(name) || isBlockMetadata(name));
 const linkedImageSelector = 'a[href]:has(> img:only-child)';
-const linkedImage = (el, protocols) => el?.matches(linkedImageSelector) && el.childNodes.length === 1 &&
-  isAsset(el.firstElementChild) && isSafeLinkHref(el.getAttribute('href'), protocols);
-const isFigure = (el, protocols) => el?.matches('figure') && el.getAttributeNames().every(isBlockMetadata) && el.children.length === 2 &&
-  (isAsset(el.firstElementChild) || linkedImage(el.firstElementChild, protocols)) &&
-  el.lastElementChild.matches('figcaption') && el.lastElementChild.getAttributeNames().every(isBlockMetadata);
 
-const imageAttrs = el => ({ src:el.getAttribute('src'), alt:el.alt, title:el.getAttribute('title'), loading:el.getAttribute('loading'), ...readBlockMetadata(el, 'title') });
-const imageDOM = ({src, alt, title, loading, directusBlockAttrs}) => ['img', {...directusBlockAttrs, title, src, alt, loading}];
+export function createImageNodes(linkProtocols, keepStyles = false) {
+  const hasMetadata = (element, image = false) => element.getAttributeNames().every(name =>
+    isBlockMetadata(name) || (keepStyles && name === 'style' && readContainerStyle(element))
+    || (image && ['src','alt','title','loading'].includes(name)));
+  const isAsset = element => element?.matches(keepStyles ? 'img[src]' : 'img[src][alt]') && hasMetadata(element, true);
+  const isLinkedImage = element => element?.matches(linkedImageSelector) && element.childNodes.length === 1 &&
+    isAsset(element.firstElementChild) && isSafeLinkHref(element.getAttribute('href'), linkProtocols);
+  const isFigure = element => element?.matches('figure') && hasMetadata(element) && element.children.length === 2 &&
+    (isAsset(element.firstElementChild) || isLinkedImage(element.firstElementChild)) &&
+    element.lastElementChild.matches('figcaption') && hasMetadata(element.lastElementChild);
 
-const assetSpec = {
-  group:'block', atom:true, selectable:true,
-  attrs:{
-    directusBlockAttrs: blockMetadata,
-    src:{ validate: value => typeof value === 'string' && isSafeURL(value) },
-    alt:{ default:'', validate: value => typeof value === 'string' },
-    title:{ default:null, validate: value => value === null || typeof value === 'string' },
-    loading:{ default:null, validate: value => value === null || value === 'lazy' || value === 'eager' },
-  },
-  parseDOM:[{tag:'img[src]', getAttrs:el => isAsset(el) ? imageAttrs(el) : false}],
-  toDOM: node => imageDOM(node.attrs),
-};
-
-export const createImageNodes = linkProtocols => ({
-  [asset]: {
-    ...assetSpec,
-    linkProtocols,
-    attrs: { ...assetSpec.attrs,
-      href: { default:null, validate: value => value === null || isSafeLinkHref(value, linkProtocols) },
-      target: { default:null, validate: value => value === null || ['_blank','_self'].includes(value) },
-      rel: { default:null, validate: value => value === null || typeof value === 'string' },
+  const metadata = { directusBlockAttrs: blockMetadata, ...(keepStyles && { directusImageStyle: inlineStyle }) };
+  const readMetadata = (element, except) => ({
+    ...readBlockMetadata(element, except),
+    ...(keepStyles && { directusImageStyle: readResidualStyle(element) }),
+  });
+  const renderMetadata = attrs => addInlineStyle(attrs.directusBlockAttrs ?? {}, keepStyles && attrs.directusImageStyle);
+  const imageAttrs = element => ({
+    ...readBlockMetadata(element, 'title'),
+    ...(keepStyles && { directusImageStyle: readContainerStyle(element) }),
+    src:element.getAttribute('src'), alt:element.getAttribute('alt'), title:element.getAttribute('title'), loading:element.getAttribute('loading'),
+  });
+  const imageDOM = attrs => ['img', {...renderMetadata(attrs), title:attrs.title, src:attrs.src, alt:attrs.alt, loading:attrs.loading}];
+  const assetSpec = {
+    group:'block', atom:true, selectable:true,
+    attrs:{
+      ...metadata,
+      src:{ validate: value => typeof value === 'string' && isSafeURL(value) },
+      alt:{ default:'', validate: value => typeof value === 'string' || (keepStyles && value === null) },
+      title:{ default:null, validate: value => value === null || typeof value === 'string' },
+      loading:{ default:null, validate: value => value === null || value === 'lazy' || value === 'eager' },
     },
-    parseDOM: [...assetSpec.parseDOM, {tag:linkedImageSelector, getAttrs:el => linkedImage(el, linkProtocols) && {
-      ...imageAttrs(el.firstElementChild), href:el.getAttribute('href'), target:el.getAttribute('target'), rel:el.getAttribute('rel'),
-    }}],
-    toDOM: ({attrs}) => attrs.href ? ['a', {href:attrs.href,target:attrs.target,rel:attrs.rel}, imageDOM(attrs)] : imageDOM(attrs),
-  },
-  [inlineAsset]: { ...assetSpec, inline: true, group: 'inline' },
-  [figure]: {
-    group:'block', content:asset + ' ' + caption,
-    attrs: { directusBlockAttrs: blockMetadata },
-    parseDOM:[{tag:'figure',getAttrs:el => isFigure(el, linkProtocols) ? readBlockMetadata(el) : false}],
-    toDOM: node => ['figure',node.attrs.directusBlockAttrs ?? {},0],
-  },
-  [caption]: { content:'inline*', attrs: { directusBlockAttrs: blockMetadata },
-    parseDOM:[{tag:'figcaption',getAttrs:el => isFigure(el.parentElement, linkProtocols) ? readBlockMetadata(el) : false}],
-    toDOM:node => ['figcaption',node.attrs.directusBlockAttrs ?? {},0] },
-});
+    parseDOM:[{tag:'img[src]', getAttrs:element => isAsset(element) ? imageAttrs(element) : false}],
+    toDOM: node => imageDOM(node.attrs),
+  };
+  return {
+    [asset]: {
+      ...assetSpec,
+      linkProtocols,
+      attrs: { ...assetSpec.attrs,
+        href: { default:null, validate: value => value === null || isSafeLinkHref(value, linkProtocols) },
+        target: { default:null, validate: value => value === null || ['_blank','_self'].includes(value) },
+        rel: { default:null, validate: value => value === null || typeof value === 'string' },
+      },
+      parseDOM: [...assetSpec.parseDOM, {tag:linkedImageSelector, getAttrs:element => isLinkedImage(element) && {
+        ...imageAttrs(element.firstElementChild), href:element.getAttribute('href'), target:element.getAttribute('target'), rel:element.getAttribute('rel'),
+      }}],
+      toDOM: ({attrs}) => attrs.href ? ['a', {href:attrs.href,target:attrs.target,rel:attrs.rel}, imageDOM(attrs)] : imageDOM(attrs),
+    },
+    [inlineAsset]: { ...assetSpec, inline: true, group: 'inline' },
+    [figure]: {
+      group:'block', content:asset + ' ' + caption, attrs:metadata,
+      parseDOM:[{tag:'figure',getAttrs:element => isFigure(element) ? readMetadata(element) : false}],
+      toDOM: ({attrs}) => ['figure',renderMetadata(attrs),0],
+    },
+    [caption]: {
+      content:'inline*', attrs:metadata,
+      parseDOM:[{tag:'figcaption',getAttrs:element => isFigure(element.parentElement) ? readMetadata(element) : false}],
+      toDOM: ({attrs}) => ['figcaption',renderMetadata(attrs),0],
+    },
+  };
+}
 export const imageNodes = createImageNodes([]);
 
 export function selectedImageLink(doc, selection) {
@@ -110,7 +125,8 @@ export function saveImage(editor, target, attrs, captionText, inline = false) {
   const linkAttrs = { href: link?.href ?? null, target: link?.target ?? null, rel: link?.rel ?? null };
   const title = previous?.title ?? (!inline ? existingMark?.attrs.title : null) ?? null;
   const marks = target.inline ? target.image.marks : linkAttrs.href ? [schema.mark('link', linkAttrs)] : [];
-  const imageAttributes = { ...attrs, directusBlockAttrs: previous?.directusBlockAttrs, title };
+  const imageAttributes = { ...attrs, alt:previous?.alt === null && attrs.alt === '' ? null : attrs.alt,
+    directusBlockAttrs: previous?.directusBlockAttrs, directusImageStyle: previous?.directusImageStyle, title };
   const image = inline ? schema.node(inlineAsset, imageAttributes, [], undefined, marks)
     : schema.node(asset, { ...imageAttributes, ...linkAttrs });
   if (target.richCaption && captionText !== target.caption) return false;
