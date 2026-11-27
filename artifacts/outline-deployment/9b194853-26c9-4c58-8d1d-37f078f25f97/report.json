@@ -1,0 +1,311 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "43478503453e3b1fc52f394a4825c0ee8354073ad4f61de777376a4f10577de8",
+    "bundleSHA256": "12be8330fd2f621b51bfb021831a88412ea38a8daed96c4a022363d0d2f31c20",
+    "frontendSHA256": "cfa8f0972d27773e1af6b9b9761af770c340f13c7c4c60dfdb5651a08203b613",
+    "source": "c0f5ed1bf69711df68258b6d549bbe9a51d9c1bb",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "browser": "151.0.7922.34",
+  "emojiCaret": {
+    "fountain": {
+      "clicked": {
+        "text": "Existing reactions: 👍  ❔",
+        "offset": 6
+      },
+      "home": {
+        "text": "Existing reactions: ",
+        "offset": 0
+      }
+    },
+    "stock": {
+      "clicked": {
+        "text": "Existing reactions: 👍  ❔",
+        "offset": 6
+      },
+      "home": {
+        "text": "Existing reactions: ",
+        "offset": 0
+      }
+    }
+  },
+  "emoji": {
+    "builtInGlyphAndWorkspaceImage": true,
+    "authenticatedImageBytes": true,
+    "inlineLayoutAndHomeMatchStock": true,
+    "legacyTextPreserved": true,
+    "builtInInsertedByKeyboard": true,
+    "customInsertedByPointer": true,
+    "deletionUndoRedoObservedInStock": true,
+    "customId": "215b9c77-c1d3-4c6d-a7cf-e5854983fdda",
+    "stockReopenedNativeEmoji": true
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Saved Existing reactions: ",
+            "type": "text"
+          },
+          {
+            "type": "emoji",
+            "attrs": {
+              "data-name": "thumbs_up"
+            }
+          },
+          {
+            "text": " ",
+            "type": "text"
+          },
+          {
+            "type": "emoji",
+            "attrs": {
+              "data-name": "215b9c77-c1d3-4c6d-a7cf-e5854983fdda"
+            }
+          },
+          {
+            "text": " ",
+            "type": "text"
+          },
+          {
+            "type": "emoji",
+            "attrs": {
+              "data-name": "grey_question"
+            },
+            "content": [
+              {
+                "text": "legacy emoji text",
+                "type": "text"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Add reactions: ",
+            "type": "text"
+          },
+          {
+            "type": "emoji",
+            "attrs": {
+              "data-name": "rocket"
+            }
+          },
+          {
+            "text": " then ",
+            "type": "text"
+          },
+          {
+            "type": "emoji",
+            "attrs": {
+              "data-name": "215b9c77-c1d3-4c6d-a7cf-e5854983fdda"
+            }
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Other release notes.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Saved Existing reactions: ",
+            "type": "text"
+          },
+          {
+            "type": "emoji",
+            "attrs": {
+              "data-name": "thumbs_up"
+            }
+          },
+          {
+            "text": " ",
+            "type": "text"
+          },
+          {
+            "type": "emoji",
+            "attrs": {
+              "data-name": "215b9c77-c1d3-4c6d-a7cf-e5854983fdda"
+            }
+          },
+          {
+            "text": " ",
+            "type": "text"
+          },
+          {
+            "type": "emoji",
+            "attrs": {
+              "data-name": "grey_question"
+            },
+            "content": [
+              {
+                "text": "legacy emoji text",
+                "type": "text"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Add reactions: ",
+            "type": "text"
+          },
+          {
+            "type": "emoji",
+            "attrs": {
+              "data-name": "rocket"
+            }
+          },
+          {
+            "text": " then ",
+            "type": "text"
+          },
+          {
+            "type": "emoji",
+            "attrs": {
+              "data-name": "215b9c77-c1d3-4c6d-a7cf-e5854983fdda"
+            }
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Other release notes.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "AgyG8ZqmBgBEpIio4AUCBlNhdmVkIISkiKjgBUEBIIekiKjgBTMDBWVtb2ppKACG8ZqmBgcJZGF0YS1uYW1lAXcGcm9ja2V0h4bxmqYGBwYEAIbxmqYGCQYgdGhlbiCBhvGapgYJAQABwYbxmqYGCYbxmqYGEAEAAceG8ZqmBgmG8ZqmBhIDBWVtb2ppKACG8ZqmBhQJZGF0YS1uYW1lAXckMjE1YjljNzctYzFkMy00YzZkLWE3Y2YtZTU4NTQ5ODNmZGRhFaSIqOAFAAcBB2RlZmF1bHQDCXBhcmFncmFwaAcApIio4AUABgQApIio4AUBFEV4aXN0aW5nIHJlYWN0aW9uczogh6SIqOAFAQMFZW1vamkoAKSIqOAFFglkYXRhLW5hbWUBdwl0aHVtYnNfdXCHpIio4AUWBgQApIio4AUYASCHpIio4AUYAwVlbW9qaSgApIio4AUaCWRhdGEtbmFtZQF3JDIxNWI5Yzc3LWMxZDMtNGM2ZC1hN2NmLWU1ODU0OTgzZmRkYYekiKjgBRoGBACkiKjgBRwBIIekiKjgBRwDBWVtb2ppBwCkiKjgBR4GBACkiKjgBR8RbGVnYWN5IGVtb2ppIHRleHQoAKSIqOAFHglkYXRhLW5hbWUBdw1ncmV5X3F1ZXN0aW9uh6SIqOAFAAMJcGFyYWdyYXBoBwCkiKjgBTIGBACkiKjgBTMOQWRkIHJlYWN0aW9uczqHpIio4AUyAwlwYXJhZ3JhcGgHAKSIqOAFQgYEAKSIqOAFQxRPdGhlciByZWxlYXNlIG5vdGVzLgGG8ZqmBgEQBA=="
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Saved Existing reactions: ",
+              "type": "text"
+            },
+            {
+              "type": "emoji",
+              "attrs": {
+                "data-name": "thumbs_up"
+              }
+            },
+            {
+              "text": " ",
+              "type": "text"
+            },
+            {
+              "type": "emoji",
+              "attrs": {
+                "data-name": "215b9c77-c1d3-4c6d-a7cf-e5854983fdda"
+              }
+            },
+            {
+              "text": " ",
+              "type": "text"
+            },
+            {
+              "type": "emoji",
+              "attrs": {
+                "data-name": "grey_question"
+              },
+              "content": [
+                {
+                  "text": "legacy emoji text",
+                  "type": "text"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Add reactions: ",
+              "type": "text"
+            },
+            {
+              "type": "emoji",
+              "attrs": {
+                "data-name": "rocket"
+              }
+            },
+            {
+              "text": " then ",
+              "type": "text"
+            },
+            {
+              "type": "emoji",
+              "attrs": {
+                "data-name": "215b9c77-c1d3-4c6d-a7cf-e5854983fdda"
+              }
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Other release notes.",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}
