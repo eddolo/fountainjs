@@ -218,7 +218,7 @@
 .fountain-directus-table-control input { width: 3.5rem; padding: 0.25rem; border: 1px solid var(--theme--border-color); }
 .fountain-directus-table-control button { width: auto; padding-inline: 0.5rem; }
 .fountain-directus-field .fountain-editor table { border-collapse: collapse; }
-.fountain-directus-field .fountain-editor table[data-directus-grid] { width: 100%; table-layout: fixed; }
+.fountain-directus-field .fountain-editor table[data-directus-grid] { width: 100%; table-layout: fixed; margin-block: 1.5em; }
 .fountain-directus-field .fountain-editor :is(td, th) {
   position: relative; min-width: 25px; border: 1px solid var(--theme--form--field--input--border-color); padding: 0.3125rem; vertical-align: top;
 }

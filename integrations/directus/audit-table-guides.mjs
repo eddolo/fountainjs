@@ -38,6 +38,11 @@ export async function checkTableGuides({ api, collection, selectInterface, openI
       await page.keyboard.press('Space');
       await expect.poll(borders).toEqual(['dashed', 'dashed', 'dashed']);
       if (!stock) await expect(guides).toHaveAttribute('aria-pressed', 'true');
+      const layout = await editor.evaluate(root => {
+        const table = root.querySelector('table').getBoundingClientRect();
+        const notes = root.lastElementChild.getBoundingClientRect();
+        return { topInset: table.top - root.getBoundingClientRect().top, followingGap: notes.top - table.bottom };
+      });
       await expect(undo).toBeDisabled();
       await expect(save).toBeDisabled();
       await editor.screenshot({ path: join(out, side + '-guides.png') });
@@ -55,12 +60,13 @@ export async function checkTableGuides({ api, collection, selectInterface, openI
       await expect(cells.last()).toHaveText('Draft ready');
       await page.keyboard.press('Control+s');
       await expect.poll(() => body(id)).toBe(edited);
-      results[side] = { id, saved: await body(id) };
+      results[side] = { id, saved: await body(id), layout };
       await context.close();
       const fresh = await openItem(side, route(id));
       await expect(fresh.editor.locator('th')).toHaveCSS('border-top-style', 'none');
       await fresh.context.close();
     }
+    expect(results.fountain.layout).toEqual(results.stock.layout);
     await selectInterface('input-rich-text-html', options);
     const stock = await openItem('stock', route(results.fountain.id));
     await expect(stock.editor.locator('th')).toHaveAttribute('colspan', '2');
