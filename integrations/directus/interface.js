@@ -76,9 +76,11 @@ export default {
       }
       const linkRange = shallowRef(null);
       const fullscreen = shallowRef(false);
-      watch(() => [props.collection, props.primaryKey, props.field], () => { fullscreen.value = false; });
+      const visualAid = shallowRef(false);
+      watch(() => [props.collection, props.primaryKey, props.field], () => { fullscreen.value = false; visualAid.value = false; });
       watchEffect(() => {
         if (!canEdit.value || !incoming.value || !(props.toolbar ?? defaultToolbar).includes('fullscreen')) fullscreen.value = false;
+        if (!canEdit.value || !incoming.value || !props.toolbar?.includes('visualaid')) visualAid.value = false;
       });
       function openLink() {
         if (canEdit.value) linkRange.value = linkSelection(field.value?.editor);
@@ -139,6 +141,7 @@ export default {
       }
       return () => h('div', { class: ['fountain-directus-field', { 'fountain-directus-fullscreen': fullscreen.value }], ...options.attributes,
         'data-field-font': props.font,
+        'data-table-guides': visualAid.value || undefined,
         onClick: event => {
           if (canEdit.value && event.target.closest?.('.fountain-editor a[href] img')) event.preventDefault();
         },
@@ -172,7 +175,8 @@ export default {
         ] : incoming.value ? [
           !props.nonEditable && h(FieldToolbar, {
             key: JSON.stringify([props.collection, props.primaryKey, props.field]),
-            editor: field.value?.editor, buttons: props.toolbar, disabled: !canEdit.value, fullscreen: fullscreen.value,
+            editor: field.value?.editor, buttons: props.toolbar, disabled: !canEdit.value, fullscreen: fullscreen.value, visualAid: visualAid.value,
+            onVisualaid: () => { visualAid.value = !visualAid.value; nextTick(() => field.value?.focus()); },
             onFullscreen: () => { fullscreen.value = !fullscreen.value; nextTick(() => field.value?.focus()); },
             onRefocus: () => field.value?.focus(), onSource: openSource, onLink: openLink, onImage: openImage,
             onMedia: () => { if (canEdit.value) selectedMedia.value = mediaTarget(field.value?.editor); },
