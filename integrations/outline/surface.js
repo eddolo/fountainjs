@@ -21,6 +21,8 @@ import { createOutlineLinkControls } from './link-controls';
 import { setOutlineTogglePreferences } from './toggle-view';
 import { createOutlineMathControls } from './math-controls';
 import { createOutlineMentionControls } from './mention-controls';
+import { setOutlineEmojiResolver } from './emoji';
+import { createOutlineEmojiControls } from './emoji-controls';
 
 export const buildId = __FOUNTAIN_OUTLINE_BUILD__;
 const codeHighlight = createSyntaxHighlightPlugin({ lineNumbers: false });
@@ -41,7 +43,7 @@ function copyOutlineContent(node, newOutlineId) {
 /** Mount Fountain over an existing Outline document. The caller owns the room and connection. */
 export function mountOutlineRoom(host, { room, editable = false, connected = true, nonce, openComment, onCommentOrder, onBodyEmptyChange,
   uploadAttachment, getVideoDimensions, allowPdfPreviews = false, createBlockId, checklistVisibility, toggleVisibility,
-  searchDocuments, searchMentions, mentionActorId, highlightColors = [] }) {
+  searchDocuments, searchMentions, mentionActorId, resolveEmojiGlyph, searchEmoji, highlightColors = [] }) {
   const doc = readOutlineRoom(room);
   const origin = Symbol('fountain-outline');
   const untrackedOrigin = Symbol('fountain-outline-untracked');
@@ -233,6 +235,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   const editor = createEditor({ schema: outlineSchema.spec, editable: connected && editable,
     state: EditorState.create({ schema: outlineSchema, doc, plugins: [authorize, outlineSearch, codeHighlight, ...collaboration.plugins] }),
   });
+  setOutlineEmojiResolver(editor, resolveEmojiGlyph);
   const hiddenChecklists = new Set();
   setChecklistVisibilityPreferences(editor, checklistVisibility ?? {
     isHidden: id => hiddenChecklists.has(id),
@@ -257,6 +260,8 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     actorId: mentionActorId, createId: newOutlineId, search: searchMentions,
   });
   if (mentions) formatting.append(mentions.toggle);
+  const emojis = searchEmoji && createOutlineEmojiControls(owner, editor, fragment, () => view.focus(), searchEmoji);
+  if (emojis) formatting.append(emojis.toggle);
   const tableControls = createOutlineTableControls(owner, editor, () => view.focus());
   blockFormatting.append(tableControls.toggle);
   let destroyed = false;
@@ -321,6 +326,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     if (transaction.docChanged || transaction.selectionSet) links.refresh();
     if (transaction.docChanged || transaction.selectionSet) math.refresh();
     if (transaction.docChanged || transaction.selectionSet) mentions?.refresh(transaction);
+    if (transaction.docChanged || transaction.selectionSet) emojis?.refresh();
     if (transaction.docChanged || transaction.selectionSet) tableControls.refresh();
     if (transaction.docChanged || transaction.selectionSet) images.refresh();
     if (transaction.docChanged || transaction.selectionSet) attachments.refresh();
@@ -381,6 +387,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     links.refresh();
     math.refresh();
     mentions?.refresh();
+    emojis?.refresh();
     tableControls.refresh();
     images.refresh();
     attachments.refresh();
@@ -551,6 +558,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     unsubscribe();
     links.destroy();
     mentions?.destroy();
+    emojis?.destroy();
     search.destroy();
     onCommentOrder?.([]);
     view?.destroy();
@@ -658,6 +666,15 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
         color: inherit;
         background: color-mix(in srgb, var(--fountain-accent) 13%, transparent);
       }
+      [data-fountain-outline-build] .fountain-outline-emoji img {
+        display: inline-block;
+        inline-size: 1em;
+        block-size: 1em;
+        border-radius: 0;
+        object-fit: contain;
+        vertical-align: -.1em;
+      }
+      [data-fountain-outline-build] .fountain-outline-emoji-picker { margin-block: .5rem; }
       [data-fountain-outline-build] .fountain-outline-equation {
         align-items: center;
         margin-block: .5rem;
@@ -780,7 +797,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     `;
     owner.head.append(style);
     host.replaceChildren(status, formatting, blockFormatting, codeControls, comment, search.toggle, links.panel, math.panel,
-      ...(mentions ? [mentions.panel] : []), search.panel,
+      ...(mentions ? [mentions.panel] : []), ...(emojis ? [emojis.panel] : []), search.panel,
       tableControls.panel, images.file, images.panel, attachments.file, attachments.panel, videos.file, videos.panel, surface);
     view = new EditorView(surface, editor);
     view.dom.setAttribute('aria-label', 'Fountain document body');

@@ -100,6 +100,9 @@ if (mathWorkflow) assert.ok(mounted && !permissions && !comments && !createComme
 const mentionsWorkflow = process.argv.includes('--mentions');
 if (mentionsWorkflow) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation && !findAndReplace && !codeFences && !tables && !imagesWorkflow && !attachmentsWorkflow && !videosWorkflow && !checklistsWorkflow && !linksWorkflow && !noticesWorkflow && !togglesWorkflow && !mathWorkflow,
   'Use --mentions with an installed candidate in its own run');
+const emojiWorkflow = process.argv.includes('--emoji');
+if (emojiWorkflow) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation && !findAndReplace && !codeFences && !tables && !imagesWorkflow && !attachmentsWorkflow && !videosWorkflow && !checklistsWorkflow && !linksWorkflow && !noticesWorkflow && !togglesWorkflow && !mathWorkflow && !mentionsWorkflow,
+  'Use --emoji with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -353,7 +356,57 @@ try {
       sampleParagraph('Escalate to'), sampleParagraph('Names: a fallback remains.'), sampleParagraph('Other release notes.'),
     ],
   } });
-  const fixtureTemplate = codeTemplate || tableTemplate || checklistTemplate || toggleTemplate || mentionTemplate;
+  const sampleEmoji = (name, legacy) => ({ type: 'emoji', attrs: { 'data-name': name },
+    ...(legacy && { content: [sampleText(legacy)] }),
+  });
+  let customEmoji, emojiTemplate;
+  if (emojiWorkflow) {
+    report.stage = 'upload a workspace emoji and seed native Outline emoji';
+    const pixels = await author.page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 32;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#167768';
+      ctx.beginPath();
+      ctx.arc(16, 16, 15, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(9, 16);
+      ctx.lineTo(14, 21);
+      ctx.lineTo(23, 11);
+      ctx.stroke();
+      return canvas.toDataURL('image/png').split(',')[1];
+    });
+    const buffer = Buffer.from(pixels, 'base64');
+    const name = 'release-stamp.png', contentType = 'image/png';
+    const upload = await author.api('attachments.create', { preset: 'emoji', name, contentType, size: buffer.length });
+    assert.equal(upload.mode, 'post');
+    const uploadUrl = new URL(upload.uploadUrl, outline);
+    assert.equal(uploadUrl.origin, outline);
+    const uploaded = await author.context.request.post(uploadUrl.href, { multipart: {
+      ...upload.form, file: { name, mimeType: contentType, buffer },
+    } });
+    assert.ok(uploaded.ok(), 'Emoji upload returned HTTP ' + uploaded.status());
+    customEmoji = await author.api('emojis.create', { name: 'release_stamp', attachmentId: upload.attachment.id });
+    const source = await author.context.request.get(outline + '/api/emojis.redirect?id=' + customEmoji.id);
+    assert.ok(source.ok());
+    assert.deepEqual(await source.body(), buffer);
+    emojiTemplate = await author.api('templates.create', { title: 'Release emoji fixture', data: {
+      type: 'doc', content: [
+        { type: 'paragraph', content: [
+          sampleText('Existing reactions: '), sampleEmoji('thumbs_up'), sampleText(' '), sampleEmoji(customEmoji.id),
+          sampleText(' '), sampleEmoji('grey_question', 'legacy emoji text'),
+        ] },
+        sampleParagraph('Add reactions:'),
+        sampleParagraph('Other release notes.'),
+      ],
+    } });
+  }
+  const fixtureTemplate = codeTemplate || tableTemplate || checklistTemplate || toggleTemplate || mentionTemplate || emojiTemplate;
   const noticeFixture = [':::warning', '**Pause** the deployment.', '', '- Verify the release tag.', ':::', '',
     'Escalation details.', '', 'Other release notes.'].join('\n');
   const importedDisplay = String.raw`\frac{1}{2}`;
@@ -424,7 +477,103 @@ try {
     const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
-  if (mentionsWorkflow) {
+  if (emojiWorkflow) {
+    report.stage = 'open existing built-in, custom and legacy emoji in both editors';
+    expected = 'Other release notes.';
+    const stockUrl = new URL(document.url, outline);
+    const candidateUrl = new URL(stockUrl);
+    candidateUrl.searchParams.set('editor', 'fountain');
+    const actor = await signIn();
+    await Promise.all([author.page.goto(stockUrl.href), actor.page.goto(candidateUrl.href)]);
+    const stock = author.page.locator('.ProseMirror[contenteditable=true]').first();
+    const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    const body = fountain.locator('.fountain-editor');
+    const emoji = (root, id) => root.locator('[data-name="' + id + '"]');
+    async function expectImage(root, id) {
+      const img = emoji(root, id).locator('img');
+      await expect(img).toBeVisible();
+      await expect.poll(() => img.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
+    }
+    await expect(emoji(stock, 'thumbs_up')).toHaveText('👍');
+    await expect(emoji(body, 'thumbs_up')).toHaveText('👍');
+    await expect(emoji(body, 'grey_question')).toHaveText(await emoji(stock, 'grey_question').innerText());
+    await expectImage(body, customEmoji.id);
+    await expectImage(stock, customEmoji.id);
+    const glyph = await emoji(body, 'thumbs_up').boundingBox();
+    const image = await emoji(body, customEmoji.id).locator('img').boundingBox();
+    assert.ok(glyph && image && image.x > glyph.x && Math.abs(image.y - glyph.y) < 6,
+      'A workspace emoji should render on the same line as adjacent Unicode emoji');
+    const emojiNodes = block => block.content.filter(node => node.type === 'emoji');
+    const existing = emojiNodes((await read(author)).data.content[0]);
+    assert.deepEqual(existing, [sampleEmoji('thumbs_up'), sampleEmoji(customEmoji.id), sampleEmoji('grey_question', 'legacy emoji text')]);
+    const caretAt = page => page.evaluate(() => {
+      const selection = document.getSelection();
+      return { text: selection.anchorNode?.textContent, offset: selection.anchorOffset };
+    });
+    await body.locator('p').first().click();
+    const clicked = await caretAt(actor.page);
+    await actor.page.keyboard.press('Home');
+    const home = await caretAt(actor.page);
+    await stock.locator('p').first().click();
+    const stockClicked = await caretAt(author.page);
+    await author.page.keyboard.press('Home');
+    report.emojiCaret = { fountain: { clicked, home }, stock: { clicked: stockClicked, home: await caretAt(author.page) } };
+    assert.deepEqual(home, { text: 'Existing reactions: ', offset: 0 });
+    assert.deepEqual(report.emojiCaret.stock.home, home);
+    await actor.page.keyboard.insertText('Saved ');
+    await expect(stock.locator('p').first()).toContainText('Saved Existing reactions:');
+
+    report.stage = 'search and insert an Outline shortcode and a custom workspace emoji';
+    const destination = body.locator('p').nth(1);
+    const picker = fountain.getByRole('group', { name: 'Insert emoji' });
+    const search = picker.getByRole('combobox', { name: 'Find an emoji' });
+    const openPicker = () => fountain.getByRole('button', { name: 'Emoji', exact: true }).click();
+    await destination.click();
+    await actor.page.keyboard.press('End');
+    await actor.page.keyboard.insertText(' ');
+    await openPicker();
+    await expect(search).toBeFocused();
+    await search.fill('rocket');
+    const rocket = picker.getByRole('option', { name: /^rocket$/i });
+    await expect(rocket).toBeVisible();
+    await search.press('ArrowDown');
+    await expect(rocket).toHaveAttribute('aria-selected', 'true');
+    await search.press('Enter');
+    await expect(emoji(stock.locator('p').nth(1), 'rocket')).toHaveText('🚀');
+    await actor.page.keyboard.insertText(' then ');
+    await openPicker();
+    await search.fill(customEmoji.name);
+    const stamp = picker.getByRole('option', { name: customEmoji.name, exact: true });
+    await expect(stamp).toBeVisible();
+    await expect(stamp.locator('img')).toBeVisible();
+    await actor.page.screenshot({ path: join(out, 'fountain-outline-emoji-picker.png') });
+    await stamp.click();
+    await expect(picker).toBeHidden();
+    await expectImage(destination, customEmoji.id);
+    await expectImage(stock.locator('p').nth(1), customEmoji.id);
+    await actor.page.keyboard.press('Backspace');
+    await expect(emoji(stock.locator('p').nth(1), customEmoji.id)).toHaveCount(0);
+    await expect(emoji(destination, 'rocket')).toHaveText('🚀');
+    await actor.page.keyboard.press('Control+z');
+    await expectImage(destination, customEmoji.id);
+    await expectImage(stock.locator('p').nth(1), customEmoji.id);
+    await actor.page.keyboard.press('Control+Shift+z');
+    await expect(emoji(stock.locator('p').nth(1), customEmoji.id)).toHaveCount(0);
+    await actor.page.keyboard.press('Control+z');
+    await expectImage(destination, customEmoji.id);
+    await expect(picker).toBeHidden();
+    await actor.page.screenshot({ path: join(out, 'fountain-outline-emoji.png') });
+
+    report.stage = 'verify exact native emoji content and authenticated asset after persistence';
+    const inserted = [sampleEmoji('rocket'), sampleEmoji(customEmoji.id)];
+    await expect.poll(async () => emojiNodes((await read(author)).data.content[1]), { timeout: 30_000 }).toEqual(inserted);
+    assert.deepEqual(emojiNodes((await read(author)).data.content[0]), existing);
+    report.emoji = { builtInGlyphAndWorkspaceImage: true, authenticatedImageBytes: true, inlineLayoutAndHomeMatchStock: true,
+      legacyTextPreserved: true, builtInInsertedByKeyboard: true, customInsertedByPointer: true,
+      deletionUndoRedoObservedInStock: true, customId: customEmoji.id };
+    await actor.context.close();
+  } else if (mentionsWorkflow) {
     report.stage = 'open an existing native mention in both editors and confirm member access';
     expected = 'Other release notes.';
     const { sent } = await author.api('users.invite', { invites: [memberAccount].map(({ email, name, role }) =>
@@ -3105,6 +3254,14 @@ try {
       await expect(stock.locator('.mention[data-type=user][data-id="' + report.mentions.personTarget + '"]')).toHaveCount(3);
       await expect(stock.locator('.mention[data-type=document]')).toHaveAttribute('data-id', report.mentions.documentTarget);
       report.mentions.stockReopenedNativeMentions = true;
+    }
+    if (emojiWorkflow) {
+      const stock = reopened.page.locator('.ProseMirror');
+      await expect(stock.locator('[data-name=rocket]')).toHaveText('🚀');
+      const images = stock.locator('[data-name="' + report.emoji.customId + '"] img');
+      await expect(images).toHaveCount(2);
+      for (const image of await images.all()) await expect.poll(() => image.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+      report.emoji.stockReopenedNativeEmoji = true;
     }
     if (checklistsWorkflow) {
       const checkboxes = reopened.page.locator('.ProseMirror').getByRole('checkbox');

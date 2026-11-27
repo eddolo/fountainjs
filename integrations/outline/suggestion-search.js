@@ -3,7 +3,7 @@ let nextListId = 0;
 export function createOutlineSuggestionSearch(owner, search, choose, {
   inputLabel = 'Find an Outline document', listLabel = 'Outline documents', noResults = 'No matching documents.',
   errorMessage = 'Could not search Outline. You can still enter a link address.',
-  onUpdate,
+  onUpdate, showOnEmpty = false, renderIcon,
 } = {}) {
   const element = owner.createElement('div');
   element.className = 'fountain-outline-suggestion-search';
@@ -41,7 +41,9 @@ export function createOutlineSuggestionSearch(owner, search, choose, {
       option.id = list.id + '-' + index;
       option.setAttribute('role', 'option');
       option.setAttribute('aria-selected', 'false');
-      option.textContent = result.title;
+      const icon = renderIcon?.(result);
+      if (icon) option.append(icon, ' ');
+      option.append(result.title);
       if (result.kindLabel) {
         const kind = owner.createElement('small');
         kind.textContent = result.kindLabel;
@@ -68,7 +70,7 @@ export function createOutlineSuggestionSearch(owner, search, choose, {
   function requestResults(raw = input.value) {
     reset(false);
     const query = raw.trim();
-    if (!query && textbox === input) return;
+    if (!query && textbox === input && !showOnEmpty) return;
     status.textContent = 'Searching Outline…';
     const version = request;
     timer = setTimeout(async () => {

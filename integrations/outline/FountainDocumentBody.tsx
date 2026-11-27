@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from "uuid";
 import type { Doc } from "yjs";
 import type { CommentAnchor } from "@shared/editor/commands/comment";
 import FileHelper from "@shared/editor/lib/FileHelper";
+import { emojiMartToGemoji, loadEmojiData, snakeCase } from "@shared/editor/lib/emoji";
 import { AttachmentPreset, type ProsemirrorData } from "@shared/types";
 import Storage from "@shared/utils/Storage";
 import { LRUCache } from "@shared/utils/LRUCache";
@@ -103,6 +104,22 @@ export function FountainDocumentBody({
         createBlockId: uuidv4,
         toggleVisibility,
         highlightColors: presetColors,
+        resolveEmojiGlyph: async (name) => {
+          const glyphs = await loadEmojiData();
+          const shortcode = name.replace(/:/g, "");
+          return Object.hasOwn(glyphs, shortcode) ? glyphs[shortcode] : undefined;
+        },
+        searchEmoji: async (query) => {
+          type CustomEmoji = { id: string; name: string; url: string };
+          const [{ search }, { data }] = await Promise.all([
+            import("@shared/utils/emoji"),
+            client.post<{ data: CustomEmoji[] }>("/emojis.list", { query, limit: 15 }),
+          ]);
+          const customIds = new Set(data.map(({ id }) => id));
+          return search({ customEmojis: data, query }).slice(0, 15).map((item) => customIds.has(item.id)
+            ? { id: item.id, title: item.name }
+            : { id: snakeCase(emojiMartToGemoji[item.id] ?? item.id), title: item.name, glyph: item.value });
+        },
         mentionActorId: userId,
         searchMentions: async (query) => {
           type Named = { id: string; name: string };

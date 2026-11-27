@@ -11,6 +11,28 @@ import { OUTLINE_PASTE, applyOutlineTransaction, captureOutlineCaret, captureOut
 import { createOutlineCommentAnchor } from '../integrations/outline/comment-anchor.js';
 import baseline from '../artifacts/outline-stock/83d0e808-51fd-469a-832b-3d284f0cd22b/report.json';
 
+it('preserves legacy emoji children in Outline while exposing one inline atom', () => {
+  const nativeEmoji = { type: 'emoji', attrs: { 'data-name': 'thumbs_up' },
+    content: [{ type: 'text', text: 'older stored representation' }] };
+  const source = { type: 'doc', content: [{ type: 'paragraph', content: [
+    { type: 'text', text: 'Before ' }, nativeEmoji, { type: 'text', text: ' after' },
+  ] }] };
+  const doc: Node = readOutlineDocument(source);
+  const emoji = doc.child(0).child(1);
+  expect(emoji.type.spec.atom).toBe(true);
+  expect(emoji.childCount).toBe(0);
+  expect(emoji.textContent).toBe(':thumbs_up:');
+  expect(writeOutlineDocument(doc)).toEqual(source);
+
+  const editor = createEditor({ schema: outlineSchema.spec, state: EditorState.create({
+    schema: outlineSchema, doc, selection: Selection.cursor([0, 0], 7),
+  }) });
+  try {
+    expect(splitBlock(editor)).toBe(true);
+    expect(writeOutlineDocument(editor.state.doc).content[1].content[0]).toEqual(nativeEmoji);
+  } finally { editor.destroy(); }
+});
+
 it('round-trips native mention metadata and only projects safe destinations', () => {
   const source = { type: 'doc', content: [{ type: 'paragraph', content: [
     { type: 'mention', attrs: { type: 'document', label: 'Runbook', modelId: 'abc-123',

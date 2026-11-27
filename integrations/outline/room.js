@@ -349,7 +349,7 @@ function prepareTextReplacements(fragment, before, steps, commentKeys) {
 
 function assertInlineTransfer(value) {
   if (value.marks || value.content?.some(child => child.type !== 'text'
-    && (child.marks || !['image', 'math_inline', 'mention'].includes(child.type) && (child.type !== 'br' || child.attrs || child.content))))
+    && (child.marks || !['image', 'math_inline', 'mention', 'emoji'].includes(child.type) && (child.type !== 'br' || child.attrs || child.content))))
     throw new TypeError('The Outline block contains inline content this structural edit cannot preserve');
 }
 
@@ -662,7 +662,7 @@ export function prepareOutlineTransaction(room, transaction) {
     apply = prepareMathSource(fragment, before, mathEdit, selected, first.content[0]);
   } else if (['horizontal_rule', 'code_block', 'outline_attachment', 'outline_video', 'math_block'].includes(selected?.type.name))
     apply = prepareRangeProjection(fragment, before, transaction.doc, commentKeys);
-  else if (['hard_break', 'outline_image', 'inline_math', 'outline_mention'].includes(selected?.type.name)) {
+  else if (['hard_break', 'outline_image', 'inline_math', 'outline_mention', 'outline_emoji'].includes(selected?.type.name)) {
     const block = modelAt(before, first.path.slice(0, -1));
     const offset = inlineOffset(block, first.path.at(-1), 0);
     apply = prepareRangeProjection(fragment, before, transaction.doc, commentKeys, { block, offset }, { block, offset: offset + 1 });

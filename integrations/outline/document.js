@@ -6,6 +6,7 @@ import { OutlineChecklistView } from './checklist-view';
 import { OutlineToggleView } from './toggle-view';
 import { isOutlineMath, outlineMath } from './math';
 import { outlineMention } from './mention';
+import { outlineEmoji } from './emoji';
 
 const coreLink = CoreSchemaSpec.marks.link;
 const coreCode = CoreSchemaSpec.nodes.code_block;
@@ -63,6 +64,7 @@ export const outlineSchema = new Schema({
     ...CoreSchemaSpec.nodes,
     ...outlineMath,
     outline_mention: outlineMention,
+    outline_emoji: outlineEmoji,
     outline_image: outlineImage,
     outline_attachment: outlineAttachment,
     outline_video: outlineVideo,
@@ -157,7 +159,7 @@ const nodeNames = {
   attachment: 'outline_attachment', video: 'outline_video', checkbox_list: 'task_list', checkbox_item: 'task_item',
   container_notice: 'outline_notice', container_toggle: 'outline_toggle',
   math_inline: 'inline_math', math_block: 'math_block',
-  mention: 'outline_mention',
+  mention: 'outline_mention', emoji: 'outline_emoji',
 };
 const markNames = { strong: 'strong', em: 'em', underline: 'underline', strikethrough: 'strike',
   code_inline: 'code', link: 'link', highlight: 'highlight', comment: 'outline_comment' };
@@ -236,6 +238,18 @@ function importNode(input, path) {
     }).join('');
     return outlineSchema.node(type, { latex });
   }
+  if (type === 'outline_emoji') {
+    checkKeys(attrs, ['data-name'], path + '.attrs');
+    const children = input.content ?? [];
+    if (marks.length || !Array.isArray(children)) unsupported(path, 'unsupported emoji content');
+    const legacyText = children.map((child, index) => {
+      const at = path + '.content[' + index + ']';
+      checkKeys(child, ['type', 'text'], at);
+      if (child.type !== 'text' || typeof child.text !== 'string') unsupported(at, 'expected unmarked legacy emoji text');
+      return child.text;
+    }).join('');
+    return outlineSchema.node(type, { ...attrs, legacyText: legacyText || undefined });
+  }
   if (type === 'outline_image') {
     checkKeys(attrs, ['src', 'width', 'height', 'alt', 'source', 'layoutClass', 'title', 'marks'], path + '.attrs');
     const { marks: assetMarks, ...image } = attrs;
@@ -298,6 +312,11 @@ export function writeOutlineNode(node, path = 'doc', canonicalMarks = false) {
   if (type === 'mention') {
     checkDefaults(node.attrs, outlineMention.attrs, Object.keys(outlineMention.attrs), path);
     return { type, attrs: Object.fromEntries(Object.entries(node.attrs).filter(([, value]) => value !== undefined)) };
+  }
+  if (type === 'emoji') {
+    checkDefaults(node.attrs, outlineEmoji.attrs, Object.keys(outlineEmoji.attrs), path);
+    const { legacyText, ...attrs } = node.attrs;
+    return { type, attrs, ...(legacyText && { content: [{ type: 'text', text: legacyText }] }) };
   }
   if (type === 'image') {
     checkDefaults(node.attrs, outlineImage.attrs, Object.keys(outlineImage.attrs), path);
