@@ -51,6 +51,12 @@ In the field's **Interface** settings, **Font** sets the base typeface for unfor
 
 In Directus 12.7.0 and desktop Chromium, both editors displayed the same serif field font and saved identical HTML after applying 24 px Courier New across regular and bold text. Fountain reopened the stock item, resized just the bold word to 16 px, and retained the surrounding 24 px text through save and rollback. Stock reopened the result and saved a further edit. Reproduce it with `node integrations/directus/audit-stock.mjs --fonts` after building the extension. [Results and build identities](../../artifacts/directus-handover/90524d75-c099-4a87-a1db-40194e0c1558/report.json) · [Stock field](../../artifacts/directus-handover/90524d75-c099-4a87-a1db-40194e0c1558/stock-fonts.png) · [Fountain field](../../artifacts/directus-handover/90524d75-c099-4a87-a1db-40194e0c1558/fountain-fonts.png)
 
+### Text and background colors
+
+Enable **Foreground Color** or **Background Color** in the field toolbar. Select the words to change, open the picker and choose a swatch or enter a six-digit hex value. Clear the value in that picker to remove just that color. Formatting with unsupported CSS, including translucent colors and theme-variable references, goes through source review.
+
+In Directus 12.7.0 and desktop Chromium, stock and Fountain saved identical HTML for purple text on a yellow background across regular and bold 24 px text. Fountain reopened the stock item, removed only the bold word’s background, and applied a keyboard-entered custom color to a second paragraph with one-step undo and redo. Stock reopened the result and saved a further edit with the colors intact. Run `node integrations/directus/audit-stock.mjs --colors` after building the extension. [Results and build identities](../../artifacts/directus-handover/70db7ad4-d536-415c-a20a-3f9a8d3f4d65/report.json) · [Stock field](../../artifacts/directus-handover/70db7ad4-d536-415c-a20a-3f9a8d3f4d65/stock-colors.png) · [Fountain field](../../artifacts/directus-handover/70db7ad4-d536-415c-a20a-3f9a8d3f4d65/fountain-colors.png)
+
 ### Insert a date or time
 
 Enable **Insert Date/Time** in the field toolbar. Place the caret or select text, then choose **Date**, **Time**, **Date & Time** or **Localized**. The field inserts the current local date or time as editable text. **Localized** uses the author's Data Studio language.
