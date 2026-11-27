@@ -1,0 +1,296 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "7e86a3b5eea8454848752943d40ea71a85a0c63670faeb114a91927b42b8074f",
+    "bundleSHA256": "ca231f5d87900073d4bc259fde87738392619a6eaa15070c186cafb28d99175e",
+    "frontendSHA256": "9ec4dfa2b449f2e5af5dd0d58dd07bf37e6b13025275164006463cb7a6a79f42",
+    "source": "e91a181fcafdb4a057be67218d5d3f3cf9f3bc4b",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "browser": "151.0.7922.34",
+  "blockStyles": {
+    "headingConversionAndUndo": true,
+    "listConversionAndLift": true,
+    "inlineFormattingAndCommentPreserved": true,
+    "anchorsPreservedAfterRollback": true
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "ordered_list",
+        "attrs": {
+          "order": 1,
+          "listStyle": "number"
+        },
+        "content": [
+          {
+            "type": "list_item",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "text": "Publish the ",
+                    "type": "text"
+                  },
+                  {
+                    "text": "handoff",
+                    "type": "text",
+                    "marks": [
+                      {
+                        "type": "comment",
+                        "attrs": {
+                          "id": "76353996-267f-47f5-997f-df41767c1bb0",
+                          "draft": false,
+                          "userId": "6d8e01bc-ef0e-4245-9b3d-3bc6d1c93263",
+                          "resolved": false
+                        }
+                      },
+                      {
+                        "type": "strong"
+                      }
+                    ]
+                  },
+                  {
+                    "text": " on ",
+                    "type": "text"
+                  },
+                  {
+                    "text": "Friday",
+                    "type": "text",
+                    "marks": [
+                      {
+                        "type": "em"
+                      }
+                    ]
+                  },
+                  {
+                    "text": ".",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Keep this paragraph separate.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "ordered_list",
+        "attrs": {
+          "order": 1,
+          "listStyle": "number"
+        },
+        "content": [
+          {
+            "type": "list_item",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "text": "Publish the ",
+                    "type": "text"
+                  },
+                  {
+                    "text": "handoff",
+                    "type": "text",
+                    "marks": [
+                      {
+                        "type": "comment",
+                        "attrs": {
+                          "id": "76353996-267f-47f5-997f-df41767c1bb0",
+                          "draft": false,
+                          "userId": "6d8e01bc-ef0e-4245-9b3d-3bc6d1c93263",
+                          "resolved": false
+                        }
+                      },
+                      {
+                        "type": "strong"
+                      }
+                    ]
+                  },
+                  {
+                    "text": " on ",
+                    "type": "text"
+                  },
+                  {
+                    "text": "Friday",
+                    "type": "text",
+                    "marks": [
+                      {
+                        "type": "em"
+                      }
+                    ]
+                  },
+                  {
+                    "text": ".",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Keep this paragraph separate.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "BQGT2PajDQAAIAfsktGWDQAHAQdkZWZhdWx0AwdoZWFkaW5nBwDsktGWDQAGBADsktGWDQEGQ2hlY2tzKADsktGWDQAFbGV2ZWwBfQIoAOyS0ZYNAAljb2xsYXBzZWQBf4HsktGWDQABABIB0s2JmAoAAAIbw/iCmggAweyS0ZYNAOyS0ZYNCgEAKMHsktGWDQDD+IKaCAABACXB7JLRlg0Aw/iCmggpAQAnweyS0ZYNAMP4gpoITwEAKcHsktGWDQDD+IKaCHcBACXH7JLRlg0Aw/iCmgihAQMMb3JkZXJlZF9saXN0KADD+IKaCMcBBW9yZGVyAX0BKADD+IKaCMcBCWxpc3RTdHlsZQF3Bm51bWJlcgcAw/iCmgjHAQMJbGlzdF9pdGVtBwDD+IKaCMoBAwlwYXJhZ3JhcGgHAMP4gpoIywEGBADD+IKaCMwBDFB1Ymxpc2ggdGhlIIbD+IKaCNgBBnN0cm9uZwJ7fYbD+IKaCNkBEWNvbW1lbnQtLWw5UCtlazFVfHsiaWQiOiI3NjM1Mzk5Ni0yNjdmLTQ3ZjUtOTk3Zi1kZjQxNzY3YzFiYjAiLCJ1c2VySWQiOiI2ZDhlMDFiYy1lZjBlLTQyNDUtOWIzZC0zYmM2ZDFjOTMyNjMiLCJyZXNvbHZlZCI6ZmFsc2UsImRyYWZ0IjpmYWxzZX2Ew/iCmgjaAQdoYW5kb2ZmhsP4gpoI4QEGc3Ryb25nBG51bGyGw/iCmgjiARFjb21tZW50LS1sOVArZWsxVQRudWxshMP4gpoI4wEEIG9uIIbD+IKaCOcBAmVtAnt9hMP4gpoI6AEGRnJpZGF5hsP4gpoI7gECZW0EbnVsbITD+IKaCO8BAS4E/9ayPQAAIYfsktGWDQoDCXBhcmFncmFwaAcA/9ayPSEGBAD/1rI9Ih1LZWVwIHRoaXMgcGFyYWdyYXBoIHNlcGFyYXRlLgWT2PajDQEAIOyS0ZYNAQoT0s2JmAoBAALD+IKaCAEAxwH/1rI9AQAh"
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "text": "Checks",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "ordered_list",
+          "attrs": {
+            "order": 1,
+            "listStyle": "number"
+          },
+          "content": [
+            {
+              "type": "list_item",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "text": "Publish the ",
+                      "type": "text"
+                    },
+                    {
+                      "text": "handoff",
+                      "type": "text",
+                      "marks": [
+                        {
+                          "type": "comment",
+                          "attrs": {
+                            "id": "76353996-267f-47f5-997f-df41767c1bb0",
+                            "draft": false,
+                            "userId": "6d8e01bc-ef0e-4245-9b3d-3bc6d1c93263",
+                            "resolved": false
+                          }
+                        },
+                        {
+                          "type": "strong"
+                        }
+                      ]
+                    },
+                    {
+                      "text": " on ",
+                      "type": "text"
+                    },
+                    {
+                      "text": "Friday",
+                      "type": "text",
+                      "marks": [
+                        {
+                          "type": "em"
+                        }
+                      ]
+                    },
+                    {
+                      "text": ".",
+                      "type": "text"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Keep this paragraph separate.",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}
