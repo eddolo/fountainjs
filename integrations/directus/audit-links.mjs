@@ -113,6 +113,57 @@ export async function auditLinks({ side, api, collection, selectInterface, openI
   await expect.poll(async () => (await api(blankPath)).body).toContain(address);
   const insertedAtCaret = (await api(blankPath)).body;
   await empty.context.close();
+  const across = '<p>Read <strong>our</strong> guide</p><p>before Friday.</p>';
+  const marked = '<p>Read <a href="/guide"><strong>our</strong> guide</a></p><p><a href="/guide">before</a> Friday.</p>';
+  const renamed = '<p>Read <a href="/guide">this</a> Friday.</p>';
+  async function selectAcross({ editor, page }) {
+    await editor.scrollIntoViewIfNeeded();
+    const point = (locator, offset) => locator.evaluate((element, at) => {
+      const range = document.createRange();
+      range.setStart(element.firstChild, at);
+      range.collapse(true);
+      const { x, y, height } = range.getBoundingClientRect();
+      return { x: x + 0.1, y: y + height / 2 };
+    }, offset);
+    const end = await point(editor.locator('p').nth(1), 6);
+    const start = await point(editor.locator('strong'), 0);
+    await page.mouse.move(end.x, end.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x, start.y, { steps: 12 });
+    await page.mouse.up();
+    await expect.poll(() => page.evaluate(() => getSelection().toString().replace(/\n/g, ''))).toBe('our guidebefore');
+  }
+  let markedRoute, markedPath;
+  for (const changeLabel of [false, true]) {
+    const draft = await api('/items/' + collection, { method: 'POST', body: JSON.stringify({body: across}) });
+    const itemPath = '/items/' + collection + '/' + draft.id;
+    const itemRoute = '/admin/content/' + collection + '/' + draft.id;
+    const session = await openItem(side, itemRoute);
+    report.stage = side + (changeLabel ? ' replace a cross-paragraph link label' : ' link across paragraphs');
+    await selectAcross(session);
+    await action(session.page, 'Link', 'link').click();
+    const fields = drawer(session.page).getByRole('textbox');
+    await expect(fields.nth(1)).toHaveValue('our guidebefore');
+    await fields.first().fill('/guide');
+    if (changeLabel) await fields.nth(1).fill('this');
+    await drawer(session.page).getByText('New Tab', {exact:true}).click();
+    await apply(session.page);
+    await expect(session.editor.locator('a')).toHaveCount(changeLabel ? 1 : 2);
+    await action(session.page, 'Undo', 'undo').click();
+    await expect(session.editor.locator('a')).toHaveCount(0);
+    await expect(session.editor.locator('p')).toHaveText(['Read our guide','before Friday.']);
+    await action(session.page, 'Redo', 'redo').click();
+    await expect(session.editor.locator('a')).toHaveCount(changeLabel ? 1 : 2);
+    assert.equal((await api(itemPath)).body, across);
+    if (!changeLabel) {
+      await session.editor.screenshot({path:join(out, side + '-linked-paragraphs.png')});
+      markedRoute = itemRoute;
+      markedPath = itemPath;
+    }
+    await session.page.getByRole('button', {name:'Save', exact:true}).click();
+    await expect.poll(async () => (await api(itemPath)).body).toBe(changeLabel ? renamed : marked);
+    await session.context.close();
+  }
   let rollback;
   if (!stock) {
     await selectInterface('input-rich-text-html', { toolbar:['customLink'] });
@@ -128,6 +179,16 @@ export async function auditLinks({ side, api, collection, selectInterface, openI
     rollback = richHTML.replace('title="Team"', 'title="Directory"');
     await expect.poll(async () => (await api(formattedPath)).body).toBe(rollback);
     await restored.context.close();
+    const paragraphs = await openItem('stock', markedRoute);
+    await expect(paragraphs.editor.locator('a')).toHaveText(['our guide','before']);
+    await expect(paragraphs.editor.locator('a strong')).toHaveText('our');
+    await paragraphs.editor.locator('p').last().click();
+    await paragraphs.page.keyboard.press('End');
+    await paragraphs.page.keyboard.type(' Confirmed.');
+    await paragraphs.page.getByRole('button', {name:'Save', exact:true}).click();
+    await expect.poll(async () => (await api(markedPath)).body).toBe(marked.replace('Friday.', 'Friday. Confirmed.'));
+    await paragraphs.context.close();
   }
-  return { id, created, edited, removed, directoryItem: directory.id, richHTML, insertedAtCaret, rollback };
+  return { id, created, edited, removed, directoryItem: directory.id, richHTML, insertedAtCaret, rollback,
+    crossParagraph: { original: across, marked, renamed, stockEditAfterRollback: !stock } };
 }

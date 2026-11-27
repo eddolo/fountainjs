@@ -1,5 +1,6 @@
-import { NodeSelection, Selection, StarterKit, isSafeURL } from '../../src/index';
-import { getNodeAtPath } from '../../src/core/transaction/path';
+import { NodeSelection, RangeSelection, Selection, StarterKit, isSafeURL } from '../../src/index';
+import { comparePaths, getNodeAtPath } from '../../src/core/transaction/path';
+import { textPointToPosition } from '../../src/core/transaction/mapping';
 import { selectedImageLink } from './images';
 
 const link = StarterKit.schema.marks.link;
@@ -30,29 +31,55 @@ export const directusLink = {
 };
 
 const linkOf = node => node.marks.find(mark => mark.type.name === 'link');
+
+// Visit only the selected subtree. A text label cannot describe an atom
+// inside the selection, so never offer a replacement that would discard it.
+function textSegments(doc, selection) {
+  const { path, endPath, from, to } = selection;
+  const segments = [];
+  function visit(node, at, starts, ends) {
+    if (node.isText) {
+      segments.push({ node, path: at, from: starts ? from : 0, to: ends ? to : node.text.length });
+      return true;
+    }
+    if (node.type.spec.atom || node.type.spec.code || !node.type.spec.content) return false;
+    const first = starts ? path[at.length] : 0;
+    const last = ends ? endPath[at.length] : node.childCount - 1;
+    for (let i = first; i <= last; i++) {
+      if (!visit(node.child(i), [...at, i], starts && i === first, ends && i === last)) return false;
+    }
+    return true;
+  }
+  return visit(doc, [], true, true) && segments.length ? segments : null;
+}
+
 export function linkSelection(editor) {
   if (!editor?.editable) return null;
   const { doc, selection } = editor.state;
   if (selection.kind === 'node') return selectedImageLink(doc, selection);
   if (!['text', 'range'].includes(selection.kind)) return null;
-  const { path, endPath } = selection;
+  const projected = selection.kind === 'range' ? selection.textSelection : selection;
+  if (!projected) return null;
+  const { path, endPath } = projected;
+  if (!path.length || !endPath.length) return null;
+  if (selection.kind === 'range' && (textPointToPosition(doc, path, projected.from) !== selection.structuralFrom
+    || textPointToPosition(doc, endPath, projected.to) !== selection.structuralTo)) return null;
+  let segments = textSegments(doc, projected);
+  if (!segments) return null;
   const parentPath = path.slice(0, -1);
-  if (!path.length || path.length !== endPath.length || !parentPath.every((part, i) => part === endPath[i])) return null;
-  const parent = getNodeAtPath(doc, parentPath);
-  let first = path.at(-1), last = endPath.at(-1), from = selection.from, to = selection.to;
-  if (last >= parent.childCount || !parent.content.slice(first, last + 1).every(node => node.isText)) return null;
-  const mark = linkOf(parent.child(first));
-  if (mark && parent.content.slice(first, last + 1).every(node => linkOf(node)?.eq(mark))) {
+  const mark = linkOf(segments[0].node);
+  const active = mark && segments.every(({node}) => linkOf(node)?.eq(mark)) ? mark : null;
+  if (active && comparePaths(parentPath, endPath.slice(0, -1)) === 0) {
+    const parent = getNodeAtPath(doc, parentPath);
+    let first = path.at(-1), last = endPath.at(-1);
     const sameTextLink = node => node.isText && linkOf(node)?.eq(mark);
     while (first > 0 && sameTextLink(parent.child(first - 1))) first--;
     while (last + 1 < parent.childCount && sameTextLink(parent.child(last + 1))) last++;
-    from = 0;
-    to = parent.child(last).text.length;
+    segments = parent.content.slice(first, last + 1).map((node, i) => ({
+      node, path: [...parentPath, first + i], from: 0, to: node.text.length,
+    }));
   }
-  const runs = parent.content.slice(first, last + 1).map((node, i) =>
-    node.withText(node.text.slice(i === 0 ? from : 0, first + i === last ? to : undefined)));
-  return { doc, parent, parentPath, first, last, from, to, runs, text: runs.map(run => run.text).join(''),
-    active: mark && parent.content.slice(first, last + 1).every(node => linkOf(node)?.eq(mark)) ? mark : null };
+  return { doc, segments, selection, active, text: segments.map(({node,from,to}) => node.text.slice(from,to)).join('') };
 }
 
 export function writeLink(editor, range, attrs, label) {
@@ -71,23 +98,35 @@ export function writeLink(editor, range, attrs, label) {
     const transaction = editor.createTransaction().replaceNode(range.path, [updated]);
     return editor.dispatch(transaction.setSelection(new NodeSelection(transaction.doc, range.path)));
   }
-  const { parent, parentPath, first, last, from, to, text, runs } = range;
+  const { segments, text } = range;
+  const start = segments[0], end = segments.at(-1);
   const mark = attrs && editor.state.schema.mark('link', attrs);
-  const start = parent.child(first), end = parent.child(last);
-  const before = start.text.slice(0, from), after = end.text.slice(to);
-  const parts = before ? [start.withText(before)] : [];
-  if (label === text || !mark) {
-    for (const node of runs) {
-      if (!node.text) continue;
-      const marks = node.marks.filter(m => m.type.name !== 'link');
-      parts.push(node.withMarks(mark ? [mark, ...marks] : marks));
-    }
-  } else {
+  const tr = editor.createTransaction();
+  if (mark && label !== text) {
+    tr.replaceTextRange(start.path, start.from, end.path, end.to, label);
+    const inserted = getNodeAtPath(tr.doc, start.path);
+    const parts = [];
+    if (start.from) parts.push(inserted.withText(inserted.text.slice(0, start.from)));
+    const cursorPath = [...start.path.slice(0,-1), start.path.at(-1) + parts.length];
     parts.push(editor.state.schema.text(label, [mark]));
+    const suffix = inserted.text.slice(start.from + label.length);
+    if (suffix) parts.push(inserted.withText(suffix));
+    tr.replaceNode(start.path, parts).setSelection(Selection.cursor(cursorPath, label.length));
+  } else {
+    // Replace right to left so splitting a text run never shifts a pending path.
+    for (const {node,path,from,to} of [...segments].reverse()) {
+      if (from === to) continue;
+      const marks = node.marks.filter(m => m.type.name !== 'link');
+      const parts = [];
+      if (from) parts.push(node.withText(node.text.slice(0,from)));
+      parts.push(node.withText(node.text.slice(from,to)).withMarks(mark ? [mark,...marks] : marks));
+      if (to < node.text.length) parts.push(node.withText(node.text.slice(to)));
+      tr.replaceNode(path, parts);
+    }
+    const from = textPointToPosition(range.doc, start.path, start.from);
+    const to = textPointToPosition(range.doc, end.path, end.to);
+    const backward = range.selection.backward;
+    tr.setSelection(new RangeSelection(tr.doc, backward ? to : from, backward ? from : to));
   }
-  if (!parts.length) return false;
-  const cursor = Selection.cursor([...parentPath, first + parts.length - 1], parts.at(-1).text.length);
-  if (after) parts.push(end.withText(after));
-  const siblings = [...parent.content.slice(0, first), ...parts, ...parent.content.slice(last + 1)];
-  return editor.dispatch(editor.createTransaction().replaceNode(parentPath, [parent.copy(siblings)]).setSelection(cursor));
+  return editor.dispatch(tr);
 }
