@@ -1,0 +1,417 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "327976e59925bb302868bdfe38aebbd63eb83359d27b9d81ec57eee752f35b93",
+    "bundleSHA256": "c6f01abd649ee81ba627e8f57c35161aa6ed794c375f81da3deb6fd5fd4bc5f8",
+    "frontendSHA256": "899a00b899deaa482a75f4d2f1576551561acc8ee06b6b33bba36baa37d66717",
+    "source": "cc56d44e1ee3ee6ebfdf39cade0f6c9c44128af4",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "browser": "151.0.7922.34",
+  "checklists": {
+    "existingIdsPreserved": true,
+    "pointerAndKeyboardToggle": true,
+    "stockSawChecksLive": true,
+    "checkUndoRedo": true,
+    "splitProducesUncheckedItem": true,
+    "indentAndOutdent": true,
+    "newIdsWithoutStockEditor": true,
+    "stockReopenedNativeChecklist": true
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "checkbox_list",
+        "attrs": {
+          "id": "479fcb95-c7b7-4de4-8a0b-b7b8137dd96b"
+        },
+        "content": [
+          {
+            "type": "checkbox_item",
+            "attrs": {
+              "checked": true
+            },
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "text": "Prepare release",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "checkbox_item",
+            "attrs": {
+              "checked": false
+            },
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "text": "Publish release",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "checkbox_item",
+            "attrs": {
+              "checked": false
+            },
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "text": "Verify package",
+                    "type": "text"
+                  }
+                ]
+              },
+              {
+                "type": "checkbox_list",
+                "attrs": {
+                  "id": "2a5c7e61-340b-4253-bac9-09821eb4e765"
+                },
+                "content": [
+                  {
+                    "type": "checkbox_item",
+                    "attrs": {
+                      "checked": true
+                    },
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "text": "Check license",
+                            "type": "text"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "checkbox_list",
+        "attrs": {
+          "id": "1ee2e4db-31b5-4746-a51e-3b24d827c27b"
+        },
+        "content": [
+          {
+            "type": "checkbox_item",
+            "attrs": {
+              "checked": false
+            },
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "text": "Follow-on task",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Task notes remain.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "checkbox_list",
+        "attrs": {
+          "id": "479fcb95-c7b7-4de4-8a0b-b7b8137dd96b"
+        },
+        "content": [
+          {
+            "type": "checkbox_item",
+            "attrs": {
+              "checked": true
+            },
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "text": "Prepare release",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "checkbox_item",
+            "attrs": {
+              "checked": false
+            },
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "text": "Publish release",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "checkbox_item",
+            "attrs": {
+              "checked": false
+            },
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "text": "Verify package",
+                    "type": "text"
+                  }
+                ]
+              },
+              {
+                "type": "checkbox_list",
+                "attrs": {
+                  "id": "2a5c7e61-340b-4253-bac9-09821eb4e765"
+                },
+                "content": [
+                  {
+                    "type": "checkbox_item",
+                    "attrs": {
+                      "checked": true
+                    },
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "text": "Check license",
+                            "type": "text"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "checkbox_list",
+        "attrs": {
+          "id": "1ee2e4db-31b5-4746-a51e-3b24d827c27b"
+        },
+        "content": [
+          {
+            "type": "checkbox_item",
+            "attrs": {
+              "checked": false
+            },
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "text": "Follow-on task",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Task notes remain.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "Ahj8z+33CQAHAQdkZWZhdWx0Aw1jaGVja2JveF9saXN0BwD8z+33CQADDWNoZWNrYm94X2l0ZW0HAPzP7fcJAQMJcGFyYWdyYXBoBwD8z+33CQIGBAD8z+33CQMPUHJlcGFyZSByZWxlYXNlIQD8z+33CQEHY2hlY2tlZAGH/M/t9wkBAw1jaGVja2JveF9pdGVtBwD8z+33CRQDCXBhcmFncmFwaAcA/M/t9wkVBgQA/M/t9wkWDlZlcmlmeSBwYWNrYWdlh/zP7fcJFQMNY2hlY2tib3hfbGlzdAcA/M/t9wklAw1jaGVja2JveF9pdGVtBwD8z+33CSYDCXBhcmFncmFwaAcA/M/t9wknBgQA/M/t9wkoDUNoZWNrIGxpY2Vuc2UoAPzP7fcJJgdjaGVja2VkAXgoAPzP7fcJJQJpZAF3JDJhNWM3ZTYxLTM0MGItNDI1My1iYWM5LTA5ODIxZWI0ZTc2NSgA/M/t9wkUB2NoZWNrZWQBeSgA/M/t9wkAAmlkAXckNDc5ZmNiOTUtYzdiNy00ZGU0LThhMGItYjdiODEzN2RkOTZigfzP7fcJAAEAD4f8z+33CToDCXBhcmFncmFwaAcA/M/t9wlKBgQA/M/t9wlLElRhc2sgbm90ZXMgcmVtYWluLhLH2ctZAKH8z+33CRMDqMfZy1kCAXjB/M/t9wkB/M/t9wkUAQASgfzP7fcJAgEAFMf8z+33CQHH2ctZBAMNY2hlY2tib3hfaXRlbSgAx9nLWSwHY2hlY2tlZAF5BwDH2ctZLAMJcGFyYWdyYXBoBwDH2ctZLgYEAMfZy1kvD1B1Ymxpc2ggcmVsZWFzZcf8z+33CQD8z+33CToDDWNoZWNrYm94X2xpc3QoAMfZy1k/AmlkAXckMWVlMmU0ZGItMzFiNS00NzQ2LWE1MWUtM2IyNGQ4MjdjMjdiBwDH2ctZPwMNY2hlY2tib3hfaXRlbSgAx9nLWUEHY2hlY2tlZAF5BwDH2ctZQQMJcGFyYWdyYXBoBwDH2ctZQwYEAMfZy1lEDkZvbGxvdy1vbiB0YXNrAvzP7fcJAhMBOhDH2ctZAgADBCg="
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "checkbox_list",
+          "attrs": {
+            "id": "479fcb95-c7b7-4de4-8a0b-b7b8137dd96b"
+          },
+          "content": [
+            {
+              "type": "checkbox_item",
+              "attrs": {
+                "checked": true
+              },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "text": "Prepare release",
+                      "type": "text"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "checkbox_item",
+              "attrs": {
+                "checked": false
+              },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "text": "Publish release",
+                      "type": "text"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "checkbox_item",
+              "attrs": {
+                "checked": false
+              },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "text": "Verify package",
+                      "type": "text"
+                    }
+                  ]
+                },
+                {
+                  "type": "checkbox_list",
+                  "attrs": {
+                    "id": "2a5c7e61-340b-4253-bac9-09821eb4e765"
+                  },
+                  "content": [
+                    {
+                      "type": "checkbox_item",
+                      "attrs": {
+                        "checked": true
+                      },
+                      "content": [
+                        {
+                          "type": "paragraph",
+                          "content": [
+                            {
+                              "text": "Check license",
+                              "type": "text"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "checkbox_list",
+          "attrs": {
+            "id": "1ee2e4db-31b5-4746-a51e-3b24d827c27b"
+          },
+          "content": [
+            {
+              "type": "checkbox_item",
+              "attrs": {
+                "checked": false
+              },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "text": "Follow-on task",
+                      "type": "text"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Task notes remain.",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}
