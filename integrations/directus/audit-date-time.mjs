@@ -9,10 +9,22 @@ const formats = [
   ['locale', 'Localized'],
 ];
 const template = values => values.map((value, index) =>
-  '<p>' + formats[index][1] + ' — <strong>' + value + '</strong>.</p>').join('');
+  '<p>' + formats[index][1].replace('&', '&amp;') + ' — <strong>' + value + '</strong>.</p>').join('');
 
-export async function checkDateTime({ api, collection, selectInterface, openItem, out, report }) {
-  const results = report.dateTime = {};
+export async function checkDateTime(context) {
+  // A UK account on the browser's US locale makes using the wrong locale observable.
+  const account = await context.api('/users/me?fields=language');
+  const setLanguage = language => context.api('/users/me', { method: 'PATCH', body: JSON.stringify({ language }) });
+  await setLanguage('en-GB');
+  try {
+    await compareDateTime(context);
+  } finally {
+    await setLanguage(account.language);
+  }
+}
+
+async function compareDateTime({ api, collection, selectInterface, openItem, out, report }) {
+  const results = report.dateTime = { accountLanguage: 'en-GB' };
   const items = '/items/' + collection;
   const route = id => '/admin/content/' + collection + '/' + id;
   const value = async id => (await api(items + '/' + id)).body;
@@ -22,16 +34,21 @@ export async function checkDateTime({ api, collection, selectInterface, openItem
     await selectInterface(side === 'stock' ? 'input-rich-text-html' : 'fountain-rich-text-html',
       { toolbar: ['insertdatetime', 'undo', 'redo'] });
     const { page, context, editor } = await openItem(side, route(id));
+    const historyButton = name => side === 'stock'
+      ? page.locator('.wysiwyg .toolbar button').filter({ has: page.locator('[data-icon="' + name.toLowerCase() + '"]') })
+      : page.getByRole('group', { name: 'Rich text formatting' }).getByRole('button', { name, exact: true });
     for (const [index, [key, label, expected]] of formats.entries()) {
       report.stage = side + ' replace selected bold text with ' + label;
       const instant = await page.evaluate(day => new Date(2030, 2, day, 5, 6, 7).getTime(), index === 4 ? 10 : 9);
       await page.clock.setFixedTime(instant);
-      const stamp = expected ?? await page.evaluate(() => new Date().toLocaleString('en-US'));
+      const stamp = expected ?? await page.evaluate(() => new Date().toLocaleString('en-GB'));
       const slot = editor.locator('strong').nth(index);
       await slot.dblclick();
       if (side === 'stock') {
         await page.locator('.datetime-button').click();
         await page.getByText(label, { exact: true }).click();
+        // Data Studio can leave the stock menu over the next paragraph.
+        await page.keyboard.press('Escape');
       } else {
         const menu = page.getByRole('combobox', { name: 'Insert Date/Time' });
         await menu.selectOption(key);
@@ -39,9 +56,9 @@ export async function checkDateTime({ api, collection, selectInterface, openItem
       }
       await expect(slot).toHaveText(stamp);
       if (index === 0) {
-        await page.keyboard.press('Control+z');
+        await historyButton('Undo').click();
         await expect(slot).toHaveText('stamp');
-        await page.keyboard.press('Control+Shift+z');
+        await historyButton('Redo').click();
         await expect(slot).toHaveText(stamp);
       }
       values[index] = stamp;
