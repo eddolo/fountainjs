@@ -838,12 +838,14 @@ export function toggleMark(editor: Editor, markName: string): boolean {
   const segments = selectedTextSegments(state.doc, state.selection);
   if (!segments.length) return false;
   const activeAcrossRange = segments.every((segment) => segment.node.marks.some((mark) => mark.type === markType));
+  const existing = markType.spec.retainAttributesOnToggle && segments.find(segment => segment.node.marks.some(mark => mark.type === markType));
+  const markToApply = existing ? existing.node.marks.find(mark => mark.type === markType) : undefined;
   const primary = ranges[0] as Selection;
   const mapped = mapMarkRangeSelection(state.doc, primary.path, primary.from, primary.endPath, primary.to);
   const transaction = state.createTransaction();
   [...ranges].reverse().forEach(({ path, endPath, from, to }) => {
     if (activeAcrossRange) transaction.removeMarkRange(path, from, endPath, to, markType);
-    else transaction.addMarkRange(path, from, endPath, to, markType.create());
+    else transaction.addMarkRange(path, from, endPath, to, markToApply ?? markType.create());
   });
   preserveTextSelectionAfterMark(transaction, state.selection, mapped);
   editor.dispatch(transaction);

@@ -9,6 +9,7 @@ import { fieldFontOption } from './fonts';
 import { fieldColors } from './colors';
 import { buildFieldFormats, customFormatsOption } from './custom-formats';
 import { withBlockFormats } from './block-formats';
+import { legacyEmphasisMarks } from './legacy-emphasis';
 import { FountainDocumentField } from '../../src/vue';
 import { defaultToolbar, FieldToolbar, toolbarOption } from './toolbar';
 import { directusLink, linkSelection } from './links';
@@ -61,12 +62,15 @@ export default {
       { field: 'fountainMarks', name: 'Extension bindings', type: 'json',
         meta: { interface: 'input-code', options: { language: 'json' }, note: 'Map an enabled extension’s toolbar button to its inline mark or block container.' } },
     ], advanced: [{ field: 'softLength', name: '$t:soft_length', type: 'integer',
-      meta: { width: 'half', interface: 'input', options: { min: 1, placeholder: '255' } } }] };
+      meta: { width: 'half', interface: 'input', options: { min: 1, placeholder: '255' } } },
+      { field: 'keepLegacyEmphasisTags', name: '$t:interfaces.input-rich-text-html.keep_legacy_emphasis_tags', type: 'boolean',
+        schema: { default_value: false }, meta: { interface: 'boolean', width: 'half',
+          note: '$t:interfaces.input-rich-text-html.keep_legacy_emphasis_tags_note' } }] };
   },
   component: defineComponent({
     name: 'FountainDirectusHTML',
     props: { toolbar: Array, extensions: Array, fountainMarks: [Array, String], customFormats: [Array, String], font: String, folder: String, value: String, disabled: Boolean, nonEditable: Boolean, comparisonMode: Boolean, autoSwitchToDraft: Boolean,
-      comparisonSide: String, collection: String, primaryKey: [String, Number], field: String, softLength: Number },
+      comparisonSide: String, collection: String, primaryKey: [String, Number], field: String, softLength: Number, keepLegacyEmphasisTags: Boolean },
     emits: ['input', 'setFieldValue'],
     setup(props, { emit }) {
       const drawer = resolveComponent('v-drawer');
@@ -74,8 +78,9 @@ export default {
       const field = shallowRef(null);
       const canEdit = computed(() => !props.disabled && !props.nonEditable && !props.comparisonMode);
       const formats = computed(() => buildFieldFormats(props.customFormats, props.extensions, props.fountainMarks));
-      const runtime = computed(() => formats.value.choices.length
-        ? fieldRuntime({ ...fieldSchema, marks: { ...fieldSchema.marks, ...formats.value.marks },
+      const schemaKey = computed(() => JSON.stringify([formats.value.key, props.keepLegacyEmphasisTags]));
+      const runtime = computed(() => formats.value.choices.length || props.keepLegacyEmphasisTags
+        ? fieldRuntime({ ...fieldSchema, marks: { ...fieldSchema.marks, ...(props.keepLegacyEmphasisTags && legacyEmphasisMarks), ...formats.value.marks },
           nodes: { ...(formats.value.choices.some(choice => choice.block) ? withBlockFormats(fieldSchema.nodes) : fieldSchema.nodes), ...formats.value.nodes } })
         : defaultRuntime);
       // Directus echoes each input as HTML. Parsing our own echo can coalesce
@@ -86,13 +91,13 @@ export default {
       const reviewing = shallowRef(null);
       const accepted = shallowRef(null);
       const difference = computed(() => reviewing.value && changedRegion(props.value ?? '', fieldValue(reviewing.value.doc, reviewing.value.output) ?? ''));
-      watch([() => props.collection, () => props.primaryKey, () => props.field, () => props.value, () => formats.value.key, canEdit], () => {
+      watch([() => props.collection, () => props.primaryKey, () => props.field, () => props.value, schemaKey, canEdit], () => {
         accepted.value = null;
         reviewing.value = null;
       }, { flush: 'sync' });
       const incoming = computed(() => {
         if (props.comparisonMode) return null;
-        if (lastEmission?.key === formats.value.key && props.value === lastEmission.html) return lastEmission.doc;
+        if (lastEmission?.key === schemaKey.value && props.value === lastEmission.html) return lastEmission.doc;
         lastEmission = undefined;
         const result = projection.value;
         return result && (result.exact || accepted.value === result) ? result.doc.toJSON() : null;
@@ -167,7 +172,7 @@ export default {
         if (applying || !canEdit.value) return;
         const doc = runtime.value.schema.nodeFromJSON(value);
         const html = fieldValue(doc);
-        lastEmission = { html, doc: value, key: formats.value.key };
+        lastEmission = { html, doc: value, key: schemaKey.value };
         emit('input', html);
       }
       return () => h('div', { class: ['fountain-directus-field', { 'fountain-directus-fullscreen': fullscreen.value }], ...options.attributes,
@@ -213,7 +218,7 @@ export default {
             onMedia: () => { if (canEdit.value) selectedMedia.value = mediaTarget(field.value?.editor); },
           }),
           h(FountainDocumentField, {
-            key: formats.value.key, ref: field, config: runtime.value.config, options, modelValue: incoming.value, readOnly: !canEdit.value, 'onUpdate:modelValue': publish,
+            key: schemaKey.value, ref: field, config: runtime.value.config, options, modelValue: incoming.value, readOnly: !canEdit.value, 'onUpdate:modelValue': publish,
           }),
           remaining.value !== null && h('span', {
             class: ['fountain-directus-remaining', { warning: remaining.value < props.softLength * 0.1, danger: remaining.value < props.softLength * 0.05 }],

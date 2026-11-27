@@ -95,8 +95,13 @@ export function buildFieldFormats(raw, enabledExtensions = [], bindings = []) {
 // Links sit outside custom formats in the stock serializer.
 export function renderFormattedRuns(content, renderChild) {
   const isFormat = mark => mark.type.name.startsWith('directus_format_');
-  if (!content.some(child => child.marks.some(isFormat))) return renderFieldStyleRuns(content, renderChild);
-  const outer = node => node.marks.find(mark => mark.type.name === 'link') ?? node.marks.find(isFormat);
+  const hasFormats = content.some(child => child.marks.some(isFormat));
+  // An authored emphasis element can span several differently formatted runs.
+  const emphasis = node => node.marks[0]?.type.spec.attrs?.legacyTag ? node.marks[0] : undefined;
+  if (!hasFormats && !content.some(emphasis)) return renderFieldStyleRuns(content, renderChild);
+  const outer = node => emphasis(node) ?? (hasFormats
+    ? node.marks.find(mark => mark.type.name === 'link') ?? node.marks.find(isFormat)
+    : undefined);
   let html = '';
   for (let start = 0; start < content.length;) {
     const mark = outer(content[start]);
@@ -106,7 +111,11 @@ export function renderFormattedRuns(content, renderChild) {
       if (mark !== next && !(mark && next && mark.eq(next))) break;
       end++;
     }
-    const run = content.slice(start, end).map(node => mark ? node.withMarks(node.marks.filter(item => !item.eq(mark))) : node);
+    const run = content.slice(start, end).map(node => {
+      if (!mark) return node;
+      const index = node.marks.indexOf(outer(node));
+      return node.withMarks(node.marks.filter((_, i) => i !== index));
+    });
     const render = (child, index) => renderChild(child, start + index);
     const inner = renderFormattedRuns(run, render) ?? run.map(render).join('');
     html += mark ? renderDOMOutputSpec((mark.type.spec.toHTML ?? mark.type.spec.toDOM)(mark), inner) : inner;
