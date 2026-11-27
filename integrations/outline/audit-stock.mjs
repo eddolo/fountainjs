@@ -187,7 +187,9 @@ try {
     await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
     const body = fountain.locator('.fountain-editor p').last();
     await expect(body).toHaveText(expected);
-    await expect(fountain.locator('h2')).toHaveText('Checks');
+    const heading = fountain.locator('h2');
+    await expect(heading).toHaveText('Checks');
+    assert.equal(await heading.evaluate(node => getComputedStyle(node, '::before').content), 'none');
 
     report.stage = 'type in Fountain and observe the stock peer and persisted Outline record';
     const addition = ' Fountain verified the checklist.';

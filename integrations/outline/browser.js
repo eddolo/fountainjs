@@ -92,7 +92,12 @@ export async function mountOutlineEditor(host, { documentId, token, url, editabl
     });
     style = host.ownerDocument.createElement('style');
     if (nonce) style.nonce = nonce;
-    style.textContent = styles;
+    style.textContent = styles + `
+      [data-fountain-outline-build] .fountain-editor :is(h1, h2, h3, h4, h5, h6)::before {
+        /* Outline's document wrapper adds badges with more specific selectors. */
+        content: none !important;
+      }
+    `;
     host.ownerDocument.head.append(style);
     host.replaceChildren(status, surface);
     view = new EditorView(surface, editor);
