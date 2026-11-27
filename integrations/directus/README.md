@@ -394,7 +394,7 @@ Check the field’s existing interface options before switching it to Fountain.
 
 | Existing field configuration | Current migration status |
 | --- | --- |
-| `keepInlineStyles` | Open. Fountain handles the specific formatting described above. Projects relying on general inline-style preservation still need visual editing and round-trip support. |
+| `keepInlineStyles` | Partially verified. The workflow below covers styled text and stylesheet tags. General styling on lists, containers, tables, and media, plus CSS that references external resources, still needs migration work. |
 | `keepFormElements` | Verified for the form and editable label workflow below. Enable **Form Elements** to keep supported forms and loose controls in storage. |
 | `keepLegacyAttributes` | Verified for the table and iframe workflow below. Enable **Legacy Attributes** on a field that stores these attributes. |
 | `keepWrapperElements` | Verified for the nested layout workflow below. Enable **Layout Tags** to keep `div`, `aside`, `header`, `footer`, `nav` and `main`. |
@@ -428,3 +428,9 @@ In Directus 12.7.0 on desktop Chromium, both editors saved byte-identical HTML a
 With **Form Elements** enabled, supported forms and loose controls appear as inert placeholders in the editor. Authors can edit standalone label text in place. Use **Edit HTML source** to change the form or control itself. Forms with unsupported tags or attributes go through source review before a visual edit can rewrite their HTML.
 
 In Directus 12.7.0 on desktop Chromium, an author changed a loose input label, used undo and redo, and edited the surrounding paragraph. Both editors saved byte-identical HTML, including the existing form, default selection, submit destination and loose input. Stock reopened the Fountain item after rollback and saved a further paragraph edit with the form intact. Run `node integrations/directus/audit-stock.mjs --form-elements` after building the extension. [Build identities and saved HTML](../../artifacts/directus-handover/5b47124a-dbdf-44bb-8c73-eac3f7a0bf5b/report.json) · [Fountain after reopen](../../artifacts/directus-handover/5b47124a-dbdf-44bb-8c73-eac3f7a0bf5b/fountain-form-elements.png) · [Stock after reopen](../../artifacts/directus-handover/5b47124a-dbdf-44bb-8c73-eac3f7a0bf5b/stock-form-elements.png)
+
+### Preserve supported text styling and stylesheet source
+
+**Inline Styles** preserves supported declarations on paragraphs, headings, styled spans, links and common emphasis marks. The editor shows stored stylesheet contents as text. Source review protects input when the visual projection would change its stored HTML.
+
+In Directus 12.7.0 on desktop Chromium, both editors changed alignment from center to right, kept the paragraph's 40 px margin and saved byte-identical HTML. The saved item kept the heading's letter spacing, the colored span's white-space handling, and the print stylesheet. Stock reopened the Fountain result after rollback and saved another paragraph edit. Run `node integrations/directus/audit-stock.mjs --inline-styles` after building the extension. [Build identities and saved HTML](../../artifacts/directus-handover/34c45ab4-e44e-459f-8b5e-941b602fc162/report.json) · [Fountain after reopen](../../artifacts/directus-handover/34c45ab4-e44e-459f-8b5e-941b602fc162/fountain-inline-styles.png) · [Stock after reopen](../../artifacts/directus-handover/34c45ab4-e44e-459f-8b5e-941b602fc162/stock-inline-styles.png)

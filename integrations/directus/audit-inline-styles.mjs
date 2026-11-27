@@ -24,7 +24,7 @@ export async function checkInlineStyles({ api, collection, selectInterface, open
     await expect(editor.locator('style')).toHaveCount(0);
     await expect(editor.locator(stock ? '[data-style-tag] pre' : '.fountain-directus-stylesheet pre')).toHaveText(css);
     await expect(editor.locator('h2')).toHaveCSS('letter-spacing', '2px');
-    const notes = editor.getByText('Review notes.', { exact: true });
+    const notes = editor.locator('p').filter({ hasText: /^Review notes(?: confirmed)?\.$/ });
     await expect(notes).toHaveCSS('margin-left', '40px');
     await notes.click();
     if (stock) {
@@ -45,7 +45,7 @@ export async function checkInlineStyles({ api, collection, selectInterface, open
     await context.close();
 
     const reopened = await openItem(side, route(id));
-    await expect(reopened.editor.getByText('Review notes confirmed.', { exact: true })).toHaveCSS('margin-left', '40px');
+    await expect(reopened.editor.locator('p').filter({ hasText: /^Review notes confirmed\.$/ })).toHaveCSS('margin-left', '40px');
     await expect(reopened.editor.getByText('Budget', { exact: true })).toHaveCSS('white-space', 'pre-wrap');
     await reopened.editor.screenshot({ path: join(out, side + '-inline-styles.png') });
     results[side] = { id, saved: await read(id) };

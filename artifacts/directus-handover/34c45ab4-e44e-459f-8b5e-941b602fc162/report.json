@@ -1,0 +1,35 @@
+{
+  "passed": true,
+  "version": "12.7.0",
+  "revision": "3e3bdddd20bc5f80200452d2b1aad4e3029c95e4",
+  "image": "directus/directus@sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "source": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review.</p>",
+  "expected": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved.</p>",
+  "imageId": "sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "fieldInterface": "input-rich-text-html",
+  "browser": "151.0.7922.34",
+  "fountain": {
+    "buildId": "04b5e42dd930b714d83f8b1aaf970086f4053956f2d1a9d8e919a5715c7c84cf",
+    "bundleSHA256": "88e2d158e17db4426cd4772dfaf4a5e904722a868170d2374aa7e484557b00f8",
+    "repositoryHead": "45e582a7975c02b0f762737d89fef0d8e3d9f387"
+  },
+  "inlineStyles": {
+    "stock": {
+      "id": 2,
+      "saved": "<style media=\"print\">p { color: red; }</style><h2 style=\"letter-spacing: 2px;\">Release brief</h2><p style=\"text-align: right; margin-left: 40px;\">Review notes confirmed.</p><p><span style=\"color: rgb(255, 0, 0); white-space: pre-wrap;\">Budget</span></p><p>End.</p>"
+    },
+    "fountain": {
+      "id": 3,
+      "saved": "<style media=\"print\">p { color: red; }</style><h2 style=\"letter-spacing: 2px;\">Release brief</h2><p style=\"text-align: right; margin-left: 40px;\">Review notes confirmed.</p><p><span style=\"color: rgb(255, 0, 0); white-space: pre-wrap;\">Budget</span></p><p>End.</p>"
+    },
+    "rollback": {
+      "id": 3,
+      "saved": "<style media=\"print\">p { color: red; }</style><h2 style=\"letter-spacing: 2px;\">Release brief</h2><p style=\"text-align: right; margin-left: 40px;\">Review notes confirmed.</p><p><span style=\"color: rgb(255, 0, 0); white-space: pre-wrap;\">Budget</span></p><p>End. Reviewed.</p>"
+    }
+  },
+  "stage": "complete",
+  "editorChunk": {
+    "path": "/admin/assets/input-rich-text-html-BYwQ77hj.js",
+    "sha256": "edf141a4f2da3f48b12a590b78a32039579a6183cfa78632b33a6ed5f7aaf9f2"
+  }
+}
