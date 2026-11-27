@@ -2,6 +2,7 @@ import { computed, defineComponent, h, ref, resolveComponent } from 'vue';
 import { canRedo, canUndo, deleteSelection, indentListItem, isMarkActive, outdentListItem, redo, selectAll, setBlockType, toggleList, toggleMark, toggleQuote, undo } from '../../src/index';
 import { clipboardAction } from './clipboard';
 import { FieldTableControl } from './table-control';
+import { FieldDateTimeControl } from './date-time';
 import { canToggleCode, toggleFieldCode } from './code-block';
 import { selectedBlockPaths } from '../../src/core/block-range';
 import { alignmentChoices, alignmentKey, applyAlignment, selectedAlignmentBlocks } from './alignment';
@@ -117,6 +118,7 @@ actions.set('customPre', { label: 'Code block', icon: 'code_blocks', available: 
 actions.set('hr', { label: 'Horizontal rule', icon: 'horizontal_rule', run: insertHorizontalRule });
 actions.set('pagebreak', { label: 'Page break', icon: 'insert_page_break', run: insertPageBreak });
 actions.set('table', { label: 'Table' });
+actions.set('insertdatetime', { label: 'Insert Date/Time' });
 actions.set('removeformat', { label: 'Clear formatting', icon: 'format_clear', run: clearFormatting });
 actions.set('fullscreen', { label: 'Full screen', icon: 'zoom_out_map' });
 
@@ -149,6 +151,8 @@ export const FieldToolbar = defineComponent({
       if (!showToolbar.value || !keys.length || !state.value) return null;
       return h('div', { class: 'fountain-directus-toolbar', role: 'group', 'aria-label': 'Rich text formatting' },
         [...keys.map(key => {
+          if (key === 'insertdatetime') return h(FieldDateTimeControl, { key, editor: props.editor,
+            disabled: props.disabled, onRefocus: () => emit('refocus') });
           if (key === 'table') return h(FieldTableControl, { key, editor: props.editor, state: state.value,
             disabled: props.disabled, onRefocus: () => emit('refocus') });
           if (alignKeys.includes(key)) {
