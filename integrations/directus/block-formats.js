@@ -1,6 +1,7 @@
 import { selectedAlignmentBlocks } from './alignment';
 import { getNodeAtPath } from '../../src/core/transaction/path';
 import { SetBlockTypeStep } from '../../src/core/transaction/set-block-type-step';
+import { nodeRangeAtPath } from '../../src/core/transaction/mapping';
 
 const textTag = /^(p|h[1-6])$/;
 const fixed = ['class', 'title', 'lang'];
@@ -60,8 +61,16 @@ function tagOf(node) {
 }
 
 function eligible(editor, format) {
-  const { doc } = editor.state;
+  const { doc, selection } = editor.state;
   return selectedAlignmentBlocks(editor.state).filter(({ node, path }) => {
+    if (node.nodeSize === 2) {
+      // An untouched trailing paragraph is outside the formatting operation.
+      if (selection.kind === 'range') {
+        const inside = nodeRangeAtPath(doc, path).from + 1;
+        if (selection.anchor !== inside && selection.head !== inside) return false;
+      } else if (selection.kind !== 'text' || ![selection.path, selection.endPath].some(endpoint =>
+        endpoint.length === path.length + 1 && path.every((step, i) => endpoint[i] === step))) return false;
+    }
     if (format.tags.includes(tagOf(node))) return true;
     if (!format.convert) return false;
     // Stock Directus requires a paragraph at the start of each list item.
@@ -99,7 +108,7 @@ export function toggleBlockFormat(editor, format) {
       else meta[name] = value;
     }
     // Match the stock global attributes' registration order on new writes.
-    const ordered = [...fixed, ...Object.keys(meta).filter(key => key.startsWith('data-')), 'aria-label']
+    const ordered = ['class', 'lang', ...Object.keys(meta).filter(key => key.startsWith('data-')), 'aria-label', 'title']
       .filter(key => Object.hasOwn(meta, key)).map(key => [key, meta[key]]);
     const tag = !clear && format.convert ? format.tags[0] : tagOf(node);
     const attrs = { ...node.attrs, directusBlockAttrs: ordered.length ? Object.fromEntries(ordered) : undefined };

@@ -31,12 +31,18 @@ export async function checkBlockFormats({ api, collection, selectInterface, open
     await apply(side, page, 'Section lead');
     await expect(editor.locator('h2.section-lead strong')).toHaveText('update');
     await expect(editor.locator('h2.existing')).toHaveAttribute('lang', 'en');
-    await page.keyboard.press('Control+a');
+    await editor.locator('h2').click();
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Control+Shift+End');
+    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toMatch(/Dispatch update[\s\S]+For review/);
     await apply(side, page, 'For approval');
     await expect(editor.locator('[data-stage="review"]')).toHaveCount(2);
-    await page.keyboard.press('Control+z');
+    const history = action => side === 'stock'
+      ? page.locator('.wysiwyg .toolbar button').filter({ has: page.locator('[data-icon="' + action.toLowerCase() + '"]') })
+      : page.locator('.fountain-directus-toolbar').getByRole('button', { name: action, exact: true });
+    await history('Undo').click();
     await expect(editor.locator('[data-stage="review"]')).toHaveCount(0);
-    await page.keyboard.press('Control+Shift+z');
+    await history('Redo').click();
     await expect(editor.locator('[data-stage="review"]')).toHaveCount(2);
     await editor.locator('p').click();
     await editor.screenshot({ path: join(out, side + '-block-formats.png') });
