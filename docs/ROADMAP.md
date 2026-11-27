@@ -5,6 +5,7 @@ Updated 2026-11-27.
 **GitLab has passed local qualification.** The six gates passed on `1f16e1b0`, including two-node deployment and rollback. Physical mobile devices and hosted staging still need verification when those environments become available. [Final acceptance ledger](../integrations/gitlab/COMPATIBILITY_SUITE_PLAN.md#frozen-release-decision-for-gitlab-ce-1953).
 
 The **Directus Data Studio HTML field passed local qualification** on build `868171f`. The 57 desktop Chromium workflows cover HTML editing, media, revisions, draft autosave, version conflicts, permissions, restart, and rollback. Hosted staging, physical devices and entitled per-file rules still need verification. [Directus qualification and receipts](../integrations/directus/README.md#local-qualification-for-the-html-field)
+Work on the third flagship starts with Outline v1.13.0 and its native document and collaboration formats. [Pinned Outline integration baseline](../integrations/outline/README.md)
 Two authors in separate Data Studio forms also shared unsaved changes, saved both fields and handed off editing without moving the adjacent input. Stock reopened the same item after rollback. [Matched two-author results](../artifacts/directus-handover/1691696a-b484-428b-913d-b956f6d1f8c2/report.json).
 
 Directus field settings now preserve the [soft character limit](../integrations/directus/README.md#show-a-soft-character-limit) and support editing [legacy bold and italic HTML](../integrations/directus/README.md#preserve-legacy-bold-and-italic-html). Both workflows have matched saved HTML and stock reopening evidence.
@@ -1192,7 +1193,7 @@ and task workflow labs do not satisfy that requirement. GitLab integration has
 recorded real-service coverage for issue discussions, merge-request descriptions
 and wiki pages, including saving and reopening after restart. The [paired
 membership-removal audit](../integrations/gitlab/COMPATIBILITY_MODE_RETENTION_RESULTS.md)
-also verifies draft recovery against stock GitLab 19.5.3. The [final qualification index](../artifacts/gitlab-compatibility/final-1f16e1b0/qualification.json) links the local workflow, recovery and two-node deployment receipts. Physical devices and hosted staging remain open. Directus is the second integration in progress. Outline remains a candidate for the third.
+also verifies draft recovery against stock GitLab 19.5.3. The [final qualification index](../artifacts/gitlab-compatibility/final-1f16e1b0/qualification.json) links the local workflow, recovery and two-node deployment receipts. Physical devices and hosted staging remain open. The Directus HTML field has passed local qualification. Outline v1.13.0 is the third local integration target.
 
 ## Remaining parity work
 

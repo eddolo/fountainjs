@@ -1,0 +1,189 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdir, unlink, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { chromium, expect } from '@playwright/test';
+
+const revision = 'f1f5fd364842916af8c4996c75ee3bed3b30aad4';
+const images = {
+  outline: 'docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4',
+  postgres: 'postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73',
+  redis: 'redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe',
+  dex: 'ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86',
+};
+const id = randomUUID();
+const out = fileURLToPath(new URL('../../artifacts/outline-stock/' + id + '/', import.meta.url));
+const dexConfig = join(out, 'dex.json');
+const composeFile = join(out, 'compose.json');
+const report = { version: '1.13.0', revision, images, passed: false };
+const token = () => randomBytes(32).toString('hex');
+const password = token(), databasePassword = token(), oidcSecret = token(), secretKey = token(), utilsSecret = token();
+const email = 'editor@fountain-audit.example';
+const compose = (...args) => execFileSync('docker', ['compose', '-p', 'fountain-outline-' + id,
+  '-f', composeFile, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000 }).trim();
+
+async function freePort() {
+  const listener = createServer();
+  await new Promise((resolve, reject) => listener.once('error', reject).listen(0, '127.0.0.1', resolve));
+  const { port } = listener.address();
+  await new Promise((resolve, reject) => listener.close(error => error ? reject(error) : resolve()));
+  return port;
+}
+
+function redact(error) {
+  return [password, databasePassword, oidcSecret, secretKey, utilsSecret]
+    .reduce((message, secret) => message.replaceAll(secret, '[redacted]'), String(error))
+    .replace(/(\b(?:code|state|access_token)=)[^&\s"']+/gi, '$1[redacted]');
+}
+
+await mkdir(out, { recursive: true });
+let browser, started = false;
+try {
+  report.stage = 'provision a loopback-only stock deployment';
+  const outlinePort = await freePort();
+  const dexPort = await freePort();
+  const outline = 'http://127.0.0.1:' + outlinePort;
+  const issuer = 'http://127.0.0.1:' + dexPort + '/dex';
+  const hash = execFileSync('python', ['-c', 'import bcrypt,sys; print(bcrypt.hashpw(sys.stdin.buffer.read(), bcrypt.gensalt()).decode())'],
+    { input: password, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+  await writeFile(dexConfig, JSON.stringify({
+    issuer, storage: { type: 'memory' }, web: { http: '0.0.0.0:5556' },
+    oauth2: { responseTypes: ['code'], skipApprovalScreen: true },
+    enablePasswordDB: true,
+    staticClients: [{ id: 'outline', name: 'Outline', secret: oidcSecret, redirectURIs: [outline + '/auth/oidc.callback'] }],
+    staticPasswords: [{ email, hash, username: 'Release Editor', userID: id }],
+  }));
+  const settings = {
+    URL: outline, FORCE_HTTPS: 'false', SECRET_KEY: secretKey, UTILS_SECRET: utilsSecret,
+    DATABASE_URL: 'postgres://outline:' + databasePassword + '@postgres:5432/outline',
+    PGSSLMODE: 'disable', REDIS_URL: 'redis://redis:6379', FILE_STORAGE: 'local',
+    // Two cold browser sessions share one loopback address and load the full client.
+    RATE_LIMITER_REQUESTS: '4000',
+    OIDC_CLIENT_ID: 'outline', OIDC_CLIENT_SECRET: oidcSecret, OIDC_DISPLAY_NAME: 'Local Dex',
+    OIDC_AUTH_URI: issuer + '/auth', OIDC_TOKEN_URI: 'http://dex:5556/dex/token',
+    OIDC_USERINFO_URI: 'http://dex:5556/dex/userinfo',
+  };
+  await writeFile(composeFile, JSON.stringify({
+    services: {
+      postgres: { image: images.postgres, environment: {
+        POSTGRES_DB: 'outline', POSTGRES_USER: 'outline', POSTGRES_PASSWORD: databasePassword,
+      }, healthcheck: { test: ['CMD', 'pg_isready', '-U', 'outline', '-d', 'outline'], interval: '2s', timeout: '2s', retries: 30 },
+      volumes: ['pgdata:/var/lib/postgresql/data'] },
+      redis: { image: images.redis, healthcheck: { test: ['CMD', 'redis-cli', 'ping'], interval: '2s', timeout: '2s', retries: 30 } },
+      dex: { image: images.dex, command: ['dex', 'serve', '/etc/dex/audit.json'],
+        ports: ['127.0.0.1:' + dexPort + ':5556'],
+        volumes: [{ type: 'bind', source: dexConfig, target: '/etc/dex/audit.json', read_only: true }] },
+      outline: { image: images.outline, environment: settings, ports: ['127.0.0.1:' + outlinePort + ':3000'],
+        depends_on: { postgres: { condition: 'service_healthy' }, redis: { condition: 'service_healthy' } },
+        volumes: ['attachments:/var/lib/outline/data'] },
+    },
+    volumes: { pgdata: {}, attachments: {} },
+  }));
+  started = true;
+  compose('up', '--detach', '--pull', 'never');
+  async function ready() {
+    await expect.poll(async () => {
+      try { return (await fetch(outline + '/_health', { signal: AbortSignal.timeout(1500) })).status; }
+      catch { return 0; }
+    }, { timeout: 90_000 }).toBe(200);
+  }
+  await ready();
+  report.imageId = execFileSync('docker', ['inspect', '--format', '{{.Image}}', compose('ps', '-q', 'outline')],
+    { encoding: 'utf8' }).trim();
+  report.localSettings = { rateLimiterRequests: Number(settings.RATE_LIMITER_REQUESTS) };
+  browser = await chromium.launch({ headless: true });
+  report.browser = browser.version();
+  async function signIn() {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await context.route('**/*', route => [outline, new URL(issuer).origin].includes(new URL(route.request().url()).origin)
+      ? route.continue() : route.abort());
+    const page = await context.newPage();
+    await page.goto(outline + '/auth/oidc');
+    await page.locator('input[name=login], input[type=email]').first().fill(email);
+    await page.locator('input[type=password]').fill(password);
+    await page.locator('button[type=submit]').click();
+    await page.waitForURL(url => url.origin === outline && !url.pathname.startsWith('/auth/'));
+    const api = async (method, data = {}) => {
+      const csrf = (await context.cookies(outline)).find(cookie => cookie.name === 'csrfToken')?.value;
+      const response = await context.request.post(outline + '/api/' + method, {
+        headers: { 'x-api-version': '3', ...(csrf && { 'x-csrf-token': csrf }) }, data,
+      });
+      assert.ok(response.ok(), method + ' returned HTTP ' + response.status());
+      return (await response.json()).data;
+    };
+    const session = await api('auth.info');
+    assert.equal(session.user.email, email);
+    return { context, page, api, userId: session.user.id };
+  }
+
+  report.stage = 'sign in through the real OIDC flow';
+  const author = await signIn();
+  report.stage = 'create a collection and seed a document through the authenticated API';
+  const collection = await author.api('collections.create', { name: 'Engineering handoffs', permission: 'read_write' });
+  const document = await author.api('documents.create', {
+    title: 'Release handoff', text: '## Checks\n\nReady for review.', collectionId: collection.id, publish: true,
+  });
+  report.stage = 'edit the stock document and wait for persisted structured content';
+  await author.page.goto(new URL(document.url, outline).href);
+  const editor = author.page.locator('.ProseMirror[contenteditable=true]').filter({ hasText: 'Ready for review.' });
+  await editor.getByText('Ready for review.', { exact: true }).click();
+  await author.page.keyboard.press('End');
+  await author.page.keyboard.insertText(' Confirmed by the release owner.');
+  const expected = 'Ready for review. Confirmed by the release owner.';
+  await expect(editor.locator('p').last()).toHaveText(expected);
+  const read = async view => (await view.api('documents.info', { id: document.id })).document;
+  const hasEdit = async view => {
+    const saved = await read(view);
+    const paragraph = saved.data.content.at(-1);
+    return paragraph.type === 'paragraph' && paragraph.content.map(node => node.text).join('') === expected;
+  };
+  await expect.poll(() => hasEdit(author), { timeout: 30_000 }).toBe(true);
+  const beforeRestart = await read(author);
+  report.savedBeforeRestart = beforeRestart.data;
+  await author.context.close();
+
+  report.stage = 'restart Outline and reopen with a fresh authenticated session';
+  compose('restart', 'outline');
+  await ready();
+  const reopened = await signIn();
+  assert.equal(reopened.userId, author.userId);
+  const saved = await read(reopened);
+  report.savedAfterRestart = saved.data;
+  assert.equal(saved.collectionId, collection.id);
+  assert.deepEqual(saved.data, beforeRestart.data);
+  try {
+    await expect(reopened.page.getByRole('link', { name: 'Home', exact: true })).toBeVisible({ timeout: 15_000 });
+    const response = await reopened.page.goto(new URL(document.url, outline).href);
+    assert.equal(response?.status(), 200, 'Expected the saved document route to load');
+    await expect(reopened.page.locator('.ProseMirror p').filter({ hasText: expected })).toHaveText(expected, { timeout: 20_000 });
+  } catch (error) {
+    report.reopened = { path: new URL(reopened.page.url()).pathname,
+      text: await reopened.page.locator('body').innerText({ timeout: 1000 }).catch(() => '') };
+    await reopened.page.screenshot({ path: join(out, 'reopen-diagnostic.png'), timeout: 4000 }).catch(() => {});
+    throw error;
+  }
+  await reopened.page.screenshot({ path: join(out, 'reopened-stock.png') });
+  report.workflow = { authenticated: true, postRestart: true, content: saved.data };
+  report.stage = 'complete';
+  report.passed = true;
+} catch (error) {
+  report.error = redact(error);
+  if (started) {
+    try { report.logs = redact(compose('logs', '--tail', '18', 'outline', 'dex')); } catch { /* Startup may have failed before services were created. */ }
+  }
+} finally {
+  await browser?.close();
+  if (started) {
+    try { compose('down', '--volumes'); }
+    catch (error) { report.cleanupError = redact(error); report.passed = false; }
+  }
+  for (const temporary of [dexConfig, composeFile]) {
+    await unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error; });
+  }
+  await writeFile(join(out, 'report.json'), JSON.stringify(report, null, 2) + '\n');
+  console.log(JSON.stringify({ out, passed: report.passed, stage: report.stage, error: report.error, cleanupError: report.cleanupError }));
+  if (!report.passed) process.exitCode = 1;
+}
