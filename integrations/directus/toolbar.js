@@ -158,8 +158,10 @@ export const FieldToolbar = defineComponent({
     const showToolbar = computed(previous => !props.disabled || previous === true);
     return () => {
       const configured = (props.buttons ?? defaultToolbar).flatMap(key => key === 'ltr rtl' ? ['ltr', 'rtl'] : [key]);
-      const keys = [...new Set(configured)].filter(key => actions.has(key) || Object.hasOwn(alignmentChoices, key));
-      if (props.formats?.length) keys.push('styles');
+      const styles = (props.formats ?? []).filter(format => !format.button);
+      const contributed = new Map((props.formats ?? []).filter(format => format.button).map(format => [format.button, format]));
+      const keys = [...new Set(configured)].filter(key => actions.has(key) || Object.hasOwn(alignmentChoices, key) || contributed.has(key));
+      if (styles.length) keys.push('styles');
       const alignKeys = keys.filter(key => Object.hasOwn(alignmentChoices, key));
       if (!showToolbar.value || !keys.length || !state.value) return null;
       return h('div', { class: 'fountain-directus-toolbar', role: 'group', 'aria-label': 'Rich text formatting' },
@@ -167,7 +169,7 @@ export const FieldToolbar = defineComponent({
           if (key === 'styles') {
             const choices = [];
             let group, items;
-            for (const format of props.formats) {
+            for (const format of styles) {
               if (format.group && format.group !== group) {
                 items = [];
                 choices.push(h('optgroup', { label: format.group }, items));
@@ -175,12 +177,12 @@ export const FieldToolbar = defineComponent({
               group = format.group;
               (group ? items : choices).push(h('option', { value: format.name }, format.title));
             }
-            const active = props.formats.find(format => format.block ? blockFormatActive(props.editor, format.block) : isMarkActive(props.editor, format.name));
+            const active = styles.find(format => format.block ? blockFormatActive(props.editor, format.block) : isMarkActive(props.editor, format.name));
             return h('select', { key, 'aria-label': 'Styles', title: 'Styles', disabled: props.disabled, value: '',
               onChange: ({ currentTarget }) => {
                 const choice = currentTarget.value;
                 currentTarget.value = '';
-                const format = props.formats.find(format => format.name === choice);
+                const format = styles.find(format => format.name === choice);
                 if (props.disabled || !format) return;
                 if (format.block) toggleBlockFormat(props.editor, format.block);
                 else toggleMark(props.editor, choice);
@@ -228,7 +230,11 @@ export const FieldToolbar = defineComponent({
             }, [h('option', { value: '', disabled: true }, 'Alignment'),
               ...alignKeys.map(value => h('option', { key: value, value }, alignmentChoices[value]))]);
           }
-          const action = actions.get(key);
+          const binding = contributed.get(key);
+          const action = binding ? {
+            label: binding.title, icon: 'extension', pressed: editor => isMarkActive(editor, binding.name),
+            run: editor => toggleMark(editor, binding.name),
+          } : actions.get(key);
           const pressed = key === 'fullscreen' ? props.fullscreen : key === 'visualaid' ? props.visualAid : action.pressed?.(props.editor, structures.value);
           return h('button', {
             key, type: 'button', title: action.label, 'aria-label': action.label,

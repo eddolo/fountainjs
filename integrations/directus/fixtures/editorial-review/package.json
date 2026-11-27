@@ -1,0 +1,12 @@
+{
+  "name": "directus-extension-editorial-review",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "directus:extension": {
+    "type": "richtext",
+    "host": "12.7.0",
+    "path": "index.js",
+    "source": "index.js"
+  }
+}

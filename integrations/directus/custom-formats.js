@@ -52,7 +52,7 @@ function inlineSpec(entry) {
   };
 }
 
-export function buildFieldFormats(raw) {
+export function buildFieldFormats(raw, enabledExtensions = []) {
   let entries = raw;
   if (typeof raw === 'string') {
     try { entries = JSON.parse(raw); } catch { entries = []; }
@@ -64,11 +64,14 @@ export function buildFieldFormats(raw) {
       entry.items.forEach((child, index) => add(child, name + '_' + index, entry.title));
       return;
     }
+    const button = entry.extensionButton;
+    if (button !== undefined && (typeof button !== 'string' || !/^[a-z0-9-]+:[a-z0-9-]+$/.test(button)
+      || !enabledExtensions?.includes(button.split(':')[0]) || choices.some(choice => choice.button === button))) return;
     const spec = inlineSpec(entry);
     if (spec) {
       marks[name] = spec;
-      choices.push({ name, title: entry.title, group });
-    } else {
+      choices.push({ name, title: entry.title, group, button });
+    } else if (button === undefined) {
       const block = blockFormat(entry);
       if (block) choices.push({ name, title: entry.title, group, block });
     }

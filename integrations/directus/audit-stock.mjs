@@ -35,6 +35,7 @@ import { checkCodeBlocks, checkEmptyCode } from './audit-code-block.mjs';
 import { checkMediaFormats } from './audit-media-formats.mjs';
 import { checkBlockFormats, checkTableFormats } from './audit-block-formats.mjs';
 import { checkCustomFormats } from './audit-custom-formats.mjs';
+import { checkContributedMark } from './audit-contributed-mark.mjs';
 import { checkTableGuides } from './audit-table-guides.mjs';
 import { checkColors } from './audit-colors.mjs';
 import { checkFonts } from './audit-fonts.mjs';
@@ -60,6 +61,7 @@ const clipboardOnly = process.argv.includes('--clipboard');
 const codeBlocksOnly = process.argv.includes('--code-blocks');
 const emptyCodeOnly = process.argv.includes('--empty-code');
 const mediaFormatsOnly = process.argv.includes('--media-formats');
+const contributedOnly = process.argv.includes('--contributed-mark');
 const tableFormatsOnly = process.argv.includes('--table-formats');
 const blockFormatsOnly = process.argv.includes('--block-formats');
 const customFormatsOnly = process.argv.includes('--custom-formats');
@@ -93,7 +95,8 @@ const normalizationOnly = process.argv.includes('--normalization');
 const runPaired = process.argv.includes('--paired');
 const mediaOnly = process.argv.includes('--media');
 const embedOnly = process.argv.includes('--media-embed');
-const paired = mediaFormatsOnly || tableFormatsOnly || blockFormatsOnly || customFormatsOnly || tableGuidesOnly || colorsOnly || fontsOnly || dateTimeOnly || textEntitiesOnly || emptyCodeOnly || codeBlocksOnly || tableSelectionOnly || tablesOnly || clipboardOnly || pageBreakOnly || directionOnly || alignmentOnly || listDepthOnly || embedOnly || mediaOnly || autoDraftOnly || normalizationOnly || fullscreenOnly || clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly || runPaired;
+const paired = contributedOnly || mediaFormatsOnly || tableFormatsOnly || blockFormatsOnly || customFormatsOnly || tableGuidesOnly || colorsOnly || fontsOnly || dateTimeOnly || textEntitiesOnly || emptyCodeOnly || codeBlocksOnly || tableSelectionOnly || tablesOnly || clipboardOnly || pageBreakOnly || directionOnly || alignmentOnly || listDepthOnly || embedOnly || mediaOnly || autoDraftOnly || normalizationOnly || fullscreenOnly || clearOnly || dividersOnly || twoAuthorsOnly || versionsOnly || revisionsOnly || assetAccessOnly || linkedImagesOnly || toolbarOnly || inlineOnly || presetsOnly || imagesOnly || linksOnly || sourceOnly || quoteOnly || structureOnly || runPaired;
+const fixture = fileURLToPath(new URL('./fixtures/editorial-review/', import.meta.url));
 const extension = fileURLToPath(new URL('../../artifacts/directus-extension/', import.meta.url));
 const candidate = paired ? JSON.parse(await readFile(join(extension,'identity.json'),'utf8')) : null;
 const out = fileURLToPath(new URL('../../artifacts/directus-'+(paired?'handover':'stock')+'/' + id + '/', import.meta.url));
@@ -108,6 +111,7 @@ try {
     '--publish', '127.0.0.1::8055', '-e', 'SECRET', '-e', 'ADMIN_EMAIL', '-e', 'ADMIN_PASSWORD',
     '-e', 'TELEMETRY=false', '-e', 'DB_CLIENT=sqlite3', '-e', 'DB_FILENAME=/directus/database/audit.sqlite',
     ...(twoAuthorsOnly || runPaired ? ['-e','WEBSOCKETS_ENABLED=true'] : []),
+    ...(contributedOnly || runPaired ? ['--mount', 'type=bind,src='+fixture+',dst=/directus/extensions/directus-extension-editorial-review,readonly'] : []),
     ...(paired ? ['--mount','type=bind,src='+extension+',dst=/directus/extensions/directus-extension-fountain-html,readonly'] : []), pin.image);
   function publishedOrigin() {
     const port = docker('port', container, '8055/tcp').match(/^127\.0\.0\.1:(\d+)$/u);
@@ -381,6 +385,7 @@ try {
       await checkClipboard({ api, collection, selectInterface, openItem, out, report });
       await checkCodeBlocks({ api, collection, selectInterface, openItem, out, report });
       await checkMediaFormats({ api, collection, selectInterface, openItem, out, report });
+      await checkContributedMark({ api, collection, selectInterface, openItem, out, report });
       await checkTableFormats({ api, collection, selectInterface, openItem, out, report });
       await checkBlockFormats({ api, collection, selectInterface, openItem, out, report });
       await checkCustomFormats({ api, collection, selectInterface, openItem, out, report });
@@ -460,7 +465,8 @@ try {
       await checkAutoDraft({ api, collection, selectInterface, openItem, out, report });
     }
   }
-  if (mediaFormatsOnly) await checkMediaFormats({ api, collection, selectInterface, openItem, out, report });
+  if (contributedOnly) await checkContributedMark({ api, collection, selectInterface, openItem, out, report });
+  else if (mediaFormatsOnly) await checkMediaFormats({ api, collection, selectInterface, openItem, out, report });
   else if (tableFormatsOnly) await checkTableFormats({ api, collection, selectInterface, openItem, out, report });
   else if (blockFormatsOnly) await checkBlockFormats({ api, collection, selectInterface, openItem, out, report });
   else if (customFormatsOnly) await checkCustomFormats({ api, collection, selectInterface, openItem, out, report });

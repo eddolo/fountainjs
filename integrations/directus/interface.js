@@ -45,7 +45,7 @@ export default {
   options: [toolbarOption, fieldFontOption, customFormatsOption],
   component: defineComponent({
     name: 'FountainDirectusHTML',
-    props: { toolbar: Array, customFormats: [Array, String], font: String, folder: String, value: String, disabled: Boolean, nonEditable: Boolean, comparisonMode: Boolean, autoSwitchToDraft: Boolean,
+    props: { toolbar: Array, extensions: Array, customFormats: [Array, String], font: String, folder: String, value: String, disabled: Boolean, nonEditable: Boolean, comparisonMode: Boolean, autoSwitchToDraft: Boolean,
       comparisonSide: String, collection: String, primaryKey: [String, Number], field: String },
     emits: ['input', 'setFieldValue'],
     setup(props, { emit }) {
@@ -53,7 +53,7 @@ export default {
       const button = resolveComponent('v-button');
       const field = shallowRef(null);
       const canEdit = computed(() => !props.disabled && !props.nonEditable && !props.comparisonMode);
-      const formats = computed(() => buildFieldFormats(props.customFormats));
+      const formats = computed(() => buildFieldFormats(props.customFormats, props.extensions));
       const runtime = computed(() => formats.value.choices.length
         ? fieldRuntime({ ...fieldSchema, marks: { ...fieldSchema.marks, ...formats.value.marks },
           nodes: formats.value.choices.some(choice => choice.block) ? withBlockFormats(fieldSchema.nodes) : fieldSchema.nodes })
