@@ -274,9 +274,61 @@ try {
       { type: 'paragraph' },
     ];
     await expect.poll(async () => (await read(author)).data.content.slice(1), { timeout: 30_000 }).toEqual(savedBody);
+
+    report.stage = 'replace a single paragraph selection with rich inline clipboard content';
+    const inline = paragraphs.nth(2);
+    await inline.click();
+    await actor.page.keyboard.press('Home');
+    for (const _character of 'Last ') await actor.page.keyboard.press('ArrowRight');
+    for (const _character of 'line') await actor.page.keyboard.press('Shift+ArrowRight');
+    await expect.poll(() => actor.page.evaluate(() => document.getSelection()?.toString())).toBe('line');
+    await actor.page.evaluate(() => navigator.clipboard.write([new ClipboardItem({
+      'text/html': new Blob(['<p><strong>notes</strong><br><em>from review</em></p>'], { type: 'text/html' }),
+      'text/plain': new Blob(['notes\nfrom review'], { type: 'text/plain' }),
+    })]));
+    await actor.page.keyboard.press('Control+v');
+    await expect(inline.locator('strong')).toHaveText(['notes', 'Keep bold.']);
+    await expect(inline.locator('br')).toHaveCount(1);
+    await expect(inline.locator('em')).toHaveText('from review');
+    await actor.page.keyboard.press('Control+z');
+    await expect(inline).toHaveText('Last line Keep bold.');
+    await actor.page.keyboard.press('Control+Shift+z');
+    await expect(inline.locator('em')).toHaveText('from review');
+    await expect(stock.locator('p').nth(2).locator('em')).toHaveText('from review', { timeout: 20_000 });
+
+    report.stage = 'copy formatted text within Fountain and paste it into another paragraph';
+    const italic = inline.locator('em');
+    const box = await italic.boundingBox();
+    assert.ok(box, 'Expected the italic text to be visible');
+    await actor.page.mouse.move(box.x + 0.2, box.y + box.height / 2);
+    await actor.page.mouse.down();
+    await actor.page.mouse.move(box.x + box.width - 0.2, box.y + box.height / 2, { steps: 10 });
+    await actor.page.mouse.up();
+    await expect.poll(() => actor.page.evaluate(() => document.getSelection()?.toString())).toBe('from review');
+    await actor.page.keyboard.press('Control+c');
+    await paragraphs.nth(3).click();
+    await actor.page.keyboard.press('End');
+    await actor.page.keyboard.insertText(' ');
+    await actor.page.keyboard.press('Control+v');
+    await expect(paragraphs.nth(3).locator('em')).toHaveText('from review');
+    await expect(stock.locator('p').nth(3).locator('em')).toHaveText('from review', { timeout: 20_000 });
+    savedBody[2].content = [
+      { type: 'text', text: 'Last ' },
+      { type: 'text', text: 'notes', marks: [{ type: 'strong' }] },
+      { type: 'br' },
+      { type: 'text', text: 'from review', marks: [{ type: 'em' }] },
+      { type: 'text', text: ' ' },
+      { type: 'text', text: 'Keep bold.', marks: [{ type: 'strong' }] },
+    ];
+    savedBody[3].content = [
+      { type: 'text', text: unchanged + ' ' },
+      { type: 'text', text: 'from review', marks: [{ type: 'em' }] },
+    ];
+    await expect.poll(async () => (await read(author)).data.content.slice(1), { timeout: 30_000 }).toEqual(savedBody);
     expected = plain[0];
     await actor.page.screenshot({ path: join(out, 'fountain-multiline-paste.png') });
-    report.paste = { plainBlankLinePreserved: true, plainUndoRedo: true, richListAndMarksSaved: true };
+    report.paste = { plainBlankLinePreserved: true, plainUndoRedo: true, richListAndMarksSaved: true,
+      inlineBreakAndFormattingSaved: true, inlineUndoRedo: true, sameEditorRichCopyPaste: true };
     await actor.context.close();
   } else if (rangeEdits) {
     report.stage = 'seed real Outline paragraphs and a formatted suffix';

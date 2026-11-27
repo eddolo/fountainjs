@@ -4,7 +4,7 @@ import { EditorView } from '../../src/view';
 import styles from '../../src/styles.css?inline';
 import { createOutlineCommentAnchor, outlineCommentSelection } from './comment-anchor';
 import { outlineSchema } from './document';
-import { OUTLINE_BLOCK_PASTE, createOutlineUndoManager, prepareOutlineTransaction, readOutlineRoom } from './room';
+import { OUTLINE_PASTE, createOutlineUndoManager, prepareOutlineTransaction, readOutlineRoom } from './room';
 
 export const buildId = __FOUNTAIN_OUTLINE_BUILD__;
 
@@ -37,9 +37,8 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   const authorize = new Plugin({
     props: {
       handlePasteDocument(activeEditor, document, transfer) {
-        if (document.childCount < 2) return undefined;
         if (!insertDocument(activeEditor, transfer.move ? document : withoutCopiedComments(document))) return false;
-        return activeEditor.dispatch(activeEditor.createTransaction().setMeta(OUTLINE_BLOCK_PASTE, true).setMeta('force', true));
+        return activeEditor.dispatch(activeEditor.createTransaction().setMeta(OUTLINE_PASTE, true).setMeta('force', true));
       },
     },
     filterTransaction(transaction) {

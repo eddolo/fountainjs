@@ -1,10 +1,10 @@
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { EditorState, Selection, Transaction, createEditor, insertPlainText, joinBackward, splitBlock, textPointToPosition, type Node } from '../src';
+import { EditorState, Selection, Transaction, createEditor, insertDocument, insertPlainText, joinBackward, splitBlock, textPointToPosition, type Node } from '../src';
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
 import { outlineSchema, readOutlineDocument, writeOutlineDocument } from '../integrations/outline/document.js';
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
-import { applyOutlineTransaction, createOutlineUndoManager, readOutlineRoom } from '../integrations/outline/room.js';
+import { OUTLINE_PASTE, applyOutlineTransaction, createOutlineUndoManager, readOutlineRoom } from '../integrations/outline/room.js';
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
 import { createOutlineCommentAnchor } from '../integrations/outline/comment-anchor.js';
 import baseline from '../artifacts/outline-stock/83d0e808-51fd-469a-832b-3d284f0cd22b/report.json';
@@ -283,6 +283,48 @@ it('commits multiline plain-text paste as one local Yjs transaction and keeps a 
   } finally {
     history.destroy();
     editor.destroy();
+    room.destroy();
+  }
+});
+
+it.each([false, true])('pastes formatted inline text and preserves the original Yjs block (hard break: %s)', (hardBreak) => {
+  const room = new Y.Doc();
+  Y.applyUpdate(room, Buffer.from(baseline.nativeRoom.updateBase64, 'base64'));
+  const block = room.getXmlFragment('default').get(1) as Y.XmlElement;
+  const native = block.get(0) as Y.XmlText;
+  const leadingAnchor = Y.createRelativePositionFromTypeIndex(native, 2);
+  const trailingAnchor = Y.createRelativePositionFromTypeIndex(native, 15);
+  const original: Node = readOutlineRoom(room);
+  const paste = readOutlineDocument({ type: 'doc', content: [
+    { type: 'paragraph', content: [
+      { type: 'text', text: 'bold', marks: [{ type: 'strong' }] },
+      ...(hardBreak ? [{ type: 'br' }] : []),
+      { type: 'text', text: 'italic', marks: [{ type: 'em' }] },
+    ] },
+  ] });
+  const history = createOutlineUndoManager(room, 'fountain');
+  const editor = createEditor({ schema: outlineSchema.spec, state: EditorState.create({
+    schema: outlineSchema, doc: original, selection: new Selection([1, 0], 6, 10),
+  }), onUpdate(_state, transaction) { applyOutlineTransaction(room, transaction, 'fountain'); } });
+  try {
+    expect(editor.runCommandBatch(() => insertDocument(editor, paste)
+      && editor.dispatch(editor.createTransaction().setMeta(OUTLINE_PASTE, true).setMeta('force', true)))).toBe(true);
+    expect(room.getXmlFragment('default').get(1)).toBe(block);
+    expect(Y.createAbsolutePositionFromRelativePosition(leadingAnchor, room)?.index).toBe(2);
+    if (!hardBreak) {
+      const retained = Y.createAbsolutePositionFromRelativePosition(trailingAnchor, room);
+      expect(retained?.type).toBe(native);
+      expect(retained?.index).toBe(21);
+    }
+    const written = writeOutlineDocument(readOutlineRoom(room));
+    expect(written).toEqual(writeOutlineDocument(editor.state.doc));
+    expect(history.undo()).not.toBeNull();
+    expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(writeOutlineDocument(original));
+    expect(history.redo()).not.toBeNull();
+    expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(written);
+  } finally {
+    editor.destroy();
+    history.destroy();
     room.destroy();
   }
 });

@@ -57,7 +57,7 @@ const modelAt = (document, path) => path.reduce((node, index) => node.child(inde
 const roomAt = (fragment, path) => path.reduce((parent, index) => parent?.get(index), fragment);
 const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 const textBlock = node => node.type.name === 'paragraph' || node.type.name === 'heading';
-export const OUTLINE_BLOCK_PASTE = 'outline:blockPaste';
+export const OUTLINE_PASTE = 'outline:paste';
 
 function inlineOffset(block, index, offset) {
   return block.content.slice(0, index).reduce((position, child) => position + (child.isText ? child.text.length : 1), offset);
@@ -93,25 +93,44 @@ function encodeInline(value, commentKeys) {
   return (value.content ?? []).map(child => child.type === 'text' ? { ...child, attributes: markAttributes(child, commentKeys) } : child);
 }
 
-function appendInline(block, content) {
-  let text = block.get(block.length - 1);
+function insertInline(block, at, content) {
+  let text = at.text, offset = at.offset;
+  let index = at.index + (text ? 1 : 0);
   for (const child of content) {
     if (child.type === 'text') {
-      if (!(text instanceof Y.XmlText)) {
+      if (!text) {
         text = new Y.XmlText();
-        block.push([text]);
+        block.insert(index++, [text]);
+        offset = 0;
       }
-      text.insert(text.length, child.text, child.attributes);
+      text.insert(offset, child.text, child.attributes);
+      offset += child.text.length;
     } else {
-      block.push([new Y.XmlElement(child.type)]);
+      block.insert(index++, [new Y.XmlElement(child.type)]);
       text = undefined;
     }
   }
 }
 
-function prepareInlineReplacement(block, from, to, text, attributes) {
+function appendInline(block, content) {
+  const last = block.get(block.length - 1);
+  const at = last instanceof Y.XmlText
+    ? { index: block.length - 1, text: last, offset: last.length }
+    : { index: block.length, offset: 0 };
+  insertInline(block, at, content);
+}
+
+function prepareInlineReplacement(block, from, to, content = []) {
   const at = locateInline(block, from);
   const deletions = [];
+  // Outline stores a line break as an XmlElement. Only the surviving text
+  // in the interrupted XmlText has to move to a following native text node.
+  const tailStart = at.offset + to - from;
+  const tail = at.text && tailStart < at.text.length && content.some(child => child.type === 'br')
+    ? sliceInline(at.text.toDelta().map(({ insert, attributes }) => ({
+      type: 'text', text: insert, attributes: attributes ?? {},
+    })), tailStart)
+    : [];
   let position = 0;
   for (const [index, child] of block.toArray().entries()) {
     const length = child instanceof Y.XmlText ? child.length : 1;
@@ -129,10 +148,8 @@ function prepareInlineReplacement(block, from, to, text, attributes) {
   deletions.reverse();
   return () => {
     for (const remove of deletions) remove();
-    if (!text) return;
-    const target = at.text ?? new Y.XmlText();
-    if (!at.text) block.insert(at.index, [target]);
-    target.insert(at.offset, text, attributes);
+    if (tail.length) at.text.delete(at.offset, at.text.length - at.offset);
+    insertInline(block, at, [...content, ...tail]);
   };
 }
 
@@ -145,9 +162,11 @@ function prepareTextRange(fragment, before, step, commentKeys) {
   const target = roomAt(fragment, firstPath);
   const firstLeaf = step.startPath.at(-1), lastLeaf = step.endPath.at(-1);
   const from = inlineOffset(left, firstLeaf, step.from);
-  const attributes = step.text ? markAttributes(writeOutlineNode(left.child(firstLeaf)), commentKeys) : undefined;
+  const inserted = step.text ? [{
+    type: 'text', text: step.text, attributes: markAttributes(writeOutlineNode(left.child(firstLeaf)), commentKeys),
+  }] : [];
   if (same(firstPath, lastPath)) {
-    return prepareInlineReplacement(target, from, inlineOffset(left, lastLeaf, step.to), step.text, attributes);
+    return prepareInlineReplacement(target, from, inlineOffset(left, lastLeaf, step.to), inserted);
   }
 
   const parentPath = firstPath.slice(0, -1);
@@ -159,7 +178,7 @@ function prepareTextRange(fragment, before, step, commentKeys) {
   ]));
   assertInlineTransfer(suffix);
   const content = encodeInline(suffix, commentKeys);
-  const replace = prepareInlineReplacement(target, from, inlineOffset(left, left.childCount, 0), step.text, attributes);
+  const replace = prepareInlineReplacement(target, from, inlineOffset(left, left.childCount, 0), inserted);
   const parent = roomAt(fragment, parentPath);
   return () => {
     replace();
@@ -269,9 +288,9 @@ function prepareBlockInsertion(value, commentKeys) {
   };
 }
 
-function prepareBlockPaste(fragment, transaction, commentKeys) {
+function preparePaste(fragment, transaction, commentKeys) {
   const { path, start, end, old, next } = changedSiblings(transaction.originalDoc, transaction.doc);
-  if (next.length < 2) throw new TypeError('The Outline paste does not insert multiple blocks');
+  if (!next.length) throw new TypeError('The Outline paste did not insert content');
   const parent = roomAt(fragment, path);
   const first = old[0], replacement = next[0], selection = transaction.originalSelection;
   const retainsBlock = first && hasSharedBlockLineage(first, replacement);
@@ -285,9 +304,18 @@ function prepareBlockPaste(fragment, transaction, commentKeys) {
       || !same(sliceInline(oldValue.content, 0, offset), sliceInline(newValue.content, 0, offset)))
       throw new TypeError('The Outline paste would change text before the selection');
     assertInlineTransfer(newValue);
-    const content = encodeInline({ content: sliceInline(newValue.content, offset) }, commentKeys);
     const target = parent.get(start);
-    const trim = prepareInlineReplacement(target, offset, inlineOffset(first, first.childCount, 0), '', undefined);
+    const previousLength = inlineOffset(first, first.childCount, 0);
+    if (old.length === 1 && next.length === 1 && same(selection.endPath.slice(0, -1), [...path, start])) {
+      const endOffset = inlineOffset(first, selection.endPath.at(-1), selection.to);
+      const newEnd = inlineOffset(replacement, replacement.childCount, 0) - (previousLength - endOffset);
+      if (newEnd < offset || !same(sliceInline(oldValue.content, endOffset), sliceInline(newValue.content, newEnd)))
+        throw new TypeError('The Outline paste would change text after the selection');
+      const content = encodeInline({ content: sliceInline(newValue.content, offset, newEnd) }, commentKeys);
+      return prepareInlineReplacement(target, offset, endOffset, content);
+    }
+    const content = encodeInline({ content: sliceInline(newValue.content, offset) }, commentKeys);
+    const trim = prepareInlineReplacement(target, offset, previousLength);
     updateLeadingBlock = () => {
       trim();
       appendInline(target, content);
@@ -322,11 +350,11 @@ export function prepareOutlineTransaction(room, transaction) {
     apply = prepareTextRange(fragment, before, range, commentKeys);
   else if (transaction.steps.length === 1 && first instanceof SplitNodeStep)
     apply = prepareSplit(fragment, before, transaction.doc, first, commentKeys);
-  else if (transaction.getMeta(OUTLINE_BLOCK_PASTE) === true
+  else if (transaction.getMeta(OUTLINE_PASTE) === true
     || (transaction.steps.some(step => step instanceof SplitNodeStep)
       && transaction.steps.every(step => step instanceof SplitNodeStep || step instanceof ReplaceTextStep
         || step instanceof ReplaceTextRangeStep || step instanceof ReplaceRangeStep)))
-    apply = prepareBlockPaste(fragment, transaction, commentKeys);
+    apply = preparePaste(fragment, transaction, commentKeys);
   else if (transaction.steps.length === 2 && first instanceof ReplaceNodeStep && second instanceof ReplaceNodeStep)
     apply = prepareJoin(fragment, before, first, second, commentKeys);
   else throw new TypeError('The Outline room writer cannot preserve this transaction');
