@@ -29,7 +29,7 @@ try {
     configFile: false, logLevel: 'warn',
     define: { __FOUNTAIN_OUTLINE_BUILD__: JSON.stringify(marker) },
     build: { write: false, lib: { entry: join(directory, 'surface.js'), formats: ['es'] },
-      rollupOptions: { external: ['yjs'], output: { codeSplitting: false } } },
+      rollupOptions: { external: ['yjs', 'katex'], output: { codeSplitting: false } } },
   });
   const outputs = Array.isArray(result) ? result.flatMap(item => item.output) : result.output;
   assert.ok(outputs.length === 1 && outputs[0].type === 'chunk',

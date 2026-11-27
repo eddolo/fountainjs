@@ -4,6 +4,7 @@ import { outlineAttachment } from './attachment';
 import { outlineVideo } from './video';
 import { OutlineChecklistView } from './checklist-view';
 import { OutlineToggleView } from './toggle-view';
+import { isOutlineMath, outlineMath } from './math';
 
 const coreLink = CoreSchemaSpec.marks.link;
 const coreCode = CoreSchemaSpec.nodes.code_block;
@@ -59,6 +60,7 @@ export const outlineSchema = new Schema({
   ...CoreSchemaSpec,
   nodes: {
     ...CoreSchemaSpec.nodes,
+    ...outlineMath,
     outline_image: outlineImage,
     outline_attachment: outlineAttachment,
     outline_video: outlineVideo,
@@ -152,6 +154,7 @@ const nodeNames = {
   table: 'table', tr: 'table_row', td: 'table_cell', th: 'table_header', image: 'outline_image',
   attachment: 'outline_attachment', video: 'outline_video', checkbox_list: 'task_list', checkbox_item: 'task_item',
   container_notice: 'outline_notice', container_toggle: 'outline_toggle',
+  math_inline: 'inline_math', math_block: 'math_block',
 };
 const markNames = { strong: 'strong', em: 'em', underline: 'underline', strikethrough: 'strike',
   code_inline: 'code', link: 'link', highlight: 'highlight', comment: 'outline_comment' };
@@ -218,6 +221,18 @@ function importNode(input, path) {
     return outlineSchema.text(input.text, marks);
   }
   if (input.text !== undefined) unsupported(path, 'non-text node contains text');
+  if (type === 'inline_math' || type === 'math_block') {
+    checkKeys(attrs, [], path + '.attrs');
+    const source = input.content ?? [];
+    if (marks.length || !Array.isArray(source)) unsupported(path, 'expected unmarked TeX source');
+    const latex = source.map((leaf, index) => {
+      const at = path + '.content[' + index + ']';
+      checkKeys(leaf, ['type', 'text'], at);
+      if (leaf.type !== 'text' || typeof leaf.text !== 'string') unsupported(at, 'expected TeX text');
+      return leaf.text;
+    }).join('');
+    return outlineSchema.node(type, { latex });
+  }
   if (type === 'outline_image') {
     checkKeys(attrs, ['src', 'width', 'height', 'alt', 'source', 'layoutClass', 'title', 'marks'], path + '.attrs');
     const { marks: assetMarks, ...image } = attrs;
@@ -267,6 +282,11 @@ function checkDefaults(attrs, specs, allowed, path) {
 
 export function writeOutlineNode(node, path = 'doc', canonicalMarks = false) {
   const type = nameOf(stockNodes, node.type.name, path);
+  if (isOutlineMath(node)) {
+    checkDefaults(node.attrs, node.type.spec.attrs, ['latex'], path);
+    if (node.marks.length) unsupported(path, 'expected unmarked TeX source');
+    return { type, ...(node.attrs.latex && { content: [{ type: 'text', text: node.attrs.latex }] }) };
+  }
   if (type === 'attachment' || type === 'video') {
     const specs = outlineSchema.nodes[node.type.name].spec.attrs;
     checkDefaults(node.attrs, specs, Object.keys(specs), path);

@@ -9,8 +9,8 @@ import { EditorView } from '../../src/view';
 import styles from '../../src/styles.css?inline';
 import { createOutlineCommentAnchor, outlineCommentSelection } from './comment-anchor';
 import { noticeStyles, outlineSchema, readOutlineDocument, writeOutlineDocument } from './document';
-import { OUTLINE_PASTE, OUTLINE_REVISION, captureOutlineCaret, createOutlineUndoManager, isOutlineInlineTyping,
-  prepareOutlineTransaction, readOutlineRoom, resolveOutlineCaret } from './room';
+import { OUTLINE_PASTE, OUTLINE_REVISION, captureOutlineCaret, captureOutlineMathSelection, createOutlineUndoManager, isOutlineInlineTyping,
+  outlineMathEditPath, prepareOutlineTransaction, readOutlineRoom, resolveOutlineCaret, resolveOutlineMathSelection } from './room';
 import { createOutlineSearch, outlineSearch } from './search';
 import { createOutlineTableControls } from './table-controls';
 import { createOutlineImageControls } from './image-controls';
@@ -19,6 +19,7 @@ import { createOutlineVideoControls } from './video-controls';
 import { setChecklistVisibilityPreferences } from './checklist-view';
 import { createOutlineLinkControls } from './link-controls';
 import { setOutlineTogglePreferences } from './toggle-view';
+import { createOutlineMathControls } from './math-controls';
 
 export const buildId = __FOUNTAIN_OUTLINE_BUILD__;
 const codeHighlight = createSyntaxHighlightPlugin({ lineNumbers: false });
@@ -145,7 +146,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   const style = owner.createElement('style');
   const prepared = new WeakMap();
   const remoteCarets = new WeakMap();
-  let compatible = true, context, view;
+  let compatible = true, context, view, mathHistory;
   const authorize = new Plugin({
     props: {
       handleKeyDown(activeEditor, event) {
@@ -209,11 +210,13 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
         if (!apply) return;
         prepared.delete(transaction);
         const tracked = transaction.getMeta('addToHistory') !== false;
-        const standalone = !tracked || (!isOutlineInlineTyping(transaction)
+        const mathGroup = tracked ? outlineMathEditPath(transaction)?.join('.') : undefined;
+        const standalone = !tracked || (!mathGroup && !isOutlineInlineTyping(transaction)
           && transaction.steps.some(step => !(step instanceof ReplaceTextStep)));
-        if (standalone) history.stopCapturing();
+        if (standalone || mathHistory !== mathGroup) history.stopCapturing();
         apply(tracked ? origin : untrackedOrigin);
         if (standalone) history.stopCapturing();
+        mathHistory = mathGroup;
         updateAccess();
       },
       destroy: () => history.destroy(),
@@ -245,6 +248,8 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   const search = createOutlineSearch(host, editor, () => view.focus());
   const links = createOutlineLinkControls(owner, editor, fragment, () => view.focus(), searchDocuments);
   formatting.append(links.toggle);
+  const math = createOutlineMathControls(owner, editor, fragment, () => view.focus());
+  blockFormatting.append(math.toggle);
   const tableControls = createOutlineTableControls(owner, editor, () => view.focus());
   blockFormatting.append(tableControls.toggle);
   let destroyed = false;
@@ -307,6 +312,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     if (transaction.docChanged || transaction.selectionSet) updateCommentAction();
     if (transaction.docChanged || transaction.selectionSet || transaction.storedMarksSet) updateFormatting();
     if (transaction.docChanged || transaction.selectionSet) links.refresh();
+    if (transaction.docChanged || transaction.selectionSet) math.refresh();
     if (transaction.docChanged || transaction.selectionSet) tableControls.refresh();
     if (transaction.docChanged || transaction.selectionSet) images.refresh();
     if (transaction.docChanged || transaction.selectionSet) attachments.refresh();
@@ -365,6 +371,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     editor.setEditable(compatible && connected && editable);
     search.refresh();
     links.refresh();
+    math.refresh();
     tableControls.refresh();
     images.refresh();
     attachments.refresh();
@@ -387,14 +394,18 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   }
   function captureRemoteCaret(transaction) {
     if (transaction.local) return;
-    const caret = captureOutlineCaret(fragment, editor.state.doc, editor.state.selection);
-    if (caret) remoteCarets.set(transaction, caret);
+    const { doc, selection } = editor.state;
+    const math = captureOutlineMathSelection(fragment, doc, selection);
+    const caret = math ? undefined : captureOutlineCaret(fragment, doc, selection);
+    if (math || caret) remoteCarets.set(transaction, { math, caret });
   }
   function receive(_events, transaction) {
     if (transaction.origin === origin || transaction.origin === untrackedOrigin) return;
     try {
       const latest = readOutlineRoom(room);
-      const selection = resolveOutlineCaret(fragment, latest, remoteCarets.get(transaction));
+      const previous = remoteCarets.get(transaction);
+      const selection = previous?.math ? resolveOutlineMathSelection(fragment, latest, previous.math)
+        : resolveOutlineCaret(fragment, latest, previous?.caret);
       context?.applyRemoteDocument(latest, { origin: transaction.origin, selection });
       compatible = true;
     } catch {
@@ -618,6 +629,12 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
         align-items: center;
       }
       [data-fountain-outline-build] .fountain-outline-link-search { flex-basis: 100%; }
+      [data-fountain-outline-build] .fountain-outline-equation {
+        align-items: center;
+        margin-block: .5rem;
+      }
+      [data-fountain-outline-build] .fountain-outline-equation label { display: inline-flex; align-items: center; gap: .4rem; }
+      [data-fountain-outline-build] .fountain-outline-equation textarea { max-width: 100%; font-family: monospace; }
       [data-fountain-outline-build] .fountain-outline-link-search output { margin-inline-start: .5rem; }
       [data-fountain-outline-build] .fountain-outline-link-search ul {
         list-style: none;
@@ -730,7 +747,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       [data-fountain-outline-build] .fountain-outline-table-panel button[data-destructive] { color: #b83239; }
     `;
     owner.head.append(style);
-    host.replaceChildren(status, formatting, blockFormatting, codeControls, comment, search.toggle, links.panel, search.panel,
+    host.replaceChildren(status, formatting, blockFormatting, codeControls, comment, search.toggle, links.panel, math.panel, search.panel,
       tableControls.panel, images.file, images.panel, attachments.file, attachments.panel, videos.file, videos.panel, surface);
     view = new EditorView(surface, editor);
     view.dom.setAttribute('aria-label', 'Fountain document body');

@@ -22,6 +22,7 @@ import {
 } from './plugins/input-rules';
 import { setHistoryGroup } from './plugins/history';
 import { PasteRule, pasteRulesPlugin } from './plugins/paste-rules';
+import { mathSourceChange } from './math-source-change';
 
 export const MAX_MATH_SOURCE_LENGTH = 20_000;
 
@@ -150,6 +151,7 @@ function createMathNodeView(
 
     update(node: Node): boolean {
       if (node.type !== this.current.type) return false;
+      if (node.attrs.latex !== this.current.attrs.latex) this.syncSource(String(node.attrs.latex ?? ''));
       this.current = node;
       // Document-aware rendering waits for final path reconciliation.
       if (!documentRenderer) this.render();
@@ -160,7 +162,7 @@ function createMathNodeView(
       this.dom.dataset.fountainMathSelected = 'true';
       if (this.editor?.editable) {
         if (this.dom.ownerDocument.activeElement !== this.sourceInput) {
-          this.sourceInput.value = String(this.current.attrs.latex ?? '');
+          this.syncSource(String(this.current.attrs.latex ?? ''));
         }
         this.sourceEditor.hidden = false;
       }
@@ -220,6 +222,13 @@ function createMathNodeView(
       return latex === String(this.current.attrs.latex ?? '').replace(/\r\n?/g, '\n');
     }
 
+    private syncSource(latex: string): void {
+      const displayed = latex.replace(/\r\n?/g, '\n');
+      if (this.sourceInput.value === displayed) return;
+      const { from, to, text } = mathSourceChange(this.sourceInput.value, displayed);
+      this.sourceInput.setRangeText(text, from, to, 'preserve');
+    }
+
     private onSourceKeyDown = (event: KeyboardEvent): void => {
       if (event.isComposing) return;
       if (event.key === 'Escape') {
@@ -272,7 +281,7 @@ function createMathNodeView(
         this.output.replaceChildren(source);
         if (renderer || documentRenderer) this.dom.dataset.fountainMathError = 'true';
       }
-      if (this.sourceInput !== this.dom.ownerDocument.activeElement) this.sourceInput.value = latex;
+      if (this.sourceInput !== this.dom.ownerDocument.activeElement) this.syncSource(latex);
     }
   };
 }

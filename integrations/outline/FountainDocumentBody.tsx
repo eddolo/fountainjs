@@ -14,6 +14,7 @@ import useStores from "~/hooks/useStores";
 import type { CollaborationProvider } from "~/utils/multiplayer/CollaborationProvider";
 import { uploadFile } from "~/utils/files";
 import { mountOutlineRoom } from "./fountain-outline.mjs";
+import "katex/dist/katex.min.css";
 
 interface Props {
   documentId: string;

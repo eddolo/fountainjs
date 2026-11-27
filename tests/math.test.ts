@@ -320,6 +320,12 @@ describe('first-party mathematics extension', () => {
     expect(view.dom.querySelector('[data-fountain-math]')?.getAttribute('aria-label')).toBe('Math expression: x^3 + y^3');
     expect(view.dom.querySelector('[data-fountain-math] code')?.textContent).toBe('x^3 + y^3');
 
+    input.focus();
+    input.setSelectionRange(2, 2);
+    expect(setMathSource(editor, 'x^3 + y^3 + z', undefined, [0])).toBe(true);
+    expect(input.value).toBe('x^3 + y^3 + z');
+    expect(input.selectionStart).toBe(2);
+
     editor.dispatch(editor.state.createTransaction().setSelection(Selection.cursor([1, 0], 0)));
     expect(input.closest<HTMLElement>('.fountain-math__source-editor')?.hidden).toBe(true);
     expect(setMathSource(editor, 'z^4', undefined, [0])).toBe(true);

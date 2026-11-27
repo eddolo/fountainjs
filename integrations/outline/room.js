@@ -1,5 +1,5 @@
 import * as Y from 'yjs';
-import { AddMarkRangeStep, AddMarkStep, RemoveMarkRangeStep, RemoveMarkStep,
+import { AddMarkRangeStep, AddMarkStep, NodeSelection, RemoveMarkRangeStep, RemoveMarkStep,
   ReplaceNodeStep, ReplaceRangeStep, ReplaceStep, ReplaceTextRangeStep, ReplaceTextStep, Selection, SetNodeAttrsStep, resolveDocumentPoint,
   textPointToPosition } from '../../src/core';
 import { SplitNodeStep } from '../../src/core/transaction/split-node-step';
@@ -8,7 +8,9 @@ import { SetBlockTypeStep } from '../../src/core/transaction/set-block-type-step
 import { RestructureChildrenStep } from '../../src/core/transaction/restructure-children-step';
 import { getTextRangeSegments } from '../../src/core/transaction/path';
 import { blockLineage, hasSharedBlockLineage } from '../../src/core/schema/block-lineage';
+import { mathSourceChange } from '../../src/extensions/math-source-change';
 import { readOutlineDocument, writeOutlineDocument, writeOutlineNode } from './document';
+import { isOutlineMath } from './math';
 
 const commentKey = attrs => JSON.stringify([attrs.id, attrs.userId, attrs.resolved ?? false, attrs.draft ?? false]);
 
@@ -119,20 +121,57 @@ export function resolveOutlineCaret(fragment, document, relative) {
   let offset = insideText ? index : 0;
   for (const child of children.slice(0, boundary)) offset += child instanceof Y.XmlText ? child.length : 1;
 
-  // Walk the visible XML tree. A deleted or replaced block has no usable path.
-  const blockPath = [];
-  for (let node = block; node !== fragment; node = node.parent) {
-    const parent = node.parent;
-    if (!(parent instanceof Y.XmlFragment)) return;
-    const position = parent.toArray().indexOf(node);
-    if (position < 0) return;
-    blockPath.unshift(position);
-  }
+  const blockPath = nativePath(fragment, block);
+  if (!blockPath) return;
   const model = blockPath.reduce((node, child) => node?.content[child], document);
   if (!model || !textBlock(model)) return;
   for (const [leaf, child] of model.content.entries()) {
     if (child.isText && offset <= child.text.length) return Selection.cursor([...blockPath, leaf], offset);
     offset = Math.max(0, offset - (child.isText ? child.text.length : 1));
+  }
+}
+
+function nativePath(fragment, element) {
+  const path = [];
+  for (let node = element; node !== fragment; node = node.parent) {
+    const parent = node.parent;
+    if (!(parent instanceof Y.XmlFragment)) return;
+    const position = parent.toArray().indexOf(node);
+    if (position < 0) return;
+    path.unshift(position);
+  }
+  return path;
+}
+
+function nativeNode(fragment, document, path, model) {
+  if (!model.type.isInline) return roomAt(fragment, path);
+  const parentPath = path.slice(0, -1);
+  const offset = inlineOffset(modelAt(document, parentPath), path.at(-1), 0);
+  return inlineSegments(roomAt(fragment, parentPath), offset, offset + 1)[0]?.child;
+}
+
+export function captureOutlineMathSelection(fragment, document, selection) {
+  if (selection.kind !== 'node') return;
+  const model = modelAt(document, selection.nodePath);
+  if (!isOutlineMath(model)) return;
+  try {
+    const native = nativeNode(fragment, document, selection.nodePath, model);
+    if (native instanceof Y.XmlElement && native.nodeName === writeOutlineNode(model).type) return native;
+  } catch { /* An incompatible native snapshot has no usable bookmark. */ }
+}
+
+export function resolveOutlineMathSelection(fragment, document, element) {
+  const path = nativePath(fragment, element);
+  if (!path?.length) return;
+  if (element.nodeName === 'math_block') return new NodeSelection(document, path);
+  const index = path.pop();
+  const model = modelAt(document, path);
+  let offset = element.parent.toArray().slice(0, index).reduce((size, child) =>
+    size + (child instanceof Y.XmlText ? child.length : 1), 0);
+  for (const [leaf, child] of model.content.entries()) {
+    if (!offset && child.type.name === 'inline_math') return new NodeSelection(document, [...path, leaf]);
+    offset -= child.isText ? child.text.length : 1;
+    if (offset < 0) return;
   }
 }
 
@@ -310,7 +349,7 @@ function prepareTextReplacements(fragment, before, steps, commentKeys) {
 
 function assertInlineTransfer(value) {
   if (value.marks || value.content?.some(child => child.type !== 'text'
-    && (child.marks || child.type !== 'image' && (child.type !== 'br' || child.attrs || child.content))))
+    && (child.marks || !['image', 'math_inline'].includes(child.type) && (child.type !== 'br' || child.attrs || child.content))))
     throw new TypeError('The Outline block contains inline content this structural edit cannot preserve');
 }
 
@@ -433,7 +472,7 @@ function prepareRangeProjection(fragment, before, after, commentKeys, startEdge,
 function prepareBlockInsertion(value, commentKeys) {
   if (value.type === 'text' || value.type === 'br')
     throw new TypeError('Outline block insertion reached inline content outside a text block');
-  const contents = ['paragraph', 'heading', 'code_fence'].includes(value.type) ? encodeInline(value, commentKeys) : null;
+  const contents = ['paragraph', 'heading', 'code_fence', 'math_block'].includes(value.type) ? encodeInline(value, commentKeys) : null;
   if (contents) assertInlineTransfer(value);
   const children = contents ? [] : (value.content ?? []).map(child => prepareBlockInsertion(child, commentKeys));
   return (parent, index) => {
@@ -566,6 +605,21 @@ export function isOutlineInlineTyping(transaction) {
     && same(selection.path, step.path) && step.content.every(node => node.isText);
 }
 
+export function outlineMathEditPath(transaction) {
+  const [step] = transaction.steps;
+  if (transaction.steps.length !== 1 || !(step instanceof ReplaceNodeStep) || step.content.length !== 1) return;
+  const before = modelAt(transaction.originalDoc, step.path);
+  if (isOutlineMath(before) && step.content[0].type === before.type) return step.path;
+}
+
+function prepareMathSource(fragment, document, path, before, after) {
+  const native = nativeNode(fragment, document, path, before);
+  if (!(native instanceof Y.XmlElement) || native.nodeName !== writeOutlineNode(before).type)
+    throw new TypeError('The native Outline equation could not be found');
+  const { from, to, text } = mathSourceChange(before.attrs.latex, after.attrs.latex);
+  return prepareInlineReplacement(native, from, to, text ? [{ type: 'text', text, attributes: {} }] : []);
+}
+
 export function prepareOutlineTransaction(room, transaction) {
   if (!transaction.docChanged) return;
   const before = transaction.originalDoc;
@@ -590,6 +644,7 @@ export function prepareOutlineTransaction(room, transaction) {
     && modelAt(before, first.path).type.name === 'table';
   const selected = (transaction.steps.length === 1 && (first instanceof ReplaceNodeStep || resize) || tableDeletionCaret)
     ? modelAt(before, first.path) : undefined;
+  const mathEdit = outlineMathEditPath(transaction);
   let apply;
   if (range)
     apply = prepareTextRange(fragment, before, transaction.doc, range, commentKeys);
@@ -603,9 +658,11 @@ export function prepareOutlineTransaction(room, transaction) {
       apply = prepareBlockChildren(roomAt(fragment, first.path), 0, selected.content, next.content, commentKeys);
     else if (resize) throw new TypeError('Outline could not retain the resized table');
     else apply = prepareRangeProjection(fragment, before, transaction.doc, commentKeys);
-  } else if (['horizontal_rule', 'code_block', 'outline_attachment', 'outline_video'].includes(selected?.type.name))
+  } else if (mathEdit) {
+    apply = prepareMathSource(fragment, before, mathEdit, selected, first.content[0]);
+  } else if (['horizontal_rule', 'code_block', 'outline_attachment', 'outline_video', 'math_block'].includes(selected?.type.name))
     apply = prepareRangeProjection(fragment, before, transaction.doc, commentKeys);
-  else if (selected?.type.name === 'hard_break' || selected?.type.name === 'outline_image') {
+  else if (['hard_break', 'outline_image', 'inline_math'].includes(selected?.type.name)) {
     const block = modelAt(before, first.path.slice(0, -1));
     const offset = inlineOffset(block, first.path.at(-1), 0);
     apply = prepareRangeProjection(fragment, before, transaction.doc, commentKeys, { block, offset }, { block, offset: offset + 1 });
@@ -619,9 +676,7 @@ export function prepareOutlineTransaction(room, transaction) {
   else if (transaction.steps.length === 1 && first instanceof SetNodeAttrsStep
     && ['code_block', 'outline_image', 'outline_attachment', 'outline_video', 'outline_notice', 'task_item'].includes(modelAt(before, first.path).type.name)) {
     const original = modelAt(before, first.path);
-    const parentPath = first.path.slice(0, -1);
-    const from = original.type.isInline ? inlineOffset(modelAt(before, parentPath), first.path.at(-1), 0) : 0;
-    const target = original.type.isInline ? inlineSegments(roomAt(fragment, parentPath), from, from + 1)[0]?.child : roomAt(fragment, first.path);
+    const target = nativeNode(fragment, before, first.path, original);
     const previous = writeOutlineNode(original).attrs;
     if (!(target instanceof Y.XmlElement) || target.nodeName !== writeOutlineNode(original).type)
       throw new TypeError('The native Outline node could not be found');

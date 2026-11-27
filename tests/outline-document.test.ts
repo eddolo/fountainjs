@@ -1,12 +1,12 @@
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { EditorState, Selection, Transaction, addTableRow, createEditor, deleteTable, indentListItem, insertDocument, insertPlainText,
+import { EditorState, NodeSelection, Selection, Transaction, addTableRow, createEditor, deleteTable, indentListItem, insertDocument, insertPlainText,
   joinBackward, outdentListItem, replaceAllText, resizeTableColumn, setNodeAttributes, splitBlock, textPointToPosition,
   toggleTaskItem, type Node } from '../src';
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
 import { outlineSchema, readOutlineDocument, writeOutlineDocument } from '../integrations/outline/document.js';
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
-import { OUTLINE_PASTE, applyOutlineTransaction, captureOutlineCaret, createOutlineUndoManager, readOutlineRoom, resolveOutlineCaret } from '../integrations/outline/room.js';
+import { OUTLINE_PASTE, applyOutlineTransaction, captureOutlineCaret, captureOutlineMathSelection, createOutlineUndoManager, readOutlineRoom, resolveOutlineCaret, resolveOutlineMathSelection } from '../integrations/outline/room.js';
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
 import { createOutlineCommentAnchor } from '../integrations/outline/comment-anchor.js';
 import baseline from '../artifacts/outline-stock/83d0e808-51fd-469a-832b-3d284f0cd22b/report.json';
@@ -183,6 +183,43 @@ it('round-trips nested Outline toggles and legacy toggles without an ID', () => 
     ],
   }] };
   expect(writeOutlineDocument(readOutlineDocument(document))).toEqual(document);
+});
+
+it('updates native equation text in place and retains selection across a remote paragraph insertion', () => {
+  const room = new Y.Doc();
+  const root = room.getXmlFragment('default');
+  const paragraph = new Y.XmlElement('paragraph');
+  const atom = new Y.XmlElement('math_inline');
+  const leading = new Y.XmlText();
+  leading.insert(0, 'Proof: ');
+  leading.format(0, 5, { strong: {} });
+  const source = new Y.XmlText();
+  source.insert(0, 'x + 𝒜 + y');
+  atom.insert(0, [source]);
+  paragraph.insert(0, [leading, atom]);
+  root.insert(0, [paragraph]);
+  const origin = Symbol('math-source');
+  const history = createOutlineUndoManager(room, origin);
+  try {
+    const original: Node = readOutlineRoom(room);
+    const selected = new NodeSelection(original, [0, 2]);
+    const bookmark = captureOutlineMathSelection(root, original, selected);
+    const replacement = original.child(0).child(2).withAttrs({ ...original.child(0).child(2).attrs, latex: 'x + 𝒵 + y' });
+    const transaction = new Transaction(original, selected).replaceNode([0, 2], [replacement]);
+    expect(applyOutlineTransaction(room, transaction, origin)).toBe(true);
+    expect(paragraph.get(1)).toBe(atom);
+    expect(atom.get(0)).toBe(source);
+    expect(source.toString()).toBe('x + 𝒵 + y');
+    root.insert(0, [new Y.XmlElement('paragraph')]);
+    const latest = readOutlineRoom(room);
+    expect(resolveOutlineMathSelection(root, latest, bookmark).nodePath).toEqual([1, 2]);
+    expect(history.undo()).not.toBeNull();
+    expect(source.toString()).toBe('x + 𝒜 + y');
+    expect(root.length).toBe(2);
+  } finally {
+    history.destroy();
+    room.destroy();
+  }
 });
 
 it('writes a Fountain text transaction into the native room without replacing unchanged blocks', () => {

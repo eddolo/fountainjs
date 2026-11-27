@@ -94,6 +94,9 @@ if (noticesWorkflow) assert.ok(mounted && !permissions && !comments && !createCo
 const togglesWorkflow = process.argv.includes('--toggles');
 if (togglesWorkflow) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation && !findAndReplace && !codeFences && !tables && !imagesWorkflow && !attachmentsWorkflow && !videosWorkflow && !checklistsWorkflow && !linksWorkflow && !noticesWorkflow,
   'Use --toggles with an installed candidate in its own run');
+const mathWorkflow = process.argv.includes('--math');
+if (mathWorkflow) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation && !findAndReplace && !codeFences && !tables && !imagesWorkflow && !attachmentsWorkflow && !videosWorkflow && !checklistsWorkflow && !linksWorkflow && !noticesWorkflow && !togglesWorkflow,
+  'Use --math with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -341,7 +344,9 @@ try {
   const fixtureTemplate = codeTemplate || tableTemplate || checklistTemplate || toggleTemplate;
   const noticeFixture = [':::warning', '**Pause** the deployment.', '', '- Verify the release tag.', ':::', '',
     'Escalation details.', '', 'Other release notes.'].join('\n');
-  const initialParagraph = noticesWorkflow ? noticeFixture : formatting ? '==Ready for review.== Confirmed by the release owner.'
+  const importedDisplay = String.raw`\frac{1}{2}`;
+  const mathFixture = ['Use $x^2$ in this proof.', '', '$$', importedDisplay, '$$', '', 'Other release notes.'].join('\n');
+  const initialParagraph = mathWorkflow ? mathFixture : noticesWorkflow ? noticeFixture : formatting ? '==Ready for review.== Confirmed by the release owner.'
     : restoreRevision ? '**Ready for review.**' : 'Ready for review.';
   const document = await author.api('documents.create', {
     title: templateInsertion ? '' : 'Release handoff',
@@ -388,7 +393,7 @@ try {
     const paragraph = saved.data.content.at(-1);
     return paragraph.type === 'paragraph' && paragraph.content.map(node => node.text).join('') === expected;
   };
-  if (!templateInsertion && !fixtureTemplate && !formatting && !noticesWorkflow) {
+  if (!templateInsertion && !fixtureTemplate && !formatting && !noticesWorkflow && !mathWorkflow) {
     report.stage = 'edit the stock document and wait for persisted structured content';
     await author.page.goto(new URL(document.url, outline).href);
     await editor.getByText('Ready for review.', { exact: true }).click();
@@ -407,7 +412,102 @@ try {
     const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
-  if (togglesWorkflow) {
+  if (mathWorkflow) {
+    report.stage = 'open and render native inline and display math imported by stock Outline';
+    expected = 'Other release notes.';
+    const sources = async () => {
+      const { content } = (await read(author)).data;
+      return {
+        inline: content.flatMap(block => (block.content ?? []).filter(child => child.type === 'math_inline').map(child => child.content[0].text)),
+        display: content.filter(block => block.type === 'math_block').map(block => block.content[0].text),
+      };
+    };
+    const imported = await sources();
+    assert.deepEqual(imported.inline, ['x^2']);
+    assert.deepEqual(imported.display.map(source => source.trim()), [importedDisplay]);
+    const actor = await signIn();
+    const stockUrl = new URL(document.url, outline);
+    const candidateUrl = new URL(stockUrl);
+    candidateUrl.searchParams.set('editor', 'fountain');
+    await Promise.all([author.page.goto(stockUrl.href), actor.page.goto(candidateUrl.href)]);
+    const stock = author.page.locator('.ProseMirror[contenteditable=true]').first();
+    const stockInline = stock.locator('math-inline');
+    const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    const body = fountain.locator('.fountain-editor');
+    const inline = body.locator('[data-fountain-math="inline"]');
+    const display = body.locator('[data-fountain-math="block"]');
+    await expect(inline).toHaveAttribute('data-latex', imported.inline[0]);
+    await expect(display).toHaveAttribute('data-latex', imported.display[0]);
+    await expect(inline.locator('.katex-html')).toBeVisible();
+    await expect(display.locator('.katex-html')).toBeVisible();
+
+    report.stage = 'receive a stock edit while an author is editing source directly in Fountain';
+    await inline.click();
+    const inlineInput = inline.getByRole('textbox', { name: 'Edit math source' });
+    await inlineInput.focus();
+    await expect(inlineInput).toHaveValue('x^2');
+    await stockInline.locator('.math-render').click();
+    const stockSource = stockInline.locator('.math-src .ProseMirror');
+    await expect(stockSource).toBeVisible();
+    await author.page.keyboard.press('End');
+    await author.page.keyboard.insertText('+y');
+    await expect(inlineInput).toHaveValue('x^2+y');
+    await expect(inlineInput).toBeFocused();
+    await inlineInput.press('End');
+    await actor.page.keyboard.type('+z');
+    await expect(stockSource).toHaveText('x^2+y+z');
+    await body.locator('p').first().click({ position: { x: 2, y: 7 } });
+    await actor.page.keyboard.press('Control+z');
+    await expect(inline).toHaveAttribute('data-latex', 'x^2+y');
+    await actor.page.keyboard.press('Control+Shift+z');
+    await expect(inline).toHaveAttribute('data-latex', 'x^2+y+z');
+    await expect(stockSource).toHaveText('x^2+y+z');
+
+    report.stage = 'show invalid display source verbatim, then correct it and wait for native persistence';
+    await display.click();
+    const displayInput = display.getByRole('textbox', { name: 'Edit math source' });
+    const invalid = String.raw`\frac{`;
+    const corrected = String.raw`\frac{3}{5}`;
+    await displayInput.fill(invalid);
+    await expect(display).toHaveAttribute('data-fountain-math-error', 'true');
+    await expect(display.locator('[data-fountain-math-source]')).toHaveText(invalid);
+    await displayInput.fill(corrected);
+    await expect(display.locator('.katex-html')).toBeVisible();
+    await expect.poll(sources, { timeout: 30_000 }).toEqual({ inline: ['x^2+y+z'], display: [corrected] });
+
+    report.stage = 'create a second inline and display equation through the toolbar and verify their native types';
+    const prose = body.locator('p').first();
+    const equation = fountain.getByRole('button', { name: 'Equation', exact: true });
+    const panel = fountain.getByRole('form', { name: 'Insert equation' });
+    const source = panel.getByRole('textbox', { name: 'LaTeX source' });
+    await prose.click();
+    await actor.page.keyboard.press('End');
+    await equation.click();
+    await source.fill('a+b');
+    await panel.getByRole('button', { name: 'Inline equation' }).click();
+    await expect(inline).toHaveCount(2);
+    await expect(inline.last()).toHaveAttribute('data-latex', 'a+b');
+    await actor.page.keyboard.press('Delete');
+    await expect(inline).toHaveCount(1);
+    await actor.page.keyboard.press('Control+z');
+    await expect(inline).toHaveCount(2);
+
+    await prose.click({ position: { x: 2, y: 7 } });
+    await equation.click();
+    await source.fill(String.raw`\sqrt{2}`);
+    await panel.getByRole('button', { name: 'Display equation' }).click();
+    await expect(display).toHaveCount(2);
+    await expect(display.first().locator('.katex-html')).toBeVisible();
+    const final = { inline: ['x^2+y+z', 'a+b'], display: [String.raw`\sqrt{2}`, corrected] };
+    await expect.poll(sources, { timeout: 30_000 }).toEqual(final);
+    await body.getByText(expected, { exact: true }).click();
+    await actor.page.screenshot({ path: join(out, 'fountain-outline-math.png') });
+    report.math = { stockMathRendered: true, editedInBlock: true, keptPeerEditInActiveField: true,
+      localUndoRedoPreservedPeerSource: true, invalidSourceVisible: true, insertedInlineAndDisplay: true,
+      deletedAndRestoredInline: true, exactSavedSource: final };
+    await actor.context.close();
+  } else if (togglesWorkflow) {
     report.stage = 'open native nested toggle blocks and verify local fold preferences';
     expected = 'Other release notes.';
     assert.deepEqual((await read(author)).data, toggleTemplate.data);
@@ -2846,6 +2946,12 @@ try {
       await expect(stock.getByRole('heading', { name: 'Recovery plan' })).toBeVisible();
       await expect(stock.getByText('Notify the release owner.', { exact: true })).toBeHidden();
       report.toggles.stockReopenedNativeSections = true;
+    }
+    if (mathWorkflow) {
+      const stock = reopened.page.locator('.ProseMirror');
+      await expect(stock.locator('math-inline .katex')).toHaveCount(2);
+      await expect(stock.locator('.math-node:not(math-inline) .katex')).toHaveCount(2);
+      report.math.stockReopenedNativeMath = true;
     }
     if (checklistsWorkflow) {
       const checkboxes = reopened.page.locator('.ProseMirror').getByRole('checkbox');
