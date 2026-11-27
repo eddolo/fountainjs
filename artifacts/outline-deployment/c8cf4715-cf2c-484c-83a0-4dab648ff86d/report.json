@@ -1,0 +1,335 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "2281eab39c6717e4b4989cb174d7e610b57c3ed492fd8c7ef49cafe64724d70f",
+    "bundleSHA256": "641fc3f2b807ba3b48db37a1f185b5befd445e8307f5d6cec7d476ffa83328cd",
+    "frontendSHA256": "485b403d612661fc56f4fba3023946712bc32c4a0c5996ff913aa1737cf1f48e",
+    "source": "9f61e84d3ff1f6ed977fe881aa16627a92535b43",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "browser": "151.0.7922.34",
+  "toggles": {
+    "nestedViewPreferences": true,
+    "keyboardAndPointer": true,
+    "stockReusedBrowserPreference": true,
+    "otherBrowserStayedFolded": true,
+    "foldingLeftSavedDocumentIdentical": true,
+    "liveNativeTextUpdate": true,
+    "preservedExistingIds": true,
+    "generatedIdWithoutStockEditor": true,
+    "continuedTypingInBody": true,
+    "stockReopenedNativeSections": true
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "container_toggle",
+        "attrs": {
+          "id": "1cfa14ff-acf7-4d2b-94d5-b5c0987ca560"
+        },
+        "content": [
+          {
+            "type": "heading",
+            "attrs": {
+              "level": 2
+            },
+            "content": [
+              {
+                "text": "Recovery plan",
+                "type": "text"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "text": "Start with the latest backup.",
+                "type": "text"
+              }
+            ]
+          },
+          {
+            "type": "container_toggle",
+            "attrs": {
+              "id": "42de9d5b-0669-4c33-a389-686ef6ed88db"
+            },
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "text": "Restore checks",
+                    "type": "text"
+                  }
+                ]
+              },
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "text": "Verify the replica. Confirmed.",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "container_toggle",
+        "attrs": {
+          "id": "4937d138-4de9-4ac5-ac47-04326fde3570"
+        },
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "text": "Operations checklist.",
+                "type": "text"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "text": "Notify the release owner.",
+                "type": "text"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Other release notes.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "container_toggle",
+        "attrs": {
+          "id": "1cfa14ff-acf7-4d2b-94d5-b5c0987ca560"
+        },
+        "content": [
+          {
+            "type": "heading",
+            "attrs": {
+              "level": 2
+            },
+            "content": [
+              {
+                "text": "Recovery plan",
+                "type": "text"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "text": "Start with the latest backup.",
+                "type": "text"
+              }
+            ]
+          },
+          {
+            "type": "container_toggle",
+            "attrs": {
+              "id": "42de9d5b-0669-4c33-a389-686ef6ed88db"
+            },
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "text": "Restore checks",
+                    "type": "text"
+                  }
+                ]
+              },
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "text": "Verify the replica. Confirmed.",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "container_toggle",
+        "attrs": {
+          "id": "4937d138-4de9-4ac5-ac47-04326fde3570"
+        },
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "text": "Operations checklist.",
+                "type": "text"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "text": "Notify the release owner.",
+                "type": "text"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Other release notes.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "AgniifXiDwCE5uPa8AdWCyBDb25maXJtZWQux+bj2vAHAObj2vAHWQMQY29udGFpbmVyX3RvZ2dsZSgA4on14g8LAmlkAXckNDkzN2QxMzgtNGRlOS00YWM1LWFjNDctMDQzMjZmZGUzNTcwBwDiifXiDwsDCXBhcmFncmFwaAcA4on14g8NBgQA4on14g8OFU9wZXJhdGlvbnMgY2hlY2tsaXN0LofiifXiDw0DCXBhcmFncmFwaAcA4on14g8kBgQA4on14g8lGU5vdGlmeSB0aGUgcmVsZWFzZSBvd25lci4X5uPa8AcABwEHZGVmYXVsdAMQY29udGFpbmVyX3RvZ2dsZQcA5uPa8AcAAwdoZWFkaW5nBwDm49rwBwEGBADm49rwBwINUmVjb3ZlcnkgcGxhbigA5uPa8AcBBWxldmVsAX0CKADm49rwBwEJY29sbGFwc2VkAX+H5uPa8AcBAwlwYXJhZ3JhcGgHAObj2vAHEgYEAObj2vAHEx1TdGFydCB3aXRoIHRoZSBsYXRlc3QgYmFja3VwLofm49rwBxIDEGNvbnRhaW5lcl90b2dnbGUHAObj2vAHMQMJcGFyYWdyYXBoBwDm49rwBzIGBADm49rwBzMOUmVzdG9yZSBjaGVja3OH5uPa8AcyAwlwYXJhZ3JhcGgHAObj2vAHQgYEAObj2vAHQxNWZXJpZnkgdGhlIHJlcGxpY2EuKADm49rwBzECaWQBdyQ0MmRlOWQ1Yi0wNjY5LTRjMzMtYTM4OS02ODZlZjZlZDg4ZGIoAObj2vAHAAJpZAF3JDFjZmExNGZmLWFjZjctNGQyYi05NGQ1LWI1YzA5ODdjYTU2MIHm49rwBwABABaH5uPa8AdZAwlwYXJhZ3JhcGgHAObj2vAHcAYEAObj2vAHcRRPdGhlciByZWxlYXNlIG5vdGVzLgHm49rwBwFZFw=="
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "container_toggle",
+          "attrs": {
+            "id": "1cfa14ff-acf7-4d2b-94d5-b5c0987ca560"
+          },
+          "content": [
+            {
+              "type": "heading",
+              "attrs": {
+                "level": 2
+              },
+              "content": [
+                {
+                  "text": "Recovery plan",
+                  "type": "text"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "text": "Start with the latest backup.",
+                  "type": "text"
+                }
+              ]
+            },
+            {
+              "type": "container_toggle",
+              "attrs": {
+                "id": "42de9d5b-0669-4c33-a389-686ef6ed88db"
+              },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "text": "Restore checks",
+                      "type": "text"
+                    }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "text": "Verify the replica. Confirmed.",
+                      "type": "text"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "container_toggle",
+          "attrs": {
+            "id": "4937d138-4de9-4ac5-ac47-04326fde3570"
+          },
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "text": "Operations checklist.",
+                  "type": "text"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "text": "Notify the release owner.",
+                  "type": "text"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Other release notes.",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}
