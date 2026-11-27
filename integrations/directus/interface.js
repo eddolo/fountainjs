@@ -42,10 +42,21 @@ export default {
   icon: 'format_quote',
   types: ['text'],
   group: 'standard',
-  options: [toolbarOption, fieldFontOption, customFormatsOption],
+  options: ({ field }) => {
+    const settings = field?.meta?.options ?? {};
+    const bindings = buildFieldFormats(null, settings.extensions, settings.fountainMarks).choices;
+    const choices = [...toolbarOption.meta.options.choices, ...bindings.map(binding => ({ value: binding.button, text: binding.title }))];
+    return { standard: [
+      { ...toolbarOption, meta: { ...toolbarOption.meta, options: { ...toolbarOption.meta.options, choices } } },
+      fieldFontOption, customFormatsOption,
+      { field: 'extensions', name: 'Enabled rich-text extension IDs', type: 'json', meta: { interface: 'tags' } },
+      { field: 'fountainMarks', name: 'Extension mark bindings', type: 'json',
+        meta: { interface: 'code', options: { language: 'json' }, note: 'Map an enabled extension’s toolbar button to the inline HTML it saves.' } },
+    ] };
+  },
   component: defineComponent({
     name: 'FountainDirectusHTML',
-    props: { toolbar: Array, extensions: Array, customFormats: [Array, String], font: String, folder: String, value: String, disabled: Boolean, nonEditable: Boolean, comparisonMode: Boolean, autoSwitchToDraft: Boolean,
+    props: { toolbar: Array, extensions: Array, fountainMarks: [Array, String], customFormats: [Array, String], font: String, folder: String, value: String, disabled: Boolean, nonEditable: Boolean, comparisonMode: Boolean, autoSwitchToDraft: Boolean,
       comparisonSide: String, collection: String, primaryKey: [String, Number], field: String },
     emits: ['input', 'setFieldValue'],
     setup(props, { emit }) {
@@ -53,7 +64,7 @@ export default {
       const button = resolveComponent('v-button');
       const field = shallowRef(null);
       const canEdit = computed(() => !props.disabled && !props.nonEditable && !props.comparisonMode);
-      const formats = computed(() => buildFieldFormats(props.customFormats, props.extensions));
+      const formats = computed(() => buildFieldFormats(props.customFormats, props.extensions, props.fountainMarks));
       const runtime = computed(() => formats.value.choices.length
         ? fieldRuntime({ ...fieldSchema, marks: { ...fieldSchema.marks, ...formats.value.marks },
           nodes: formats.value.choices.some(choice => choice.block) ? withBlockFormats(fieldSchema.nodes) : fieldSchema.nodes })

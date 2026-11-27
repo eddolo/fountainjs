@@ -16,6 +16,21 @@ function schemaFor(formats: unknown) {
 }
 const source = '<p><span class="notice" title="Editorial" style="font-size: 20px;">Check <strong>this</strong></span> today</p>';
 
+it('binds only opted-in extension buttons and keeps the stock custom formats independent', () => {
+  const binding = { title: 'Checked', button: 'review:checked', inline: 'span', attributes: { 'data-editorial-check': '' } };
+  const html = '<p><span data-editorial-check="">Check <strong>this</strong></span></p>';
+  const active = buildFieldFormats(config, ['review'], JSON.stringify([binding, binding, { ...binding, button: 'bold' }]));
+  const inactive = buildFieldFormats(config, [], [binding]);
+  expect(active.choices.map((choice: { button?: string }) => choice.button)).toEqual([undefined, 'review:checked']);
+  expect(inactive.choices).toEqual(buildFieldFormats(config).choices);
+  expect(inactive.key).not.toBe(active.key);
+  const schema = new Schema({ ...StarterKit.schema, marks: { ...StarterKit.schema.marks, ...active.marks } });
+  const result = inspectFieldHTML(html, schema);
+  expect(result.exact).toBe(true);
+  expect(serializeField(schema.nodeFromJSON(result.doc.toJSON()))).toBe(html);
+  expect(inspectFieldHTML(html, schemaFor(config)).exact).toBe(false);
+});
+
 it('retains a grouped custom format across emphasis and JSON reopening without a redundant font mark', () => {
   const schema = schemaFor(JSON.stringify(config));
   const result = inspectFieldHTML(source, schema);

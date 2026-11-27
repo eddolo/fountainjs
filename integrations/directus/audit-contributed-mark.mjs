@@ -7,8 +7,8 @@ export async function checkContributedMark({ api, collection, selectInterface, o
   const marked = '<p><span data-editorial-check="">Release timing</span></p>';
   const button = 'editorial-review:checked';
   const stockOptions = { extensions: ['editorial-review'], toolbar: ['undo', 'redo', button] };
-  const binding = { title: 'Editorial check', extensionButton: button, inline: 'span', attributes: { 'data-editorial-check': '' } };
-  const options = { ...stockOptions, customFormats: [binding] };
+  const binding = { title: 'Editorial check', button, inline: 'span', attributes: { 'data-editorial-check': '' } };
+  const options = { ...stockOptions, fountainMarks: [binding] };
   const path = '/items/' + collection;
   const item = await api(path, { method: 'POST', body: JSON.stringify({ body: source }) });
   const route = '/admin/content/' + collection + '/' + item.id;
@@ -17,9 +17,9 @@ export async function checkContributedMark({ api, collection, selectInterface, o
   const span = 'span[data-editorial-check]';
 
   for (const [side, name, settings] of [['stock', stock, stockOptions], ['fountain', fountain, options]]) {
-    report.stage = 'apply the contributed mark in ' + side;
     await selectInterface(name, settings);
     const { editor, page, context } = await openItem(side, route);
+    report.stage = 'apply the contributed mark in ' + side;
     const control = side === 'stock' ? page.locator('.wysiwyg .toolbar button:has([data-icon="fact_check"])') :
       page.getByRole('button', { name: 'Editorial check', exact: true });
     await editor.locator('p').click();
@@ -35,6 +35,10 @@ export async function checkContributedMark({ api, collection, selectInterface, o
       await expect(editor.locator(span)).toHaveCount(0);
       await page.keyboard.press('Control+s');
       await expect.poll(saved).toBe(source);
+      // Saving an item can remount its editing surface.
+      await editor.locator('p').click();
+      await page.keyboard.press('End');
+      await page.keyboard.press('Shift+Home');
     }
     await control.click();
     await expect(editor.locator(span)).toHaveText('Release timing');
@@ -55,7 +59,7 @@ export async function checkContributedMark({ api, collection, selectInterface, o
   await expect(disabled.page.locator('.fountain-directus-stored pre')).toHaveText(marked);
   await expect(disabled.page.getByRole('button', { name: 'Editorial check' })).toHaveCount(0);
   await disabled.context.close();
-  await selectInterface(stock, stockOptions);
+  await selectInterface(stock, options);
   const restored = await openItem('stock', route);
   await restored.editor.locator(span).click();
   await restored.page.keyboard.press('Home');

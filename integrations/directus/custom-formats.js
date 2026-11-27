@@ -52,21 +52,21 @@ function inlineSpec(entry) {
   };
 }
 
-export function buildFieldFormats(raw, enabledExtensions = []) {
-  let entries = raw;
+function formatList(raw) {
   if (typeof raw === 'string') {
-    try { entries = JSON.parse(raw); } catch { entries = []; }
+    try { raw = JSON.parse(raw); } catch { return []; }
   }
+  return Array.isArray(raw) ? raw : [];
+}
+
+export function buildFieldFormats(raw, enabledExtensions = [], bindings = []) {
   const marks = {}, choices = [];
-  function add(entry, name, group) {
+  function add(entry, name, group, button) {
     if (!record(entry) || typeof entry.title !== 'string' || !entry.title.trim()) return;
-    if (Array.isArray(entry.items) && group === undefined) {
+    if (!button && Array.isArray(entry.items) && group === undefined) {
       entry.items.forEach((child, index) => add(child, name + '_' + index, entry.title));
       return;
     }
-    const button = entry.extensionButton;
-    if (button !== undefined && (typeof button !== 'string' || !/^[a-z0-9-]+:[a-z0-9-]+$/.test(button)
-      || !enabledExtensions?.includes(button.split(':')[0]) || choices.some(choice => choice.button === button))) return;
     const spec = inlineSpec(entry);
     if (spec) {
       marks[name] = spec;
@@ -76,7 +76,14 @@ export function buildFieldFormats(raw, enabledExtensions = []) {
       if (block) choices.push({ name, title: entry.title, group, block });
     }
   }
-  if (Array.isArray(entries)) entries.forEach((entry, i) => add(entry, 'directus_format_' + i));
+  formatList(raw).forEach((entry, i) => add(entry, 'directus_format_' + i));
+  formatList(bindings).forEach((entry, i) => {
+    const button = entry?.button;
+    if (typeof button === 'string' && /^[a-z0-9-]+:[a-z0-9-]+$/.test(button)
+      && enabledExtensions?.includes(button.split(':')[0]) && !choices.some(choice => choice.button === button)) {
+      add(entry, 'directus_format_extension_' + i, undefined, button);
+    }
+  });
   const key = JSON.stringify(choices.map(({ name, block }) => [name, block ?? marks[name].toDOM()]));
   return { marks, choices, key };
 }
