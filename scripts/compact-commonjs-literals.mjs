@@ -34,11 +34,12 @@ function isModuleRead(node, moduleBindings) {
     : callee.type === 'MemberExpression' && callee.object.type === 'Identifier' && callee.object.name === 'module';
 }
 
-function shareableUse(node, parent, moduleBindings, code) {
+function shareableUse(node, parent, moduleBindings, code, esm) {
   const value = literalValue(node);
   if (value?.length >= 6 && canShare(node, parent, code)) {
     return { value, start: node.start, end: node.end, member: false };
   }
+  if (esm) return;
   if (node.type === 'MemberExpression' && !node.computed
     && node.object.type !== 'Super' && node.property.type === 'Identifier'
     && !isModuleRead(node.object, moduleBindings)
@@ -59,8 +60,7 @@ function shareableUse(node, parent, moduleBindings, code) {
 // Match only the bundler's simple, top-level live-binding exports.
 const forwardingGetter = /^Object\.defineProperty\(exports,\s*('[\w$]+'|"[\w$]+"),\s*\{\s*enumerable:\s*true,\s*(get(?:\s*:\s*function)?\s*\(\)\s*\{\s*return\s+[\w$]+;?\s*\}),?\s*\}\);?$/u;
 
-/** Share repeated string values and member names within each CommonJS chunk. */
-export function compactCommonJsLiterals(code, privateChunk = false) {
+function compactBundleLiterals(code, privateChunk, esm) {
   const tree = parseAst(code);
   const moduleBindings = new Set(['exports', 'module', 'require', 'Object', 'Reflect']);
   for (const statement of tree.body) {
@@ -74,7 +74,10 @@ export function compactCommonJsLiterals(code, privateChunk = false) {
   }
   const literals = new Map();
   function visit(node, parent) {
-    const use = shareableUse(node, parent, moduleBindings, code);
+    // A cyclic ESM import can call a hoisted function before module-local
+    // aliases have been initialized.
+    if (esm && node.type === 'FunctionDeclaration') return;
+    const use = shareableUse(node, parent, moduleBindings, code, esm);
     if (use) {
       const uses = literals.get(use.value) ?? [];
       uses.push(use);
@@ -109,16 +112,33 @@ export function compactCommonJsLiterals(code, privateChunk = false) {
   for (const [value, uses] of literals) {
     if (uses.length < 2) continue;
     const encoded = JSON.stringify(value);
-    const savings = uses.reduce((sum, use) => sum + use.end - use.start - (use.member ? 5 : 3), 0) - encoded.length;
-    if (savings < 10) continue;
+    const savings = uses.reduce((sum, use) => sum + use.end - use.start - (use.member ? 4 : 2), 0) - encoded.length;
+    if (savings < 6) continue;
     const name = prefix + bindings.length;
     bindings.push(`${name}=${encoded}`);
     for (const use of uses) edited.overwrite(use.start, use.end, use.member ? `[${name}]` : ` ${name} `);
   }
   if (!bindings.length && getters.size < 3) return;
   // Preserve any leading directives, including strict mode.
-  const first = tree.body.find(statement => statement.type !== 'ExpressionStatement'
+  const first = tree.body.findIndex(statement => statement.type !== 'ExpressionStatement'
     || statement.expression.type !== 'Literal' || typeof statement.expression.value !== 'string');
-  if (bindings.length) edited.appendLeft(first.start, `const ${bindings.join(',')};\n`);
-  return { code: edited.toString(), map: edited.generateMap({ hires: true }) };
+  if (bindings.length) {
+    const start = esm
+      // Insert before the first statement's leading annotations, not between
+      // an annotation and the expression it describes.
+      ? tree.body[first - 1]?.end ?? (code.startsWith('#!') ? code.indexOf('\n') + 1 : 0)
+      : tree.body[first].start;
+    edited.appendLeft(start, `\nconst ${bindings.join(',')};\n`);
+  }
+  return { code: edited.toString(), map: edited.generateMap({ hires: true, ...(esm && { source: 'chunk' }) }) };
+}
+
+/** Share repeated string values and member names within each CommonJS chunk. */
+export function compactCommonJsLiterals(code, privateChunk = false) {
+  return compactBundleLiterals(code, privateChunk, false);
+}
+
+/** Share safe ESM string literals while leaving member and export names static. */
+export function compactEsmLiterals(code) {
+  return compactBundleLiterals(code, false, true);
 }

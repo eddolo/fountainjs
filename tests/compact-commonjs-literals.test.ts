@@ -1,8 +1,12 @@
 // @vitest-environment node
 import { runInNewContext } from 'node:vm';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, it } from 'vitest';
 // @ts-expect-error The internal build script has no declaration file.
-import { compactCommonJsLiterals } from '../scripts/compact-commonjs-literals.mjs';
+import { compactCommonJsLiterals, compactEsmLiterals } from '../scripts/compact-commonjs-literals.mjs';
 
 it('shares literal values while preserving directives, property names and module references', () => {
   const value = 'a long repeated string with Unicode 😀\uD800';
@@ -154,4 +158,38 @@ exports.update = () => ++binding;`;
     expect(descriptor.get?.name).toBe('get');
     expect(Object.hasOwn(descriptor.get!, 'prototype')).toBe(true);
   }
+});
+
+it('shares ESM literals without introducing initialization dependencies into hoisted exports', async () => {
+  const repeated = 'a repeated string available during cyclic initialization';
+  const literal = JSON.stringify(repeated);
+  const original = `import { captured } from "./peer.mjs";
+export function hoisted() {
+  return [${literal}, ${literal}];
+}
+const outside = [${literal}, ${literal}, ${literal}];
+process.stdout.write(JSON.stringify({ captured, outside }));`;
+  const compacted = compactEsmLiterals(original);
+  expect(compacted.code).toContain(`return [${literal}, ${literal}]`);
+  expect(compacted.code).toMatch(/const outside = \[\s*__fountainLiteral/);
+
+  const folder = await mkdtemp(join(tmpdir(), 'fountain-esm-literals-'));
+  const entry = join(folder, 'entry.mjs'), peer = join(folder, 'peer.mjs');
+  try {
+    await writeFile(entry, compacted.code);
+    await writeFile(peer, 'import { hoisted } from "./entry.mjs"; export const captured = hoisted();');
+    const output = execFileSync(process.execPath, [entry], { encoding: 'utf8', timeout: 5_000 });
+    expect(JSON.parse(output)).toEqual({ captured: [repeated, repeated], outside: [repeated, repeated, repeated] });
+  } finally {
+    for (const path of [entry, peer]) await unlink(path).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    await rmdir(folder);
+  }
+});
+
+it('keeps ESM directives and pure annotations attached to their original code', () => {
+  const original = `"use client";
+/* @__PURE__ */ initialize(["repeated configuration value", "repeated configuration value", "repeated configuration value"]);`;
+  const compacted = compactEsmLiterals(original);
+  expect(compacted.code).toMatch(/^"use client";\s+const __fountainLiteral/);
+  expect(compacted.code).toContain('/* @__PURE__ */ initialize(');
 });

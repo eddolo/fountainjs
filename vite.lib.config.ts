@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import MagicString from 'magic-string';
 import { minify } from 'terser';
 import { defineConfig } from 'vite';
-import { compactCommonJsLiterals } from './scripts/compact-commonjs-literals.mjs';
+import { compactCommonJsLiterals, compactEsmLiterals } from './scripts/compact-commonjs-literals.mjs';
 
 const optionalRootChunks = ['ai-document-tools', 'ai-conversation', 'ai-generated-media'];
 
@@ -77,13 +77,14 @@ export default defineConfig({
             if (chunk.fileName !== 'emoji-data.cjs') return compactCommonJsLiterals(code, !chunk.isEntry && !chunk.isDynamicEntry);
           }
           if (options.format !== 'es') return;
-          const output = await minify({ [chunk.fileName]: code }, {
+          const compacted = chunk.fileName === 'emoji-data.js' ? undefined : compactEsmLiterals(code);
+          const output = await minify({ [compacted ? 'chunk' : chunk.fileName]: compacted?.code ?? code }, {
             module: true,
             ecma: 2022,
             safari10: true,
             compress: { passes: 2 },
             format: { preserve_annotations: true },
-            sourceMap: Boolean(options.sourcemap),
+            sourceMap: options.sourcemap ? (compacted ? { content: compacted.map.toString() } : true) : false,
           });
           if (output.code === undefined) throw new Error(`Minification did not emit ${chunk.fileName}.`);
           return { code: output.code, map: output.map };
