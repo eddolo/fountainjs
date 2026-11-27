@@ -1,6 +1,6 @@
 # Directus Data Studio integration
 
-The second flagship is under development against [Directus v12.7.0](https://github.com/directus/directus/releases/tag/v12.7.0), revision `3e3bdddd20bc5f80200452d2b1aad4e3029c95e4`. The first workflow uses the real Data Studio item form and its authenticated API, SQLite and field metadata. The standalone container image is pinned by digest in [the browser audit](audit-stock.mjs).
+The Directus Data Studio HTML field passed [local qualification](#local-qualification-for-the-html-field) against [Directus v12.7.0](https://github.com/directus/directus/releases/tag/v12.7.0), revision `3e3bdddd20bc5f80200452d2b1aad4e3029c95e4`. The comparison uses the real Data Studio item form, authenticated API, SQLite and field metadata. The standalone container image is pinned by digest in [the browser audit](audit-stock.mjs).
 
 ## Editor contract
 
@@ -41,18 +41,28 @@ In the default desktop theme, the reopened heading, body, bold text and paragrap
 
 ## Local qualification for the HTML field
 
-The candidate is `868171f` for Directus 12.7.0 on desktop Chromium. Qualification uses the existing paired suite of 57 workflows. Each receipt must identify the same Directus image, stock editor chunk, Chromium version, and installed Fountain build. A workflow counts when its assertions complete on that candidate.
+**All 57 workflows passed** for Directus 12.7.0 on desktop Chromium 151.0.7922.34. The frozen Fountain build came from `868171f`. Every contributing receipt matched the pinned Directus image, Chromium version, stock editor chunk hash, installed Fountain build ID, and Fountain bundle SHA-256. The extension-settings receipt was recorded earlier on the identical bundle.
 
-**Current coverage is 46 of 57.** Three batches completed workflows from `checkStructure` through `checkImagePresets`. The second batch resumed at the stock editor’s legacy-emphasis Undo check after adding a focus check to the test. The extension-settings workflow passed independently on the same bundle digest, Directus image, stock editor chunk and Chromium version. The 11 remaining workflows run from `checkToolbar` through `checkAssetToken`. [First batch](../../artifacts/directus-handover/2e3b08cf-02eb-4b1c-bd93-3454dafca0ad/report.json) · [Second batch before interruption](../../artifacts/directus-handover/6f44a1d4-878f-494a-a997-6125db88b271/report.json) · [Resumed run](../../artifacts/directus-handover/9479a3f2-182b-43ef-97c6-f203863da95c/report.json) · [Third batch](../../artifacts/directus-handover/bf5c214d-cd18-4aad-a8d1-a66edbceedf2/report.json) · [Matching extension-settings receipt](../../artifacts/directus-handover/66de968f-50cd-43b6-b970-d18da1cc75b5/report.json)
+| Workflows | Passed | Receipts |
+| --- | ---: | --- |
+| Structure through custom formats | 15 | [First batch](../../artifacts/directus-handover/2e3b08cf-02eb-4b1c-bd93-3454dafca0ad/report.json) |
+| Table guides through HTML source editing | 15 | [First four](../../artifacts/directus-handover/6f44a1d4-878f-494a-a997-6125db88b271/report.json) · [Resumed from legacy emphasis](../../artifacts/directus-handover/9479a3f2-182b-43ef-97c6-f203863da95c/report.json) |
+| Comment clipboard through image presets | 15 | [Third batch](../../artifacts/directus-handover/bf5c214d-cd18-4aad-a8d1-a66edbceedf2/report.json) |
+| Toolbar through configured asset tokens | 11 | [First ten](../../artifacts/directus-handover/b2481bcf-720b-4299-958f-fa0ee9cb0228/report.json) · [Asset-token rerun](../../artifacts/directus-handover/79b67636-5829-411b-822f-b65c94c8de56/report.json) |
+| Installed extension options | 1 | [Same-bundle comparison](../../artifacts/directus-handover/66de968f-50cd-43b6-b970-d18da1cc75b5/report.json) |
 
-| Gate | Required evidence |
+| Gate | Verified behavior |
 | --- | --- |
-| Installation and rollback | The recorded bundle loads in Data Studio. The same stored item reopens after a Directus restart and remains editable after restoring the stock interface. |
-| Editing and stored HTML | The paired suite covers built-in toolbar behavior, editable structure, clipboard, formatting, links, images, media and supported legacy field options. Writes preserve supported markup. The source review flow protects HTML the editor cannot reproduce. |
-| Asset access and review | The role checks verify asset access, revocation, read-only fields and configured tokens. The app workflows cover revisions, version publication and conflicts, public preview, shared drafts and field handoff. |
-| Recovery | Authors can undo and redo relevant edits, reopen saved items, recover drafts and continue editing after switching back to stock. |
+| Installation and rollback | The recorded bundle loaded in Data Studio. The same stored item reopened after a Directus restart and remained editable after restoring the stock interface. |
+| Editing and stored HTML | The paired suite exercised the toolbar, editable structure, clipboard, formatting, links, images, media and supported legacy field options. Source review protected HTML outside the visual editor’s supported markup. |
+| Asset access and review | Role checks covered collection-level asset permissions, access revocation, read-only fields and configured tokens. The app flows covered revisions, version conflicts and publication, public preview, shared drafts and field handoff. |
+| Recovery | Authors used undo and redo, reopened saved items, recovered drafts and continued editing after switching back to stock. |
 
 Custom Rules for per-file permissions require an entitled Directus instance. Private and named-draft previews require the application's own reader authorization. Third-party extensions with custom commands or specialized views require a corresponding adapter. Hosted staging and physical-device checks need those environments.
+
+The two interrupted batches kept their completed workflows. The legacy emphasis test resumed after waiting for editor focus before applying Undo. The asset-token comparison resumed after resetting the shared fixture’s versioning setting, which the automatic draft workflow had enabled. Both fixes were in the audit harness.
+
+[Published item preview](../../artifacts/directus-handover/b2481bcf-720b-4299-958f-fa0ee9cb0228/fountain-published-preview.png) · [Two-author field handoff](../../artifacts/directus-handover/b2481bcf-720b-4299-958f-fa0ee9cb0228/fountain-shared-draft.png) · [Editable item after rollback](../../artifacts/directus-handover/b2481bcf-720b-4299-958f-fa0ee9cb0228/stock-rollback.png)
 
 ## Configure an HTML field toolbar
 

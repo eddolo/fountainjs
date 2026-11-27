@@ -38,11 +38,11 @@ available. Where the original is source-available, evaluate running the real app
 with Fountain before building a separate product. Provide variety across full
 workflows and enough breadth to justify a flagship.
 
-The [Directus integration](../integrations/directus/README.md) is underway on the real Data Studio item form. Outline remains the knowledge-base candidate for the third slot.
+The [Directus HTML field](../integrations/directus/README.md#local-qualification-for-the-html-field) passed 57 local Chromium workflows on the real Data Studio item form. Outline remains the knowledge-base candidate for the third slot.
 Outline's own [package manifest](https://github.com/outline/outline/blob/main/package.json)
 declares the ProseMirror model, state, view, commands, tables, history and
 collaboration bindings. Directus's own [application manifest](https://github.com/directus/directus/blob/main/app/package.json)
-declares Tiptap core, Vue 3, tables, images and other editor modules. Directus has a pinned HTML field contract and a recorded stock-to-Fountain-to-stock handover. The full Data Studio integration remains in development.
+declares Tiptap core, Vue 3, tables, images and other editor modules. The Directus evidence covers the pinned HTML field and the recorded stock-to-Fountain-to-stock handover. Other Data Studio field types have separate storage and editing contracts.
 
 For each product:
 

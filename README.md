@@ -31,7 +31,7 @@ the package you installed.
 
 The GitLab CE 19.5.3 replacement passed all six local acceptance gates, including two-node deployment and rollback. Hosted staging and physical devices still need verification. [GitLab sign-off](https://github.com/eddolo/fountainjs/blob/v0.5.0-beta.3/integrations/gitlab/COMPATIBILITY_SUITE_PLAN.md)
 
-The Directus Data Studio HTML field is in development. Local tests cover editing, image handling and reopening saved items in the stock editor after rollback. [Directus progress](https://github.com/eddolo/fountainjs/blob/v0.5.0-beta.3/integrations/directus/README.md)
+The Directus 12.7.0 Data Studio HTML field passed 57 local desktop Chromium workflows, including editing, permissions, draft recovery, and rollback. [Directus qualification](integrations/directus/README.md#local-qualification-for-the-html-field)
 
 **Upgrading a persisted collaboration room:** the 0.5 default Yjs entry uses
 retained storage. Existing XML rooms need `fountainjs-editor/yjs/legacy` or an

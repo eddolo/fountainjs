@@ -1,0 +1,356 @@
+{
+  "passed": false,
+  "version": "12.7.0",
+  "revision": "3e3bdddd20bc5f80200452d2b1aad4e3029c95e4",
+  "image": "directus/directus@sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "source": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review.</p>",
+  "expected": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved.</p>",
+  "scope": "partial-paired",
+  "imageId": "sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "fieldInterface": "input-rich-text-html",
+  "browser": "151.0.7922.34",
+  "fountain": {
+    "buildId": "c4fa895dec8210eb677246b8c23f0b45a73f53b94594482f2ad1d7804cadcb0c",
+    "bundleSHA256": "5e4c72c0fa31a76dd2bd5e35cae0f065d25ae7d3f5918da76966a4bc309bb989",
+    "repositoryHead": "868171fb6e4a8c8e44a28f00b7b00f29118555db"
+  },
+  "stage": "stock save and verify both stored asset URLs as an anonymous client",
+  "editorChunk": {
+    "path": "/admin/assets/input-rich-text-html-BYwQ77hj.js",
+    "sha256": "edf141a4f2da3f48b12a590b78a32039579a6183cfa78632b33a6ed5f7aaf9f2"
+  },
+  "saved": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved.</p>",
+  "restoredAfterRestart": true,
+  "layout": {
+    "stock": {
+      "headingSize": "22px",
+      "headingWeight": "700",
+      "bodySize": "14px",
+      "bodyWeight": "500",
+      "strongWeight": "700",
+      "headingInset": 45.5,
+      "textInset": 18,
+      "afterHeading": 7,
+      "betweenParagraphs": 21
+    },
+    "fountain": {
+      "headingSize": "22px",
+      "headingWeight": "700",
+      "bodySize": "14px",
+      "bodyWeight": "500",
+      "strongWeight": "700",
+      "headingInset": 45.5,
+      "textInset": 18,
+      "afterHeading": 7,
+      "betweenParagraphs": 21
+    }
+  },
+  "workflows": {
+    "skipped": [
+      "checkStructure",
+      "checkListDepth",
+      "checkAlignment",
+      "checkDirection",
+      "checkPageBreak",
+      "checkTables",
+      "checkTableSelection",
+      "checkClipboard",
+      "checkCodeBlocks",
+      "checkMediaFormats",
+      "checkContributedMark",
+      "checkContributedBlock",
+      "checkTableFormats",
+      "checkBlockFormats",
+      "checkCustomFormats",
+      "checkTableGuides",
+      "checkColors",
+      "checkFonts",
+      "checkDateTime",
+      "checkLegacyEmphasis",
+      "checkLegacyAttributes",
+      "checkUploadFolder",
+      "checkSoftLength",
+      "checkTextEntities",
+      "checkEmptyCode",
+      "checkQuotes",
+      "checkContainerParagraphs",
+      "checkWrapperElements",
+      "checkFormElements",
+      "checkSource",
+      "checkCommentClipboard",
+      "checkHtmlComments",
+      "checkInlineStyles",
+      "checkStructuralStyles",
+      "checkMediaStyles",
+      "checkLinks",
+      "checkLinkProtocols",
+      "checkImages",
+      "checkMedia",
+      "checkMediaEmbed",
+      "checkInlineImages",
+      "checkLinkedImages",
+      "checkAssetAccess",
+      "checkRevisions",
+      "checkImagePresets"
+    ],
+    "completed": [
+      "checkToolbar",
+      "checkHandover",
+      "checkTwoAuthors",
+      "checkDividers",
+      "checkClearFormatting",
+      "checkFullscreen",
+      "checkNormalization",
+      "checkVersions",
+      "checkLivePreview",
+      "checkAutoDraft"
+    ],
+    "deferred": [
+      "checkExtensionOptions"
+    ],
+    "current": "checkAssetToken"
+  },
+  "toolbar": {
+    "stock": {
+      "item": 2,
+      "configured": [
+        "undo",
+        "redo",
+        "bold",
+        "italic",
+        "underline",
+        "strikethrough",
+        "subscript",
+        "superscript",
+        "customInlineCode"
+      ],
+      "saved": "<p>Keep <strong>Bold</strong></p><p>Keep <em>Italic</em></p><p>Keep <u>Underline</u></p><p>Keep <s>Strikethrough</s></p><p>Keep <sub>Subscript</sub></p><p>Keep <sup>Superscript</sup></p><p>Keep <code>publish</code></p>",
+      "continued": "<p>Keep <strong>Bold</strong></p><p>Keep <em>Italic</em></p><p>Keep <u>Underline</u></p><p>Keep <s>Strikethrough</s></p><p>Keep <sub>Subscript</sub></p><p>Keep <sup>Superscript</sup></p><p>Keep <code>publish</code></p><p>Continue.</p>",
+      "inlineCodeStyle": {
+        "fontFamily": "\"Fira Mono\", monospace, monospace",
+        "backgroundColor": "rgb(240, 244, 249)",
+        "padding": "2px 4px",
+        "borderRadius": "6px",
+        "overflowWrap": "break-word"
+      },
+      "emptyConfigurationButtons": 0
+    },
+    "fountain": {
+      "adminConfiguration": {
+        "toolbar": [
+          "italic"
+        ],
+        "keyboardSaved": "<p>Keep <strong>Bold</strong></p><p>Keep Italic</p><p>Keep <u>Underline</u></p><p>Keep <s>Strikethrough</s></p><p>Keep <sub>Subscript</sub></p><p>Keep <sup>Superscript</sup></p><p>Keep <code>publish</code></p><p>Continue.</p>"
+      },
+      "item": 3,
+      "configured": [
+        "undo",
+        "redo",
+        "bold",
+        "italic",
+        "underline",
+        "strikethrough",
+        "subscript",
+        "superscript",
+        "customInlineCode"
+      ],
+      "saved": "<p>Keep <strong>Bold</strong></p><p>Keep <em>Italic</em></p><p>Keep <u>Underline</u></p><p>Keep <s>Strikethrough</s></p><p>Keep <sub>Subscript</sub></p><p>Keep <sup>Superscript</sup></p><p>Keep <code>publish</code></p>",
+      "continued": "<p>Keep <strong>Bold</strong></p><p>Keep <em>Italic</em></p><p>Keep <u>Underline</u></p><p>Keep <s>Strikethrough</s></p><p>Keep <sub>Subscript</sub></p><p>Keep <sup>Superscript</sup></p><p>Keep <code>publish</code></p><p>Continue.</p>",
+      "inlineCodeStyle": {
+        "fontFamily": "\"Fira Mono\", monospace, monospace",
+        "backgroundColor": "rgb(240, 244, 249)",
+        "padding": "2px 4px",
+        "borderRadius": "6px",
+        "overflowWrap": "break-word"
+      },
+      "emptyConfigurationButtons": 0
+    }
+  },
+  "optionalField": {
+    "stock": {
+      "itemId": 4,
+      "savedHTML": "<p>First paragraph.</p><p></p><p>After a blank line.</p>",
+      "clearedValue": null,
+      "invisibleHTML": "<p>​</p>"
+    },
+    "fountain": {
+      "itemId": 5,
+      "savedHTML": "<p>First paragraph.</p><p></p><p>After a blank line.</p>",
+      "clearedValue": null,
+      "invisibleHTML": "<p>​</p>"
+    }
+  },
+  "handover": {
+    "itemId": 1,
+    "saved": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved. Scheduled.</p>",
+    "rollbackSaved": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved. Scheduled. Published.</p>"
+  },
+  "concurrentForms": {
+    "item": 6,
+    "authors": [
+      "80d53fc8-72d8-4372-a8f4-657626419797",
+      "902889f6-ca27-4dcb-8d8c-96e2f7e474c6"
+    ],
+    "initial": "<h2>Publication brief</h2><p><strong>Release</strong> confirmed.</p>",
+    "stock": {
+      "peers": 2,
+      "sectionTopBeforeLock": 381.484375,
+      "sectionTopDuringLock": 381.484375,
+      "sharedDraft": "<h2>Publication brief</h2><p><strong>Release</strong> confirmed. Ready for review.</p>",
+      "firstSave": "<h2>Publication brief</h2><p><strong>Release</strong> confirmed. Ready for review.</p>",
+      "secondSave": "<h2>Publication brief</h2><p><strong>Release</strong> confirmed. Ready for review. Approved.</p>",
+      "section": "Technology"
+    },
+    "fountain": {
+      "peers": 2,
+      "sectionTopBeforeLock": 381.484375,
+      "sectionTopDuringLock": 381.484375,
+      "sharedDraft": "<h2>Publication brief</h2><p><strong>Release</strong> confirmed. Ready for review.</p>",
+      "firstSave": "<h2>Publication brief</h2><p><strong>Release</strong> confirmed. Ready for review.</p>",
+      "secondSave": "<h2>Publication brief</h2><p><strong>Release</strong> confirmed. Ready for review. Approved.</p>",
+      "section": "Technology"
+    },
+    "reopenedInStock": true
+  },
+  "dividers": {
+    "stock": {
+      "afterSelection": [
+        "Lead ",
+        "detail",
+        "New ",
+        "Closing",
+        "Signed."
+      ],
+      "saved": "<p>Lead </p><hr><p><strong>detail</strong></p><hr><p>New Opening</p><p>Closing</p><hr><p>Signed.</p>",
+      "height": 1,
+      "typedIn": "Signed."
+    },
+    "fountain": {
+      "afterSelection": [
+        "Lead ",
+        "detail",
+        "New ",
+        "Closing",
+        "Signed."
+      ],
+      "saved": "<p>Lead </p><hr><p><strong>detail</strong></p><hr><p>New Opening</p><p>Closing</p><hr><p>Signed.</p>",
+      "height": 1,
+      "typedIn": "Signed."
+    },
+    "reopenedInStock": true
+  },
+  "clearFormatting": {
+    "stock": "<p><em>Release</em> <a href=\"/guide\"><strong>field </strong></a>guide</p><ul><li><p>Keep this</p></li></ul><p>Ship this</p><blockquote><p>Keep quoted</p></blockquote><p>Reviewed</p><p>Last paragraph</p>",
+    "fountain": "<p><em>Release</em> <a href=\"/guide\"><strong>field </strong></a>guide</p><ul><li><p>Keep this</p></li></ul><p>Ship this</p><blockquote><p>Keep quoted</p></blockquote><p>Reviewed</p><p>Last paragraph</p>",
+    "reopenedInStock": true
+  },
+  "fullscreen": {
+    "stock": {
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 900
+      },
+      "drawerEscapeKeptFullscreen": false,
+      "saved": "<h2>Launch review</h2><p>Owner: <strong>Ada</strong></p><p>Release Friday.</p><p>Review item 1</p><p>Review item 2</p><p>Review item 3</p><p>Review item 4</p><p>Review item 5</p><p>Review item 6</p><p>Review item 7</p><p>Review item 8</p><p>Review item 9</p><p>Review item 10</p><p>Review item 11</p><p>Review item 12</p><p>Review item 13</p><p>Review item 14</p><p>Review item 15</p><p>Review item 16</p><p>Review item 17</p><p>Review item 18</p><p>Review item 19</p><p>Review item 20</p><p>Review item 21</p><p>Review item 22</p><p>Review item 23</p><p>Review item 24</p><p>Review item 25</p><p>Review item 26</p><p>Review item 27</p><p>Review item 28</p><p>Review item 29</p><p>Review item 30</p><p>Review item 31</p><p>Review item 32</p>"
+    },
+    "fountain": {
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 900
+      },
+      "drawerEscapeKeptFullscreen": true,
+      "saved": "<h2>Launch review</h2><p>Owner: <strong>Ada</strong></p><p>Release Friday.</p><p>Review item 1</p><p>Review item 2</p><p>Review item 3</p><p>Review item 4</p><p>Review item 5</p><p>Review item 6</p><p>Review item 7</p><p>Review item 8</p><p>Review item 9</p><p>Review item 10</p><p>Review item 11</p><p>Review item 12</p><p>Review item 13</p><p>Review item 14</p><p>Review item 15</p><p>Review item 16</p><p>Review item 17</p><p>Review item 18</p><p>Review item 19</p><p>Review item 20</p><p>Review item 21</p><p>Review item 22</p><p>Review item 23</p><p>Review item 24</p><p>Review item 25</p><p>Review item 26</p><p>Review item 27</p><p>Review item 28</p><p>Review item 29</p><p>Review item 30</p><p>Review item 31</p><p>Review item 32</p>"
+    },
+    "reopenedInStock": true
+  },
+  "normalization": {
+    "original": "<marquee data-team=\"desk\">Publish Monday.</marquee><p>Owner: <strong>Ada</strong>.</p>",
+    "normalized": "<p>Publish Monday.</p><p>Owner: <strong>Ada</strong>.</p>",
+    "stock": {
+      "saved": "<p>Publish Monday. Approved.</p><p>Owner: <strong>Ada</strong>.</p>"
+    },
+    "fountain": {
+      "saved": "<p>Publish Monday. Approved.</p><p>Owner: <strong>Ada</strong>.</p>"
+    },
+    "reopenedInStock": true
+  },
+  "contentVersions": {
+    "item": 11,
+    "otherAuthor": "618a0bb1-ab21-4e26-be97-497fc54f6bf0",
+    "initial": "<h2>Release calendar</h2><p><strong>Launch</strong> on Friday</p>",
+    "proposed": "<h2>Release calendar</h2><p><strong>Launch</strong> on Monday</p>",
+    "intervening": "<h2>Release calendar</h2><p><strong>Launch</strong> on Wednesday</p>",
+    "stock": {
+      "version": "038b5dc2-7b6b-4ff0-a4da-a79ed2916e3f",
+      "staleReviewStatus": 422,
+      "staleReviewCode": "VERSION_HASH_MISMATCH",
+      "preservedMain": "<h2>Release calendar</h2><p><strong>Launch</strong> on Wednesday</p>",
+      "preservedDraft": "<h2>Release calendar</h2><p><strong>Launch</strong> on Monday</p>",
+      "publishedBody": "<h2>Release calendar</h2><p><strong>Launch</strong> on Monday</p>",
+      "publishedCredit": "News desk"
+    },
+    "fountain": {
+      "version": "f1825fac-0fb4-4a69-8267-0c0de5c9b255",
+      "staleReviewStatus": 422,
+      "staleReviewCode": "VERSION_HASH_MISMATCH",
+      "preservedMain": "<h2>Release calendar</h2><p><strong>Launch</strong> on Wednesday</p>",
+      "preservedDraft": "<h2>Release calendar</h2><p><strong>Launch</strong> on Monday</p>",
+      "publishedBody": "<h2>Release calendar</h2><p><strong>Launch</strong> on Monday</p>",
+      "publishedCredit": "News desk"
+    },
+    "reopenedInStock": true
+  },
+  "livePreview": {
+    "readerSHA256": {
+      "fountainjs-editor": "09ee9bad5cd764030041dd246b17d2f8d13bb65d643dccde2b6af3ce35c2984f",
+      "fountainjs-editor/html/server": "dd5a9b5e0505afae47578210f08cc2e2fc6785d461e33ca32acf3933c25a655b"
+    },
+    "stock": {
+      "id": 1,
+      "beforeSave": "<h2>Release calendar</h2><p><strong>Launch</strong> on Friday.</p>",
+      "saved": "<h2>Release calendar</h2><p><strong>Launch</strong> on Friday. Doors open at noon.</p>",
+      "readerText": "Launch on Friday. Doors open at noon."
+    },
+    "fountain": {
+      "id": 2,
+      "beforeSave": "<h2>Release calendar</h2><p><strong>Launch</strong> on Friday.</p>",
+      "saved": "<h2>Release calendar</h2><p><strong>Launch</strong> on Friday. Doors open at noon.</p>",
+      "readerText": "Launch on Friday. Doors open at noon."
+    },
+    "rollback": "<h2>Release calendar</h2><p><strong>Launch</strong> on Friday. Doors open at noon. Confirmed.</p>",
+    "afterAccessRevoked": 404
+  },
+  "autoDraft": {
+    "initial": "<h2>Release note</h2><p>Ship <strong>Friday</strong>.</p>",
+    "originalRaw": "<marquee data-team=\"news\">Hold.</marquee>",
+    "stock": {
+      "firstEdit": "<h2>Release note</h2><p>S!hip <strong>Friday</strong>.</p>",
+      "caret": {
+        "focused": true,
+        "inside": true,
+        "offset": 2
+      },
+      "continued": "<h2>Release note</h2><p>S!?hip <strong>Friday</strong>.</p>",
+      "rawDraft": "<marquee data-team=\"news\">Ready.</marquee>",
+      "publishedRaw": "<marquee data-team=\"news\">Hold.</marquee>"
+    },
+    "fountain": {
+      "firstEdit": "<h2>Release note</h2><p>S!hip <strong>Friday</strong>.</p>",
+      "caret": {
+        "focused": true,
+        "inside": true,
+        "offset": 2
+      },
+      "continued": "<h2>Release note</h2><p>S!?hip <strong>Friday</strong>.</p>",
+      "rawDraft": "<marquee data-team=\"news\">Ready.</marquee>",
+      "publishedRaw": "<marquee data-team=\"news\">Hold.</marquee>"
+    },
+    "reopenedInStock": true
+  },
+  "assetToken": {},
+  "error": "Error: Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: true\nReceived: false\n\nCall Log:\n- Timeout 5000ms exceeded while waiting on the predicate"
+}

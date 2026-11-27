@@ -8,6 +8,8 @@ import './workflows.css';
 import stockOutline from '../../../artifacts/gitlab-compatibility/final-8991f40b-outline-new-firefox/original-2/reopened-outline.png';
 import fountainOutline from '../../../artifacts/gitlab-compatibility/final-8991f40b-outline-new-firefox/fountain-2/reopened-outline.png';
 import outlineComparison from '../../../artifacts/gitlab-compatibility/final-8991f40b-outline-new-firefox/final/report.md?url';
+import directusPreview from '../../../artifacts/directus-handover/b2481bcf-720b-4299-958f-fa0ee9cb0228/fountain-published-preview.png';
+import directusHandoff from '../../../artifacts/directus-handover/b2481bcf-720b-4299-958f-fa0ee9cb0228/fountain-shared-draft.png';
 
 function Workflows() {
   return <main className="workflows-site">
@@ -27,7 +29,15 @@ function Workflows() {
       </div>
       <p>Fountain retained the outline directive when the author saved the first paragraph. Both editors retained the heading and prose. <a href={outlineComparison} download="gitlab-firefox-outline-comparison.md">Download the 13 checks and exact build IDs</a></p>
     </section>
-    <section className="workflow-more"><h2>In development: Directus Data Studio</h2><p>Authors can edit an HTML field, place an image inside a sentence, or choose a project image preset. In local tests the stock Directus editor reopened and edited the same saved items. Account permissions and broader item workflows still need verification.</p><a href="https://github.com/eddolo/fountainjs/blob/v0.5.0-beta.3/integrations/directus/README.md">Directus installation and comparison results ↗</a></section>
+    <section id="directus-comparison" className="workflow-more" aria-labelledby="directus-comparison-title">
+      <h2 id="directus-comparison-title">FountainJS inside Directus Data Studio</h2>
+      <p>All 57 local desktop Chromium workflows passed on editor build <code>868171f</code> in Directus 12.7.0. Authors edited and saved HTML, recovered drafts, handed off fields between sessions, and continued editing after restoring the stock editor.</p>
+      <div className="workflow-comparison-images">
+        <figure><figcaption>Published preview after saving</figcaption><img src={directusPreview} loading="lazy" width="1280" height="900" alt="The edited release calendar and its published preview show the same saved text in Directus Data Studio." /></figure>
+        <figure><figcaption>Two authors editing separate fields</figcaption><img src={directusHandoff} loading="lazy" width="1280" height="900" alt="One author’s locked publication brief is visible while a second author edits the section name." /></figure>
+      </div>
+      <p>Hosted staging, physical-device checks, and entitled per-file permission rules still need verification. <a href="https://github.com/eddolo/fountainjs/blob/master/integrations/directus/README.md#local-qualification-for-the-html-field">Installation, rollback, and comparison evidence ↗</a></p>
+    </section>
     <section className="workflow-more"><h2>Choose the kind of proof you need.</h2><p>Product workflows show complete editing journeys. The integration gallery shows framework and backend boundaries. Capability labs explore specialist work in more depth.</p><div><a href="./demos.html#gallery">10 integration demos →</a><a href="./math-renderer.html">Math and paper-table lab →</a><a href="./math-references.html">Equation references and print lab →</a><a href="./developers.html#starter-templates">Download the template workspace →</a><a href="./developers.html">Developer guide →</a></div><p>No speed or feature-superiority claims are implied by a familiar layout. The demos label what is active, and the guides explain the boundaries.</p></section>
   </main>;
 }

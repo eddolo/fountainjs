@@ -5,6 +5,12 @@ import { expect } from '@playwright/test';
 import { recording } from './audit-media.mjs';
 
 export async function checkAssetToken({ api, collection, selectInterface, openItem, report }) {
+  // The versions workflows can leave autosave enabled on the shared collection.
+  // This workflow compares the two editors' explicit saves to the published item.
+  const updated = await api('/collections/' + collection, {
+    method: 'PATCH', body: JSON.stringify({ meta: { versioning: false } }),
+  });
+  assert.equal(updated.meta.versioning, false);
   const token = randomBytes(24).toString('hex');
   report.assetToken = {};
   const post = (path, data) => api(path, { method: 'POST', body: JSON.stringify(data) });
