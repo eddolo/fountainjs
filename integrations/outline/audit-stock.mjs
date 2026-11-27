@@ -1883,20 +1883,21 @@ try {
       backspaceJoin: true, markedTextAndFollowingParagraphPreserved: true, stockPeerAndSavedTreeMatched: true };
     await actor.context.close();
   } else if (formatting) {
-    report.stage = 'create an existing comment on the text to be formatted';
     const phrase = 'Ready for review.';
-    const comment = await author.api('comments.create', { documentId: document.id, anchorText: phrase, text: 'Keep this wording.' });
-    anchors.push({ id: comment.id, author: author.userId, text: phrase });
-    assert.deepEqual(await readAnchors(author), anchors);
     report.stage = 'add a default native highlight in stock Outline before opening Fountain';
     await editor.locator('p').click();
     await author.page.keyboard.press('Home');
     for (const _ of phrase) await author.page.keyboard.press('Shift+ArrowRight');
+    await expect.poll(() => author.page.evaluate(() => document.getSelection()?.toString())).toBe(phrase);
     await author.page.keyboard.press('Control+Shift+h');
     const stockHighlight = editor.locator('p mark');
     await expect(stockHighlight).toHaveText(phrase);
     await expect.poll(async () => (await read(author)).data.content.at(-1).content[0].marks
       .find(mark => mark.type === 'highlight'), { timeout: 30_000 }).toEqual({ type: 'highlight', attrs: { color: null } });
+    report.stage = 'create an existing comment on the highlighted text';
+    const comment = await author.api('comments.create', { documentId: document.id, anchorText: phrase, text: 'Keep this wording.' });
+    anchors.push({ id: comment.id, author: author.userId, text: phrase });
+    assert.deepEqual(await readAnchors(author), anchors);
     const actor = await signIn();
     const url = new URL(document.url, outline);
     url.searchParams.set('editor', 'fountain');
