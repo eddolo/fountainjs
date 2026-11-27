@@ -17,6 +17,7 @@ import { insertHorizontalRule } from './horizontal-rule';
 import { clearFormatting } from './clear-formatting';
 import { linkSelection, writeLink } from './links';
 import { useFountainState } from '../../src/vue';
+import { isInsideNode, toggleBlockWrapper } from '../../src/core';
 import { blockFormatActive, toggleBlockFormat } from './block-formats';
 
 const marks = {
@@ -232,8 +233,9 @@ export const FieldToolbar = defineComponent({
           }
           const binding = contributed.get(key);
           const action = binding ? {
-            label: binding.title, icon: 'extension', pressed: editor => isMarkActive(editor, binding.name),
-            run: editor => toggleMark(editor, binding.name),
+            label: binding.title, icon: 'extension',
+            pressed: editor => binding.container ? isInsideNode(editor, binding.name) : isMarkActive(editor, binding.name),
+            run: editor => binding.container ? toggleBlockWrapper(editor, binding.name) : toggleMark(editor, binding.name),
           } : actions.get(key);
           const pressed = key === 'fullscreen' ? props.fullscreen : key === 'visualaid' ? props.visualAid : action.pressed?.(props.editor, structures.value);
           return h('button', {

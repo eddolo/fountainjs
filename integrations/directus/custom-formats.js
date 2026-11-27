@@ -18,8 +18,10 @@ const styleChecks = new Map([
 ]);
 const record = value => value && typeof value === 'object' && !Array.isArray(value);
 
-function inlineSpec(entry) {
-  if (!inlineTags.has(entry.inline) || entry.wrapper) return;
+const containerTags = new Set(['aside', 'section', 'article', 'div']);
+function formatSpec(entry, container) {
+  const tag = container ? entry.container : entry.inline;
+  if (!(container ? containerTags : inlineTags).has(tag) || entry.wrapper || (container && entry.inline)) return;
   if (entry.attributes != null && !record(entry.attributes) || entry.styles != null && !record(entry.styles)) return;
   const attrs = {};
   if (entry.classes != null) {
@@ -31,7 +33,7 @@ function inlineSpec(entry) {
   const attributes = Object.entries(entry.attributes ?? {});
   if (!attrs.class && !attributes.length) return;
   // CSSOM gives us the same spelling used by the stock browser serializer.
-  const element = document.createElement(entry.inline);
+  const element = document.createElement(tag);
   for (const [property, value] of Object.entries(entry.styles ?? {})) {
     if (typeof value !== 'string' || !styleChecks.get(property)?.(value)) return;
     element.style.setProperty(property, value);
@@ -45,10 +47,10 @@ function inlineSpec(entry) {
   if (element.style.length) attrs.style = element.style.cssText;
   const entries = Object.entries(attrs);
   return {
-    ownsHTMLFormatting: true,
-    parseDOM: [{ tag: entry.inline, priority: 200, getAttrs: el =>
+    ...(container ? { group: 'block', content: 'block+' } : { ownsHTMLFormatting: true }),
+    parseDOM: [{ tag, priority: 200, getAttrs: el =>
       el.attributes.length === entries.length && entries.every(([key, value]) => el.getAttribute(key) === value) ? {} : false }],
-    toDOM: () => [entry.inline, attrs, 0],
+    toDOM: () => [tag, attrs, 0],
   };
 }
 
@@ -60,17 +62,18 @@ function formatList(raw) {
 }
 
 export function buildFieldFormats(raw, enabledExtensions = [], bindings = []) {
-  const marks = {}, choices = [];
+  const marks = {}, nodes = {}, choices = [];
   function add(entry, name, group, button) {
     if (!record(entry) || typeof entry.title !== 'string' || !entry.title.trim()) return;
     if (!button && Array.isArray(entry.items) && group === undefined) {
       entry.items.forEach((child, index) => add(child, name + '_' + index, entry.title));
       return;
     }
-    const spec = inlineSpec(entry);
+    const container = !!button && entry.container !== undefined;
+    const spec = formatSpec(entry, container);
     if (spec) {
-      marks[name] = spec;
-      choices.push({ name, title: entry.title, group, button });
+      (container ? nodes : marks)[name] = spec;
+      choices.push({ name, title: entry.title, group, button, container });
     } else if (button === undefined) {
       const block = blockFormat(entry);
       if (block) choices.push({ name, title: entry.title, group, block });
@@ -84,8 +87,8 @@ export function buildFieldFormats(raw, enabledExtensions = [], bindings = []) {
       add(entry, 'directus_format_extension_' + i, undefined, button);
     }
   });
-  const key = JSON.stringify(choices.map(({ name, block }) => [name, block ?? marks[name].toDOM()]));
-  return { marks, choices, key };
+  const key = JSON.stringify(choices.map(({ name, block, container }) => [name, block ?? (container ? nodes : marks)[name].toDOM()]));
+  return { marks, nodes, choices, key };
 }
 
 // Keep a configured format continuous across bold words and font changes.

@@ -1183,6 +1183,11 @@ export function insertQuote(editor: Editor, text = ''): boolean {
 
 /** Wraps the selected block range in a quote, or unwraps the quote containing the selection. */
 export function toggleQuote(editor: Editor, liftScope: 'quote' | 'selection' = 'quote'): boolean {
+  return toggleBlockWrapper(editor, 'blockquote', liftScope === 'quote' ? 'wrapper' : 'selection');
+}
+
+/** Wrap selected blocks or lift them from an existing schema-defined container. */
+export function toggleBlockWrapper(editor: Editor, typeName: string, liftScope: 'wrapper' | 'selection' = 'selection'): boolean {
   if (!editor.editable || editor.state.selection instanceof GapSelection) return false;
   if (editor.state.selection instanceof CellSelection) {
     const selection = editor.state.selection;
@@ -1190,43 +1195,43 @@ export function toggleQuote(editor: Editor, liftScope: 'quote' | 'selection' = '
       for (const path of selection.cellPaths) {
         const range = nodeRangeAtPath(editor.state.doc, path);
         if (!editor.dispatch(editor.createTransaction().setSelection(new RangeSelection(editor.state.doc, range.from + 1, range.to - 1)))
-          || !toggleQuote(editor, liftScope)) return false;
+          || !toggleBlockWrapper(editor, typeName, liftScope)) return false;
       }
       return editor.dispatch(editor.createTransaction().setSelection(new CellSelection(editor.state.doc, selection.anchorCellPath, selection.headCellPath)));
     });
   }
   const { state } = editor;
-  const quoteType = state.schema.nodes.blockquote;
-  if (!quoteType) return false;
+  const wrapperType = state.schema.nodes[typeName];
+  if (!wrapperType?.isBlock || wrapperType.spec.atom || !wrapperType.spec.content || typeName === state.doc.type.name) return false;
   const paths = selectedBlockPaths(state.doc, state.selection), first = paths[0];
   if (!first) return false;
-  let quotePath: readonly number[] | undefined;
+  let wrapperPath: readonly number[] | undefined;
   for (let length = first.length; length > 0; length--) {
     const path = first.slice(0, length);
-    if (getNodeAtPath(state.doc, path).type.name === 'blockquote'
-      && paths.every(candidate => path.every((value, index) => candidate[index] === value))) { quotePath = path; break; }
+    if (getNodeAtPath(state.doc, path).type === wrapperType
+      && paths.every(candidate => path.every((value, index) => candidate[index] === value))) { wrapperPath = path; break; }
   }
   try {
     const transaction = state.createTransaction();
-    if (quotePath) {
-      const quote = getNodeAtPath(state.doc, quotePath);
-      let replacement = quote.content;
-      if (liftScope === 'selection' && first.length > quotePath.length) {
-        const from = first[quotePath.length]!;
-        const to = paths.at(-1)![quotePath.length]! + 1;
-        const before = quote.content.slice(0, from);
-        const after = quote.content.slice(to);
-        const suffixAttrs = { ...quote.attrs };
+    if (wrapperPath) {
+      const wrapper = getNodeAtPath(state.doc, wrapperPath);
+      let replacement = wrapper.content;
+      if (liftScope === 'selection' && first.length > wrapperPath.length) {
+        const from = first[wrapperPath.length]!;
+        const to = paths.at(-1)![wrapperPath.length]! + 1;
+        const before = wrapper.content.slice(0, from);
+        const after = wrapper.content.slice(to);
+        const suffixAttrs = { ...wrapper.attrs };
         // Keep the original identity on the first surviving wrapper.
         if (before.length) delete suffixAttrs.nodeId;
         replacement = [
-          ...(before.length ? [quote.type.create(quote.attrs, before, undefined, quote.marks)] : []),
-          ...quote.content.slice(from, to),
-          ...(after.length ? [quote.type.create(suffixAttrs, after, undefined, quote.marks)] : []),
+          ...(before.length ? [wrapper.type.create(wrapper.attrs, before, undefined, wrapper.marks)] : []),
+          ...wrapper.content.slice(from, to),
+          ...(after.length ? [wrapper.type.create(suffixAttrs, after, undefined, wrapper.marks)] : []),
         ];
       }
-      transaction.step(new RestructureChildrenStep(quotePath.slice(0, -1), quotePath.at(-1)!, [quote], replacement));
-      if (state.selection instanceof NodeSelection && comparePaths(state.selection.nodePath, quotePath) === 0) {
+      transaction.step(new RestructureChildrenStep(wrapperPath.slice(0, -1), wrapperPath.at(-1)!, [wrapper], replacement));
+      if (state.selection instanceof NodeSelection && comparePaths(state.selection.nodePath, wrapperPath) === 0) {
         transaction.setSelection(new RangeSelection(transaction.doc,
           transaction.mapping.map(state.selection.structuralFrom, 1), transaction.mapping.map(state.selection.structuralTo, -1)));
       }
@@ -1234,7 +1239,7 @@ export function toggleQuote(editor: Editor, liftScope: 'quote' | 'selection' = '
       const range = blockSelectionRange(state.doc, state.selection);
       if (!range) return false;
       const parent = getNodeAtPath(state.doc, range.parentPath), blocks = parent.content.slice(range.from, range.to);
-      transaction.step(new RestructureChildrenStep(range.parentPath, range.from, blocks, [quoteType.create({}, blocks)]));
+      transaction.step(new RestructureChildrenStep(range.parentPath, range.from, blocks, [wrapperType.create({}, blocks)]));
     }
     state.schema.validate(transaction.doc);
     return editor.dispatch(transaction);

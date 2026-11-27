@@ -50,8 +50,8 @@ export default {
       { ...toolbarOption, meta: { ...toolbarOption.meta, options: { ...toolbarOption.meta.options, choices } } },
       fieldFontOption, customFormatsOption,
       { field: 'extensions', name: 'Enabled rich-text extension IDs', type: 'json', meta: { interface: 'tags' } },
-      { field: 'fountainMarks', name: 'Extension mark bindings', type: 'json',
-        meta: { interface: 'input-code', options: { language: 'json' }, note: 'Map an enabled extension’s toolbar button to the inline HTML it saves.' } },
+      { field: 'fountainMarks', name: 'Extension bindings', type: 'json',
+        meta: { interface: 'input-code', options: { language: 'json' }, note: 'Map an enabled extension’s toolbar button to its inline mark or block container.' } },
     ], advanced: [] };
   },
   component: defineComponent({
@@ -67,7 +67,7 @@ export default {
       const formats = computed(() => buildFieldFormats(props.customFormats, props.extensions, props.fountainMarks));
       const runtime = computed(() => formats.value.choices.length
         ? fieldRuntime({ ...fieldSchema, marks: { ...fieldSchema.marks, ...formats.value.marks },
-          nodes: formats.value.choices.some(choice => choice.block) ? withBlockFormats(fieldSchema.nodes) : fieldSchema.nodes })
+          nodes: { ...(formats.value.choices.some(choice => choice.block) ? withBlockFormats(fieldSchema.nodes) : fieldSchema.nodes), ...formats.value.nodes } })
         : defaultRuntime);
       // Directus echoes each input as HTML. Parsing our own echo can coalesce
       // adjacent text runs and look like an external replacement, clearing undo.

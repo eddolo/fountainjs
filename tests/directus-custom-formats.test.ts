@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest';
-import { AllSelection, createEditor, EditorState, Schema, StarterKit } from '../src';
+import { AllSelection, createEditor, EditorState, Schema, Selection, StarterKit, toggleBlockWrapper } from '../src';
 import { fontSize } from '../src/text-style';
 // @ts-expect-error Standalone Directus interface code is JavaScript.
 import { buildFieldFormats } from '../integrations/directus/custom-formats.js';
@@ -37,6 +37,25 @@ it('retains a grouped custom format across emphasis and JSON reopening without a
   expect(result.exact).toBe(true);
   expect(result.doc.child(0).child(0).marks.map((mark: { type: { name: string } }) => mark.type.name)).toEqual(['directus_format_0_0']);
   expect(serializeField(schema.nodeFromJSON(result.doc.toJSON()))).toBe(source);
+});
+
+it('lifts the selected paragraph of a contributed container while retaining both sides', () => {
+  const binding = { title: 'Review callout', button: 'review:callout', container: 'aside', attributes: { 'data-review': 'callout' } };
+  const formats = buildFieldFormats([], ['review'], [binding]);
+  const schema = new Schema({ ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...formats.nodes } });
+  const open = '<aside data-review="callout">';
+  const html = open + '<p>Before</p><p><strong>Middle</strong></p><p>After</p></aside>';
+  const parsed = inspectFieldHTML(html, schema);
+  expect(parsed.exact).toBe(true);
+  expect(parsed.doc.child(0).type.name).toBe(formats.choices[0].name);
+  expect(inspectFieldHTML(html.replace('callout"', 'legacy"'), schema).exact).toBe(false);
+  const editor = createEditor({ schema: schema.spec, state: EditorState.create({ schema, doc: parsed.doc, selection: Selection.cursor([0, 1, 0], 3) }) });
+  try {
+    expect(toggleBlockWrapper(editor, formats.choices[0].name)).toBe(true);
+    expect(serializeField(editor.state.doc)).toBe(open + '<p>Before</p></aside><p><strong>Middle</strong></p>' + open + '<p>After</p></aside>');
+    expect(editor.state.selection.path).toEqual([1, 0]);
+    expect(editor.state.selection.from).toBe(3);
+  } finally { editor.destroy(); }
 });
 
 it('round-trips block metadata alongside field alignment and preserves source review for unknown markup', () => {
