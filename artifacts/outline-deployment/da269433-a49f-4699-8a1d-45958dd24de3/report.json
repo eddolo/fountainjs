@@ -1,0 +1,266 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "b8b0e60c3a050c3686c3a5754cb044ba88dd69a2cc32bbb8af1f055ad0e7a20b",
+    "bundleSHA256": "b6a1900e93c6b42a3a953f44f5c46a00034205994ef84ef4a984514260b5653a",
+    "frontendSHA256": "a70e79b6f0a6ae664f87e137a7a49b1d49053a1990b7232ab1c729eecb43b09d",
+    "source": "1b7abfa78bb6e56df6e843819110ffb7b232ace2",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "browser": "151.0.7922.34",
+  "codeLanguageBaseline": {
+    "original": null,
+    "afterStockSave": "javascript"
+  },
+  "codeFences": {
+    "openedLegacyFixture": true,
+    "matchedStockLegacyLanguage": true,
+    "highlighted": true,
+    "preservedWhitespace": true,
+    "liveStockText": true,
+    "languageAndWrapPersisted": true,
+    "explicitPlainTextPersisted": true,
+    "metadataUndoRedo": true,
+    "insertedAndExited": true
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Deployment script",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "code_fence",
+        "attrs": {
+          "wrap": false,
+          "language": "typescript"
+        },
+        "content": [
+          {
+            "text": "const status = \"pending\";\n  report(status);",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "code_fence",
+        "attrs": {
+          "wrap": false,
+          "language": "javascript"
+        },
+        "content": [
+          {
+            "text": "  legacy value\n\n  next line",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Keep this paragraph.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "code_fence",
+        "attrs": {
+          "wrap": false,
+          "language": "javascript"
+        },
+        "content": [
+          {
+            "text": "console.log(status);\n",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Code sample complete.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Deployment script",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "code_fence",
+        "attrs": {
+          "wrap": false,
+          "language": "typescript"
+        },
+        "content": [
+          {
+            "text": "const status = \"pending\";\n  report(status);",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "code_fence",
+        "attrs": {
+          "wrap": false,
+          "language": "javascript"
+        },
+        "content": [
+          {
+            "text": "  legacy value\n\n  next line",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Keep this paragraph.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "code_fence",
+        "attrs": {
+          "wrap": false,
+          "language": "javascript"
+        },
+        "content": [
+          {
+            "text": "console.log(status);\n",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Code sample complete.",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "Ag3WuJGVDQCE1peU/gMtEgogIHJlcG9ydChzdGF0dXMpO6HWl5T+Ay4BqNa4kZUNEgF3CnR5cGVzY3JpcHSh1peU/gMvAqjWuJGVDRUBeYfWl5T+A04DCmNvZGVfZmVuY2UoANa4kZUNFwhsYW5ndWFnZQF3CmphdmFzY3JpcHQoANa4kZUNFwR3cmFwAXkHANa4kZUNFwYEANa4kZUNGhVjb25zb2xlLmxvZyhzdGF0dXMpOwqH1riRlQ0XAwlwYXJhZ3JhcGgHANa4kZUNMAYEANa4kZUNMRVDb2RlIHNhbXBsZSBjb21wbGV0ZS4P1peU/gMABwEHZGVmYXVsdAMJcGFyYWdyYXBoBwDWl5T+AwAGBADWl5T+AwERRGVwbG95bWVudCBzY3JpcHSH1peU/gMAAwpjb2RlX2ZlbmNlBwDWl5T+AxMGBADWl5T+AxQZY29uc3Qgc3RhdHVzID0gInBlbmRpbmciOyEA1peU/gMTCGxhbmd1YWdlASEA1peU/gMTBHdyYXABh9aXlP4DEwMKY29kZV9mZW5jZQcA1peU/gMwBgQA1peU/gMxGyAgbGVnYWN5IHZhbHVlCgogIG5leHQgbGluZSgA1peU/gMwBHdyYXABeYfWl5T+AzADCXBhcmFncmFwaAcA1peU/gNOBgQA1peU/gNPFEtlZXAgdGhpcyBwYXJhZ3JhcGguAta4kZUNAhIBFALWl5T+AwEuAg=="
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Deployment script",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "code_fence",
+          "attrs": {
+            "wrap": false,
+            "language": "typescript"
+          },
+          "content": [
+            {
+              "text": "const status = \"pending\";\n  report(status);",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "code_fence",
+          "attrs": {
+            "wrap": false,
+            "language": "javascript"
+          },
+          "content": [
+            {
+              "text": "  legacy value\n\n  next line",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Keep this paragraph.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "code_fence",
+          "attrs": {
+            "wrap": false,
+            "language": "javascript"
+          },
+          "content": [
+            {
+              "text": "console.log(status);\n",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Code sample complete.",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}
