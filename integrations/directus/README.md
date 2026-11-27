@@ -63,7 +63,15 @@ Select text and choose **Notice**. To remove it from a word, select that word an
 
 The matched Directus 12.7.0 Chromium run applied this style across normal and bold text and compared the complete saved HTML. Fountain reopened the stock item, removed the style from one word, used undo and redo, and applied a grouped citation. Stock reopened the result and saved a further edit. Reproduce with `node integrations/directus/audit-stock.mjs --custom-formats` after building the extension. [Build identities and stored HTML](../../artifacts/directus-handover/5e6300a3-7edf-4014-ad2d-ca5204d63fd5/report.json) · [Fountain field](../../artifacts/directus-handover/5e6300a3-7edf-4014-ad2d-ca5204d63fd5/fountain-custom-formats.png) · [Stock field](../../artifacts/directus-handover/5e6300a3-7edf-4014-ad2d-ca5204d63fd5/stock-custom-formats.png)
 
-The adapter accepts a bounded set of inline elements, static attributes and CSS properties. Stored HTML that fails the exact round-trip check opens in source review. Block formats, selector formats and contributed rich-text extensions still need separate qualification.
+The adapter accepts a bounded set of inline elements, static attributes and CSS properties. Stored HTML that fails the exact round-trip check opens in source review.
+
+### Named paragraph and heading styles
+
+In **Custom Formats**, an entry with `"block": "h2"` and `"classes": "section-lead"` can turn a paragraph into a level-two heading. An entry with `"selector": "p,h2"` and `"attributes": { "data-stage": "review" }` can tag both kinds of block while retaining their individual types. Give each entry a `title` to display in **Styles**. Select a style a second time to clear its classes and attributes. A converted heading keeps its level.
+
+The stock and Fountain editors saved identical HTML after converting a paragraph containing bold text, applying approval metadata across two blocks, and using Undo and Redo. Fountain then reopened the stock item and cleared its section style. Stock reopened the heading with its original class, language and approval metadata, and saved a further text edit. Reproduce the Directus 12.7.0 desktop Chromium comparison with `node integrations/directus/audit-stock.mjs --block-formats` after building the adapter. [Build identities and saved HTML](../../artifacts/directus-handover/c2953bb4-435f-4429-91a8-14d5e814f26c/report.json) · [Fountain field](../../artifacts/directus-handover/c2953bb4-435f-4429-91a8-14d5e814f26c/fountain-block-formats.png) · [Stock field](../../artifacts/directus-handover/c2953bb4-435f-4429-91a8-14d5e814f26c/stock-block-formats.png)
+
+This workflow supports paragraph and heading targets with classes, titles, language, `aria-label` and supported `data-*` attributes. Other block targets, including tables and media, and contributed rich-text extensions remain open.
 
 ### Field font and selected text
 
