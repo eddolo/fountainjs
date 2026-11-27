@@ -1,0 +1,196 @@
+{
+  "version": "1.13.0",
+  "revision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4",
+  "images": {
+    "outline": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "postgres": "postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",
+    "redis": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "dex": "ghcr.io/dexidp/dex@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86"
+  },
+  "passed": true,
+  "stage": "complete",
+  "candidate": {
+    "buildId": "a06cbef87f85a22b6c3d4687e0d665a92264f4069cca16f607cc4ebffaf0859b",
+    "bundleSHA256": "969fef72873162ebe70ecc54b3df019b2720aa2e4780a92ce720db1525d1eebd",
+    "frontendSHA256": "62567fe686e2f55df1b754cb4f44e486c01e58a33bd8f47e9a8659a8fbeb4761",
+    "source": "7d5307d3580b97bfa0b4a83e93dc6875f5bdee31",
+    "outlineImage": "docker.getoutline.com/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+    "outlineRevision": "f1f5fd364842916af8c4996c75ee3bed3b30aad4"
+  },
+  "imageId": "sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4",
+  "localSettings": {
+    "rateLimiterRequests": 6000
+  },
+  "browser": "151.0.7922.34",
+  "videos": {
+    "stockUpload": true,
+    "stockVideoPlayedInFountain": true,
+    "captionAndSize": true,
+    "captionKeptPlaybackPosition": true,
+    "undoRedo": true,
+    "fountainVideoPlayed": true,
+    "exactHostedBytes": true,
+    "stockSawBoth": true,
+    "fountainUploadPlayedAfterRollback": true
+  },
+  "savedBeforeRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Ready for review. Confirmed by the release owner.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "video",
+        "attrs": {
+          "id": null,
+          "src": "/api/attachments.redirect?id=f5997caf-e83c-44e5-b917-9bb90bc0ec8e",
+          "title": "fountain-motion.webm",
+          "width": 160,
+          "height": 90
+        }
+      },
+      {
+        "type": "video",
+        "attrs": {
+          "id": null,
+          "src": "/api/attachments.redirect?id=884dca7f-d613-4ee2-bd4c-bacd5b4083d3",
+          "title": "Stock progress clip",
+          "width": 320,
+          "height": 180
+        }
+      },
+      {
+        "type": "paragraph"
+      }
+    ]
+  },
+  "savedAfterRestart": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "text": "Checks",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "Ready for review. Confirmed by the release owner.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "video",
+        "attrs": {
+          "id": null,
+          "src": "/api/attachments.redirect?id=f5997caf-e83c-44e5-b917-9bb90bc0ec8e",
+          "title": "fountain-motion.webm",
+          "width": 160,
+          "height": 90
+        }
+      },
+      {
+        "type": "video",
+        "attrs": {
+          "id": null,
+          "src": "/api/attachments.redirect?id=884dca7f-d613-4ee2-bd4c-bacd5b4083d3",
+          "title": "Stock progress clip",
+          "width": 320,
+          "height": 180
+        }
+      },
+      {
+        "type": "paragraph"
+      }
+    ]
+  },
+  "nativeRoom": {
+    "field": "default",
+    "updateBase64": "Aw/jn4TQDQCh4M7lkgslAaHgzuWSCyYBoeDO5ZILJwGh45+E0A0AAaHjn4TQDQEBoeOfhNANAgGo45+E0A0DAX2ABajjn4TQDQQBfbQCqOOfhNANBQF3E1N0b2NrIHByb2dyZXNzIGNsaXDHgKC1+QIK4M7lkgsjAwV2aWRlbygA45+E0A0JAmlkAX4oAOOfhNANCQNzcmMBd0EvYXBpL2F0dGFjaG1lbnRzLnJlZGlyZWN0P2lkPWY1OTk3Y2FmLWU4M2MtNDRlNS1iOTE3LTliYjkwYmMwZWM4ZSgA45+E0A0JBXdpZHRoAX2gAigA45+E0A0JBmhlaWdodAF9mgEoAOOfhNANCQV0aXRsZQF3FGZvdW50YWluLW1vdGlvbi53ZWJtCeDO5ZILAISAoLX5AhwgIENvbmZpcm1lZCBieSB0aGUgcmVsZWFzZSBvd25lci6HgKC1+QIKAwlwYXJhZ3JhcGgHAODO5ZILIAYBAODO5ZILIQHHgKC1+QIK4M7lkgsgAwV2aWRlbygA4M7lkgsjA3NyYwF3QS9hcGkvYXR0YWNobWVudHMucmVkaXJlY3Q/aWQ9ODg0ZGNhN2YtZDYxMy00ZWUyLWJkNGMtYmFjZDViNDA4M2QzIQDgzuWSCyMFd2lkdGgBIQDgzuWSCyMGaGVpZ2h0ASEA4M7lkgsjBXRpdGxlAQiAoLX5AgAHAQdkZWZhdWx0AwdoZWFkaW5nBwCAoLX5AgAGBACAoLX5AgEGQ2hlY2tzKACAoLX5AgAFbGV2ZWwBfQIoAICgtfkCAAljb2xsYXBzZWQBf4eAoLX5AgADCXBhcmFncmFwaAcAgKC1+QIKBgQAgKC1+QILEVJlYWR5IGZvciByZXZpZXcuAuOfhNANAQAG4M7lkgsCIgElAw=="
+  },
+  "workflow": {
+    "authenticated": true,
+    "postRestart": true,
+    "content": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "text": "Checks",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "text": "Ready for review. Confirmed by the release owner.",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "type": "video",
+          "attrs": {
+            "id": null,
+            "src": "/api/attachments.redirect?id=f5997caf-e83c-44e5-b917-9bb90bc0ec8e",
+            "title": "fountain-motion.webm",
+            "width": 160,
+            "height": 90
+          }
+        },
+        {
+          "type": "video",
+          "attrs": {
+            "id": null,
+            "src": "/api/attachments.redirect?id=884dca7f-d613-4ee2-bd4c-bacd5b4083d3",
+            "title": "Stock progress clip",
+            "width": 320,
+            "height": 180
+          }
+        },
+        {
+          "type": "paragraph"
+        }
+      ]
+    }
+  },
+  "rollback": {
+    "removedFrontendMount": true,
+    "reopenedInStock": true,
+    "structuredContentUnchanged": true
+  }
+}
