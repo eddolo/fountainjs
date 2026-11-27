@@ -14,6 +14,16 @@ const official = [369, 373, 389, 407, 408, 409, 417, 418, 419, 425, 426, 427, 43
 
 for (const [name, importer] of [['browser', HTMLImporter], ['server', ServerHTMLImporter]] as const) {
   describe(`${name} explicit emphasis depth`, () => {
+    it('lets a configured mark own its element styling while preserving independently authored emphasis', () => {
+      const fieldSchema = new Schema({ ...CoreSchemaSpec, marks: { ...CoreSchemaSpec.marks, notice: {
+        ownsHTMLFormatting: true, parseHTML: [{ tag: 'span.notice' }],
+      } } });
+      const doc = importer.parse('<p><span class="notice" style="font-weight:bold">A <em>B</em></span> <strong>C</strong></p>', fieldSchema);
+      expect(texts(doc).map(node => node.marks.map(mark => mark.type.name))).toEqual([
+        ['notice'], ['notice', 'em'], [], ['strong'],
+      ]);
+    });
+
     it.each(official)('retains the complete native mark sequence from CommonMark example %i', number => {
       const source = commonmarkSpec.tests.find(example => example.number === number)!.markdown;
       const original = MarkdownImporter.parse(source, schema);

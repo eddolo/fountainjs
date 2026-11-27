@@ -45,6 +45,26 @@ In Data Studio, open **Settings → Data Model**, select the collection and open
 
 The [paired Chromium workflow](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/report.json) applied each mark to a selected word, used the toolbar to undo and redo, and checked the complete stored HTML on both editors. In the [administrator screen](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/toolbar-settings.png), the administrator then enabled only Italic. An author reopened the item, removed that mark with the keyboard, regained editor focus and saved the remaining formatting intact. [Fountain toolbar](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/fountain-toolbar.png) · [Stock toolbar](../../artifacts/directus-handover/7b6786bb-966f-4dec-8437-6255931d49a7/stock-toolbar.png).
 
+### Named inline styles
+
+Set **Custom Formats** in the field's Interface settings to offer named styles in the editor. For example, this configuration adds **Notice** to the **Styles** menu.
+
+```json
+[{
+  "title": "Notice",
+  "inline": "span",
+  "classes": "notice",
+  "attributes": { "title": "Editorial notice" },
+  "styles": { "color": "#205880", "font-size": "20px" }
+}]
+```
+
+Select text and choose **Notice**. To remove it from a word, select that word and choose **Notice** again. Bold and italic inside the selection remain independently editable. Use an entry with a `title` and an `items` array to group related inline styles.
+
+The matched Directus 12.7.0 Chromium run applied this style across normal and bold text and compared the complete saved HTML. Fountain reopened the stock item, removed the style from one word, used undo and redo, and applied a grouped citation. Stock reopened the result and saved a further edit. Reproduce with `node integrations/directus/audit-stock.mjs --custom-formats` after building the extension. [Build identities and stored HTML](../../artifacts/directus-handover/5e6300a3-7edf-4014-ad2d-ca5204d63fd5/report.json) · [Fountain field](../../artifacts/directus-handover/5e6300a3-7edf-4014-ad2d-ca5204d63fd5/fountain-custom-formats.png) · [Stock field](../../artifacts/directus-handover/5e6300a3-7edf-4014-ad2d-ca5204d63fd5/stock-custom-formats.png)
+
+The adapter accepts a bounded set of inline elements, static attributes and CSS properties. Stored HTML that fails the exact round-trip check opens in source review. Block formats, selector formats and contributed rich-text extensions still need separate qualification.
+
 ### Field font and selected text
 
 In the field's **Interface** settings, **Font** sets the base typeface for unformatted text. Enable **Select Font** and **Select Font Size** in the toolbar to let authors override it within a paragraph. Choose **Default font** to remove a family override from the selection while keeping its size. These controls also indicate mixed selections.
