@@ -1,6 +1,7 @@
 import * as Y from 'yjs';
 import { AddMarkRangeStep, AddMarkStep, RemoveMarkRangeStep, RemoveMarkStep,
-  ReplaceNodeStep, ReplaceRangeStep, ReplaceTextRangeStep, ReplaceTextStep, Selection, resolveDocumentPoint, textPointToPosition } from '../../src/core';
+  ReplaceNodeStep, ReplaceRangeStep, ReplaceTextRangeStep, ReplaceTextStep, Selection, SetNodeAttrsStep, resolveDocumentPoint,
+  textPointToPosition } from '../../src/core';
 import { SplitNodeStep } from '../../src/core/transaction/split-node-step';
 import { ReplaceDocumentStep } from '../../src/core/transaction/replace-document-step';
 import { SetBlockTypeStep } from '../../src/core/transaction/set-block-type-step';
@@ -61,7 +62,8 @@ export function createOutlineUndoManager(room, origin) {
 const modelAt = (document, path) => path.reduce((node, index) => node.child(index), document);
 const roomAt = (fragment, path) => path.reduce((parent, index) => parent?.get(index), fragment);
 const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
-const textBlock = node => node.type.name === 'paragraph' || node.type.name === 'heading';
+const proseBlock = node => node.type.name === 'paragraph' || node.type.name === 'heading';
+const textBlock = node => proseBlock(node) || node.type.name === 'code_block';
 export const OUTLINE_PASTE = 'outline:paste';
 export const OUTLINE_REVISION = 'outline:revision';
 
@@ -254,6 +256,9 @@ function prepareTextRange(fragment, before, after, step, commentKeys) {
   if (same(firstPath, lastPath)) {
     return prepareInlineReplacement(target, from, inlineOffset(left, lastLeaf, step.to), inserted);
   }
+  if (!proseBlock(left) || !proseBlock(right))
+    return prepareRangeProjection(fragment, before, after, commentKeys,
+      { block: left, offset: from }, { block: right, offset: inlineOffset(right, lastLeaf, step.to) });
 
   const parentPath = firstPath.slice(0, -1);
   if (!same(parentPath, lastPath.slice(0, -1))) {
@@ -313,7 +318,7 @@ function prepareSplit(fragment, before, after, step, commentKeys) {
   const inList = source.type.name === 'list_item' && next.type.name === 'list_item' && step.splitPath.length === 2;
   const [blockIndex, textIndex] = inList ? step.splitPath : [undefined, step.splitPath[0]];
   const block = inList ? source.child(blockIndex) : source;
-  if ((!inList && step.splitPath.length !== 1) || !textBlock(block) || !textBlock(inList ? next.child(0) : next))
+  if ((!inList && step.splitPath.length !== 1) || !proseBlock(block) || !proseBlock(inList ? next.child(0) : next))
     throw new TypeError('Only Outline text blocks and their list items can be split');
   const parent = roomAt(fragment, parentPath);
   const item = parent.get(index);
@@ -341,7 +346,7 @@ function prepareJoin(fragment, before, first, second, commentKeys) {
   const blockIndex = inList ? source.content.findLastIndex(textBlock) : 0;
   const left = inList ? source.content[blockIndex] : source;
   const right = inList ? removed.content[0] : removed;
-  if (!left || !right || !textBlock(left) || !textBlock(right))
+  if (!left || !right || !proseBlock(left) || !proseBlock(right))
     throw new TypeError('Only adjacent Outline text blocks and their list items can be joined');
   const merged = left.copy([...left.content, ...right.content]);
   const expected = inList ? source.copy([...source.content.slice(0, blockIndex), merged,
@@ -424,7 +429,7 @@ function prepareRangeProjection(fragment, before, after, commentKeys, startEdge,
 function prepareBlockInsertion(value, commentKeys) {
   if (value.type === 'text' || value.type === 'br')
     throw new TypeError('Outline block insertion reached inline content outside a text block');
-  const contents = value.type === 'paragraph' || value.type === 'heading' ? encodeInline(value, commentKeys) : null;
+  const contents = ['paragraph', 'heading', 'code_fence'].includes(value.type) ? encodeInline(value, commentKeys) : null;
   if (contents) assertInlineTransfer(value);
   const children = contents ? [] : (value.content ?? []).map(child => prepareBlockInsertion(child, commentKeys));
   return (parent, index) => {
@@ -440,7 +445,7 @@ function prepareBlockTypes(fragment, before, after, steps, commentKeys) {
   const paths = new Map(steps.map(step => [step.path.join('.'), step.path]));
   const updates = [...paths.values()].map(path => {
     const source = modelAt(before, path), next = modelAt(after, path);
-    if (!textBlock(source) || !textBlock(next)) throw new TypeError('Only Outline paragraph and heading types can be changed');
+    if (!proseBlock(source) || !proseBlock(next)) throw new TypeError('Only Outline paragraph and heading types can be changed');
     const parent = roomAt(fragment, path.slice(0, -1));
     const index = path.at(-1);
     if (source.type === next.type) {
@@ -582,7 +587,7 @@ export function prepareOutlineTransaction(room, transaction) {
     apply = prepareTextReplacements(fragment, before, transaction.steps, commentKeys);
   else if (structural)
     apply = prepareRangeProjection(fragment, before, transaction.doc, commentKeys, inlineEdge(before, start), inlineEdge(before, end));
-  else if (selected?.type.name === 'horizontal_rule')
+  else if (selected?.type.name === 'horizontal_rule' || selected?.type.name === 'code_block')
     apply = prepareRangeProjection(fragment, before, transaction.doc, commentKeys);
   else if (selected?.type.name === 'hard_break') {
     const block = modelAt(before, first.path.slice(0, -1));
@@ -595,6 +600,15 @@ export function prepareOutlineTransaction(room, transaction) {
     apply = prepareMarkChanges(fragment, before, transaction.steps, commentKeys);
   else if (transaction.steps.every(step => step instanceof SetBlockTypeStep))
     apply = prepareBlockTypes(fragment, before, transaction.doc, transaction.steps, commentKeys);
+  else if (transaction.steps.length === 1 && first instanceof SetNodeAttrsStep
+    && modelAt(before, first.path).type.name === 'code_block') {
+    const target = roomAt(fragment, first.path);
+    const previous = writeOutlineNode(modelAt(before, first.path)).attrs;
+    const next = writeOutlineNode(modelAt(transaction.doc, first.path)).attrs;
+    apply = () => {
+      for (const [key, value] of Object.entries(next)) if (previous[key] !== value) target.setAttribute(key, value);
+    };
+  }
   else if (transaction.steps.length === 1 && first instanceof SplitNodeStep)
     apply = prepareSplit(fragment, before, transaction.doc, first, commentKeys);
   else if (transaction.steps.length === 1 && first instanceof RestructureChildrenStep

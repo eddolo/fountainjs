@@ -67,6 +67,9 @@ if (searchNavigation) assert.ok(mounted && !permissions && !comments && !createC
 const findAndReplace = process.argv.includes('--find-and-replace');
 if (findAndReplace) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation,
   'Use --find-and-replace with an installed candidate in its own run');
+const codeFences = process.argv.includes('--code-fences');
+if (codeFences) assert.ok(mounted && !permissions && !comments && !createComment && !rangeEdits && !paste && !formatting && !lists && !concurrentListMove && !overlappingText && !dividers && !blockStyles && !overlappingRanges && !draftPublication && !restoreRevision && !templateInsertion && !searchNavigation && !findAndReplace,
+  'Use --code-fences with an installed candidate in its own run');
 const compare = mounted || process.argv.includes('--fountain');
 const out = fileURLToPath(new URL('../../artifacts/outline-' + (mounted ? 'deployment' : compare ? 'handover' : 'stock') + '/' + id + '/', import.meta.url));
 const dexConfig = join(out, 'dex.json');
@@ -295,7 +298,82 @@ try {
     const result = await view.api('comments.info', { id: anchor.id, includeAnchorText: true });
     return { id: result.id, text: result.anchorText, author: result.createdById };
   }));
-  if (findAndReplace) {
+  if (codeFences) {
+    report.stage = 'open existing Outline code with language and wrap settings';
+    const codeText = 'const status = "pending";';
+    const legacy = '  legacy value\n\n  next line';
+    const newCode = 'console.log(status);';
+    const finalFirst = codeText + '\n  report(status);';
+    const text = value => ({ type: 'text', text: value });
+    const p = value => ({ type: 'paragraph', content: [text(value)] });
+    const codeFence = (value, language, wrap) => ({ type: 'code_fence', attrs: { language, wrap }, content: [text(value)] });
+    await author.api('documents.update', { id: document.id, data: { type: 'doc', content: [
+      p('Deployment script'), codeFence(codeText, 'javascript', true), codeFence(legacy, null, false), p('Keep this paragraph.'),
+    ] } });
+    expected = 'Keep this paragraph.';
+    await expect.poll(() => hasEdit(author), { timeout: 30_000 }).toBe(true);
+    const actor = await signIn();
+    const url = new URL(document.url, outline);
+    await author.page.goto(url.href);
+    const stock = author.page.locator('.ProseMirror[contenteditable=true]');
+    await expect(stock.locator('pre code').first()).toContainText(codeText);
+    url.searchParams.set('editor', 'fountain');
+    await actor.page.goto(url.href);
+    const fountain = actor.page.getByRole('region', { name: 'Fountain editor connected to Outline' });
+    await expect(fountain).toHaveAttribute('data-fountain-outline-build', report.candidate.buildId);
+    const body = fountain.locator('.fountain-editor');
+    const blocks = body.locator('pre');
+    const first = blocks.first();
+    const codeControls = fountain.getByRole('group', { name: 'Code block', exact: true });
+    await expect(first).toHaveAttribute('data-outline-code-wrap', 'true');
+    await expect(blocks.nth(1).locator('code')).toHaveJSProperty('textContent', legacy);
+    await expect(first.locator('.fjs-token--keyword')).toHaveText('const');
+    await first.locator('.fjs-token--keyword').click();
+    await actor.page.keyboard.press('End');
+    await actor.page.keyboard.press('Enter');
+    await actor.page.keyboard.insertText('  report(status);');
+    await expect(first.locator('code')).toHaveJSProperty('textContent', finalFirst);
+    await expect(stock.locator('pre code').first()).toContainText('report(status);');
+
+    report.stage = 'edit language and wrap in Fountain and verify native metadata and undo';
+    const language = codeControls.getByRole('textbox', { name: 'Code language' });
+    await expect(language).toHaveValue('javascript');
+    await language.fill('typescript');
+    await language.press('Enter');
+    await expect(first).toHaveAttribute('data-language', 'typescript');
+    const wrap = codeControls.getByRole('button', { name: 'Wrap code' });
+    await wrap.click();
+    await expect(wrap).toHaveAttribute('aria-pressed', 'false');
+    await actor.page.keyboard.press('Control+z');
+    await expect(wrap).toHaveAttribute('aria-pressed', 'true');
+    await expect(first).toHaveAttribute('data-language', 'typescript');
+    await expect(first.locator('code')).toHaveJSProperty('textContent', finalFirst);
+    await actor.page.keyboard.press('Control+Shift+z');
+    await expect(wrap).toHaveAttribute('aria-pressed', 'false');
+
+    report.stage = 'insert a code block and leave it with a second Enter';
+    await body.getByText('Keep this paragraph.', { exact: true }).click();
+    await fountain.getByRole('button', { name: 'Insert code block' }).click();
+    await expect(blocks).toHaveCount(3);
+    await actor.page.keyboard.insertText(newCode);
+    await actor.page.keyboard.press('Enter');
+    await actor.page.keyboard.press('Enter');
+    expected = 'Code sample complete.';
+    await actor.page.keyboard.insertText(expected);
+    await expect(blocks.last().locator('code')).toHaveJSProperty('textContent', newCode + '\n');
+    await expect(body.locator('p').last()).toHaveText(expected);
+    await expect(stock.locator('pre code').last()).toContainText(newCode);
+    const finalData = { type: 'doc', content: [
+      p('Deployment script'), codeFence(finalFirst, 'typescript', false), codeFence(legacy, null, false),
+      p('Keep this paragraph.'), codeFence(newCode + '\n', 'javascript', false), p(expected),
+    ] };
+    await expect.poll(async () => (await read(actor)).data, { timeout: 30_000 }).toEqual(finalData);
+    await first.locator('.fjs-token--keyword').click();
+    await actor.page.screenshot({ path: join(out, 'fountain-code-blocks.png') });
+    report.codeFences = { openedLegacyNullLanguage: true, highlighted: true, preservedWhitespace: true, liveStockText: true,
+      languageAndWrapPersisted: true, metadataUndoRedo: true, insertedAndExited: true };
+    await actor.context.close();
+  } else if (findAndReplace) {
     report.stage = 'open the same document in Fountain and in a stock collaborator session';
     const { sent } = await author.api('users.invite', { invites: [{ email: memberAccount.email, name: memberAccount.name, role: memberAccount.role }], suppressEmail: true });
     assert.equal(sent.length, 1);

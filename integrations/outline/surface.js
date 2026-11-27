@@ -1,6 +1,7 @@
-import { EditorState, Plugin, ReplaceTextStep, createEditor, insertDocument,
-  isMarkActive, setBlockType, toggleList, toggleMark } from '../../src/core';
+import { EditorState, Plugin, ReplaceTextStep, createEditor, insertBlock, insertDocument,
+  isMarkActive, setBlockType, setNodeAttributes, toggleList, toggleMark } from '../../src/core';
 import { COLLABORATION_REMOTE_META, createCoreCollaborationExtension } from '../../src/extensions/collaboration-core';
+import { createSyntaxHighlightPlugin } from '../../src/extensions/plugins/syntax-highlight';
 import { EditorView } from '../../src/view';
 import styles from '../../src/styles.css?inline';
 import { createOutlineCommentAnchor, outlineCommentSelection } from './comment-anchor';
@@ -10,6 +11,7 @@ import { OUTLINE_PASTE, OUTLINE_REVISION, captureOutlineCaret, createOutlineUndo
 import { createOutlineSearch, outlineSearch } from './search';
 
 export const buildId = __FOUNTAIN_OUTLINE_BUILD__;
+const codeHighlight = createSyntaxHighlightPlugin({ lineNumbers: false });
 
 function withoutCopiedComments(node) {
   if (node.marks.some(mark => mark.type.name === 'outline_comment'))
@@ -66,6 +68,24 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     blockFormatting.append(button);
     return { kind, type, button };
   });
+  const addCode = owner.createElement('button');
+  addCode.type = 'button';
+  addCode.textContent = 'Insert code block';
+  blockFormatting.append(addCode);
+  const codeControls = owner.createElement('span');
+  codeControls.className = 'fountain-outline-formatting fountain-outline-code-controls';
+  codeControls.setAttribute('role', 'group');
+  codeControls.setAttribute('aria-label', 'Code block');
+  const language = owner.createElement('input');
+  language.setAttribute('aria-label', 'Code language');
+  language.placeholder = 'Plain text';
+  const languageLabel = owner.createElement('label');
+  languageLabel.append('Language ', language);
+  const wrap = owner.createElement('button');
+  wrap.type = 'button';
+  wrap.textContent = 'Wrap code';
+  codeControls.append(languageLabel, wrap);
+  let selectedCode;
   const comment = owner.createElement('button');
   comment.type = 'button';
   comment.className = 'fountain-outline-comment-action';
@@ -78,6 +98,16 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
   let compatible = true, context, view;
   const authorize = new Plugin({
     props: {
+      handleKeyDown(activeEditor, event) {
+        const { selection } = activeEditor.state;
+        if (!selectedCode || event.isComposing || event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey
+          || selection.kind !== 'text' || !selection.isCollapsed) return false;
+        const { node } = selectedCode;
+        const last = node.content.at(-1);
+        if (selection.path.at(-1) !== node.childCount - 1 || selection.from !== last?.text.length
+          || !last.text.endsWith('\n')) return false;
+        return insertOutlineBlock('paragraph');
+      },
       handlePasteDocument(activeEditor, document, transfer) {
         if (!insertDocument(activeEditor, transfer.move ? document : withoutCopiedComments(document))) return false;
         return activeEditor.dispatch(activeEditor.createTransaction().setMeta(OUTLINE_PASTE, true).setMeta('force', true));
@@ -129,7 +159,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     }),
   });
   const editor = createEditor({ schema: outlineSchema.spec, editable: connected && editable,
-    state: EditorState.create({ schema: outlineSchema, doc, plugins: [authorize, outlineSearch, ...collaboration.plugins] }),
+    state: EditorState.create({ schema: outlineSchema, doc, plugins: [authorize, outlineSearch, codeHighlight, ...collaboration.plugins] }),
   });
   const search = createOutlineSearch(host, editor, () => view.focus());
   let commentOrder = [];
@@ -151,21 +181,31 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     if (transaction.docChanged || transaction.selectionSet || transaction.storedMarksSet) updateFormatting();
   });
   function updateFormatting() {
-    for (const { mark, button } of formatButtons) button.setAttribute('aria-pressed', String(isMarkActive(editor, mark)));
     const { doc, selection } = editor.state;
     const getBlockContext = path => {
-      let node = doc, list, style;
-      for (const index of path) {
+      let node = doc, list, style, code;
+      for (const [depth, index] of path.entries()) {
         node = node.content[index];
         if (!node) break;
         if (node.type.name === 'heading') style = 'heading-' + node.attrs.level;
         else if (node.type.name === 'paragraph') style = 'paragraph';
         else if (node.type.name === 'bullet_list' || node.type.name === 'ordered_list') list = node;
+        else if (node.type.name === 'code_block') code = { node, path: path.slice(0, depth + 1) };
       }
-      return { list, style };
+      return { list, style, code };
     };
     const start = getBlockContext(selection.nodePath ?? selection.path);
     const end = getBlockContext(selection.nodePath ?? selection.endPath);
+    selectedCode = start.code && start.code.node === end.code?.node ? start.code : undefined;
+    for (const { mark, button } of formatButtons) {
+      button.disabled = Boolean(start.code || end.code);
+      button.setAttribute('aria-pressed', String(isMarkActive(editor, mark)));
+    }
+    codeControls.hidden = !editor.editable || !selectedCode;
+    if (selectedCode) {
+      if (owner.activeElement !== language) language.value = selectedCode.node.attrs.language ?? '';
+      wrap.setAttribute('aria-pressed', String(selectedCode.node.attrs.wrap));
+    }
     blockStyle.value = start.style === end.style && blockStyles.has(start.style) ? start.style : '';
     blockStyle.disabled = !(start.style || end.style);
     for (const { type, button } of listButtons) {
@@ -183,6 +223,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     updateCommentAction();
     formatting.hidden = !editor.editable;
     blockFormatting.hidden = !editor.editable;
+    codeControls.hidden = !editor.editable || !selectedCode;
     status.removeAttribute('title');
     status.textContent = !compatible ? 'This Outline document contains content this editor cannot preserve.'
       : !connected ? 'Waiting for the Outline connection.'
@@ -251,7 +292,25 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     if (list && editor.editable && toggleList(editor, list.kind, 'list')) view.focus();
   }
   function keepListSelection(event) {
-    if (listButtons.some(({ button }) => button === event.target)) keepSelection(event);
+    if (event.target === addCode || listButtons.some(({ button }) => button === event.target)) keepSelection(event);
+  }
+  function insertOutlineBlock(type) {
+    const inserted = editor.runCommandBatch(() => insertBlock(editor, type)
+      && editor.dispatch(editor.createTransaction().setMeta(OUTLINE_PASTE, true).setMeta('force', true)));
+    if (inserted) view.focus();
+    return inserted;
+  }
+  function setCodeLanguage() {
+    if (!selectedCode) return;
+    setNodeAttributes(editor, selectedCode.path, { language: language.value.trim() || null });
+    language.value = selectedCode.node.attrs.language ?? '';
+  }
+  function onCodeLanguageKey(event) {
+    if (event.key === 'Enter' && !event.isComposing) {
+      event.preventDefault();
+      setCodeLanguage();
+      view.focus();
+    }
   }
   function destroy() {
     surface.removeEventListener('click', handleCommentClick);
@@ -281,6 +340,11 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       }
       [data-fountain-outline-build] .fountain-editor ol ol { list-style-type: lower-alpha; }
       [data-fountain-outline-build] .fountain-editor ol ol ol { list-style-type: lower-roman; }
+      [data-fountain-outline-build] .fountain-editor pre[data-outline-code-wrap] > code {
+        min-width: 0;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
       [data-fountain-outline-build] .fountain-outline-comment:not([data-outline-resolved]) {
         background: color-mix(in srgb, #f6c344 34%, transparent);
         text-decoration: underline #a66900;
@@ -311,7 +375,7 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       [data-fountain-outline-build] .fountain-outline-comment-action,
       [data-fountain-outline-build] .fountain-outline-find-toggle,
       [data-fountain-outline-build] .fountain-outline-find :is(button, input:not([type="checkbox"])),
-      [data-fountain-outline-build] .fountain-outline-formatting :is(button, select) {
+      [data-fountain-outline-build] .fountain-outline-formatting :is(button, select, input) {
         padding: .3rem .6rem;
         border: 1px solid currentColor;
         border-radius: .3rem;
@@ -322,9 +386,10 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
       [data-fountain-outline-build] .fountain-outline-formatting button[aria-pressed="true"] {
         background: color-mix(in srgb, currentColor 16%, transparent);
       }
+      [data-fountain-outline-build] .fountain-outline-code-controls input { width: 8rem; }
     `;
     owner.head.append(style);
-    host.replaceChildren(status, formatting, blockFormatting, comment, search.toggle, search.panel, surface);
+    host.replaceChildren(status, formatting, blockFormatting, codeControls, comment, search.toggle, search.panel, surface);
     view = new EditorView(surface, editor);
     view.dom.setAttribute('aria-label', 'Fountain document body');
     surface.addEventListener('click', handleCommentClick);
@@ -336,6 +401,13 @@ export function mountOutlineRoom(host, { room, editable = false, connected = tru
     blockStyle.addEventListener('change', applyBlockStyle);
     blockFormatting.addEventListener('mousedown', keepListSelection);
     blockFormatting.addEventListener('click', applyListStyle);
+    addCode.addEventListener('click', () => insertOutlineBlock('code_block'));
+    language.addEventListener('change', setCodeLanguage);
+    language.addEventListener('keydown', onCodeLanguageKey);
+    wrap.addEventListener('mousedown', keepSelection);
+    wrap.addEventListener('click', () => {
+      if (selectedCode) setNodeAttributes(editor, selectedCode.path, { wrap: !selectedCode.node.attrs.wrap });
+    });
     updateAccess();
     updateFormatting();
     publishCommentOrder(doc);

@@ -1,10 +1,28 @@
 import { CoreSchemaSpec, Schema } from '../../src/index';
 
 const coreLink = CoreSchemaSpec.marks.link;
+const coreCode = CoreSchemaSpec.nodes.code_block;
 const outlineId = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
 const commentAttributes = ['id', 'userId', 'resolved', 'draft'];
 export const outlineSchema = new Schema({
   ...CoreSchemaSpec,
+  nodes: {
+    ...CoreSchemaSpec.nodes,
+    code_block: {
+      ...coreCode,
+      attrs: {
+        ...coreCode.attrs,
+        language: { default: 'javascript', validate: value => value === null || typeof value === 'string' },
+        wrap: { default: false, validate: value => typeof value === 'boolean' },
+      },
+      validate: node => node.content.every(child => child.marks.every(mark => mark.type.name === 'outline_comment')),
+      toDOM(node) {
+        const [tag, attrs] = coreCode.toDOM(node);
+        return [tag, { ...attrs, 'aria-label': (node.attrs.language || 'Plain text') + ' code',
+          ...(node.attrs.wrap && { 'data-outline-code-wrap': 'true' }) }, ['code', { spellcheck: 'false' }, 0]];
+      },
+    },
+  },
   marks: {
     ...CoreSchemaSpec.marks,
     link: { ...coreLink, attrs: { ...coreLink.attrs,
@@ -30,7 +48,7 @@ export const outlineSchema = new Schema({
 const nodeNames = {
   doc: 'doc', paragraph: 'paragraph', heading: 'heading', text: 'text', br: 'hard_break',
   hr: 'horizontal_rule', blockquote: 'blockquote', bullet_list: 'bullet_list',
-  ordered_list: 'ordered_list', list_item: 'list_item',
+  ordered_list: 'ordered_list', list_item: 'list_item', code_fence: 'code_block',
 };
 const markNames = { strong: 'strong', em: 'em', underline: 'underline', strikethrough: 'strike',
   code_inline: 'code', link: 'link', comment: 'outline_comment' };
@@ -80,15 +98,16 @@ function importNode(input, path) {
   }
   if (input.text !== undefined) unsupported(path, 'non-text node contains text');
   const allowed = type === 'heading' ? ['level'] : type === 'ordered_list' ? ['order', 'listStyle']
-    : type === 'horizontal_rule' ? ['markup'] : [];
+    : type === 'horizontal_rule' ? ['markup'] : type === 'code_block' ? ['language', 'wrap'] : [];
   checkKeys(attrs, allowed, path + '.attrs');
   if (attrs.listStyle !== undefined && attrs.listStyle !== 'number') unsupported(path, 'unsupported list style');
   if (attrs.markup !== undefined && attrs.markup !== '---') unsupported(path, 'unsupported rule markup');
   const children = input.content === undefined ? [] : input.content;
   if (!Array.isArray(children)) unsupported(path, 'expected a child list');
   const content = children.map((child, i) => importNode(child, path + '.content[' + i + ']'));
-  if (!content.length && (type === 'paragraph' || type === 'heading')) content.push(outlineSchema.text(''));
-  const mapped = type === 'heading' ? attrs : type === 'ordered_list' && attrs.order !== undefined ? { start: attrs.order } : {};
+  if (!content.length && (type === 'paragraph' || type === 'heading' || type === 'code_block')) content.push(outlineSchema.text(''));
+  const mapped = type === 'heading' || type === 'code_block' ? attrs
+    : type === 'ordered_list' && attrs.order !== undefined ? { start: attrs.order } : {};
   return outlineSchema.node(type, mapped, content, undefined, marks);
 }
 
@@ -108,11 +127,13 @@ function checkDefaults(attrs, specs, allowed, path) {
 
 export function writeOutlineNode(node, path = 'doc', canonicalMarks = false) {
   const type = nameOf(stockNodes, node.type.name, path);
-  const allowed = type === 'heading' ? ['level'] : type === 'ordered_list' ? ['start'] : [];
+  const allowed = type === 'heading' ? ['level'] : type === 'ordered_list' ? ['start']
+    : type === 'code_fence' ? ['language', 'wrap'] : [];
   checkDefaults(node.attrs, outlineSchema.nodes[node.type.name].spec.attrs, allowed, path);
   const attrs = type === 'heading' ? { level: node.attrs.level }
     : type === 'ordered_list' ? { order: node.attrs.start, listStyle: 'number' }
-      : type === 'hr' ? { markup: '---' } : undefined;
+      : type === 'hr' ? { markup: '---' }
+        : type === 'code_fence' ? { language: node.attrs.language, wrap: node.attrs.wrap } : undefined;
   const marks = node.marks.map((mark, i) => {
     const at = path + '.marks[' + i + ']';
     const type = nameOf(stockMarks, mark.type.name, at);

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { EditorState, Selection, Transaction, createEditor, indentListItem, insertDocument, insertPlainText,
-  joinBackward, outdentListItem, replaceAllText, splitBlock, textPointToPosition, type Node } from '../src';
+  joinBackward, outdentListItem, replaceAllText, setNodeAttributes, splitBlock, textPointToPosition, type Node } from '../src';
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
 import { outlineSchema, readOutlineDocument, writeOutlineDocument } from '../integrations/outline/document.js';
 // @ts-expect-error Standalone Outline adapter code is JavaScript.
@@ -435,6 +435,48 @@ it('formats text across Outline paragraphs without replacing native text or comm
     expect(applyOutlineTransaction(room, remove, 'fountain')).toBe(true);
     expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(writeOutlineDocument(original));
   } finally {
+    room.destroy();
+  }
+});
+
+it('keeps legacy Outline code metadata, line endings and comments in native text', () => {
+  const comment = { id: '46304bcc-98e1-4ab9-9768-4d8c3df6c669', userId: '1808cd89-e516-4063-841d-c081cb7ddad6', resolved: false, draft: false };
+  const room = new Y.Doc();
+  const block = new Y.XmlElement('code_fence');
+  const run = new Y.XmlText();
+  const origin = Symbol('code settings');
+  room.transact(() => {
+    room.getXmlFragment('default').push([block]);
+    block.setAttribute('language', null as unknown as string);
+    block.setAttribute('wrap', true as unknown as string);
+    block.push([run]);
+    run.applyDelta([{ insert: '  pending\n', attributes: { 'comment--abcdabcd': comment } }, { insert: '\n  return value;\n' }]);
+  });
+  const original: Node = readOutlineRoom(room);
+  expect(writeOutlineDocument(original).content[0]).toEqual({
+    type: 'code_fence', attrs: { language: null, wrap: true },
+    content: [{ type: 'text', text: '  pending\n', marks: [{ type: 'comment', attrs: comment }] },
+      { type: 'text', text: '\n  return value;\n' }],
+  });
+  const history = createOutlineUndoManager(room, origin);
+  const editor = createEditor({ schema: outlineSchema.spec, state: EditorState.create({
+    schema: outlineSchema, doc: original,
+  }), onUpdate(_state, transaction) { applyOutlineTransaction(room, transaction, origin); } });
+  const anchor = Y.createRelativePositionFromTypeIndex(run, 18);
+  try {
+    expect(setNodeAttributes(editor, [0], { language: 'typescript', wrap: false })).toBe(true);
+    history.stopCapturing();
+    expect(replaceAllText(editor, 'pending', 'ready')).toBe(1);
+    expect(block.get(0)).toBe(run);
+    expect(Y.createAbsolutePositionFromRelativePosition(anchor, room)).toMatchObject({ type: run, index: 16 });
+    expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(writeOutlineDocument(editor.state.doc));
+    expect(history.undo()).not.toBeNull();
+    expect(readOutlineRoom(room).textContent).toBe('  pending\n\n  return value;\n');
+    expect(history.undo()).not.toBeNull();
+    expect(writeOutlineDocument(readOutlineRoom(room))).toEqual(writeOutlineDocument(original));
+  } finally {
+    editor.destroy();
+    history.destroy();
     room.destroy();
   }
 });
