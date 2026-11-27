@@ -1,0 +1,35 @@
+{
+  "passed": true,
+  "version": "12.7.0",
+  "revision": "3e3bdddd20bc5f80200452d2b1aad4e3029c95e4",
+  "image": "directus/directus@sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "source": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review.</p>",
+  "expected": "<h2>Publication brief</h2><p>Owner: <strong>Research</strong>.</p><p>Ready for review. Approved.</p>",
+  "imageId": "sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7",
+  "fieldInterface": "input-rich-text-html",
+  "browser": "151.0.7922.34",
+  "fountain": {
+    "buildId": "961bc0fa91f04367c652a4bce68df351578a2eff435642590dd37472ebfe1c04",
+    "bundleSHA256": "86f33c85bc5eac1825fba946ac32159facfa7018b659549068e43d636ee92630",
+    "repositoryHead": "66163d728803273aa50088977b3b84c59eb846ea"
+  },
+  "layoutTags": {
+    "stock": {
+      "id": 2,
+      "saved": "<main class=\"layout\" id=\"release\"><header><h2>Editorial brief</h2></header><div data-role=\"intro\">Final Planning <strong>brief</strong></div><aside aria-label=\"Notes\"><p>Schedule confirmed.</p></aside><footer>Credits</footer></main><p>End.</p>"
+    },
+    "fountain": {
+      "id": 3,
+      "saved": "<main class=\"layout\" id=\"release\"><header><h2>Editorial brief</h2></header><div data-role=\"intro\">Final Planning <strong>brief</strong></div><aside aria-label=\"Notes\"><p>Schedule confirmed.</p></aside><footer>Credits</footer></main><p>End.</p>"
+    },
+    "rollback": {
+      "id": 3,
+      "saved": "<main class=\"layout\" id=\"release\"><header><h2>Editorial brief</h2></header><div data-role=\"intro\">Final Planning <strong>brief</strong></div><aside aria-label=\"Notes\"><p>Schedule confirmed.</p></aside><footer>Credits updated</footer></main><p>End.</p>"
+    }
+  },
+  "stage": "complete",
+  "editorChunk": {
+    "path": "/admin/assets/input-rich-text-html-BYwQ77hj.js",
+    "sha256": "edf141a4f2da3f48b12a590b78a32039579a6183cfa78632b33a6ed5f7aaf9f2"
+  }
+}
