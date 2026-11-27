@@ -4,7 +4,7 @@ import { EditorState, Plugin, createEditor } from '../../src/core';
 import { EditorView } from '../../src/view';
 import styles from '../../src/styles.css?inline';
 import { outlineSchema } from './document';
-import { prepareOutlineTextTransaction, readOutlineRoom } from './room';
+import { prepareOutlineTransaction, readOutlineRoom } from './room';
 import { outlineEditorVersion } from './pin.mjs';
 
 export const buildId = __FOUNTAIN_OUTLINE_BUILD__;
@@ -72,7 +72,7 @@ export async function mountOutlineEditor(host, { documentId, token, url, editabl
         if (!transaction.docChanged || transaction.getMeta('outlineRemote')) return true;
         if (!editor.editable) return false;
         try {
-          prepared.set(transaction, prepareOutlineTextTransaction(room, transaction));
+          prepared.set(transaction, prepareOutlineTransaction(room, transaction));
           return true;
         } catch {
           status.textContent = 'This edit could not be applied to the Outline room.';

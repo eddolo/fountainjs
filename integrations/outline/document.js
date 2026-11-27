@@ -89,7 +89,7 @@ function checkDefaults(attrs, specs, allowed, path) {
   }
 }
 
-function exportNode(node, path) {
+export function writeOutlineNode(node, path = 'doc') {
   const type = nameOf(stockNodes, node.type.name, path);
   const allowed = type === 'heading' ? ['level'] : type === 'ordered_list' ? ['start'] : [];
   checkDefaults(node.attrs, outlineSchema.nodes[node.type.name].spec.attrs, allowed, path);
@@ -102,12 +102,16 @@ function exportNode(node, path) {
     checkDefaults(mark.attrs, outlineSchema.marks[mark.type.name].spec.attrs, type === 'link' ? ['href', 'title'] : [], at);
     return type === 'link' ? { type, attrs: { href: mark.attrs.href, title: mark.attrs.title } } : { type };
   });
-  const content = node.content.flatMap((child, i) => {
-    const value = exportNode(child, path + '.content[' + i + ']');
-    // Fountain uses an empty text leaf as a caret target. ProseMirror requires
-    // nonempty text nodes and represents an empty text block without children.
-    return value.type === 'text' && value.text === '' ? [] : [value];
-  });
+  const content = [];
+  for (const [index, child] of node.content.entries()) {
+    const value = writeOutlineNode(child, path + '.content[' + index + ']');
+    const previous = content.at(-1);
+    // Stock collapses adjacent like-marked runs and omits empty caret leaves.
+    if (value.type === 'text' && value.text === '') continue;
+    if (value.type === 'text' && previous?.type === 'text'
+      && JSON.stringify(previous.marks) === JSON.stringify(value.marks)) previous.text += value.text;
+    else content.push(value);
+  }
   return { type, ...(attrs && { attrs }), ...(node.isText && { text: node.text }),
     ...(marks.length && { marks }), ...(content.length && { content }) };
 }
@@ -115,5 +119,5 @@ function exportNode(node, path) {
 export function writeOutlineDocument(document) {
   if (document.type !== outlineSchema.nodes.doc) unsupported('doc', 'expected a document in the Outline schema');
   outlineSchema.validate(document);
-  return exportNode(document, 'doc');
+  return writeOutlineNode(document);
 }

@@ -209,6 +209,33 @@ try {
     expected += stockAddition;
     await expect(body).toHaveText(expected, { timeout: 20_000 });
     await expect.poll(() => hasEdit(author), { timeout: 30_000 }).toBe(true);
+
+    report.stage = 'split a paragraph in Fountain and observe the stock editor and saved outline';
+    const original = (await read(author)).data;
+    const followUp = 'Attach the deployment notes.';
+    const fountainParagraphs = fountain.locator('.fountain-editor p');
+    await body.click();
+    await actor.page.keyboard.press('Control+End');
+    await actor.page.keyboard.press('Enter');
+    await expect(fountainParagraphs).toHaveCount(2);
+    await actor.page.keyboard.insertText(followUp);
+    await expect(fountainParagraphs).toHaveText([expected, followUp]);
+    await expect(editor.locator('p')).toHaveText([expected, followUp], { timeout: 20_000 });
+    const split = structuredClone(original);
+    split.content.push({ type: 'paragraph', content: [{ type: 'text', text: followUp }] });
+    await expect.poll(async () => (await read(author)).data, { timeout: 30_000 }).toEqual(split);
+    await actor.page.screenshot({ path: join(out, 'fountain-paragraph-split.png') });
+
+    report.stage = 'join the paragraphs with Backspace and continue typing at the join';
+    await actor.page.keyboard.press('Home');
+    await actor.page.keyboard.press('Backspace');
+    await expect(fountainParagraphs).toHaveText([expected + followUp]);
+    await actor.page.keyboard.insertText(' ');
+    expected += ' ' + followUp;
+    await expect(fountainParagraphs).toHaveText([expected]);
+    await expect(editor.locator('p')).toHaveText([expected], { timeout: 20_000 });
+    await expect.poll(() => hasEdit(author), { timeout: 30_000 }).toBe(true);
+    report.paragraphEditing = { splitSaved: split, joinedInStock: true };
     await actor.page.screenshot({ path: join(out, 'fountain-live-outline.png') });
     report.handover = { fountainToStock: true, stockToFountain: true, sameAccountSeparateBrowserSessions: true };
     await actor.context.close();
