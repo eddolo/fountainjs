@@ -1,9 +1,9 @@
-import { Plugin, Selection, deleteBackward, deleteForward, insertDocument } from '../../src/index';
+import { Plugin, Selection, deleteBackward, deleteForward, insertDocument, joinBackward, joinForward } from '../../src/index';
 import { htmlComment } from '../../src/extensions/html-comments';
 import { htmlCommentSource, isHTMLCommentData } from '../../src/core/html-comment';
 import { getNodeAtPath } from '../../src/core/transaction/path';
 
-const blockType = 'directus_block_comment';
+const blockType = 'html_block_comment';
 const isComment = node => node?.type.name === 'html_comment' || node?.type.name === blockType;
 const blockSources = new WeakMap();
 const badge = (node, tag) => [tag, { class: 'directus-html-comment', contenteditable: 'false' }, htmlCommentSource(node.attrs.data)];
@@ -42,14 +42,19 @@ function deletePastComments(editor, backwards) {
       const caret = Selection.cursor([...parentPath, next], backwards ? target.text.length : 0);
       return editor.dispatch(editor.createTransaction().setSelection(caret)) && command(editor);
     });
-    return true;
+    if (target) return true;
   }
   if (parent.content[next] || !parentPath.length) return false;
   const siblingsPath = parentPath.slice(0, -1), siblings = getNodeAtPath(doc, siblingsPath);
   const position = parentPath.at(-1);
   let adjacent = position + step;
   while (isComment(siblings.content[adjacent])) adjacent += step;
-  if (adjacent === position + step) return false;
+  const join = backwards ? joinBackward : joinForward;
+  if (adjacent === position + step) {
+    if (next === index + step) return false;
+    join(editor);
+    return true;
+  }
   if (!siblings.content[adjacent]) return true;
   const first = Math.min(position + step, adjacent - step);
   const count = Math.abs(adjacent - position) - 1;
@@ -60,7 +65,7 @@ function deletePastComments(editor, backwards) {
     const moved = backwards ? position - count : position;
     tr.replaceNode([...siblingsPath, moved], backwards ? [parent, ...group] : [...group, parent]);
     tr.setSelection(Selection.cursor([...siblingsPath, backwards ? moved : moved + count, index], selection.from));
-    return editor.dispatch(tr) && command(editor);
+    return editor.dispatch(tr) && join(editor);
   });
   return true;
 }

@@ -16,7 +16,7 @@ export const pageBreakNode = {
 };
 
 export function parseFieldHTML(html, schema) {
-  const comments = !!schema.nodes.directus_block_comment;
+  const comments = !!schema.nodes.html_block_comment;
   if (!html.includes('<!--') || (!comments && !html.includes('pagebreak'))) return HTMLImporter.parse(html, schema);
   // Directus values are fragments. Start in the body so a leading marker
   // stays in the field. Inspect comment nodes, never attribute or code text.

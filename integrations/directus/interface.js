@@ -28,7 +28,7 @@ import { directedTextBlocks, inspectFieldHTML, serializeField as serialize } fro
 const fieldSchema = { ...StarterKit.schema, nodes: { ...StarterKit.schema.nodes, ...tableNodes, ...directedTextBlocks, ...imageNodes, code_block: fieldCodeBlock, directus_media:mediaNode, directus_page_break:pageBreakNode }, marks: { ...StarterKit.schema.marks, ...fieldColors, link: directusLink, font_family: fontFamily, font_size: fontSize } };
 function fieldRuntime(spec) {
   return { schema: new Schema(spec), config: { schema: spec, plugins: [
-    ...(spec.nodes.directus_block_comment ? [commentPlugin()] : []), fieldCodeKeys, ...StarterKit.plugins] } };
+    ...(spec.nodes.html_block_comment ? [commentPlugin()] : []), fieldCodeKeys, ...StarterKit.plugins] } };
 }
 const defaultRuntime = fieldRuntime(fieldSchema);
 const options = { ariaLabel: 'Rich text', className: 'richtext-content', attributes: { 'data-fountain-directus-build': __FOUNTAIN_DIRECTUS_BUILD__ } };

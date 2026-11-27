@@ -43,7 +43,6 @@ const directusProjection = {
   browserTextEntities: true,
   opaque: () => false,
   render(node) {
-    if (node.type.name === 'directus_block_comment') return htmlCommentSource(node.attrs.data);
     if (node.type.name === 'code_block') return renderFieldCode(node);
     if (node.type.name === 'table' && node.attrs.directusGrid)
       return renderDirectusTable(node, block => renderHTMLSourceFragment(block, this));

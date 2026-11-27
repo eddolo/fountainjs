@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest';
-import { EditorState, Schema, Selection, StarterKit, createEditor, undo } from '../src';
+import { EditorState, HTMLExporter, Schema, Selection, StarterKit, createEditor, undo } from '../src';
 // @ts-expect-error Standalone Directus interface.
 import { commentNodes, commentPlugin } from '../integrations/directus/html-comments.js';
 // @ts-expect-error Standalone Directus interface.
@@ -20,7 +20,8 @@ it('retains leading, inline, standalone comments and distinct page breaks in JSO
   const result = inspectFieldHTML(original, schema);
   expect(result.exact).toBe(true);
   expect(result.doc.content.map((node: { type: { name: string } }) => node.type.name))
-    .toEqual(['directus_block_comment','paragraph','directus_block_comment','paragraph','directus_page_break','paragraph']);
+    .toEqual(['html_block_comment','paragraph','html_block_comment','paragraph','directus_page_break','paragraph']);
+  expect(HTMLExporter.export(result.doc.child(0), { document: false })).toBe('<!-- draft -->');
   expect(serializeField(schema.nodeFromJSON(result.doc.toJSON()))).toBe(original);
   expect(inspectFieldHTML(original, new Schema(StarterKit.schema)).exact).toBe(false);
 });

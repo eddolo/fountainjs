@@ -288,7 +288,7 @@ function renderNodeContent(node: Node, document: Node, path: readonly number[], 
     return renderMarks(renderNode(node.withMarks([]), document, path, projection), node.marks);
   }
   const context = { document, path };
-  if (node.type.name === 'html_comment') return htmlCommentSource(node.attrs.data);
+  if (node.type.name === 'html_comment' || node.type.name === 'html_block_comment') return htmlCommentSource(node.attrs.data);
   const content = projection?.omitMarkdownCaretHosts && isMarkdownCaretContainer(node) ? [] : node.content;
   const children = () => {
     if (!projection) return mergeAdjacentMarks(content
