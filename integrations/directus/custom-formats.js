@@ -36,12 +36,12 @@ function inlineSpec(entry) {
     element.style.setProperty(property, value);
     if (!element.style.getPropertyValue(property)) return;
   }
-  if (element.style.length) attrs.style = element.style.cssText;
   for (const [name, value] of attributes) {
     if (!/^(title|lang|dir|aria-label|data-(?!fountain(?:-|$)|directus(?:-|$))[a-z][a-z0-9-]*)$/.test(name)
       || typeof value !== 'string') return;
     attrs[name] = value;
   }
+  if (element.style.length) attrs.style = element.style.cssText;
   const entries = Object.entries(attrs);
   return {
     ownsHTMLFormatting: true,
