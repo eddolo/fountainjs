@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { RetainedTextStore, type RetainedTextSeed, type RetainedTextRun } from '../src/yjs/retained-text';
+import { LEAF, ORDER, RetainedTextStore, type RetainedTextSeed, type RetainedTextRun } from '../src/yjs/retained-text';
 
 const plain = (store: RetainedTextStore, id: string) => store.project(id).runs.map(run => run.text).join('');
 
@@ -77,6 +77,42 @@ it('seeds identical wire provenance to sequential creation and reuses those defi
     left.insert('second', 2, 'X', { strong: '{}', em: '{}' }); right.insert('second', 2, 'X', { em: '{}', strong: '{}' });
     expect(left.project('second')).toEqual(right.project('second')); expect(a.getMap('seed:styles').size).toBe(2);
   } finally { left.destroy(); right.destroy(); a.destroy(); b.destroy(); }
+});
+
+it.each([false, true])('reconstructs a fresh plain run through concurrent split, format and author undo (bulk: %s)', bulk => {
+  const source = new Y.Doc(), replica = new Y.Doc(), origin = {};
+  const left = new RetainedTextStore(source, 'plain');
+  const format = { [LEAF]: 'leaf', [ORDER]: '[]' };
+  const runs = [{ text: 'Alpha', attributes: format }];
+  if (bulk) left.seed([{ stream: 'stream', id: 'first', runs }]);
+  else left.create('stream', 'first', runs);
+  Y.applyUpdate(replica, Y.encodeStateAsUpdate(source));
+  const right = new RetainedTextStore(replica, 'plain', origin);
+  const history = new Y.UndoManager([...right.scope], { trackedOrigins: new Set([origin]), captureTimeout: 0 });
+  const exchange = () => {
+    const a = Y.encodeStateAsUpdate(source), b = Y.encodeStateAsUpdate(replica);
+    Y.applyUpdate(source, b); Y.applyUpdate(replica, a);
+    expect(left.partitions('stream')).toEqual(right.partitions('stream'));
+  };
+  try {
+    const text = source.getMap<Y.Text>('plain:texts').get('stream')!;
+    expect(Object.keys(text.toDelta()[1].attributes)).toEqual(['$f']);
+    expect(right.project('first').runs).toEqual(runs);
+
+    left.split('first', 'second', 3);
+    const marked = { [ORDER]: '["strong"]', strong: '{}' };
+    right.format('first', 0, 5, marked);
+    exchange();
+    expect(left.partitions('stream').map(partition => partition.runs)).toEqual(
+      ['Alp', 'ha'].map(text => [{ text, attributes: { ...format, ...marked } }]));
+    history.undo();
+    exchange();
+    expect(left.partitions('stream').map(partition => partition.runs)).toEqual(
+      ['Alp', 'ha'].map(text => [{ text, attributes: format }]));
+    history.redo();
+    exchange();
+    expect(left.project('second').runs[0].attributes?.strong).toBe('{}');
+  } finally { history.destroy(); left.destroy(); right.destroy(); source.destroy(); replica.destroy(); }
 });
 
 it.each([false, true])('retains styled offline insertion after all seeded source text is deleted (reverse exchange: %s)', reverse => {

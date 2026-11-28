@@ -31,6 +31,11 @@ omitting empty mark registers. Chromium replay verified old writers with new
 readers and new writers with old readers. [Storage inventory and mixed-build
 measurements](../artifacts/remote-typing-comparison-20261118/replay/README.md#empty-mark-registers).
 
+A fresh stream with one plain run now takes its original format from the
+existing style reference. That removes another 20,000 Yjs Items and
+715,322 bytes in the 5,000-paragraph fixture. Both reader versions replayed
+both representations. [Plain text seed comparison](../artifacts/remote-typing-comparison-20261118/replay/README.md#one-plain-run-per-fresh-stream).
+
 Native mode retention (2026-11-17): the real GitLab integration keeps the same
 owned model/history across unchanged source mode, with hidden view/listener/menu
 cleanup and context/host-option revalidation. The recorded matched pair passes

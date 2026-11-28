@@ -4,6 +4,7 @@ import { retainedMapExceeds } from './retained-map-capacity';
 const VERSION = 'fountain-retained-text/3';
 const MARKER = '$fountain:partition';
 const PROVENANCE = '$f';
+export const LEAF = 'fountain_leaf', ORDER = 'fountain_marks';
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/;
 const SAFE_ATTRIBUTE = /^[A-Za-z_][\w.:-]{0,2047}$/;
 const UNSAFE = new Set(['__proto__', 'constructor', 'prototype']);
@@ -212,8 +213,6 @@ export class RetainedTextStore {
     return text;
   }
 
-  private stream(id: string): Y.Text { this.assertLive(); return this.readStream(id); }
-
   private index(streamId: string): readonly RetainedTextPartition[] {
     this.assertLive();
     return this.scan(streamId, this.readStream(streamId));
@@ -279,6 +278,20 @@ export class RetainedTextStore {
     });
   }
 
+  private initialize(stream: string, id: string, runs: ReturnType<RetainedTextStore['prepareRuns']>, styles?: Set<string>): void {
+    const text = new Y.Text();
+    this.texts.set(stream, text); this.owners.set(id, stream);
+    text.insertEmbed(0, { [MARKER]: id }, {});
+    for (const run of runs) if (run.text) {
+      const format = run.attributes;
+      // There is no prior active format in a fresh single plain run. Its
+      // checked style definition already contains the leaf ID and empty order.
+      const plain = runs.length === 1 && format[ORDER] === '[]' && Object.keys(format).length === 2
+        && Object.hasOwn(format, LEAF) && Object.hasOwn(format, ORDER);
+      text.insert(text.length, run.text, { ...(plain ? {} : encodeAttributes(format)), [PROVENANCE]: this.provenance(format, styles) });
+    }
+  }
+
   /** Fresh-pool initialization with capacity reserved before any shared write. */
   seed(entries: readonly RetainedTextSeed[]): void {
     const empty = () => {
@@ -300,13 +313,7 @@ export class RetainedTextStore {
     // Getters may write into the pools during preflight. Preserve those writes.
     empty();
     this.document.transact(() => {
-      for (const entry of prepared) {
-        const text = new Y.Text(); this.texts.set(entry.stream, text); this.owners.set(entry.id, entry.stream);
-        text.insertEmbed(0, { [MARKER]: entry.id }, {});
-        for (const run of entry.runs) if (run.text) {
-          text.insert(text.length, run.text, { ...encodeAttributes(run.attributes), [PROVENANCE]: this.provenance(run.attributes, styles) });
-        }
-      }
+      for (const entry of prepared) this.initialize(entry.stream, entry.id, entry.runs, styles);
     }, this.origin);
   }
 
@@ -314,13 +321,7 @@ export class RetainedTextStore {
     this.freshId(id);
     if (!validId(streamId) || this.texts.has(streamId)) throw new Error('Invalid or duplicate retained text stream ID.');
     const safeRuns = this.prepareRuns(runs);
-    this.document.transact(() => {
-      const text = new Y.Text(); this.texts.set(streamId, text); this.owners.set(id, streamId);
-      text.insertEmbed(0, { [MARKER]: id }, {});
-      for (const run of safeRuns) if (run.text) {
-        text.insert(text.length, run.text, { ...encodeAttributes(run.attributes), [PROVENANCE]: this.provenance(run.attributes as Record<string, string>) });
-      }
-    }, this.origin);
+    this.document.transact(() => this.initialize(streamId, id, safeRuns), this.origin);
   }
 
   project(id: string): RetainedTextPartition {

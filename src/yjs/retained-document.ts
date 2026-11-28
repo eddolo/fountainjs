@@ -11,12 +11,11 @@ import { ReplaceStep } from '../core/transaction/replace-step';
 import { ReplaceTextStep } from '../core/transaction/replace-text-step';
 import { getNodeAtPath, replaceNodeAtPath } from '../core/transaction/path';
 import { RetainedNodeStore, retainedNameKey as nameKey, retainedKeyName as keyName, validateRetainedMetadata, type RetainedNodeProjection, type RetainedNodeSeed } from './retained-nodes';
-import { RetainedTextStore, validateRetainedTextFormat, type RetainedTextRun, type RetainedTextPartition } from './retained-text';
+import { LEAF, ORDER, RetainedTextStore, validateRetainedTextFormat, type RetainedTextRun, type RetainedTextPartition } from './retained-text';
 import { planRetainedNodeStarts, planRetainedText, type RetainedTextPlan } from './retained-mapping';
 import { assertRetainedWireString } from './retained-wire';
 
 const VERSION = 'fountain-retained-document/3';
-const LEAF = 'fountain_leaf', ORDER = 'fountain_marks';
 const leafIdentity = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/;
 const EMPTY_ATTRS: Attributes = Object.freeze({});
 const wrapperContent: ReadonlyMap<string, string> = new Map([

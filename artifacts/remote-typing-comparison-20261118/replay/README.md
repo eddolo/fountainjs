@@ -94,6 +94,35 @@ account for 2.52 MB across 30,000 Items. Native text formatting accounts
 for another 0.99 MB across 30,000 Items. Those figures identify the larger
 remaining structures.
 
+### One plain run per fresh stream
+
+A new stream containing one plain text run now writes its validated style
+reference alone. That style already contains the run identity and empty mark
+order. The ordinary edit path still writes explicit changes, and streams
+initialized with marks, text attributes or multiple runs keep their explicit
+fields. Both readers resolve the style reference through the existing codec.
+
+| Fresh 5,000-paragraph room | Empty node marks omitted | Plain text seed compacted |
+| --- | ---: | ---: |
+| Uncompressed Yjs V1 update | 7,723,541 bytes | 7,008,219 bytes |
+| Gzip bytes across the two captures | 618,580–619,548 | 532,306–532,342 |
+| Yjs Items | 135,008 | 115,008 |
+| Yjs text formatting Items | 30,000 | 10,000 |
+
+The four-way Chromium replay used both exact reader builds and both seed
+representations. All 48 Fountain receivers matched the final document and
+exact Yjs state vector after 24 updates each. The mounted and model readers
+also checked each edit as it arrived. Mixed-build Node checks covered
+concurrent editing, formatting, splitting, author undo and redo, and exact
+reopen. [Captures and build fingerprints](plain-seed-results.json).
+
+In four mounted readers per cell, the current runtime's median in-memory
+seed apply was 185.0 ms for the previous representation and 183.4 ms for
+the compact one. On the previous runtime it was 194.7 ms and 167.3 ms,
+respectively. Decoder samples vary and the current mounted editor still
+takes 176.8 ms after applying the compact seed. The storage savings are
+reproducible on this fixture. Large-room opening remains a performance gap.
+
 ## Verification and experiment decision
 
 A native Chromium writer typed 24 characters into the first or last paragraph. Each engine generated its own seed and incremental updates. Within an engine, every receiver in the four ordered comparisons consumed byte-identical inputs. The first three updates in each receiver warmed it up. The runner checks every mounted DOM edit, every live editor model edit, complete final JSON equality and exact Yjs state-vector equality. It attaches a full editor to the raw Yjs receiver after timing to verify that the resulting state can be opened.
