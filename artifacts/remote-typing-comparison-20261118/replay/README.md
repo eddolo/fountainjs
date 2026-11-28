@@ -123,6 +123,47 @@ respectively. Decoder samples vary and the current mounted editor still
 takes 176.8 ms after applying the compact seed. The storage savings are
 reproducible on this fixture. Large-room opening remains a performance gap.
 
+### Joining through a verified checkpoint
+
+Checkpoint admission used to load the archive in isolation, replay it into
+another isolated document, and capture and verify that second copy before
+checking the draft. A client without local updates or a different shared-root
+inventory now reuses the first verified replay. It still checks the live
+schema and structured attributes before checking the draft, and checks the
+live Yjs state and document options immediately before installation. Pending
+updates or a different inventory still require an isolated merge.
+
+| 5,000-paragraph join in Node 24.22.3 | Time until connected |
+| --- | ---: |
+| `af813e8`, first run, fresh client median | 2,380.7 ms |
+| `af813e8`, repeated, fresh client median | 2,450.6 ms |
+| Reuse verified replay, fresh client median | 1,342.5 ms |
+| Reuse verified replay, client with an extra empty root | 2,424.6 ms |
+| Later paired run, `af813e8` → reuse verified replay, fresh client medians | 2,918.2 → 1,713.6 ms |
+| Final build, paired with `af813e8`, fresh client medians | 2,962.8 → 1,356.4 ms |
+
+The measured fresh-client difference is 41–54%. Each median covers three fresh clients
+with the same 6,998,219-byte checkpoint. Each run also exercised one client
+that declared an extra empty root and took the merge path. The timer includes
+headless editor creation, checkpoint validation and connection to a local
+provider stub. It excludes hosted transport and the DOM. Each run checked all
+paragraphs, the exact checkpoint state vector, root preservation and a
+successful first transaction. [Timings and build fingerprints](checkpoint-join-results.json).
+
+Nine browser checks exercised the change against the local SQLite authority
+in Chromium, Firefox and WebKit. They covered a freeze during binding, a
+newer binding acknowledgement, and preservation of refreshed peer edits
+through author undo, redo and a durable save. The final build also
+verified the incomplete-checkpoint error code and repeated the reconnect
+and save workflow in all three browsers.
+
+To repeat the run, execute [checkpoint-join.mjs](checkpoint-join.mjs) from
+the repository with `node --expose-gc`. Pass the built package directory,
+the commit ID and the result JSON path. Set
+`FOUNTAIN_SAVE_ADMISSION_FIXTURE=1` for the first invocation to generate
+the synthetic checkpoint beside the results. Then clear the variable and
+write subsequent result files to the same directory so they reuse those bytes.
+
 ## Verification and experiment decision
 
 A native Chromium writer typed 24 characters into the first or last paragraph. Each engine generated its own seed and incremental updates. Within an engine, every receiver in the four ordered comparisons consumed byte-identical inputs. The first three updates in each receiver warmed it up. The runner checks every mounted DOM edit, every live editor model edit, complete final JSON equality and exact Yjs state-vector equality. It attaches a full editor to the raw Yjs receiver after timing to verify that the resulting state can be opened.

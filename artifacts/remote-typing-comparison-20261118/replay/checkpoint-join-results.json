@@ -1,0 +1,212 @@
+[
+  {
+    "name": "baseline",
+    "label": "af813e87de3d6ac2906dbd63ce5f5915b306138e",
+    "bundleSha256": "cad9b89e20a616ce21e1dfd50bfff4f1eace279d3b5ceb6adcf1a5728b2d674f",
+    "node": "v24.22.3",
+    "bytes": 6998219,
+    "sourceCheckpointSha256": "dc12842321ae0f1e23d45460518c21d304ccee295c976e40877eef4224b3fee8",
+    "runs": [
+      {
+        "extraRoot": false,
+        "providerMs": 2501.3215,
+        "readyMs": 2501.4147000000003
+      },
+      {
+        "extraRoot": true,
+        "providerMs": 2450.5191999999997,
+        "readyMs": 2450.593
+      },
+      {
+        "extraRoot": false,
+        "providerMs": 2364.4285,
+        "readyMs": 2364.5087000000003
+      },
+      {
+        "extraRoot": false,
+        "providerMs": 2380.6011,
+        "readyMs": 2380.7122
+      }
+    ]
+  },
+  {
+    "name": "candidate",
+    "label": "af813e8+patch-b54745b5380b78c35d231996fba93848fd2fd89b",
+    "bundleSha256": "f5b614ee2a49709955700cd25895d154e633da961164a5bb41d4b0d44d13d50b",
+    "node": "v24.22.3",
+    "bytes": 6998219,
+    "sourceCheckpointSha256": "dc12842321ae0f1e23d45460518c21d304ccee295c976e40877eef4224b3fee8",
+    "runs": [
+      {
+        "extraRoot": false,
+        "providerMs": 1324.2404000000001,
+        "readyMs": 1324.816
+      },
+      {
+        "extraRoot": true,
+        "providerMs": 2424.5505,
+        "readyMs": 2424.6374
+      },
+      {
+        "extraRoot": false,
+        "providerMs": 1342.3331000000007,
+        "readyMs": 1342.4610000000002
+      },
+      {
+        "extraRoot": false,
+        "providerMs": 1384.3228,
+        "readyMs": 1384.4641000000001
+      }
+    ]
+  },
+  {
+    "name": "baseline-repeat",
+    "label": "af813e87de3d6ac2906dbd63ce5f5915b306138e",
+    "bundleSha256": "cad9b89e20a616ce21e1dfd50bfff4f1eace279d3b5ceb6adcf1a5728b2d674f",
+    "node": "v24.22.3",
+    "bytes": 6998219,
+    "sourceCheckpointSha256": "dc12842321ae0f1e23d45460518c21d304ccee295c976e40877eef4224b3fee8",
+    "runs": [
+      {
+        "extraRoot": false,
+        "providerMs": 2444.8141,
+        "readyMs": 2444.9535
+      },
+      {
+        "extraRoot": true,
+        "providerMs": 2443.4893,
+        "readyMs": 2443.6291
+      },
+      {
+        "extraRoot": false,
+        "providerMs": 2567.1355000000003,
+        "readyMs": 2567.6381
+      },
+      {
+        "extraRoot": false,
+        "providerMs": 2450.502400000001,
+        "readyMs": 2450.5864
+      }
+    ]
+  },
+  {
+    "name": "final-script",
+    "label": "af813e8+patch-b54745b5380b78c35d231996fba93848fd2fd89b",
+    "bundleSha256": "f5b614ee2a49709955700cd25895d154e633da961164a5bb41d4b0d44d13d50b",
+    "node": "v24.22.3",
+    "bytes": 6998219,
+    "sourceCheckpointSha256": "dc12842321ae0f1e23d45460518c21d304ccee295c976e40877eef4224b3fee8",
+    "runs": [
+      {
+        "extraRoot": false,
+        "providerMs": 1904.265,
+        "readyMs": 1904.4615000000001
+      },
+      {
+        "extraRoot": true,
+        "providerMs": 4059.0421,
+        "readyMs": 4059.1730000000002
+      },
+      {
+        "extraRoot": false,
+        "providerMs": 1707.9065,
+        "readyMs": 1708.0384000000004
+      },
+      {
+        "extraRoot": false,
+        "providerMs": 1713.4658,
+        "readyMs": 1713.6170999999995
+      }
+    ]
+  },
+  {
+    "name": "final-script-control",
+    "label": "af813e87de3d6ac2906dbd63ce5f5915b306138e",
+    "bundleSha256": "cad9b89e20a616ce21e1dfd50bfff4f1eace279d3b5ceb6adcf1a5728b2d674f",
+    "node": "v24.22.3",
+    "bytes": 6998219,
+    "sourceCheckpointSha256": "dc12842321ae0f1e23d45460518c21d304ccee295c976e40877eef4224b3fee8",
+    "runs": [
+      {
+        "extraRoot": false,
+        "providerMs": 2933.2348,
+        "readyMs": 2933.3647
+      },
+      {
+        "extraRoot": true,
+        "providerMs": 3316.6198999999997,
+        "readyMs": 3316.8320000000003
+      },
+      {
+        "extraRoot": false,
+        "providerMs": 2918.1273999999994,
+        "readyMs": 2918.2119000000002
+      },
+      {
+        "extraRoot": false,
+        "providerMs": 2832.9800000000014,
+        "readyMs": 2833.0772000000015
+      }
+    ]
+  },
+  {
+    "name": "final-candidate",
+    "label": "af813e8+patch-502ec46f4f6ab60ee7be60172c6a7b7c960d37af",
+    "bundleSha256": "768509b0e0e43b7d0046e41100e9eb75a5a120827f6c85aed9986c92f40837fa",
+    "node": "v24.22.3",
+    "bytes": 6998219,
+    "sourceCheckpointSha256": "dc12842321ae0f1e23d45460518c21d304ccee295c976e40877eef4224b3fee8",
+    "runs": [
+      {
+        "extraRoot": false,
+        "providerMs": 1350.9089,
+        "readyMs": 1351.0747999999999
+      },
+      {
+        "extraRoot": true,
+        "providerMs": 2415.7446,
+        "readyMs": 2415.8464000000004
+      },
+      {
+        "extraRoot": false,
+        "providerMs": 1443.21,
+        "readyMs": 1443.3301000000001
+      },
+      {
+        "extraRoot": false,
+        "providerMs": 1356.0313999999998,
+        "readyMs": 1356.4430999999995
+      }
+    ]
+  },
+  {
+    "name": "final-control",
+    "label": "af813e87de3d6ac2906dbd63ce5f5915b306138e",
+    "bundleSha256": "cad9b89e20a616ce21e1dfd50bfff4f1eace279d3b5ceb6adcf1a5728b2d674f",
+    "node": "v24.22.3",
+    "bytes": 6998219,
+    "sourceCheckpointSha256": "dc12842321ae0f1e23d45460518c21d304ccee295c976e40877eef4224b3fee8",
+    "runs": [
+      {
+        "extraRoot": false,
+        "providerMs": 3092.265,
+        "readyMs": 3092.9103
+      },
+      {
+        "extraRoot": true,
+        "providerMs": 3097.8605000000002,
+        "readyMs": 3097.9690000000005
+      },
+      {
+        "extraRoot": false,
+        "providerMs": 2911.2007000000003,
+        "readyMs": 2911.3059999999996
+      },
+      {
+        "extraRoot": false,
+        "providerMs": 2962.6522999999997,
+        "readyMs": 2962.830899999999
+      }
+    ]
+  }
+]

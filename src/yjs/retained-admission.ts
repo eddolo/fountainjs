@@ -1,7 +1,7 @@
 import * as Y from 'yjs';
 import type {Node,Schema} from '../core/schema';
-import {checkpointWire as wire,type CheckpointRoot,type RetainedCheckpoint,captureRetainedCheckpoint} from './retained-checkpoint';
-import {validateRetainedRoomCheckpoint} from './retained-room-store';
+import {checkpointWire as wire,type RetainedCheckpoint,captureRetainedCheckpoint,verifyRetainedCheckpoint} from './retained-checkpoint';
+import {RetainedRoomError} from './retained-room-store';
 import {RetainedDocumentStore} from './retained-document';
 import {assertRetainedWireData} from './retained-wire';
 import type {DocumentRoomSnapshot} from './document-room';
@@ -46,46 +46,50 @@ export function readRetainedAdmission(input:RetainedCheckpoint|DocumentRoomSnaps
   return {checkpoint:snapshot.checkpoint as RetainedCheckpoint,reference:Object.freeze({key:snapshot.key,epoch:snapshot.epoch,revision:snapshot.revision,protocol:'retained'})};
 }
 
-function declare(document:Y.Doc,roots:readonly CheckpointRoot[]):void {
-  for(const root of roots){
-    if(root.kind==='map')document.getMap(root.name);
-    else if(root.kind==='array')document.getArray(root.name);
-    else if(root.kind==='text')document.getText(root.name);
-    else if(root.kind==='xml-fragment')document.getXmlFragment(root.name);
-    else if(root.kind==='xml-text')document.get(root.name,Y.XmlText);
-    else document.get(root.name);
-  }
-}
-
 /** Validate the complete merge in isolation. The caller can inspect the result
  * and reject a draft conflict before any shared client state is changed. */
 export async function prepareRetainedAdmission(document:Y.Doc,checkpoint:RetainedCheckpoint,schema:Schema,schemaVersion:string,room:string,structured?:Omit<YjsStructuredAttributesOptions,'map'>):Promise<{readonly document:Node;readonly identity:string;install(origin:unknown):void}> {
-  let incomingMap:string|undefined;
-  const incoming=await validateRetainedRoomCheckpoint(checkpoint,schema,schemaVersion,(source,_base,name)=>{incomingMap=retainedStructuredMap(source,name);});
-  if(incoming.manifest.room!==room)throw new Error('Admission checkpoint belongs to another namespace.');
-  wire.assertIdle(document);assertRetainedWireData(document);
-  const before=Y.encodeStateAsUpdate(document),roots=wire.roots(document),guid=document.guid,gc=document.gc;
-  if(before.length>64*1024*1024)throw new Error('Admission client exceeds checkpoint bounds.');
-  const inventory=new Map(roots.map(root=>[root.name,root]));
-  for(const root of incoming.manifest.roots){const local=inventory.get(root.name);if(local&&local.kind!==root.kind&&local.kind!=='unresolved'&&root.kind!=='unresolved')throw new Error('Admission shared-root types conflict.');if(!local||local.kind==='unresolved')inventory.set(root.name,root);}
-  const mergedRoots=wire.copyRoots([...inventory.values()]),staged=wire.load(before,mergedRoots,guid);
+  const restored=await verifyRetainedCheckpoint(checkpoint,schema,schemaVersion);
+  const {manifest,update}=restored.checkpoint;
+  let staged:Y.Doc|undefined=restored.document;
   try{
-    Y.applyUpdate(staged,incoming.update);
+    if(staged.store.pendingStructs||staged.store.pendingDs)throw new RetainedRoomError('invalid-update','Update has unresolved dependencies; retain it and resend complete shared state.');
+    const incomingMap=retainedStructuredMap(staged,manifest.room);
+    if(manifest.room!==room)throw new Error('Admission checkpoint belongs to another namespace.');
+    wire.assertIdle(document);assertRetainedWireData(document);
+    const before=Y.encodeStateAsUpdate(document),roots=wire.roots(document),guid=document.guid,gc=document.gc;
+    if(before.length>64*1024*1024)throw new Error('Admission client exceeds checkpoint bounds.');
+    const inventory=new Map(roots.map(root=>[root.name,root]));
+    for(const root of manifest.roots){const local=inventory.get(root.name);if(local&&local.kind!==root.kind&&local.kind!=='unresolved'&&root.kind!=='unresolved')throw new Error('Admission shared-root types conflict.');if(!local||local.kind==='unresolved')inventory.set(root.name,root);}
+    const mergedRoots=wire.copyRoots([...inventory.values()]);
+    // Reuse the isolated, verified replay only when local state contributes
+    // neither retained updates nor a different shared-root inventory.
+    const pristine=before.length===2&&!document.store.pendingStructs&&!document.store.pendingDs
+      &&wire.stableJSON(mergedRoots)===wire.stableJSON(manifest.roots);
     staged.gc=gc;
-    if(staged.store.pendingStructs||staged.store.pendingDs)throw new Error('Admission has unresolved shared dependencies.');
-    if(retainedStructuredMap(staged,room)!==incomingMap)throw new Error('Admission changed the saved structured attribute map.');
-    const verified=await captureRetainedCheckpoint(staged,schema,schemaVersion,room);
-    if(verified.manifest.roomId!==incoming.manifest.roomId)throw new Error('Admission conflicts with the local room identity; both sources preserved.');
-    const stagedUpdate=Y.encodeStateAsUpdate(staged);
+    let stagedUpdate=update,stagedRoots=manifest.roots;
+    if(!pristine){
+      staged.destroy();staged=undefined;
+      staged=wire.load(before,mergedRoots,guid);
+      Y.applyUpdate(staged,update);
+      if(staged.store.pendingStructs||staged.store.pendingDs)throw new Error('Admission has unresolved shared dependencies.');
+      if(retainedStructuredMap(staged,room)!==incomingMap)throw new Error('Admission changed the saved structured attribute map.');
+      staged.gc=gc;
+      const verified=await captureRetainedCheckpoint(staged,schema,schemaVersion,room);
+      if(verified.manifest.roomId!==manifest.roomId)throw new Error('Admission conflicts with the local room identity; both sources preserved.');
+      stagedUpdate=Y.encodeStateAsUpdate(staged);stagedRoots=verified.manifest.roots;
+    }
+    // Read against the live schema and overlay before the caller checks its
+    // draft. Checkpoint verification alone certifies the saved projection.
     const reader=new RetainedDocumentStore(staged,room,schema,()=>{throw new Error('Admission reader cannot allocate identities.');});let value:Node;
     try{value=projectRetainedRoomAttributes(staged,reader.read(),room,structured);}finally{reader.destroy();}
-    wire.assertUnchanged(staged,stagedUpdate,verified.manifest.roots);
+    wire.assertUnchanged(staged,stagedUpdate,stagedRoots);
     let installed=false;
-    return Object.freeze({document:value,identity:incoming.manifest.roomId,install(origin:unknown){
+    return Object.freeze({document:value,identity:manifest.roomId,install(origin:unknown){
       if(installed)throw new Error('Admission candidate already installed.');
       wire.assertUnchanged(document,before,roots);
       if(document.guid!==guid||document.gc!==gc)throw new Error('Admission client options changed during validation.');
-      installed=true;declare(document,mergedRoots);Y.applyUpdate(document,incoming.update,origin);
+      installed=true;wire.declare(document,mergedRoots);Y.applyUpdate(document,update,origin);
     }});
-  }finally{staged.destroy();}
+  }finally{staged?.destroy();}
 }

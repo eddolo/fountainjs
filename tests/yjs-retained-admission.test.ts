@@ -248,6 +248,45 @@ it('merges same-room offline operations with the admitted snapshot before exposi
  const server=await source(),client=doc();Y.applyUpdate(client,server.checkpoint.update);const offline=make(client,'Ignored');offline.dispatch(offline.createTransaction().insertText([0,0],0,'OFFLINE '));offline.destroy();server.editor.dispatch(server.editor.createTransaction().insertText([0,0],server.editor.state.doc.child(0).textContent.length,' SERVER'));const checkpoint=await captureRetainedCheckpoint(server.document,server.editor.state.schema,version),editor=make(client,'OFFLINE Authoritative paper',admission(()=>checkpoint));await settled(editor);expect(editor.getText()).toBe('OFFLINE Authoritative paper SERVER');Y.applyUpdate(server.document,Y.encodeStateAsUpdate(client));expect(server.editor.getJSON()).toEqual(editor.getJSON());
 });
 
+it('keeps a declared empty structured root in the staged inventory and applies its admission policy', async () => {
+  const server = await source(), client = doc();
+  const localMap = client.getMap('fountain:structured-attributes');
+  const before = Y.encodeStateAsUpdate(client);
+  expect(before).toEqual(Uint8Array.of(0, 0));
+  await expect(prepareRetainedAdmission(client, server.checkpoint, server.editor.state.schema, version, 'fountain'))
+    .rejects.toThrow('requires definitions for the saved structured attribute map');
+  expect(client.share.get('fountain:structured-attributes')).toBe(localMap);
+  expect(Y.encodeStateAsUpdate(client)).toEqual(before);
+});
+
+it('stages a pending local delta together with its missing checkpoint dependencies', async () => {
+  const server = await source(), client = doc(), base = Y.encodeStateVector(server.document);
+  server.editor.dispatch(server.editor.createTransaction().insertText([0, 0], 0, 'PENDING '));
+  Y.applyUpdate(client, Y.encodeStateAsUpdate(server.document, base));
+  expect(client.store.pendingStructs).not.toBeNull();
+  const before = Y.encodeStateAsUpdate(client);
+  const candidate = await prepareRetainedAdmission(client, server.checkpoint, server.editor.state.schema, version, 'fountain');
+  expect(candidate.document.toJSON()).toEqual(server.editor.getJSON());
+  expect(Y.encodeStateAsUpdate(client)).toEqual(before);
+  candidate.install('admission');
+  expect(client.store.pendingStructs).toBeNull();
+  expect(Y.encodeStateVector(client)).toEqual(Y.encodeStateVector(server.document));
+});
+
+it('retains the invalid-update error for a checkpoint with unresolved dependencies', async () => {
+  const server = await source(), remote = doc(), client = doc();
+  const external = remote.getText('external');
+  external.insert(0, 'First');
+  const baseline = Y.encodeStateVector(remote);
+  external.insert(5, ' pending');
+  Y.applyUpdate(server.document, Y.encodeStateAsUpdate(remote, baseline));
+  expect(server.document.store.pendingStructs).not.toBeNull();
+  const checkpoint = await captureRetainedCheckpoint(server.document, server.editor.state.schema, version);
+  await expect(prepareRetainedAdmission(client, checkpoint, server.editor.state.schema, version, 'fountain'))
+    .rejects.toMatchObject({ code: 'invalid-update' });
+  expect(Y.encodeStateAsUpdate(client)).toEqual(Uint8Array.of(0, 0));
+});
+
 it('does not publish presence or call provider status listeners while admission is pending',async()=>{
  const server=await source(),client=doc(),pending=deferred<RetainedCheckpoint>(),listeners=new Set<Function>(),write=vi.fn(),awareness={getLocalState:()=>null,getStates:()=>new Map(),setLocalStateField:write,on:vi.fn(),off:vi.fn()},provider:YjsProvider={awareness,connect:vi.fn(),on:vi.fn((_event,listener)=>{listeners.add(listener);}),off:vi.fn((_event,listener)=>{listeners.delete(listener);})},editor=make(client,'Local template',{provider,...admission(()=>pending.promise)});
  expect(write).not.toHaveBeenCalled();expect(listeners.size).toBe(0);pending.resolve(server.checkpoint);await settled(editor);expect(write).toHaveBeenCalled();expect(listeners.size).toBe(1);editor.destroy();expect(listeners.size).toBe(0);

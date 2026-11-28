@@ -36,6 +36,12 @@ existing style reference. That removes another 20,000 Yjs Items and
 715,322 bytes in the 5,000-paragraph fixture. Both reader versions replayed
 both representations. [Plain text seed comparison](../artifacts/remote-typing-comparison-20261118/replay/README.md#one-plain-run-per-fresh-stream).
 
+Checkpoint admission for an empty client with a compatible shared-root
+inventory now reuses the isolated verified replay. The local headless
+5,000-paragraph join median improved 41–54% across matched runs. Offline
+updates and different shared roots still use
+the full merge path. [Checkpoint join measurements and reproduction](../artifacts/remote-typing-comparison-20261118/replay/README.md#joining-through-a-verified-checkpoint).
+
 Native mode retention (2026-11-17): the real GitLab integration keeps the same
 owned model/history across unchanged source mode, with hidden view/listener/menu
 cleanup and context/host-option revalidation. The recorded matched pair passes
