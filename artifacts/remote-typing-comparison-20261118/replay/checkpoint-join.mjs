@@ -21,7 +21,8 @@ const data = size => ({ type: 'doc', content: Array.from({ length: size }, (_, i
   type: 'paragraph', content: [{ type: 'text', text: 'Paragraph ' + i }],
 })) });
 const version = 'admission-benchmark-1';
-const reconnect = process.env.FOUNTAIN_ADMISSION_RECONNECT === '1';
+const offline = process.env.FOUNTAIN_ADMISSION_OFFLINE === '1';
+const reconnect = offline || process.env.FOUNTAIN_ADMISSION_RECONNECT === '1';
 const make = (document, extra, content) => {
   const kit = lib.composeExtensions([...lib.StarterKit.extensions.filter(e => e.name !== 'history'),
     yjs.createYjsCollaborationExtension({ document, user: { id: 'author', name: 'Author', color: '#5566aa' }, ...extra })]);
@@ -44,10 +45,11 @@ const loadInput = async size => {
 const run = async (size, snapshot, scenario = 'fresh', local = snapshot) => {
   globalThis.gc?.();
   const doc = new Y.Doc(), extraRoot = scenario === 'empty application root';
-  if (scenario === 'acknowledged' || scenario === 'behind' || scenario === 'offline draft') {
+  const localEdit = scenario.startsWith('offline');
+  if (scenario === 'acknowledged' || scenario === 'behind' || localEdit) {
     Y.applyUpdate(doc, local.update);
   }
-  if (scenario === 'offline draft') {
+  if (localEdit) {
     const editor = make(doc, {});
     try { assert.equal(editor.dispatch(editor.createTransaction().insertText([0, 0], 0, 'LOCAL ')), true); }
     finally { editor.destroy(); }
@@ -69,11 +71,11 @@ const run = async (size, snapshot, scenario = 'fresh', local = snapshot) => {
     const ready = performance.now();
     assert.ok(reached);
     assert.equal(editor.state.doc.childCount, size);
-    const first = scenario === 'offline draft' ? 'LOCAL Paragraph 0' : 'Paragraph 0';
-    const last = scenario === 'behind' ? 'Paragraph ' + (size - 1) + ' REMOTE' : 'Paragraph ' + (size - 1);
+    const first = localEdit ? 'LOCAL Paragraph 0' : 'Paragraph 0';
+    const last = scenario === 'behind' || scenario === 'offline combined' ? 'Paragraph ' + (size - 1) + ' REMOTE' : 'Paragraph ' + (size - 1);
     for (let i = 0; i < size; i++) assert.equal(editor.state.doc.child(i).textContent,
       i === 0 ? first : i === size - 1 ? last : 'Paragraph ' + i);
-    if (scenario !== 'offline draft') assert.deepEqual(Y.encodeStateVectorFromUpdate(snapshot.update), Y.encodeStateVector(doc));
+    if (!localEdit) assert.deepEqual(Y.encodeStateVectorFromUpdate(snapshot.update), Y.encodeStateVector(doc));
     assert.equal(doc.share.has('local-extra'), extraRoot);
     if (map) assert.equal(doc.share.get('local-extra'), map);
     assert.equal(editor.dispatch(editor.createTransaction().insertText([0, 0], 0, 'X')), true);
@@ -105,11 +107,11 @@ if (reconnect) {
   }
   advanced = { manifest: JSON.parse(await readFile(stem + '.json', 'utf8')), update: await readFile(stem + '.bin') };
 }
-const scenarios = reconnect
+const scenarios = offline ? ['offline draft', 'offline combined', 'offline combined', 'offline draft', 'offline draft', 'offline combined'] : reconnect
   ? ['empty application root', 'acknowledged', 'behind', 'offline draft', 'behind', 'acknowledged', 'empty application root', 'behind', 'acknowledged', 'empty application root']
   : ['fresh', 'empty application root', 'fresh', 'fresh'];
 for (const scenario of scenarios) {
-  const result = await run(5000, scenario === 'behind' ? advanced : full, scenario, full);
+  const result = await run(5000, scenario === 'behind' || scenario === 'offline combined' ? advanced : full, scenario, full);
   runs.push(result);
   console.log(label, result);
 }

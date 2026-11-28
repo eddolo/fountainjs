@@ -1,0 +1,125 @@
+[
+  {
+    "name": "offline-baseline",
+    "label": "a18cd0bfbe57f1ce39461e222d2d1728d623a054",
+    "bundleSha256": "ed8bb53c4d3fbe393054a376ae06660185774423d3f343d526df59d13f38e2c4",
+    "node": "v24.22.3",
+    "bytes": 7008219,
+    "sourceCheckpointSha256": "3525d3073e95e29a0aa07c986cbfa0f486b20fc73ed81cf8975b881954e662dd",
+    "advancedCheckpointSha256": "19d5f1eba5f8a7fe4a156f9d6eb246261f97b436bb8b61b4faaf6de6dc316a8d",
+    "runs": [
+      {
+        "scenario": "offline draft",
+        "providerMs": 2972.9635000000003,
+        "readyMs": 2973.0483000000004
+      },
+      {
+        "scenario": "offline combined",
+        "providerMs": 2793.1445000000003,
+        "readyMs": 2798.4529
+      },
+      {
+        "scenario": "offline combined",
+        "providerMs": 2898.9921000000013,
+        "readyMs": 2899.0818
+      },
+      {
+        "scenario": "offline draft",
+        "providerMs": 2900.1617000000006,
+        "readyMs": 2912.6582000000017
+      },
+      {
+        "scenario": "offline draft",
+        "providerMs": 2912.008100000001,
+        "readyMs": 2916.9557000000004
+      },
+      {
+        "scenario": "offline combined",
+        "providerMs": 2876.1576000000023,
+        "readyMs": 2881.4090000000033
+      }
+    ]
+  },
+  {
+    "name": "offline-candidate",
+    "label": "a18cd0b+patch-d1dcfcede399a15790311de129e4186f444beb3c",
+    "bundleSha256": "0ed1b270c5a75ec24a6d0c2b0664184e2c55ad30872adefc3021142cd8d18b3b",
+    "node": "v24.22.3",
+    "bytes": 7008219,
+    "sourceCheckpointSha256": "3525d3073e95e29a0aa07c986cbfa0f486b20fc73ed81cf8975b881954e662dd",
+    "advancedCheckpointSha256": "19d5f1eba5f8a7fe4a156f9d6eb246261f97b436bb8b61b4faaf6de6dc316a8d",
+    "runs": [
+      {
+        "scenario": "offline draft",
+        "providerMs": 2526.7965000000004,
+        "readyMs": 2526.9611999999997
+      },
+      {
+        "scenario": "offline combined",
+        "providerMs": 2346.1285999999996,
+        "readyMs": 2346.2669
+      },
+      {
+        "scenario": "offline combined",
+        "providerMs": 2355.2361,
+        "readyMs": 2355.458199999999
+      },
+      {
+        "scenario": "offline draft",
+        "providerMs": 2322.8745,
+        "readyMs": 2323.0830000000005
+      },
+      {
+        "scenario": "offline draft",
+        "providerMs": 2409.7429999999986,
+        "readyMs": 2409.8714
+      },
+      {
+        "scenario": "offline combined",
+        "providerMs": 2433.817100000002,
+        "readyMs": 2433.9407999999985
+      }
+    ]
+  },
+  {
+    "name": "offline-baseline-repeat",
+    "label": "a18cd0bfbe57f1ce39461e222d2d1728d623a054",
+    "bundleSha256": "ed8bb53c4d3fbe393054a376ae06660185774423d3f343d526df59d13f38e2c4",
+    "node": "v24.22.3",
+    "bytes": 7008219,
+    "sourceCheckpointSha256": "3525d3073e95e29a0aa07c986cbfa0f486b20fc73ed81cf8975b881954e662dd",
+    "advancedCheckpointSha256": "19d5f1eba5f8a7fe4a156f9d6eb246261f97b436bb8b61b4faaf6de6dc316a8d",
+    "runs": [
+      {
+        "scenario": "offline draft",
+        "providerMs": 3008.3743999999997,
+        "readyMs": 3008.5895
+      },
+      {
+        "scenario": "offline combined",
+        "providerMs": 2927.1387999999997,
+        "readyMs": 2927.2547000000004
+      },
+      {
+        "scenario": "offline combined",
+        "providerMs": 3125.9546,
+        "readyMs": 3131.4996999999994
+      },
+      {
+        "scenario": "offline draft",
+        "providerMs": 2999.7461000000003,
+        "readyMs": 3005.2994
+      },
+      {
+        "scenario": "offline draft",
+        "providerMs": 2871.3553999999986,
+        "readyMs": 2876.457800000002
+      },
+      {
+        "scenario": "offline combined",
+        "providerMs": 2873.6047,
+        "readyMs": 2879.3727
+      }
+    ]
+  }
+]

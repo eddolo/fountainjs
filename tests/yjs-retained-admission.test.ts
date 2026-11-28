@@ -72,6 +72,20 @@ it.each([undefined, 'research-settings'])('validates every field of a saved stru
   expect(admitted.state.doc.child(0).attrs.display).toEqual({ compact: true });
   expect(bind).toHaveBeenCalledOnce();
   expect(provider.connect).toHaveBeenCalledOnce();
+
+  const local = doc();
+  Y.applyUpdate(local, checkpoint.update);
+  const offline = open(local, data, structured);
+  expect(setStructuredAttribute(offline, [0], config, ['columns'], 3)).toBe(true);
+  offline.destroy();
+  expect(setStructuredAttribute(author, [0], display, ['theme'], 'dark')).toBe(true);
+  const advanced = await captureRetainedCheckpoint(server, author.state.schema, version);
+  const unsynced = Y.encodeStateAsUpdate(local);
+  const merged = await prepareRetainedAdmission(local, advanced, author.state.schema, version, 'fountain', structured);
+  expect(merged.document.child(0).attrs).toMatchObject({ config: { columns: 3 }, display: { compact: true, theme: 'dark' } });
+  expect(Y.encodeStateAsUpdate(local)).toEqual(unsynced);
+  merged.install('admission');
+  expect(open(local, data, structured).getJSON()).toEqual(merged.document.toJSON());
 });
 
 it('keeps an empty client unseeded and the provider disconnected until validated admission',async()=>{

@@ -86,9 +86,9 @@ function declare(document: Y.Doc, entries: readonly Root[]): void {
     else document.get(entry.name);
   }
 }
-function projection(document: Y.Doc, room: string, schema: Schema): { node: Node; roots: readonly Root[] } {
+function projection(document: Y.Doc, room: string, schema: Schema, checkBounds = true): { node: Node; roots: readonly Root[] } {
   const reader = new RetainedDocumentStore(document, room, schema, () => { throw new Error('Checkpoint reader cannot allocate identities.'); });
-  try { const declared = roots(document), node = reader.read(); validateRetainedDocument(node, schema); return { node, roots: declared }; }
+  try { const declared = roots(document), node = reader.read(); if (checkBounds) validateRetainedDocument(node, schema); return { node, roots: declared }; }
   finally { reader.destroy(); }
 }
 function load(update: Uint8Array, entries: readonly Root[], guid: string): Y.Doc {
@@ -144,11 +144,17 @@ export function captureRetainedCheckpoint(document: Y.Doc, schema: Schema, schem
 
 export type RetainedProjectionCheck = (document: Y.Doc, base: Node, room: string) => void;
 
-/** Run authority-owned validation on the isolated capture without reopening it. */
-export async function captureRetainedCheckpointWithProjection(document: Y.Doc, schema: Schema, schemaVersion: string, room: string, check?: RetainedProjectionCheck): Promise<RetainedCheckpoint> {
-  version(schemaVersion); assertIdle(document);
+interface ArchiveReplay { schemaVersion: string; check?: RetainedProjectionCheck }
+interface MergeReplay { update: Uint8Array; identity: string; project(copy: Y.Doc, base: Node): Node }
+
+function checkpointReplay(document: Y.Doc, schema: Schema, room: string, plan: ArchiveReplay): Promise<RetainedCheckpoint>;
+function checkpointReplay(document: Y.Doc, schema: Schema, room: string, plan: MergeReplay): Promise<Node>;
+async function checkpointReplay(document: Y.Doc, schema: Schema, room: string, plan: ArchiveReplay | MergeReplay): Promise<RetainedCheckpoint | Node> {
+  const archive = 'schemaVersion' in plan;
+  if (archive) version(plan.schemaVersion);
+  assertIdle(document);
   assertRetainedWireData(document);
-  const inventory = roots(document), original = Y.encodeStateAsUpdate(document), guid = document.guid, gc = document.gc;
+  const inventory = roots(document), original = archive ? Y.encodeStateAsUpdate(document) : plan.update, guid = document.guid, gc = document.gc;
   if (!original.length || original.length > MAX_BYTES || typeof guid !== 'string' || !guid || guid.length > 1_000) throw new Error('Checkpoint exceeds its archive bounds.');
   const copy = load(original, inventory, guid);
   try {
@@ -156,17 +162,30 @@ export async function captureRetainedCheckpointWithProjection(document: Y.Doc, s
     if (update.length > MAX_BYTES) throw new Error('Checkpoint exceeds its archive bounds.');
     if (!sameBytes(original, update) && !preservesWire(document, copy, original)) throw new Error('Checkpoint validation changed shared state.');
     const roomId = gate(copy, room), projected = projection(copy, room, schema);
-    check?.(copy, projected.node, room);
-    const encoded = new TextEncoder().encode(stableJSON(projected.node.toJSON()));
-    assertUnchanged(copy, update, projected.roots);
-    const [updateSha256, documentSha256] = await Promise.all([digest(update), digest(encoded)]);
-    const body = { format: FORMAT, room, roomId, schemaVersion, guid, gc, roots: projected.roots, bytes: update.length, updateSha256, documentSha256 } as const;
-    const checkpointSha256 = await digest(new TextEncoder().encode(stableJSON(body)));
+    if (archive) plan.check?.(copy, projected.node, room);
+    else if (roomId !== plan.identity) throw new Error('Admission conflicts with the local room identity; both sources preserved.');
+    const json = stableJSON(projected.node.toJSON());
+    let result: RetainedCheckpoint | Node;
+    if (archive) {
+      assertUnchanged(copy, update, projected.roots);
+      const [updateSha256, documentSha256] = await Promise.all([digest(update), digest(new TextEncoder().encode(json))]);
+      const body = { format: FORMAT, room, roomId, schemaVersion: plan.schemaVersion, guid, gc, roots: projected.roots, bytes: update.length, updateSha256, documentSha256 } as const;
+      const checkpointSha256 = await digest(new TextEncoder().encode(stableJSON(body)));
+      result = ownedCheckpoint(Object.freeze({ ...body, checkpointSha256 }), update);
+    } else {
+      // Admission can use the verified model directly.
+      copy.gc = gc;
+      result = plan.project(copy, projected.node);
+    }
     assertUnchanged(copy, update, projected.roots); assertUnchanged(document, original, inventory);
     if (document.guid !== guid || document.gc !== gc) throw new Error('Checkpoint source options changed during capture.');
-    const manifest: RetainedCheckpointManifest = Object.freeze({ ...body, checkpointSha256 });
-    return ownedCheckpoint(manifest, update);
+    return result;
   } finally { copy.destroy(); }
+}
+
+/** Run authority-owned validation on the isolated capture without reopening it. */
+export function captureRetainedCheckpointWithProjection(document: Y.Doc, schema: Schema, schemaVersion: string, room: string, check?: RetainedProjectionCheck): Promise<RetainedCheckpoint> {
+  return checkpointReplay(document, schema, room, { schemaVersion, check });
 }
 
 function fields<T extends object>(raw: T, keys: string): T {
@@ -208,9 +227,9 @@ function manifestCopy(raw: RetainedCheckpointManifest, expected: string): Retain
 
 /** Private wire primitives shared with the legacy migration reader. These do
  * not connect an adapter, normalize content, or make a legacy room retained. */
-export const checkpointWire: Readonly<{ roots: typeof roots; copyRoots: typeof copyRoots; declare: typeof declare; load: typeof load; assertIdle: typeof assertIdle;
+export const checkpointWire: Readonly<{ roots: typeof roots; copyRoots: typeof copyRoots; declare: typeof declare; load: typeof load; assertIdle: typeof assertIdle; replay: typeof checkpointReplay; projection: typeof projection;
   assertUnchanged: typeof assertUnchanged; sameBytes: typeof sameBytes; stableJSON: typeof stableJSON; digest: typeof digest; version: typeof version; fields: typeof fields }>
-  = Object.freeze({ roots, copyRoots, declare, load, assertIdle, assertUnchanged, sameBytes, stableJSON, digest, version, fields });
+  = Object.freeze({ roots, copyRoots, declare, load, assertIdle, replay: checkpointReplay, projection, assertUnchanged, sameBytes, stableJSON, digest, version, fields });
 export type CheckpointRoot = Root;
 
 /** Restore into an isolated document only. Never merges into a live room. */

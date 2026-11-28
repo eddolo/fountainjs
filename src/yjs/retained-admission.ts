@@ -1,8 +1,7 @@
 import * as Y from 'yjs';
 import type {Node,Schema} from '../core/schema';
-import {checkpointWire as wire,type RetainedCheckpoint,captureRetainedCheckpoint,verifyRetainedCheckpoint} from './retained-checkpoint';
+import {checkpointWire as wire,type RetainedCheckpoint,verifyRetainedCheckpoint} from './retained-checkpoint';
 import {RetainedRoomError} from './retained-room-store';
-import {RetainedDocumentStore} from './retained-document';
 import {assertRetainedWireData} from './retained-wire';
 import type {DocumentRoomSnapshot} from './document-room';
 import {projectRetainedRoomAttributes, type YjsStructuredAttributesOptions} from './structured-attributes';
@@ -64,7 +63,7 @@ export async function prepareRetainedAdmission(document:Y.Doc,checkpoint:Retaine
     const mergedRoots=wire.copyRoots([...inventory.values()]);
     const sameRootTypes=manifest.roots.every(root=>inventory.get(root.name)?.kind===root.kind);
     const reuse=sameRootTypes&&!document.store.pendingStructs&&!document.store.pendingDs&&(before.length===2||wire.sameBytes(before,update));
-    let stagedUpdate=update,stagedRoots=mergedRoots;
+    let stagedUpdate=update;
     if(reuse){
       // Keep local declarations even when they contributed no wire records.
       wire.declare(staged,mergedRoots);
@@ -77,18 +76,18 @@ export async function prepareRetainedAdmission(document:Y.Doc,checkpoint:Retaine
     }
     if(retainedStructuredMap(staged,room)!==incomingMap)throw new Error('Admission changed the saved structured attribute map.');
     staged.gc=gc;
+    const project=(copy:Y.Doc,base:Node)=>projectRetainedRoomAttributes(copy,base,room,structured);
+    let value:Node;
     // Even a stale client may merge to exactly the archive already verified.
     // Compare full updates because state vectors omit deletion ranges.
     if(!reuse&&!(sameRootTypes&&wire.sameBytes(stagedUpdate,update))){
-      const verified=await captureRetainedCheckpoint(staged,schema,schemaVersion,room);
-      if(verified.manifest.roomId!==manifest.roomId)throw new Error('Admission conflicts with the local room identity; both sources preserved.');
-      stagedRoots=verified.manifest.roots;
+      value=await wire.replay(staged,schema,room,{update:stagedUpdate,identity:manifest.roomId,project});
+    }else{
+      // The checksum covered the saved projection. Read against the live
+      // schema and overlay before the caller compares the current draft.
+      value=project(staged,wire.projection(staged,room,schema,false).node);
+      wire.assertUnchanged(staged,stagedUpdate,mergedRoots);
     }
-    // Read against the live schema and overlay before the caller checks its
-    // draft. Checkpoint verification alone certifies the saved projection.
-    const reader=new RetainedDocumentStore(staged,room,schema,()=>{throw new Error('Admission reader cannot allocate identities.');});let value:Node;
-    try{value=projectRetainedRoomAttributes(staged,reader.read(),room,structured);}finally{reader.destroy();}
-    wire.assertUnchanged(staged,stagedUpdate,stagedRoots);
     let installed=false;
     return Object.freeze({document:value,identity:manifest.roomId,install(origin:unknown){
       if(installed)throw new Error('Admission candidate already installed.');

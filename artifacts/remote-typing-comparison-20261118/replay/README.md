@@ -188,6 +188,28 @@ matched the archive. [Timings and build fingerprints](checkpoint-reconnect-resul
 Use the preceding benchmark commands with `FOUNTAIN_ADMISSION_RECONNECT=1`.
 Set it for both the fixture generation and subsequent measurements.
 
+### Reconnect with unsynced local edits
+
+A divergent merge still replays its complete update into a separate Yjs
+document. The replay checks the room identity, portable document, shared-root
+inventory and wire bytes before admission. The editor can use the checked
+projection directly, including the structured attribute overlay. Creating
+a durable checkpoint still carries its archive checksums. Both builds
+reproduced the exact manifest and update bytes from the same 5,000-paragraph
+source.
+
+| 5,000-paragraph reconnect | `a18cd0b` | `a18cd0b`, repeated | Reuse the checked merge projection |
+| --- | ---: | ---: | ---: |
+| One unsynced local edit | 2,917.0 ms | 3,005.3 ms | 2,409.9 ms |
+| One unsynced local edit and a newer server edit | 2,881.4 ms | 2,927.3 ms | 2,355.5 ms |
+
+Each cell is the median of three headless Node 24.22.3 reconnects on the same
+two checkpoints. The benchmark checked every paragraph and the first edit
+after reconnect. Tests also merged independent changes to structured
+attributes in both default and custom shared maps. Use
+`FOUNTAIN_ADMISSION_OFFLINE=1` with the checkpoint benchmark to reproduce
+these divergent cases. [Samples and build fingerprints](checkpoint-offline-results.json).
+
 ## Verification and experiment decision
 
 A native Chromium writer typed 24 characters into the first or last paragraph. Each engine generated its own seed and incremental updates. Within an engine, every receiver in the four ordered comparisons consumed byte-identical inputs. The first three updates in each receiver warmed it up. The runner checks every mounted DOM edit, every live editor model edit, complete final JSON equality and exact Yjs state-vector equality. It attaches a full editor to the raw Yjs receiver after timing to verify that the resulting state can be opened.
