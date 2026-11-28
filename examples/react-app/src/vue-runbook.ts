@@ -17,6 +17,7 @@ const ReleaseReviewForm = defineComponent({
     ] };
     const model = shallowRef<NodeJSON | null>(initial);
     const disabled = ref(false);
+    const readOnly = ref(false);
     const submitted = shallowRef<Record<string, unknown> | null>(null);
     const config = { schema: StarterKit.schema, plugins: StarterKit.plugins };
     const options = {
@@ -31,7 +32,7 @@ const ReleaseReviewForm = defineComponent({
     };
     return () => h('section', { class: 'vue-document-form', 'aria-label': 'Release review form' }, [
       h('h2', 'Release review form'),
-      h('form', { onSubmit: submit, onReset: () => { model.value = initial; disabled.value = false; submitted.value = null; } }, [
+      h('form', { onSubmit: submit, onReset: () => { model.value = initial; disabled.value = false; readOnly.value = false; submitted.value = null; } }, [
         h('label', ['Release', h('input', { name: 'release', defaultValue: 'November update', required: true })]),
         h('div', { class: 'vue-review-notes' }, [
           h('span', { id: 'vue-review-notes-label' }, 'Review notes'),
@@ -40,12 +41,17 @@ const ReleaseReviewForm = defineComponent({
             config,
             options,
             disabled: disabled.value,
+            readOnly: readOnly.value,
             modelValue: model.value,
             'onUpdate:modelValue': (value: NodeJSON) => { model.value = value; },
           }),
         ]),
         h('input', { type: 'hidden', name: 'notes', disabled: disabled.value || model.value === null, value: JSON.stringify(model.value) }),
         h('div', { class: 'demo-controls' }, [
+          h('label', [h('input', {
+            type: 'checkbox', checked: readOnly.value,
+            onChange: (event: Event) => { readOnly.value = (event.target as HTMLInputElement).checked; },
+          }), ' Read-only review notes']),
           h('label', [h('input', {
             type: 'checkbox', checked: disabled.value,
             onChange: (event: Event) => { disabled.value = (event.target as HTMLInputElement).checked; },

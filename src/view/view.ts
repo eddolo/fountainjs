@@ -323,7 +323,7 @@ export class EditorView {
       if (this.editor.state !== state) return;
     }
     if (renderContent) {
-      this.render(state.doc, decorations, transaction, !modeChanged);
+      this.render(state.doc, decorations, transaction, !modeChanged, false, modeChanged ? this.editableValue : undefined);
     } else this.syncOverlayWidgets(state.doc, decorations);
     this.decorations = decorations;
     this.syncNodeViewSelection(state.selection);
@@ -410,6 +410,7 @@ export class EditorView {
     transaction?: Transaction,
     allowReuse = true,
     viewportOnly = false,
+    editability?: boolean,
   ): void {
     this.syncOverlayWidgets(document, decorations);
     const contentDecorations = DecorationSet.create(document, decorations.decorations.filter(decoration => !(decoration.type === 'widget' && decoration.spec.overlay)));
@@ -422,13 +423,14 @@ export class EditorView {
         && !entry.nodeView.contentDOM?.contains(activeElement)
       ))
       : undefined;
-    const reusableNodeViews = allowReuse ? this.reusableNodeViewMap(document, transaction) : new Map<string, MountedNodeView>();
+    const reusableNodeViews = allowReuse || editability !== undefined
+      ? this.reusableNodeViewMap(document, transaction) : new Map<string, MountedNodeView>();
     this.mutationObserver?.disconnect();
     this.dom.toggleAttribute('data-fountain-empty', document.childCount === 0 || document.childCount === 1
       && document.child(0).type === this.editor.state.schema.nodes.paragraph
       && document.child(0).content.every(node => node.isText && !node.text));
     const mounted: MountedNodeView[] = [];
-    const context = { view: this, nodeViews: mounted, reusableNodeViews, decorations: contentDecorations };
+    const context = { view: this, nodeViews: mounted, reusableNodeViews, decorations: contentDecorations, editability };
     const virtualPlan = this.virtualPlan(document);
     const virtualPlanKey = virtualPlan
       ? `${virtualPlan.totalHeight}:${virtualPlan.ranges.map(({ from, to }) => `${from}-${to}`).join(',')}`

@@ -14,6 +14,8 @@ export interface DOMRenderContext {
   nodeViews?: MountedNodeView[];
   reusableNodeViews?: ReadonlyMap<string, MountedNodeView>;
   decorations?: DecorationSet;
+  /** New editor mode during the reconciliation that applies it. */
+  editability?: boolean;
 }
 
 export interface MountedNodeView {
@@ -258,6 +260,10 @@ export function renderNode(node: Node, path: readonly number[] = [], context: DO
       let accepted = reusable.node.eq(node);
       if (!accepted && reusable.nodeView.update) {
         try { accepted = reusable.nodeView.update(node); }
+        catch { accepted = false; }
+      }
+      if (accepted && context.editability !== undefined) {
+        try { accepted = reusable.nodeView.updateEditable?.(context.editability) === true; }
         catch { accepted = false; }
       }
       if (accepted) {

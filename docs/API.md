@@ -909,6 +909,11 @@ The framework-neutral `NodeViewLike` lifecycle is:
 - `ignoreMutation(record)` returning `true` declares a DOM mutation to be local
   UI state. Other mutations inside a NodeView are replaced from the immutable
   document so DOM cannot silently become persisted content.
+- `updateEditable(editable)` optionally updates the controls when the editor
+  switches between editing and read-only interaction. Update or disable every
+  authoring control synchronously and return `true` to keep this instance and
+  its local UI state. Returning `false`, throwing, or omitting the hook rebuilds
+  the view under the new mode. The hook updates DOM only.
 - `destroy()` runs exactly when an instance is replaced, its node is deleted,
   or the editor view is destroyed.
 

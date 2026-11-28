@@ -60,7 +60,18 @@ describe('Vue first-party lifecycle', () => {
   });
 
   it.each(['disabled', 'readOnly'] as const)('blocks local writes in %s mode and retains host replacements and remote changes', async mode => {
-    const config = { schema: StarterKit.schema, plugins: StarterKit.plugins };
+    const destroyView = vi.fn();
+    const config = { plugins: StarterKit.plugins, schema: { ...StarterKit.schema, nodes: {
+      ...StarterKit.schema.nodes,
+      paragraph: { ...StarterKit.schema.nodes.paragraph, nodeView: class {
+        dom = document.createElement('p');
+        contentDOM = this.dom;
+        update() { return true; }
+        updateEditable() { return true; }
+        destroy() { destroyView(); }
+      } },
+    } } };
+    const options = { attributes: { contenteditable: 'true', 'aria-readonly': 'false', 'data-field': 'notes' } };
     const restricted = shallowRef(mode === 'readOnly');
     const model = shallowRef<NodeJSON | null>(null);
     const field = shallowRef<FountainDocumentFieldHandle | null>(null);
@@ -68,17 +79,21 @@ describe('Vue first-party lifecycle', () => {
     const blur = vi.fn();
     const Harness = defineComponent({ setup: () => () => h('section', [
       h(FountainDocumentField, {
-        config, modelValue: model.value, [mode]: restricted.value, 'onUpdate:modelValue': update, onBlur: blur, ref: field,
+        config, options, modelValue: model.value, [mode]: restricted.value, 'onUpdate:modelValue': update, onBlur: blur, ref: field,
       }),
       h('button', 'Outside'),
     ]) });
     const { element } = mount(Harness); await nextTick();
     const editor = field.value!.editor!;
+    const view = element.querySelector('[role=textbox]')!;
     field.value!.focus();
     expect(document.activeElement).toBe(element.querySelector('[role=textbox]'));
     element.querySelector('button')!.focus();
     expect(blur).toHaveBeenCalledTimes(1);
     restricted.value = true; await nextTick();
+    expect(element.querySelector('[role=textbox]')).toBe(view);
+    expect(view.getAttribute('data-field')).toBe('notes');
+    expect(destroyView).not.toHaveBeenCalled();
     expect(element.querySelector('[data-fountain-root]')?.hasAttribute('inert')).toBe(mode === 'disabled');
     expect(element.querySelector<HTMLElement>('[role=textbox]')?.contentEditable).toBe('false');
     expect(editor.editable).toBe(false);
@@ -98,10 +113,14 @@ describe('Vue first-party lifecycle', () => {
     expect(model.value).toEqual(editor.getJSON());
     restricted.value = false; await nextTick();
     expect(field.value!.editor).toBe(editor);
+    expect(element.querySelector('[role=textbox]')).toBe(view);
     expect(element.querySelector('[role=textbox]')?.textContent).toBe('Remote review');
     expect(element.querySelector<HTMLElement>('[role=textbox]')?.contentEditable).toBe('true');
     expect(insertText(editor, ' allowed')).toBe(true);
+    const disposalsBeforeModeChange = destroyView.mock.calls.length;
     restricted.value = true; await nextTick();
+    expect(element.querySelector('[role=textbox]')).toBe(view);
+    expect(destroyView).toHaveBeenCalledTimes(disposalsBeforeModeChange);
     expect(editor.editable).toBe(false);
   });
 

@@ -118,11 +118,18 @@ focus leaves the entire field, and its template ref exposes the owned editor
 and `focus()` through `FountainDocumentFieldHandle`.
 
 Bind `:disabled` to make the field inert and block local document changes.
-Use `:read-only` when readers should be able to focus the field, select text and copy it. The field still accepts updates from the parent or collaboration provider.
-Parent updates and provider-designated remote changes still apply. Re-enabling
-keeps the same editor and its history. The host owns validation and submission.
+Use `:read-only` when readers should be able to focus the field, select text and
+copy it. Both modes accept parent updates and provider-designated remote changes.
+Changing modes keeps the same editor view and local history. Custom block
+views that implement [`updateEditable`](API.md#custom-nodeviews) can keep their
+local controls and UI state as well.
+Use the field’s mode props to control `contenteditable` and `aria-readonly`.
+Other view options pass through to Fountain. The host owns validation and submission.
 The runbook's Release review form shows how to include the JSON in native
-`FormData` through a hidden input and omit it while disabled. Use the
+`FormData` through a hidden input and omit it while disabled. The recorded
+workflow submits the same notes in editable and read-only modes, disables
+and re-enables the field, then exercises undo and redo on the same surface.
+Use the
 [form-associated Web Component](WEB_COMPONENT_FORMS.md) for native form
 participation and browser constraint validation.
 

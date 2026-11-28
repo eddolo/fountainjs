@@ -32,6 +32,18 @@ export async function vueDocumentFieldJourney(page: Page, info: TestInfo) {
   });
   await form.screenshot({ path: info.outputPath('vue-review-form-submitted.png') });
 
+  const mounted = await notes.elementHandle();
+  const readOnly = form.getByRole('checkbox', { name: 'Read-only review notes' });
+  await readOnly.check();
+  await expect(notes).toHaveAttribute('aria-readonly', 'true');
+  await notes.focus();
+  await expect(notes).toBeFocused();
+  await page.keyboard.insertText(' Cannot edit.');
+  await expect(notes).toHaveText(initial + ' Owner confirmed.');
+  await preview.click();
+  expect(JSON.parse(await payload.innerText()).notes.content[0].content[0].text).toBe(initial + ' Owner confirmed.');
+  await form.screenshot({ path: info.outputPath('vue-review-form-read-only.png') });
+
   const disabled = form.getByRole('checkbox', { name: 'Disable review notes' });
   await disabled.check();
   await expect(form.locator('.bare-editor')).toHaveAttribute('inert', '');
@@ -39,6 +51,14 @@ export async function vueDocumentFieldJourney(page: Page, info: TestInfo) {
   await preview.click();
   expect(JSON.parse(await payload.innerText())).toEqual({ release: 'Winter release' });
   await disabled.uncheck();
+  await expect(notes).toHaveText(initial + ' Owner confirmed.');
+  await expect(notes).toHaveAttribute('aria-readonly', 'true');
+  await readOnly.uncheck();
+  expect(await notes.evaluate((element, original) => element === original, mounted)).toBe(true);
+  await notes.focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(notes).toHaveText(initial);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
   await expect(notes).toHaveText(initial + ' Owner confirmed.');
 
   await form.getByRole('button', { name: 'Clear notes' }).click();
@@ -53,6 +73,7 @@ export async function vueDocumentFieldJourney(page: Page, info: TestInfo) {
   await expect(notes).toHaveText(initial);
   await expect(release).toHaveValue('November update');
   await expect(disabled).not.toBeChecked();
+  await expect(readOnly).not.toBeChecked();
   await expect(payload).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Vue runbook editor' })).toContainText('Inspect the packed npm artifact');
   await form.screenshot({ path: info.outputPath('vue-review-form-reset.png') });

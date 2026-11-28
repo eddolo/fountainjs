@@ -115,14 +115,11 @@ export const FountainDocumentField = defineComponent({
     });
     const viewOptions = computed(() => {
       const options = props.options;
-      if (props.disabled) return { ...options, attributes: {
-        ...options?.attributes, contenteditable: 'false', tabindex: '-1', 'aria-disabled': 'true',
-      } };
-      const attributes = options?.attributes;
-      if (props.readOnly && attributes && ('contenteditable' in attributes || 'aria-readonly' in attributes)) {
-        return { ...options, attributes: { ...attributes, contenteditable: 'false', 'aria-readonly': 'true' } };
-      }
-      return options;
+      if (!options?.attributes) return options;
+      // Keep options stable across mode changes so the current view survives.
+      const attributes = Object.fromEntries(Object.entries(options.attributes)
+        .filter(([name]) => !/^(contenteditable|aria-readonly)$/i.test(name)));
+      return { ...options, attributes };
     });
     const focusOut = (event: FocusEvent) => {
       const host = event.currentTarget as HTMLElement;
@@ -139,6 +136,7 @@ export const FountainDocumentField = defineComponent({
       editor: editor.value,
       options: viewOptions.value,
       inert: props.disabled || undefined,
+      'aria-disabled': props.disabled ? 'true' : undefined,
       onFocusout: focusOut,
       ref: surface,
     }));

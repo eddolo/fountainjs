@@ -336,6 +336,10 @@ class BrowserCounterNodeView {
     this.render(node);
     return true;
   }
+  updateEditable(editable: boolean): boolean {
+    this.dom.disabled = !editable;
+    return true;
+  }
   selectNode(): void { this.dom.dataset.selectionHook = 'selected'; }
   deselectNode(): void { delete this.dom.dataset.selectionHook; }
   stopEvent(): boolean { return true; }

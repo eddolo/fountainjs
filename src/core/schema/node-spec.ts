@@ -110,6 +110,8 @@ export interface NodeViewLike<
   dom: RenderNode;
   contentDOM?: RenderNode;
   update?(node: Node): boolean;
+  /** Update interaction controls synchronously. Return true to retain this view on an editor mode change. */
+  updateEditable?(editable: boolean): boolean;
   /**
    * Optional synchronous view refresh after paths and DOM are reconciled,
    * including reused equal nodes. Called once per mounted view/document identity.

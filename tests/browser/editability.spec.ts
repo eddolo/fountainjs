@@ -14,13 +14,16 @@ test('changes interaction mode without replacing the editor or consuming documen
   await surface.evaluate(element => { element.setAttribute('data-mode-test-instance', 'original-view'); });
   await paragraph.click(); await page.keyboard.press('End'); await page.keyboard.type('!');
   await expect.poll(() => readDocumentDOMText(paragraph)).toBe('Alpha Beta!');
+  const counter = surface.getByRole('button', { name: 'Count 0', exact: true });
+  await counter.evaluate(element => { element.setAttribute('data-local-state', 'pending-preview'); });
   const edited = await model.textContent();
   await page.getByRole('button', { name: 'Switch to read-only', exact: true }).click();
   await expect(surface).toHaveAttribute('contenteditable', 'false');
   await expect(surface).toHaveAttribute('aria-readonly', 'true');
   await expect(surface).toHaveAttribute('data-mode-test-instance', 'original-view');
   await expect(surface.getByRole('checkbox')).toBeDisabled();
-  await expect(surface.getByRole('button', { name: 'Count 0', exact: true })).toBeDisabled();
+  await expect(counter).toBeDisabled();
+  await expect(counter).toHaveAttribute('data-local-state', 'pending-preview');
   await expect(page.locator('#editor').getByRole('button', { name: 'Drag Paragraph block', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Test undo', exact: true })).toBeDisabled();
   await paragraph.click();
@@ -28,11 +31,13 @@ test('changes interaction mode without replacing the editor or consuming documen
   await page.keyboard.press('ControlOrMeta+z');
   expect(await model.textContent()).toBe(edited);
   await expect.poll(() => readDocumentDOMText(paragraph)).toBe('Alpha Beta!');
-  await page.locator('#editor').screenshot({ path: info.outputPath('read-only-mode.png') });
+  // Preserve the caret style so screenshot capture does not mutate NodeViews.
+  await page.locator('#editor').screenshot({ path: info.outputPath('read-only-mode.png'), caret: 'initial' });
   await page.getByRole('button', { name: 'Switch to editing', exact: true }).click();
   await expect(surface).toHaveAttribute('contenteditable', 'true');
   await expect(surface).not.toHaveAttribute('aria-readonly', 'true');
   await expect(surface).toHaveAttribute('data-mode-test-instance', 'original-view');
+  await expect(counter).toHaveAttribute('data-local-state', 'pending-preview');
   await paragraph.click(); await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(() => readDocumentDOMText(paragraph)).toBe('Alpha Beta');
   await page.keyboard.press('ControlOrMeta+Shift+z');
@@ -40,9 +45,9 @@ test('changes interaction mode without replacing the editor or consuming documen
   expect(await model.textContent()).toBe(edited);
   await surface.getByRole('checkbox').check();
   await expect(surface.getByRole('checkbox')).toBeChecked();
-  await surface.getByRole('button', { name: 'Count 0', exact: true }).click();
+  await counter.click();
   await expect(surface.getByRole('button', { name: 'Count 1', exact: true })).toBeVisible();
-  await page.locator('#editor').screenshot({ path: info.outputPath('editing-restored.png') });
+  await page.locator('#editor').screenshot({ path: info.outputPath('editing-restored.png'), caret: 'initial' });
   await writeFile(info.outputPath('editability.json'), JSON.stringify({ engine: info.project.name,
     scope: 'Native keyboard use of source-served browser fixture; task/custom controls and history verified. Not real GitLab, backend authorization, physical IME or AT certification.',
     blockedEditing: true, historyRetained: true, viewRetained: true, errors }, null, 2));
