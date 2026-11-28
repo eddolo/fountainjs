@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest';
 import { CoreSchemaSpec, createEditor, EditorView } from '../src';
 
-it('keeps correct DOM paths untouched on typing while repairing and moving reused paths', () => {
+it.each(['pending', 'delivered'])('repairs %s DOM path changes and rebases moved nodes', async timing => {
   const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
   const editor = createEditor({ schema: CoreSchemaSpec, content: { type: 'doc', content: [
     paragraph('Stable'),
@@ -17,6 +17,7 @@ it('keeps correct DOM paths untouched on typing while repairing and moving reuse
   try {
     const nestedText = quote.querySelector('[data-fountain-text-path]')!;
     nestedText.setAttribute('data-fountain-text-path', '19.0.0');
+    if (timing === 'delivered') await Promise.resolve();
     observer.takeRecords();
     expect(editor.dispatch(editor.createTransaction().insertText([2, 0], 4, '!'))).toBe(true);
     expect(view.dom.children[0]).toBe(stable);

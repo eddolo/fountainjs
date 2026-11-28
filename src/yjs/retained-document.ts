@@ -67,20 +67,16 @@ interface ProjectionFrame {
   readonly partitions: ReadonlyMap<string, RetainedTextPartition>;
   readonly placements: ReadonlyMap<string, SplitPlacement>;
 }
-interface StaticFactory {
-  readonly type: NodeType;
-  readonly attrs: readonly [string, AttributeSpec][];
-}
-const factoryFields = ['attrs', 'validate', 'content', 'group', 'atom'] as const;
+type StaticAttributes = readonly [string, AttributeSpec][];
+const factoryFields = ['attrs', 'validate'] as const;
 
-function staticFactory(schema: Schema, type: NodeType, root: boolean): StaticFactory['attrs'] | undefined {
+function staticFactory(schema: Schema, type: NodeType, root: boolean): StaticAttributes | undefined {
   if (Object.getOwnPropertyDescriptor(schema.nodes, type.name)?.value !== type) return;
   const spec = Object.getOwnPropertyDescriptor(type, 'spec')?.value as NodeType['spec'] | undefined;
   if (!spec || Object.getPrototypeOf(spec) !== Object.prototype) return;
   for (const key of factoryFields) if (key in spec && !('value' in (Object.getOwnPropertyDescriptor(spec, key) ?? {}))) return;
   if (!root && spec.validate || type.name === 'text' && spec.attrs) return;
   if (!spec.attrs) return [];
-  if (Object.getPrototypeOf(spec.attrs) !== Object.prototype) return;
   const attrs: [string, AttributeSpec][] = [];
   for (const name of Object.keys(spec.attrs)) {
     const rule = Object.getOwnPropertyDescriptor(spec.attrs, name)?.value as AttributeSpec | undefined;
@@ -274,7 +270,7 @@ export class RetainedDocumentStore {
   private textCandidates = new Map<string, { path: readonly number[]; bindings: readonly Binding[] } | null>();
   private groups = new Map<string, GroupState>();
   private graph?: RetainedNodeProjection;
-  private textProjection?: { model: Node; factories: readonly StaticFactory[] } | false;
+  private textProjection?: { model: Node; factories: ReadonlyMap<NodeType, StaticAttributes> } | false;
 
   constructor(readonly document: Y.Doc, private readonly name: string, readonly schema: Schema, private readonly createId: () => string, private readonly origin?: unknown) {
     this.metadata = document.getMap(`${name}:document`);
@@ -477,16 +473,9 @@ export class RetainedDocumentStore {
     if (!refreshed || !this.soleCleanup(transaction)) return this.read();
     const { partitions, single } = refreshed;
     const frame = { ...previous, partitions };
-    if (single) {
-      const updated = this.projectTextEdit(previous, single, transaction);
-      if (updated) {
-        this.frame = frame;
-        this.frameCurrent = true;
-        return updated;
-      }
-      if (this.frame !== previous || !this.soleCleanup(transaction)) return this.read();
-    }
-    const result = this.normalizeFrame(frame, true, 'remote');
+    let result = single && this.projectTextEdit(previous, single, transaction);
+    if (this.frame !== previous || !this.soleCleanup(transaction)) return this.read();
+    result ??= this.normalizeFrame(frame, true, 'remote');
     if (!this.soleCleanup(transaction)) return this.read();
     this.frame = frame;
     this.frameCurrent = true;
@@ -501,7 +490,7 @@ export class RetainedDocumentStore {
     if (!next || binding.from || binding.modelFrom) return;
     let proof = this.textProjection;
     if (proof?.model !== model) {
-      const factories = new Map<NodeType, StaticFactory['attrs']>();
+      const factories = new Map<NodeType, StaticAttributes>();
       const certify = (raw: RetainedNodeProjection, node: Node): boolean => {
         if (raw.type !== node.type.name || raw.content.length !== node.childCount || node.marks.length) return false;
         if (raw !== root && node.type === model.type) return false;
@@ -519,34 +508,37 @@ export class RetainedDocumentStore {
         return sameOrdered(node.attrs, computeAttrs(node.type.spec.attrs, raw.attrs))
           && raw.content.every((child, index) => certify(child, node.child(index)));
       };
-      proof = certify(root, model) ? { model, factories: [...factories].map(([type, attrs]) => ({ type, attrs })) } : undefined;
+      proof = certify(root, model) ? { model, factories } : undefined;
       this.textProjection = proof ?? false;
       if (!proof) return;
     }
     // Recheck the live factory rules. Mutable host defaults, accessors and
     // extension validators continue through the complete normalizer.
-    for (const { type, attrs } of proof.factories) {
+    for (const [type, attrs] of proof.factories) {
       const current = staticFactory(this.schema, type, type === model.type);
       if (!current || current.length !== attrs.length
         || current.some(([key, rule], index) => key !== attrs[index][0] || rule !== attrs[index][1])) return;
     }
     const leaf = getNodeAtPath(model, path);
     if (leaf.nodeSize !== binding.length || leaf.text !== plainPartition(frame.partitions.get(partition.id)!, binding.leaf)) return;
-    const rootType = this.schema.nodes[root.type];
-    if (rootType !== model.type) return;
+    const rootType = model.type;
+    if (rootType.name !== root.type) return;
     const replacement = next === leaf.text ? model : replaceNodeAtPath(model, path, leaf.withText(next));
     if (rootType.spec.validate && !rootType.spec.validate(replacement)) throw new Error(`Invalid node invariant: ${root.type}`);
     this.schema.validate(replacement);
     if (this.frame !== frame || this.model !== model || !this.soleCleanup(transaction)) return;
-    if (binding.length !== next.length) {
-      const current = { ...binding, length: next.length }, bindings = [current];
-      this.textPaths.set(pathKey(path), bindings);
-      this.textCandidates.set(bindingKey(bindings, binding.leaf), { path, bindings });
-      this.partitionPaths.set(binding.id, [{ path, binding: current }]);
-    }
+    if (binding.length !== next.length) this.updateBinding(path, binding, [{ ...binding, length: next.length }], entries);
     this.textProjection = { model: replacement, factories: proof.factories };
     this.model = replacement;
     return replacement;
+  }
+
+  private updateBinding(path: readonly number[], before: Binding, bindings: Binding[],
+    entries: { path: readonly number[]; binding: Binding }[]): void {
+    const updated = entries.map(entry => entry.binding === before && entry.path === path ? { path, binding: bindings[0] } : entry);
+    this.textPaths.set(pathKey(path), bindings);
+    this.textCandidates.set(bindingKey(bindings, before.leaf), { path, bindings });
+    this.partitionPaths.set(before.id, updated);
   }
 
   private reuseTextIndexes(result: Fragment, edit: TextIndexEdit,
@@ -604,10 +596,7 @@ export class RetainedDocumentStore {
       if (positions?.length !== 1 || previous.paths.get(key) !== previous.candidates.get(changed.key)?.bindings) return false;
       // All validators and topology checks have returned. Publish only the
       // proven binding without cloning three room-wide private indexes.
-      const updated = entries!.map(entry => entry === positions[0] ? { path, binding: bindings[0] } : entry);
-      this.textPaths.set(key, bindings);
-      this.textCandidates.set(changed.key, { path, bindings });
-      this.partitionPaths.set(before.id, updated);
+      this.updateBinding(path, before, bindings, entries!);
     }
     return true;
   }
@@ -630,17 +619,14 @@ export class RetainedDocumentStore {
       if (previousPartitions && only?.type === 'text' && previousModel) {
         const partition = partitions.get(only.id)!;
         const entries = indexes!.partitions.get(only.id);
-        if (partition === previousPartitions.get(only.id) && partition.runs.length === 1 && entries?.length === 1) {
-          const { path, binding } = entries[0], run = partition.runs[0];
+        if (partition === previousPartitions.get(only.id) && entries?.length === 1) {
+          const { path, binding } = entries[0], text = plainPartition(partition, binding.leaf);
           const type = this.schema.nodes.text;
           // A complete, unformatted stream maps to exactly one previous leaf.
           // Keep the ordinary node-reuse checks and all custom factory rules.
-          if (!type.spec.attrs && !type.spec.validate && run.text.length
-            && binding.from === 0 && binding.modelFrom === 0 && binding.length === run.text.length
-            && run.attributes?.[LEAF] === binding.leaf && run.attributes[ORDER] === '[]'
-            && Object.keys(run.attributes).length === 2) {
+          if (!type.spec.attrs && !type.spec.validate && text && !binding.from && !binding.modelFrom && binding.length === text.length) {
             const candidate = getNodeAtPath(previousModel, path);
-            const node = this.projectionNode(type, EMPTY_ATTRS, [], run.text, [], used, candidate);
+            const node = this.projectionNode(type, EMPTY_ATTRS, [], text, [], used, candidate);
             newGroups?.set(only.id, { parent: raw.id, value: only });
             return [{ node, leaf: binding.leaf, bindings: [binding] }];
           }

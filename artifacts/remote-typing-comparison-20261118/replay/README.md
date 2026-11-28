@@ -91,6 +91,33 @@ projection and verify that changed text and paragraph validators run on
 untouched branches. The older Tiptap timings above use a separate run. Browser
 rendering accounts for most of the remaining synchronous cost in this replay.
 
+### Matched Tiptap replay after isolated DOM updates
+
+The installed-build comparison uses Chromium `151.0.7922.34`, pinned Tiptap
+`2.27.3`, and Yjs `13.6.32` for both editors. All four input triples of seed,
+update sequence and expected document hashes matched between the Fountain
+`b2bd83b` control and the DOM update candidate. Each number below is the
+median of 21 timed edits in one fresh receiver.
+
+| Mounted receive time, ms | First paragraph | Last paragraph |
+| --- | --- | --- |
+| Fountain `b2bd83b` | 9.8 / 9.1 | 8.4 / 7.8 |
+| Fountain with isolated DOM updates | 7.2 / 6.7 | 6.4 / 5.4 |
+| Tiptap paired with the candidate | 1.2 / 1.2 | 1.1 / 1.0 |
+
+The candidate’s headless model medians were 2.0 ms at both positions. Its
+mounted view subscriber medians were 3.3–4.6 ms. The replay covers plain
+paragraphs and synchronous receive time. It leaves the broader application,
+transport and paint comparisons open.
+
+The runner records a SHA-256 for each browser bundle, alongside the build
+label and input hashes. The candidate bundle digest was
+`1e4a1fa59b2d4b18e108e0368e62d9878556f006a45f040a3b31b445ed821610`.
+To reproduce with a local package build, set `FOUNTAIN_REPLAY_DIST` to the
+built `dist` directory and `FOUNTAIN_REPLAY_PACKAGE` to the commit ID. The
+installed-package alias also remains available. Reuse the archived captures
+by setting `FOUNTAIN_REPLAY_INPUT` as below.
+
 ### Original replay and verification
 
 Use the [comparison fixture’s pinned dependencies](../package.json) and its isolated workspace setup. The `fountain-remote-candidate` alias must resolve to the package built from commit `829d8f22`. Run the commands from the directory containing this README with an installed Playwright Chromium. The archive contains synthetic paragraph documents, their original Yjs seeds, captured keyboard updates and the expected documents.

@@ -10,10 +10,16 @@ await mkdir(out);
 const sizes = process.argv.slice(3).map(Number);
 assert.ok(sizes.length && sizes.every(n => Number.isSafeInteger(n) && n >= 2));
 const variant = process.env.FOUNTAIN_REPLAY_PACKAGE ?? 'fountain-remote-candidate';
-const config = { configFile: false, logLevel: 'error', resolve: { alias: {
-  'fountainjs-editor': variant,
-} } };
-await build({ ...config, build: { target: 'esnext' } });
+const dist = process.env.FOUNTAIN_REPLAY_DIST;
+assert.ok(!dist || process.env.FOUNTAIN_REPLAY_PACKAGE, 'Identify the local Fountain build with FOUNTAIN_REPLAY_PACKAGE.');
+const alias = dist ? {
+  'fountainjs-editor/yjs': resolve(dist, 'yjs.js'),
+  'fountainjs-editor': resolve(dist, 'index.js'),
+} : { 'fountainjs-editor': variant };
+const config = { configFile: false, logLevel: 'error', resolve: { alias, dedupe: ['yjs'] } };
+const hash = value => createHash('sha256').update(value).digest('hex');
+const bundles = [await build({ ...config, build: { target: 'esnext' } })].flat()
+  .flatMap(result => result.output.filter(chunk => chunk.type === 'chunk').map(chunk => ({ file: chunk.fileName, sha256: hash(chunk.code) })));
 let seed;
 const capture = { name: 'capture-seed', configurePreviewServer(server) {
   server.middlewares.use('/capture/seed', async (req, res) => {
@@ -31,7 +37,6 @@ const server = await preview({ ...config, plugins: [capture], preview: { host: '
 const browser = await chromium.launch({ headless: true });
 const errors = [], cases = [];
 const word = 'abcdefghijklmnopqrstuvwx';
-const hash = value => createHash('sha256').update(value).digest('hex');
 async function open(engine, size, index, mode) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
@@ -92,7 +97,7 @@ try {
   }
   assert.deepEqual(errors, []);
 } finally {
-  await writeFile(resolve(out, 'report.json'), JSON.stringify({ variant, date:new Date().toISOString(),
+  await writeFile(resolve(out, 'report.json'), JSON.stringify({ variant, bundles, date:new Date().toISOString(),
     browser:browser.version(), warmupPerTrial:3, word, cases, errors }, null, 2));
   await browser.close();
   await server.close();

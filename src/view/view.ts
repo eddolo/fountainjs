@@ -32,10 +32,12 @@ import { matchesContentExpression } from '../core/schema/content-expression';
 import {
   reconcileDocument,
   renderDocument,
+  renderNode,
   renderVirtualDocument,
   type MountedDocumentNode,
   type MountedNodeView,
 } from './dom-renderer';
+import { hasContextualDOM, isolatedReplacement } from './dom-reuse';
 import { refreshSharedDirectionDOM } from './shared-direction';
 import { refreshParagraphSpacingDOM } from './paragraph-spacing';
 import { InputManager } from './input';
@@ -90,6 +92,16 @@ type ViewFocusCommands = {
 export type ViewCommandRegistry<Commands extends CommandRegistry> = Omit<Commands, 'focus'> & ViewFocusCommands;
 
 const EDITABLE_PAGE_STYLE_PREFIX = '--fountain-editable-page-';
+const dirtyDOMPaths = new WeakSet<HTMLElement>();
+
+function affectsDOMPaths(record: MutationRecord): boolean {
+  return record.type === 'childList' || record.attributeName === 'data-fountain-path'
+    || record.attributeName === 'data-fountain-text-path';
+}
+
+function hasNodeView(node: Node): boolean {
+  return !!node.type.spec.nodeView || node.content.some(hasNodeView);
+}
 
 function styleWithoutEditablePageProperties(ownerDocument: Document, value: string | null): string {
   const probe = ownerDocument.createElement('span');
@@ -425,12 +437,15 @@ export class EditorView {
       : undefined;
     const reusableNodeViews = allowReuse || editability !== undefined
       ? this.reusableNodeViewMap(document, transaction) : new Map<string, MountedNodeView>();
+    // Disconnect would discard pending records. Delivered records are tracked
+    // by onMutations, including changes made before a composition finishes.
+    if (previous.length || this.mutationObserver?.takeRecords().some(affectsDOMPaths)) dirtyDOMPaths.add(this.dom);
     this.mutationObserver?.disconnect();
     this.dom.toggleAttribute('data-fountain-empty', document.childCount === 0 || document.childCount === 1
       && document.child(0).type === this.editor.state.schema.nodes.paragraph
       && document.child(0).content.every(node => node.isText && !node.text));
     const mounted: MountedNodeView[] = [];
-    const context = { view: this, nodeViews: mounted, reusableNodeViews, decorations: contentDecorations, editability };
+    const context = { document, view: this, nodeViews: mounted, reusableNodeViews, decorations: contentDecorations, editability };
     const virtualPlan = this.virtualPlan(document);
     const virtualPlanKey = virtualPlan
       ? `${virtualPlan.totalHeight}:${virtualPlan.ranges.map(({ from, to }) => `${from}-${to}`).join(',')}`
@@ -447,6 +462,9 @@ export class EditorView {
       && this.documentNodes.length > 0
       && this.renderedDecorations.decorations.length === 0
       && contentDecorations.decorations.length === 0;
+    const isolated = !virtualPlan && canReconcile && this.mutationObserver
+      && !dirtyDOMPaths.has(this.dom)
+      ? isolatedReplacement(document.content, this.documentNodes) ?? -1 : -1;
     const mappedNodeViewsByTopLevel = new Map<number, MountedNodeView[]>();
     reusableNodeViews.forEach((entry, key) => {
       const path = key.split('.').map(Number);
@@ -476,10 +494,15 @@ export class EditorView {
         context,
         retainReusedNodeViews,
       );
+    } else if (isolated >= 0 && this.dom.childNodes[isolated] === this.documentNodes[isolated].dom
+      && !document.content.some(hasContextualDOM) && !hasNodeView(document.child(isolated))) {
+      // This branch has no positional decorations. Only the edited block is mounted.
+      const node = document.child(isolated);
+      const dom = renderNode(node, [isolated], context);
+      this.dom.replaceChild(dom, this.documentNodes[isolated].dom);
+      this.documentNodes[isolated] = { node, dom, index: isolated };
     } else if (canReconcile) {
-      this.documentNodes = reconcileDocument(this.dom, document, this.documentNodes, context, (index) => {
-        retainReusedNodeViews(index);
-      });
+      this.documentNodes = reconcileDocument(this.dom, document, this.documentNodes, context, retainReusedNodeViews);
     } else {
       this.documentNodes = renderDocument(this.dom, document, context);
     }
@@ -520,6 +543,7 @@ export class EditorView {
     this.blockHandles?.refresh(document, this.editor.state.selection);
     if (virtualPlan) this.queueVirtualMeasurement();
     this.mutationObserver?.takeRecords();
+    if (!previous.length) dirtyDOMPaths.delete(this.dom);
     this.observeMutations();
     // A failed host renderer must not disconnect input observation or prevent
     // other mounted views from receiving the new snapshot.
@@ -994,6 +1018,7 @@ export class EditorView {
   };
 
   private onMutations = (mutations: MutationRecord[]): void => {
+    if (mutations.some(affectsDOMPaths)) dirtyDOMPaths.add(this.dom);
     if (this.destroyed || this.input.composing) return;
     for (const mutation of mutations) {
       if (mutation.type === 'attributes' && [

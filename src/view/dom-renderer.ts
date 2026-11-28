@@ -6,6 +6,7 @@ import type { EditorView } from './view';
 import { applySharedDirectionProjection } from './shared-direction';
 import { applyParagraphSpacingProjection, clearParagraphSpacingProjection } from './paragraph-spacing';
 import { reserveInlineImageGeometry } from './inline-image-loading';
+import { hasContextualDOM, isolatedReplacement } from './dom-reuse';
 
 export interface DOMRenderContext {
   /** Root model document used by context-sensitive node serializers. */
@@ -390,30 +391,6 @@ function rebaseRenderedPath(element: HTMLElement, index: number): void {
   }
   element.querySelectorAll('[data-fountain-path]').forEach(target => rebase(target, 'data-fountain-path'));
   element.querySelectorAll('[data-fountain-text-path]').forEach(target => rebase(target, 'data-fountain-text-path'));
-}
-
-const contextualDOMCache = new WeakMap<Node, boolean>();
-
-function hasContextualDOM(node: Node): boolean {
-  const cached = contextualDOMCache.get(node);
-  if (cached !== undefined) return cached;
-  const result = Boolean(node.type.spec.contextualDOM || node.content.some(hasContextualDOM));
-  contextualDOMCache.set(node, result);
-  return result;
-}
-
-function isolatedReplacement(content: readonly Node[], previous: readonly MountedDocumentNode[]): number | undefined {
-  if (content.length !== previous.length) return undefined;
-  let changed = -1;
-  for (let index = 0; index < content.length; index++) {
-    if (content[index] === previous[index].node) continue;
-    if (changed !== -1) return undefined;
-    changed = index;
-  }
-  // A shared or moved identity still needs the full matching rules, even
-  // when only one position changed.
-  if (changed !== -1 && previous.some(entry => entry.node === content[changed])) return undefined;
-  return changed;
 }
 
 /**
