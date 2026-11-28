@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { copyFile, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -13,11 +14,17 @@ const sizes = process.argv.slice(3).map(Number);
 assert.ok(sizes.length && sizes.every(n => Number.isSafeInteger(n) && n > 0));
 await mkdir(out);
 const variant=process.env.FOUNTAIN_BENCH_VARIANT || 'release';
+const dist=process.env.FOUNTAIN_BENCH_DIST;
 const packages={release:'fountainjs-editor',repair:'fountain-path-fix',remote:'fountain-remote-candidate'};
-assert.ok(Object.hasOwn(packages,variant));
-const alias=variant==='release' ? {} : {'fountainjs-editor':packages[variant]};
+assert.ok(dist ? process.env.FOUNTAIN_BENCH_VARIANT : Object.hasOwn(packages,variant), 'Identify the Fountain build.');
+const alias=dist ? {'fountainjs-editor/yjs':resolve(dist,'yjs.js'),'fountainjs-editor':resolve(dist,'index.js')}
+  : variant==='release' ? {} : {'fountainjs-editor':packages[variant]};
 const captureCpu=process.env.FOUNTAIN_BENCH_CPU==='1';
-await build({configFile:false,resolve:{alias},logLevel:'warn',build:{target:'esnext',...(captureCpu?{minify:false,sourcemap:true}:{})}});
+const bundles=[await build({configFile:false,resolve:{alias,dedupe:['yjs']},logLevel:'warn',
+  build:{target:'esnext',...(captureCpu?{minify:false,sourcemap:true}:{})}})].flat()
+  .flatMap(result=>result.output.filter(chunk=>chunk.type==='chunk').map(chunk=>({
+    file:chunk.fileName,sha256:createHash('sha256').update(chunk.code).digest('hex'),
+  })));
 if(captureCpu){
   await mkdir(resolve(out,'maps'));
   for(const name of await readdir('dist/assets')) if(name.endsWith('.js.map')){
@@ -148,7 +155,7 @@ try {
   }
   assert.deepEqual(errors,[]);
 } finally {
-  await writeFile(resolve(out,'report.json'), JSON.stringify({variant,date:new Date().toISOString(),browser:browser?.version(),sizes,results,errors},null,2));
+  await writeFile(resolve(out,'report.json'), JSON.stringify({variant,bundles,date:new Date().toISOString(),browser:browser?.version(),sizes,results,errors},null,2));
   await browser?.close();
   await new Promise(done=>ws.close(done));
   await server.close();

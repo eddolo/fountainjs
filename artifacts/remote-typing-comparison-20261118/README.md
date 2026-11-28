@@ -35,3 +35,31 @@ A validated incremental remote text update now reuses existing lookup maps when 
 The apply interval starts on WebSocket message delivery and ends when synchronous Yjs application returns. The receiver sequence number identifies exactly one corresponding wire message per key. The matched Tiptap receiver median is 1.5 ms in all four runs. The repair reduces part of the lookup cost. Complete normalization, schema work and view updates remain material. The small-document results overlap, and the improvement in this fixture is modest.
 
 The nine complete timing runs retain 836 native edits and corresponding Yjs updates across both stacks. Set `FOUNTAIN_BENCH_VARIANT=remote` for this repair and `repair` for its parent. Use `node analyze-cpu.mjs <profile-directory>` immediately after a new CPU run to resolve the actual bundled and package source maps. The bulky generated third-party maps stay with the local capture. The committed profiles and resolved frame summaries support inspection.
+
+## Incremental projection on the writer
+
+On `c2544fc`, a sampled 52-character burst over loopback spent 769 ms of
+inclusive writer CPU time in `normalizeFrame`. The receive replay had already
+reduced that work on the peer. The writer now checks the actual edited stream
+against the editor transaction and reuses the projection for an eligible text
+edit. Format changes, split streams and custom off-path validation use full
+normalization. Tests cover a validator that inserts or deletes more shared
+text during the check and confirm that stale projections are discarded.
+
+| 5,000 paragraphs | Writer frame median | Peer DOM median | Peer frame median | Peer frame p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Fountain `c2544fc` | 30.6 ms | 25.4 ms | 40.4 ms | 52.7 ms |
+| Fountain with incremental writer projection | 14.3 ms | 8.3 ms | 16.2 ms | 47.0 ms |
+| Tiptap 2.27.3 paired with the candidate | 12.2 ms | 9.7 ms | 15.0 ms | 25.7 ms |
+
+Both Chromium `151.0.7922.34` runs covered 100, 1,000 and 5,000 paragraphs.
+Each editor and size contributed 22 timed keystrokes per run. Every case
+verified return typing, reopened the room in a third editor and compared all
+three Yjs state vectors. Fountain’s slowest peer-frame observation was the
+first keystroke in both 5,000-paragraph rooms. The run covers local transport
+and browser frame tasks. [Raw timings and bundle fingerprints](live-local-projection.json).
+
+For a local build, set `FOUNTAIN_BENCH_DIST` to the built `dist` directory
+and `FOUNTAIN_BENCH_VARIANT` to its commit ID. With the fixture’s pinned
+dependencies installed, use `node run.mjs my-run 100 1000 5000`. The runner
+records a SHA-256 for each served JavaScript bundle.

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Rebuild only the affected text path after a verified local Yjs edit. The writer checks the resulting shared text against the editor transaction before reusing the projection.
 - Refresh only the affected Yjs streams for eligible remote text edits and preserve the room’s existing partition map.
 - Skip syntax highlighting in document branches with no code blocks and avoid a redundant collaboration update when the connection status stays healthy.
 - Replace an isolated block directly when the DOM paths and surrounding render context are still current.

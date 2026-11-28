@@ -370,20 +370,23 @@ it('keeps index publication coherent when a factory validator performs a reentra
   } finally { store.destroy(); document.destroy(); }
 });
 
-it.each(['insert', 'delete'] as const)('detects an extra same-stream %s during cached normalization', kind => {
+it.each([
+  ['insert', 'text'], ['delete', 'text'], ['insert', 'doc'], ['delete', 'doc'],
+] as const)('detects an extra same-stream %s from a %s validator', (kind, rule) => {
   const kit = composeExtensions([CoreExtension]), document = new Y.Doc();
   let armed = false, written = false, field = '';
   let store: RetainedDocumentStore;
-  const schema = new Schema({ ...kit.schema, nodes: { ...kit.schema.nodes, text: { ...kit.schema.nodes.text,
+  const schema = new Schema({ ...kit.schema, nodes: { ...kit.schema.nodes, [rule]: { ...kit.schema.nodes[rule],
     validate: node => {
-      if (armed && !written && node.text === 'AlXpha') {
+      if (armed && !written && node.textContent === 'AlXpha') {
         written = true; const vector = Y.encodeStateVector(document);
         if (kind === 'delete') { store.text.delete(field, 5, 6); expect(Y.encodeStateVector(document)).toEqual(vector); }
         else store.text.insert(field, 6, 'Y', store.text.project(field).runs[0].attributes);
       }
       return true;
     } } } });
-  const original = schema.nodeFromJSON(source); store = new RetainedDocumentStore(document, 'versions', schema, factory('versions'));
+  const original = schema.nodeFromJSON({ ...source, content: source.content!.slice(0, 1) });
+  store = new RetainedDocumentStore(document, 'versions', schema, factory('versions'));
   try {
     store.seed(original); field = store.nodes.project().root.content[0].content[0].id;
     const insert = store.text.insert.bind(store.text); store.text.insert = (...args) => { insert(...args); armed = true; };
@@ -1194,7 +1197,7 @@ it.each(['text', 'paragraph attributes'] as const)('rebuilds only the remote tex
   }
 });
 
-it('matches a fresh projection when a remote text edit is nested inside a quote', () => {
+it('matches a fresh projection on the writer and receiver of text edits inside a quote', () => {
   const source = (text: string): NodeJSON => ({ type: 'paragraph', content: [{ type: 'text', text }] });
   const pair = peers({ type: 'doc', content: [
     { type: 'blockquote', content: [source('Alpha'), source('Quote sibling')] }, source('After the quote'),
@@ -1203,6 +1206,7 @@ it('matches a fresh projection when a remote text edit is nested inside a quote'
   const full = new RetainedDocumentStore(right.doc, 'candidate', right.editor.state.schema, factory('path-control'));
   const receiver = right.store as unknown as { normalizeFrame: (...args: unknown[]) => unknown };
   const normalize = vi.spyOn(receiver, 'normalizeFrame');
+  const normalizeWriter = vi.spyOn(left.store as unknown as typeof receiver, 'normalizeFrame');
   const before = right.store.read();
   normalize.mockClear();
   const path = [0, 0, 0];
@@ -1224,9 +1228,10 @@ it('matches a fresh projection when a remote text edit is nested inside a quote'
       const end = checked.child(0).child(0).textContent.length;
       expect(right.store.resolveTextAnchor(right.store.textAnchor(path, end, 1))).toEqual({ path, offset: end });
     }
+    expect(normalizeWriter).not.toHaveBeenCalled();
     expect(normalize).not.toHaveBeenCalled();
   } finally {
-    right.doc.off('afterTransaction', remote); normalize.mockRestore(); full.destroy(); pair.destroy();
+    right.doc.off('afterTransaction', remote); normalize.mockRestore(); normalizeWriter.mockRestore(); full.destroy(); pair.destroy();
   }
 });
 

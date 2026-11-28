@@ -68,6 +68,19 @@ interface ProjectionFrame {
   readonly visibleStreams: ReadonlyMap<string, number>;
   readonly placements: ReadonlyMap<string, SplitPlacement>;
 }
+interface NativeFrameEdit {
+  frame: ProjectionFrame;
+  partitions: readonly RetainedTextPartition[];
+  guard: () => boolean;
+  path: readonly number[];
+  binding: Binding;
+}
+
+function refreshFrame(frame: ProjectionFrame, partitions: readonly RetainedTextPartition[], reuse: boolean): ProjectionFrame {
+  const next = reuse ? frame : { ...frame, partitions: new Map(frame.partitions) };
+  for (const partition of partitions) if (next.partitions.has(partition.id)) next.partitions.set(partition.id, partition);
+  return next;
+}
 type StaticAttributes = readonly [string, AttributeSpec][];
 const factoryFields = ['attrs', 'validate'] as const;
 
@@ -233,9 +246,7 @@ export class RetainedDocumentStore {
   private frame?: ProjectionFrame;
   private frameCurrent = false;
   private sharedRevision: object = {};
-  private frameTransaction?: Y.Transaction;
-  private frameStamp?: string;
-  private frameGuard?: () => boolean;
+  private frameGuard?: (transaction: Y.Transaction) => boolean;
   private readonly remoteFrameKey = Symbol('retained-remote-frame');
 
   private soleCleanup(transaction: Y.Transaction): boolean {
@@ -254,14 +265,14 @@ export class RetainedDocumentStore {
       transaction.meta.set(this.remoteFrameKey, this.frame);
     }
     try {
-      this.frameCurrent = this.frameTransaction === transaction && this.frameStamp === this.text.writeVersion(transaction) && this.frameGuard?.() === true;
+      this.frameCurrent = this.frameGuard?.(transaction) === true;
     } catch { this.frameCurrent = false; }
-    this.frameTransaction = undefined; this.frameStamp = undefined; this.frameGuard = undefined;
+    this.frameGuard = undefined;
   };
 
   private clearFrame(): void {
     this.frame = undefined; this.frameCurrent = false;
-    this.frameTransaction = undefined; this.frameStamp = undefined; this.frameGuard = undefined;
+    this.frameGuard = undefined;
     this.textProjection = undefined;
   }
   private nodePaths = new Map<string, string>();
@@ -474,12 +485,12 @@ export class RetainedDocumentStore {
     if (!previous || !eligible || !this.soleCleanup(transaction)) return this.read();
     const refreshed = this.text.refreshRemotePartitions(transaction, previous.partitions, previous.visibleStreams);
     if (!refreshed || !this.soleCleanup(transaction)) return this.read();
-    let result = refreshed.length === 1 ? this.projectTextEdit(previous, refreshed[0], transaction) : undefined;
+    let result = refreshed.length === 1
+      ? this.projectTextEdit(previous, refreshed[0], () => this.soleCleanup(transaction)) : undefined;
     if (this.frame !== previous || !this.soleCleanup(transaction)) return this.read();
     // Only the proven edit can publish directly to this private frame. The
     // full normalizer can call host validators while the old frame is live.
-    const frame = result ? previous : { ...previous, partitions: new Map(previous.partitions) };
-    for (const partition of refreshed) frame.partitions.set(partition.id, partition);
+    const frame = refreshFrame(previous, refreshed, !!result);
     result ??= this.normalizeFrame(frame, true, 'remote');
     if (!this.soleCleanup(transaction)) return this.read();
     this.frame = frame;
@@ -487,7 +498,7 @@ export class RetainedDocumentStore {
     return result;
   }
 
-  private projectTextEdit(frame: ProjectionFrame, partition: RetainedTextPartition, transaction: Y.Transaction): Node | undefined {
+  private projectTextEdit(frame: ProjectionFrame, partition: RetainedTextPartition, current: () => boolean, local?: Node): Node | undefined {
     const model = this.model, root = frame.projection.root, entries = this.partitionPaths.get(partition.id);
     if (!model || this.graph !== root || frame.placements.size || entries?.length !== 1 || this.textProjection === false) return;
     const [{ path, binding }] = entries;
@@ -529,12 +540,13 @@ export class RetainedDocumentStore {
     const rootType = model.type;
     if (rootType.name !== root.type) return;
     const replacement = next === leaf.text ? model : replaceNodeAtPath(model, path, leaf.withText(next));
+    if (local && !replacement.eq(local)) return;
     if (rootType.spec.validate && !rootType.spec.validate(replacement)) throw new Error(`Invalid node invariant: ${root.type}`);
-    this.schema.validate(replacement);
-    if (this.frame !== frame || this.model !== model || !this.soleCleanup(transaction)) return;
+    if (!local) this.schema.validate(replacement);
+    if (this.frame !== frame || this.model !== model || !current()) return;
     if (binding.length !== next.length) this.updateBinding(path, binding, [{ ...binding, length: next.length }], entries);
-    this.textProjection = { model: replacement, factories: proof.factories };
-    this.model = replacement;
+    this.model = local ?? replacement;
+    this.textProjection = { model: this.model, factories: proof.factories };
     return replacement;
   }
 
@@ -929,33 +941,39 @@ export class RetainedDocumentStore {
     { binding, frame, proof, desired, from, to }: NonNullable<ReturnType<RetainedDocumentStore['prepareChangeText']>>): Node {
     if (to > from) this.text.delete(binding.id, from, to);
     if (text) this.text.insert(binding.id, from, text, desired);
-    const current = proof?.partitions();
-    let next: ProjectionFrame | undefined;
-    if (frame && current) {
-      const partitions = new Map(frame.partitions);
-      for (const entry of current) if (partitions.has(entry.id)) partitions.set(entry.id, entry);
-      next = { ...frame, partitions };
-    }
-    return this.finishChange(after, next, shared, proof?.unchangedOutside, next ? { path, binding, after } : undefined);
+    const partitions = proof?.partitions();
+    return this.finishChange(after, shared, frame && proof && partitions
+      ? { frame, partitions, guard: proof.unchangedOutside, path, binding } : undefined);
   }
 
-  private finishChange(after: Node, frame?: ProjectionFrame, shared?: Y.Transaction, guard?: () => boolean,
-    nativeIndex?: { path: readonly number[]; binding: Binding; after: Node }): Node {
-    this.clearFrame();
+  private finishChange(after: Node, shared?: Y.Transaction, native?: NativeFrameEdit): Node {
     const stamp = shared ? this.text.writeVersion(shared) : undefined;
-    let projected: Node;
-    if (frame && shared && guard) {
-      projected = this.normalizeFrame(frame, false, nativeIndex);
-      if (stamp !== this.text.writeVersion(shared) || !guard()) projected = this.read(false);
-      else this.frame = frame;
-    } else projected = this.read(false);
+    const guard = native?.guard;
+    const current = () => stamp === this.text.writeVersion(shared!) && guard?.() !== false;
+    let projected: Node | undefined;
+    if (native && shared) {
+      const { frame, partitions, path, binding } = native;
+      if (partitions.length === 1) {
+        projected = this.projectTextEdit(frame, partitions[0], current, after);
+      }
+      if (projected || current()) {
+        const next = refreshFrame(frame, partitions, !!projected);
+        if (!projected) {
+          this.clearFrame();
+          projected = this.normalizeFrame(next, false, { path, binding, after });
+        }
+        if (current()) this.frame = next;
+        else projected = undefined;
+      }
+    }
+    projected ??= this.read(false);
     // Fresh projection has already checked shared values and factory rules.
     // Equal immutable branches need not allocate two complete JSON trees;
     // retain portable equality for equivalent, differently ordered metadata.
     if (!projected.eq(after) && !same(projected.toJSON(), after.toJSON())) throw new Error('Retained transaction changed the native document shape.');
-    if (shared && this.frame && stamp === this.text.writeVersion(shared)) {
-      this.frameCurrent = false; this.frameTransaction = shared; this.frameStamp = stamp;
-      this.frameGuard = frame && guard ? guard : () => true;
+    if (shared && this.frame && current()) {
+      this.frameCurrent = false;
+      this.frameGuard = transaction => transaction === shared && current();
     }
     this.model = after;
     return projected;
@@ -1187,7 +1205,7 @@ export class RetainedDocumentStore {
       const previous = this.splitPlacement(leftId), root = previous?.root ?? leftId;
       this.splits.set(rightId, { root, rootToken: this.nodes.placementIdentity(root)!, token: this.nodes.placementIdentity(rightId)!, partition: group.ids[0] } satisfies SplitPlacement);
     }
-    return this.finishChange(after, undefined, shared);
+    return this.finishChange(after, shared);
   }
 
   destroy(): void { this.document.off('afterTransaction', this.sharedFrameChanged); this.clearFrame(); this.text.destroy(); this.model = undefined; this.graph = undefined; this.groups.clear(); this.textPaths.clear(); this.nodePaths.clear(); this.textCandidates.clear(); this.identityPaths.clear(); this.partitionPaths.clear(); }
