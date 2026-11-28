@@ -1,0 +1,136 @@
+{
+  "node": "v24.22.3",
+  "checkpointSha256": "3525d3073e95e29a0aa07c986cbfa0f486b20fc73ed81cf8975b881954e662dd",
+  "updateHashes": [
+    "84b116fad07909e289bbf985e33b58357af86f1d8f9cf6343b032eb1bd90d3a2",
+    "b8a5a7f595ca419bb5f5de57b7a45dd4865ca3084c4db322ca3a79362c3b87db",
+    "4ac2b33f4033431ec7f9b9c17bd231a4283db5faa7e97cad8a570bcafbb18462",
+    "635af2d17a3f2d5d288959a6b4c3c36b78375f6bfbb2b087525144f3b011da9a"
+  ],
+  "runs": [
+    {
+      "name": "baseline",
+      "sha256": "7edfc1fef17745df7a6b836583891c77bd1e148d3d634979d0e787e8769d2f13",
+      "measurements": [
+        {
+          "ms": 1680.4424,
+          "revision": 1,
+          "documentSha256": "19c4a76b91cba83bbf6fd745244eeae20d85d0928e4c4cb4159d513295e8bf51",
+          "checkpointSha256": "80099b84a079e69cf1b5783e7a409e0e134a524253e9f16d2653222b33d0bd34"
+        },
+        {
+          "ms": 1796.2201,
+          "revision": 2,
+          "documentSha256": "a2b9649a9f558ad6f1690fbf7f21020bb5d6ff1f88db9938bb1cb00ae7570b2c",
+          "checkpointSha256": "585301aa60adbf1e1ebb08d14d80467be0eb192b36b815797bd8ccdc313db02e"
+        },
+        {
+          "ms": 1621.0648999999994,
+          "revision": 3,
+          "documentSha256": "9d77219ba037a4312a45ea9afd1992ba1244e0dfac35c1faaf222b386bbeac7e",
+          "checkpointSha256": "7eab5255f00092d2dde57697efa91e5f62ca4469303221e6881ecfeb9395678c"
+        },
+        {
+          "ms": 1760.0574000000006,
+          "revision": 4,
+          "documentSha256": "2a810934f5a66fc9a74247397059aae526dc2759aa12e635ef1877745ec72709",
+          "checkpointSha256": "5c69bbbda6b6279ea8fddf2332a759aeee17317a8f86e2b4bfaaef10a79a6cbd"
+        }
+      ],
+      "build": "716184d6f28ddc0abd629eebe89fcee4477364fa"
+    },
+    {
+      "name": "candidate",
+      "sha256": "4ffd80af91ec402d341e8dc6d88d4685fc4c5eb5b1d87e84d655e29600814e33",
+      "measurements": [
+        {
+          "ms": 1497.6826999999994,
+          "revision": 1,
+          "documentSha256": "19c4a76b91cba83bbf6fd745244eeae20d85d0928e4c4cb4159d513295e8bf51",
+          "checkpointSha256": "80099b84a079e69cf1b5783e7a409e0e134a524253e9f16d2653222b33d0bd34"
+        },
+        {
+          "ms": 1587.2502000000004,
+          "revision": 2,
+          "documentSha256": "a2b9649a9f558ad6f1690fbf7f21020bb5d6ff1f88db9938bb1cb00ae7570b2c",
+          "checkpointSha256": "585301aa60adbf1e1ebb08d14d80467be0eb192b36b815797bd8ccdc313db02e"
+        },
+        {
+          "ms": 1515.8730999999989,
+          "revision": 3,
+          "documentSha256": "9d77219ba037a4312a45ea9afd1992ba1244e0dfac35c1faaf222b386bbeac7e",
+          "checkpointSha256": "7eab5255f00092d2dde57697efa91e5f62ca4469303221e6881ecfeb9395678c"
+        },
+        {
+          "ms": 1517.6015000000007,
+          "revision": 4,
+          "documentSha256": "2a810934f5a66fc9a74247397059aae526dc2759aa12e635ef1877745ec72709",
+          "checkpointSha256": "5c69bbbda6b6279ea8fddf2332a759aeee17317a8f86e2b4bfaaef10a79a6cbd"
+        }
+      ],
+      "build": "716184d+patch-a1e15d92352ac60231120eba14dd9b4c4122079e"
+    },
+    {
+      "name": "candidate",
+      "sha256": "4ffd80af91ec402d341e8dc6d88d4685fc4c5eb5b1d87e84d655e29600814e33",
+      "measurements": [
+        {
+          "ms": 1687.4073000000026,
+          "revision": 1,
+          "documentSha256": "19c4a76b91cba83bbf6fd745244eeae20d85d0928e4c4cb4159d513295e8bf51",
+          "checkpointSha256": "80099b84a079e69cf1b5783e7a409e0e134a524253e9f16d2653222b33d0bd34"
+        },
+        {
+          "ms": 1546.0326999999997,
+          "revision": 2,
+          "documentSha256": "a2b9649a9f558ad6f1690fbf7f21020bb5d6ff1f88db9938bb1cb00ae7570b2c",
+          "checkpointSha256": "585301aa60adbf1e1ebb08d14d80467be0eb192b36b815797bd8ccdc313db02e"
+        },
+        {
+          "ms": 1510.7507000000005,
+          "revision": 3,
+          "documentSha256": "9d77219ba037a4312a45ea9afd1992ba1244e0dfac35c1faaf222b386bbeac7e",
+          "checkpointSha256": "7eab5255f00092d2dde57697efa91e5f62ca4469303221e6881ecfeb9395678c"
+        },
+        {
+          "ms": 1640.0777999999991,
+          "revision": 4,
+          "documentSha256": "2a810934f5a66fc9a74247397059aae526dc2759aa12e635ef1877745ec72709",
+          "checkpointSha256": "5c69bbbda6b6279ea8fddf2332a759aeee17317a8f86e2b4bfaaef10a79a6cbd"
+        }
+      ],
+      "build": "716184d+patch-a1e15d92352ac60231120eba14dd9b4c4122079e"
+    },
+    {
+      "name": "baseline",
+      "sha256": "7edfc1fef17745df7a6b836583891c77bd1e148d3d634979d0e787e8769d2f13",
+      "measurements": [
+        {
+          "ms": 1643.711299999999,
+          "revision": 1,
+          "documentSha256": "19c4a76b91cba83bbf6fd745244eeae20d85d0928e4c4cb4159d513295e8bf51",
+          "checkpointSha256": "80099b84a079e69cf1b5783e7a409e0e134a524253e9f16d2653222b33d0bd34"
+        },
+        {
+          "ms": 1833.951399999998,
+          "revision": 2,
+          "documentSha256": "a2b9649a9f558ad6f1690fbf7f21020bb5d6ff1f88db9938bb1cb00ae7570b2c",
+          "checkpointSha256": "585301aa60adbf1e1ebb08d14d80467be0eb192b36b815797bd8ccdc313db02e"
+        },
+        {
+          "ms": 1787.4239000000016,
+          "revision": 3,
+          "documentSha256": "9d77219ba037a4312a45ea9afd1992ba1244e0dfac35c1faaf222b386bbeac7e",
+          "checkpointSha256": "7eab5255f00092d2dde57697efa91e5f62ca4469303221e6881ecfeb9395678c"
+        },
+        {
+          "ms": 1932.8877999999968,
+          "revision": 4,
+          "documentSha256": "2a810934f5a66fc9a74247397059aae526dc2759aa12e635ef1877745ec72709",
+          "checkpointSha256": "5c69bbbda6b6279ea8fddf2332a759aeee17317a8f86e2b4bfaaef10a79a6cbd"
+        }
+      ],
+      "build": "716184d6f28ddc0abd629eebe89fcee4477364fa"
+    }
+  ]
+}

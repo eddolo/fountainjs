@@ -5,6 +5,8 @@ import { assertRetainedWireData } from './retained-wire';
 
 const FORMAT = 'fountain-retained-checkpoint/1';
 const ROOM_FORMAT = 'fountain-retained-document/3';
+const ROOM_NAME = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,193}$/;
+const ROOM_ID = /^r-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const MAX_BYTES = 64 * 1024 * 1024, MAX_ROOTS = 1_000;
 type RootKind = 'map' | 'array' | 'text' | 'xml-fragment' | 'xml-text' | 'unresolved';
 interface Root { readonly name: string; readonly kind: RootKind }
@@ -32,7 +34,13 @@ function ownedCheckpoint(manifest: RetainedCheckpointManifest, update: Uint8Arra
   return Object.freeze({ manifest, get update() { return update.slice(); } });
 }
 
-const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((value, index) => value === b[index]);
+const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => {
+  if (a.length !== b.length) return false;
+  for (let index = 0; index < a.length; index++) {
+    if (a[index] !== b[index]) return false;
+  }
+  return true;
+};
 function stableJSON(value: unknown): string {
   if (Array.isArray(value)) return '[' + value.map(stableJSON).join(',') + ']';
   if (value && typeof value === 'object') return '{' + Object.keys(value).sort().map(key => JSON.stringify(key) + ':' + stableJSON((value as Record<string, unknown>)[key])).join(',') + '}';
@@ -68,12 +76,12 @@ function assertIdle(document: Y.Doc): void {
   if (document.getSubdocs().size) throw new Error('Checkpoint does not include subdocument state.');
 }
 function gate(document: Y.Doc, room: string): string {
-  if (!/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,193}$/.test(room)) throw new Error('Invalid checkpoint room name.');
+  if (!ROOM_NAME.test(room)) throw new Error('Invalid checkpoint room name.');
   const fragment = document.getXmlFragment(room), entry = fragment.get(0);
   if (fragment.length !== 1 || !(entry instanceof Y.XmlElement) || entry.nodeName !== 'fountain-retained-room'
     || entry.length || Object.keys(entry.getAttributes()).length !== 2 || entry.getAttribute('format') !== ROOM_FORMAT) throw new Error('Checkpoint needs a compatible retained room.');
   const id = entry.getAttribute('room');
-  if (typeof id !== 'string' || !/^r-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)) throw new Error('Invalid checkpoint room identity.');
+  if (typeof id !== 'string' || !ROOM_ID.test(id)) throw new Error('Invalid checkpoint room identity.');
   return id;
 }
 function declare(document: Y.Doc, entries: readonly Root[]): void {
@@ -215,8 +223,8 @@ function manifestCopy(raw: RetainedCheckpointManifest, expected: string): Retain
   raw = fields(raw, 'bytes,checkpointSha256,documentSha256,format,gc,guid,room,roomId,roots,schemaVersion,updateSha256');
   if (raw.format !== FORMAT || raw.schemaVersion !== expected || typeof raw.gc !== 'boolean'
     || typeof raw.guid !== 'string' || !raw.guid || raw.guid.length > 1_000
-    || typeof raw.room !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,193}$/.test(raw.room)
-    || typeof raw.roomId !== 'string' || !/^r-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(raw.roomId)
+    || typeof raw.room !== 'string' || !ROOM_NAME.test(raw.room)
+    || typeof raw.roomId !== 'string' || !ROOM_ID.test(raw.roomId)
     || !Number.isSafeInteger(raw.bytes) || raw.bytes < 1 || raw.bytes > MAX_BYTES
     || ![raw.updateSha256, raw.documentSha256, raw.checkpointSha256].every(value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value))
     || !Array.isArray(raw.roots) || Object.getPrototypeOf(raw.roots) !== Array.prototype || raw.roots.length > MAX_ROOTS

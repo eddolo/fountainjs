@@ -4,7 +4,7 @@ import * as Y from 'yjs';
 import { CoreExtension, Selection, composeExtensions, createEditor, insertText, redoCollaboration, toggleQuote, undoCollaboration } from '../src';
 import { createRetainedYjsCollaborationExtension } from '../src/yjs/retained-adapter';
 import { RetainedDocumentStore } from '../src/yjs/retained-document';
-import { assertRetainedCheckpointState, captureRetainedCheckpoint, restoreRetainedCheckpoint, type RetainedCheckpoint } from '../src/yjs/retained-checkpoint';
+import { assertRetainedCheckpointState, captureRetainedCheckpoint, checkpointWire, restoreRetainedCheckpoint, type RetainedCheckpoint } from '../src/yjs/retained-checkpoint';
 
 const content = { type: 'doc', attrs: { title: 'Checkpoint', nested: { source: true } }, content: [
   { type: 'paragraph', attrs: { nodeId: 'intro' }, content: [{ type: 'text', text: 'Alpha' }] },
@@ -17,6 +17,16 @@ function fixture(gc = true) {
 }
 const wire = (document: Y.Doc) => Y.encodeStateAsUpdate(document);
 const changed = (checkpoint: RetainedCheckpoint, patch: object): RetainedCheckpoint => ({ update: checkpoint.update, manifest: { ...checkpoint.manifest, ...patch } });
+
+it('compares the complete byte views at their own offsets and lengths', () => {
+  const left = Uint8Array.of(90, 1, 2, 3, 91).subarray(1, 4);
+  const right = Uint8Array.of(80, 81, 1, 2, 3, 82).subarray(2, 5);
+  expect(checkpointWire.sameBytes(left, right)).toBe(true);
+  expect(checkpointWire.sameBytes(left, right.subarray(0, 2))).toBe(false);
+  expect(checkpointWire.sameBytes(left.subarray(3), right.subarray(3))).toBe(true);
+  right[2] = 4;
+  expect(checkpointWire.sameBytes(left, right)).toBe(false);
+});
 
 it.each([true, false])('reopens an offline edit after a concurrent quote wrap is redone (gc %s)', async gc => {
   const pair = fixture(gc), peer = new Y.Doc({ gc });

@@ -48,6 +48,12 @@ merge replay. When the client and server had each edited since the cached
 checkpoint, the local median fell from 2.88–2.93 seconds to 2.36 seconds
 across the same 5,000-paragraph inputs. [Offline reconnect measurements](../artifacts/remote-typing-comparison-20261118/replay/README.md#reconnect-with-unsynced-local-edits).
 
+Direct byte comparison reduced the median verified SQLite checkpoint write
+from 1.79 seconds to 1.53 seconds in the 5,000-paragraph fixture. The two
+builds produced the same checkpoint hash at every revision and restored
+the exact final document from the saved archive. [Authority write
+comparison](../artifacts/remote-typing-comparison-20261118/replay/README.md#persisting-a-verified-checkpoint).
+
 Native mode retention (2026-11-17): the real GitLab integration keeps the same
 owned model/history across unchanged source mode, with hidden view/listener/menu
 cleanup and context/host-option revalidation. The recorded matched pair passes

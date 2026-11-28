@@ -210,6 +210,28 @@ attributes in both default and custom shared maps. Use
 `FOUNTAIN_ADMISSION_OFFLINE=1` with the checkpoint benchmark to reproduce
 these divergent cases. [Samples and build fingerprints](checkpoint-offline-results.json).
 
+### Persisting a verified checkpoint
+
+The checkpoint verifier now compares byte views with a direct loop. Its
+guards still check lengths and every byte needed to prove equality.
+
+On Node 24.22.3 with the local SQLite authority, median time from submitting
+a single-character update to saving the next verified checkpoint for a
+5,000-paragraph room fell from **1,791.8 ms to 1,531.8 ms**. Each build ran
+twice in opposite order, with three timed writes and one warm-up per run.
+Both builds received the same initial checkpoint and update bytes. They
+produced identical checkpoint hashes at every revision, preserved the
+revision on a duplicate update, and reopened the final document exactly.
+A Chromium check also exercised author undo and redo followed by a SQLite
+save. [Timings, input identity and build fingerprints](checkpoint-write-results.json).
+
+To reproduce, build the authority fixture in separate checkouts of the
+baseline and candidate with `node artifacts/build-yjs-authority-admission-20261107.mjs`.
+Generate the benchmark's `snapshot-5000` checkpoint using the earlier
+`checkpoint-join.mjs` commands. Run [authority-write.mjs](authority-write.mjs)
+with the baseline build directory and source ID, the candidate build directory
+and source ID, the checkpoint file stem and the output JSON path.
+
 ## Verification and experiment decision
 
 A native Chromium writer typed 24 characters into the first or last paragraph. Each engine generated its own seed and incremental updates. Within an engine, every receiver in the four ordered comparisons consumed byte-identical inputs. The first three updates in each receiver warmed it up. The runner checks every mounted DOM edit, every live editor model edit, complete final JSON equality and exact Yjs state-vector equality. It attaches a full editor to the raw Yjs receiver after timing to verify that the resulting state can be opened.
