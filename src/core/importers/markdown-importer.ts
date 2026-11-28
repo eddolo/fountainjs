@@ -1995,6 +1995,18 @@ function stripIndentation(value: string, columns: number): string {
   return ' '.repeat(Math.max(0, column - columns)) + value.slice(index);
 }
 
+// A line missing a container prefix cannot underline that container's paragraph.
+// One dash can open a list and three or more can open a thematic break.
+const LAZY_SETEXT_UNDERLINE = /^ {0,3}(?:=+|--)[\t ]*$/u;
+
+function literalLazyContainerLine(line: string, list: ListMarker | null): string {
+  // Some markers become block syntax only after an inner container strips its
+  // indentation. Escape those with no inline meaning so they remain text.
+  const prefix = /^[\t ]*(?=>|#{1,6}(?:[\t ]|$)|(?:=+|-{2,})[\t ]*$)/u.exec(line);
+  const marker = list ? line.indexOf(list.m) : prefix?.[0].length;
+  return marker === undefined ? line : `${line.slice(0, marker)}\\${line.slice(marker)}`;
+}
+
 /** Shared item boundaries for rendering and definition discovery. */
 function collectListItem(
   lines: readonly string[],
@@ -2077,11 +2089,11 @@ function collectListItem(
       index++;
       continue;
     }
-    const next = listMarker(lines[index]);
+    const unmarked = lines[index];
+    const next = listMarker(unmarked);
     if (next && next.indent < 4) break;
-    const lazyEquals = /^ {0,3}=+[\t ]*$/u.test(lines[index]);
-    if (!paragraphOpen || (startsBlock(lines, index, references, schema, options) && !lazyEquals)) break;
-    itemLines.push(lazyEquals ? lines[index].replace(/^( {0,3})(=)/u, '$1\\$2') : lines[index]);
+    if (!paragraphOpen || (startsBlock(lines, index, references, schema, options) && !LAZY_SETEXT_UNDERLINE.test(unmarked))) break;
+    itemLines.push(literalLazyContainerLine(unmarked, next));
     index++;
   }
   return { lines: itemLines, nextIndex: index };
@@ -2616,16 +2628,8 @@ function parseBlocks(lines: readonly string[], schema: Schema, references: Refer
         // a paragraph in its own container (for example, an empty item or 2.).
         const outsideList = listMarker(unmarked);
         if (outsideList && outsideList.indent < 4) break;
-        // A possible Setext underline stays literal outside the quote unless
-        // it also opens a block there. Three or more dashes are thematic breaks.
-        const lazyUnderline = /^ {0,3}(?:=+|--)[\t ]*$/u.test(unmarked);
-        if (startsBlock(lines, index, references, schema, options) && !lazyUnderline) break;
-        // Escape only the internal copy. A deeper list marker is lazy text
-        // here too, even if it would open a list with the `>` prefix present.
-        if (outsideList || lazyUnderline) {
-          const marker = outsideList ? unmarked.indexOf(outsideList.m) : unmarked.search(/[=-]/u);
-          quote.push(`${unmarked.slice(0, marker)}\\${unmarked.slice(marker)}`);
-        } else quote.push(unmarked);
+        if (startsBlock(lines, index, references, schema, options) && !LAZY_SETEXT_UNDERLINE.test(unmarked)) break;
+        quote.push(literalLazyContainerLine(unmarked, outsideList));
         index++;
       }
       const children: PendingHTMLBlockSource[] = [];

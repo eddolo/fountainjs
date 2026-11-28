@@ -8,11 +8,18 @@ marked with `>` follows the paragraph interruption rules inside the quote.
 Deeper unmarked list syntax and an unquoted `--` stay literal in a running
 paragraph. An unquoted `---` can open a thematic break.
 
-Twenty-eight LF/CRLF checks compare these cases with the CommonMark reference
-and verify exact untouched source. The Conversion Lab journey opens a quote
-followed by a list starting at two, edits another paragraph, verifies the
-actual Markdown download, and opens and reimports the downloaded HTML. This
-exercises additional inputs beyond the 652 official examples.
+These boundaries also apply when quotes and lists are nested. An outdented
+`--` can continue the quote inside a list item without splitting the list.
+When the outer quote marker is absent, a deeply indented `>`, heading marker,
+or dash underline can remain part of the current item’s paragraph. Explicitly
+marked quotes and correctly indented headings still create their own blocks.
+
+Forty-six LF/CRLF checks compare these cases with the CommonMark reference
+and verify exact untouched source. The Conversion Lab journey imports a
+quote followed by a list starting at two and a separate checklist containing
+a quote. It edits another paragraph, verifies the Markdown download, and
+opens and reimports the downloaded HTML. These cases supplement the 652
+official examples.
 
 ## Link destination and title boundaries
 

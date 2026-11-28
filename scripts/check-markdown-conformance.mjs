@@ -496,8 +496,17 @@ const quoteBoundaryProbes = [
   '> - Quoted item\n    - continuation text\n',
   '> - Quoted item\n    2. continuation text\n',
   '> - Quoted item\n>   - marked nested item\n',
+  '> - Quoted item\n    > literal prompt\n',
+  '> - Quoted item\n    # literal heading\n',
+  '> - Quoted item\n    ---\n',
+  '> - Quoted item\n>   > marked nested quote\n',
   '> > Nested quote\n2. Follow up\n',
   '- > Quoted instructions\n  2. Review the logs\n',
+  '- > Quoted instructions\n--\n- Resume checklist\n',
+  '- > Quoted instructions\n  > --\n- Resume checklist\n',
+  '- > Quoted instructions\n---\n- Resume checklist\n',
+  '- First item\n--\n- Second item\n',
+  '- First item\n  --\n- Second item\n',
   'Outside paragraph\n2. Still in the paragraph\n',
 ];
 for (const probe of quoteBoundaryProbes) for (const ending of ['\n', '\r\n']) {
