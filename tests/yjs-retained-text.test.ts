@@ -35,6 +35,36 @@ it('reads all shifted partitions after an eligible native edit and detects delet
   } finally { store.destroy(); document.destroy(); }
 });
 
+it('refreshes every visible partition in a changed stream and refuses a missing boundary', () => {
+  const writer = new Y.Doc(), reader = new Y.Doc();
+  const left = new RetainedTextStore(writer, 'proof');
+  left.create('a', 'first', [{ text: 'Alpha' }]);
+  left.split('first', 'second', 2);
+  Y.applyUpdate(reader, Y.encodeStateAsUpdate(writer));
+  const right = new RetainedTextStore(reader, 'proof');
+  const previous = right.projectMany(['first', 'second']), visible = new Map([['a', 2]]);
+  const refresh = (transaction: Y.Transaction) => {
+    if (!transaction.local) updated = right.refreshRemotePartitions(transaction, previous, visible);
+  };
+  let updated: ReturnType<RetainedTextStore['refreshRemotePartitions']>;
+  reader.on('afterTransaction', refresh);
+  const sync = (edit: () => void) => {
+    const vector = Y.encodeStateVector(reader);
+    edit();
+    Y.applyUpdate(reader, Y.encodeStateAsUpdate(writer, vector));
+  };
+  try {
+    sync(() => left.insert('first', 1, 'X'));
+    expect(updated).toEqual(right.partitions('a'));
+    expect(previous.get('second')?.from).toBe(updated![1].from - 1);
+    const second = left.project('second');
+    const stream = writer.getMap<Y.Text>('proof:texts').get('a')!;
+    sync(() => stream.delete(second.from - 1, second.to - second.from + 1));
+    expect(updated).toBeUndefined();
+    expect(() => right.project('second')).toThrow('partition boundary');
+  } finally { reader.off('afterTransaction', refresh); left.destroy(); right.destroy(); writer.destroy(); reader.destroy(); }
+});
+
 it('seeds identical wire provenance to sequential creation and reuses those definitions on later insertion', () => {
   const a = new Y.Doc(), b = new Y.Doc(); a.clientID = 101; b.clientID = 101;
   const left = new RetainedTextStore(a, 'seed'), right = new RetainedTextStore(b, 'seed');

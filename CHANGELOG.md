@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Refresh only the affected Yjs streams for eligible remote text edits and preserve the room’s existing partition map.
 - Skip syntax highlighting in document branches with no code blocks and avoid a redundant collaboration update when the connection status stays healthy.
 - Replace an isolated block directly when the DOM paths and surrounding render context are still current.
 - Rebuild only the changed text leaf and its ancestors for eligible remote Yjs edits. Custom factory rules and structural or formatting changes use the full projection.

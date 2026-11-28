@@ -142,6 +142,26 @@ The browser bundle SHA-256 was
 `9e3b4faaed2d9557c4f5052342a3a1d9e79149819ba522870ed67b1989453be0`.
 The workload still leaves a receive-time gap with Tiptap.
 
+### Changed-stream refresh
+
+The retained reader records how many active partitions belong to each stream
+when it opens a projection. An eligible remote edit validates the changed
+stream and updates the existing partition map after the model accepts it.
+If a previously visible boundary is missing, the reader falls back to a full
+read. A focused test covers two partitions in the same stream and confirms
+that removing one boundary is detected.
+
+| Mounted receive time, ms | First paragraph | Last paragraph |
+| --- | --- | --- |
+| Fountain `0218819` | 2.7 / 2.6 | 2.5 / 2.5 |
+| Fountain with changed-stream refresh | 2.4 / 2.4 | 2.2 / 2.2 |
+| Tiptap 2.27.3 paired with the candidate | 1.2 / 1.1 | 0.9 / 1.0 |
+
+The Chromium `151.0.7922.34` replay matched the input hashes from the prior
+run and checked every live edit, the final JSON and the Yjs state vector.
+The candidate browser bundle SHA-256 was
+`4c77c9b9e6c2e637abe4ad9caab33e849945dea03526709ec1c90e01eeaf2e88`.
+
 ### Original replay and verification
 
 Use the [comparison fixture’s pinned dependencies](../package.json) and its isolated workspace setup. The `fountain-remote-candidate` alias must resolve to the package built from commit `829d8f22`. Run the commands from the directory containing this README with an installed Playwright Chromium. The archive contains synthetic paragraph documents, their original Yjs seeds, captured keyboard updates and the expected documents.

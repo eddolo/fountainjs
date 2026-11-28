@@ -64,7 +64,8 @@ interface Fragment { node: Node; id?: string; leaf?: string; bindings?: Binding[
 interface TextFragment { text: string; attrs: Attributes; marks: readonly Mark[]; leaf: string; bindings: Binding[] }
 interface ProjectionFrame {
   readonly projection: ReturnType<RetainedNodeStore['project']>;
-  readonly partitions: ReadonlyMap<string, RetainedTextPartition>;
+  readonly partitions: Map<string, RetainedTextPartition>;
+  readonly visibleStreams: ReadonlyMap<string, number>;
   readonly placements: ReadonlyMap<string, SplitPlacement>;
 }
 type StaticAttributes = readonly [string, AttributeSpec][];
@@ -452,7 +453,9 @@ export class RetainedDocumentStore {
     };
     const root = collect(projection.root)!;
     const partitions = this.text.projectMany([...fields]);
-    return { projection: { ...projection, root }, partitions, placements };
+    const visibleStreams = new Map<string, number>();
+    for (const { streamId } of partitions.values()) visibleStreams.set(streamId, (visibleStreams.get(streamId) ?? 0) + 1);
+    return { projection: { ...projection, root }, partitions, placements, visibleStreams };
   }
 
   read(validate = true): Node {
@@ -469,12 +472,14 @@ export class RetainedDocumentStore {
     const eligible = transaction.meta.get(this.remoteFrameKey) === previous;
     transaction.meta.delete(this.remoteFrameKey);
     if (!previous || !eligible || !this.soleCleanup(transaction)) return this.read();
-    const refreshed = this.text.refreshRemotePartitions(transaction, previous.partitions);
+    const refreshed = this.text.refreshRemotePartitions(transaction, previous.partitions, previous.visibleStreams);
     if (!refreshed || !this.soleCleanup(transaction)) return this.read();
-    const { partitions, single } = refreshed;
-    const frame = { ...previous, partitions };
-    let result = single && this.projectTextEdit(previous, single, transaction);
+    let result = refreshed.length === 1 ? this.projectTextEdit(previous, refreshed[0], transaction) : undefined;
     if (this.frame !== previous || !this.soleCleanup(transaction)) return this.read();
+    // Only the proven edit can publish directly to this private frame. The
+    // full normalizer can call host validators while the old frame is live.
+    const frame = result ? previous : { ...previous, partitions: new Map(previous.partitions) };
+    for (const partition of refreshed) frame.partitions.set(partition.id, partition);
     result ??= this.normalizeFrame(frame, true, 'remote');
     if (!this.soleCleanup(transaction)) return this.read();
     this.frame = frame;

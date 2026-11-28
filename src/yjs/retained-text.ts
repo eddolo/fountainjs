@@ -81,7 +81,7 @@ interface StreamRead {
   readonly byId: ReadonlyMap<string, RetainedTextPartition>;
 }
 interface TextRead {
-  readonly partitions: ReadonlyMap<string, RetainedTextPartition>;
+  readonly partitions: Map<string, RetainedTextPartition>;
   readonly streams: ReadonlyMap<string, StreamRead>;
 }
 
@@ -349,40 +349,32 @@ export class RetainedTextStore {
     } };
   }
 
-  refreshRemotePartitions(transaction: Y.Transaction, previous: ReadonlyMap<string, RetainedTextPartition>): {
-    partitions: ReadonlyMap<string, RetainedTextPartition>; single?: RetainedTextPartition;
-  } | undefined {
-    const streams = new Set<string>();
+  refreshRemotePartitions(transaction: Y.Transaction, previous: ReadonlyMap<string, RetainedTextPartition>,
+    visible: ReadonlyMap<string, number>): RetainedTextPartition[] | undefined {
+    const streams: string[] = [];
     for (const [type, keys] of transaction.changed) {
       if (!(type instanceof Y.Text) || type.parent !== this.texts || keys.size !== 1 || !keys.has(null)) return;
       const id = type._item?.parentSub;
-      if (!validId(id) || this.texts.get(id) !== type) return;
-      streams.add(id);
+      if (!validId(id) || this.texts.get(id) !== type || !visible.has(id)) return;
+      streams.push(id);
     }
-    if (!streams.size) return;
+    if (!streams.length) return;
     this.assertLive();
-    const pending = new Set<string>();
-    const visibleStreams = new Set<string>();
-    for (const [id, partition] of previous) {
-      if (!streams.has(partition.streamId)) continue;
-      pending.add(id);
-      visibleStreams.add(partition.streamId);
-    }
-    if (visibleStreams.size !== streams.size) return;
-    const partitions = new Map(previous);
-    const one = pending.size === 1;
-    let single: RetainedTextPartition | undefined;
+    const refreshed: RetainedTextPartition[] = [];
     for (const id of streams) {
+      let remaining = visible.get(id)!;
       for (const entry of this.scan(id, this.readStream(id))) {
         const old = previous.get(entry.id);
         if (!old) continue;
         if (old.streamId !== id) return;
-        partitions.set(entry.id, entry);
-        pending.delete(entry.id);
-        if (one) single = entry;
+        refreshed.push(entry);
+        remaining--;
       }
+      // Each validated marker is unique. All previously visible IDs must
+      // still be present in this physical stream.
+      if (remaining) return;
     }
-    return pending.size ? undefined : { partitions, single };
+    return refreshed;
   }
 
   /** Insert clocks alone miss deletions. Compare both public transaction facts. */
@@ -398,7 +390,7 @@ export class RetainedTextStore {
   }
 
   /** One synchronous read, not a cache that can outlive pending Yjs edits. */
-  projectMany(ids: readonly string[]): ReadonlyMap<string, RetainedTextPartition> {
+  projectMany(ids: readonly string[]): Map<string, RetainedTextPartition> {
     return this.readFrame(ids).partitions;
   }
 
