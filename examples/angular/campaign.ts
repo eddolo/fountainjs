@@ -61,6 +61,7 @@ export class CampaignEditor {
     attributes: { 'aria-describedby': 'campaign-brief-help' },
   };
   readonly briefConfig = { schema: StarterKit.schema, plugins: StarterKit.plugins };
+  readonly briefReadOnly = signal(false);
   readonly savedBrief = signal<string | null>(null);
   readonly editor = createFountain(() => ({
     schema: StarterKit.schema, content: this.content(),

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Set `fountainReadOnly` on Angular document fields to keep their values available for selection and form submission. Disabling, enabling and changing read-only mode now keep the same editor view.
 - Use `fountainDocumentField` from `fountainjs-editor/svelte` to edit portable document JSON in a Svelte form, track blur, set read-only or disabled mode, and reset the editor from an external value.
 - Share repeated bundle literals to reduce the distributed ESM and CommonJS code.
 - Clear all marks from a text selection or wrap selected blocks in a schema-defined container with one undoable command.

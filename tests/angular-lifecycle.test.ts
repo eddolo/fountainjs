@@ -100,10 +100,12 @@ it('syncs an Angular FormControl, isolates writes from undo and disposes its edi
   const saved = formDocument('Initial brief');
   class Host {
     readonly config = { schema: StarterKit.schema, plugins: StarterKit.plugins };
+    readonly options = { attributes: { contenteditable: 'true', 'aria-readonly': 'false', 'data-field': 'brief' } };
     readonly control = new FormControl<NodeJSON | null>(saved);
+    readonly readOnly = signal(false);
   }
   Component({ selector: 'angular-test-document-form', standalone: true, imports: [ReactiveFormsModule, FountainDocumentField],
-    template: '<fountain-document-field [formControl]="control" [fountainConfig]="config" /><button>Outside</button>',
+    template: '<fountain-document-field [formControl]="control" [fountainConfig]="config" [fountainOptions]="options" [fountainReadOnly]="readOnly()" /><button>Outside</button>',
   })(Host);
   TestBed.configureTestingModule({ imports: [Host], providers: [provideZonelessChangeDetection()] });
   const fixture = TestBed.createComponent(Host);
@@ -127,9 +129,12 @@ it('syncs an Angular FormControl, isolates writes from undo and disposes its edi
   editable().dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: fixture.nativeElement.querySelector('button') }));
   expect(control.touched).toBe(true);
 
+  const activeView = editable();
   control.disable({ emitEvent: false });
   await fixture.whenStable();
-  expect(editable().getAttribute('contenteditable')).toBe('false');
+  expect(editor.editable).toBe(false);
+  expect(editable()).toBe(activeView);
+  expect(editable().contentEditable).toBe('false');
   expect(editable().parentElement?.inert).toBe(true);
   insertText(editor, 'Blocked ');
   expect(editor.getText()).toBe('Updated Initial brief');
@@ -139,7 +144,21 @@ it('syncs an Angular FormControl, isolates writes from undo and disposes its edi
   expect(canUndo(editor)).toBe(false);
   control.enable({ emitEvent: false });
   await fixture.whenStable();
+  expect(editor.editable).toBe(true);
+  expect(editable()).toBe(activeView);
   expect(editable().contentEditable).toBe('true');
+  fixture.componentInstance.readOnly.set(true);
+  await fixture.whenStable();
+  expect(editor.editable).toBe(false);
+  expect(editable()).toBe(activeView);
+  expect(editable().getAttribute('aria-readonly')).toBe('true');
+  expect(editable().getAttribute('data-field')).toBe('brief');
+  expect(control.enabled).toBe(true);
+  expect(insertText(editor, 'Blocked ')).toBe(false);
+  expect(control.value).toEqual(formDocument('Loaded by host'));
+  fixture.componentInstance.readOnly.set(false);
+  await fixture.whenStable();
+  expect(editor.editable).toBe(true);
   insertText(editor, 'Draft ');
   expect(canUndo(editor)).toBe(true);
   control.reset();

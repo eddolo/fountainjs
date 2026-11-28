@@ -44,7 +44,7 @@
   <form [formGroup]="briefForm" (ngSubmit)="saveBrief()">
     <div class="bare-editor">
       <fountain-document-field formControlName="brief"
-        [fountainConfig]="briefConfig" [fountainOptions]="briefOptions" />
+        [fountainConfig]="briefConfig" [fountainOptions]="briefOptions" [fountainReadOnly]="briefReadOnly()" />
     </div>
     @if (briefState().showError) {
       <p class="angular-campaign-status" role="alert">Write a brief before saving.</p>
@@ -53,6 +53,7 @@
       <button type="submit" [disabled]="briefState().disabled">Save brief</button>
       <button type="button" (click)="resetBrief()">Reset brief</button>
       <button type="button" (click)="loadSampleBrief()">Load sample brief</button>
+      <button type="button" [attr.aria-pressed]="briefReadOnly()" (click)="briefReadOnly.set(!briefReadOnly())">Read-only brief</button>
       <button type="button" (click)="toggleBriefEditing()">{{briefState().disabled ? 'Enable brief editing' : 'Disable brief editing'}}</button>
     </div>
   </form>

@@ -98,7 +98,21 @@ export async function angularBriefFormJourney(page: Page, info: TestInfo) {
     .toBe('Review launch artwork.');
   await form.screenshot({ path: info.outputPath('angular-brief-saved.png') });
 
-  await form.getByRole('button', { name: 'Disable brief editing' }).click();
+  const mounted = await surface.elementHandle();
+  const readOnly = form.getByRole('button', { name: 'Read-only brief' });
+  await readOnly.click();
+  await expect(editor).toHaveAttribute('aria-readonly', 'true');
+  await editor.focus();
+  await expect(editor).toBeFocused();
+  await page.keyboard.insertText(' Cannot change this brief.');
+  await expect(editor).toHaveText('Review launch artwork.');
+  await expect(form.getByRole('button', { name: 'Save brief', exact: true })).toBeEnabled();
+  await form.getByRole('button', { name: 'Save brief', exact: true }).click();
+  await form.screenshot({ path: info.outputPath('angular-brief-read-only.png') });
+
+  // Disable through the real Angular control without moving focus to the button first.
+  await editor.focus();
+  await form.getByRole('button', { name: 'Disable brief editing' }).evaluate(button => (button as HTMLElement).click());
   await expect(surface).toHaveAttribute('contenteditable', 'false');
   await expect(form.getByRole('button', { name: 'Save brief', exact: true })).toBeDisabled();
   await surface.evaluate(element => (element as HTMLElement).focus());
@@ -106,7 +120,11 @@ export async function angularBriefFormJourney(page: Page, info: TestInfo) {
   await form.getByRole('button', { name: 'Load sample brief' }).click();
   await expect(surface).toHaveText('Review the launch artwork before Friday.');
   await form.getByRole('button', { name: 'Enable brief editing' }).click();
+  await expect(editor).toHaveAttribute('contenteditable', 'false');
+  await expect(editor).toHaveAttribute('aria-readonly', 'true');
+  await readOnly.click();
   await expect(editor).toHaveAttribute('contenteditable', 'true');
+  expect(await surface.evaluate((element, original) => element === original, mounted)).toBe(true);
   await editor.click();
   await page.keyboard.press('End');
   await page.keyboard.insertText(' Draft.');

@@ -43,7 +43,8 @@ transpiler, for the directive and your templates.
 
 ## Use Fountain as a form field
 
-The Forms entry is unreleased. Build the current checkout to try it locally.
+Read-only mode and view retention during mode changes are available in the
+development build.
 
 For Angular 22 Reactive Forms, import `FountainDocumentField` from
 `fountainjs-editor/angular/forms` and install the matching `@angular/forms`
@@ -79,9 +80,12 @@ marks it touched, including when Angular uses `updateOn: 'blur'`. Moving focus
 between controls inside the field keeps it untouched. `setValue()` and
 `reset()` replace the document and clear Fountain's local undo history without
 echoing a user edit. A null value displays the schema's default document.
-`disable()` blocks document edits and focus while still allowing programmatic
-values. The engine is owned by the field, and its DOM view can remount when
-disabling or enabling it.
+Use `[fountainReadOnly]="true"` to let users focus, select and copy the brief
+while preventing edits. The control stays enabled and its value stays in the
+form. `disable()` also blocks focus and omits the field from an enabled form's
+value. Both modes allow host `setValue()` and preserve the existing view. Use
+the field's mode controls for editability and the textbox's `aria-readonly`
+state. Other view options still pass through to Fountain.
 
 Keep validators, form submission and persistence in the application. Angular's
 ordinary required validator checks value presence. Use a content validator if
@@ -90,7 +94,7 @@ documents. Use the base directive and the application provider lifecycle for a
 live collaborative editing session.
 
 The campaign demo includes a brief form with validation, a JSON submission
-preview, disable and enable controls, a sample value, and reset.
+preview, read-only and disabled modes, a sample value, and reset.
 
 ## Ownership and reactive state
 
