@@ -51,6 +51,24 @@ improved in both orders. Whole receive time improved at the first paragraph
 and had mixed results at the last paragraph. The measurements cover mounted
 desktop rendering and exclude transport and paint.
 
+### Retained text index follow-up
+
+Compared with `9d5c8bf` using the same 24 captured updates per receiver and
+opposite run orders. The candidate updates a single binding across the three
+existing private indexes after factory validation and topology checks. It also
+reuses text ownership when the retained graph and iteration order are unchanged.
+
+| Edit position | Whole receive baseline to candidate, ms |
+| --- | --- |
+| First paragraph | 18.1 to 15.2 / 17.8 to 15.8 |
+| Last paragraph | 18.7 to 15.8 / 18.3 to 15.5 |
+
+Each value is the median of 21 timed applications in one mounted Chromium
+receiver. Both builds matched the captured model text on every update,
+retained 4,999 DOM blocks, and matched the final document and Yjs state vector.
+The adapter still normalizes the whole document. These measurements cover
+plain paragraphs and synchronous receive time.
+
 ### Original replay and verification
 
 Use the [comparison fixture’s pinned dependencies](../package.json) and its isolated workspace setup. The `fountain-remote-candidate` alias must resolve to the package built from commit `829d8f22`. Run the commands from the directory containing this README with an installed Playwright Chromium. The archive contains synthetic paragraph documents, their original Yjs seeds, captured keyboard updates and the expected documents.

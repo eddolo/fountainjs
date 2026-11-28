@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Reuse collaboration text indexes after a checked edit with unchanged structure. This reduces receive time in the recorded 5,000-paragraph replay.
 - Keep a pending image replacement attached to its block when another author edits neighboring content.
 - Skip the block-move lookup during isolated DOM updates with a new block identity. This reduces mounted rendering time for the recorded large-document collaboration replay.
 - Restore a disclosure’s stored open state when the application rejects a native toggle. Read-only expansion stays local to the reader.

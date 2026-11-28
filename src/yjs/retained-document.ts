@@ -481,6 +481,11 @@ export class RetainedDocumentStore {
         return true;
       }
       if (!fragment.bindings) return false;
+      if (edit === 'remote' && fragment.bindings.length === 1) {
+        // A sole entry proves this reused binding has exactly one old path.
+        const binding = fragment.bindings[0], entries = previous.partitions.get(binding.id);
+        if (entries?.length === 1 && entries[0].binding === binding) return childPath(entries[0].path, parent, index);
+      }
       const key = bindingKey(fragment.bindings, fragment.leaf!), old = previous.candidates.get(key);
       if (!old || !childPath(old.path, parent, index)) return false;
       if (sameBindings(old.bindings, fragment.bindings)) return true;
@@ -499,12 +504,14 @@ export class RetainedDocumentStore {
     if (changed) {
       const { before, path } = changed;
       const entries = previous.partitions.get(before.id), positions = entries?.filter(entry => entry.binding === before && entry.path === path);
-      if (positions?.length !== 1 || previous.paths.get(pathKey(changed.path)) !== previous.candidates.get(changed.key)?.bindings) return false;
-      const paths = new Map(previous.paths).set(pathKey(changed.path), changed.bindings);
-      const candidates = new Map(previous.candidates).set(changed.key, { path: changed.path, bindings: changed.bindings });
-      const partitions = new Map(previous.partitions).set(before.id,
-        entries!.map(entry => entry === positions[0] ? { path: entry.path, binding: changed!.bindings[0] } : entry));
-      this.textPaths = paths; this.textCandidates = candidates; this.partitionPaths = partitions;
+      const key = pathKey(path), { bindings } = changed;
+      if (positions?.length !== 1 || previous.paths.get(key) !== previous.candidates.get(changed.key)?.bindings) return false;
+      // All validators and topology checks have returned. Publish only the
+      // proven binding without cloning three room-wide private indexes.
+      const updated = entries!.map(entry => entry === positions[0] ? { path, binding: bindings[0] } : entry);
+      this.textPaths.set(key, bindings);
+      this.textCandidates.set(changed.key, { path, bindings });
+      this.partitionPaths.set(before.id, updated);
     }
     return true;
   }
@@ -517,7 +524,10 @@ export class RetainedDocumentStore {
     const indexes = indexEdit ? { model: previousModel, nodes: this.nodePaths, identities: previousIdentities,
       paths: this.textPaths, candidates: previousTexts, partitions: this.partitionPaths } : undefined;
     const used = new Set<Node>();
-    const groupStates = new Map<string, GroupState>();
+    // The checked graph fixes text ownership. Without split ordering, it
+    // also fixes the iteration order used by subsequent local reconciliation.
+    const newGroups = projection.root === this.graph && !placements.size ? undefined : new Map<string, GroupState>();
+    const groupStates = newGroups ?? this.groups;
     const previousPartitions = indexEdit === 'remote' ? this.frame?.partitions : undefined;
     const projectChildren = (raw: RetainedNodeProjection, ordered: readonly RetainedNodeProjection[]): Fragment[] => {
       const only = ordered.length === 1 ? ordered[0] : undefined;
@@ -535,7 +545,7 @@ export class RetainedDocumentStore {
             && Object.keys(run.attributes).length === 2) {
             const candidate = getNodeAtPath(previousModel, path);
             const node = this.projectionNode(type, EMPTY_ATTRS, [], run.text, [], used, candidate);
-            groupStates.set(only.id, { parent: raw.id, value: only });
+            newGroups?.set(only.id, { parent: raw.id, value: only });
             return [{ node, leaf: binding.leaf, bindings: [binding] }];
           }
         }
@@ -567,7 +577,7 @@ export class RetainedDocumentStore {
       };
       for (const child of ordered) {
         if (child.type !== 'text') { append(visit(child)); continue; }
-        groupStates.set(child.id, { parent: raw.id, value: child });
+        newGroups?.set(child.id, { parent: raw.id, value: child });
         const partition = partitions.get(child.id)!;
         let offset = 0;
         for (const run of partition.runs) {
