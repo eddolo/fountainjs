@@ -63,3 +63,30 @@ For a local build, set `FOUNTAIN_BENCH_DIST` to the built `dist` directory
 and `FOUNTAIN_BENCH_VARIANT` to its commit ID. With the fixture’s pinned
 dependencies installed, use `node run.mjs my-run 100 1000 5000`. The runner
 records a SHA-256 for each served JavaScript bundle.
+
+## First keystroke after opening a room
+
+The first-key profile on `0aa64f3` sampled 3.7 ms in text projection
+on the writer and 8.0 ms on the receiver. Both performed an extra tree walk
+to verify that the plain text projection could be edited incrementally.
+The final build collects the proof during the existing normalization pass.
+It also builds a single plain text leaf directly from a checked partition.
+Live factory rules are checked again before reusing the proof.
+
+| Median of four fresh 5,000-paragraph rooms | Peer applies first update | First key to peer DOM | First key to peer frame task | Receiver ready |
+| --- | ---: | ---: | ---: | ---: |
+| Fountain `0aa64f3`, before | 18.7 ms | 37.2 ms | 43.1 ms | 657.7 ms |
+| Fountain `0aa64f3`, repeated | 18.3 ms | 36.0 ms | 44.4 ms | 667.8 ms |
+| Fountain with the startup and first-edit changes | 9.5 ms | 26.7 ms | 34.0 ms | 728.3 ms |
+| Tiptap 2.27.3 paired with the final build | 7.3 ms | 26.5 ms | 32.7 ms | 90.1 ms |
+
+Reader readiness runs from starting the local room connection to creating
+the mounted editor. The paired Tiptap readiness medians for the two
+baselines were 78.9 and 78.5 ms. The proof-only experiment measured 11.2 ms
+for the peer’s first update and 43.0 ms from keydown to the peer frame task.
+These are small cohorts on one Windows host. Room opening remains a
+separate performance gap. [All four runs and bundle fingerprints](first-key-results.json).
+
+Use `FOUNTAIN_BENCH_REPEATS=2` with `node run.mjs my-run 5000` to open
+four fresh rooms per editor. Every run checks return typing, a fresh third
+editor, and identical Yjs state vectors in all three editors.

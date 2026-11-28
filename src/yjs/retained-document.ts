@@ -17,6 +17,7 @@ import { assertRetainedWireString } from './retained-wire';
 
 const VERSION = 'fountain-retained-document/3';
 const LEAF = 'fountain_leaf', ORDER = 'fountain_marks';
+const leafIdentity = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/;
 const EMPTY_ATTRS: Attributes = Object.freeze({});
 const wrapperContent: ReadonlyMap<string, string> = new Map([
   ['blockquote', 'block+'], ['list_item', 'block+'], ['task_item', 'block+'],
@@ -100,10 +101,13 @@ function staticFactory(schema: Schema, type: NodeType, root: boolean): StaticAtt
   return attrs;
 }
 
+function plainFields(fields: Readonly<Record<string, string>>, keys = Object.keys(fields)): boolean {
+  return fields[ORDER] === '[]' && keys.length === 2 && keys.includes(LEAF) && keys.includes(ORDER);
+}
+
 function plainPartition(partition: RetainedTextPartition, leaf: string): string | undefined {
   const run = partition.runs[0], attrs = run?.attributes;
-  if (partition.runs.length === 1 && run.text.length && attrs?.[LEAF] === leaf
-    && attrs[ORDER] === '[]' && Object.keys(attrs).length === 2) return run.text;
+  if (partition.runs.length === 1 && run.text.length && attrs?.[LEAF] === leaf && plainFields(attrs)) return run.text;
 }
 interface SplitPlacement { root: string; rootToken: string; token: string; partition: string }
 // Partition/leaf identities cannot contain NUL; separate tuple fields without
@@ -282,7 +286,7 @@ export class RetainedDocumentStore {
   private textCandidates = new Map<string, { path: readonly number[]; bindings: readonly Binding[] } | null>();
   private groups = new Map<string, GroupState>();
   private graph?: RetainedNodeProjection;
-  private textProjection?: { model: Node; factories: ReadonlyMap<NodeType, StaticAttributes> } | false;
+  private textProjection?: { model: Node; factories: ReadonlyMap<NodeType, StaticAttributes> };
 
   constructor(readonly document: Y.Doc, private readonly name: string, readonly schema: Schema, private readonly createId: () => string, private readonly origin?: unknown) {
     this.metadata = document.getMap(`${name}:document`);
@@ -393,6 +397,7 @@ export class RetainedDocumentStore {
     }, this.origin);
     const projected = this.read();
     if (!same(projected.toJSON(), source.toJSON())) throw new Error('Retained seed changed source content.');
+    if (this.textProjection && projected.eq(source)) this.textProjection.model = source;
     this.model = source; return projected;
   }
 
@@ -412,8 +417,8 @@ export class RetainedDocumentStore {
   private decode(run: RetainedTextRun): { leaf: string; attrs: Attributes; marks: MarkJSON[] } {
     const fields = run.attributes ?? {}, keys = Object.keys(fields);
     const leaf = fields[LEAF];
-    if (typeof leaf !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/.test(leaf)) throw new Error(`Retained characters need a leaf identity (${keys.join(',')}).`);
-    if (fields[ORDER] === '[]' && keys.length === 2 && keys.includes(LEAF) && keys.includes(ORDER)) {
+    if (typeof leaf !== 'string' || !leafIdentity.test(leaf)) throw new Error(`Retained characters need a leaf identity (${keys.join(',')}).`);
+    if (plainFields(fields, keys)) {
       return { leaf, attrs: EMPTY_ATTRS, marks: [] };
     }
     const attrs: Attributes = Object.create(null), marks = new Map<string, MarkJSON>();
@@ -500,34 +505,11 @@ export class RetainedDocumentStore {
 
   private projectTextEdit(frame: ProjectionFrame, partition: RetainedTextPartition, current: () => boolean, local?: Node): Node | undefined {
     const model = this.model, root = frame.projection.root, entries = this.partitionPaths.get(partition.id);
-    if (!model || this.graph !== root || frame.placements.size || entries?.length !== 1 || this.textProjection === false) return;
+    const proof = this.textProjection;
+    if (!model || proof?.model !== model || this.graph !== root || entries?.length !== 1) return;
     const [{ path, binding }] = entries;
     const next = plainPartition(partition, binding.leaf);
     if (!next || binding.from || binding.modelFrom) return;
-    let proof = this.textProjection;
-    if (proof?.model !== model) {
-      const factories = new Map<NodeType, StaticAttributes>();
-      const certify = (raw: RetainedNodeProjection, node: Node): boolean => {
-        if (raw.type !== node.type.name || raw.content.length !== node.childCount || node.marks.length) return false;
-        if (raw !== root && node.type === model.type) return false;
-        let attrs = factories.get(node.type);
-        if (!attrs) {
-          attrs = staticFactory(this.schema, node.type, raw === root);
-          if (!attrs) return false;
-          factories.set(node.type, attrs);
-        }
-        if (node.isText) {
-          const value = frame.partitions.get(raw.id), links = this.partitionPaths.get(raw.id);
-          return !!value && links?.length === 1 && !Object.keys(node.attrs).length
-            && plainPartition(value, links[0].binding.leaf) === node.text && !!node.text;
-        }
-        return sameOrdered(node.attrs, computeAttrs(node.type.spec.attrs, raw.attrs))
-          && raw.content.every((child, index) => certify(child, node.child(index)));
-      };
-      proof = certify(root, model) ? { model, factories } : undefined;
-      this.textProjection = proof ?? false;
-      if (!proof) return;
-    }
     // Recheck the live factory rules. Mutable host defaults, accessors and
     // extension validators continue through the complete normalizer.
     for (const [type, attrs] of proof.factories) {
@@ -546,7 +528,7 @@ export class RetainedDocumentStore {
     if (this.frame !== frame || this.model !== model || !current()) return;
     if (binding.length !== next.length) this.updateBinding(path, binding, [{ ...binding, length: next.length }], entries);
     this.model = local ?? replacement;
-    this.textProjection = { model: this.model, factories: proof.factories };
+    proof.model = this.model;
     return replacement;
   }
 
@@ -623,26 +605,42 @@ export class RetainedDocumentStore {
     // Candidates come only from this store's existing model/bindings. Shared
     // data was checked by acquisition or the guarded native-write proof.
     const previousModel = this.model, previousIdentities = this.identityPaths, previousTexts = this.textCandidates;
+    const previousBindings = this.partitionPaths;
     const indexes = indexEdit ? { model: previousModel, nodes: this.nodePaths, identities: previousIdentities,
-      paths: this.textPaths, candidates: previousTexts, partitions: this.partitionPaths } : undefined;
+      paths: this.textPaths, candidates: previousTexts, partitions: previousBindings } : undefined;
     const used = new Set<Node>();
     // The checked graph fixes text ownership. Without split ordering, it
     // also fixes the iteration order used by subsequent local reconciliation.
     const newGroups = projection.root === this.graph && !placements.size ? undefined : new Map<string, GroupState>();
     const groupStates = newGroups ?? this.groups;
     const previousPartitions = indexEdit === 'remote' ? this.frame?.partitions : undefined;
+    // Record the factory rules while building a one-to-one plain projection.
+    // A custom rule or a changed leaf shape requires the full normalizer.
+    let factories = !placements.size && projection.root.type === this.schema.topNodeType.name
+      ? new Map<NodeType, StaticAttributes>() : undefined;
+    const recordFactory = (type: NodeType, root = false): void => {
+      if (!factories) return;
+      if (!root && type === this.schema.topNodeType) { factories = undefined; return; }
+      if (factories.has(type)) return;
+      const attrs = staticFactory(this.schema, type, root);
+      if (attrs) factories.set(type, attrs);
+      else factories = undefined;
+    };
     const projectChildren = (raw: RetainedNodeProjection, ordered: readonly RetainedNodeProjection[]): Fragment[] => {
       const only = ordered.length === 1 ? ordered[0] : undefined;
-      if (previousPartitions && only?.type === 'text' && previousModel) {
+      if ((factories || previousPartitions) && only?.type === 'text') {
         const partition = partitions.get(only.id)!;
-        const entries = indexes!.partitions.get(only.id);
-        if (partition === previousPartitions.get(only.id) && entries?.length === 1) {
-          const { path, binding } = entries[0], text = plainPartition(partition, binding.leaf);
-          const type = this.schema.nodes.text;
-          // A complete, unformatted stream maps to exactly one previous leaf.
-          // Keep the ordinary node-reuse checks and all custom factory rules.
-          if (!type.spec.attrs && !type.spec.validate && text && !binding.from && !binding.modelFrom && binding.length === text.length) {
-            const candidate = getNodeAtPath(previousModel, path);
+        const leaf = partition.runs[0]?.attributes?.[LEAF];
+        const text = typeof leaf === 'string' && leafIdentity.test(leaf) ? plainPartition(partition, leaf) : undefined;
+        const type = Object.getOwnPropertyDescriptor(this.schema.nodes, 'text')?.value as NodeType | undefined;
+        if (type && text) {
+          const entries = previousBindings.get(only.id), entry = entries?.length === 1 ? entries[0] : undefined;
+          const old = entry?.binding;
+          const sameBinding = old && old.leaf === leaf && !old.from && !old.modelFrom && old.length === text.length;
+          recordFactory(type);
+          if (factories || (partition === previousPartitions?.get(only.id) && sameBinding && !type.spec.attrs && !type.spec.validate)) {
+            const binding = sameBinding ? old : { id: only.id, from: 0, length: text.length, modelFrom: 0, leaf: leaf! };
+            const candidate = previousModel && sameBinding ? getNodeAtPath(previousModel, entry!.path) : undefined;
             const node = this.projectionNode(type, EMPTY_ATTRS, [], text, [], used, candidate);
             newGroups?.set(only.id, { parent: raw.id, value: only });
             return [{ node, leaf: binding.leaf, bindings: [binding] }];
@@ -667,6 +665,7 @@ export class RetainedDocumentStore {
       };
       const appendText = (text: string, attrs: Attributes, markJSON: readonly MarkJSON[], leaf: string, bindings: Binding[]) => {
         const type = this.schema.nodes.text, marks = markJSON.map(mark => this.schema.markFromJSON(mark));
+        recordFactory(type);
         // Preserve factory validation on every source run before merging when
         // a custom text invariant exists, rather than checking only the result.
         if (type.spec.validate) { append({ node: type.create(attrs, [], text, marks), leaf, bindings }); return; }
@@ -678,6 +677,7 @@ export class RetainedDocumentStore {
         if (child.type !== 'text') { append(visit(child)); continue; }
         newGroups?.set(child.id, { parent: raw.id, value: child });
         const partition = partitions.get(child.id)!;
+        if (factories && !plainPartition(partition, partition.runs[0]?.attributes?.[LEAF] ?? '')) factories = undefined;
         let offset = 0;
         for (const run of partition.runs) {
           const decoded = this.decode(run);
@@ -712,7 +712,11 @@ export class RetainedDocumentStore {
       if (!Object.hasOwn(this.schema.nodes, raw.type)) throw new Error(`Unknown retained node type: ${raw.type}`);
       const ordered = this.orderedChildren(raw, partitions, placements);
       const fragments = projectChildren(raw, ordered);
-      const type = this.schema.nodes[raw.type], marks = (raw.marks ?? []).map(mark => this.schema.markFromJSON(mark)), attrs = computeAttrs(type.spec.attrs, raw.attrs ?? {});
+      const type = this.schema.nodes[raw.type], marks = (raw.marks ?? []).map(mark => this.schema.markFromJSON(mark));
+      // A different child count can indicate merged text or a hidden boundary.
+      if (raw.type !== type.name || marks.length || fragments.length !== ordered.length) factories = undefined;
+      recordFactory(type, raw === projection.root);
+      const attrs = computeAttrs(type.spec.attrs, raw.attrs ?? {});
       const path = previousIdentities.get(raw.id);
       const candidate = previousModel && path ? getNodeAtPath(previousModel, path) : undefined;
       const node = this.projectionNode(type, attrs, fragments.map(child => child.node), undefined, marks, used, candidate);
@@ -720,6 +724,7 @@ export class RetainedDocumentStore {
     };
     const result = visit(projection.root);
     if (validate) this.schema.validate(result.node);
+    this.textProjection = factories ? { model: result.node, factories } : undefined;
     if (indexes && indexEdit && (indexEdit === 'remote' || result.node.eq(indexEdit.after))
       && this.reuseTextIndexes(result, indexEdit, indexes)) {
       this.groups = groupStates; this.graph = projection.root; this.model = result.node;
@@ -970,7 +975,9 @@ export class RetainedDocumentStore {
     // Fresh projection has already checked shared values and factory rules.
     // Equal immutable branches need not allocate two complete JSON trees;
     // retain portable equality for equivalent, differently ordered metadata.
-    if (!projected.eq(after) && !same(projected.toJSON(), after.toJSON())) throw new Error('Retained transaction changed the native document shape.');
+    const equal = projected.eq(after);
+    if (!equal && !same(projected.toJSON(), after.toJSON())) throw new Error('Retained transaction changed the native document shape.');
+    if (equal && this.textProjection?.model === projected) this.textProjection.model = after;
     if (shared && this.frame && current()) {
       this.frameCurrent = false;
       this.frameGuard = transaction => transaction === shared && current();

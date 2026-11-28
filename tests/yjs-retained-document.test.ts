@@ -1204,9 +1204,13 @@ it('matches a fresh projection on the writer and receiver of text edits inside a
   ] });
   const { left, right } = pair;
   const full = new RetainedDocumentStore(right.doc, 'candidate', right.editor.state.schema, factory('path-control'));
-  const receiver = right.store as unknown as { normalizeFrame: (...args: unknown[]) => unknown };
+  const receiver = right.store as unknown as {
+    normalizeFrame: (...args: unknown[]) => unknown;
+    textProjection?: { model: ModelNode };
+  };
   const normalize = vi.spyOn(receiver, 'normalizeFrame');
-  const normalizeWriter = vi.spyOn(left.store as unknown as typeof receiver, 'normalizeFrame');
+  const writer = left.store as unknown as typeof receiver;
+  const normalizeWriter = vi.spyOn(writer, 'normalizeFrame');
   const before = right.store.read();
   normalize.mockClear();
   const path = [0, 0, 0];
@@ -1216,6 +1220,8 @@ it('matches a fresh projection on the writer and receiver of text edits inside a
   let received: ModelNode | undefined;
   right.doc.on('afterTransaction', remote);
   try {
+    expect(writer.textProjection?.model).toBe(left.editor.state.doc);
+    expect(receiver.textProjection?.model).toBe(before);
     for (const [from, to, text] of [[2, 2, '👩‍💻'], [0, 1, ''], [3, 3, 'Z']] as const) {
       const vector = Y.encodeStateVector(right.doc);
       expect(left.editor.dispatch(left.editor.createTransaction().step(new ReplaceTextStep(path, from, to, text)))).toBe(true);

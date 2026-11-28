@@ -14,8 +14,9 @@ Local collaborative typing follow-up (2026-11-28). A 5,000-paragraph
 loopback benchmark records a 16.2 ms median from keydown to the receiving
 editor’s next-frame task, down from 40.4 ms on the previous Fountain build.
 Tiptap 2.27.3 records 15.0 ms in the same comparison. The corresponding p95
-is 47.0 ms for Fountain and 25.7 ms for Tiptap. The first keystroke and the
-remaining production collaboration checks stay open.
+is 47.0 ms for Fountain and 25.7 ms for Tiptap. A separate first-key
+comparison records 34.0 ms for Fountain after two baselines at 43.1 and
+44.4 ms. Fresh-room opening and production collaboration checks stay open.
 [Live comparison and build fingerprints](../artifacts/remote-typing-comparison-20261118/README.md#incremental-projection-on-the-writer).
 
 Native mode retention (2026-11-17): the real GitLab integration keeps the same

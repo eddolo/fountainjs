@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Build eligible plain text leaves directly when projecting a collaboration room and collect the proof the first edit needs in the same pass.
 - Rebuild only the affected text path after a verified local Yjs edit. The writer checks the resulting shared text against the editor transaction before reusing the projection.
 - Refresh only the affected Yjs streams for eligible remote text edits and preserve the room’s existing partition map.
 - Skip syntax highlighting in document branches with no code blocks and avoid a redundant collaboration update when the connection status stays healthy.

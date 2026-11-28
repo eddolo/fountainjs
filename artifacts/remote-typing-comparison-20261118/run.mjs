@@ -20,6 +20,9 @@ assert.ok(dist ? process.env.FOUNTAIN_BENCH_VARIANT : Object.hasOwn(packages,var
 const alias=dist ? {'fountainjs-editor/yjs':resolve(dist,'yjs.js'),'fountainjs-editor':resolve(dist,'index.js')}
   : variant==='release' ? {} : {'fountainjs-editor':packages[variant]};
 const captureCpu=process.env.FOUNTAIN_BENCH_CPU==='1';
+const repeats=Number(process.env.FOUNTAIN_BENCH_REPEATS ?? '1');
+assert.ok(Number.isSafeInteger(repeats)&&repeats>0);
+const order=captureCpu ? ['fountain','tiptap'] : Array.from({length:repeats},()=>['fountain','tiptap','tiptap','fountain']).flat();
 const bundles=[await build({configFile:false,resolve:{alias,dedupe:['yjs']},logLevel:'warn',
   build:{target:'esnext',...(captureCpu?{minify:false,sourcemap:true}:{})}})].flat()
   .flatMap(result=>result.output.filter(chunk=>chunk.type==='chunk').map(chunk=>({
@@ -54,7 +57,7 @@ let browser;
 const errors=[];
 try {
   browser=await chromium.launch({headless:true});
-  for(const size of sizes) for(const [index,engine] of (captureCpu?['fountain','tiptap']:['fountain','tiptap','tiptap','fountain']).entries()){
+  for(const size of sizes) for(const [index,engine] of order.entries()){
     const roomKey=engine+'-'+size+'-'+index;
     const room={doc:new Y.Doc(),peers:new Set(),updates:[]};
     rooms.set(roomKey,room);
@@ -145,7 +148,8 @@ try {
       assert.deepEqual(vectors[1],vectors[2]);
       await visible(reopened).scrollIntoViewIfNeeded();
       await reopened.screenshot({path:resolve(out,roomKey+'.png'),caret:'initial'});
-      results.push({engine,size,index,samples,measuredUpdates,peersReopened:3,
+      const readyMs=await Promise.all([writer,reader,reopened].map(page=>page.evaluate(()=>window.peer.readyMs)));
+      results.push({engine,size,index,samples,measuredUpdates,peersReopened:3,readyMs,
         visibility:await Promise.all([writer,reader].map(p=>p.evaluate(()=>document.visibilityState)))});
       console.log(roomKey,'passed',measuredUpdates.length,'Yjs updates');
     } finally {

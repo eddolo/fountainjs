@@ -9,6 +9,7 @@ const query = new URLSearchParams(location.search);
 const size = Number(query.get('size'));
 const role = query.get('role');
 const engine = query.get('engine');
+const opening = performance.now();
 const doc = new Y.Doc();
 const link = new WebSocket('ws://' + location.host + '/sync?room=' + encodeURIComponent(query.get('room')));
 link.binaryType = 'arraybuffer';
@@ -61,6 +62,6 @@ document.addEventListener('keydown',event => {
   samples.push(entry);
   atFrame(() => {entry.frameTaskAt=performance.timeOrigin+performance.now();});
 },{capture:true});
-window.peer = { samples,changes, get received(){return received;},
+window.peer = { samples,changes, readyMs:performance.now()-opening, get received(){return received;},
   texts:() => editor.getJSON().content.map(n=>n.content?.map(c=>c.text).join('') ?? ''),
   version:() => Array.from(Y.encodeStateVector(doc)) };
