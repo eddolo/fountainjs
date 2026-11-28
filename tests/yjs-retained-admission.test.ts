@@ -259,6 +259,33 @@ it('keeps a declared empty structured root in the staged inventory and applies i
   expect(Y.encodeStateAsUpdate(client)).toEqual(before);
 });
 
+it('admits a fresh client with an empty host map without replacing that map', async () => {
+  const server = await source(), client = doc();
+  const map = client.getMap('host-metadata'), before = Y.encodeStateAsUpdate(client);
+  const candidate = await prepareRetainedAdmission(client, server.checkpoint, server.editor.state.schema, version, 'fountain');
+  expect(candidate.document.toJSON()).toEqual(server.editor.getJSON());
+  expect(Y.encodeStateAsUpdate(client)).toEqual(before);
+  candidate.install('admission');
+  expect(client.share.get('host-metadata')).toBe(map);
+  expect(map.size).toBe(0);
+  expect(Y.encodeStateVector(client)).toEqual(Y.encodeStateVector(server.document));
+});
+
+it('includes an offline deletion even when the client and checkpoint state vectors match', async () => {
+  const server = await source(), client = doc();
+  Y.applyUpdate(client, server.checkpoint.update);
+  const text = [...client.getMap<Y.Text>('fountain-text:texts').values()][0];
+  text.delete(1, 1);
+  expect(Y.encodeStateVector(client)).toEqual(Y.encodeStateVector(server.document));
+  const before = Y.encodeStateAsUpdate(client);
+  expect(before).not.toEqual(server.checkpoint.update);
+  const candidate = await prepareRetainedAdmission(client, server.checkpoint, server.editor.state.schema, version, 'fountain');
+  expect(candidate.document.textContent).toBe('uthoritative paper');
+  expect(Y.encodeStateAsUpdate(client)).toEqual(before);
+  candidate.install('admission');
+  expect(make(client).getText()).toBe('uthoritative paper');
+});
+
 it('stages a pending local delta together with its missing checkpoint dependencies', async () => {
   const server = await source(), client = doc(), base = Y.encodeStateVector(server.document);
   server.editor.dispatch(server.editor.createTransaction().insertText([0, 0], 0, 'PENDING '));

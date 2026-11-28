@@ -21,6 +21,7 @@ const data = size => ({ type: 'doc', content: Array.from({ length: size }, (_, i
   type: 'paragraph', content: [{ type: 'text', text: 'Paragraph ' + i }],
 })) });
 const version = 'admission-benchmark-1';
+const reconnect = process.env.FOUNTAIN_ADMISSION_RECONNECT === '1';
 const make = (document, extra, content) => {
   const kit = lib.composeExtensions([...lib.StarterKit.extensions.filter(e => e.name !== 'history'),
     yjs.createYjsCollaborationExtension({ document, user: { id: 'author', name: 'Author', color: '#5566aa' }, ...extra })]);
@@ -40,10 +41,19 @@ const loadInput = async size => {
   const update = await readFile(stem + '.bin');
   return { manifest, update };
 };
-const run = async (size, snapshot, extraRoot = false) => {
+const run = async (size, snapshot, scenario = 'fresh', local = snapshot) => {
   globalThis.gc?.();
-  const doc = new Y.Doc(), start = performance.now();
-  if (extraRoot) doc.getMap('local-extra');
+  const doc = new Y.Doc(), extraRoot = scenario === 'empty application root';
+  if (scenario === 'acknowledged' || scenario === 'behind' || scenario === 'offline draft') {
+    Y.applyUpdate(doc, local.update);
+  }
+  if (scenario === 'offline draft') {
+    const editor = make(doc, {});
+    try { assert.equal(editor.dispatch(editor.createTransaction().insertText([0, 0], 0, 'LOCAL ')), true); }
+    finally { editor.destroy(); }
+  }
+  const map = extraRoot ? doc.getMap('local-extra') : undefined;
+  const start = performance.now();
   let reached = 0;
   const editor = make(doc, { provider: { connect() { reached = performance.now(); } },
     admission: { schemaVersion: version, load: () => snapshot } });
@@ -59,12 +69,16 @@ const run = async (size, snapshot, extraRoot = false) => {
     const ready = performance.now();
     assert.ok(reached);
     assert.equal(editor.state.doc.childCount, size);
-    for (let i = 0; i < size; i++) assert.equal(editor.state.doc.child(i).textContent, 'Paragraph ' + i);
-    assert.deepEqual(Y.encodeStateVectorFromUpdate(snapshot.update), Y.encodeStateVector(doc));
+    const first = scenario === 'offline draft' ? 'LOCAL Paragraph 0' : 'Paragraph 0';
+    const last = scenario === 'behind' ? 'Paragraph ' + (size - 1) + ' REMOTE' : 'Paragraph ' + (size - 1);
+    for (let i = 0; i < size; i++) assert.equal(editor.state.doc.child(i).textContent,
+      i === 0 ? first : i === size - 1 ? last : 'Paragraph ' + i);
+    if (scenario !== 'offline draft') assert.deepEqual(Y.encodeStateVectorFromUpdate(snapshot.update), Y.encodeStateVector(doc));
     assert.equal(doc.share.has('local-extra'), extraRoot);
+    if (map) assert.equal(doc.share.get('local-extra'), map);
     assert.equal(editor.dispatch(editor.createTransaction().insertText([0, 0], 0, 'X')), true);
-    assert.equal(editor.state.doc.child(0).textContent, 'XParagraph 0');
-    return { extraRoot, providerMs: reached - start, readyMs: ready - start };
+    assert.equal(editor.state.doc.child(0).textContent, 'X' + first);
+    return { ...(reconnect ? { scenario } : { extraRoot }), providerMs: reached - start, readyMs: ready - start };
   } finally { editor.destroy(); doc.destroy(); }
 };
 if (process.env.FOUNTAIN_SAVE_ADMISSION_FIXTURE) {
@@ -74,10 +88,31 @@ if (process.env.FOUNTAIN_SAVE_ADMISSION_FIXTURE) {
 }
 await run(200, await loadInput(200));
 const full = await loadInput(5000), runs = [];
-for (const extra of [false, true, false, false]) {
-  const result = await run(5000, full, extra);
+let advanced;
+if (reconnect) {
+  const stem = resolve(fixture, 'snapshot-advanced');
+  if (process.env.FOUNTAIN_SAVE_ADMISSION_FIXTURE) {
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, full.update);
+    const editor = make(doc, {});
+    try {
+      const last = editor.state.doc.child(4999).textContent;
+      assert.equal(editor.dispatch(editor.createTransaction().insertText([4999, 0], last.length, ' REMOTE')), true);
+      const checkpoint = await room.captureRetainedCheckpoint(doc, editor.state.schema, version);
+      await writeFile(stem + '.bin', checkpoint.update);
+      await writeFile(stem + '.json', JSON.stringify(checkpoint.manifest));
+    } finally { editor.destroy(); doc.destroy(); }
+  }
+  advanced = { manifest: JSON.parse(await readFile(stem + '.json', 'utf8')), update: await readFile(stem + '.bin') };
+}
+const scenarios = reconnect
+  ? ['empty application root', 'acknowledged', 'behind', 'offline draft', 'behind', 'acknowledged', 'empty application root', 'behind', 'acknowledged', 'empty application root']
+  : ['fresh', 'empty application root', 'fresh', 'fresh'];
+for (const scenario of scenarios) {
+  const result = await run(5000, scenario === 'behind' ? advanced : full, scenario, full);
   runs.push(result);
   console.log(label, result);
 }
 await writeFile(output, JSON.stringify({ label, bundleSha256: await fingerprint(), node: process.version, bytes: full.update.byteLength,
-  sourceCheckpointSha256: full.manifest.checkpointSha256, runs }, null, 2) + '\n');
+  sourceCheckpointSha256: full.manifest.checkpointSha256,
+  ...(advanced && { advancedCheckpointSha256: advanced.manifest.checkpointSha256 }), runs }, null, 2) + '\n');

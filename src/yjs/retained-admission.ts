@@ -62,22 +62,27 @@ export async function prepareRetainedAdmission(document:Y.Doc,checkpoint:Retaine
     const inventory=new Map(roots.map(root=>[root.name,root]));
     for(const root of manifest.roots){const local=inventory.get(root.name);if(local&&local.kind!==root.kind&&local.kind!=='unresolved'&&root.kind!=='unresolved')throw new Error('Admission shared-root types conflict.');if(!local||local.kind==='unresolved')inventory.set(root.name,root);}
     const mergedRoots=wire.copyRoots([...inventory.values()]);
-    // Reuse the isolated, verified replay only when local state contributes
-    // neither retained updates nor a different shared-root inventory.
-    const pristine=before.length===2&&!document.store.pendingStructs&&!document.store.pendingDs
-      &&wire.stableJSON(mergedRoots)===wire.stableJSON(manifest.roots);
-    staged.gc=gc;
-    let stagedUpdate=update,stagedRoots=manifest.roots;
-    if(!pristine){
+    const sameRootTypes=manifest.roots.every(root=>inventory.get(root.name)?.kind===root.kind);
+    const reuse=sameRootTypes&&!document.store.pendingStructs&&!document.store.pendingDs&&(before.length===2||wire.sameBytes(before,update));
+    let stagedUpdate=update,stagedRoots=mergedRoots;
+    if(reuse){
+      // Keep local declarations even when they contributed no wire records.
+      wire.declare(staged,mergedRoots);
+    }else{
       staged.destroy();staged=undefined;
       staged=wire.load(before,mergedRoots,guid);
       Y.applyUpdate(staged,update);
       if(staged.store.pendingStructs||staged.store.pendingDs)throw new Error('Admission has unresolved shared dependencies.');
-      if(retainedStructuredMap(staged,room)!==incomingMap)throw new Error('Admission changed the saved structured attribute map.');
-      staged.gc=gc;
+      stagedUpdate=Y.encodeStateAsUpdate(staged);
+    }
+    if(retainedStructuredMap(staged,room)!==incomingMap)throw new Error('Admission changed the saved structured attribute map.');
+    staged.gc=gc;
+    // Even a stale client may merge to exactly the archive already verified.
+    // Compare full updates because state vectors omit deletion ranges.
+    if(!reuse&&!(sameRootTypes&&wire.sameBytes(stagedUpdate,update))){
       const verified=await captureRetainedCheckpoint(staged,schema,schemaVersion,room);
       if(verified.manifest.roomId!==manifest.roomId)throw new Error('Admission conflicts with the local room identity; both sources preserved.');
-      stagedUpdate=Y.encodeStateAsUpdate(staged);stagedRoots=verified.manifest.roots;
+      stagedRoots=verified.manifest.roots;
     }
     // Read against the live schema and overlay before the caller checks its
     // draft. Checkpoint verification alone certifies the saved projection.

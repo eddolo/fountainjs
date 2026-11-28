@@ -1,0 +1,185 @@
+[
+  {
+    "name": "baseline",
+    "label": "9018dfef3244ed53ed0eb65b71a0dcccd8ed3d7e",
+    "bundleSha256": "768509b0e0e43b7d0046e41100e9eb75a5a120827f6c85aed9986c92f40837fa",
+    "node": "v24.22.3",
+    "bytes": 7008219,
+    "sourceCheckpointSha256": "3525d3073e95e29a0aa07c986cbfa0f486b20fc73ed81cf8975b881954e662dd",
+    "advancedCheckpointSha256": "19d5f1eba5f8a7fe4a156f9d6eb246261f97b436bb8b61b4faaf6de6dc316a8d",
+    "runs": [
+      {
+        "scenario": "empty application root",
+        "providerMs": 2468.5872,
+        "readyMs": 2468.6705999999995
+      },
+      {
+        "scenario": "acknowledged",
+        "providerMs": 3123.9336000000003,
+        "readyMs": 3124.2793
+      },
+      {
+        "scenario": "behind",
+        "providerMs": 2879.1492,
+        "readyMs": 2879.2466000000004
+      },
+      {
+        "scenario": "offline draft",
+        "providerMs": 2809.138499999999,
+        "readyMs": 2809.232899999999
+      },
+      {
+        "scenario": "behind",
+        "providerMs": 2799.106599999999,
+        "readyMs": 2799.190699999999
+      },
+      {
+        "scenario": "acknowledged",
+        "providerMs": 2833.4282999999996,
+        "readyMs": 2833.5181999999986
+      },
+      {
+        "scenario": "empty application root",
+        "providerMs": 2540.267599999999,
+        "readyMs": 2540.3934999999983
+      },
+      {
+        "scenario": "behind",
+        "providerMs": 2864.4179000000004,
+        "readyMs": 2864.5144
+      },
+      {
+        "scenario": "acknowledged",
+        "providerMs": 2814.7932,
+        "readyMs": 2820.3604000000014
+      },
+      {
+        "scenario": "empty application root",
+        "providerMs": 2529.4017999999996,
+        "readyMs": 2529.524599999997
+      }
+    ]
+  },
+  {
+    "name": "candidate",
+    "label": "9018dfe+patch-d1e744708f700fae714f0ae3e18db4d501b7d750",
+    "bundleSha256": "ed8bb53c4d3fbe393054a376ae06660185774423d3f343d526df59d13f38e2c4",
+    "node": "v24.22.3",
+    "bytes": 7008219,
+    "sourceCheckpointSha256": "3525d3073e95e29a0aa07c986cbfa0f486b20fc73ed81cf8975b881954e662dd",
+    "advancedCheckpointSha256": "19d5f1eba5f8a7fe4a156f9d6eb246261f97b436bb8b61b4faaf6de6dc316a8d",
+    "runs": [
+      {
+        "scenario": "empty application root",
+        "providerMs": 1362.1414,
+        "readyMs": 1362.3082
+      },
+      {
+        "scenario": "acknowledged",
+        "providerMs": 1617.9573,
+        "readyMs": 1618.1777000000002
+      },
+      {
+        "scenario": "behind",
+        "providerMs": 2037.4106000000002,
+        "readyMs": 2037.5226000000002
+      },
+      {
+        "scenario": "offline draft",
+        "providerMs": 2716.3146000000006,
+        "readyMs": 2716.631699999999
+      },
+      {
+        "scenario": "behind",
+        "providerMs": 1933.789499999999,
+        "readyMs": 1933.9591999999993
+      },
+      {
+        "scenario": "acknowledged",
+        "providerMs": 1595.3675000000003,
+        "readyMs": 1595.5717999999997
+      },
+      {
+        "scenario": "empty application root",
+        "providerMs": 1383.518,
+        "readyMs": 1383.6787000000004
+      },
+      {
+        "scenario": "behind",
+        "providerMs": 1999.232500000002,
+        "readyMs": 1999.4082999999991
+      },
+      {
+        "scenario": "acknowledged",
+        "providerMs": 1591.7867000000006,
+        "readyMs": 1591.9104000000007
+      },
+      {
+        "scenario": "empty application root",
+        "providerMs": 1386.5751000000018,
+        "readyMs": 1386.6941000000006
+      }
+    ]
+  },
+  {
+    "name": "baseline-repeat",
+    "label": "9018dfef3244ed53ed0eb65b71a0dcccd8ed3d7e",
+    "bundleSha256": "768509b0e0e43b7d0046e41100e9eb75a5a120827f6c85aed9986c92f40837fa",
+    "node": "v24.22.3",
+    "bytes": 7008219,
+    "sourceCheckpointSha256": "3525d3073e95e29a0aa07c986cbfa0f486b20fc73ed81cf8975b881954e662dd",
+    "advancedCheckpointSha256": "19d5f1eba5f8a7fe4a156f9d6eb246261f97b436bb8b61b4faaf6de6dc316a8d",
+    "runs": [
+      {
+        "scenario": "empty application root",
+        "providerMs": 2917.3928,
+        "readyMs": 2925.8567
+      },
+      {
+        "scenario": "acknowledged",
+        "providerMs": 2979.9956,
+        "readyMs": 2980.1517999999996
+      },
+      {
+        "scenario": "behind",
+        "providerMs": 2965.3399,
+        "readyMs": 2965.4854000000005
+      },
+      {
+        "scenario": "offline draft",
+        "providerMs": 2940.326299999999,
+        "readyMs": 2940.440199999999
+      },
+      {
+        "scenario": "behind",
+        "providerMs": 2875.087599999999,
+        "readyMs": 2875.178100000001
+      },
+      {
+        "scenario": "acknowledged",
+        "providerMs": 2889.529599999998,
+        "readyMs": 2889.6058999999987
+      },
+      {
+        "scenario": "empty application root",
+        "providerMs": 2527.260399999999,
+        "readyMs": 2527.3567000000003
+      },
+      {
+        "scenario": "behind",
+        "providerMs": 3023.1432000000023,
+        "readyMs": 3023.2394999999997
+      },
+      {
+        "scenario": "acknowledged",
+        "providerMs": 3010.5224000000017,
+        "readyMs": 3010.6418000000012
+      },
+      {
+        "scenario": "empty application root",
+        "providerMs": 2532.141300000003,
+        "readyMs": 2532.2207000000017
+      }
+    ]
+  }
+]

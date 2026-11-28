@@ -209,8 +209,8 @@ function manifestCopy(raw: RetainedCheckpointManifest, expected: string): Retain
 /** Private wire primitives shared with the legacy migration reader. These do
  * not connect an adapter, normalize content, or make a legacy room retained. */
 export const checkpointWire: Readonly<{ roots: typeof roots; copyRoots: typeof copyRoots; declare: typeof declare; load: typeof load; assertIdle: typeof assertIdle;
-  assertUnchanged: typeof assertUnchanged; stableJSON: typeof stableJSON; digest: typeof digest; version: typeof version; fields: typeof fields }>
-  = Object.freeze({ roots, copyRoots, declare, load, assertIdle, assertUnchanged, stableJSON, digest, version, fields });
+  assertUnchanged: typeof assertUnchanged; sameBytes: typeof sameBytes; stableJSON: typeof stableJSON; digest: typeof digest; version: typeof version; fields: typeof fields }>
+  = Object.freeze({ roots, copyRoots, declare, load, assertIdle, assertUnchanged, sameBytes, stableJSON, digest, version, fields });
 export type CheckpointRoot = Root;
 
 /** Restore into an isolated document only. Never merges into a live room. */

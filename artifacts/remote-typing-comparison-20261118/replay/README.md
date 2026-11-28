@@ -127,11 +127,10 @@ reproducible on this fixture. Large-room opening remains a performance gap.
 
 Checkpoint admission used to load the archive in isolation, replay it into
 another isolated document, and capture and verify that second copy before
-checking the draft. A client without local updates or a different shared-root
-inventory now reuses the first verified replay. It still checks the live
-schema and structured attributes before checking the draft, and checks the
-live Yjs state and document options immediately before installation. Pending
-updates or a different inventory still require an isolated merge.
+checking the draft. Commit `9018dfe` first reused the verified replay for
+clients without local updates or a different shared-root inventory. It still
+checked the live schema and structured attributes before checking the draft,
+and checked the live Yjs state and document options before installation.
 
 | 5,000-paragraph join in Node 24.22.3 | Time until connected |
 | --- | ---: |
@@ -163,6 +162,31 @@ the commit ID and the result JSON path. Set
 `FOUNTAIN_SAVE_ADMISSION_FIXTURE=1` for the first invocation to generate
 the synthetic checkpoint beside the results. Then clear the variable and
 write subsequent result files to the same directory so they reuse those bytes.
+
+### Reconnect to a verified checkpoint
+
+A client with an empty application map or the same complete wire state now
+reuses the verified replay if the incoming shared-root types match. An older
+client still merges with the archive in isolation. If the merge yields the
+exact verified bytes, it needs no second checkpoint capture. A divergent
+merge still gets the full capture and validation. The full-byte comparison
+includes deletions, which a Yjs state vector cannot distinguish.
+
+| 5,000-paragraph join or reconnect | `9018dfe` | `9018dfe`, repeated | Reuse verified checkpoint |
+| --- | ---: | ---: | ---: |
+| Fresh client with an empty application map | 2,529.5 ms | 2,532.2 ms | 1,383.7 ms |
+| Client already holding the acknowledged checkpoint | 2,833.5 ms | 2,980.2 ms | 1,595.6 ms |
+| Client one server edit behind | 2,864.5 ms | 2,965.5 ms | 1,999.4 ms |
+
+Each cell is the median of three clients in headless Node 24.22.3. The runs
+used two identical checkpoint inputs across all builds. They checked the
+resulting document, the Yjs state vector and the first edit after joining.
+A separate run in each build preserved an unsynced local edit through the
+full merge. The tests also preserve an offline deletion whose state vector
+matched the archive. [Timings and build fingerprints](checkpoint-reconnect-results.json).
+
+Use the preceding benchmark commands with `FOUNTAIN_ADMISSION_RECONNECT=1`.
+Set it for both the fixture generation and subsequent measurements.
 
 ## Verification and experiment decision
 
