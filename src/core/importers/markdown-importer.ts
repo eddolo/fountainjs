@@ -2610,20 +2610,22 @@ function parseBlocks(lines: readonly string[], schema: Schema, references: Refer
           index++;
           continue;
         }
-        // An unmarked `===` line cannot turn a lazily continued blockquote
-        // paragraph into a Setext heading. Keep it as paragraph text. A `---`
-        // line remains interrupting because it is independently a thematic
-        // break (CommonMark examples 92-93).
-        const lazyEqualsUnderline = /^ {0,3}=+[\t ]*$/u.test(lines[index]);
-        if (!lines[index].trim()
-          || !paragraphOpen
-          || (startsBlock(lines, index, references, schema, options) && !lazyEqualsUnderline)) break;
-        // Escape only the parser's internal copy so recursive block parsing
-        // cannot reinterpret this literal continuation as an underline. Inline
-        // escape decoding restores the exact visible equals sign.
-        quote.push(lazyEqualsUnderline
-          ? lines[index].replace(/^( {0,3})(=)/u, '$1\\$2')
-          : lines[index]);
+        const unmarked = lines[index];
+        if (!unmarked.trim() || !paragraphOpen) break;
+        // A list can start outside the quote even when it could not interrupt
+        // a paragraph in its own container (for example, an empty item or 2.).
+        const outsideList = listMarker(unmarked);
+        if (outsideList && outsideList.indent < 4) break;
+        // A possible Setext underline stays literal outside the quote unless
+        // it also opens a block there. Three or more dashes are thematic breaks.
+        const lazyUnderline = /^ {0,3}(?:=+|--)[\t ]*$/u.test(unmarked);
+        if (startsBlock(lines, index, references, schema, options) && !lazyUnderline) break;
+        // Escape only the internal copy. A deeper list marker is lazy text
+        // here too, even if it would open a list with the `>` prefix present.
+        if (outsideList || lazyUnderline) {
+          const marker = outsideList ? unmarked.indexOf(outsideList.m) : unmarked.search(/[=-]/u);
+          quote.push(`${unmarked.slice(0, marker)}\\${unmarked.slice(marker)}`);
+        } else quote.push(unmarked);
         index++;
       }
       const children: PendingHTMLBlockSource[] = [];

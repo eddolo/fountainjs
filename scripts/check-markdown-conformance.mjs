@@ -484,6 +484,35 @@ for (const probe of linkGrammarProbes) for (const ending of ['\n', '\r\n']) {
   }
 }
 console.log(`Link grammar: ${linkGrammarProbes.length * 2} supplemental reference and exact-source checks.`);
+const quoteBoundaryProbes = [
+  '> Quoted instructions\n2. Review the logs\n3. Post the update\n',
+  '> Quoted instructions\n  0) Review the logs\n',
+  '> Quoted instructions\n2.\n',
+  '> Quoted instructions\n+\n+ Follow up\n',
+  '> Quoted instructions\n--\n',
+  '> Quoted instructions\n---\n',
+  '> Quoted instructions\n> 2. Still in the quote\n',
+  '> Quoted instructions\n    2. Still in the quote\n',
+  '> - Quoted item\n    - continuation text\n',
+  '> - Quoted item\n    2. continuation text\n',
+  '> - Quoted item\n>   - marked nested item\n',
+  '> > Nested quote\n2. Follow up\n',
+  '- > Quoted instructions\n  2. Review the logs\n',
+  'Outside paragraph\n2. Still in the paragraph\n',
+];
+for (const probe of quoteBoundaryProbes) for (const ending of ['\n', '\r\n']) {
+  const source = probe.replaceAll('\n', ending);
+  const parsed = MarkdownImporter.parseWithSource(source, schema);
+  const actual = semanticProjection(HTMLExporter.export(parsed.document, {
+    document: false, omitMarkdownCaretHosts: true,
+  }));
+  const expected = semanticProjection(referenceRenderer.render(referenceParser.parse(source)));
+  if (JSON.stringify(actual) !== JSON.stringify(expected)
+    || MarkdownExporter.exportWithSource(parsed.document, parsed.source).markdown !== source) {
+    throw new Error(`Markdown quote boundary changed source or reference meaning: ${JSON.stringify(source)}.`);
+  }
+}
+console.log(`Quote boundaries: ${quoteBoundaryProbes.length * 2} supplemental reference and exact-source checks.`);
 checkMarkdownDelimiterNeighbors({ schema, MarkdownImporter, MarkdownExporter, HTMLExporter,
   referenceParser, referenceRenderer, referenceOutput, semanticProjection });
 checkMarkdownCodeLabels({ schema, MarkdownImporter, MarkdownExporter, HTMLExporter,

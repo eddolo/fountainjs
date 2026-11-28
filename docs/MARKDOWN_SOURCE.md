@@ -1,5 +1,19 @@
 # Markdown semantics and source fidelity
 
+## Lists immediately after block quotes
+
+List markers at the quote’s parent indentation end the quote, including
+numbered lists that start at zero or two and markers for empty items. A line
+marked with `>` follows the paragraph interruption rules inside the quote.
+Deeper unmarked list syntax and an unquoted `--` stay literal in a running
+paragraph. An unquoted `---` can open a thematic break.
+
+Twenty-eight LF/CRLF checks compare these cases with the CommonMark reference
+and verify exact untouched source. The Conversion Lab journey opens a quote
+followed by a list starting at two, edits another paragraph, verifies the
+actual Markdown download, and opens and reimports the downloaded HTML. This
+exercises additional inputs beyond the 652 official examples.
+
 ## Link destination and title boundaries
 
 The default Markdown parser keeps malformed bare link and image destinations

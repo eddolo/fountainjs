@@ -5,6 +5,7 @@ import { expect, type Page, type Request, type TestInfo } from '@playwright/test
 export async function runMarkdownSourceReviewJourney(page: Page, info: TestInfo) {
   const source = [
     '\uFEFF<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">', '', '# Research draft', '',
+    '> Keep the incident summary in the quote.', '2. Review the logs', '3. Post the update', '',
     '<script>window.sourceRan = true</script>', '',
     '<javascript:alert(1)> https://example.test <https://example.org>', '',
     '![Remote image](https://example.invalid/review-probe.png)', '',
@@ -19,6 +20,9 @@ export async function runMarkdownSourceReviewJourney(page: Page, info: TestInfo)
   const review = page.getByRole('region', { name: 'Conversion workspace: review.md' });
   const editor = review.getByRole('textbox', { name: 'Imported document editor' });
   await expect(review).toContainText('This file uses CommonMark source review');
+  await expect(editor.locator('blockquote')).toHaveText('Keep the incident summary in the quote.');
+  await expect(editor.locator('blockquote + ol')).toHaveAttribute('start', '2');
+  await expect(editor.locator('blockquote + ol li')).toHaveText(['Review the logs', 'Post the update']);
   await expect(editor.locator('[data-fountain-inert-raw-text]')).toContainText('window.sourceRan = true');
   await expect(editor.locator('[data-fountain-source-eof]')).toContainText('<div title="unfinished');
   await expect(editor.locator('[data-fountain-inert-anchor]')).toHaveCount(1);
@@ -62,6 +66,8 @@ export async function runMarkdownSourceReviewJourney(page: Page, info: TestInfo)
     await expect(reader.locator('[data-fountain-inert-raw-text]')).toContainText('window.sourceRan = true');
     await expect(reader.locator('[data-fountain-source-eof]')).toContainText('<div title="unfinished');
     await expect(reader.locator('body')).toHaveAttribute('data-fountain-html-source-envelope', /Transitional/);
+    await expect(reader.locator('blockquote + ol')).toHaveAttribute('start', '2');
+    await expect(reader.locator('blockquote + ol li')).toHaveText(['Review the logs', 'Post the update']);
     await expect(reader.locator('body')).toContainText('Draft body. Reviewed in Fountain.');
     await expect(reader.locator('a')).toHaveCount(1);
     await expect(reader.locator('a')).toHaveAttribute('href', 'https://example.org');
@@ -86,6 +92,7 @@ export async function runMarkdownSourceReviewJourney(page: Page, info: TestInfo)
   await page.getByRole('navigation', { name: 'Imported files' }).getByRole('button', { name: 'source-review.html', exact: true }).click();
   const html = page.getByRole('region', { name: 'Conversion workspace: source-review.html' });
   const htmlEditor = html.getByRole('textbox', { name: 'Imported document editor' });
+  await expect(htmlEditor.locator('blockquote + ol')).toHaveAttribute('start', '2');
   await expect(htmlEditor.locator('[data-fountain-inert-raw-text]')).toContainText('window.sourceRan = true');
   await expect(htmlEditor.locator('[data-fountain-inert-anchor]')).toHaveCount(1);
   await expect(htmlEditor.locator('[data-fountain-source-eof]')).toContainText('<div title="unfinished');
