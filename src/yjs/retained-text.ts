@@ -349,7 +349,9 @@ export class RetainedTextStore {
     } };
   }
 
-  refreshRemotePartitions(transaction: Y.Transaction, previous: ReadonlyMap<string, RetainedTextPartition>): ReadonlyMap<string, RetainedTextPartition> | undefined {
+  refreshRemotePartitions(transaction: Y.Transaction, previous: ReadonlyMap<string, RetainedTextPartition>): {
+    partitions: ReadonlyMap<string, RetainedTextPartition>; single?: RetainedTextPartition;
+  } | undefined {
     const streams = new Set<string>();
     for (const [type, keys] of transaction.changed) {
       if (!(type instanceof Y.Text) || type.parent !== this.texts || keys.size !== 1 || !keys.has(null)) return;
@@ -368,6 +370,8 @@ export class RetainedTextStore {
     }
     if (visibleStreams.size !== streams.size) return;
     const partitions = new Map(previous);
+    const one = pending.size === 1;
+    let single: RetainedTextPartition | undefined;
     for (const id of streams) {
       for (const entry of this.scan(id, this.readStream(id))) {
         const old = previous.get(entry.id);
@@ -375,9 +379,10 @@ export class RetainedTextStore {
         if (old.streamId !== id) return;
         partitions.set(entry.id, entry);
         pending.delete(entry.id);
+        if (one) single = entry;
       }
     }
-    return pending.size ? undefined : partitions;
+    return pending.size ? undefined : { partitions, single };
   }
 
   /** Insert clocks alone miss deletions. Compare both public transaction facts. */

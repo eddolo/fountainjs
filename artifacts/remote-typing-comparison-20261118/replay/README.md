@@ -27,7 +27,7 @@ A native Chromium writer typed 24 characters into the first or last paragraph. E
 
 The six runs contain 3,360 applications of captured updates across 140 fresh receiver contexts. Many observations replay the same keystrokes. The runtime experiment shared fragment-building functions across a normalization pass and skipped redundant work on known empty attribute bags. In its first trial the mounted result improved slightly. In the second trial the first/last-paragraph medians reached 21.4/21.3 ms, above both controls. The runtime change was discarded. [Raw-data summary](verified-results.json) · [Experimental diff](fragment-builders.patch).
 
-The model work to test next is rebuilding only the affected text partition and its ancestors. Compare each incremental result with a fresh full projection, including custom validators, merged text runs and split-family placement. The independent seed results also warrant a storage-format study before changing any persisted data.
+The [incremental text projection follow-up](#incremental-text-projection) measures reconstruction of a changed text partition and its ancestors. The independent seed results warrant a storage-format study before changing any persisted data.
 
 ## Reproducing the measurements
 
@@ -68,6 +68,28 @@ receiver. Both builds matched the captured model text on every update,
 retained 4,999 DOM blocks, and matched the final document and Yjs state vector.
 The adapter still normalizes the whole document. These measurements cover
 plain paragraphs and synchronous receive time.
+
+### Incremental text projection
+
+Compared with `58790b2` using the same captured updates and opposite run
+orders. The receiver rebuilds one plain text leaf and its ancestors when the
+retained graph, binding and factory rules prove the untouched projection is
+still valid. Split families and documents with custom off-path factory
+validators use full normalization. The receiver still checks the edited
+stream’s wire data and validates the resulting document.
+
+| Edit position | Whole receive baseline to candidate, ms |
+| --- | --- |
+| First paragraph | 17.6 to 10.3 / 19.0 to 10.3 |
+| Last paragraph | 21.5 to 8.7 / 20.4 to 8.9 |
+
+Each value is the median of 21 timed applications in one mounted Chromium
+receiver. Both builds matched every captured edit in the live model and the
+DOM, retained 4,999 unaffected DOM blocks, and matched the final JSON and
+Yjs state vector. Tests also compare edits inside a quote with a fresh full
+projection and verify that changed text and paragraph validators run on
+untouched branches. The older Tiptap timings above use a separate run. Browser
+rendering accounts for most of the remaining synchronous cost in this replay.
 
 ### Original replay and verification
 

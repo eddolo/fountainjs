@@ -1,27 +1,28 @@
 import type { Attributes, Schema } from './schema';
+import { stableAttribute } from './schema/attributes';
 
-export const textAlignmentAttribute = {
+export const textAlignmentAttribute = stableAttribute({
   default: 'left',
   validate: (value: unknown) => ['left', 'center', 'right', 'justify', 'start', 'end'].includes(String(value)),
-};
+});
 
-export const textDirectionAttribute = {
+export const textDirectionAttribute = stableAttribute({
   default: undefined,
   validate: (value: unknown) => value === undefined || value === 'ltr' || value === 'rtl' || value === 'auto',
-};
+});
 
 /** Optional portable ownership reference, never a cached computed direction. */
-export const sharedDirectionGroupAttribute = {
+export const sharedDirectionGroupAttribute = stableAttribute({
   default: undefined,
   validate: (value: unknown) => value === undefined || typeof value === 'string' && /^[A-Za-z0-9_-]{1,96}$/.test(value),
-};
+});
 
 // Legacy left is the ordinary inherited/default presentation unless the block
 // already owns direction. This marker records an authored physical override.
-export const explicitTextAlignmentAttribute = {
+export const explicitTextAlignmentAttribute = stableAttribute({
   default: undefined,
   validate: (value: unknown) => value === undefined || value === true,
-};
+});
 
 interface DirectionElement {
   getAttribute(name: string): string | null;

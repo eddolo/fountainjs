@@ -1,4 +1,5 @@
 import type { Attributes } from './schema';
+import { stableAttribute } from './schema/attributes';
 import { paragraphLayoutDOMAttributes } from './paragraph-layout';
 import { textDirectionAttribute, textDirectionDOMAttributes } from './text-direction';
 
@@ -6,10 +7,10 @@ import { textDirectionAttribute, textDirectionDOMAttributes } from './text-direc
  * imported normal-weight headings and non-italic quotations remain editable,
  * without introducing negative marks that conflict with toolbar commands.
  */
-export const explicitEmphasisAttribute = {
+export const explicitEmphasisAttribute = stableAttribute({
   default: undefined,
   validate: (value: unknown) => value === undefined || value === 'explicit',
-};
+});
 
 export function textBlockDOMAttributes(attrs: Readonly<Attributes>): Attributes {
   const layout = paragraphLayoutDOMAttributes(attrs.layout);

@@ -1,4 +1,5 @@
 import type { Attributes } from './schema';
+import { stableAttribute } from './schema/attributes';
 import { fontFamilyCSS, normalizeFontFamily } from '../text-style/values';
 
 export const PARAGRAPH_BORDER_SIDES = ['top', 'right', 'bottom', 'left'] as const;
@@ -95,10 +96,10 @@ export function isParagraphLayout(value: unknown): value is ParagraphLayout {
   return true;
 }
 
-export const paragraphLayoutAttribute = {
+export const paragraphLayoutAttribute = stableAttribute({
   default: undefined,
   validate: (value: unknown) => value === undefined || isParagraphLayout(value),
-};
+});
 
 function points(value: number): string {
   return `${Number(value.toFixed(4))}pt`;

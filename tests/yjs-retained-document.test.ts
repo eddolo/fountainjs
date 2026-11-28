@@ -1149,39 +1149,84 @@ it.each([false, true])('orders separate split families around unchanged siblings
   } finally { pair.destroy(); }
 });
 
-it('reuses an unchanged plain stream but still applies newly configured text validation on the receiver', () => {
+it.each(['text', 'paragraph attributes'] as const)('rebuilds only the remote text path until %s validation changes', kind => {
   const pair = peers({ type: 'doc', content: ['Alpha', 'Unchanged'].map(text => ({
-    type: 'paragraph', content: [{ type: 'text', text }],
+    type: 'paragraph', attrs: { align: text === 'Alpha' ? 'left' : 'right' }, content: [{ type: 'text', text }],
   })) });
   const { left, right } = pair;
-  const receiver = right.store as unknown as { decode: (run: { text: string }) => unknown };
-  const decode = vi.spyOn(receiver, 'decode');
-  const spec = right.editor.state.schema.nodes.text.spec;
-  const validate = vi.fn((_node: ModelNode) => true);
+  const receiver = right.store as unknown as { normalizeFrame: (...args: unknown[]) => unknown };
+  const normalize = vi.spyOn(receiver, 'normalizeFrame');
+  const { text, paragraph } = right.editor.state.schema.nodes;
+  const spec = text.spec, alignment = paragraph.spec.attrs!.align;
+  const originalValidate = alignment.validate;
+  const validate = vi.fn((_node: unknown) => true);
   let received: ModelNode | undefined;
   const onRemote = (transaction: Y.Transaction) => {
     if (!transaction.local) received = right.store.readAfterRemote(transaction);
   };
-  const send = () => {
+  const send = (beforeReceive?: () => void) => {
     const vector = Y.encodeStateVector(right.doc);
     left.editor.dispatch(left.editor.createTransaction().step(new ReplaceTextStep([0, 0], 0, 0, 'X')));
     left.apply();
+    beforeReceive?.();
     Y.applyUpdate(right.doc, Y.encodeStateAsUpdate(left.doc, vector), 'transport');
   };
   right.doc.on('afterTransaction', onRemote);
   try {
     send();
-    expect(decode.mock.calls.map(([run]) => run.text)).toEqual(['XAlpha']);
+    expect(normalize).not.toHaveBeenCalled();
     expect(received?.toJSON()).toEqual(left.editor.getJSON());
+    const unaffected = received!.child(1);
     const anchor = right.store.textAnchor([1, 0], 4, 1);
-    Object.defineProperty(right.editor.state.schema.nodes.text, 'spec', { value: { ...spec, validate } });
-    send();
-    expect(validate.mock.calls.some(([node]) => node.text === 'Unchanged')).toBe(true);
+    send(() => {
+      if (kind === 'text') Object.defineProperty(text, 'spec', { value: { ...spec, validate } });
+      else alignment.validate = validate;
+    });
+    expect(normalize).toHaveBeenCalledOnce();
+    if (kind === 'text') expect(validate).toHaveBeenCalledWith(unaffected.child(0));
+    else expect(validate.mock.calls).toContainEqual(['right']);
     expect(right.store.resolveTextAnchor(anchor)).toEqual({ path: [1, 0], offset: 4 });
     expect(received?.toJSON()).toEqual(left.editor.getJSON());
   } finally {
-    Object.defineProperty(right.editor.state.schema.nodes.text, 'spec', { value: spec });
-    decode.mockRestore(); right.doc.off('afterTransaction', onRemote); pair.destroy();
+    Object.defineProperty(text, 'spec', { value: spec });
+    alignment.validate = originalValidate;
+    normalize.mockRestore(); right.doc.off('afterTransaction', onRemote); pair.destroy();
+  }
+});
+
+it('matches a fresh projection when a remote text edit is nested inside a quote', () => {
+  const source = (text: string): NodeJSON => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  const pair = peers({ type: 'doc', content: [
+    { type: 'blockquote', content: [source('Alpha'), source('Quote sibling')] }, source('After the quote'),
+  ] });
+  const { left, right } = pair;
+  const full = new RetainedDocumentStore(right.doc, 'candidate', right.editor.state.schema, factory('path-control'));
+  const receiver = right.store as unknown as { normalizeFrame: (...args: unknown[]) => unknown };
+  const normalize = vi.spyOn(receiver, 'normalizeFrame');
+  const before = right.store.read();
+  normalize.mockClear();
+  const path = [0, 0, 0];
+  const remote = (transaction: Y.Transaction) => {
+    if (!transaction.local) received = right.store.readAfterRemote(transaction);
+  };
+  let received: ModelNode | undefined;
+  right.doc.on('afterTransaction', remote);
+  try {
+    for (const [from, to, text] of [[2, 2, '👩‍💻'], [0, 1, ''], [3, 3, 'Z']] as const) {
+      const vector = Y.encodeStateVector(right.doc);
+      expect(left.editor.dispatch(left.editor.createTransaction().step(new ReplaceTextStep(path, from, to, text)))).toBe(true);
+      left.apply();
+      Y.applyUpdate(right.doc, Y.encodeStateAsUpdate(left.doc, vector), 'peer');
+      const checked = full.read();
+      expect(received?.toJSON()).toEqual(checked.toJSON());
+      expect(received?.child(1)).toBe(before.child(1));
+      expect(received?.child(0).child(1)).toBe(before.child(0).child(1));
+      const end = checked.child(0).child(0).textContent.length;
+      expect(right.store.resolveTextAnchor(right.store.textAnchor(path, end, 1))).toEqual({ path, offset: end });
+    }
+    expect(normalize).not.toHaveBeenCalled();
+  } finally {
+    right.doc.off('afterTransaction', remote); normalize.mockRestore(); full.destroy(); pair.destroy();
   }
 });
 

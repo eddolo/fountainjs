@@ -1,4 +1,20 @@
-import type { Attributes } from './node-spec';
+import type { AttributeSpec, Attributes } from './node-spec';
+
+const stableRules = new WeakMap<AttributeSpec, AttributeSpec>();
+
+/** Record library-owned rules whose validators depend only on their input. */
+export function stableAttribute<T extends AttributeSpec>(rule: T): T {
+  stableRules.set(rule, { ...rule });
+  return rule;
+}
+
+export function hasStableAttributeRule(rule: AttributeSpec): boolean {
+  const initial = stableRules.get(rule);
+  const fallback = Object.getOwnPropertyDescriptor(rule, 'default');
+  const validate = Object.getOwnPropertyDescriptor(rule, 'validate');
+  return !!initial && fallback !== undefined && 'value' in fallback && fallback.value === initial.default
+    && validate !== undefined && 'value' in validate && validate.value === initial.validate;
+}
 
 /** Internal attribute processing shared by factories and checked projections. */
 export function computeAttrs(
