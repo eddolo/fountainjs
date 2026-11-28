@@ -27,6 +27,24 @@ it('seeds nested identities, opaque metadata and text layouts that reopen and re
   } finally { document.destroy(); remote.destroy(); }
 });
 
+it('keeps empty mark registers sparse across creation and reopen while retaining older empty registers', () => {
+  const document = new Y.Doc(), reopened = new Y.Doc();
+  try {
+    const store = new RetainedNodeStore(document, 'seed', factory('local'));
+    store.seed([{ ...seedNode('sparse'), marks: [] }, seedNode('older')]);
+    const nodes = document.getMap<Y.Map<unknown>>('seed:nodes');
+    expect(nodes.get('sparse')!.has('marks')).toBe(false);
+    nodes.get('older')!.set('marks', '[]');
+    const created = store.create({ type: 'paragraph', marks: [] });
+    expect(nodes.get(created)!.has('marks')).toBe(false);
+    const marked = store.create({ type: 'paragraph', marks: [{ type: 'custom' }] });
+    Y.applyUpdate(reopened, Y.encodeStateAsUpdate(document));
+    const reader = new RetainedNodeStore(reopened, 'seed', factory('reader'));
+    expect(reader.project().root.content.map(node => node.marks ?? [])).toEqual([[], [], [], [{ type: 'custom' }]]);
+    expect(reopened.getMap<Y.Map<unknown>>('seed:nodes').get('older')!.get('marks')).toBe('[]');
+  } finally { document.destroy(); reopened.destroy(); }
+});
+
 it.each(['duplicate', 'token', 'metadata', 'layout', 'sparse', 'extended', 'depth', 'count'] as const)('refuses an invalid %s seed before any shared write', kind => {
   const document = new Y.Doc(), store = new RetainedNodeStore(document, 'seed', factory('local'));
   let content: readonly RetainedNodeSeed[] = [seedNode('first'), seedNode('second')];

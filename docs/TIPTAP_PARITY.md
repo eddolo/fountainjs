@@ -26,6 +26,11 @@ isolated V2 encoding trial reduced the saved update by about 10% while
 leaving the large decode and opening gap unresolved. [Cold-open profile, replay
 commands and room fingerprints](../artifacts/remote-typing-comparison-20261118/replay/README.md#cold-open-profile-on-581cb87).
 
+Fresh 5,000-paragraph Fountain rooms now write 10,000 fewer Yjs Items by
+omitting empty mark registers. Chromium replay verified old writers with new
+readers and new writers with old readers. [Storage inventory and mixed-build
+measurements](../artifacts/remote-typing-comparison-20261118/replay/README.md#empty-mark-registers).
+
 Native mode retention (2026-11-17): the real GitLab integration keeps the same
 owned model/history across unchanged source mode, with hidden view/listener/menu
 cleanup and context/host-option revalidation. The recorded matched pair passes

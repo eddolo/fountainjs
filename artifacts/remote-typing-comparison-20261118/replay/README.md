@@ -67,6 +67,33 @@ $env:FOUNTAIN_REPLAY_SEED_CODEC = 'v2'
 node run.mjs seed-v2 5000
 ```
 
+### Empty mark registers
+
+The retained node writer now skips the optional mark register when its
+validated list is empty. Retained readers already treat a missing register
+as an empty list. Nonempty marks still use the existing register and older
+rooms with explicit empty lists reopen through the same reader.
+
+| Fresh 5,000-paragraph room | Before | With empty mark registers omitted |
+| --- | ---: | ---: |
+| Uncompressed Yjs V1 seed | 7,933,931 bytes | 7,723,541 bytes |
+| Gzip size across the two captures | 681,573–682,230 bytes | 618,580–619,548 bytes |
+| Yjs Item records | 145,008 | 135,008 |
+
+Chromium 151 replayed the previous and current editor's native keyboard
+updates across versions in both directions. All 24 Fountain receivers
+matched the original document and exact Yjs state vector after 576 total
+updates. A headless Node check also exercised concurrent typing and marks,
+author-local undo/redo and exact reopening with each build as the seeding
+peer. [Room and build fingerprints](sparse-mark-results.json).
+
+The uncompressed seed is 2.7% smaller. This is a measured storage change
+and leaves startup performance open. In the new seed, re-encoding each Yjs
+Item accounts for all but 11 bytes. Placements and reserved identities
+account for 2.52 MB across 30,000 Items. Native text formatting accounts
+for another 0.99 MB across 30,000 Items. Those figures identify the larger
+remaining structures.
+
 ## Verification and experiment decision
 
 A native Chromium writer typed 24 characters into the first or last paragraph. Each engine generated its own seed and incremental updates. Within an engine, every receiver in the four ordered comparisons consumed byte-identical inputs. The first three updates in each receiver warmed it up. The runner checks every mounted DOM edit, every live editor model edit, complete final JSON equality and exact Yjs state-vector equality. It attaches a full editor to the raw Yjs receiver after timing to verify that the resulting state can be opened.

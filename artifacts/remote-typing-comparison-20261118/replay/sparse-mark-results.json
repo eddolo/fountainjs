@@ -1,0 +1,180 @@
+{
+  "seeds": [
+    {
+      "index": 0,
+      "old": {
+        "bytes": 7933931,
+        "gzipBytes": 682230,
+        "items": 145008,
+        "emptyMarks": 10000,
+        "sha256": "ce18558919490c78cfca04d744bcdd7a73651a578ac2b707c5919db3a0395594"
+      },
+      "compact": {
+        "bytes": 7723541,
+        "gzipBytes": 619548,
+        "items": 135008,
+        "emptyMarks": 0,
+        "sha256": "37a1f2f7f71e409bedb517d6c0b3b680b5963ce7e2cddac17441f4eacf58735c"
+      }
+    },
+    {
+      "index": 4999,
+      "old": {
+        "bytes": 7933931,
+        "gzipBytes": 681573,
+        "items": 145008,
+        "emptyMarks": 10000,
+        "sha256": "cd74a6e76bea7cf46a97a5ae3c06199428a4baae8c62da0aee30f0d8dd20dcbd"
+      },
+      "compact": {
+        "bytes": 7723541,
+        "gzipBytes": 618580,
+        "items": 135008,
+        "emptyMarks": 0,
+        "sha256": "529f4ccf2439a938dcbf3e5bfe12e57877ae013a7af7d7dce909b26e03c07163"
+      }
+    }
+  ],
+  "replays": [
+    {
+      "name": "compact-reading-legacy",
+      "variant": "d0eec18+patch-582628f272d2b8397c6b063c190870b401c378e4",
+      "browser": "151.0.7922.34",
+      "bundles": [
+        {
+          "file": "assets/index-BL9rx35H.js",
+          "sha256": "56a196a67b4a1ebb69dc0f36e56a0682d13447d10d880d5e2a41d16be86ca0eb"
+        }
+      ],
+      "cases": [
+        {
+          "index": 0,
+          "seedHash": "ce18558919490c78cfca04d744bcdd7a73651a578ac2b707c5919db3a0395594",
+          "wireHash": "01684bedf91ddf1810d89c530510b1b9f6917fb1b18b87403028e7b237c35e63",
+          "jsonHash": "51f641ea27f5561c6eb0034013ffd52fcbac0fe0610c6a80118c0b0a9cf61e7e",
+          "receivers": 6,
+          "verifiedUpdates": 144
+        },
+        {
+          "index": 4999,
+          "seedHash": "cd74a6e76bea7cf46a97a5ae3c06199428a4baae8c62da0aee30f0d8dd20dcbd",
+          "wireHash": "89e06361cdd3ab515f620707902c5efdd0bc9a284ae47f683b6fddbcec1360e9",
+          "jsonHash": "556acf2c20a5f559880a24737f9084593a3c0d54ba3c78f5c498029f7194823b",
+          "receivers": 6,
+          "verifiedUpdates": 144
+        }
+      ]
+    },
+    {
+      "name": "legacy-reading-compact",
+      "variant": "581cb87bb4db358f4c90db2d70503a47d8ba43de",
+      "browser": "151.0.7922.34",
+      "bundles": [
+        {
+          "file": "assets/index-B_V7qMhu.js",
+          "sha256": "3ae2cf57774a28f9a4ba2b240d1f9841d7d252d5164e224f2428dabcef974061"
+        }
+      ],
+      "cases": [
+        {
+          "index": 0,
+          "seedHash": "37a1f2f7f71e409bedb517d6c0b3b680b5963ce7e2cddac17441f4eacf58735c",
+          "wireHash": "d678c43667739a90e8c2a6c92377d298a1dee682fb85005b809d5b5f287aaf44",
+          "jsonHash": "51f641ea27f5561c6eb0034013ffd52fcbac0fe0610c6a80118c0b0a9cf61e7e",
+          "receivers": 6,
+          "verifiedUpdates": 144
+        },
+        {
+          "index": 4999,
+          "seedHash": "529f4ccf2439a938dcbf3e5bfe12e57877ae013a7af7d7dce909b26e03c07163",
+          "wireHash": "a3a8efc66dfb38ee1c076d8edbd02a8291a35fcd2eb0ab4408bf4b910c7057dc",
+          "jsonHash": "556acf2c20a5f559880a24737f9084593a3c0d54ba3c78f5c498029f7194823b",
+          "receivers": 6,
+          "verifiedUpdates": 144
+        }
+      ]
+    }
+  ],
+  "inventory": {
+    "fountain-nodes:placements": {
+      "items": 10000,
+      "bytes": 1283890
+    },
+    "fountain-nodes:identities": {
+      "items": 20000,
+      "bytes": 1239112
+    },
+    "fountain-text:texts:ContentFormat": {
+      "items": 30000,
+      "bytes": 993029
+    },
+    "fountain-text:styles": {
+      "items": 5000,
+      "bytes": 583903
+    },
+    "fountain-nodes:nodes:record": {
+      "items": 10000,
+      "bytes": 559556
+    },
+    "fountain-text:owners": {
+      "items": 5000,
+      "bytes": 444556
+    },
+    "fountain-nodes:nodes:reference": {
+      "items": 5000,
+      "bytes": 438524
+    },
+    "fountain-nodes:root-children": {
+      "items": 5000,
+      "bytes": 433546
+    },
+    "fountain-nodes:nodes:textLayout": {
+      "items": 5000,
+      "bytes": 348746
+    },
+    "fountain-text:texts:ContentEmbed": {
+      "items": 5000,
+      "bytes": 339778
+    },
+    "fountain-text:texts:ContentType": {
+      "items": 5000,
+      "bytes": 274778
+    },
+    "fountain-nodes:nodes:type": {
+      "items": 10000,
+      "bytes": 242936
+    },
+    "fountain-nodes:nodes:attribute": {
+      "items": 5000,
+      "bytes": 223968
+    },
+    "fountain-nodes:nodes:children": {
+      "items": 10000,
+      "bytes": 197936
+    },
+    "fountain-text:texts:ContentString": {
+      "items": 5000,
+      "bytes": 118890
+    },
+    "fountain": {
+      "items": 3,
+      "bytes": 139
+    },
+    "fountain:document": {
+      "items": 2,
+      "bytes": 88
+    },
+    "fountain-nodes:metadata": {
+      "items": 1,
+      "bytes": 62
+    },
+    "fountain-text:metadata": {
+      "items": 1,
+      "bytes": 60
+    },
+    "fountain-nodes:root": {
+      "items": 1,
+      "bytes": 33
+    }
+  }
+}

@@ -283,7 +283,9 @@ export class RetainedNodeStore {
     if (attrs.length > 1_000 || value.marks !== undefined && !Array.isArray(value.marks)) throw new TypeError('Invalid retained node metadata.');
     const marks = value.marks === undefined ? undefined : encode(value.marks);
     const layout = value.textLayout === undefined ? undefined : this.layout(type, value.textLayout);
-    return { type, attrs, marks, layout };
+    // Absence already projects to an empty mark list. Reserve the register
+    // only when there are actual marks, and keep reading older empty records.
+    return { type, attrs, marks: marks === '[]' ? undefined : marks, layout };
   }
 
   /** Validate a complete fresh tree before writing; never reuse a live-tree cache. */
