@@ -1186,7 +1186,9 @@ performance checks passed.
   animation frame, requires 999 unchanged block elements to retain identity,
   caps added/removed DOM nodes at three each, and requires input-to-paint below
   250 ms in every desktop engine. Structural insertion/removal also moves and
-  rebases unchanged blocks instead of recreating them.
+  rebases unchanged blocks instead of recreating them. An isolated replacement
+  with a new top-level node identity can skip building the move lookup. Existing
+  identities at a different position still go through full reconciliation.
 - DOM pagination caches geometry by immutable node plus rendered-element
   identity and rebases item, fragment, template, warning, and structural source
   paths when top-level indexes shift. Repeated edits in 1,000 blocks are capped

@@ -28,6 +28,7 @@ import {
   setNodeAttributes,
   undo,
 } from '../src';
+import { reconcileDocument, renderDocument } from '../src/view/dom-renderer';
 
 describe('EditorView', () => {
   describe('Shift+Enter browser intent', () => {
@@ -217,6 +218,24 @@ describe('EditorView', () => {
     expect(after[99]).toBe(before[99]);
     expect(after[50]?.textContent).toBe('Line 50!');
     view.destroy();
+  });
+
+  it('maps a reused identity even when only one top-level position changes', () => {
+    const editor = createEditor({ schema: CoreSchemaSpec, content: {
+      type: 'doc', content: ['First', 'Second', 'Third'].map(text => ({
+        type: 'paragraph', content: [{ type: 'text', text }],
+      })),
+    } });
+    const { schema, doc } = editor.state;
+    const root = document.createElement('div');
+    const previous = renderDocument(root, doc);
+    const result = reconcileDocument(root, schema.node('doc', {}, [doc.child(1), doc.child(1), doc.child(2)]), previous);
+    expect(result[0].dom).toBe(previous[1].dom);
+    expect(result[1].dom).not.toBe(previous[1].dom);
+    expect(result[2].dom).toBe(previous[2].dom);
+    expect([...root.children].map(element => element.getAttribute('data-fountain-path'))).toEqual(['0', '1', '2']);
+    expect([...root.children].map(element => element.textContent)).toEqual(['Second', 'Second', 'Third']);
+    editor.destroy();
   });
 
   it.each(['paragraph', 'heading', 'code_block'])('renders and fills a childless %s without altering its type or attributes', type => {

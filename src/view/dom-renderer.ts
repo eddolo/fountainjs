@@ -402,6 +402,20 @@ function hasContextualDOM(node: Node): boolean {
   return result;
 }
 
+function isolatedReplacement(content: readonly Node[], previous: readonly MountedDocumentNode[]): number | undefined {
+  if (content.length !== previous.length) return undefined;
+  let changed = -1;
+  for (let index = 0; index < content.length; index++) {
+    if (content[index] === previous[index].node) continue;
+    if (changed !== -1) return undefined;
+    changed = index;
+  }
+  // A shared or moved identity still needs the full matching rules, even
+  // when only one position changed.
+  if (changed !== -1 && previous.some(entry => entry.node === content[changed])) return undefined;
+  return changed;
+}
+
 /**
  * Reconciles an undecorated document at its top-level immutable-node boundary.
  * Unchanged blocks keep their DOM identity; changed blocks are rendered in
@@ -417,28 +431,34 @@ export function reconcileDocument(
 ): MountedDocumentNode[] {
   const renderContext = context.document === doc ? context : { ...context, document: doc };
   const mounted: MountedDocumentNode[] = [];
-  const available = new Map<Node, number[]>();
-  const used = new Set<number>();
-  previous.forEach((entry, index) => {
-    const indexes = available.get(entry.node) ?? [];
-    indexes.push(index);
-    available.set(entry.node, indexes);
-  });
-  const reuseIndexes = doc.content.map((child, index) => {
-    let previousIndex = previous[index]?.node === child && !used.has(index) ? index : undefined;
-    if (previousIndex === undefined) {
-      previousIndex = available.get(child)?.find((candidate) => !used.has(candidate));
-    }
-    if (previousIndex !== undefined) used.add(previousIndex);
-    return previousIndex;
-  });
-  previous.forEach((entry, index) => {
-    if (!used.has(index) && entry.dom.parentNode === root) root.removeChild(entry.dom);
-  });
+  const replacement = isolatedReplacement(doc.content, previous);
+  let reuseIndexes: (number | undefined)[] | undefined;
+  if (replacement === undefined) {
+    const available = new Map<Node, number[]>();
+    const used = new Set<number>();
+    previous.forEach((entry, index) => {
+      const indexes = available.get(entry.node) ?? [];
+      indexes.push(index);
+      available.set(entry.node, indexes);
+    });
+    reuseIndexes = doc.content.map((child, index) => {
+      let previousIndex = previous[index]?.node === child && !used.has(index) ? index : undefined;
+      if (previousIndex === undefined) {
+        previousIndex = available.get(child)?.find((candidate) => !used.has(candidate));
+      }
+      if (previousIndex !== undefined) used.add(previousIndex);
+      return previousIndex;
+    });
+    previous.forEach((entry, index) => {
+      if (!used.has(index) && entry.dom.parentNode === root) root.removeChild(entry.dom);
+    });
+  } else if (replacement >= 0 && previous[replacement].dom.parentNode === root) {
+    root.removeChild(previous[replacement].dom);
+  }
   let position = 0;
 
   doc.content.forEach((child, index) => {
-    const previousIndex = reuseIndexes[index];
+    const previousIndex = reuseIndexes ? reuseIndexes[index] : index === replacement ? undefined : index;
     const prior = previousIndex === undefined ? undefined : previous[previousIndex];
     const currentDOM = root.childNodes[index];
     if (previousIndex !== undefined && prior?.node === child && prior.dom.parentNode === root && !hasContextualDOM(child)) {

@@ -31,6 +31,28 @@ The model work to test next is rebuilding only the affected text partition and i
 
 ## Reproducing the measurements
 
+### Isolated replacement follow-up
+
+The renderer can skip its move lookup when a document has the same top-level
+length and only one position receives a new node identity. Both builds used
+the same adapter and browser source apart from the renderer change. The local
+Chromium run used the first and last paragraph captures in this archive, in
+baseline/candidate and candidate/baseline order. Every fresh receiver checked
+all 24 live document and DOM updates, the 4,999 unaffected elements, final
+JSON and the exact Yjs state vector. The first three updates were warm-ups.
+
+| Edit position | View subscriber baseline → candidate, ms | Whole receive baseline → candidate, ms |
+| --- | --- | --- |
+| First paragraph | 7.7 → 7.0 / 9.5 → 6.9 | 22.8 → 20.9 / 26.9 → 21.4 |
+| Last paragraph | 7.2 → 6.8 / 7.8 → 7.1 | 21.1 → 22.0 / 22.2 → 20.9 |
+
+The entries are per-receiver medians in opposite run orders in Chromium. The view cost
+improved in both orders. Whole receive time improved at the first paragraph
+and had mixed results at the last paragraph. The measurements cover mounted
+desktop rendering and exclude transport and paint.
+
+### Original replay and verification
+
 Use the [comparison fixture’s pinned dependencies](../package.json) and its isolated workspace setup. The `fountain-remote-candidate` alias must resolve to the package built from commit `829d8f22`. Run the commands from the directory containing this README with an installed Playwright Chromium. The archive contains synthetic paragraph documents, their original Yjs seeds, captured keyboard updates and the expected documents.
 
 ```sh
