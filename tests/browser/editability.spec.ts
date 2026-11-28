@@ -194,6 +194,50 @@ test('a host rejection keeps widget edits pending and preserves the native input
   await editor.screenshot({ path: info.outputPath('widget-released.png') });
 });
 
+test('finishes replacing a shared image after the other editor types on both sides', async ({ page }, info) => {
+  const uploaded = await readFile(new URL('../fixtures/cross-container-figure.png', import.meta.url));
+  await page.route('**/host-original-figure.svg', route => route.fulfill({ contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="80"><rect width="160" height="80" fill="#b8b6cc"/></svg>',
+  }));
+  await page.route('**/host-replacement-figure.png', route => route.fulfill({ contentType: 'image/png', body: uploaded }));
+  await page.goto('/browser-tests.html');
+  const left = page.getByRole('textbox', { name: 'Collaborative editor left' });
+  const right = page.getByRole('textbox', { name: 'Collaborative editor right' });
+  await expect(left.locator('p')).toHaveText('Shared collaboration');
+  const resolution = await page.evaluateHandle(bytes => {
+    const api = (window as any).fountainBrowserTest;
+    const editor = api.collaboration.leftEditor;
+    const schema = editor.state.schema;
+    editor.dispatch(editor.createTransaction().replace(1, 1, [
+      schema.node('image_super', { src: '/host-original-figure.svg', alt: 'Launch figure', width: '160px' }),
+      schema.node('paragraph', {}, [schema.text('Next steps')]),
+    ]));
+    let finish!: (url: string) => void;
+    const upload = new Promise<string>(resolve => { finish = resolve; });
+    const task = api.startImageUpload(editor, new File([Uint8Array.from(bytes)], 'launch.png', { type: 'image/png' }), {
+      replacePath: [1], upload: () => upload,
+    });
+    return () => { finish('/host-replacement-figure.png'); return task.completion; };
+  }, [...uploaded]);
+  const peerImage = right.getByRole('img', { name: 'Launch figure' });
+  await expect(peerImage).toHaveAttribute('src', '/host-original-figure.svg');
+
+  await right.locator(':scope > p').first().click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' updated.');
+  await right.locator(':scope > p').last().click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' confirmed.');
+  await expect(left.locator(':scope > p')).toHaveText(['Shared collaboration updated.', 'Next steps confirmed.']);
+  expect(await resolution.evaluate(finish => finish())).toBe(true);
+  await resolution.dispose();
+  await expect(peerImage).toHaveAttribute('src', '/host-replacement-figure.png');
+  const localImage = left.getByRole('img', { name: 'Launch figure' });
+  await expect(localImage).toHaveAttribute('src', '/host-replacement-figure.png');
+  await expect.poll(() => localImage.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  await left.screenshot({ path: info.outputPath('collaborative-image-replacement.png'), caret: 'initial' });
+});
+
 test('keeps the caret and backward presence selection in the active view of a shared editor', async ({ page }) => {
   await page.goto('/browser-tests.html?fixture=shared-editor-views');
   const first = page.getByRole('textbox', { name: 'Browser contract editor', exact: true });

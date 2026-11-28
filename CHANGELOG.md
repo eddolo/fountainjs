@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep a pending image replacement attached to its block when another author edits neighboring content.
 - Skip the block-move lookup during isolated DOM updates with a new block identity. This reduces mounted rendering time for the recorded large-document collaboration replay.
 - Restore a disclosure’s stored open state when the application rejects a native toggle. Read-only expansion stays local to the reader.
 - Keep audio and video players, their playhead positions and their load status when switching the editor between editing and read-only modes.

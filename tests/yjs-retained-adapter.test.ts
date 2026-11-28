@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { AllSelection, CellSelection, CoreExtension, GapSelection, NodeSelection, Plugin, RangeSelection, Selection, composeExtensions, createEditor,
   canRedoCollaboration, canUndoCollaboration, createCollaborationExtension, defineExtension, deleteBackward, disconnectCollaboration, getCollaborationState, insertText, reconnectCollaboration,
-  redoCollaboration, replaceCollaborationAdapter, splitBlock, setMark, toggleList, toggleQuote, undoCollaboration, moveBlock,
+  redoCollaboration, replaceCollaborationAdapter, splitBlock, setMark, startImageUpload, toggleList, toggleQuote, undoCollaboration, moveBlock,
   type NodeJSON } from '../src';
 import { createYjsCollaborationExtension, type YjsAwareness, type YjsCollaborationExtensionOptions, type YjsProvider } from '../src/yjs/legacy';
 import { createRetainedYjsCollaborationExtension, RetainedYjsCollaborationAdapter } from '../src/yjs/retained-adapter';
@@ -101,6 +101,52 @@ function threePeers(reverse: boolean, content?: NodeJSON, clientIDs?: readonly [
   };
   return { ...pair, third, exchange, sync, destroy() { third.destroy(); thirdDoc.destroy(); pair.destroy(); } };
 }
+
+it.each(['before', 'after', 'both', 'insert block'] as const)(
+  'keeps a pending image replacement attached across an unrelated peer update (%s)', async kind => {
+    const content: NodeJSON = { type: 'doc', content: [...source.content!, {
+      type: 'paragraph', content: [{ type: 'text', text: 'After' }],
+    }] };
+    const { left, right, leftDoc, rightDoc, sync, destroy } = peers(content);
+    let finishUpload!: (src: string) => void;
+    const upload = new Promise<string>(resolve => { finishUpload = resolve; });
+    const task = startImageUpload(left, new File(['replacement'], 'review.png', { type: 'image/png' }), {
+      replacePath: [1], upload: () => upload,
+    });
+    try {
+      const tx = right.createTransaction();
+      if (kind === 'before' || kind === 'both') tx.insertText([0, 0], 0, 'Peer ');
+      if (kind === 'after' || kind === 'both') tx.insertText([2, 0], 0, 'Peer ');
+      if (kind === 'insert block') tx.replace(0, 0, [right.state.schema.node('paragraph', {}, [right.state.schema.text('Peer note')])]);
+      expect(right.dispatch(tx)).toBe(true);
+      Y.applyUpdate(leftDoc, Y.encodeStateAsUpdate(rightDoc, Y.encodeStateVector(leftDoc)), 'peer');
+      expect(left.getJSON()).toEqual(right.getJSON());
+      finishUpload('/review.png');
+      await expect(task.completion).resolves.toBe(true);
+      sync();
+      const images = left.state.doc.content.filter(node => node.type.name === 'image_super');
+      expect(images.map(node => node.attrs.src)).toEqual(['/review.png']);
+      expect(images[0].attrs.alt).toBe('Figure');
+    } finally { task.cancel(); destroy(); }
+  },
+);
+
+it('refuses a finished image upload when a peer removed its target beside an identical image', async () => {
+  const content: NodeJSON = { type: 'doc', content: [...source.content!, source.content![1]] };
+  const { left, right, sync, destroy } = peers(content);
+  let finishUpload!: (src: string) => void;
+  const upload = new Promise<string>(resolve => { finishUpload = resolve; });
+  const task = startImageUpload(left, new File(['replacement'], 'review.png', { type: 'image/png' }), {
+    replacePath: [1], upload: () => upload,
+  });
+  try {
+    expect(right.dispatch(right.createTransaction().replace(1, 2, []))).toBe(true);
+    sync();
+    finishUpload('/review.png');
+    await expect(task.completion).rejects.toThrow('no longer exists');
+    expect(left.state.doc.content.filter(node => node.type.name === 'image_super').map(node => node.attrs.src)).toEqual(['/figure.png']);
+  } finally { task.cancel(); destroy(); }
+});
 
 it.each([false, true])('preserves third-author typing through two independent cuts and author undo (reverse: %s)', reverse => {
   const { left, right, third, sync, destroy } = threePeers(reverse);

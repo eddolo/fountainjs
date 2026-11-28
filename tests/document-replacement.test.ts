@@ -50,6 +50,20 @@ describe('whole-document replacement', () => {
     expect(editor.state.selection.eq(selection)).toBe(true);
     editor.destroy();
   });
+  it('maps around shared blocks between disjoint edits in a replacement snapshot', () => {
+    const editor = setup();
+    const { schema } = editor.state;
+    const paragraph = (text: string) => schema.node('paragraph', {}, [schema.text(text)]);
+    const image = schema.node('image_super', { src: '/figure.png' });
+    const before = schema.node('doc', {}, [paragraph('a'), image, paragraph('b')]);
+    const after = schema.node('doc', {}, [paragraph('long'), image, paragraph('longer')]);
+    const map = new ReplaceDocumentStep(after).getMap(before);
+    expect(map.ranges).toEqual([0, 3, 6, 5, 3, 8]);
+    expect(map.map(3, 1)).toBe(6);
+    expect(map.map(5, -1)).toBe(8);
+    expect(new ReplaceDocumentStep(schema.nodeFromJSON(before.toJSON())).getMap(before).ranges).toEqual([]);
+    editor.destroy();
+  });
   it('rejects foreign roots, non-root nodes and invalid content before mutating a transaction', () => {
     const editor = setup();
     const foreign = setup();

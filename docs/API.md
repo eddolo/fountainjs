@@ -1221,8 +1221,10 @@ root attributes as well as children; it does not merge metadata from the previou
 document. The node must be a valid root from the same schema instance. Parse
 portable JSON through `editor.state.schema.nodeFromJSON()` first. Invalid or
 foreign roots fail before the transaction is changed. Root-metadata-only updates
-produce an empty position map; content replacement maps the complete content
-range. A caller may set its intended final selection after this step.
+produce an empty position map. Content replacement preserves positions in
+shared top-level prefixes and suffixes, and in shared blocks at aligned
+positions between them. The map treats each remaining changed range as a
+replacement. A caller may set its intended final selection after this step.
 Local undo/redo, saved-version restoration and remote document snapshots use
 this operation to avoid dropping or retaining stale root metadata.
 
