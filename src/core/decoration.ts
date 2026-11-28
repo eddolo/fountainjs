@@ -118,13 +118,14 @@ export class DecorationSet {
   }
 
   static create(doc: Node, decorations: readonly Decoration[]): DecorationSet {
+    if (!decorations.length) return DecorationSet.empty;
     const maximum = Math.max(0, doc.nodeSize - 2);
     decorations.forEach((decoration) => {
       if (decoration.from > maximum || decoration.to > maximum) {
         throw new RangeError(`Decoration ${decoration.from}..${decoration.to} exceeds document size ${maximum}.`);
       }
     });
-    return decorations.length ? new DecorationSet(decorations) : DecorationSet.empty;
+    return new DecorationSet(decorations);
   }
 
   find(

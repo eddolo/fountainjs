@@ -45,6 +45,26 @@ it.each([2, 3, 7].flatMap(offset => [true, false].map(segmentation => ({ offset,
 );
 
 describe('provider-independent collaboration boundary', () => {
+  it('notifies subscribers only when a repeated healthy status changes state', () => {
+    let context!: CollaborationAdapterContext;
+    const kit = composeExtensions([CoreExtension, createCollaborationExtension({
+      adapter: () => ({ connect: value => { context = value; } }),
+    })]);
+    const editor = createEditor({ schema: kit.schema, plugins: kit.plugins });
+    const listener = vi.fn();
+    editor.subscribe(listener);
+    try {
+      context.setStatus('connected');
+      expect(listener).not.toHaveBeenCalled();
+      context.setStatus('connected', 'Provider degraded');
+      expect(getCollaborationState(editor)?.error?.message).toBe('Provider degraded');
+      context.setStatus('connected');
+      expect(getCollaborationState(editor)?.error).toBeUndefined();
+      context.setStatus('connected');
+      expect(listener).toHaveBeenCalledTimes(2);
+    } finally { editor.destroy(); }
+  });
+
   it('connects one adapter per editor, publishes local updates, and applies remote documents without echo', () => {
     let context!: CollaborationAdapterContext;
     const updates: CollaborationLocalUpdate[] = [];

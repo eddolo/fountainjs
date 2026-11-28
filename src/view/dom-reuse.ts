@@ -1,15 +1,8 @@
 import type { Node } from '../core/schema';
+import { createSubtreeMatcher } from '../core/schema/subtree-match';
 import type { MountedDocumentNode } from './dom-renderer';
 
-const contextualDOMCache = new WeakMap<Node, boolean>();
-
-export function hasContextualDOM(node: Node): boolean {
-  const cached = contextualDOMCache.get(node);
-  if (cached !== undefined) return cached;
-  const result = Boolean(node.type.spec.contextualDOM || node.content.some(hasContextualDOM));
-  contextualDOMCache.set(node, result);
-  return result;
-}
+export const hasContextualDOM = createSubtreeMatcher(node => Boolean(node.type.spec.contextualDOM));
 
 export function isolatedReplacement(content: readonly Node[], previous: readonly MountedDocumentNode[]): number | undefined {
   if (content.length !== previous.length) return undefined;

@@ -75,6 +75,25 @@ describe('language-aware code blocks', () => {
     view.destroy();
   });
 
+  it('highlights newly inserted nested code and follows shifts in preceding prose', () => {
+    const paragraph = { type: 'paragraph', content: [{ type: 'text', text: 'Introduction' }] };
+    const editor = createEditor({ schema: StarterKit.schema, plugins: StarterKit.plugins,
+      content: { type: 'doc', content: [paragraph, { type: 'blockquote', content: [paragraph] }] } });
+    const view = new EditorView(document.createElement('div'), editor);
+    try {
+      expect(view.dom.querySelector('.fjs-code-block')).toBeNull();
+      const { schema } = editor.state;
+      const quote = schema.nodeFromJSON({ type: 'blockquote', content: codeDocument().content });
+      expect(editor.dispatch(editor.createTransaction().replace(1, 2, [quote]))).toBe(true);
+      expect(editor.dispatch(editor.createTransaction().insertText([0, 0], 0, 'Expanded '))).toBe(true);
+      expect(view.dom.querySelector('blockquote pre')?.getAttribute('data-fountain-path')).toBe('1.0');
+      expect([...view.dom.querySelectorAll('.fjs-token--keyword')].map(node => node.textContent)).toEqual(['const', 'return']);
+      expect(view.dom.querySelector('p')?.textContent).toBe('Expanded Introduction');
+      expect(editor.dispatch(editor.createTransaction().replace(1, 2))).toBe(true);
+      expect(view.dom.querySelector('.fjs-code-block')).toBeNull();
+    } finally { view.destroy(); editor.destroy(); }
+  });
+
   it('updates language and line-number presentation through public commands', () => {
     const editor = createEditor({
       schema: StarterKit.schema,

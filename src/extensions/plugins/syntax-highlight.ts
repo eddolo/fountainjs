@@ -3,8 +3,8 @@ import { Decoration, DecorationSet } from '../../core/decoration';
 import type { Editor } from '../../core/editor';
 import { Plugin } from '../../core/plugin';
 import type { Node } from '../../core/schema';
+import { createSubtreeMatcher } from '../../core/schema/subtree-match';
 import { NodeSelection, Selection } from '../../core/selection';
-import type { EditorState } from '../../core/state';
 import { getNodeAtPath } from '../../core/transaction/path';
 import { setNodeAttributes } from '../../core/structure-commands';
 import { defineExtension, type FountainExtension } from '../extension';
@@ -188,17 +188,22 @@ export class SyntaxHighlighter {
   }
 }
 
-function collectCodeDecorations(state: EditorState, config: SyntaxHighlightConfig): DecorationSet {
+const isCodeBlock = (node: Node): boolean => node.type.name === 'code_block';
+const hasCode = createSubtreeMatcher(isCodeBlock);
+
+function collectCodeDecorations(doc: Node, config: SyntaxHighlightConfig): DecorationSet {
+  if (!hasCode(doc)) return DecorationSet.empty;
   const decorations: Decoration[] = [];
   const showLineNumbers = config.lineNumbers ?? true;
   const maxCodeLength = limit(config.maxCodeLength, DEFAULT_MAX_HIGHLIGHT_CODE_LENGTH);
   const maxLineNumbers = limit(config.maxLineNumbers, DEFAULT_MAX_CODE_LINE_NUMBERS);
 
-  const visit = (node: Node, before: number, root = false, path: readonly number[] = []): void => {
-    if (node.type.name === 'code_block') {
+  const visit = (node: Node, before: number, path: readonly number[]): void => {
+    if (isCodeBlock(node)) {
       const language = normalizeCodeLanguage(String(node.attrs.language ?? 'text'));
       const code = node.textContent;
       const textStart = before + 1;
+      const key = path.join('.');
       // Keep decorative, non-editable objects out of the code's native text
       // flow. WebKit touch caret placement can jump into a different block
       // when every physical line starts with a contenteditable=false widget.
@@ -217,29 +222,29 @@ function collectCodeDecorations(state: EditorState, config: SyntaxHighlightConfi
         title: String(node.attrs.language ?? 'text'),
         'data-fountain-syntax-truncated': code.length > maxCodeLength ? 'true' : undefined,
         'data-fountain-code-lines': lineLabels,
-      }, { key: `syntax-block-${path.join('.')}` }));
+      }, { key: `syntax-block-${key}` }));
       for (const token of tokenizeSafely(code, language, config)) {
         decorations.push(Decoration.inline(textStart + token.from, textStart + token.to, {
           class: `fjs-token fjs-token--${token.type}`,
           'data-fountain-syntax-token': token.type,
-        }, { key: `syntax-${path.join('.')}-${token.from}-${token.to}-${token.type}` }));
+        }, { key: `syntax-${key}-${token.from}-${token.to}-${token.type}` }));
       }
       return;
     }
 
-    let position = before + (root ? 0 : 1);
+    let position = before + (path.length ? 1 : 0);
     node.content.forEach((child, index) => {
-      visit(child, position, false, [...path, index]);
+      if (hasCode(child)) visit(child, position, [...path, index]);
       position += child.nodeSize;
     });
   };
-  visit(state.doc, 0, true);
-  return DecorationSet.create(state.doc, decorations);
+  visit(doc, 0, []);
+  return DecorationSet.create(doc, decorations);
 }
 
 export function createSyntaxHighlightPlugin(config: SyntaxHighlightConfig = {}): Plugin {
   return new Plugin({ props: {
-    decorations: (state) => collectCodeDecorations(state, config),
+    decorations: (state) => collectCodeDecorations(state.doc, config),
     handlePointerDown(editor, event) {
       // The unselectable, wrapping label is generated CSS, not document text.
       // Handle it before native focus changes: Firefox can restore an old
@@ -255,7 +260,7 @@ export function createSyntaxHighlightPlugin(config: SyntaxHighlightConfig = {}):
         const path = (pre.dataset.fountainPath ?? '').split('.').map(Number);
         if (!path.length || path.some(index => !Number.isSafeInteger(index) || index < 0)) return false;
         const node = getNodeAtPath(editor.state.doc, path);
-        if (node.type.name !== 'code_block' || node.content.some(child => !child.isText)) return false;
+        if (!isCodeBlock(node) || node.content.some(child => !child.isText)) return false;
         pre.closest<HTMLElement>('[contenteditable="true"]')?.focus({ preventScroll: true });
         editor.dispatch(editor.state.createTransaction().setSelection(node.childCount
           ? new Selection([...path, 0], 0) : new NodeSelection(editor.state.doc, path)));
@@ -278,7 +283,7 @@ export function getActiveCodeBlock(editor: Editor): ActiveCodeBlock | null {
     const path = origin.slice(0, length);
     try {
       const node = getNodeAtPath(editor.state.doc, path);
-      if (node.type.name === 'code_block') return {
+      if (isCodeBlock(node)) return {
         path: Object.freeze([...path]),
         language: normalizeCodeLanguage(String(node.attrs.language ?? 'text')),
         lineNumbers: node.attrs.lineNumbers !== false,

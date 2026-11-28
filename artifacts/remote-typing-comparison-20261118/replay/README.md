@@ -118,6 +118,30 @@ built `dist` directory and `FOUNTAIN_REPLAY_PACKAGE` to the commit ID. The
 installed-package alias also remains available. Reuse the archived captures
 by setting `FOUNTAIN_REPLAY_INPUT` as below.
 
+### Decoration collection and connection status
+
+Instrumentation on `e526810` found 1.4–2.5 ms per update in decoration
+collection across the four mounted Fountain receivers. The two DOM selector
+scans for paragraph spacing and shared direction had median times below the
+timer’s resolution. The default syntax highlighter was walking every
+paragraph, and the adapter reported an unchanged healthy connection after
+each update.
+
+| Mounted receive time, ms | First paragraph | Last paragraph |
+| --- | --- | --- |
+| Fountain `e526810` | 7.2 / 6.7 | 6.4 / 5.4 |
+| Fountain with decoration and status changes | 2.7 / 2.6 | 2.5 / 2.5 |
+| Tiptap 2.27.3 paired with the candidate | 1.7 / 1.1 | 0.9 / 0.9 |
+
+The uninstrumented replay used Chromium `151.0.7922.34`, identical recorded
+inputs, and 21 timed updates per receiver. It checked every live text edit,
+the final JSON and the exact Yjs state vector. The candidate recorded one view
+notification per update, down from two, and 0.6 ms median time in the view
+subscriber at both edit positions. Its model-only medians were 1.9–2.1 ms.
+The browser bundle SHA-256 was
+`9e3b4faaed2d9557c4f5052342a3a1d9e79149819ba522870ed67b1989453be0`.
+The workload still leaves a receive-time gap with Tiptap.
+
 ### Original replay and verification
 
 Use the [comparison fixture’s pinned dependencies](../package.json) and its isolated workspace setup. The `fountain-remote-candidate` alias must resolve to the package built from commit `829d8f22`. Run the commands from the directory containing this README with an installed Playwright Chromium. The archive contains synthetic paragraph documents, their original Yjs seeds, captured keyboard updates and the expected documents.

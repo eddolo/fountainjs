@@ -178,19 +178,17 @@ function normalizePresence(value: CollaborationPresence, maximum: number): Colla
   });
 }
 
+const emptyPresences = Object.freeze([]);
+
 function normalizePresences(values: readonly CollaborationPresence[], document: Node): readonly CollaborationPresence[] {
+  if (!Array.isArray(values) || !values.length) return emptyPresences;
   const maximum = Math.max(0, document.nodeSize - 2);
   const unique = new Map<string, CollaborationPresence>();
-  const supplied = Array.isArray(values) ? values : [];
-  supplied.slice(0, 1_000).forEach((value) => {
+  values.slice(0, 1_000).forEach((value) => {
     const normalized = normalizePresence(value, maximum);
     if (normalized) unique.set(normalized.clientId, normalized);
   });
   return Object.freeze([...unique.values()].sort((left, right) => left.clientId.localeCompare(right.clientId)));
-}
-
-function initialState(): CollaborationState {
-  return Object.freeze({ status: 'disconnected', presences: Object.freeze([]) });
 }
 
 function snapshot(
@@ -200,6 +198,8 @@ function snapshot(
 ): CollaborationState {
   return Object.freeze({ status, presences, ...(error ? { error } : {}) });
 }
+
+const disconnected = snapshot('disconnected', emptyPresences);
 
 function setState(editor: Editor, value: CollaborationState): void {
   if (editor.isDestroyed) return;
@@ -315,7 +315,7 @@ function applyRemoteTransaction(
 
 function reportRuntimeError(runtime: CollaborationRuntime, error: unknown, generation: number): void {
   if (runtime.destroyed || runtime.editor.isDestroyed || runtime.generation !== generation) return;
-  const current = collaborationKey.get(runtime.editor.state) ?? initialState();
+  const current = collaborationKey.get(runtime.editor.state) ?? disconnected;
   setState(runtime.editor, snapshot('error', current.presences, immutableError({
     message: error instanceof Error ? error.message : String(error), recoverable: true,
   })));
@@ -369,7 +369,7 @@ function createContext(
     ),
     setPresences: (presences: readonly CollaborationPresence[]) => {
       if (!active()) return;
-      const current = collaborationKey.get(runtime.editor.state) ?? initialState();
+      const current = collaborationKey.get(runtime.editor.state) ?? disconnected;
       setState(runtime.editor, snapshot(
         current.status,
         normalizePresences(presences, runtime.editor.state.doc),
@@ -378,7 +378,8 @@ function createContext(
     },
     setStatus: (status: CollaborationStatus, error?: CollaborationError | string) => {
       if (!active()) return;
-      const current = collaborationKey.get(runtime.editor.state) ?? initialState();
+      const current = collaborationKey.get(runtime.editor.state) ?? disconnected;
+      if (current.status === status && !current.error && !error) return;
       setState(runtime.editor, snapshot(status, current.presences, immutableError(error)));
     },
   });
@@ -412,7 +413,7 @@ function start(runtime: CollaborationRuntime, reconnecting = false): boolean {
     reportRuntimeError(runtime, error, generation);
   };
   try {
-    const previous = collaborationKey.get(runtime.editor.state) ?? initialState();
+    const previous = collaborationKey.get(runtime.editor.state) ?? disconnected;
     setState(runtime.editor, snapshot(reconnecting ? 'reconnecting' : 'connecting', previous.presences));
     // Synchronous state observers may cancel or replace a requested connection.
     if (!current()) return true;
@@ -456,7 +457,7 @@ function retire(runtime: CollaborationRuntime, replacement?: CollaborationAdapte
   }
   // Hosts may reconnect as soon as they observe this state.
   if (!runtime.destroyed && runtime.generation === generation) {
-    setState(runtime.editor, snapshot(failure ? 'error' : 'disconnected', Object.freeze([]), failure));
+    setState(runtime.editor, snapshot(failure ? 'error' : 'disconnected', emptyPresences, failure));
   }
   return generation;
 }
@@ -546,7 +547,7 @@ export function createCoreCollaborationExtension(
   const plugin = new Plugin<CollaborationState>({
     key: collaborationKey,
     state: {
-      init: initialState,
+      init: () => disconnected,
       apply: (transaction, value, _oldState, newState) => {
         const next = transaction.getMeta<CollaborationState>(STATE_META);
         if (next) return snapshot(next.status, normalizePresences(next.presences, newState.doc), next.error);
@@ -556,13 +557,13 @@ export function createCoreCollaborationExtension(
     },
     props: {
       decorations: renderPresence
-        ? (state) => renderPresence(collaborationKey.get(state) ?? initialState(), state.doc)
+        ? (state) => renderPresence(collaborationKey.get(state) ?? disconnected, state.doc)
         : undefined,
       onCreate: (editor) => {
         let adapter: CollaborationAdapter;
         try { adapter = adapterFrom(editor, options.adapter); }
         catch (error) {
-          setState(editor, snapshot('error', Object.freeze([]), immutableError({
+          setState(editor, snapshot('error', emptyPresences, immutableError({
             message: error instanceof Error ? error.message : String(error), recoverable: false,
           })));
           return;
