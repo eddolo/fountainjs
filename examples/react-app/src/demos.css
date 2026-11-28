@@ -96,6 +96,13 @@
 .vue-document-form pre { max-height: 280px; overflow: auto; margin-bottom: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .svelte-lifecycle-demo { max-width: 1500px; margin: auto; }
 .svelte-lifecycle-demo > .demo-controls { align-items: center; font-size: 12px; }
+.svelte-report-form { margin-top: 20px; padding: 20px; border: 1px solid #dedbec; border-radius: 12px; background: white; }
+.svelte-report-form summary { cursor: pointer; font-weight: 650; }
+.svelte-report-form form { display: grid; gap: 12px; margin-top: 12px; }
+.svelte-report-form label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.svelte-report-form input:not([type="hidden"]), .svelte-report-form select { min-height: 36px; max-width: 100%; padding: 5px 8px; border: 1px solid #b5aec8; border-radius: 6px; background: white; color: inherit; font: inherit; }
+.svelte-report-form .fountain-editor { min-height: 108px; padding: 20px; }
+.svelte-report-form pre { max-height: 24rem; overflow: auto; margin: 0; padding: 12px; background: #f5f3fd; border-radius: 8px; }
 .svelte-report-hidden { min-height: 260px; padding: 32px; color: #403b52; background: white; border-radius: 12px; line-height: 1.7; }
 .svelte-report-state { margin: 12px 0 0; color: #5f566f; font: 11px 'DM Mono', monospace; }
 [data-svelte-report] input[type='number'] { width: 52px; }

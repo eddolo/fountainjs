@@ -1,8 +1,8 @@
 /** @vitest-environment jsdom */
 import { expect, it, vi } from 'vitest';
 import { get, writable } from 'svelte/store';
-import { createEditor, insertText, StarterKit, undo, type Editor, type ExternalPasteReport } from '../src';
-import { fountainEditor, fountainState } from '../src/svelte';
+import { canUndo, createEditor, insertText, StarterKit, undo, type Editor, type ExternalPasteReport, type NodeJSON } from '../src';
+import { fountainDocumentField, fountainEditor, fountainState } from '../src/svelte';
 
 it('subscribes lazily, switches sources and releases listeners after the last store subscriber', () => {
   const first = createEditor({ schema: StarterKit.schema });
@@ -72,4 +72,44 @@ it('does not mount a destroyed editor and forwards source-aware paste reporting'
   const disposed = fountainEditor(element, { editor });
   expect(disposed.view).toBeNull(); expect(get(fountainState(writable(editor)))).toBeNull();
   disposed.destroy(); element.remove();
+});
+
+it('keeps history through value reflection and resets it on external document replacement', () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const config = { schema: StarterKit.schema, plugins: StarterKit.plugins };
+  const options = { ariaLabel: 'Handoff' };
+  const onChange = vi.fn<(value: NodeJSON) => void>();
+  const onBlur = vi.fn();
+  const initial = { config, options, onChange, onBlur, value: null };
+  const field = fountainDocumentField(host, initial);
+  const dom = host.querySelector('[role="textbox"]')!;
+  insertText(field.editor, 'Report');
+  expect(onChange).toHaveBeenCalledTimes(1);
+  const value = onChange.mock.calls[0][0];
+  field.update({ ...initial, value });
+  expect(canUndo(field.editor)).toBe(true);
+  field.update({ ...initial, value, readOnly: true });
+  expect(host.querySelector('[role="textbox"]')).toBe(dom);
+  expect(dom.getAttribute('aria-readonly')).toBe('true');
+  expect(insertText(field.editor, ' rewritten')).toBe(false);
+  expect(field.editor.state.doc.textContent).toBe('Report');
+  dom.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: dom.firstElementChild }));
+  expect(onBlur).not.toHaveBeenCalled();
+  dom.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: document.body }));
+  expect(onBlur).toHaveBeenCalledTimes(1);
+
+  field.update({ ...initial, disabled: true });
+  expect(onChange).toHaveBeenCalledTimes(1);
+  expect(dom.textContent).toBe('');
+  expect(dom.getAttribute('aria-disabled')).toBe('true');
+  expect(dom.getAttribute('tabindex')).toBe('-1');
+  expect(canUndo(field.editor)).toBe(false);
+  field.update(initial);
+  expect(dom.hasAttribute('aria-disabled')).toBe(false);
+  expect(dom.getAttribute('tabindex')).toBe('0');
+  field.destroy(); field.destroy();
+  expect(field.editor.isDestroyed).toBe(true);
+  expect(host.children).toHaveLength(0);
+  host.remove();
 });

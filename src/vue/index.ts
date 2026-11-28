@@ -3,9 +3,9 @@ import {
   onMounted, onUnmounted, onScopeDispose, shallowReadonly, shallowRef, toRaw, toValue, watch,
   type MaybeRefOrGetter, type PropType, type ShallowRef,
 } from 'vue';
-import { createEditor, EditorState, Plugin, type Editor, type EditorConfig, type Node, type NodeJSON } from '../core';
-import { COLLABORATION_REMOTE_META } from '../extensions/collaboration-core';
+import { createEditor, EditorState, type Editor, type EditorConfig, type NodeJSON } from '../core';
 import { EditorView, type EditorFocusPosition, type EditorViewOptions } from '../view';
+import { createDocumentFieldBinding } from '../view/document-field';
 
 /** Creates one client-side editor per component mount; the composable owns disposal. */
 export function useFountain(config: EditorConfig | (() => EditorConfig)): Readonly<ShallowRef<Editor | null>> {
@@ -71,8 +71,6 @@ export interface FountainDocumentFieldHandle {
   focus(position?: EditorFocusPosition): void;
 }
 
-const modelWrite = 'fountain$vueDocumentField';
-
 /** An owned document editor with a portable JSON Vue v-model. */
 export const FountainDocumentField = defineComponent({
   name: 'FountainDocumentField',
@@ -92,19 +90,16 @@ export const FountainDocumentField = defineComponent({
     const surface = shallowRef<FountainEditorHandle | null>(null);
     const editable = computed(() => !props.disabled && !props.readOnly);
     let lastPublished: NodeJSON | undefined;
-    let replacing = false;
+    const binding = createDocumentFieldBinding(() => editable.value);
     const editor = useFountain(() => {
       const { schema, plugins = [] } = toRaw(props.config);
-      const guard = new Plugin({ filterTransaction: tx => replacing || editable.value
-        || !tx.docChanged || tx.getMeta(COLLABORATION_REMOTE_META) === true });
       return {
         schema,
         editable: editable.value,
         content: props.modelValue ?? undefined,
-        plugins: [guard, ...plugins],
+        plugins: [binding.guard, ...plugins],
         onUpdate: (state, transaction) => {
-          const requested = transaction.getMeta<Node>(modelWrite);
-          if (!transaction.docChanged || requested?.eq(state.doc)) return;
+          if (!binding.shouldPublish(state, transaction)) return;
           lastPublished = state.doc.toJSON();
           emit('update:modelValue', lastPublished);
         },
@@ -116,19 +111,7 @@ export const FountainDocumentField = defineComponent({
       const reflected = toRaw(value) === lastPublished;
       lastPublished = undefined;
       if (!current || reflected) return;
-      const schema = current.state.schema;
-      const next = EditorState.create({ schema, doc: value ? schema.nodeFromJSON(value) : undefined });
-      if (next.doc.eq(current.state.doc)) return;
-      const transaction = current.createTransaction().replaceDocument(next.doc)
-        .setSelection(next.selection).setStoredMarks(next.storedMarks)
-        .setMeta('content$replace', true).setMeta('addToHistory', false)
-        .setMeta('history$reset', true).setMeta(modelWrite, next.doc);
-      replacing = true;
-      try {
-        if (!current.dispatch(transaction)) throw new Error('The Fountain form field rejected the document.');
-      } finally {
-        replacing = false;
-      }
+      binding.replace(current, value);
     });
     const viewOptions = computed(() => {
       const options = props.options;

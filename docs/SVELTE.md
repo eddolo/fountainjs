@@ -76,6 +76,42 @@ Destroy is idempotent and prevents subsequent action updates from remounting.
 Formatting buttons should preserve the native mouse selection as above;
 keyboard activation uses the engine's stored selection.
 
+## Use a document as a form value
+
+The development build adds `fountainDocumentField` to `fountainjs-editor/svelte`.
+The action owns its editor for the lifetime of the host. Keep the JSON value in
+`$state.raw` and assign the document returned by `onChange`. The action keeps
+history when Svelte reflects a local edit. An external value that replaces the
+document starts fresh history. Use `null` for the schema's empty document.
+
+```svelte
+<script lang="ts">
+  import { StarterKit, type NodeJSON } from 'fountainjs-editor';
+  import { fountainDocumentField } from 'fountainjs-editor/svelte';
+
+  const config = { schema: StarterKit.schema, plugins: StarterKit.plugins };
+  const options = { ariaLabel: 'Handoff notes' };
+  let value = $state.raw<NodeJSON | null>(null);
+  let disabled = $state(false);
+</script>
+
+<form onreset={() => { value = null; }}>
+  <div use:fountainDocumentField={{
+    config, options, value, disabled, onChange: next => { value = next; },
+  }}></div>
+  <input type="hidden" name="notes" value={value ? JSON.stringify(value) : ''} {disabled} />
+  <button type="reset">Reset notes</button>
+  <button type="submit">Save</button>
+</form>
+```
+
+Use `onBlur` to track when focus leaves the field. `readOnly` keeps the field
+focusable for reading and selection. `disabled` prevents interaction. Pass the
+same disabled flag to your named form input so native `FormData` omits its value.
+Keep `config` and `options` identities stable and use a keyed host for a different
+schema or plugin configuration. The live Svelte report includes a ticket handoff
+form to try editing, submission, read-only mode, disabling and reset.
+
 ## Saving, collaboration and reader policy
 
 Save accepted document changes with `EditorConfig.onUpdate`, checking

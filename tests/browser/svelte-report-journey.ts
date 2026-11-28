@@ -1,5 +1,54 @@
 import { expect, type Page, type TestInfo } from '@playwright/test';
 
+export async function svelteReportFormJourney(page: Page, info: TestInfo) {
+  await page.goto('/demos/svelte-report.html');
+  await page.getByText('Use the editor in a form', { exact: true }).click();
+  const form = page.getByRole('form', { name: 'Report handoff' });
+  const editor = form.locator('[aria-label="Handoff notes"]');
+  const ticket = form.getByRole('textbox', { name: 'Ticket' });
+  const mode = form.getByRole('combobox', { name: 'Notes mode' });
+  const output = form.getByRole('region', { name: 'Submitted form data' });
+  const submit = () => form.getByRole('button', { name: 'Preview submission' }).click();
+  await expect(editor.locator('strong')).toHaveText('Availability review');
+  await ticket.fill('OPS-78');
+  await editor.locator('p').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Checks passed.');
+  await submit();
+  await expect(form.getByRole('status')).toHaveText('Notes field visited');
+  await expect(output).toContainText('Checks passed.');
+  await expect(output).toContainText('"type": "strong"');
+  await expect(output).toContainText('"ticket": "OPS-78"');
+  await form.screenshot({ path: info.outputPath('svelte-form-submission.png') });
+
+  await mode.selectOption('read');
+  await expect(editor).toHaveAttribute('contenteditable', 'false');
+  await expect(editor).toHaveAttribute('aria-readonly', 'true');
+  await editor.click();
+  await page.keyboard.type(' Must not edit.');
+  await submit();
+  await expect(output).toContainText('Checks passed.');
+  await expect(output).not.toContainText('Must not edit.');
+
+  await mode.selectOption('disabled');
+  await expect(editor).toHaveAttribute('aria-disabled', 'true');
+  await expect(editor).toHaveAttribute('inert', '');
+  await submit();
+  await expect(output).toContainText('"ticket": "OPS-78"');
+  await expect(output).not.toContainText('"notes"');
+
+  await form.getByRole('button', { name: 'Reset form' }).click();
+  await expect(ticket).toHaveValue('OPS-42');
+  await expect(editor).toHaveText('Availability review is ready.');
+  await expect(editor).toHaveAttribute('contenteditable', 'true');
+  await editor.click();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(editor).toHaveText('Availability review is ready.');
+  await submit();
+  await expect(output).toContainText(' is ready.');
+  await expect(output).not.toContainText('Checks passed.');
+}
+
 export async function svelteReportJourney(page: Page, info: TestInfo) {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));

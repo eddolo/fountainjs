@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Use `fountainDocumentField` from `fountainjs-editor/svelte` to edit portable document JSON in a Svelte form, track blur, set read-only or disabled mode, and reset the editor from an external value.
 - Share repeated bundle literals to reduce the distributed ESM and CommonJS code.
 - Clear all marks from a text selection or wrap selected blocks in a schema-defined container with one undoable command.
 - Import an existing DOM body with `HTMLImporter.parseBody`. Schema extensions can retain attributes on imported containers, own a mark’s HTML formatting, and register application link protocols. Use `isSafeLinkHref` to check destinations against the host’s link policy.

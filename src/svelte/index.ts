@@ -1,7 +1,8 @@
 import { onMount } from 'svelte';
 import { derived, readonly, writable, type Readable } from 'svelte/store';
-import { createEditor, type Editor, type EditorConfig, type EditorState } from '../core';
+import { createEditor, type Editor, type EditorConfig, type EditorState, type NodeJSON } from '../core';
 import { EditorView, type EditorFocusPosition, type EditorViewOptions } from '../view';
+import { createDocumentFieldBinding } from '../view/document-field';
 
 /** Call during component initialization. Owns one client editor until unmount. */
 export function createFountain(config: EditorConfig | (() => EditorConfig)): Readable<Editor | null> {
@@ -60,4 +61,83 @@ export function fountainEditor(element: HTMLElement, initial: FountainEditorPara
   };
   action.update(initial);
   return action;
+}
+
+export interface FountainDocumentFieldParameters {
+  /** Schema and plugins for this field's lifetime. Use a keyed host to change them. */
+  config: Pick<EditorConfig, 'schema' | 'plugins'>;
+  value: NodeJSON | null;
+  onChange(value: NodeJSON): void;
+  onBlur?(event: FocusEvent): void;
+  disabled?: boolean;
+  readOnly?: boolean;
+  options?: EditorViewOptions;
+}
+
+export interface FountainDocumentFieldAction {
+  readonly editor: Editor;
+  focus(position?: EditorFocusPosition): void;
+  update(parameters: FountainDocumentFieldParameters): void;
+  destroy(): void;
+}
+
+/** Svelte use: action with a portable JSON value. Owns the editor and its view. */
+export function fountainDocumentField(element: HTMLElement, initial: FountainDocumentFieldParameters): FountainDocumentFieldAction {
+  let parameters = initial;
+  let destroyed = false;
+  const allowsEditing = () => !parameters.disabled && !parameters.readOnly;
+  const binding = createDocumentFieldBinding(allowsEditing);
+  const editor = createEditor({
+    schema: initial.config.schema, plugins: [binding.guard, ...(initial.config.plugins ?? [])],
+    content: initial.value ?? undefined, editable: allowsEditing(),
+    onUpdate: (state, transaction) => {
+      if (binding.shouldPublish(state, transaction)) parameters.onChange(state.doc.toJSON());
+    },
+  });
+  let surface: FountainEditorAction;
+  try { surface = fountainEditor(element, { editor, options: initial.options }); }
+  catch (error) { editor.destroy(); throw error; }
+  const syncMode = () => {
+    const dom = surface.view!.dom;
+    const attrs = parameters.options?.attributes;
+    const disabled = Boolean(parameters.disabled);
+    const editable = allowsEditing() && editor.editable;
+    const ariaReadOnly = editable ? attrs?.['aria-readonly'] : 'true';
+    dom.inert = disabled;
+    dom.contentEditable = String(editable);
+    dom.tabIndex = disabled ? -1 : Number(attrs?.tabindex ?? 0);
+    if (disabled) dom.setAttribute('aria-disabled', 'true');
+    else dom.removeAttribute('aria-disabled');
+    if (ariaReadOnly === undefined) dom.removeAttribute('aria-readonly');
+    else dom.setAttribute('aria-readonly', ariaReadOnly);
+  };
+  const focusOut = (event: FocusEvent) => {
+    const NodeClass = element.ownerDocument.defaultView?.Node;
+    if (!parameters.disabled && !(NodeClass && event.relatedTarget instanceof NodeClass && element.contains(event.relatedTarget))) {
+      parameters.onBlur?.(event);
+    }
+  };
+  element.addEventListener('focusout', focusOut);
+  syncMode();
+  return {
+    editor,
+    focus(position) { if (!parameters.disabled) surface.focus(position); },
+    update(next) {
+      if (destroyed) return;
+      const previous = parameters;
+      parameters = next;
+      try { if (next.value !== previous.value) binding.replace(editor, next.value); }
+      catch (error) { parameters = previous; throw error; }
+      editor.setEditable(allowsEditing());
+      surface.update({ editor, options: next.options });
+      syncMode();
+    },
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      element.removeEventListener('focusout', focusOut);
+      surface.destroy();
+      editor.destroy();
+    },
+  };
 }

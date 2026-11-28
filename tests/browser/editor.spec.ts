@@ -81,7 +81,7 @@ import { textlessReplacementJourney } from './textless-replacement-journey';
 import { mathFilesJourney } from './math-files-journey';
 import { mathPagesJourney } from './math-pages-journey';
 import { vueDocumentFieldJourney, vueRunbookJourney } from './vue-runbook-journey';
-import { svelteReportJourney } from './svelte-report-journey';
+import { svelteReportFormJourney, svelteReportJourney } from './svelte-report-journey';
 import { angularBriefFormJourney, angularCampaignJourney } from './angular-campaign-journey';
 import { listNumberingJourney } from './list-numbering-journey';
 import { docxNumberingJourney } from './docx-numbering-journey';
@@ -846,6 +846,10 @@ test('disposes Svelte custom block views before their owned engine', async ({ pa
 
 test('uses first-party Svelte bindings for table editing, history, stores and owner disposal', async ({ page }, info) => {
   await svelteReportJourney(page, info);
+});
+
+test('binds rich text to a native Svelte form through typing, submission, disable and reset', async ({ page }, info) => {
+  await svelteReportFormJourney(page, info);
 });
 
 test('uses first-party Vue bindings for editing, reactive state, history and view remounts', async ({ page }, info) => {
