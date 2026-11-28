@@ -10,6 +10,7 @@ import {
   HistoryExtension,
   MarkdownExporter,
   MarkdownImporter,
+  Plugin,
   Schema,
   Selection,
   composeExtensions,
@@ -232,6 +233,56 @@ describe('collapsible details', () => {
     expect(editor.state.doc.child(2).attrs.open).toBe(true);
 
     view.destroy();
+  });
+
+  it('restores the native disclosure when a host refuses the open state', () => {
+    const composed = kit();
+    let locked = true;
+    const editor = createEditor({ schema: composed.schema, plugins: [
+      new Plugin({ filterTransaction: tx => !tx.docChanged || !locked }), ...composed.plugins,
+    ], content: { type: 'doc', content: [{ type: 'details', attrs: { open: false }, content: [
+      { type: 'details_summary', content: [{ type: 'text', text: 'Review criteria' }] }, paragraph('Body'),
+    ] }] } });
+    const host = document.createElement('div');
+    document.body.append(host);
+    const view = new EditorView(host, editor);
+    try {
+      const disclosure = host.querySelector('details')!;
+      expect(setDetailsOpen(editor, true, [0])).toBe(false);
+      expect(unwrapDetails(editor)).toBe(false);
+      disclosure.open = true;
+      disclosure.dispatchEvent(new Event('toggle'));
+      expect(disclosure.open).toBe(false);
+      expect(editor.state.doc.child(0).attrs.open).toBe(false);
+      expect(undo(editor)).toBe(false);
+
+      locked = false;
+      disclosure.open = true;
+      disclosure.dispatchEvent(new Event('toggle'));
+      expect(editor.state.doc.child(0).attrs.open).toBe(true);
+      expect(undo(editor)).toBe(true);
+      expect(disclosure.open).toBe(false);
+
+      editor.setEditable(false);
+      expect(host.querySelector('details')).toBe(disclosure);
+      disclosure.open = true;
+      disclosure.dispatchEvent(new Event('toggle'));
+      expect(disclosure.open).toBe(true);
+      expect(editor.state.doc.child(0).attrs.open).toBe(false);
+      editor.setEditable(true);
+      expect(host.querySelector('details')).toBe(disclosure);
+      expect(disclosure.open).toBe(false);
+      expect(undo(editor)).toBe(false);
+
+      expect(unwrapDetails(editor)).toBe(true);
+      locked = true;
+      expect(wrapInDetails(editor, { summary: 'Rejected wrap' })).toBe(false);
+      expect(editor.state.doc.child(0).type.name).toBe('paragraph');
+    } finally {
+      view.destroy();
+      editor.destroy();
+      host.remove();
+    }
   });
 
   it('synchronizes disclosure state and nested edits through the optional Yjs adapter', () => {

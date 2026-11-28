@@ -116,6 +116,53 @@ test('keeps the native media playhead and error status when changing editor mode
   }, null, 2));
 });
 
+test('restores a refused native disclosure toggle and keeps reader expansion local', async ({ page }, info) => {
+  await page.goto('/browser-tests.html?fixture=details-mode');
+  const surface = page.getByRole('textbox', { name: 'Browser contract editor' });
+  const disclosure = surface.locator('details');
+  const summary = disclosure.locator('summary');
+  const body = disclosure.getByText('Confirm the rollout checklist.');
+  const decision = page.getByLabel('Disclosure decision');
+  const undo = page.getByRole('button', { name: 'Test undo' });
+  const persistedOpen = async () => JSON.parse((await page.getByLabel('Document JSON').textContent())!).content
+    .find((node: { type: string }) => node.type === 'details').attrs.open;
+
+  await expect(summary).toHaveText('Review criteria');
+  const mounted = await disclosure.elementHandle();
+  await summary.click();
+  await expect(decision).toHaveText('Change rejected');
+  await expect(body).toBeHidden();
+  await expect.poll(persistedOpen).toBe(false);
+  await expect(undo).toBeDisabled();
+
+  const permissions = page.getByRole('checkbox', { name: 'Allow disclosure changes' });
+  await permissions.check();
+  await summary.click();
+  await expect(decision).toHaveText('Change accepted');
+  await expect(body).toBeVisible();
+  await expect.poll(persistedOpen).toBe(true);
+  await permissions.uncheck();
+  await summary.click();
+  await expect(decision).toHaveText('Change rejected');
+  await expect(body).toBeVisible();
+  await expect.poll(persistedOpen).toBe(true);
+  await permissions.check();
+  await undo.click();
+  await expect(body).toBeHidden();
+  await expect.poll(persistedOpen).toBe(false);
+
+  await page.getByRole('button', { name: 'Switch to read-only' }).click();
+  await summary.click();
+  await expect(body).toBeVisible();
+  await expect.poll(persistedOpen).toBe(false);
+  await surface.screenshot({ path: info.outputPath('disclosure-reader-expansion.png'), caret: 'initial' });
+  await page.getByRole('button', { name: 'Switch to editing' }).click();
+  await expect(body).toBeHidden();
+  expect(await disclosure.evaluate((element, original) => element === original, mounted)).toBe(true);
+  await expect.poll(persistedOpen).toBe(false);
+  await expect(undo).toBeDisabled();
+});
+
 test('a host rejection keeps widget edits pending and preserves the native input focus', async ({ page }, info) => {
   await page.goto('/browser-tests.html?fixture=widget-host-review');
   const input = page.getByRole('textbox', { name: 'Assignee', exact: true });

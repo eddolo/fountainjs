@@ -120,8 +120,7 @@ export function wrapInDetails(editor: Editor, options: Omit<DetailsOptions, 'con
     .setSelection(Selection.cursor([range.from, 0, 0], summary.length));
   try { editor.state.schema.validate(transaction.doc); }
   catch { return false; }
-  editor.dispatch(transaction);
-  return true;
+  return editor.dispatch(transaction);
 }
 
 /** Replaces the active disclosure with a paragraph summary followed by its body blocks. */
@@ -143,8 +142,7 @@ export function unwrapDetails(editor: Editor): boolean {
   if (first) transaction.setSelection(Selection.cursor([...parentPath, index, ...first.path], 0));
   try { editor.state.schema.validate(transaction.doc); }
   catch { return false; }
-  editor.dispatch(transaction);
-  return true;
+  return editor.dispatch(transaction);
 }
 
 /** Wraps the selection, or unwraps it when the caret is already in a disclosure. */
@@ -164,8 +162,7 @@ export function setDetailsOpen(editor: Editor, open: boolean, path?: readonly nu
   try {
     const transaction = editor.state.createTransaction().setNodeAttrs(targetPath, { ...node.attrs, open });
     editor.state.schema.validate(transaction.doc);
-    editor.dispatch(transaction);
-    return true;
+    return editor.dispatch(transaction);
   } catch { return false; }
 }
 
@@ -206,6 +203,12 @@ export class DetailsNodeView implements NodeViewLike {
     return true;
   }
 
+  updateEditable(): boolean {
+    // A reader's local expansion must never be mistaken for a pending edit.
+    this.render();
+    return true;
+  }
+
   ignoreMutation(mutation: MutationRecord): boolean {
     return mutation.target === this.dom && mutation.type === 'attributes' && mutation.attributeName === 'open';
   }
@@ -221,7 +224,11 @@ export class DetailsNodeView implements NodeViewLike {
   private onToggle = (): void => {
     if (this.dom.open === Boolean(this.current.attrs.open)) return;
     const editor = this.editor;
-    if (editor?.editable) setDetailsOpen(editor, this.dom.open, this.getPath());
+    if (editor?.editable) {
+      setDetailsOpen(editor, this.dom.open, this.getPath());
+      // A browser changes `open` before the host gets to accept the edit.
+      this.render();
+    }
   };
 }
 

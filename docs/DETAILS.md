@@ -78,7 +78,8 @@ The `open` attribute is a validated boolean and is part of JSON state.
 
 Every changing command checks editability, builds one validated transaction,
 and participates in normal undo, subscriptions, tracked changes, and
-collaboration.
+collaboration. When the host rejects a wrap, unwrap, or open-state change,
+the command returns `false`.
 
 ## Editing and keyboard behavior
 
@@ -90,11 +91,12 @@ The native summary remains directly editable.
   the end of the summary.
 - `Ctrl+Enter` or `Cmd+Enter` toggles the disclosure while the caret is inside.
 - Clicking or tapping the native disclosure marker persists `open` in the
-  document when the editor is editable.
+  document when the editor is editable. If the host declines the write, the
+  disclosure returns to the stored state.
 
 In a read-only editor, a reader may still open or close the native disclosure
-locally, but the document is not changed. This preserves ordinary browser
-reading behavior without turning a view preference into an unauthorized edit.
+locally. Returning to editing restores the document's open state in the same
+disclosure view.
 
 ## Interchange
 
@@ -117,8 +119,8 @@ exact extension document must survive a format that cannot express its schema.
 
 ## Collaboration and persistence
 
-No disclosure state is stored outside the document. A Yjs-enabled editor shares
-the nodes, nested body edits, and `open` attribute through the same generic tree
+The saved open state lives in the document. A Yjs-enabled editor shares the
+nodes, nested body edits, and `open` attribute through the same generic tree
 mapping used by other extension nodes. Every participant must compose
 `DetailsExtension`; a peer with an incompatible schema rejects the incoming tree
 rather than flattening it silently.

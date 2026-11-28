@@ -408,14 +408,23 @@ const browserHTMLSection = defineExtension({
     },
   },
 });
-const browserKit = composeExtensions([...StarterKit.extensions, browserNodeView, browserHTMLSection, LeanExtension, ClipboardHistoryExtension]);
+const disclosurePolicy = browserFixture === 'details-mode'
+  ? { allowed: false, decision: document.createElement('output') } : null;
+const browserKit = composeExtensions([...StarterKit.extensions, browserNodeView, browserHTMLSection, LeanExtension, ClipboardHistoryExtension,
+  ...(disclosurePolicy ? [DetailsExtension] : []),
+]);
 const partialMarkdownMark = browserFixture === 'markdown-em-only' ? 'em'
   : browserFixture === 'markdown-strong-only' ? 'strong' : undefined;
 const browserSchema = partialMarkdownMark ? { ...browserKit.schema,
   marks: { [partialMarkdownMark]: browserKit.schema.marks![partialMarkdownMark] } } : browserKit.schema;
 const editor = createEditor({
   schema: browserSchema,
-  plugins: [...browserKit.plugins, decorations, pasteRules],
+  plugins: [...browserKit.plugins, decorations, pasteRules, ...(disclosurePolicy ? [new Plugin({ filterTransaction: transaction => {
+    const state = (doc: Node) => doc.content.find(node => node.type.name === 'details')?.attrs.open;
+    if (!transaction.docChanged || state(transaction.doc) === state(transaction.originalDoc)) return true;
+    disclosurePolicy.decision.value = disclosurePolicy.allowed ? 'Change accepted' : 'Change rejected';
+    return disclosurePolicy.allowed;
+  } })] : [])],
   content: {
     type: 'doc',
     content: [
@@ -428,6 +437,10 @@ const editor = createEditor({
         { type: 'video', attrs: { src: '/mode-clip.webm', title: 'Motion test', width: '420px', muted: true } },
         { type: 'audio', attrs: { src: '/unavailable-audio.mp3', title: 'Unavailable audio' } },
       ] : []),
+      ...(disclosurePolicy ? [{ type: 'details', attrs: { open: false }, content: [
+        { type: 'details_summary', content: [{ type: 'text', text: 'Review criteria' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'Confirm the rollout checklist.' }] },
+      ] }] : []),
     ],
   },
 });
@@ -474,7 +487,7 @@ if (browserFixture === 'shared-editor-views') {
   close.onclick = () => { peer.destroy(); close.disabled = true; };
   holder.append(readDirection, result, close);
 }
-if (browserFixture === 'editability' || browserFixture === 'media-mode') {
+if (browserFixture === 'editability' || browserFixture === 'media-mode' || disclosurePolicy) {
   const controls = document.createElement('div');
   controls.setAttribute('aria-label', 'Interaction mode controls');
   const mode = document.createElement('button');
@@ -491,6 +504,15 @@ if (browserFixture === 'editability' || browserFixture === 'media-mode') {
     undoButton.disabled = !canUndo(editor); redoButton.disabled = !canRedo(editor);
   };
   controls.append(mode, undoButton, redoButton);
+  if (disclosurePolicy) {
+    const allow = document.createElement('input');
+    allow.type = 'checkbox';
+    allow.addEventListener('change', () => { disclosurePolicy.allowed = allow.checked; });
+    const label = document.createElement('label');
+    label.append(allow, ' Allow disclosure changes');
+    disclosurePolicy.decision.setAttribute('aria-label', 'Disclosure decision');
+    controls.append(label, disclosurePolicy.decision);
+  }
   mount.prepend(controls); editor.subscribe(refresh); refresh();
 }
 const leanController = new LeanController(editor, createLeanProvider({

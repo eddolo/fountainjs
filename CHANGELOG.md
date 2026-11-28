@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Restore a disclosure’s stored open state when the application rejects a native toggle. Read-only expansion stays local to the reader.
 - Keep audio and video players, their playhead positions and their load status when switching the editor between editing and read-only modes.
 - Changing a Vue document field between editable, read-only and disabled keeps its existing view mounted. Custom blocks can preserve their controls and local UI state by implementing `updateEditable`.
 - Set `fountainReadOnly` on Angular document fields to keep their values available for selection and form submission. Disabling, enabling and changing read-only mode now keep the same editor view.
