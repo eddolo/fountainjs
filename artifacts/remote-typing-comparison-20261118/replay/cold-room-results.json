@@ -1,0 +1,1536 @@
+{
+  "tiptap": "2.27.3",
+  "yjs": "13.6.32",
+  "profiles": [
+    {
+      "name": "open-5000-1.cpuprofile",
+      "inclusiveMs": {
+        "canonical": 150.3,
+        "acquireFrame": 120.1,
+        "project": 69.3,
+        "readFrame": 43.4,
+        "normalizeFrame": 30
+      }
+    },
+    {
+      "name": "open-5000-4.cpuprofile",
+      "inclusiveMs": {
+        "canonical": 157.5,
+        "acquireFrame": 120,
+        "project": 73.8,
+        "readFrame": 41.1,
+        "normalizeFrame": 37.4
+      }
+    }
+  ],
+  "projection": [
+    {
+      "label": "baseline",
+      "variant": "581cb87bb4db358f4c90db2d70503a47d8ba43de",
+      "bundles": [
+        {
+          "file": "assets/index-CMlEDHnO.js",
+          "sha256": "ca8ed110746599c6119e70d00b4b215a948c5a5cba59bc4f207b8d9a17c5ddb7"
+        }
+      ],
+      "browser": "151.0.7922.34",
+      "codec": "v1",
+      "cases": [
+        {
+          "engine": "fountain",
+          "size": 5000,
+          "index": 0,
+          "seedHash": "9bd7e63b62f471fadd63533b065de4d0675da2d51828a844646b128c4483993f",
+          "wireHash": "4b273f31f0fd3469aeefea37aac2a4ec847a98e031c37e08fb7dc34a0477d6d6",
+          "jsonHash": "51f641ea27f5561c6eb0034013ffd52fcbac0fe0610c6a80118c0b0a9cf61e7e",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 212.59999999403954,
+              "openMs": 0,
+              "modelOpenMs": 136.89999997615814,
+              "mountMs": 42.70000001788139,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 201.5,
+              "openMs": 144.2999999821186,
+              "modelOpenMs": 144.19999998807907,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 212.40000000596046,
+              "openMs": 178,
+              "modelOpenMs": 136.90000000596046,
+              "mountMs": 41,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 203.09999999403954,
+              "openMs": 201,
+              "modelOpenMs": 160.40000000596046,
+              "mountMs": 40.5,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 195.7000000178814,
+              "openMs": 143.09999999403954,
+              "modelOpenMs": 143.09999999403954,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 199.90000000596046,
+              "openMs": 0,
+              "modelOpenMs": 138.80000001192093,
+              "mountMs": 39.400000005960464,
+              "verifiedEdits": 24
+            }
+          ]
+        },
+        {
+          "engine": "tiptap",
+          "size": 5000,
+          "index": 0,
+          "seedHash": "9644655a688ec31ed16fa84c6a91f252987b3470e748211b358330ce74d83a0f",
+          "wireHash": "bf70a70ca6c6c48bc5680e1146e5d8a8310dce896f18fd832dc07fd358899c3a",
+          "jsonHash": "69eab8cca63fb4fda16f038f30c90b5589b334347bf4210912f9005ab6c32be2",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 18.099999994039536,
+              "openMs": 0,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 17.69999998807907,
+              "openMs": 42.400000005960464,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 21.900000005960464,
+              "openMs": 39.29999998211861,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 25,
+              "openMs": 0,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            }
+          ]
+        },
+        {
+          "engine": "fountain",
+          "size": 5000,
+          "index": 4999,
+          "seedHash": "629ec12c1f0d54287e26bf658bb9ce2f24b484fbc4fe2eee317de4c576bbecc1",
+          "wireHash": "1257fe7a0ce97e59b45d86296c33d6814886ba21558e36aee994ea593cd70730",
+          "jsonHash": "556acf2c20a5f559880a24737f9084593a3c0d54ba3c78f5c498029f7194823b",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 193,
+              "openMs": 0,
+              "modelOpenMs": 142.7000000178814,
+              "mountMs": 35.89999997615814,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 194.2000000178814,
+              "openMs": 143.89999997615814,
+              "modelOpenMs": 143.7999999821186,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 247.30000001192093,
+              "openMs": 195,
+              "modelOpenMs": 156.30000001192093,
+              "mountMs": 38.5,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 203.2000000178814,
+              "openMs": 187.2999999821186,
+              "modelOpenMs": 147,
+              "mountMs": 40.19999998807907,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 206.19999998807907,
+              "openMs": 168.40000000596046,
+              "modelOpenMs": 168.19999998807907,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 222,
+              "openMs": 0,
+              "modelOpenMs": 222,
+              "mountMs": 64.2000000178814,
+              "verifiedEdits": 24
+            }
+          ]
+        },
+        {
+          "engine": "tiptap",
+          "size": 5000,
+          "index": 4999,
+          "seedHash": "97a2d92e71bc49f7dfd38b26df22b851faebfc063ccc092884a7a09ffb9c66e6",
+          "wireHash": "fd919a5fdaaf12c60a5b20ee2a05f16c726beb18eaea16c23d0cd2f0a6c27ad3",
+          "jsonHash": "f0364d8409d1c20612be2a9f486da0b0f104ed12ecd032ba2eaa88e04fe5420d",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 27.80000001192093,
+              "openMs": 0,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 19.799999982118607,
+              "openMs": 60.20000001788139,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 35.099999994039536,
+              "openMs": 52,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 32.599999994039536,
+              "openMs": 0,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "baseline-repeat",
+      "variant": "581cb87bb4db358f4c90db2d70503a47d8ba43de",
+      "bundles": [
+        {
+          "file": "assets/index-CMlEDHnO.js",
+          "sha256": "ca8ed110746599c6119e70d00b4b215a948c5a5cba59bc4f207b8d9a17c5ddb7"
+        }
+      ],
+      "browser": "151.0.7922.34",
+      "codec": "v1",
+      "cases": [
+        {
+          "engine": "fountain",
+          "size": 5000,
+          "index": 0,
+          "seedHash": "9bd7e63b62f471fadd63533b065de4d0675da2d51828a844646b128c4483993f",
+          "wireHash": "4b273f31f0fd3469aeefea37aac2a4ec847a98e031c37e08fb7dc34a0477d6d6",
+          "jsonHash": "51f641ea27f5561c6eb0034013ffd52fcbac0fe0610c6a80118c0b0a9cf61e7e",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 195.30000001192093,
+              "openMs": 0,
+              "modelOpenMs": 135,
+              "mountMs": 36.29999998211861,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 204.39999997615814,
+              "openMs": 153.30000001192093,
+              "modelOpenMs": 153.30000001192093,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 253.7000000178814,
+              "openMs": 221.5,
+              "modelOpenMs": 177.7000000178814,
+              "mountMs": 43.5,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 201,
+              "openMs": 176.40000000596046,
+              "modelOpenMs": 138.39999997615814,
+              "mountMs": 37.80000001192093,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 226.2999999821186,
+              "openMs": 175.90000000596046,
+              "modelOpenMs": 175.7999999821186,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 198.7000000178814,
+              "openMs": 0,
+              "modelOpenMs": 291.90000000596046,
+              "mountMs": 68.59999999403954,
+              "verifiedEdits": 24
+            }
+          ]
+        },
+        {
+          "engine": "tiptap",
+          "size": 5000,
+          "index": 0,
+          "seedHash": "9644655a688ec31ed16fa84c6a91f252987b3470e748211b358330ce74d83a0f",
+          "wireHash": "bf70a70ca6c6c48bc5680e1146e5d8a8310dce896f18fd832dc07fd358899c3a",
+          "jsonHash": "69eab8cca63fb4fda16f038f30c90b5589b334347bf4210912f9005ab6c32be2",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 21.5,
+              "openMs": 0,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 19.700000017881393,
+              "openMs": 36.900000005960464,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 21.900000005960464,
+              "openMs": 45.70000001788139,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 23.30000001192093,
+              "openMs": 0,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            }
+          ]
+        },
+        {
+          "engine": "fountain",
+          "size": 5000,
+          "index": 4999,
+          "seedHash": "629ec12c1f0d54287e26bf658bb9ce2f24b484fbc4fe2eee317de4c576bbecc1",
+          "wireHash": "1257fe7a0ce97e59b45d86296c33d6814886ba21558e36aee994ea593cd70730",
+          "jsonHash": "556acf2c20a5f559880a24737f9084593a3c0d54ba3c78f5c498029f7194823b",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 200.19999998807907,
+              "openMs": 0,
+              "modelOpenMs": 154.09999999403954,
+              "mountMs": 35.400000005960464,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 193.30000001192093,
+              "openMs": 146.40000000596046,
+              "modelOpenMs": 146.30000001192093,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 197.40000000596046,
+              "openMs": 217.5,
+              "modelOpenMs": 184,
+              "mountMs": 33.400000005960464,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 228.69999998807907,
+              "openMs": 223.80000001192093,
+              "modelOpenMs": 184.60000002384186,
+              "mountMs": 39,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 207.19999998807907,
+              "openMs": 190.7000000178814,
+              "modelOpenMs": 190.7000000178814,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 242.09999999403954,
+              "openMs": 0,
+              "modelOpenMs": 144.39999997615814,
+              "mountMs": 40.80000001192093,
+              "verifiedEdits": 24
+            }
+          ]
+        },
+        {
+          "engine": "tiptap",
+          "size": 5000,
+          "index": 4999,
+          "seedHash": "97a2d92e71bc49f7dfd38b26df22b851faebfc063ccc092884a7a09ffb9c66e6",
+          "wireHash": "fd919a5fdaaf12c60a5b20ee2a05f16c726beb18eaea16c23d0cd2f0a6c27ad3",
+          "jsonHash": "f0364d8409d1c20612be2a9f486da0b0f104ed12ecd032ba2eaa88e04fe5420d",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 16.599999994039536,
+              "openMs": 0,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 23.599999994039536,
+              "openMs": 38.80000001192093,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 24.700000017881393,
+              "openMs": 39.5,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 23.700000017881393,
+              "openMs": 0,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "matched-control",
+      "variant": "581cb87bb4db358f4c90db2d70503a47d8ba43de",
+      "bundles": [
+        {
+          "file": "assets/index-CMlEDHnO.js",
+          "sha256": "ca8ed110746599c6119e70d00b4b215a948c5a5cba59bc4f207b8d9a17c5ddb7"
+        }
+      ],
+      "browser": "151.0.7922.34",
+      "codec": "v1",
+      "cases": [
+        {
+          "engine": "fountain",
+          "size": 5000,
+          "index": 0,
+          "seedHash": "9bd7e63b62f471fadd63533b065de4d0675da2d51828a844646b128c4483993f",
+          "wireHash": "4b273f31f0fd3469aeefea37aac2a4ec847a98e031c37e08fb7dc34a0477d6d6",
+          "jsonHash": "51f641ea27f5561c6eb0034013ffd52fcbac0fe0610c6a80118c0b0a9cf61e7e",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 228.19999998807907,
+              "openMs": 0,
+              "modelOpenMs": 137.40000000596046,
+              "mountMs": 48.19999998807907,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 213.7000000178814,
+              "openMs": 138.59999999403954,
+              "modelOpenMs": 138.40000000596046,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 193.2999999821186,
+              "openMs": 174.7000000178814,
+              "modelOpenMs": 137.5,
+              "mountMs": 37.10000002384186,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 192.59999999403954,
+              "openMs": 169.40000000596046,
+              "modelOpenMs": 132.69999998807907,
+              "mountMs": 36.70000001788139,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 254,
+              "openMs": 171.5,
+              "modelOpenMs": 171.40000000596046,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 207.80000001192093,
+              "openMs": 0,
+              "modelOpenMs": 132.2000000178814,
+              "mountMs": 38.79999998211861,
+              "verifiedEdits": 24
+            }
+          ]
+        },
+        {
+          "engine": "tiptap",
+          "size": 5000,
+          "index": 0,
+          "seedHash": "9644655a688ec31ed16fa84c6a91f252987b3470e748211b358330ce74d83a0f",
+          "wireHash": "bf70a70ca6c6c48bc5680e1146e5d8a8310dce896f18fd832dc07fd358899c3a",
+          "jsonHash": "69eab8cca63fb4fda16f038f30c90b5589b334347bf4210912f9005ab6c32be2",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 21.80000001192093,
+              "openMs": 0,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 35.70000001788139,
+              "openMs": 40.29999998211861,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 20.599999994039536,
+              "openMs": 35.900000005960464,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 21.099999994039536,
+              "openMs": 0,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            }
+          ]
+        },
+        {
+          "engine": "fountain",
+          "size": 5000,
+          "index": 4999,
+          "seedHash": "629ec12c1f0d54287e26bf658bb9ce2f24b484fbc4fe2eee317de4c576bbecc1",
+          "wireHash": "1257fe7a0ce97e59b45d86296c33d6814886ba21558e36aee994ea593cd70730",
+          "jsonHash": "556acf2c20a5f559880a24737f9084593a3c0d54ba3c78f5c498029f7194823b",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 224.59999999403954,
+              "openMs": 0,
+              "modelOpenMs": 160.5,
+              "mountMs": 44.29999998211861,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 178.90000000596046,
+              "openMs": 142.19999998807907,
+              "modelOpenMs": 142.09999999403954,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 190.40000000596046,
+              "openMs": 186.30000001192093,
+              "modelOpenMs": 148.7000000178814,
+              "mountMs": 37.5,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 199.2000000178814,
+              "openMs": 194,
+              "modelOpenMs": 151.09999999403954,
+              "mountMs": 42.80000001192093,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 194.80000001192093,
+              "openMs": 139.89999997615814,
+              "modelOpenMs": 139.69999998807907,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 222,
+              "openMs": 0,
+              "modelOpenMs": 172.2000000178814,
+              "mountMs": 43.89999997615814,
+              "verifiedEdits": 24
+            }
+          ]
+        },
+        {
+          "engine": "tiptap",
+          "size": 5000,
+          "index": 4999,
+          "seedHash": "97a2d92e71bc49f7dfd38b26df22b851faebfc063ccc092884a7a09ffb9c66e6",
+          "wireHash": "fd919a5fdaaf12c60a5b20ee2a05f16c726beb18eaea16c23d0cd2f0a6c27ad3",
+          "jsonHash": "f0364d8409d1c20612be2a9f486da0b0f104ed12ecd032ba2eaa88e04fe5420d",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 24,
+              "openMs": 0,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 22.5,
+              "openMs": 40.70000001788139,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 18.899999976158142,
+              "openMs": 46,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 23.099999994039536,
+              "openMs": 0,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "struct-and-style",
+      "variant": "581cb87+patch-afa32069bcdc7c00deb1915457acf1566f673701",
+      "bundles": [
+        {
+          "file": "assets/index-B9jgJ8gC.js",
+          "sha256": "f3aeddb2ef7e915f3ce67118bc559496f74c799aa34ea387d7323ad1bfc0bc96"
+        }
+      ],
+      "browser": "151.0.7922.34",
+      "codec": "v1",
+      "cases": [
+        {
+          "engine": "fountain",
+          "size": 5000,
+          "index": 0,
+          "seedHash": "9bd7e63b62f471fadd63533b065de4d0675da2d51828a844646b128c4483993f",
+          "wireHash": "4b273f31f0fd3469aeefea37aac2a4ec847a98e031c37e08fb7dc34a0477d6d6",
+          "jsonHash": "51f641ea27f5561c6eb0034013ffd52fcbac0fe0610c6a80118c0b0a9cf61e7e",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 214.40000000596046,
+              "openMs": 0,
+              "modelOpenMs": 124.69999998807907,
+              "mountMs": 49.80000001192093,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 197.90000000596046,
+              "openMs": 134.40000000596046,
+              "modelOpenMs": 134.30000001192093,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 206.7999999821186,
+              "openMs": 179.7000000178814,
+              "modelOpenMs": 141.40000000596046,
+              "mountMs": 38.30000001192093,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 218,
+              "openMs": 193,
+              "modelOpenMs": 154.5,
+              "mountMs": 38.400000005960464,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 214.19999998807907,
+              "openMs": 137.59999999403954,
+              "modelOpenMs": 137.40000000596046,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 291.80000001192093,
+              "openMs": 0,
+              "modelOpenMs": 136.80000001192093,
+              "mountMs": 39,
+              "verifiedEdits": 24
+            }
+          ]
+        },
+        {
+          "engine": "tiptap",
+          "size": 5000,
+          "index": 0,
+          "seedHash": "9644655a688ec31ed16fa84c6a91f252987b3470e748211b358330ce74d83a0f",
+          "wireHash": "bf70a70ca6c6c48bc5680e1146e5d8a8310dce896f18fd832dc07fd358899c3a",
+          "jsonHash": "69eab8cca63fb4fda16f038f30c90b5589b334347bf4210912f9005ab6c32be2",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 18.80000001192093,
+              "openMs": 0,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 57.19999998807907,
+              "openMs": 73.5,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 35.099999994039536,
+              "openMs": 66.90000000596046,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 29,
+              "openMs": 0,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            }
+          ]
+        },
+        {
+          "engine": "fountain",
+          "size": 5000,
+          "index": 4999,
+          "seedHash": "629ec12c1f0d54287e26bf658bb9ce2f24b484fbc4fe2eee317de4c576bbecc1",
+          "wireHash": "1257fe7a0ce97e59b45d86296c33d6814886ba21558e36aee994ea593cd70730",
+          "jsonHash": "556acf2c20a5f559880a24737f9084593a3c0d54ba3c78f5c498029f7194823b",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 212.09999999403954,
+              "openMs": 0.09999999403953552,
+              "modelOpenMs": 226,
+              "mountMs": 42.599999994039536,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 212.60000002384186,
+              "openMs": 143.89999997615814,
+              "modelOpenMs": 143.7999999821186,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 184.90000000596046,
+              "openMs": 181.59999999403954,
+              "modelOpenMs": 145.7000000178814,
+              "mountMs": 35.79999998211861,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 222.19999998807907,
+              "openMs": 181.7000000178814,
+              "modelOpenMs": 149.2000000178814,
+              "mountMs": 32.400000005960464,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 229.59999999403954,
+              "openMs": 158.30000001192093,
+              "modelOpenMs": 158.2000000178814,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 189.09999999403954,
+              "openMs": 0,
+              "modelOpenMs": 138.90000000596046,
+              "mountMs": 39,
+              "verifiedEdits": 24
+            }
+          ]
+        },
+        {
+          "engine": "tiptap",
+          "size": 5000,
+          "index": 4999,
+          "seedHash": "97a2d92e71bc49f7dfd38b26df22b851faebfc063ccc092884a7a09ffb9c66e6",
+          "wireHash": "fd919a5fdaaf12c60a5b20ee2a05f16c726beb18eaea16c23d0cd2f0a6c27ad3",
+          "jsonHash": "f0364d8409d1c20612be2a9f486da0b0f104ed12ecd032ba2eaa88e04fe5420d",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 17.099999994039536,
+              "openMs": 0,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 21.100000023841858,
+              "openMs": 35.099999994039536,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 22.099999994039536,
+              "openMs": 42,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 28,
+              "openMs": 0,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "struct-and-style-repeat",
+      "variant": "581cb87+patch-afa32069bcdc7c00deb1915457acf1566f673701",
+      "bundles": [
+        {
+          "file": "assets/index-B9jgJ8gC.js",
+          "sha256": "f3aeddb2ef7e915f3ce67118bc559496f74c799aa34ea387d7323ad1bfc0bc96"
+        }
+      ],
+      "browser": "151.0.7922.34",
+      "codec": "v1",
+      "cases": [
+        {
+          "engine": "fountain",
+          "size": 5000,
+          "index": 0,
+          "seedHash": "9bd7e63b62f471fadd63533b065de4d0675da2d51828a844646b128c4483993f",
+          "wireHash": "4b273f31f0fd3469aeefea37aac2a4ec847a98e031c37e08fb7dc34a0477d6d6",
+          "jsonHash": "51f641ea27f5561c6eb0034013ffd52fcbac0fe0610c6a80118c0b0a9cf61e7e",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 212.40000000596046,
+              "openMs": 0,
+              "modelOpenMs": 132.7999999821186,
+              "mountMs": 38,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 197,
+              "openMs": 146.89999997615814,
+              "modelOpenMs": 146.7999999821186,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 218.09999999403954,
+              "openMs": 168.80000001192093,
+              "modelOpenMs": 130.7999999821186,
+              "mountMs": 37.900000005960464,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 195.80000001192093,
+              "openMs": 194.09999999403954,
+              "modelOpenMs": 139.40000000596046,
+              "mountMs": 54.599999994039536,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 242.89999997615814,
+              "openMs": 157.90000000596046,
+              "modelOpenMs": 157.90000000596046,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 230.5,
+              "openMs": 0,
+              "modelOpenMs": 153.5,
+              "mountMs": 44.19999998807907,
+              "verifiedEdits": 24
+            }
+          ]
+        },
+        {
+          "engine": "tiptap",
+          "size": 5000,
+          "index": 0,
+          "seedHash": "9644655a688ec31ed16fa84c6a91f252987b3470e748211b358330ce74d83a0f",
+          "wireHash": "bf70a70ca6c6c48bc5680e1146e5d8a8310dce896f18fd832dc07fd358899c3a",
+          "jsonHash": "69eab8cca63fb4fda16f038f30c90b5589b334347bf4210912f9005ab6c32be2",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 20.30000001192093,
+              "openMs": 0,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 34.400000005960464,
+              "openMs": 35.89999997615814,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 22.700000017881393,
+              "openMs": 34.599999994039536,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 17.5,
+              "openMs": 0,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            }
+          ]
+        },
+        {
+          "engine": "fountain",
+          "size": 5000,
+          "index": 4999,
+          "seedHash": "629ec12c1f0d54287e26bf658bb9ce2f24b484fbc4fe2eee317de4c576bbecc1",
+          "wireHash": "1257fe7a0ce97e59b45d86296c33d6814886ba21558e36aee994ea593cd70730",
+          "jsonHash": "556acf2c20a5f559880a24737f9084593a3c0d54ba3c78f5c498029f7194823b",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 284.60000002384186,
+              "openMs": 0,
+              "modelOpenMs": 151.89999997615814,
+              "mountMs": 33.20000001788139,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 202.7999999821186,
+              "openMs": 142.2000000178814,
+              "modelOpenMs": 142.2000000178814,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 195,
+              "openMs": 195,
+              "modelOpenMs": 158.2000000178814,
+              "mountMs": 36.69999998807907,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 204.90000000596046,
+              "openMs": 224.40000000596046,
+              "modelOpenMs": 177.90000000596046,
+              "mountMs": 46.19999998807907,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 222.09999999403954,
+              "openMs": 166.10000002384186,
+              "modelOpenMs": 166,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 379.5,
+              "openMs": 0.09999999403953552,
+              "modelOpenMs": 236.89999997615814,
+              "mountMs": 40.5,
+              "verifiedEdits": 24
+            }
+          ]
+        },
+        {
+          "engine": "tiptap",
+          "size": 5000,
+          "index": 4999,
+          "seedHash": "97a2d92e71bc49f7dfd38b26df22b851faebfc063ccc092884a7a09ffb9c66e6",
+          "wireHash": "fd919a5fdaaf12c60a5b20ee2a05f16c726beb18eaea16c23d0cd2f0a6c27ad3",
+          "jsonHash": "f0364d8409d1c20612be2a9f486da0b0f104ed12ecd032ba2eaa88e04fe5420d",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 24.5,
+              "openMs": 0.09999999403953552,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 22.19999998807907,
+              "openMs": 36,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 23.69999998807907,
+              "openMs": 37.400000005960464,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 35,
+              "openMs": 0,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "seedDecoding": [
+    {
+      "label": "seed-v1",
+      "variant": "581cb87bb4db358f4c90db2d70503a47d8ba43de",
+      "bundles": [
+        {
+          "file": "assets/index-B_V7qMhu.js",
+          "sha256": "3ae2cf57774a28f9a4ba2b240d1f9841d7d252d5164e224f2428dabcef974061"
+        }
+      ],
+      "browser": "151.0.7922.34",
+      "codec": "v1",
+      "cases": [
+        {
+          "engine": "fountain",
+          "size": 5000,
+          "index": 0,
+          "seedBytes": 7933931,
+          "seedHash": "9bd7e63b62f471fadd63533b065de4d0675da2d51828a844646b128c4483993f",
+          "wireHash": "4b273f31f0fd3469aeefea37aac2a4ec847a98e031c37e08fb7dc34a0477d6d6",
+          "jsonHash": "51f641ea27f5561c6eb0034013ffd52fcbac0fe0610c6a80118c0b0a9cf61e7e",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 212.59999999403954,
+              "openMs": 0,
+              "modelOpenMs": 131.69999998807907,
+              "mountMs": 50.099999994039536,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 198.90000000596046,
+              "openMs": 149.80000001192093,
+              "modelOpenMs": 149.7000000178814,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 211.59999999403954,
+              "openMs": 183.19999998807907,
+              "modelOpenMs": 142.80000001192093,
+              "mountMs": 40.39999997615814,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 196.39999997615814,
+              "openMs": 196.30000001192093,
+              "modelOpenMs": 159,
+              "mountMs": 37.19999998807907,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 211.39999997615814,
+              "openMs": 159.5,
+              "modelOpenMs": 159.5,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 193.19999998807907,
+              "openMs": 0,
+              "modelOpenMs": 138.2000000178814,
+              "mountMs": 38,
+              "verifiedEdits": 24
+            }
+          ]
+        },
+        {
+          "engine": "tiptap",
+          "size": 5000,
+          "index": 0,
+          "seedBytes": 275589,
+          "seedHash": "9644655a688ec31ed16fa84c6a91f252987b3470e748211b358330ce74d83a0f",
+          "wireHash": "bf70a70ca6c6c48bc5680e1146e5d8a8310dce896f18fd832dc07fd358899c3a",
+          "jsonHash": "69eab8cca63fb4fda16f038f30c90b5589b334347bf4210912f9005ab6c32be2",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 19.5,
+              "openMs": 0,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 18.599999994039536,
+              "openMs": 52,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 23.80000001192093,
+              "openMs": 37.79999998211861,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 20.400000005960464,
+              "openMs": 0,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            }
+          ]
+        },
+        {
+          "engine": "fountain",
+          "size": 5000,
+          "index": 4999,
+          "seedBytes": 7923931,
+          "seedHash": "629ec12c1f0d54287e26bf658bb9ce2f24b484fbc4fe2eee317de4c576bbecc1",
+          "wireHash": "1257fe7a0ce97e59b45d86296c33d6814886ba21558e36aee994ea593cd70730",
+          "jsonHash": "556acf2c20a5f559880a24737f9084593a3c0d54ba3c78f5c498029f7194823b",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 244.7999999821186,
+              "openMs": 0,
+              "modelOpenMs": 347,
+              "mountMs": 100.7999999821186,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 210.30000001192093,
+              "openMs": 145.5,
+              "modelOpenMs": 145.5,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 183.80000001192093,
+              "openMs": 334.2999999821186,
+              "modelOpenMs": 245.7999999821186,
+              "mountMs": 88.40000000596046,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 183.5,
+              "openMs": 173.5,
+              "modelOpenMs": 139.2999999821186,
+              "mountMs": 34.10000002384186,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 214.5,
+              "openMs": 163.60000002384186,
+              "modelOpenMs": 163.5,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 198.59999999403954,
+              "openMs": 0,
+              "modelOpenMs": 220.09999999403954,
+              "mountMs": 43.19999998807907,
+              "verifiedEdits": 24
+            }
+          ]
+        },
+        {
+          "engine": "tiptap",
+          "size": 5000,
+          "index": 4999,
+          "seedBytes": 275589,
+          "seedHash": "97a2d92e71bc49f7dfd38b26df22b851faebfc063ccc092884a7a09ffb9c66e6",
+          "wireHash": "fd919a5fdaaf12c60a5b20ee2a05f16c726beb18eaea16c23d0cd2f0a6c27ad3",
+          "jsonHash": "f0364d8409d1c20612be2a9f486da0b0f104ed12ecd032ba2eaa88e04fe5420d",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 27.399999976158142,
+              "openMs": 0,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 25.5,
+              "openMs": 37.10000002384186,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 26.5,
+              "openMs": 40.900000005960464,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 18.099999994039536,
+              "openMs": 0,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "seed-v2",
+      "variant": "581cb87bb4db358f4c90db2d70503a47d8ba43de",
+      "bundles": [
+        {
+          "file": "assets/index-B_V7qMhu.js",
+          "sha256": "3ae2cf57774a28f9a4ba2b240d1f9841d7d252d5164e224f2428dabcef974061"
+        }
+      ],
+      "browser": "151.0.7922.34",
+      "codec": "v2",
+      "cases": [
+        {
+          "engine": "fountain",
+          "size": 5000,
+          "index": 0,
+          "seedBytes": 7109001,
+          "seedHash": "e5ee31765b00ba85b5dbe39f450551e5c8f4173d0657deaebd73df3249fc60b7",
+          "wireHash": "4b273f31f0fd3469aeefea37aac2a4ec847a98e031c37e08fb7dc34a0477d6d6",
+          "jsonHash": "51f641ea27f5561c6eb0034013ffd52fcbac0fe0610c6a80118c0b0a9cf61e7e",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 206.40000000596046,
+              "openMs": 0,
+              "modelOpenMs": 188.60000002384186,
+              "mountMs": 56.89999997615814,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 176.89999997615814,
+              "openMs": 169,
+              "modelOpenMs": 168.69999998807907,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 184,
+              "openMs": 235.5,
+              "modelOpenMs": 182.69999998807907,
+              "mountMs": 52.80000001192093,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 184.5,
+              "openMs": 201.2999999821186,
+              "modelOpenMs": 157.7999999821186,
+              "mountMs": 43.5,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 192.80000001192093,
+              "openMs": 165.7999999821186,
+              "modelOpenMs": 165.5,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 170.2999999821186,
+              "openMs": 0,
+              "modelOpenMs": 157.09999999403954,
+              "mountMs": 72.10000002384186,
+              "verifiedEdits": 24
+            }
+          ]
+        },
+        {
+          "engine": "tiptap",
+          "size": 5000,
+          "index": 0,
+          "seedBytes": 178932,
+          "seedHash": "fbc2d147c279138e443ca5fa9776387efb020ed58103b43023f8edcfd13575a6",
+          "wireHash": "bf70a70ca6c6c48bc5680e1146e5d8a8310dce896f18fd832dc07fd358899c3a",
+          "jsonHash": "69eab8cca63fb4fda16f038f30c90b5589b334347bf4210912f9005ab6c32be2",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 27.900000005960464,
+              "openMs": 0,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 25.30000001192093,
+              "openMs": 49.30000001192093,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 19.400000005960464,
+              "openMs": 40.599999994039536,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 19,
+              "openMs": 0,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            }
+          ]
+        },
+        {
+          "engine": "fountain",
+          "size": 5000,
+          "index": 4999,
+          "seedBytes": 7089001,
+          "seedHash": "5a9a81bc5534ed96df028598155403bb25795aa7fd28f3b25fabaf3355a74a64",
+          "wireHash": "1257fe7a0ce97e59b45d86296c33d6814886ba21558e36aee994ea593cd70730",
+          "jsonHash": "556acf2c20a5f559880a24737f9084593a3c0d54ba3c78f5c498029f7194823b",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 146.30000001192093,
+              "openMs": 0,
+              "modelOpenMs": 153.80000001192093,
+              "mountMs": 40.79999998211861,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 174,
+              "openMs": 173.10000002384186,
+              "modelOpenMs": 172.90000000596046,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 250,
+              "openMs": 216.2999999821186,
+              "modelOpenMs": 181.69999998807907,
+              "mountMs": 34.19999998807907,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 149.5,
+              "openMs": 189.60000002384186,
+              "modelOpenMs": 157.5,
+              "mountMs": 32,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "model",
+              "seedApplyMs": 166.7000000178814,
+              "openMs": 162.69999998807907,
+              "modelOpenMs": 162.69999998807907,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 156.80000001192093,
+              "openMs": 0,
+              "modelOpenMs": 164.90000000596046,
+              "mountMs": 33.39999997615814,
+              "verifiedEdits": 24
+            }
+          ]
+        },
+        {
+          "engine": "tiptap",
+          "size": 5000,
+          "index": 4999,
+          "seedBytes": 178932,
+          "seedHash": "a93cf4144579006d64d0096f44d6da9909aa0dce15af14a5d1b69cff2a3bd542",
+          "wireHash": "fd919a5fdaaf12c60a5b20ee2a05f16c726beb18eaea16c23d0cd2f0a6c27ad3",
+          "jsonHash": "f0364d8409d1c20612be2a9f486da0b0f104ed12ecd032ba2eaa88e04fe5420d",
+          "trials": [
+            {
+              "mode": "raw",
+              "seedApplyMs": 26.100000023841858,
+              "openMs": 0,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 18.899999976158142,
+              "openMs": 40.80000001192093,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "mounted",
+              "seedApplyMs": 19.600000023841858,
+              "openMs": 38,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            },
+            {
+              "mode": "raw",
+              "seedApplyMs": 23,
+              "openMs": 0,
+              "modelOpenMs": 0,
+              "mountMs": 0,
+              "verifiedEdits": 24
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

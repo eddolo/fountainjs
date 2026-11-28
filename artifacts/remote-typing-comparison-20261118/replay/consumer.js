@@ -12,14 +12,14 @@ const index = Number(params.get('index'));
 const mode = params.get('mode');
 const doc = new Y.Doc();
 const mount = document.querySelector('main');
-let editor, view, activeSample;
+let editor, view, activeSample, modelOpenMs = 0, mountMs = 0;
 const updates = [];
 const content = { type: 'doc', content: Array.from({ length: size }, (_, i) => ({
   type: 'paragraph', content: [{ type: 'text', text: 'Paragraph ' + i }],
 })) };
 const seed = mode === 'write' ? null : new Uint8Array(await (await fetch('/capture/seed')).arrayBuffer());
 const seedStart = performance.now();
-if (seed) Y.applyUpdate(doc, seed);
+if (seed) (params.get('codec') === 'v2' ? Y.applyUpdateV2 : Y.applyUpdate)(doc, seed);
 const seedApplyMs = performance.now() - seedStart;
 
 function openEditor(withView) {
@@ -30,12 +30,16 @@ function openEditor(withView) {
     if (mode === 'write') editor.commands.setContent(content);
     return;
   }
+  const modelStart = performance.now();
   const kit = composeExtensions([...StarterKit.extensions.filter(e => e.name !== 'history'),
     createYjsCollaborationExtension({ document: doc, user: { id: mode, name: mode, color: '#5566aa' } })]);
   editor = createEditor({ schema: kit.schema, plugins: kit.plugins, ...(mode === 'write' ? { content } : {}) });
+  modelOpenMs = performance.now() - modelStart;
   if (withView) {
     editor.subscribe(() => { if (activeSample) activeSample.starts.push(performance.now()); });
+    const mountStart = performance.now();
     view = new EditorView(mount, editor);
+    mountMs = performance.now() - mountStart;
     editor.subscribe(() => { if (activeSample) activeSample.ends.push(performance.now()); });
   }
 }
@@ -79,6 +83,6 @@ window.study = {
     }
     const vector = bytes(Y.encodeStateVector(doc));
     if (mode === 'raw') openEditor(true);
-    return { samples, vector, seedApplyMs, openMs, json: editor.getJSON(), visibility: document.visibilityState };
+    return { samples, vector, seedApplyMs, openMs, modelOpenMs, mountMs, json: editor.getJSON(), visibility: document.visibilityState };
   },
 };

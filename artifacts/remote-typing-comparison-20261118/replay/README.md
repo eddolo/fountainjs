@@ -21,6 +21,52 @@ The Fountain seed decoded to 145,008 Yjs Item records, including 55,000 under th
 
 In four fresh mounted receivers per engine, applying the full seed to an empty Y.Doc took 167–214 ms for Fountain and 18–22 ms for Tiptap. Constructing the editor and attaching its view then took 154–193 ms for Fountain and 32–36 ms for Tiptap. The payload was already in memory, and browser layout or paint could continue afterward. [Fresh-open observations](fresh-open/report.json).
 
+### Cold-open profile on `581cb87`
+
+The replay now times Fountain model construction, including extension
+composition and room attachment, separately from the EditorView constructor.
+In the first four mounted 5,000-paragraph receivers the median times were
+207.8 ms to apply the saved update, 151.7 ms to construct the model and
+40.3 ms to construct the view. Later controls varied. These timings exclude
+the fetch, browser paint and hosted transport.
+
+Two Chromium model-only profiles sampled 150–158 ms inclusive in the
+canonical read, including 69–74 ms in retained node projection and
+41–43 ms in text projection. An experiment reduced intermediate metadata
+collections, reused cycle traversal state and reused validated text styles.
+Its median model-only time ranged from 140.6 to 152.3 ms across two runs.
+The three exact-build controls ranged from 140.9 to 164.5 ms. Mounted
+results also overlapped, so the changes were dropped. [Experiment diff](room-projection-experiment.patch).
+
+The next comparison converted only the saved seeds from Yjs V1 to V2.
+Both codecs used the same browser bundle, source documents and 24 original
+V1 keystroke updates. Each row shows the median across four mounted
+receivers in Chromium 151 with Tiptap 2.27.3 and Yjs 13.6.32.
+
+| Editor | Saved seed bytes, V1 → V2 | Apply saved seed, V1 → V2 | Construct mounted editor, V1 → V2 |
+| --- | ---: | ---: | ---: |
+| Fountain `581cb87` | 7.92–7.93 MB → 7.09–7.11 MB | 190.1 → 184.3 ms | 189.8 → 208.8 ms |
+| Tiptap 2.27.3 | 275,589 → 178,932 | 24.7 → 19.5 ms | 39.3 → 40.7 ms |
+
+All receivers matched the final document and Yjs state vector. Fresh
+writers on `581cb87` also produced 7,933,931-byte Fountain seeds in both edit
+positions. For these fixtures V2 saves about 10% of Fountain's raw seed
+bytes. The decode samples overlap and the underlying number of retained
+records remains the same. Fountain still reads and writes its existing
+room format. [Samples and exact bundle fingerprints](cold-room-results.json).
+
+To repeat the codec comparison, set `FOUNTAIN_REPLAY_PACKAGE` to the full
+`581cb87` commit, set `FOUNTAIN_REPLAY_DIST` to its built package and set
+`FOUNTAIN_REPLAY_INPUT` to the extracted `parent-a/captures` directory.
+Run each codec in a fresh output directory.
+
+```powershell
+$env:FOUNTAIN_REPLAY_SEED_CODEC = 'v1'
+node run.mjs seed-v1 5000
+$env:FOUNTAIN_REPLAY_SEED_CODEC = 'v2'
+node run.mjs seed-v2 5000
+```
+
 ## Verification and experiment decision
 
 A native Chromium writer typed 24 characters into the first or last paragraph. Each engine generated its own seed and incremental updates. Within an engine, every receiver in the four ordered comparisons consumed byte-identical inputs. The first three updates in each receiver warmed it up. The runner checks every mounted DOM edit, every live editor model edit, complete final JSON equality and exact Yjs state-vector equality. It attaches a full editor to the raw Yjs receiver after timing to verify that the resulting state can be opened.

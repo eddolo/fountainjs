@@ -4,6 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { chromium } from '@playwright/test';
 import { build, preview } from 'vite';
+import { convertUpdateFormatV1ToV2 } from 'yjs';
 
 const out = resolve(process.argv[2]);
 await mkdir(out);
@@ -11,6 +12,8 @@ const sizes = process.argv.slice(3).map(Number);
 assert.ok(sizes.length && sizes.every(n => Number.isSafeInteger(n) && n >= 2));
 const variant = process.env.FOUNTAIN_REPLAY_PACKAGE ?? 'fountain-remote-candidate';
 const dist = process.env.FOUNTAIN_REPLAY_DIST;
+const codec = process.env.FOUNTAIN_REPLAY_SEED_CODEC ?? 'v1';
+assert.ok(codec === 'v1' || codec === 'v2' && process.env.FOUNTAIN_REPLAY_INPUT, 'V2 needs a recorded V1 seed.');
 assert.ok(!dist || process.env.FOUNTAIN_REPLAY_PACKAGE, 'Identify the local Fountain build with FOUNTAIN_REPLAY_PACKAGE.');
 const alias = dist ? {
   'fountainjs-editor/yjs': resolve(dist, 'yjs.js'),
@@ -41,7 +44,7 @@ async function open(engine, size, index, mode) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
   page.on('pageerror', e => errors.push(String(e)));
-  await page.goto('http://127.0.0.1:43195/?' + new URLSearchParams({ engine, size, index, mode }));
+  await page.goto('http://127.0.0.1:43195/?' + new URLSearchParams({ engine, size, index, mode, codec }));
   await page.waitForFunction(() => !!window.study);
   return { context, page };
 }
@@ -72,7 +75,8 @@ try {
       await writeFile(resolve(out,'captures',key+'.bin'),seed);
       await writeFile(resolve(out,'captures',key+'.json'),JSON.stringify(captured));
     }
-    const group = { engine, size, index, seedHash: hash(seed), wireHash: hash(JSON.stringify(captured.updates)),
+    if (codec === 'v2') seed = convertUpdateFormatV1ToV2(seed);
+    const group = { engine, size, index, seedBytes: seed.byteLength, seedHash: hash(seed), wireHash: hash(JSON.stringify(captured.updates)),
       jsonHash: hash(JSON.stringify(captured.json)), wireBytes: captured.updates.map(a=>a.length), trials: [] };
     cases.push(group);
     const modes = engine === 'fountain' ? ['raw', 'model', 'mounted'] : ['raw', 'mounted'];
@@ -86,7 +90,8 @@ try {
         if (engine === 'fountain' && mode === 'mounted') {
           assert.ok(result.samples.every(s => s.notifications > 0 && s.viewSubscriberMs <= s.applyMs + 0.01));
         }
-        group.trials.push({ mode, seedApplyMs:result.seedApplyMs, openMs:result.openMs, samples: result.samples });
+        group.trials.push({ mode, seedApplyMs:result.seedApplyMs, openMs:result.openMs,
+          modelOpenMs:result.modelOpenMs, mountMs:result.mountMs, samples: result.samples });
         if (mode === 'mounted' && group.trials.filter(t=>t.mode==='mounted').length === 1) {
           await page.locator('[contenteditable=true] > p').nth(index).scrollIntoViewIfNeeded();
           await page.screenshot({ path: resolve(out, key+'.png'), caret:'initial' });
@@ -97,7 +102,7 @@ try {
   }
   assert.deepEqual(errors, []);
 } finally {
-  await writeFile(resolve(out, 'report.json'), JSON.stringify({ variant, bundles, date:new Date().toISOString(),
+  await writeFile(resolve(out, 'report.json'), JSON.stringify({ variant, codec, bundles, date:new Date().toISOString(),
     browser:browser.version(), warmupPerTrial:3, word, cases, errors }, null, 2));
   await browser.close();
   await server.close();

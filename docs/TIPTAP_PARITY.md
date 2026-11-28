@@ -19,6 +19,13 @@ comparison records 34.0 ms for Fountain after two baselines at 43.1 and
 44.4 ms. Fresh-room opening and production collaboration checks stay open.
 [Live comparison and build fingerprints](../artifacts/remote-typing-comparison-20261118/README.md#incremental-projection-on-the-writer).
 
+The 5,000-paragraph room-opening profile isolates the work of restoring the
+saved Yjs update, building the Fountain model and mounting the view. The
+retained projection experiment produced overlapping control timings. An
+isolated V2 encoding trial reduced the saved update by about 10% while
+leaving the large decode and opening gap unresolved. [Cold-open profile, replay
+commands and room fingerprints](../artifacts/remote-typing-comparison-20261118/replay/README.md#cold-open-profile-on-581cb87).
+
 Native mode retention (2026-11-17): the real GitLab integration keeps the same
 owned model/history across unchanged source mode, with hidden view/listener/menu
 cleanup and context/host-option revalidation. The recorded matched pair passes

@@ -1,0 +1,124 @@
+diff --git a/src/yjs/retained-nodes.ts b/src/yjs/retained-nodes.ts
+index 57fc6d9..3e241e8 100644
+--- a/src/yjs/retained-nodes.ts
++++ b/src/yjs/retained-nodes.ts
+@@ -406,20 +406,21 @@ export class RetainedNodeStore {
+   }
+ 
+   private value(record: Y.Map<unknown>): RetainedNodeValue {
+-    const type = record.get('type'), attrs: Attributes = Object.create(null);
+-    if (typeof type !== 'string' || !type.length || !key(type) || record.size > 1_005
++    const type = record.get('type'), names = [...record.keys()];
++    if (typeof type !== 'string' || !type.length || !key(type) || names.length > 1_005
+       || record.has('deleted') && typeof record.get('deleted') !== 'boolean') throw new Error('Invalid retained node metadata.');
+     // Y.Map key iteration can reflect each peer's arrival order. Metadata
+     // projection needs one portable order for equality/fingerprint consumers.
+-    for (const [name, entry] of [...record].sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)) {
++    let attrs: Attributes | undefined;
++    for (const name of names.sort()) {
+       if (name === 'type' || name === 'children' || name === 'deleted' || name === 'marks' || name === 'textLayout') continue;
+       if (!name.startsWith('attr:')) throw new Error('Unknown retained node metadata.');
+-      attrs[retainedKeyName(name.slice(5))] = decode(entry);
++      (attrs ??= Object.create(null))[retainedKeyName(name.slice(5))] = decode(record.get(name));
+     }
+     const marks = record.get('marks');
+     const decodedMarks = marks === undefined ? undefined : decode(marks);
+     if (decodedMarks !== undefined && !Array.isArray(decodedMarks)) throw new Error('Invalid retained node marks.');
+-    return { type, ...(Object.keys(attrs).length ? { attrs } : {}),
++    return { type, ...(attrs ? { attrs } : {}),
+       ...(decodedMarks === undefined ? {} : { marks: decodedMarks as unknown as readonly MarkJSON[] }),
+       ...(record.has('textLayout') ? { textLayout: this.layout(type, record.get('textLayout')) } : {}) };
+   }
+@@ -461,27 +462,28 @@ export class RetainedNodeStore {
+       placements.set(nodeId, placement);
+       parents.set(nodeId, placement.parent);
+     }
+-    const completed = new Set<string>();
++    const path: string[] = [], depths = new Map<string, number>();
+     for (const nodeId of alive) {
+-      const path: string[] = [], local = new Map<string, number>();
+       let current: string | undefined = nodeId;
+-      while (current && current !== ROOT && !completed.has(current)) {
+-        const repeated = local.get(current);
+-        if (repeated !== undefined) {
+-          const chosen = path.slice(repeated).sort().at(-1)!;
++      while (current && current !== ROOT) {
++        const depth = depths.get(current);
++        if (depth === -1) break;
++        if (depth !== undefined) {
++          const chosen = path.slice(depth).sort().at(-1)!;
+           parents.set(chosen, ROOT); lifted.add(chosen); issues.push({ kind: 'cycle-lifted', id: chosen }); break;
+         }
+-        local.set(current, path.length); path.push(current); current = parents.get(current);
++        depths.set(current, path.length); path.push(current); current = parents.get(current);
+       }
+-      path.forEach(entry => completed.add(entry));
++      for (const entry of path) depths.set(entry, -1);
++      path.length = 0;
+     }
+     const visited = new Set<string>();
+     const visit = (nodeId: string, depth = 0): RetainedNodeProjection => {
+       if (depth > 100 || visited.has(nodeId)) throw new Error('Invalid retained node depth or duplicate ownership.');
+       visited.add(nodeId);
+-      const children: string[] = [], seen = new Set<string>();
+       const record = recordFor(nodeId), array = nodeId === ROOT ? this.rootChildren : record.get('children');
+       if (!(array instanceof Y.Array)) throw new Error('Invalid retained children.');
++      const children: string[] = [], seen = new Set<string>();
+       // Projection is a synchronous read. Pool bounds were checked at entry;
+       // validate every reference/record without rescanning global map sizes.
+       let displacedChild = false;
+diff --git a/src/yjs/retained-text.ts b/src/yjs/retained-text.ts
+index ba277bd..ede3bf0 100644
+--- a/src/yjs/retained-text.ts
++++ b/src/yjs/retained-text.ts
+@@ -73,7 +73,8 @@ export interface RetainedTextSeed {
+   readonly runs: readonly RetainedTextRun[];
+ }
+ 
+-const styleEncoding = (value: Readonly<Record<string, string>>) => JSON.stringify(Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)));
++const orderedFields = (value: Readonly<Record<string, string>>) => Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]));
++const styleEncoding = (value: Readonly<Record<string, string>>) => JSON.stringify(orderedFields(value));
+ 
+ interface StreamRead {
+   readonly text: Y.Text;
+@@ -86,7 +87,7 @@ interface TextRead {
+ }
+ 
+ interface DecodedFormatCache {
+-  previous?: { client: number; style: number; raw: Record<string, unknown>; value: Record<string, string> };
++  previous?: { client: number; style: number; raw: Record<string, unknown>; value: Readonly<Record<string, string>> };
+ }
+ 
+ function validId(value: unknown): value is string {
+@@ -126,7 +127,7 @@ function decodeFields(raw: Record<string, unknown>): Record<string, string | nul
+   })), true);
+ }
+ 
+-function decodeAttributes(value: unknown, lookup: (client: number, clock: number) => Readonly<Record<string, string>>, cache?: DecodedFormatCache): Record<string, string> {
++function decodeAttributes(value: unknown, lookup: (client: number, clock: number) => Readonly<Record<string, string>>, cache?: DecodedFormatCache): Readonly<Record<string, string>> {
+   if (value === undefined) throw new Error('Missing retained format provenance.');
+   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Invalid retained text attributes.');
+   const raw = value as Record<string, unknown>, provenance = raw[PROVENANCE];
+@@ -136,10 +137,12 @@ function decodeAttributes(value: unknown, lookup: (client: number, clock: number
+   if (previous && previous.client === provenance[0] && previous.style === provenance[2] && keys.length === Object.keys(previous.raw).length
+     && keys.every(key => key === PROVENANCE || Object.hasOwn(previous.raw, key) && raw[key] === previous.raw[key])) return previous.value;
+   const original = lookup(provenance[0], provenance[2]);
++  // A run with no explicit overrides already has a validated, canonical style.
++  if (keys.length === 1 && keys[0] === PROVENANCE) return original;
+   const current = decodeFields(raw);
+   const result = { ...original };
+   for (const [key, entry] of Object.entries(current)) { if (entry === null) delete result[key]; else result[key] = entry; }
+-  const decoded = Object.fromEntries(Object.entries(result).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
++  const decoded = orderedFields(result);
+   if (cache) cache.previous = { client: provenance[0], style: provenance[2], raw, value: decoded };
+   return decoded;
+ }
+@@ -194,7 +197,7 @@ export class RetainedTextStore {
+     if (typeof encoded !== 'string' || encoded.length > MAX_PROVENANCE) throw new Error('Missing retained format provenance definition.');
+     if (cached?.encoded === encoded) return cached.value;
+     const value = JSON.parse(encoded); validateRetainedTextFormat(value);
+-    const result = Object.freeze(attributes(value) as Record<string, string>);
++    const result = Object.freeze(orderedFields(value));
+     this.decodedStyles.set(key, { encoded, value: result }); return result;
+   };
+ 
