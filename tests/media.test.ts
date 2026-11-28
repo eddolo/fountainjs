@@ -249,6 +249,50 @@ describe('first-party production media extension', () => {
     view.destroy();
   });
 
+  it('retains native media and load status while refreshing author-only controls', () => {
+    const editor = createEditor({ schema: StarterKit.schema, content: { type: 'doc', content: [
+      { type: 'audio', attrs: { src: '/broken-audio.mp3' } },
+      { type: 'video', attrs: { src: '/mode-video.webm' } },
+      { type: 'file_attachment', attrs: { src: '/report.pdf', name: 'Report.pdf' } },
+      { type: 'embed', attrs: { src: 'https://www.youtube-nocookie.com/embed/abcdefghijk', provider: 'youtube', title: 'Mode preview' } },
+    ] } });
+    const host = document.createElement('div');
+    document.body.append(host);
+    const view = new EditorView(host, editor);
+    try {
+      const audio = view.dom.querySelector('audio')!;
+      const video = view.dom.querySelector('video')!;
+      const retry = audio.closest('figure')!.querySelector('button')!;
+      const fileAction = () => view.dom.querySelector('.fountain-file__select');
+      const projection = () => view.dom.querySelector('iframe');
+      audio.dispatchEvent(new Event('error'));
+      audio.currentTime = 1.25;
+      video.currentTime = 0.75;
+      expect(retry.hidden).toBe(false);
+      expect(projection()?.hasAttribute('srcdoc')).toBe(true);
+      expect(fileAction()).not.toBeNull();
+      editor.setEditable(false);
+      expect(view.dom.querySelector('audio')).toBe(audio);
+      expect(view.dom.querySelector('video')).toBe(video);
+      expect(audio.currentTime).toBe(1.25);
+      expect(video.currentTime).toBe(0.75);
+      expect(audio.closest('figure')?.getAttribute('data-fountain-media-error')).toBe('true');
+      expect(retry.hidden).toBe(true);
+      expect(fileAction()).toBeNull();
+      expect(projection()?.hasAttribute('srcdoc')).toBe(false);
+      editor.setEditable(true);
+      expect(view.dom.querySelector('audio')).toBe(audio);
+      expect(view.dom.querySelector('video')).toBe(video);
+      expect(retry.hidden).toBe(false);
+      expect(fileAction()).not.toBeNull();
+      expect(projection()?.hasAttribute('srcdoc')).toBe(true);
+    } finally {
+      view.destroy();
+      editor.destroy();
+      host.remove();
+    }
+  });
+
   it('maps asset uploads through concurrent edits and reports observable progress', async () => {
     let resolve!: (value: { src: string; caption: string }) => void;
     const uploaded = new Promise<{ src: string; caption: string }>((accept) => { resolve = accept; });

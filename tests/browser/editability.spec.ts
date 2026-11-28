@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { readDocumentDOMText } from './document-dom-text';
 
 test.use({ video: 'on', trace: 'on' });
@@ -52,6 +52,68 @@ test('changes interaction mode without replacing the editor or consuming documen
     scope: 'Native keyboard use of source-served browser fixture; task/custom controls and history verified. Not real GitLab, backend authorization, physical IME or AT certification.',
     blockedEditing: true, historyRetained: true, viewRetained: true, errors }, null, 2));
   expect(errors).toEqual([]);
+});
+
+test('keeps the native media playhead and error status when changing editor mode', async ({ page, browserName }, info) => {
+  const clip = await readFile(new URL('../fixtures/directus-motion.webm', import.meta.url));
+  await page.route('**/mode-clip.webm', route => {
+    const range = /^bytes=(\d+)-(\d*)$/u.exec(route.request().headers().range ?? '');
+    if (!range) return route.fulfill({ contentType: 'video/webm', body: clip });
+    const start = Number(range[1]);
+    const end = Math.min(range[2] ? Number(range[2]) : clip.length - 1, clip.length - 1);
+    if (start > end) return route.fulfill({ status: 416, headers: { 'content-range': `bytes */${clip.length}` } });
+    return route.fulfill({ status: 206, contentType: 'video/webm', body: clip.subarray(start, end + 1), headers: {
+      'accept-ranges': 'bytes', 'content-range': `bytes ${start}-${end}/${clip.length}`,
+    } });
+  });
+  await page.route('**/unavailable-audio.mp3', route => route.abort());
+  await page.goto('/browser-tests.html?fixture=media-mode');
+  const surface = page.getByRole('textbox', { name: 'Browser contract editor' });
+  const videoFigure = surface.locator('.fountain-media--video');
+  const audioFigure = surface.locator('.fountain-media--audio');
+  const video = videoFigure.locator('video');
+  const audio = audioFigure.locator('audio');
+  const retry = audioFigure.getByRole('button', { name: 'Retry', exact: true });
+  const audioStatus = audioFigure.getByRole('status');
+  const model = page.getByLabel('Document JSON', { exact: true });
+  const saved = await model.textContent();
+  await expect.poll(() => video.evaluate((player: HTMLVideoElement) => player.readyState >= 1 || player.error !== null)).toBe(true);
+  const decodeError = await video.evaluate((player: HTMLVideoElement) => player.error?.code ?? null);
+  const unavailableDecoder = browserName === 'webkit' && process.platform === 'win32' && decodeError === 4;
+  if (unavailableDecoder) {
+    info.annotations.push({ type: 'media backend', description: 'Windows WebKit could not decode the clip in a native player. Element identity and error state are still verified.' });
+    await expect(videoFigure.getByRole('status')).toBeVisible();
+  } else {
+    expect(decodeError).toBeNull();
+    await expect(video).toHaveJSProperty('duration', 2);
+    await video.evaluate((player: HTMLVideoElement) => { player.currentTime = 0.75; });
+    await expect.poll(() => video.evaluate((player: HTMLVideoElement) => player.seeking)).toBe(false);
+    await expect(video).toHaveJSProperty('currentTime', 0.75);
+  }
+  const videoElement = await video.elementHandle();
+  const audioElement = await audio.elementHandle();
+  await expect(audioStatus).toBeVisible();
+  await expect(retry).toBeVisible();
+
+  await page.getByRole('button', { name: 'Switch to read-only' }).click();
+  await expect(surface).toHaveAttribute('aria-readonly', 'true');
+  expect(await video.evaluate((player, original) => player === original, videoElement)).toBe(true);
+  expect(await audio.evaluate((player, original) => player === original, audioElement)).toBe(true);
+  if (!unavailableDecoder) await expect(video).toHaveJSProperty('currentTime', 0.75);
+  else await expect(videoFigure.getByRole('status')).toBeVisible();
+  await expect(audioStatus).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  await surface.screenshot({ path: info.outputPath('media-reader-mode.png'), caret: 'initial' });
+
+  await page.getByRole('button', { name: 'Switch to editing' }).click();
+  expect(await video.evaluate((player, original) => player === original, videoElement)).toBe(true);
+  if (!unavailableDecoder) await expect(video).toHaveJSProperty('currentTime', 0.75);
+  else await expect(videoFigure.getByRole('status')).toBeVisible();
+  await expect(retry).toBeVisible();
+  expect(await model.textContent()).toBe(saved);
+  await writeFile(info.outputPath('media-mode.json'), JSON.stringify({ browserName, decodeError,
+    nativeElementsRetained: true, playheadSeconds: unavailableDecoder ? null : 0.75, audioErrorRetained: true,
+  }, null, 2));
 });
 
 test('a host rejection keeps widget edits pending and preserves the native input focus', async ({ page }, info) => {

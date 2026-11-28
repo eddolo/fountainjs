@@ -347,6 +347,12 @@ class MediaNodeView implements NodeViewLike {
     return true;
   }
 
+  updateEditable(editable: boolean): boolean {
+    if (!(this.interactive instanceof HTMLMediaElement)) return false;
+    this.retry.hidden = !editable;
+    return true;
+  }
+
   selectNode(): void { this.dom.dataset.fountainMediaSelected = 'true'; }
   deselectNode(): void { delete this.dom.dataset.fountainMediaSelected; }
 

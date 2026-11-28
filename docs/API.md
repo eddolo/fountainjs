@@ -2073,7 +2073,9 @@ insertion. `getActiveMedia`, `setMediaAttributes`, `setEmbed`, and `deleteMedia`
 operate on a `NodeSelection` or explicit path. `createMediaNode` validates a
 node without dispatching. Native controls remain interactive inside the atomic
 NodeView; the outer node/caption remains selectable. Audio/video load failures
-expose an accessible status and host-visible retry. File cards use safe new-tab
+expose an accessible status and host-visible retry. Switching editor modes
+keeps the native audio/video element, its seek position and load status.
+Retry is available in editing mode. File cards use safe new-tab
 link semantics and human-readable byte metadata. In an editable DOM view they
 also provide a `Select attachment` action so a host toolbar can expose
 `setMediaAttributes` and `deleteMedia` without asking users to discover atomic
