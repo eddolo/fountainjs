@@ -14,7 +14,7 @@ function DemoGallery() {
     <main className="demos-site">
       <SiteHeader page="Demos"><a className="site-section-link" href="#boundaries">Boundaries</a></SiteHeader>
 
-      <section className="workflow-discovery" aria-label="Real-world workflow demos"><div><h2>FountainJS in real products</h2><p>Try the GitLab editor integration and compare saved issues, merge requests and wikis.</p></div><div className="workflow-discovery-actions"><a href="./gitlab.html">Explore the GitLab integration ↗</a><a href="./workflows.html">Explore product workflows ↗</a></div></section>
+      <section className="workflow-discovery" aria-label="Real-world workflow demos"><div><h2>FountainJS in real products</h2><p>Compare saved issues and wikis in GitLab, HTML fields in Directus, and collaborative documents in Outline.</p></div><div className="workflow-discovery-actions"><a href="./gitlab.html">Explore the GitLab integration ↗</a><a href="./workflows.html">Explore product workflows ↗</a></div></section>
 
       <section className="demos-hero">
         <div className="workflow-discovery"><div><h2>Try your own documents.</h2><p>Import files locally, inspect conversion warnings, edit and reopen an export.</p></div><a href="./conversion-lab.html">Open the conversion lab ↗</a></div>

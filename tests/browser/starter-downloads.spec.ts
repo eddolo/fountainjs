@@ -91,6 +91,51 @@ test('opens the GitLab showcase, compares saved records and edits the native com
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
 });
 
+test('opens the Outline showcase and serves evidence from one exact build', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('./demos.html');
+  await page.getByRole('link', { name: 'Explore product workflows' }).click();
+  const products = page.getByRole('region', { name: 'Reference integrations' });
+  await expect(products.getByRole('heading', { level: 2 })).toHaveCount(3);
+  await products.getByRole('link', { name: 'Explore the Outline integration' }).click();
+  await expect(page).toHaveURL(/\/outline\.html$/);
+  await expect(page.getByRole('heading', { name: 'FountainJS inside Outline' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Compare the captures' })).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(page.getByRole('complementary', { name: 'Website build information' })).toBeVisible();
+  await expect.poll(() => page.locator('.outline-cover img').evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1280);
+  await page.screenshot({ path: info.outputPath('outline-showcase-desktop.png') });
+
+  await page.getByRole('link', { name: 'Compare the captures' }).click();
+  const capture = page.getByRole('link', { name: 'Open the current Outline capture at full size' }).locator('img');
+  await expect(capture).toHaveAttribute('alt', /FountainJS inside Outline/);
+  await page.getByRole('button', { name: 'Stock after rollback' }).click();
+  await expect(capture).toHaveAttribute('alt', /stock editor reopened/);
+  await expect.poll(() => capture.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1280);
+
+  const download = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Download the exact build manifest and receipt index' }).click();
+  const manifest = JSON.parse(await readFile((await (await download).path())!, 'utf8'));
+  expect(manifest.passed).toBe(true);
+  expect(manifest.journeys).toHaveLength(11);
+  const evidence = await page.getByRole('table').getByRole('link').all();
+  expect(evidence).toHaveLength(11);
+  for (const [index, link] of evidence.entries()) {
+    const response = await page.request.get(new URL((await link.getAttribute('href'))!, page.url()).href);
+    expect(response.ok()).toBe(true);
+    const receipt = await response.json();
+    expect(receipt.candidate).toEqual(manifest.candidate);
+    expect(receipt.engine).toBe(manifest.journeys[index].engine);
+    expect(receipt.rollback.structuredContentUnchanged).toBe(true);
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('heading', { name: 'FountainJS inside Outline' }).scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
+  await page.screenshot({ path: info.outputPath('outline-showcase-mobile.png') });
+  await page.getByRole('link', { name: 'Back to workflow lab' }).click();
+  await expect(page).toHaveURL(/\/workflows\.html$/);
+});
+
 test('downloads complete standalone projects from the developer guide', async ({ page }, info) => {
   const publishedStarter = JSON.parse(await readFile('examples/starters/published-version.json', 'utf8'));
   const hiddenAssets = new Set<string>();
