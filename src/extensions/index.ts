@@ -47,12 +47,14 @@ import { LinkBehaviorExtension } from './link-behavior';
 import { MediaExtension } from './media';
 import { composeExtensions, defineExtension } from './extension';
 import { TextStyleExtension } from '../text-style';
+import { setInlineDirection } from './inline-direction';
 
 export * from './extension';
 export * from './html-containers';
 export * from './html-comments';
 export * from './html-flow';
 export * from './html-anchors';
+export * from './inline-direction';
 export * from './command-manager';
 export * from './math';
 export * from './lean';
@@ -126,6 +128,7 @@ export const CoreExtension = defineExtension({
   commands: {
     ...coreCommands,
     ...structureCommands,
+    setInlineDirection,
     ...(TextStyleExtension.commands ?? {}),
     mergeTableCells: tableCommands.mergeTableCells,
     splitTableCell: tableCommands.splitTableCell,

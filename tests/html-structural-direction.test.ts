@@ -9,8 +9,41 @@ import { composeExtensions, CoreExtension, Plugin, Selection, toggleList } from 
 import { createYjsCollaborationExtension } from '../src/yjs';
 import { containedTextDirection } from '../src/core/first-strong-direction';
 import { createSharedDirectionIndex } from '../src/core/shared-direction-index';
+import { getActiveInlineDirection, RangeSelection, setInlineDirection, textPointToPosition } from '../src';
 
 const schema = new Schema(CoreSchemaSpec);
+
+it('authors inline isolation without deleting or reordering selected characters', () => {
+  const content = ServerHTMLImporter.parse('<p>read <strong>ABC</strong>-17 now</p><p>next</p>', schema).toJSON();
+  const editor = createEditor({ schema: CoreSchemaSpec, content, plugins: [createHistoryPlugin()] });
+  try {
+    const position = (path: number[], offset: number) => textPointToPosition(editor.state.doc, path, offset);
+    const from = position([0, 1], 0), to = position([0, 2], 3);
+    editor.dispatch(editor.createTransaction().setSelection(new RangeSelection(editor.state.doc, to, from)));
+    let mapped: number | undefined;
+    const unsubscribe = editor.subscribe((_state, transaction) => {
+      mapped = transaction.mapping.map(from + 1);
+      expect(transaction.mapping.mapResult(from + 1).deleted).toBe(false);
+    });
+    expect(setInlineDirection(editor, 'ltr')).toBe(true);
+    unsubscribe();
+    expect(mapped).toBe(from + 2);
+    expect(editor.state.selection).toMatchObject({ backward: true });
+    expect(getActiveInlineDirection(editor)?.node.textContent).toBe('ABC-17');
+    const exportHTML = () => HTMLExporter.export(editor.state.doc, { document: false });
+    expect(exportHTML()).toContain('<bdi dir="ltr"><strong>ABC</strong>-17</bdi>');
+    expect(setInlineDirection(editor, 'rtl')).toBe(true);
+    expect(exportHTML()).toContain('<bdi dir="rtl">');
+    expect(setInlineDirection(editor, undefined)).toBe(true);
+    expect(exportHTML()).not.toContain('<bdi');
+    expect(exportHTML()).toContain('read <strong>ABC</strong>-17 now');
+    expect(undo(editor)).toBe(true);
+    expect(exportHTML()).toContain('<bdi dir="rtl">');
+    const spanning = new RangeSelection(editor.state.doc, position([0, 0], 1), position([1, 0], 1));
+    editor.dispatch(editor.createTransaction().setSelection(spanning));
+    expect(setInlineDirection(editor, 'auto')).toBe(false);
+  } finally { editor.destroy(); }
+});
 
 it('keeps isolated text out of the enclosing automatic direction search', async () => {
   const result = ServerHTMLImporter.parseWithReport('<p dir="auto"><bdi><strong>API</strong> (17)</bdi> אבגד</p>', schema);

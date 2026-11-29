@@ -15,6 +15,7 @@ export * from '../extensions/html-containers';
 export * from '../extensions/html-comments';
 export * from '../extensions/html-flow';
 export * from '../extensions/html-anchors';
+export * from '../extensions/inline-direction';
 export * from '../extensions/nodes/direction-scope';
 export * from '../extensions/command-manager';
 export * from '../extensions/collaboration-core';

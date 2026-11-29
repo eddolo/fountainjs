@@ -14,7 +14,8 @@ const limits = Object.freeze({
   // Row schema metadata reshuffles shared CJS aliases by less than 128 bytes.
   // Two additive bookmark exports: facade measured 8,329 bytes (+9 over the
   // prior ceiling). This 64-byte capacity adjustment adds no dependency.
-  'dist/core.cjs': 8.75 * kibibyte,
+  // Public inline isolation commands add 33 bytes beyond the 8.75 KiB cap.
+  'dist/core.cjs': 8.8125 * kibibyte,
   // Provider-neutral document tools are an isolated, DOM-free entry. Their
   // bounded reads, complete portable function schemas, strict structural
   // validation, and reviewed schema-valid mutations are all opt-in.
@@ -597,7 +598,8 @@ const limits = Object.freeze({
   // Physical preformatted breaks/reports and equivalent native caret affinity:
   // Including the smaller CSS-gutter plugin: +1,776 bytes, measured 1649.207 KiB.
   // Entry/latency/heap caps stay unchanged; the reviewed CSS cost is above.
-  'all ESM runtime code': 1691.25 * kibibyte,
+  // Inline isolation authoring and its toolbar measure 1,734,932 bytes.
+  'all ESM runtime code': 1694.5 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -743,7 +745,8 @@ const limits = Object.freeze({
   // the combined CommonJS entries and shared chunks to 1441.6 KiB.
   // The remaining allowance covers chart controls without changing entry budgets.
   // Diagram image exports measure 1463.0 KiB. Allow about 1% headroom for diagram work.
-  'all CommonJS runtime code': 1478 * kibibyte,
+  // Inline isolation authoring measures 1,514,991 CommonJS bytes in total.
+  'all CommonJS runtime code': 1479.75 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

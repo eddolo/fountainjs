@@ -159,7 +159,7 @@ export async function htmlStructuralDirectionJourney(page: Page, info: TestInfo)
 
 export async function htmlInlineDirectionJourney(page: Page, info: TestInfo): Promise<void> {
   const original = '<p dir="auto"><bdi dir="ltr"><strong>Alpha</strong> (17)</bdi> אבגד: 31.</p>'
-    + '<p>Maintainer: <bdi>إيان</bdi> (6 tickets)</p>';
+    + '<p>Maintainer: <bdi>إيان</bdi> (6 tickets)</p><p>Incident <strong>ABC</strong>-17 ready.</p>';
   const directions = (root: Locator) => root.evaluate(element => ({
     paragraphs: Array.from(element.querySelectorAll('p'), p => getComputedStyle(p).direction),
     spans: Array.from(element.querySelectorAll('bdi'), bdi => {
@@ -171,7 +171,7 @@ export async function htmlInlineDirectionJourney(page: Page, info: TestInfo): Pr
   try {
     await reader.setContent(original);
     const native = await directions(reader.locator('body'));
-    expect(native).toEqual({ paragraphs: ['rtl', 'ltr'], spans: [['ltr', 'isolate'], ['rtl', 'isolate']] });
+    expect(native).toEqual({ paragraphs: ['rtl', 'ltr', 'ltr'], spans: [['ltr', 'isolate'], ['rtl', 'isolate']] });
 
     await page.goto('/conversion-lab.html');
     await page.getByLabel('Choose documents').setInputFiles({
@@ -204,6 +204,33 @@ export async function htmlInlineDirectionJourney(page: Page, info: TestInfo): Pr
     await expect(exported).toHaveText('Beta (17)');
     await expect(exported.locator('strong')).toHaveText('Beta');
     await reader.locator('body').screenshot({ path: info.outputPath('inline-direction-downloaded.png') });
+
+    const incident = editor.locator('p').filter({ hasText: 'Incident ABC-17 ready.' });
+    await incident.click();
+    await page.keyboard.press('Home');
+    for (let index = 0; index < 'Incident '.length; index++) await page.keyboard.press('ArrowRight');
+    for (let index = 0; index < 'ABC-17'.length; index++) await page.keyboard.press('Shift+ArrowRight');
+    expect(await page.evaluate(() => getSelection()?.toString())).toBe('ABC-17');
+    await workspace.getByRole('button', { name: 'A — Text styles', exact: true }).click();
+    const direction = workspace.getByRole('combobox', { name: 'Selected text direction' });
+    await direction.selectOption('ltr');
+    const authored = incident.locator('bdi');
+    await expect(authored).toHaveText('ABC-17');
+    await expect(authored.locator('strong')).toHaveText('ABC');
+    await expect(authored).toHaveAttribute('dir', 'ltr');
+    await direction.selectOption('auto');
+    await expect(authored).toHaveAttribute('dir', 'auto');
+    await direction.selectOption('');
+    await expect(authored).toHaveCount(0);
+    await expect(incident).toHaveText('Incident ABC-17 ready.');
+    await workspace.getByRole('button', { name: 'Close', exact: true }).click();
+    await workspace.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(authored).toHaveAttribute('dir', 'auto');
+    await workspace.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(authored).toHaveCount(0);
+    await workspace.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(authored).toHaveAttribute('dir', 'auto');
+    await editor.screenshot({ path: info.outputPath('inline-direction-authored.png') });
   } finally {
     await reader.close();
   }

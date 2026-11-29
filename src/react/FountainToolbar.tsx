@@ -46,6 +46,7 @@ import {
   NodeSelection,
 } from '../core';
 import { getClipboardHistoryState, openClipboardHistory } from '../extensions/clipboard-history';
+import { getActiveInlineDirection, setInlineDirection } from '../extensions/inline-direction';
 import { canRedo, canUndo, historyPlugin, redo, undo } from '../extensions/plugins/history';
 import { editLink, getActiveLink, removeLink } from '../extensions/link-behavior';
 import {
@@ -741,6 +742,16 @@ export function FountainToolbar({
       {panel === 'text-style' && <form {...panelProps('text-style')} className="fountain-toolbar__popover is-text-style" onSubmit={(event) => event.preventDefault()}>
         <strong>Text styles</strong>
         <p className="fountain-toolbar__hint">Apply one property at a time. Blank values mean unset or mixed text.</p>
+        {editor.state.schema.nodes.inline_direction && <label>Selected text direction
+          <select value={String(getActiveInlineDirection(editor)?.node.attrs.dir ?? '')} disabled={!editor.editable}
+            onChange={event => {
+              const value = event.currentTarget.value as '' | 'auto' | 'ltr' | 'rtl';
+              applyTextStyle('Selected text direction', () => setInlineDirection(editor, value || undefined));
+            }}>
+            <option value="">No isolation</option><option value="auto">Automatic isolation</option>
+            <option value="ltr">Left to right</option><option value="rtl">Right to left</option>
+          </select>
+        </label>}
         <fieldset className="fountain-toolbar__style-field">
           <label>Font family
             <input

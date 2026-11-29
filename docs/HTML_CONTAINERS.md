@@ -176,6 +176,15 @@ node. Its direction is automatic unless the HTML specifies LTR or RTL. A single
 node keeps the whole phrase together across formatting changes. Its contents
 do not determine the surrounding paragraph's automatic direction.
 
+In the React toolbar, select a phrase in one inline parent and open
+**Text styles → Selected text direction**. Choose automatic isolation, left
+to right, or right to left. Put the caret inside an existing isolation to
+change it or choose **No isolation** to remove its wrapper. Each edit is
+undoable. Hosts with their own toolbar can call
+`setInlineDirection(editor, 'auto' | 'ltr' | 'rtl' | undefined)` and read
+the current wrapper with `getActiveInlineDirection(editor)` from
+`fountainjs-editor/core`.
+
 Browser and server HTML imports retain unadorned `<bdi>` and `<bdi dir>`.
 Fountain JSON and semantic HTML preserve the node. Markdown writes a semantic
 HTML wrapper that requires an HTML-enabled reader. Native Word export reports
