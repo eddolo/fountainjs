@@ -6,11 +6,13 @@ import { parseDOCXXML } from '../docx/xml-parser';
 import type { XMLElement } from '../docx/xml-types';
 import { rasterType } from '../docx/raster-type';
 import { ServerHTMLImporter } from '../html/server';
-import { CONTAINER, DC, MAX_ARCHIVE_BYTES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MIME, OPF } from './profile';
+import { CONTAINER, DC, MAX_ARCHIVE_BYTES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MAX_SPINE_ENTRIES, MIME, OPF } from './profile';
 import { MATHML, mathAttribute, readEPUBMath } from './math';
 import { collectEPUBNavigation } from './navigation';
+import { chapterNode } from './chapter';
 
 export { exportEPUB, type EPUBExportOptions, type EPUBExportResult } from './export';
+export { EPUBChapterExtension } from './chapter';
 
 const excluded = new Set(['audio', 'video', 'iframe', 'embed', 'object', 'script', 'style', 'svg', 'link', 'source', 'base', 'template']);
 const blockMathParents = new Set(['article', 'aside', 'blockquote', 'body', 'dd', 'div', 'footer', 'header', 'li', 'main', 'section', 'td', 'th']);
@@ -126,6 +128,20 @@ function chapterBody(html: string): DefaultTreeAdapterTypes.Element | undefined 
   if (!root || !('tagName' in root)) return;
   const body = root.childNodes.find(node => 'tagName' in node && node.tagName === 'body');
   return body && 'tagName' in body ? body : undefined;
+}
+
+function chapterMetadata(body: DefaultTreeAdapterTypes.Element | undefined) {
+  const root = body?.parentNode;
+  if (!root || !('tagName' in root)) return { title: '', language: '', direction: '' };
+  const head = root.childNodes.find(node => 'tagName' in node && node.tagName === 'head');
+  const titleElement = head && 'tagName' in head && head.childNodes.find(node => 'tagName' in node && node.tagName === 'title');
+  const title = titleElement && 'tagName' in titleElement
+    ? titleElement.childNodes.map(node => 'value' in node ? node.value : '').join('').replace(/[\s\u0000-\u001f\u007f]+/gu, ' ').trim().slice(0, 512)
+    : '';
+  const rawLanguage = mathAttribute(body!, 'lang') || mathAttribute(root, 'lang') || mathAttribute(root, 'xml:lang') || '';
+  const language = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/u.test(rawLanguage) && rawLanguage.length <= 64 ? rawLanguage : '';
+  const dir = (mathAttribute(body!, 'dir') || mathAttribute(root, 'dir') || '').toLowerCase();
+  return { title, language, direction: ['ltr', 'rtl', 'auto'].includes(dir) ? dir : '' };
 }
 
 function prepareChapter(
@@ -276,7 +292,7 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
   }
   const chapters: string[] = [];
   const refs = children(spine, OPF, 'itemref');
-  if (refs.length > 128) throw new RangeError('EPUB exceeds the 128-entry spine limit.');
+  if (refs.length > MAX_SPINE_ENTRIES) throw new RangeError('EPUB exceeds the 128-entry spine limit.');
   for (const ref of refs) {
     if (ref.attrs.linear === 'no') {
       report('epub-nonlinear-part-omitted', 'A non-linear spine entry remains in the original archive.', packagePath);
@@ -317,9 +333,10 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
     if (projectedImageBytes > MAX_EXPANDED_BYTES) throw new RangeError('EPUB exceeds the 24 MiB placed-image limit.');
     return result.withAttrs({ ...result.attrs, src: asset.source });
   };
-  const projectedChapters: { path: string; nodes: Node[] }[] = [];
+  const projectedChapters: { path: string; nodes: readonly Node[]; metadata: ReturnType<typeof chapterMetadata> }[] = [];
   for (const chapter of chapters) {
-    const html = prepareChapter(readBody(chapter), schema, sources => {
+    const body = readBody(chapter);
+    const html = prepareChapter(body, schema, sources => {
       const paths = new Map<string, string>();
       const wanted = new Set<string>();
       for (const source of sources) {
@@ -347,11 +364,14 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
     }, (code, message) => report(code, message, chapter), chapter, navigation);
     const parsed = ServerHTMLImporter.parseFragmentWithReport(html, schema, { maxInputBytes: 2 * MAX_CHAPTER_BYTES });
     for (const issue of parsed.issues) report(issue.code, issue.message, chapter);
-    projectedChapters.push({ path: chapter, nodes: parsed.nodes.map(restoreImages) });
+    projectedChapters.push({ path: chapter, nodes: parsed.nodes.map(restoreImages), metadata: chapterMetadata(body) });
   }
-  const blocks = navigation?.retainResolved(projectedChapters, chapter => (code, message) => report(code, message, chapter))
-    ?? projectedChapters.flatMap(chapter => chapter.nodes);
-  const document = schema.topNodeType.create({}, blocks.length ? blocks : [schema.node('paragraph', {}, [schema.text('')])]);
+  const projected = navigation?.retainResolved(projectedChapters, chapter => (code, message) => report(code, message, chapter)) ?? projectedChapters;
+  const editableEmpty = () => [schema.node('paragraph', {}, [schema.text('')])];
+  const blocks = schema.nodes[chapterNode]
+    ? projected.map(section => schema.node(chapterNode, section.metadata, section.nodes.length ? section.nodes : editableEmpty()))
+    : projected.flatMap(chapter => chapter.nodes);
+  const document = schema.topNodeType.create({}, blocks.length ? blocks : editableEmpty());
   schema.validate(document);
   return Object.freeze({
     document, metadata: Object.freeze({ title: meta('title'), language: meta('language'), identifier: meta('identifier', packageNode.attrs['unique-identifier']) }),

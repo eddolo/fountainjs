@@ -153,6 +153,8 @@ describe('reflowable EPUB export', () => {
 
 describe('EPUB internal navigation with the optional HTML anchor schema', () => {
   const context = createLabContext({ epubNavigation: true });
+  const content = (data: Uint8Array) => Object.entries(unzipSync(data))
+    .filter(([path]) => /^EPUB\/chapter-\d+\.xhtml$/.test(path)).map(([, bytes]) => strFromU8(bytes)).join('\n');
 
   it('preserves forward and backward links, percent-encoded fragments, and repeated IDs in separate chapters', () => {
     const book = makeEPUB({
@@ -166,8 +168,8 @@ describe('EPUB internal navigation with the optional HTML anchor schema', () => 
     expect(imported.issues.map(issue => issue.code)).not.toContain('epub-package-link-omitted');
     const exportFrom = (document: typeof imported.document) => exportLab(document, 'epub', undefined, context, { epubMetadata: imported.metadata });
     const exportBytes = exportFrom(imported.document).bytes;
-    const chapter = strFromU8(unzipSync(exportBytes)['EPUB/book.xhtml']!);
-    const destination = (label: string) => new RegExp(`<a[^>]+href="#(epub-bookmark-\\d+)"[^>]*>${label}</a>`).exec(chapter)?.[1];
+    const chapter = content(exportBytes);
+    const destination = (label: string) => new RegExp(`<a[^>]+href="(?:chapter-\\d+\\.xhtml)?#(epub-bookmark-\\d+)"[^>]*>${label}</a>`).exec(chapter)?.[1];
     const method = destination('sampling method');
     const local = destination('Observations detail');
     const start = destination('Start of method');
@@ -185,9 +187,9 @@ describe('EPUB internal navigation with the optional HTML anchor schema', () => 
     expect(chapter).toContain(`<a id="${translation}"></a><em>Translated note</em>`);
     expect(chapter).toContain(`<a id="${named}"></a>Archived note.`);
     const reopened = importEPUB(exportBytes, context.schema);
-    const after = strFromU8(unzipSync(exportFrom(reopened.document).bytes)['EPUB/book.xhtml']!);
+    const after = content(exportFrom(reopened.document).bytes);
     for (const target of [method, local, start, translation, named]) {
-      expect(after).toContain(`href="#${target}"`);
+      expect(after).toContain(`#${target}"`);
       expect(after).toContain(`id="${target}"`);
     }
   });
@@ -198,11 +200,51 @@ describe('EPUB internal navigation with the optional HTML anchor schema', () => 
       + '<video id="video" src="movie.mp4"></video>' });
     const imported = importEPUB(book, context.schema);
     expect(imported.issues).toContainEqual(expect.objectContaining({ code: 'epub-package-link-omitted', sourcePart: firstChapter }));
-    const xhtml = strFromU8(unzipSync(exportEPUB(imported.document, imported.metadata).bytes)['EPUB/book.xhtml']!);
+    const xhtml = content(exportEPUB(imported.document, imported.metadata).bytes);
     for (const label of ['Missing', 'Video', 'Outside', 'Malformed']) {
       expect(xhtml).toContain(label);
       expect(xhtml).not.toMatch(new RegExp(`<a[^>]*href=[^>]+>${label}</a>`));
     }
     expect(xhtml).not.toContain('outside.xhtml');
+  });
+
+  it('serializes actual chapter boundaries and remaps references when the draft is reordered', () => {
+    const imported = importEPUB(makeEPUB({ extraMarkup: nativeMath }), context.schema);
+    const restored = context.schema.nodeFromJSON(imported.document.toJSON());
+    const [observations, method] = restored.content;
+    expect(restored.content.map(node => node.type.name)).toEqual(['epub_chapter', 'epub_chapter']);
+    expect(restored.content.map(node => node.attrs.title)).toEqual(['Observations', 'Method']);
+    expect(method!.textContent).not.toContain('Creek discharge observations');
+    const reordered = restored.copy([method!.withAttrs({ ...method!.attrs, title: 'Revised method', language: 'en-GB', direction: 'ltr' }), observations!]);
+    const exported = exportEPUB(reordered, imported.metadata);
+    const archive = unzipSync(exported.bytes);
+    expect(strFromU8(archive['EPUB/package.opf']!)).toContain('<spine><itemref idref="chapter-1"/><itemref idref="chapter-2"/></spine>');
+    expect(strFromU8(archive['EPUB/package.opf']!)).toContain('href="chapter-2.xhtml" media-type="application/xhtml+xml" properties="mathml"');
+    expect(strFromU8(archive['EPUB/nav.xhtml']!)).toContain('<a href="chapter-1.xhtml">Revised method</a>');
+    const first = strFromU8(archive['EPUB/chapter-1.xhtml']!);
+    const second = strFromU8(archive['EPUB/chapter-2.xhtml']!);
+    expect(first).toContain('lang="en-GB" dir="ltr"');
+    expect(first).toContain('Sampling method</h2>');
+    expect(first).not.toContain('Creek discharge observations');
+    const bookmark = /href="chapter-1\.xhtml#(epub-bookmark-\d+)">sampling method/.exec(second)?.[1];
+    expect(bookmark).toBeDefined();
+    expect(first).toContain(`id="${bookmark}"`);
+    const reimported = importEPUB(exported.bytes, context.schema);
+    expect(reimported.document.content.map(node => node.attrs.title)).toEqual(['Revised method', 'Observations']);
+    expect(reimported.document.child(0).attrs.language).toBe('en-GB');
+  });
+
+  it('keeps chapter content when an EPUB draft is exported to Word or Markdown', () => {
+    const { document } = importLab(makeEPUB(), 'epub', context);
+    const word = exportLab(document, 'docx', undefined, context);
+    expect(word.issues.map(issue => issue.code)).toContain('epub-chapter-structure-omitted');
+    const reopened = importLab(word.bytes, 'docx', context).document;
+    expect(reopened.textContent).toContain('Creek discharge observations');
+    expect(reopened.textContent).toContain('The readings are ready for review.');
+    expect(labImages(reopened)[0]?.alt).toBe(chartAlt);
+    const markdown = exportLab(document, 'markdown', undefined, context);
+    expect(markdown.issues.map(issue => issue.code)).toContain('epub-chapter-structure-omitted');
+    expect(strFromU8(markdown.bytes)).toContain('The readings are ready for review.');
+    expect(strFromU8(markdown.bytes)).toContain('**rising discharge**');
   });
 });

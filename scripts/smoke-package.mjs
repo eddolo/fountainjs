@@ -166,7 +166,7 @@ assertExports(esmAIGeneratedMedia, aiGeneratedMediaNames, 'ESM AI generated medi
 const esmDOCX = await import('fountainjs-editor/docx');
 assertExports(esmDOCX, docxNames, 'ESM DOCX entry');
 const esmEPUB = await import('fountainjs-editor/epub');
-assertExports(esmEPUB, ['importEPUB', 'exportEPUB'], 'ESM EPUB entry');
+assertExports(esmEPUB, ['importEPUB', 'exportEPUB', 'EPUBChapterExtension'], 'ESM EPUB entry');
 const markdownSource = '\uFEFF---\r\ntitle: Packed source\r\n---\r\n# Exact\r\n';
 const markdownSchema = new esmHeadlessCore.Schema(esmCore.CoreSchemaSpec);
 function checkAutomaticCaretSource(engine, kit, label) {
@@ -525,7 +525,7 @@ assertExports(require('fountainjs-editor/ai/generated-media'), aiGeneratedMediaN
 const cjsDOCX = require('fountainjs-editor/docx');
 assertExports(cjsDOCX, docxNames, 'CommonJS DOCX entry');
 const cjsEPUB = require('fountainjs-editor/epub');
-assertExports(cjsEPUB, ['importEPUB', 'exportEPUB'], 'CommonJS EPUB entry');
+assertExports(cjsEPUB, ['importEPUB', 'exportEPUB', 'EPUBChapterExtension'], 'CommonJS EPUB entry');
 checkDOCXThemeLanguage(cjsCore, cjsDOCX, 'CommonJS DOCX');
 const cjsMarkdownSchema = new cjsHeadlessCore.Schema(cjsCore.CoreSchemaSpec);
 checkAutomaticCaretSource(cjsCore, cjsCore.StarterKit, 'CJS root');

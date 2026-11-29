@@ -7,7 +7,7 @@ import { ServerHTMLImporter } from 'fountainjs-editor/html/server';
 import { createHTMLSourceEmptyBodyExtension, createHTMLSourceEOFExtension, createInertHTMLAnchorExtension, createInertHTMLRawTextExtension } from 'fountainjs-editor/html/inert';
 import { createHTMLSourceMarkdownAdapter } from 'fountainjs-editor/html/source';
 import { exportDOCX, importDOCX, type DOCXChartWorkbook, type DOCXPackagePart } from 'fountainjs-editor/docx';
-import { exportEPUB, importEPUB, type EPUBExportOptions, type EPUBImportResult } from 'fountainjs-editor/epub';
+import { EPUBChapterExtension, exportEPUB, importEPUB, type EPUBExportOptions, type EPUBImportResult } from 'fountainjs-editor/epub';
 import { compileTeXForDOCX } from './mathjax-docx';
 import { renderLabHTMLMath } from './conversion-html-math';
 
@@ -47,12 +47,13 @@ export function createLabContext(options: LabImportOptions = {}) {
     renderer: createKaTeXRenderer(katex, { maxExpand: 1000, maxSize: 20 }),
   }), ...(settings.preserveHTMLStructure ? [HTMLContainerExtension, HTMLCommentExtension, HTMLFlowExtension] : []),
   ...(settings.preserveHTMLStructure || settings.epubNavigation ? [HTMLAnchorExtension] : []),
+  ...(settings.epubNavigation ? [EPUBChapterExtension] : []),
   ...(settings.retainBlockedAutolinks ? [createInertHTMLAnchorExtension()] : []),
   ...(commonMarkSourceReview ? [createHTMLSourceEmptyBodyExtension(), createHTMLSourceEOFExtension(),
     createInertHTMLRawTextExtension({ tags: ['script', 'style', 'textarea'] })] : [])]);
   const policy = (settings.preserveHTMLStructure ? 'starter-kit-pages-html-structure-v1; markdown-document-html; bounded-html-docx; json-depth64-nodes20000' : labPolicy)
     + '; table-backed-bar-charts-v1'
-    + (settings.epubNavigation ? '; epub-navigation' : '')
+    + (settings.epubNavigation ? '; epub-chapters-and-navigation' : '')
     + (settings.retainBlockedAutolinks ? '; blocked-autolinks-inert' : '')
     + (commonMarkSourceReview ? '; markdown-source-review-v1' : '');
   return Object.freeze({ options: settings, kit, schema: new Schema(kit.schema),
@@ -178,16 +179,33 @@ export function exportLab(
     const result = exportEPUB(document, { resolveMath: compileTeXForDOCX, ...epubMetadata });
     return { bytes: result.bytes, extension: 'epub', mime: 'application/epub+zip', issues: [...result.issues] };
   }
+  const chapterIssues: LabIssue[] = [];
+  if (format === 'docx' || format === 'markdown') {
+    let flattened = false;
+    const project = (children: readonly Node[]): Node[] => children.flatMap(node => {
+      const content = project(node.content);
+      if (node.type.name === 'epub_chapter') {
+        flattened = true;
+        return content;
+      }
+      return [content.length === node.content.length && content.every((child, index) => child === node.content[index]) ? node : node.copy(content)];
+    });
+    const content = project(document.content);
+    if (flattened) {
+      document = document.copy(content.length ? content : [context.schema.node('paragraph')]);
+      chapterIssues.push({ code: 'epub-chapter-structure-omitted', message: 'Chapter content was exported in reading order. This export does not retain EPUB chapter boundaries or chapter metadata.' });
+    }
+  }
   if (format === 'docx') {
     const result = exportDOCX(document, {
       omitTrailingCaret: true,
       resolveMath: node => compileTeXForDOCX(String(node.attrs.latex), node.type.name === 'math_block'),
     });
-    return { bytes: result.bytes, extension: 'docx', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', issues: result.report.issues.map(issue => ({ code: issue.code, message: issue.message, path: issue.path, sourcePart: issue.sourcePart })) };
+    return { bytes: result.bytes, extension: 'docx', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', issues: [...chapterIssues, ...result.report.issues.map(issue => ({ code: issue.code, message: issue.message, path: issue.path, sourcePart: issue.sourcePart }))] };
   }
   if (format === 'markdown') {
     const result = source ? MarkdownExporter.exportWithSource(document, source) : MarkdownExporter.exportWithReport(document);
-    const issues: LabIssue[] = result.losses.map(loss => ({ code: loss.kind, type: loss.type, message: loss.detail, path: loss.path }));
+    const issues: LabIssue[] = [...chapterIssues, ...result.losses.map(loss => ({ code: loss.kind, type: loss.type, message: loss.detail, path: loss.path }))];
     if (context.options.commonMarkSourceReview && 'preservation' in result
       && (result.preservation === 'canonical' || result.preservation === 'frontmatter')) {
       issues.unshift({ code: 'markdown-source-rewritten', message: 'The source-preserving export could not verify this edit. The download uses rewritten Markdown. Compare it with the original before replacing your source.' });

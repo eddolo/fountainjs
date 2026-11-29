@@ -30,6 +30,8 @@ test('reads, edits and exports the chapters and embedded chart of a real EPUB fi
   const workspace = page.getByRole('region', { name: 'Conversion workspace: creek-discharge.epub', exact: true });
   const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
   await expect(workspace.getByText('epub-package-link-omitted', { exact: true })).toHaveCount(0);
+  await expect(editor.locator('section[data-fountain-epub-chapter]')).toHaveCount(2);
+  await expect(editor.getByRole('region', { name: 'Method', exact: true })).toContainText('The readings are ready for review.');
   await expect(editor.locator('h1,h2')).toHaveText(['Creek discharge observations', 'Sampling method']);
   const internal = editor.getByRole('link', { name: 'sampling method', exact: true });
   await expect(internal).toHaveAttribute('href', /^#epub-bookmark-\d+$/);
@@ -59,6 +61,7 @@ test('reads, edits and exports the chapters and embedded chart of a real EPUB fi
   const exportPath = info.outputPath('creek-discharge.converted.epub');
   await (await download).saveAs(exportPath);
   const preview = workspace.getByRole('textbox', { name: 'Reopened export preview', exact: true });
+  await expect(preview.locator('section[data-fountain-epub-chapter]')).toHaveCount(2);
   await expect(preview.locator('h1,h2')).toHaveText(['Creek discharge observations', 'Sampling method']);
   const reopenedImage = preview.getByRole('img', { name: chartAlt });
   await reopenedImage.scrollIntoViewIfNeeded();
@@ -75,16 +78,20 @@ test('reads, edits and exports the chapters and embedded chart of a real EPUB fi
   const exportedPrefix = '/epub-export-reference/';
   await serveBook(page, exportedPrefix, output);
   await page.goto(exportedPrefix + 'EPUB/nav.xhtml');
-  await page.getByRole('link', { name: 'Sampling method', exact: true }).click();
-  await expect(page).toHaveURL(/\/book\.xhtml#heading-2$/);
-  await expect(page.locator(':target')).toHaveText('Sampling method');
-  await expect(page.getByText('The readings are ready for review. Checked by Mina.')).toBeVisible();
+  await page.getByRole('link', { name: 'Observations', exact: true }).click();
+  await expect(page).toHaveURL(/\/chapter-1\.xhtml$/);
   await expect(page.getByRole('img', { name: chartAlt })).toHaveJSProperty('naturalWidth', 320);
+  await page.screenshot({ path: info.outputPath('04-downloaded-chapter-one.png'), fullPage: true });
   await page.getByRole('link', { name: 'sampling method', exact: true }).click();
-  await expect(page).toHaveURL(url => url.hash === destination);
+  await expect(page).toHaveURL(url => url.pathname.endsWith('/chapter-2.xhtml') && url.hash === destination);
   await expect(page.locator('h2:has(:target)')).toHaveText('Sampling method');
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await page.screenshot({ path: info.outputPath('04-downloaded-epub.png'), fullPage: true });
+  await expect(page.getByText('The readings are ready for review. Checked by Mina.')).toBeVisible();
+  await expect(page.getByRole('img', { name: chartAlt })).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('05-downloaded-chapter-two.png'), fullPage: true });
+  await page.goto(exportedPrefix + 'EPUB/nav.xhtml');
+  await page.getByRole('link', { name: 'Sampling method', exact: true }).click();
+  await expect(page).toHaveURL(/\/chapter-2\.xhtml#heading-2$/);
+  await expect(page.locator(':target')).toHaveText('Sampling method');
 });
 
 test('edits source MathML and renders native MathML in the downloaded EPUB', async ({ page }, info) => {
@@ -119,7 +126,7 @@ test('edits source MathML and renders native MathML in the downloaded EPUB', asy
   const reopened = workspace.getByRole('textbox', { name: 'Reopened export preview', exact: true });
   await expect(reopened.locator('[data-fountain-math="block"]')).toHaveAttribute('data-latex', edited);
   await serveBook(page, '/math-after/', unzipSync(await readFile(path)));
-  await page.goto('/math-after/EPUB/book.xhtml');
+  await page.goto('/math-after/EPUB/chapter-1.xhtml');
   const exportedMath = page.locator('math[display="block"]');
   await expect(exportedMath.locator('mfrac > :last-child')).toHaveText('5');
   await expect(exportedMath.locator('annotation[encoding="application/x-tex"]')).toHaveText(edited);
