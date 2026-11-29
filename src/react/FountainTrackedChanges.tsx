@@ -57,6 +57,7 @@ function nodeSetSummary(label: string, nodes: readonly unknown[] | undefined, t:
 }
 
 function fullSummary(suggestion: TrackedSuggestion, t: ReturnType<typeof reviewMessages>): string {
+  if (suggestion.paragraphBoundaryCount) return t('{count} paragraph splits', { count: suggestion.paragraphBoundaryCount });
   if (suggestion.paragraphBoundary) return t(suggestion.paragraphBoundary === 'split' ? 'Paragraph split' : 'Paragraph join');
   if (suggestion.type === 'insert') return suggestion.fullText || t('Inserted content');
   if (suggestion.type === 'delete') return suggestion.replacedText || t('Deleted content');

@@ -194,11 +194,17 @@ the original, and text added in the browser survived both outcomes. The profile
 covers independent boundaries between ordinary body paragraphs with compatible
 layout. Fountain writes a separate revision for each keyboard-authored split
 or join. LibreOffice may display consecutive empty splits by the same author
-as one insertion, including edits made in Writer itself. Both review outcomes
-preserve the paragraph structure. Importing an already grouped ODT insertion
-that spans multiple paragraph boundaries currently reports a projection.
+as one insertion, including edits made in Writer itself. The
+[grouped fixture](../tests/fixtures/native-odt/grouped-paragraph-revisions.odt)
+reopens as one decision covering two breaks and two independent joins.
+Accepting or rejecting the grouped decision applies to both breaks. Fountain
+JSON preserves the grouping. An ODT export also keeps one native region when
+the intervening paragraphs remain empty. If you add text or other content
+between the breaks, ODT export reports separate decisions so rejecting them
+cannot remove that content. A source range containing inserted text as well as
+multiple breaks still opens as an editable projection with a report entry.
 Resolve boundaries with different styles or attached page breaks before
-exporting to Writer.
+exporting to Writer. [OpenDocument 1.3, section 5.5](https://docs.oasis-open.org/office/OpenDocument/v1.3/os/part3-schema/OpenDocument-v1.3-os-part3-schema.html).
 
 ## Format limits
 

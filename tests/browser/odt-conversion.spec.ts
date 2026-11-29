@@ -252,6 +252,55 @@ test('reviews Writer suggestions in a list and table and reopens both office exp
   }
 });
 
+test('reviews a grouped Writer split as one decision and protects later interior text', async ({ page }, info) => {
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles(resolve('tests/fixtures/native-odt/grouped-paragraph-revisions.odt'));
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: grouped-paragraph-revisions.odt', exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  const review = workspace.getByRole('region', { name: 'Review suggested edits', exact: true });
+  const group = review.getByRole('listitem').filter({ has: page.getByText('2 paragraph splits', { exact: true }) });
+  const paragraphs = editor.locator('p');
+  const pending = ['Alpha', '', 'Beta', 'Archive the labels.', 'Keep the log.', 'Close the record.'];
+  await expect(review.getByText('3 open suggestions')).toBeVisible();
+  await expect(paragraphs).toHaveText(pending);
+  const id = await paragraphs.first().getAttribute('data-fountain-suggestion-id');
+  expect(id).toBeTruthy();
+  await expect(editor.locator(`p[data-fountain-suggestion-id="${id}"]`)).toHaveCount(2);
+  await review.screenshot({ path: info.outputPath('writer-group-review.png') });
+
+  await group.getByRole('button', { name: 'Reject', exact: true }).click();
+  await expect(paragraphs).toHaveText(['Alpha Beta', ...pending.slice(3)]);
+  await expect(review.getByText('2 open suggestions')).toBeVisible();
+  await workspace.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(paragraphs).toHaveText(pending);
+  await expect(group).toBeVisible();
+
+  const exportFormat = workspace.getByLabel('Export format');
+  const download = async (name: string) => {
+    const next = page.waitForEvent('download');
+    await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+    await (await next).saveAs(info.outputPath(name));
+  };
+  const preview = workspace.getByRole('textbox', { name: 'Reopened export preview' });
+  await exportFormat.selectOption('odt');
+  await download('writer-group.odt');
+  await expect(preview.locator('p')).toHaveText(pending);
+  await expect(workspace.getByText('odt-revision-split', { exact: true })).toHaveCount(0);
+  await exportFormat.selectOption('docx');
+  await download('writer-group.docx');
+  await expect(preview.locator('p')).toHaveText(pending);
+  await expect(workspace.getByText('docx-revision-split', { exact: true })).toBeVisible();
+
+  await paragraphs.nth(1).click();
+  await page.keyboard.insertText('Saved ');
+  await expect(paragraphs.nth(1)).toHaveText('Saved');
+  await expect(group).toBeVisible();
+  await exportFormat.selectOption('odt');
+  await download('writer-group-edited.odt');
+  await expect(preview.locator('p').nth(1)).toHaveText('Saved');
+  await expect(workspace.getByText('odt-revision-split', { exact: true })).toBeVisible();
+});
+
 test('authors and exports adjacent paragraph review decisions from the keyboard', async ({ page }, info) => {
   await page.goto('/conversion-lab.html');
   await page.getByLabel('Choose documents').setInputFiles(resolve('tests/fixtures/native-odt/paragraph-review-draft.odt'));

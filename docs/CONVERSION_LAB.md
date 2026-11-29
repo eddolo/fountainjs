@@ -46,6 +46,9 @@ Use Backspace at the start of the next paragraph or Delete at the end of the
 previous one to suggest a join. A pending join keeps both paragraphs editable
 until accepted. Backspace over a split you just suggested withdraws it.
 Compatible body boundaries stay pending when converted between DOCX and ODT.
+An imported Writer group of consecutive empty splits has one review card.
+DOCX export reports the separate decisions it creates for those paragraph
+marks. ODT export keeps the group when its intervening paragraphs are empty.
 Supported Word run-formatting and table row decisions stay pending in DOCX and
 JSON. Resolve them before exporting to ODT.
 Before choosing another export format, finish reviewing the pending changes.

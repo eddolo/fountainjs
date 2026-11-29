@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep a Writer insertion spanning consecutive empty paragraph breaks as one review decision. Preserve text added between the breaks when reviewing or exporting it.
 - Record Enter, Backspace and Delete at ordinary paragraph boundaries as single review decisions. Adjacent decisions stay independently reviewable in Fountain and are written as distinct DOCX and ODT revisions.
 - Keep native tracked paragraph splits and joins reviewable in Word and Writer files. Accept or reject a boundary while keeping subsequent text edits.
 - Record manual line breaks as single suggestions with the caret on the new line. Preserve pending breaks through both DOCX and ODT conversion.

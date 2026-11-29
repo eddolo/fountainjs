@@ -8,6 +8,7 @@ import {
   Selection,
   ReplaceTextRangeStep,
   ReplaceTextStep,
+  nodeRangeAtPath,
   positionToTextPoint,
   type AnySelection,
   type Editor,
@@ -128,6 +129,14 @@ function markPresentation(mark: Mark): [string, Record<string, string>, 0] {
 
 function decorations(document: Node, state: TrackedChangesState | undefined): DecorationSet {
   if (!state) return DecorationSet.empty;
+  const grouped = new Map(state.suggestions.filter(suggestion => suggestion.paragraphBoundaryCount)
+    .map(suggestion => [suggestion.id, [] as Array<{ from: number; to: number }>]));
+  if (grouped.size) document.descendants((node, path) => {
+    if (node.attrs[TRACKED_NODE_ATTRIBUTE] === undefined) return;
+    for (const record of normalizeTrackedChangeList(node.attrs[TRACKED_NODE_ATTRIBUTE])) {
+      if (record.component === 'paragraphSplit') grouped.get(record.id)?.push(nodeRangeAtPath(document, path));
+    }
+  });
   return DecorationSet.create(document, state.suggestions.flatMap((suggestion) => {
     const selected = suggestion.id === state.selectedSuggestionId;
     const hovered = state.hoveredSuggestionIds.includes(suggestion.id);
@@ -143,6 +152,8 @@ function decorations(document: Node, state: TrackedChangesState | undefined): De
       'data-fountain-suggestion-id': suggestion.id,
       'aria-label': `${suggestion.type} suggestion by ${suggestion.user.name}`,
     };
+    const ranges = grouped.get(suggestion.id);
+    if (ranges) return ranges.map(({ from, to }) => Decoration.node(from, to, attrs, { key: `${suggestion.id}-${from}` }));
     return suggestion.type === 'structure' || suggestion.type === 'attributeChange'
       ? [Decoration.node(suggestion.from, suggestion.to, attrs, { key: suggestion.id })]
       : [Decoration.inline(suggestion.from, suggestion.to, attrs, { key: suggestion.id })];

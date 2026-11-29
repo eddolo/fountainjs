@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { exportLab, importLab, labImages, labSchema } from '../examples/react-app/src/conversion-lab';
 import { exportODT, importODT } from 'fountainjs-editor/odt';
 import { Schema, StarterKit, textPointToPosition, type Node } from 'fountainjs-editor';
-import { findTrackedSuggestions, resolveTrackedDocument } from 'fountainjs-editor/tracked-changes';
+import { findTrackedSuggestions, resolveTrackedDocument, resolveTrackedSuggestion, validateTrackedDocument } from 'fountainjs-editor/tracked-changes';
 
 const fixture = new URL('./fixtures/native-odt/creek-monitoring.odt', import.meta.url);
 const writerFormulas = new URL('./fixtures/native-odt/sampling-variance.odt', import.meta.url);
@@ -40,6 +40,55 @@ function find(node: Node, type: string): Node[] {
 }
 
 describe('ODT body interchange', () => {
+  it('retains Writer’s grouped splits through JSON and a native ODT region', () => {
+    const source = readFileSync(new URL('./fixtures/native-odt/grouped-paragraph-revisions.odt', import.meta.url));
+    const original = importODT(source, labSchema);
+    expect(original.issues.map(issue => issue.code)).not.toContain('odt-revision-projected');
+    const archived = exportODT(original.document);
+    expect(archived.issues.map(issue => issue.code)).not.toContain('odt-revision-split');
+    const xml = new TextDecoder().decode(unzipSync(archived.bytes)['content.xml']);
+    expect(xml.match(/<text:insertion>/gu)).toHaveLength(1);
+    for (const copy of [original.document, labSchema.nodeFromJSON(original.document.toJSON()), importODT(archived.bytes, labSchema).document]) {
+      const review = findTrackedSuggestions(copy);
+      expect(review).toHaveLength(3);
+      expect(review[0]).toMatchObject({ paragraphBoundary: 'split', paragraphBoundaryCount: 2, user: { name: 'Local reviewer' } });
+      expect(resolveTrackedSuggestion(copy, review[0]!.id, 'accept').content.map(node => node.textContent))
+        .toEqual(['Alpha ', '', 'Beta', 'Archive the labels. ', 'Keep the log. ', 'Close the record.']);
+      const rejected = resolveTrackedSuggestion(copy, review[0]!.id, 'reject');
+      expect(rejected.content.map(node => node.textContent)).toEqual(['Alpha Beta', 'Archive the labels. ', 'Keep the log. ', 'Close the record.']);
+      expect(findTrackedSuggestions(rejected).map(change => change.paragraphBoundary)).toEqual(['join', 'join']);
+    }
+    const content = [...original.document.content];
+    content.splice(2, 0, labSchema.node('paragraph', {}, [labSchema.text('An unrelated paragraph.')]));
+    expect(() => validateTrackedDocument(original.document.copy(content))).toThrow(/pair adjacent paragraphs/);
+  });
+
+  it('protects later interior text when a grouped split is exported to ODT', () => {
+    const source = readFileSync(new URL('./fixtures/native-odt/grouped-paragraph-revisions.odt', import.meta.url));
+    const { document } = importODT(source, labSchema);
+    const content = [...document.content];
+    content[1] = content[1]!.copy([labSchema.text('Saved ')]);
+    const edited = document.copy(content);
+    const grouped = findTrackedSuggestions(edited)[0]!;
+    expect(resolveTrackedSuggestion(edited, grouped.id, 'reject').child(0).textContent).toBe('Alpha Saved Beta');
+    const exported = exportODT(edited);
+    expect(exported.issues.map(issue => issue.code)).toContain('odt-revision-split');
+    const reopened = importODT(exported.bytes, labSchema).document;
+    expect(findTrackedSuggestions(reopened).map(change => change.paragraphBoundary)).toEqual(['split', 'split', 'join', 'join']);
+    expect(resolveTrackedDocument(reopened, 'reject').child(0).textContent).toBe('Alpha Saved Beta');
+  });
+
+  it('reports grouped ranges that include inserted text instead of treating that text as a break', () => {
+    const document = testODT('<t:tracked-changes><t:changed-region t:id="one"><t:insertion>'
+      + '<o:change-info><dc:creator>Ada</dc:creator><dc:date>2026-11-29T20:00:00Z</dc:date></o:change-info>'
+      + '</t:insertion></t:changed-region></t:tracked-changes><t:p>Start<t:change-start t:change-id="one"/></t:p>'
+      + '<t:p>Native inserted text</t:p><t:p><t:change-end t:change-id="one"/>Finish</t:p>');
+    const imported = importODT(document, labSchema);
+    expect(imported.issues.map(issue => issue.code)).toContain('odt-revision-projected');
+    expect(findTrackedSuggestions(imported.document)).toHaveLength(0);
+    expect(imported.document.content.map(node => node.textContent)).toEqual(['Start', 'Native inserted text', 'Finish']);
+  });
+
   it('keeps native manual line-break decisions portable between Word and Writer', () => {
     const changes = (document: Node) => findTrackedSuggestions(document).map(change => [
       change.user.name, change.insertedNodes?.[0]?.type, change.deletedNodes?.[0]?.type,

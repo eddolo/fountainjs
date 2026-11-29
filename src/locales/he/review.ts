@@ -57,6 +57,7 @@ const messages = {
   '[image]': '[תמונה]',
   'Line break': 'מעבר שורה',
   'Paragraph split': 'פיצול פסקה',
+  '{count} paragraph splits': '{count} פיצולי פסקה',
   'Paragraph join': 'מיזוג פסקאות',
   '{label}: {content}': '{label}: {content}',
   '{count} document block': 'בלוק אחד במסמך',

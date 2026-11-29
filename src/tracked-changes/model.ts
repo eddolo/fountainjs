@@ -92,6 +92,8 @@ export interface TrackedSuggestion {
   readonly markChanges?: readonly TrackedMarkChange[];
   readonly attributeChanges?: readonly TrackedAttributeChange[];
   readonly paragraphBoundary?: 'split' | 'join';
+  /** Present when one split decision covers more than one boundary. */
+  readonly paragraphBoundaryCount?: number;
   readonly commentThreadId?: string;
 }
 
@@ -569,17 +571,20 @@ function resolveNode(node: Node, suggestionId: string, decision: SuggestionDecis
   const attribute = [...targets].reverse().find((change) => change.component === 'attributeChange')?.attributeChange;
   const attrs = decision === 'reject' && attribute ? { ...attribute.before } : withoutTrackedNodeAttribute(node.attrs);
   const content: Node[] = [];
+  const mergeBoundary = (child: Node) => child.attrs[TRACKED_NODE_ATTRIBUTE] === undefined ? undefined : trackedChangesOnNode(child).find(change =>
+    change.id === suggestionId && change.component === (decision === 'accept' ? 'paragraphJoin' : 'paragraphSplit'));
   for (let index = 0; index < node.content.length; index += 1) {
-    const child = node.content[index]!;
-    const boundary = child.attrs[TRACKED_NODE_ATTRIBUTE] === undefined ? undefined : trackedChangesOnNode(child).find(change =>
-      change.id === suggestionId && change.component === (decision === 'accept' ? 'paragraphJoin' : 'paragraphSplit'));
-    if (boundary) {
-      const left = resolveNode(child, suggestionId, decision)[0]!;
-      const right = resolveNode(node.content[++index]!, suggestionId, decision)[0]!;
+    let child = node.content[index]!;
+    let resolved = resolveNode(child, suggestionId, decision);
+    for (let boundary = mergeBoundary(child); boundary; boundary = mergeBoundary(child)) {
+      const left = resolved[0]!;
+      child = node.content[++index]!;
+      const right = resolveNode(child, suggestionId, decision)[0]!;
       const owner = boundary.retainLeftParagraph ? left : right;
       const { content: merged } = joinTextBlockContent(left, right);
-      content.push(withNodeChanges(owner.copy(merged), [...trackedChangesOnNode(left), ...trackedChangesOnNode(right)]));
-    } else content.push(...resolveNode(child, suggestionId, decision));
+      resolved = [withNodeChanges(owner.copy(merged), [...trackedChangesOnNode(left), ...trackedChangesOnNode(right)])];
+    }
+    content.push(...resolved);
   }
   return [withNodeChanges(node.copy(ensureEditableContent(node, content)), remaining, attrs)];
 }
@@ -616,6 +621,7 @@ interface MutableSuggestion {
   markChanges: TrackedMarkChange[];
   attributeChanges: TrackedAttributeChange[];
   paragraphBoundary?: 'split' | 'join';
+  paragraphBoundaryCount?: number;
   commentThreadId?: string;
 }
 
@@ -664,6 +670,7 @@ export function findTrackedSuggestions(document: Node, filter: SuggestionFilter 
     if (change.component === 'nodeDeletion') value.deletedNodes.push(node.toJSON());
     if (change.component === 'paragraphSplit' || change.component === 'paragraphJoin') {
       value.paragraphBoundary = change.component === 'paragraphSplit' ? 'split' : 'join';
+      value.paragraphBoundaryCount = (value.paragraphBoundaryCount ?? 0) + 1;
     }
     if (change.markChange) value.markChanges.push(change.markChange);
     if (change.attributeChange) value.attributeChanges.push(change.attributeChange);
@@ -699,6 +706,7 @@ export function findTrackedSuggestions(document: Node, filter: SuggestionFilter 
     ...(value.markChanges.length ? { markChanges: Object.freeze(value.markChanges) } : {}),
     ...(value.attributeChanges.length ? { attributeChanges: Object.freeze(value.attributeChanges) } : {}),
     ...(value.paragraphBoundary ? { paragraphBoundary: value.paragraphBoundary } : {}),
+    ...(value.paragraphBoundaryCount && value.paragraphBoundaryCount > 1 ? { paragraphBoundaryCount: value.paragraphBoundaryCount } : {}),
     ...(value.commentThreadId ? { commentThreadId: value.commentThreadId } : {}),
   }));
   return Object.freeze(suggestions
@@ -715,9 +723,9 @@ export function findTrackedSuggestionById(document: Node, id: string): TrackedSu
 }
 
 export function validateTrackedDocument(document: Node): void {
+  type Endpoint = { parent: Node; index: number; change: TrackedChangeRecord };
   const seen = new Map<string, { userId: string; createdAt: string; count: number }>();
-  const starts = new Map<string, { parent: Node; index: number }>();
-  const ends = new Map<string, { parent: Node; index: number }>();
+  const groups = new Map<string, { starts: Endpoint[]; ends: Endpoint[] }>();
   let count = 0;
   document.descendants((node, path, parent) => {
     const changes = node.isText
@@ -738,18 +746,23 @@ export function validateTrackedDocument(document: Node): void {
       }
       seen.set(change.id, { userId: change.user.id, createdAt: change.createdAt, count: (previous?.count ?? 0) + 1 });
       if (isParagraphBoundary(change)) {
-        const endpoints = change.component === 'paragraphBoundaryEnd' ? ends : starts;
-        if (endpoints.has(change.id)) {
-          throw new Error(`Invalid paragraph boundary for tracked suggestion ${change.id}.`);
-        }
-        endpoints.set(change.id, { parent: parent!, index: path.at(-1)! });
+        let group = groups.get(change.id);
+        if (!group) groups.set(change.id, group = { starts: [], ends: [] });
+        const endpoints = change.component === 'paragraphBoundaryEnd' ? group.ends : group.starts;
+        endpoints.push({ parent: parent!, index: path.at(-1)!, change });
       }
     });
   });
-  if (starts.size !== ends.size || [...starts].some(([id, start]) => {
-    const end = ends.get(id);
-    return !end || end.parent !== start.parent || end.index !== start.index + 1 || seen.get(id)?.count !== 2;
-  })) throw new Error('Tracked paragraph boundaries must pair adjacent paragraphs.');
+  for (const [id, { starts, ends }] of groups) {
+    const first = starts[0];
+    if (!first || starts.length !== ends.length || seen.get(id)?.count !== 2 * starts.length
+      || starts.some((start, index) => start.parent !== first.parent || start.index !== first.index + index
+        || ends[index]?.parent !== first.parent || ends[index]?.index !== start.index + 1
+        || (starts.length > 1 && (start.change.component !== 'paragraphSplit'
+          || start.change.retainLeftParagraph !== first.change.retainLeftParagraph)))) {
+      throw new Error('Tracked paragraph boundaries must pair adjacent paragraphs. A grouped split requires consecutive boundaries.');
+    }
+  }
   if (seen.size > MAX_SUGGESTIONS || count > MAX_SUGGESTIONS * MAX_CHANGES_PER_TARGET) {
     throw new RangeError('The document contains too many tracked changes.');
   }

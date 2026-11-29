@@ -86,7 +86,9 @@ export function prepareParagraphEdit(
   const boundary = leftChanges.find(change => change.component !== 'paragraphBoundaryEnd');
   if (boundary) {
     // Deleting your own newly suggested split withdraws that decision.
-    if (author?.id !== boundary.user.id || boundary.component !== 'paragraphSplit' || !boundary.retainLeftParagraph) return;
+    if (author?.id !== boundary.user.id || boundary.component !== 'paragraphSplit' || !boundary.retainLeftParagraph
+      || leftChanges.some(change => change.id === boundary.id && change.component === 'paragraphBoundaryEnd')
+      || rightChanges.some(change => change.id === boundary.id && change.component === 'paragraphSplit')) return;
     const merged = getNodeAtPath(resolveTrackedSuggestion(state.doc, boundary.id, 'reject'), path);
     const landing = proposed.selection;
     return setChanges(proposed, path, merged).setSelection(landing);

@@ -17,6 +17,19 @@ function withBody(content: string) {
 }
 
 describe('native Word tracked text changes', () => {
+  it('reports how a grouped Writer split becomes separate Word marks and keeps both outcomes', () => {
+    const source = readFileSync(new URL('./fixtures/native-odt/grouped-paragraph-revisions.odt', import.meta.url));
+    const { document } = importODT(source, labSchema);
+    const draft = exportDOCX(document);
+    expect(draft.report.issues.map(issue => issue.code)).toContain('docx-revision-split');
+    const reopened = importDOCX(draft.bytes, labSchema).document;
+    expect(findTrackedSuggestions(reopened).map(change => change.paragraphBoundary)).toEqual(['split', 'split', 'join', 'join']);
+    for (const decision of ['accept', 'reject'] as const) {
+      expect(resolveTrackedDocument(reopened, decision).content.map(node => node.textContent))
+        .toEqual(resolveTrackedDocument(document, decision).content.map(node => node.textContent));
+    }
+  });
+
   it('exports adjacent keyboard-authored splits and joins as distinct native decisions', () => {
     const lines = ['Alpha Beta', 'Archive the labels. ', 'Keep the log. ', 'Close the record.'];
     const editor = createEditor({ schema: labKit.schema, plugins: labKit.plugins, content: {
