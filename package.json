@@ -29,6 +29,9 @@
       "docx": [
         "dist/docx/index.d.ts"
       ],
+      "epub": [
+        "dist/epub/index.d.ts"
+      ],
       "document-utilities": [
         "dist/document-utilities.d.ts"
       ],
@@ -239,6 +242,16 @@
       "require": {
         "types": "./dist/docx/index.d.cts",
         "default": "./dist/docx.cjs"
+      }
+    },
+    "./epub": {
+      "import": {
+        "types": "./dist/epub/index.d.ts",
+        "default": "./dist/epub.js"
+      },
+      "require": {
+        "types": "./dist/epub/index.d.cts",
+        "default": "./dist/epub.cjs"
       }
     },
     "./document-utilities": {

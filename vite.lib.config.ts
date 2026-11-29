@@ -101,6 +101,7 @@ export default defineConfig({
         'ai-conversation': fileURLToPath(new URL('./src/ai/conversation.ts', import.meta.url)),
         'ai-generated-media': fileURLToPath(new URL('./src/ai/generated-media.ts', import.meta.url)),
         docx: fileURLToPath(new URL('./src/docx/index.ts', import.meta.url)),
+        epub: fileURLToPath(new URL('./src/epub/index.ts', import.meta.url)),
         react: fileURLToPath(new URL('./src/react/index.ts', import.meta.url)),
         'locales/he': fileURLToPath(new URL('./src/locales/he.ts', import.meta.url)),
         'locales/he/review': fileURLToPath(new URL('./src/locales/he/review.ts', import.meta.url)),

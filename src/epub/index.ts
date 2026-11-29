@@ -1,0 +1,312 @@
+import { unzipSync } from 'fflate';
+import { parse, serialize, type DefaultTreeAdapterTypes } from 'parse5';
+import type { Node, Schema } from '../core/schema';
+import { expandedXMLName } from '../docx/xml-names';
+import { parseDOCXXML } from '../docx/xml-parser';
+import type { XMLElement } from '../docx/xml-types';
+import { rasterType } from '../docx/raster-type';
+import { ServerHTMLImporter } from '../html/server';
+
+const MIME = 'application/epub+zip';
+const CONTAINER = 'urn:oasis:names:tc:opendocument:xmlns:container';
+const OPF = 'http://www.idpf.org/2007/opf';
+const DC = 'http://purl.org/dc/elements/1.1/';
+const MAX_CHAPTER_BYTES = 1_048_576;
+const MAX_IMAGE_BYTES = 4 * MAX_CHAPTER_BYTES;
+const excluded = new Set(['audio', 'video', 'iframe', 'embed', 'object', 'script', 'style', 'svg', 'link', 'source', 'base', 'template']);
+const decoder = new TextDecoder('utf-8', { fatal: true });
+
+export interface EPUBImportIssue {
+  readonly code: string;
+  readonly message: string;
+  readonly sourcePart?: string;
+}
+
+export interface EPUBImportResult {
+  readonly document: Node;
+  readonly metadata: Readonly<{ title?: string; language?: string }>;
+  readonly chapters: readonly string[];
+  readonly issues: readonly EPUBImportIssue[];
+}
+
+function partPath(base: string, reference: string): string | undefined {
+  if (!reference || reference.startsWith('/') || /^[a-z][a-z0-9+.-]*:/i.test(reference) || /[\\?#]/.test(reference)) return;
+  const parts = base ? base.split('/').slice(0, -1) : [];
+  for (const segment of reference.split('/')) {
+    let decoded: string;
+    try { decoded = decodeURIComponent(segment); }
+    catch { return; }
+    if (!decoded || /[\u0000-\u001f\u007f/\\]/.test(decoded)) return;
+    if (decoded === '..') {
+      if (!parts.length) return;
+      parts.pop();
+    } else if (decoded !== '.') parts.push(decoded);
+  }
+  return parts.join('/') || undefined;
+}
+
+function assertMimetypeHeader(bytes: Uint8Array): void {
+  if (bytes.length < 38 + MIME.length) throw new Error('Invalid EPUB container.');
+  const fields = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (fields.getUint32(0, true) !== 0x04034b50 || fields.getUint16(6, true) & 1
+    || fields.getUint16(8, true) !== 0 || fields.getUint16(26, true) !== 8 || fields.getUint16(28, true) !== 0
+    || decoder.decode(bytes.subarray(30, 38)) !== 'mimetype'
+    || decoder.decode(bytes.subarray(38, 38 + MIME.length)) !== MIME) {
+    throw new Error('EPUB must begin with a stored, unencrypted mimetype entry.');
+  }
+}
+
+function openArchive(input: ArrayBuffer | Uint8Array) {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  if (bytes.length > 8 * MAX_CHAPTER_BYTES) throw new RangeError('EPUB exceeds the 8 MiB archive limit.');
+  assertMimetypeHeader(bytes);
+  const entries = new Set<string>();
+  const cached = new Map<string, Uint8Array>();
+  let expanded = 0;
+  const read = (wanted: ReadonlySet<string>, inventory = false) => {
+    const parts = unzipSync(bytes, { filter: file => {
+      if (inventory) {
+        if (entries.size >= 1200) throw new RangeError('EPUB exceeds the archive entry limit.');
+        const name = file.name.endsWith('/') ? file.name.slice(0, -1) : file.name;
+        if (!name || name.split('/').some(part => !part || part === '.' || part === '..' || part === '__proto__')
+          || /[\\\u0000-\u001f\u007f]/.test(name) || entries.has(file.name)) {
+          throw new Error('EPUB contains an unsafe or duplicate archive path.');
+        }
+        entries.add(file.name);
+      }
+      if (!wanted.has(file.name) || cached.has(file.name)) return false;
+      expanded += file.originalSize;
+      if (file.originalSize > MAX_IMAGE_BYTES || expanded > 24 * MAX_CHAPTER_BYTES) {
+        throw new RangeError('EPUB exceeds the selected expanded-content limit.');
+      }
+      return true;
+    } });
+    for (const [name, content] of Object.entries(parts)) cached.set(name, content);
+  };
+  read(new Set(['mimetype', 'META-INF/container.xml', 'META-INF/encryption.xml']), true);
+  if (cached.has('META-INF/encryption.xml')) throw new Error('Encrypted or obfuscated EPUB resources are unsupported.');
+  if (decoder.decode(cached.get('mimetype')) !== MIME) throw new Error('Invalid EPUB media type.');
+  return { read, get: (name: string) => cached.get(name) };
+}
+
+function xmlPart(value: Uint8Array | undefined): XMLElement {
+  if (!value) throw new Error('EPUB package metadata is missing.');
+  if (value.length > MAX_CHAPTER_BYTES) throw new RangeError('EPUB package metadata exceeds 1 MiB.');
+  try {
+    const source = decoder.decode(value);
+    if (/<!DOCTYPE|<!ENTITY/i.test(source)) throw new Error('XML declarations are disallowed.');
+    return parseDOCXXML(source, { maxXmlNodes: 10_000, maxXmlDepth: 64 });
+  } catch {
+    throw new Error('Invalid EPUB package XML.');
+  }
+}
+
+function children(node: XMLElement, namespace: string, local: string): XMLElement[] {
+  return node.children.filter((element): element is XMLElement =>
+    typeof element !== 'string' && expandedXMLName(element) === `${namespace}|${local}`);
+}
+
+type Image = { bytes: Uint8Array; mime: string };
+
+function imageDataURL({ bytes, mime }: Image): string {
+  const pieces: string[] = [];
+  // Each chunk except the last holds a whole number of base64 groups.
+  for (let cursor = 0; cursor < bytes.length; cursor += 24_576) {
+    pieces.push(btoa(String.fromCharCode(...bytes.subarray(cursor, cursor + 24_576))));
+  }
+  return `data:${mime};base64,${pieces.join('')}`;
+}
+
+function prepareChapter(
+  html: string,
+  readImages: (sources: ReadonlySet<string>) => (source: string) => string | undefined,
+  issue: (code: string, message: string) => void,
+): string {
+  const tree = parse(html, { scriptingEnabled: false });
+  const element = tree.childNodes.find(node => 'tagName' in node && node.tagName === 'html');
+  if (!element || !('tagName' in element)) return '';
+  const body = element.childNodes.find(node => 'tagName' in node && node.tagName === 'body');
+  if (!body || !('tagName' in body)) return '';
+  const sources = new Set<string>();
+  const pending = [body];
+  for (let node = pending.pop(); node; node = pending.pop()) {
+    if (node.tagName === 'img') {
+      const source = node.attrs.find(value => value.name === 'src')?.value;
+      if (source) sources.add(source);
+    }
+    for (const child of node.childNodes) {
+      if ('tagName' in child && !excluded.has(child.tagName)) pending.push(child);
+    }
+  }
+  const readImage = readImages(sources);
+  const filter = (parent: DefaultTreeAdapterTypes.Element, depth: number, preserveWhitespace: boolean): void => {
+    if (depth > 128) throw new RangeError('EPUB chapter exceeds the allowed nesting depth.');
+    parent.childNodes = parent.childNodes.flatMap<DefaultTreeAdapterTypes.ChildNode>(node => {
+      if ('value' in node && !preserveWhitespace) node.value = node.value.replace(/[\t\n\f\r ]+/g, ' ');
+      if (!('tagName' in node)) return [node];
+      if (node.tagName === 'math') {
+        issue('epub-math-omitted', 'MathML was reduced to readable text. Keep the original EPUB for the equation structure.');
+        const elements: DefaultTreeAdapterTypes.ChildNode[] = [...node.childNodes].reverse();
+        const values: string[] = [];
+        for (let item = elements.pop(); item; item = elements.pop()) {
+          if ('value' in item) values.push(item.value);
+          if ('childNodes' in item && !['annotation', 'annotation-xml'].includes(item.tagName)) {
+            for (let index = item.childNodes.length - 1; index >= 0; index--) elements.push(item.childNodes[index]!);
+          }
+        }
+        return [{ nodeName: '#text', value: values.join(' '), parentNode: parent }];
+      }
+      if (excluded.has(node.tagName)) {
+        issue('epub-resource-omitted', `An unsupported ${node.tagName} element was omitted.`);
+        return [];
+      }
+      const attr = (name: string) => node.attrs.find(value => value.name === name);
+      if (node.tagName === 'img') {
+        const src = attr('src');
+        const local = src && readImage(src.value);
+        if (!src || !local) {
+          issue('epub-image-omitted', 'An image had no supported packaged raster source. Its alternative text remains.');
+          return [{ nodeName: '#text', value: attr('alt')?.value ?? '', parentNode: parent }];
+        }
+        src.value = local;
+        if (attr('srcset')) issue('epub-responsive-image-omitted', 'The primary image was retained. Alternate image candidates were omitted.');
+      }
+      const href = node.tagName === 'a' ? attr('href') : undefined;
+      if (href && !/^(?:https?:\/\/|mailto:)/i.test(href.value)) {
+        node.attrs = node.attrs.filter(value => value !== href);
+        issue('epub-package-link-omitted', 'An internal or unsupported chapter link was made inactive. Its label remains.');
+      }
+      if (node.attrs.some(value => value.prefix === 'epub' || value.name.startsWith('epub:'))) {
+        issue('epub-content-role-omitted', 'EPUB-specific content roles require separate verification.');
+      }
+      if (node.attrs.some(value => /^on/i.test(value.name))) {
+        issue('epub-event-handler-omitted', 'Inline event handlers were removed.');
+      }
+      node.attrs = node.attrs.filter(value => !/^on/i.test(value.name) && value.name !== 'srcset');
+      filter(node, depth + 1, preserveWhitespace || node.tagName === 'pre');
+      return [node];
+    });
+  };
+  const head = element.childNodes.find(node => 'tagName' in node && node.tagName === 'head');
+  if (head && 'tagName' in head && head.childNodes.some(node => 'tagName' in node && excluded.has(node.tagName))) {
+    issue('epub-chapter-head-omitted', 'Chapter styles, scripts and linked resources in the head were not applied.');
+  }
+  filter(body, 0, false);
+  return serialize(body);
+}
+
+/** Import reflowable XHTML spine content and verified packaged images without a DOM. */
+export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPUBImportResult {
+  const archive = openArchive(input);
+  const wrapper = children(xmlPart(archive.get('META-INF/container.xml')), CONTAINER, 'container')[0];
+  const rootfiles = wrapper && children(wrapper, CONTAINER, 'rootfiles')[0];
+  const packagePaths = rootfiles ? children(rootfiles, CONTAINER, 'rootfile')
+    .filter(entry => entry.attrs['media-type'] === 'application/oebps-package+xml') : [];
+  const packagePath = partPath('', packagePaths[0]?.attrs['full-path'] ?? '');
+  if (!packagePath) throw new Error('EPUB is missing its package document.');
+  archive.read(new Set([packagePath]));
+  const packageNode = children(xmlPart(archive.get(packagePath)), OPF, 'package')[0];
+  const manifest = packageNode && children(packageNode, OPF, 'manifest')[0];
+  const spine = packageNode && children(packageNode, OPF, 'spine')[0];
+  if (!packageNode || !manifest || !spine) throw new Error('EPUB package must have a manifest and spine.');
+  const metadata = children(packageNode, OPF, 'metadata')[0];
+  const meta = (name: string) => metadata && children(metadata, DC, name)[0]?.children
+    .filter((part): part is string => typeof part === 'string').join('').trim() || undefined;
+  if (metadata && children(metadata, OPF, 'meta').some(element =>
+    element.attrs.property === 'rendition:layout'
+      && element.children.some(value => typeof value === 'string' && value.trim() === 'pre-paginated'))) {
+    throw new Error('Fixed-layout EPUB requires a dedicated reader.');
+  }
+  const issues: EPUBImportIssue[] = [];
+  const seenIssues = new Set<string>();
+  const report = (code: string, message: string, sourcePart?: string) => {
+    const key = JSON.stringify([code, message, sourcePart]);
+    if (seenIssues.has(key)) return;
+    seenIssues.add(key);
+    issues.push(Object.freeze({ code, message, sourcePart }));
+  };
+  report('epub-reflow-projection', 'The editable document follows the linear spine. Original navigation, stylesheets and page appearance remain in the source EPUB.', packagePath);
+  if (packagePaths.length > 1) report('epub-other-rendition-omitted', 'Only the first publication rendition was imported.', packagePath);
+  const items = new Map<string, { path?: string; mime?: string }>();
+  for (const item of children(manifest, OPF, 'item')) {
+    const id = item.attrs.id;
+    if (!id || items.has(id)) throw new Error('EPUB has an invalid or duplicate manifest id.');
+    items.set(id, { path: partPath(packagePath, item.attrs.href ?? ''), mime: item.attrs['media-type'] });
+  }
+  const chapters: string[] = [];
+  const refs = children(spine, OPF, 'itemref');
+  if (refs.length > 128) throw new RangeError('EPUB exceeds the 128-entry spine limit.');
+  for (const ref of refs) {
+    if (ref.attrs.linear === 'no') {
+      report('epub-nonlinear-part-omitted', 'A non-linear spine entry remains in the original archive.', packagePath);
+      continue;
+    }
+    if (ref.attrs.properties?.split(/\s+/).includes('rendition:layout-pre-paginated')) {
+      throw new Error('Fixed-layout EPUB requires a dedicated reader.');
+    }
+    const item = items.get(ref.attrs.idref ?? '');
+    if (!item?.path || item.mime !== 'application/xhtml+xml') {
+      report('epub-chapter-omitted', 'An unreadable or non-XHTML spine entry was omitted.', packagePath);
+      continue;
+    }
+    chapters.push(item.path);
+  }
+  if (!chapters.length) throw new Error('EPUB has no supported linear XHTML chapters.');
+  archive.read(new Set(chapters));
+  const images = new Map([...items.values()].filter(item => item.path && /^image\/(png|jpeg|gif|webp)$/.test(item.mime ?? ''))
+    .map(item => [item.path!, item.mime!]));
+  const assetKeys = new Map<string, string | undefined>();
+  const assets = new Map<string, { source: string; byteLength: number }>();
+  let projectedImageBytes = 0;
+  const restoreImages = (node: Node): Node => {
+    const content = node.content.map(restoreImages);
+    const result = content.some((child, index) => child !== node.content[index]) ? node.copy(content) : node;
+    const asset = (node.type.name === 'image_super' || node.type.name === 'inline_image')
+      && typeof node.attrs.src === 'string' && assets.get(node.attrs.src);
+    if (!asset) return result;
+    projectedImageBytes += asset.byteLength;
+    if (projectedImageBytes > 24 * MAX_CHAPTER_BYTES) throw new RangeError('EPUB exceeds the 24 MiB placed-image limit.');
+    return result.withAttrs({ ...result.attrs, src: asset.source });
+  };
+  const blocks: Node[] = [];
+  for (const chapter of chapters) {
+    const bytes = archive.get(chapter);
+    if (!bytes) throw new Error('A linear EPUB chapter is missing from the archive.');
+    if (bytes.length > MAX_CHAPTER_BYTES) throw new RangeError('An EPUB chapter exceeds 1 MiB.');
+    const html = prepareChapter(decoder.decode(bytes), sources => {
+      const paths = new Map<string, string>();
+      const wanted = new Set<string>();
+      for (const source of sources) {
+        const path = partPath(chapter, source);
+        if (!path || !images.has(path)) continue;
+        paths.set(source, path);
+        if (!assetKeys.has(path)) wanted.add(path);
+      }
+      if (wanted.size) archive.read(wanted);
+      for (const path of wanted) {
+        const media = archive.get(path);
+        const mime = media && rasterType(media);
+        if (!media || !mime || mime !== images.get(path)) {
+          assetKeys.set(path, undefined);
+          continue;
+        }
+        const key = `https://epub.invalid/asset/${assets.size}`;
+        assetKeys.set(path, key);
+        assets.set(key, { source: imageDataURL({ bytes: media, mime }), byteLength: media.length });
+      }
+      return source => {
+        const path = paths.get(source);
+        return path === undefined ? undefined : assetKeys.get(path);
+      };
+    }, (code, message) => report(code, message, chapter));
+    const parsed = ServerHTMLImporter.parseFragmentWithReport(html, schema, { maxInputBytes: 2 * MAX_CHAPTER_BYTES });
+    for (const issue of parsed.issues) report(issue.code, issue.message, chapter);
+    blocks.push(...parsed.nodes.map(restoreImages));
+  }
+  const document = schema.topNodeType.create({}, blocks.length ? blocks : [schema.node('paragraph', {}, [schema.text('')])]);
+  schema.validate(document);
+  return Object.freeze({
+    document, metadata: Object.freeze({ title: meta('title'), language: meta('language') }),
+    chapters: Object.freeze(chapters), issues: Object.freeze(issues),
+  });
+}

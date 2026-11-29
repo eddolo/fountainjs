@@ -7,10 +7,15 @@ import { ServerHTMLImporter } from 'fountainjs-editor/html/server';
 import { createHTMLSourceEmptyBodyExtension, createHTMLSourceEOFExtension, createInertHTMLAnchorExtension, createInertHTMLRawTextExtension } from 'fountainjs-editor/html/inert';
 import { createHTMLSourceMarkdownAdapter } from 'fountainjs-editor/html/source';
 import { exportDOCX, importDOCX, type DOCXChartWorkbook, type DOCXPackagePart } from 'fountainjs-editor/docx';
+import { importEPUB } from 'fountainjs-editor/epub';
 import { compileTeXForDOCX } from './mathjax-docx';
 import { renderLabHTMLMath } from './conversion-html-math';
 
-export type LabFormat = 'markdown' | 'html' | 'docx' | 'json' | 'bpmn';
+export type LabExportFormat = 'markdown' | 'html' | 'docx' | 'json' | 'bpmn';
+export type LabFormat = LabExportFormat | 'epub';
+export const isLabArchive = (format: LabFormat) => format === 'docx' || format === 'epub';
+export const labFileLimit = (format: LabFormat) => (isLabArchive(format) ? 4 : 1) * 1024 * 1024;
+export const labFileLimitMessage = 'Lab limit: 1 MiB per text/JSON file; 4 MiB per DOCX or EPUB archive.';
 export type LabIssue = { code: string; message: string; type?: string; path?: readonly number[]; sourcePart?: string };
 /** Source package paths follow the same explicit opt-in for every report section.
  * Warning messages may still contain source fragments; this is not anonymization.
@@ -75,9 +80,10 @@ export function detectLabFormat(name: string): LabFormat {
   if (extension === 'md' || extension === 'markdown') return 'markdown';
   if (extension === 'html' || extension === 'htm') return 'html';
   if (extension === 'docx') return 'docx';
+  if (extension === 'epub') return 'epub';
   if (extension === 'bpmn') return 'bpmn';
   if (extension === 'json') return 'json';
-  throw new Error('Not supported in this lab yet. Choose Markdown, HTML, DOCX, BPMN or Fountain document JSON.');
+  throw new Error('Not supported. Choose Markdown, HTML, DOCX, EPUB, BPMN or Fountain document JSON.');
 }
 function boundedJSON(text: string) {
   const value = JSON.parse(text);
@@ -93,7 +99,11 @@ export function importLab(bytes: Uint8Array, format: LabFormat, context: LabCont
   document: Node; issues: LabIssue[]; source?: MarkdownSourceSnapshot; markdownBOM?: boolean; packageParts?: readonly DOCXPackagePart[]; chartWorkbooks?: readonly DOCXChartWorkbook[];
 } {
   const labSchema = context.schema;
-  if (bytes.byteLength > (format === 'docx' ? 4 : 1) * 1024 * 1024) throw new Error('Lab limit: 1 MiB per text/JSON file; 4 MiB per DOCX.');
+  if (bytes.byteLength > labFileLimit(format)) throw new Error(labFileLimitMessage);
+  if (format === 'epub') {
+    const result = importEPUB(bytes, labSchema);
+    return { document: result.document, issues: [...result.issues] };
+  }
   if (format === 'docx') {
     const result = importDOCX(bytes, labSchema, { includeChartWorkbooks: true, maxArchiveBytes: 4 * 1024 * 1024, maxExpandedBytes: 24 * 1024 * 1024 });
     return { document: result.document, issues: result.report.issues.map(issue => ({ code: issue.code, message: issue.message, path: issue.path, sourcePart: issue.sourcePart })), packageParts: result.packageParts, chartWorkbooks: result.chartWorkbooks };
@@ -148,7 +158,7 @@ export function importLab(bytes: Uint8Array, format: LabFormat, context: LabCont
 }
 export function exportLab(
   document: Node,
-  format: LabFormat,
+  format: LabExportFormat,
   source?: MarkdownSourceSnapshot,
   context: LabContext = defaultLabContext,
   { omitMarkdownCaretHosts = false, markdownBOM = false, renderHTMLMath = true } = {},
