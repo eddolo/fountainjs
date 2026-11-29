@@ -7,7 +7,7 @@ import type { Node } from '../core/schema';
 import { isSafeURL } from '../core/url';
 import { xmlEscape } from '../docx/opc';
 import { rasterType } from '../docx/raster-type';
-import { writeEPUBMath } from './math';
+import { writeMathML } from '../mathml/presentation';
 import { chapterAttribute, chapterNode } from './chapter';
 import { readEPUBContents, writeEPUBContents } from './contents';
 import { CONTAINER, DC, MAX_ARCHIVE_BYTES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MAX_SPINE_ENTRIES, MIME, OPF } from './profile';
@@ -259,7 +259,7 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
           }
         }
         if (expression) {
-          content = writeEPUBMath(expression, source, getAttribute(node, 'data-math-aria-label') ?? '', mathKind === 'block', escape);
+          content = writeMathML(expression, source, getAttribute(node, 'data-math-aria-label') ?? '', mathKind === 'block', escape);
           const json = JSON.stringify(expression);
           if (!retained && json.length <= 65_536) output.push(` data-fountain-math-expression="${escape(json)}"`);
           part.nativeMath = true;

@@ -7,7 +7,7 @@ import type { XMLElement } from '../docx/xml-types';
 import { rasterType } from '../docx/raster-type';
 import { ServerHTMLImporter } from '../html/server';
 import { CONTAINER, DC, MAX_ARCHIVE_BYTES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MAX_SPINE_ENTRIES, MIME, OPF } from './profile';
-import { MATHML, mathAttribute, readEPUBMath } from './math';
+import { MATHML, mathAttribute, readMathML } from '../mathml/presentation';
 import { collectEPUBNavigation } from './navigation';
 import { chapterNode } from './chapter';
 import { bindEPUBContents, readSourceContents } from './contents';
@@ -174,7 +174,7 @@ function prepareChapter(
     const block = display && blockMathParents.has(parent.tagName);
     const kind = block ? 'block' : 'inline';
     const type = block ? 'math_block' : 'inline_math';
-    const info = readEPUBMath(node);
+    const info = readMathML(node);
     const expression = info.expression && JSON.stringify(info.expression);
     const makeMath = info.latex !== undefined && Object.hasOwn(schema.nodes, type);
     if (!makeMath) issue('epub-math-omitted', 'MathML outside the supported expression or schema profile was retained as readable text.');

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Import and export supported Writer formulas as editable native ODT math. The Conversion Lab compiles edited TeX and keeps unsupported source readable with an export issue.
 - Export an editable native Writer ODT from the Conversion Lab or Node. Preserve supported lists, table placement and spans, embedded raster bytes, and single-style paper dimensions and margins.
 
 - Import ODT locally in the Conversion Lab and pure Node. Keep supported Writer text styling, list numbering, table spans, and embedded raster images in an editable draft.

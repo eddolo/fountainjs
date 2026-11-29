@@ -183,7 +183,7 @@ export function exportLab(
   if (format === 'bpmn') return { bytes: new TextEncoder().encode(exportBpmnSource(document)), extension: 'bpmn', mime: 'application/xml', issues: [] };
   if (document.type.schema !== context.schema) document = context.schema.nodeFromJSON(document.toJSON());
   if (format === 'odt') {
-    const result = exportODT(document);
+    const result = exportODT(document, { resolveMath: compileTeXForDOCX });
     return { bytes: result.bytes, extension: 'odt', mime: 'application/vnd.oasis.opendocument.text', issues: [...result.issues] };
   }
   if (format === 'epub') {

@@ -7,6 +7,7 @@ import { exportODT, importODT } from 'fountainjs-editor/odt';
 import type { Node } from 'fountainjs-editor';
 
 const fixture = new URL('./fixtures/native-odt/creek-monitoring.odt', import.meta.url);
+const writerFormulas = new URL('./fixtures/native-odt/sampling-variance.odt', import.meta.url);
 const MIME = 'application/vnd.oasis.opendocument.text';
 const namespace = 'urn:oasis:names:tc:opendocument:xmlns:';
 
@@ -126,5 +127,40 @@ describe('ODT body interchange', () => {
     expect(reopened.textContent).toContain('Remote photo');
     expect(result.issues.map(issue => issue.code)).toContain('odt-image-omitted');
     expect(new TextDecoder().decode(unzipSync(result.bytes)['content.xml'])).not.toContain('example.invalid');
+  });
+
+  it('imports genuine Writer formula objects and writes edited TeX into a native ODF formula part', () => {
+    const { document } = importODT(readFileSync(writerFormulas), labSchema);
+    const [inline] = find(document, 'inline_math');
+    const [block] = find(document, 'math_block');
+    expect(inline?.attrs).toMatchObject({ latex: String.raw`\sqrt{n}`, ariaLabel: 'Square root of sample size',
+      expression: { type: 'radical', body: { type: 'text', value: 'n' } } });
+    expect(block?.attrs).toMatchObject({ latex: String.raw`\frac{3}{5}`, ariaLabel: 'Working ratio',
+      expression: { type: 'fraction', numerator: { type: 'text', value: '3' }, denominator: { type: 'text', value: '5' } } });
+    const latex = String.raw`\frac{7}{11}`;
+    const edited = document.copy(document.content.map(node => node === block ? node.withAttrs({ ...node.attrs, latex, expression: undefined }) : node));
+    const fallback = exportODT(edited);
+    expect(fallback.issues.some(issue => issue.code === 'odt-math-source')).toBe(true);
+    expect(importODT(fallback.bytes, labSchema).document.textContent).toContain(latex);
+    const exported = exportLab(edited, 'odt');
+    const archive = unzipSync(exported.bytes);
+    const math = new TextDecoder().decode(archive['Formula2/content.xml']);
+    expect(math).toMatch(/<mfrac><mn(?: [^>]*)?>7<\/mn><mn(?: [^>]*)?>11<\/mn><\/mfrac>/);
+    expect(math).toContain(`<annotation encoding="application/x-tex">${latex}</annotation>`);
+    const reopened = importODT(exported.bytes, labSchema).document;
+    expect(find(reopened, 'math_block')[0]?.attrs).toMatchObject({ latex, ariaLabel: 'Working ratio' });
+    expect(find(reopened, 'inline_math')[0]?.attrs.latex).toBe(String.raw`\sqrt{n}`);
+  });
+
+  it('uses a readable fallback for a declared formula part containing a forbidden entity declaration', () => {
+    const archive = unzipSync(readFileSync(writerFormulas));
+    const mimetype = archive.mimetype!;
+    delete archive.mimetype;
+    archive['Object 2/content.xml'] = strToU8('<!DOCTYPE math [<!ENTITY test SYSTEM "https://example.invalid/formula">]><math>&test;</math>');
+    const result = importODT(zipSync({ mimetype: [mimetype, { level: 0 }], ...archive }), labSchema);
+    expect(find(result.document, 'inline_math')).toHaveLength(1);
+    expect(find(result.document, 'math_block')).toHaveLength(0);
+    expect(result.document.textContent).toContain('Working ratio');
+    expect(result.issues).toContainEqual(expect.objectContaining({ code: 'odt-formula-unavailable', sourcePart: 'Object 2/content.xml' }));
   });
 });

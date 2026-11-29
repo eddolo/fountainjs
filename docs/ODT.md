@@ -23,15 +23,38 @@ Simple first-level list indents and single-style paper dimensions and margins
 travel through the document model. PNG, JPEG, GIF
 and WebP images declared in the package manifest can be embedded in the
 editable document with their supported dimensions and text alternatives.
-An embedded object may supply a raster preview. The original object is needed
-to edit its underlying data in Writer.
+Other embedded object types may supply raster previews. Keep the original file
+to edit their underlying data.
+
+## Equations
+
+Supported Writer formula objects import as editable inline or standalone math
+when the receiving schema includes Fountain's math extension. The adapter reads
+presentation MathML, derives TeX for native Writer formulas, and preserves
+existing TeX annotations when available. The exporter writes native MathML
+formula parts and includes the current TeX as an annotation for Fountain reimport.
+Writer uses its own formula language when you edit and save there.
+
+Edited TeX can be compiled by the application's `exportODT(document, {
+resolveMath })` adapter. The Conversion Lab supplies a local compiler for this
+step. Unsupported equations fall back to readable source or a label and appear
+in the conversion report.
+
+The [Writer formula fixture](../tests/fixtures/native-odt/sampling-variance.odt)
+comes from LibreOffice 24.2. The browser journey changes a standalone fraction
+from 3/5 to 7/11 and reopens the exported ODT with the inline root still present.
+LibreOffice loaded both native formula objects. A second edit to 13/17 in Writer
+survived save and reopen. The original and exported pages were visually compared,
+and both packaged formula parts passed the [MathML 2 grammar](https://www.w3.org/Math/DTD/).
+
+## Format limits
 
 The adapter checks ZIP paths, archive and expansion sizes, XML structure and
 image types. Linked media stays inactive and encrypted files are rejected.
-The current export profile writes a single page style and preserves equations
-as readable TeX, with an issue in the export report. Keep the original for
-advanced page styles, embedded objects, comments, note bodies and advanced
-numbering or fields. The Conversion Lab can also export to Word.
+The current export profile writes one page style. Keep the original for
+advanced page styles, other embedded objects, comments, note bodies, custom
+formula styling, and advanced numbering or fields. The Conversion Lab can also
+export to Word.
 
 The [test document](../tests/fixtures/native-odt/creek-monitoring.odt) was
 authored and saved with LibreOffice 24.2. The browser test imports it, edits a

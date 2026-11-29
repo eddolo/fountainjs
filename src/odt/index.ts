@@ -5,10 +5,11 @@ import { xmlEscape } from '../docx/opc';
 import { rasterType } from '../docx/raster-type';
 import type { XMLElement } from '../docx/xml-types';
 import { ServerHTMLImporter } from '../html/server';
+import { FORMULA_MIME, formulaPath, mathRoot, MAX_FORMULA_BYTES, MAX_FORMULA_PARTS, readFormula } from './formula';
 import { attr, children, kind, MIME, openODT, resourcePath, xmlPart } from './package';
 import { readPageLayout } from './page-layout';
 import { points, readStyles, type Appearance } from './styles';
-export { exportODT, type ODTExportResult } from './export';
+export { exportODT, type ODTExportOptions, type ODTExportResult } from './export';
 
 export interface ODTImportIssue {
   readonly code: string;
@@ -84,6 +85,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
   const manifest = children(xmlPart(archive.get('META-INF/manifest.xml')), 'manifest:manifest')[0];
   if (!manifest) throw new Error('ODT is missing its package manifest.');
   const declaredImages = new Map<string, string>();
+  const declaredFormulas = new Set<string>();
   let declaredText = false;
   for (const entry of children(manifest, 'manifest:file-entry')) {
     if (children(entry, 'manifest:encryption-data').length) throw new Error('Encrypted ODT cannot be imported.');
@@ -91,6 +93,10 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
     const media = attr(entry, 'manifest', 'media-type') ?? '';
     if (path === '/') declaredText = media === MIME;
     if (path && raster.test(media) && resourcePath(path) === path) declaredImages.set(path, media);
+    if (path?.endsWith('/') && media === FORMULA_MIME) {
+      const directory = path.slice(0, -1);
+      if (resourcePath(directory) === directory) declaredFormulas.add(directory);
+    }
   }
   if (!declaredText) throw new Error('ODT manifest does not declare an OpenDocument Text package.');
   const source = xmlPart(archive.get('content.xml'));
@@ -110,16 +116,35 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
   const pageSettings = readPageLayout(parts, text, styles.resolve, warn);
 
   const wantedImages = new Set<string>();
+  const wantedFormulas = new Map<string, string>();
   const pending = [text];
   while (pending.length) {
     const element = pending.pop()!;
-    if (kind(element) === 'draw:image') {
+    const type = kind(element);
+    if (type === 'draw:image') {
       const path = resourcePath(attr(element, 'xlink', 'href') ?? '');
       if (path && declaredImages.has(path)) wantedImages.add(path);
     }
+    if (type === 'draw:object') {
+      const directory = formulaPath(element);
+      if (directory && declaredFormulas.has(directory)) wantedFormulas.set(directory, `${directory}/content.xml`);
+    }
     for (const child of children(element)) pending.push(child);
   }
-  if (wantedImages.size) archive.read(wantedImages);
+  if (wantedFormulas.size > MAX_FORMULA_PARTS) throw new RangeError('ODT exceeds the formula object limit.');
+  const wantedParts = new Set([...wantedImages, ...wantedFormulas.values()]);
+  if (wantedParts.size) archive.read(wantedParts);
+  const formulas = new Map<string, ReturnType<typeof readFormula>>();
+  for (const [directory, path] of wantedFormulas) {
+    const bytes = archive.get(path);
+    try {
+      const formula = bytes && bytes.length <= MAX_FORMULA_BYTES && mathRoot(xmlPart(bytes));
+      if (!formula) throw new Error('Missing or oversized MathML.');
+      formulas.set(directory, readFormula(formula));
+    } catch {
+      warn('odt-formula-unavailable', 'A packaged Writer formula was missing or invalid. Its readable label remains where available.', path);
+    }
+  }
   const byPath = new Map<string, string>();
   const media = new Map<string, { url: string; size: number }>();
   for (const path of wantedImages) {
@@ -132,13 +157,31 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
   }
   if (declaredImages.size > media.size) warn('odt-archive-images-unrepresented', 'Some raster parts in the original archive were unused or could not be recovered.', 'META-INF/manifest.xml');
 
-  function image(frame: XMLElement, standalone: boolean, style?: Appearance): string {
+  function drawing(frame: XMLElement, standalone: boolean, style?: Appearance): string {
     const imageNode = children(frame, 'draw:image')[0];
     const path = imageNode && resourcePath(attr(imageNode, 'xlink', 'href') ?? '');
     const src = path && byPath.get(path);
     const title = textOnly(children(frame, 'svg:title')[0]);
     const description = textOnly(children(frame, 'svg:desc')[0]);
     const alternate = description || title || attr(frame, 'draw', 'name') || '';
+    const object = children(frame, 'draw:object')[0];
+    const directory = object && formulaPath(object);
+    const embedded = object && !attr(object, 'xlink', 'href') ? mathRoot(object) : undefined;
+    if (embedded || directory && wantedFormulas.has(directory)) {
+      const formula = embedded ? readFormula(embedded) : formulas.get(directory!);
+      const sourcePart = directory ? wantedFormulas.get(directory) : undefined;
+      const tag = standalone ? 'div' : 'span';
+      const nodeType = standalone ? 'math_block' : 'inline_math';
+      if (formula?.latex && schema.nodes[nodeType]) {
+        if (!formula.expression) warn('odt-formula-presentation-omitted', 'The editable TeX was kept, but some MathML presentation was outside the supported profile.', sourcePart);
+        const expression = formula.expression ? ` data-fountain-math-expression="${xmlText(JSON.stringify(formula.expression))}"` : '';
+        const label = (description || title || formula.label).slice(0, 1_000);
+        return `<${tag} data-fountain-math="${standalone ? 'block' : 'inline'}" data-latex="${xmlText(formula.latex)}" data-math-aria-label="${xmlText(label)}"${expression}${standalone && style ? paragraphLayout(style) : ''}>${xmlText(formula.latex)}</${tag}>`;
+      }
+      warn('odt-formula-text-fallback', 'A Writer formula was reduced to readable text. Its original object remains in the ODT.', sourcePart);
+      const fallback = xmlText(formula?.latex || formula?.text || alternate || '[Writer formula]');
+      return standalone ? `<p>${fallback}</p>` : fallback;
+    }
     if (!src) {
       warn('odt-media-omitted', 'A drawing, linked image, or embedded object was outside the supported packaged raster profile.');
       return standalone ? `<p>${xmlText(alternate)}</p>` : xmlText(alternate);
@@ -168,7 +211,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
       if (type === 'text:line-break') return '<br>';
       if (type === 'text:s') return formatted(repeatMarkup(' ', repeatCount(attr(child, 'text', 'c'), 1000)), inherited);
       if (type === 'text:tab') return formatted('&#9;', inherited);
-      if (type === 'draw:frame') return image(child, false);
+      if (type === 'draw:frame') return drawing(child, false);
       if (type === 'office:annotation' || type === 'office:annotation-end') {
         warn('odt-annotation-omitted', 'Comment annotations remain in the source ODT.');
         return '';
@@ -198,7 +241,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
     const priorBreak = style.breakBefore === 'page'
       ? schema.nodes.page_break ? '<hr data-fountain-page-break="true">' : (warn('odt-page-break-omitted', 'The receiving schema has no manual page break.'), '')
       : '';
-    if (usable.length === 1 && first && typeof first !== 'string' && kind(first) === 'draw:frame') return priorBreak + image(first, true, style);
+    if (usable.length === 1 && first && typeof first !== 'string' && kind(first) === 'draw:frame') return priorBreak + drawing(first, true, style);
     const level = Math.min(6, Math.max(1, Math.trunc(Number(attr(node, 'text', 'outline-level') || style.outline)) || 1));
     const tag = isHeading || style.outline && Number(style.outline) > 0 ? `h${level}` : 'p';
     const dir = style.writingMode === 'rl-tb' ? ' dir="rtl"' : style.writingMode === 'lr-tb' ? ' dir="ltr"' : '';
@@ -297,7 +340,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
         case 'text:h': return paragraph(node, true);
         case 'text:list': return list(node, depth + 1, inheritedList);
         case 'table:table': return table(node, depth);
-        case 'draw:frame': return image(node, true);
+        case 'draw:frame': return drawing(node, true);
         case 'text:section': return blocks(node, depth, inheritedList);
         case 'text:sequence-decls': return '';
         default:

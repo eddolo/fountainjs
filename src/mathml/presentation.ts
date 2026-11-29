@@ -1,6 +1,13 @@
-import type { DefaultTreeAdapterTypes as HTML } from 'parse5';
 import { isMathExpression, type MathExpression } from '../core/math-expression';
 import { docxMathToTeX } from '../docx/math-parser';
+
+export interface MathMLElement {
+  readonly tagName: string;
+  readonly namespaceURI: string;
+  readonly attrs: readonly { readonly name: string; readonly value: string }[];
+  readonly childNodes: readonly MathMLChild[];
+}
+type MathMLChild = MathMLElement | { readonly value: string } | { readonly nodeName: string };
 
 export const MATHML = 'http://www.w3.org/1998/Math/MathML';
 const MAX_TEX = 20_000;
@@ -8,12 +15,12 @@ const accents: Readonly<Record<string, string>> = { '^': '\u0302', '~': '\u0303'
 const accentGlyphs = Object.fromEntries(Object.entries(accents).map(([glyph, mark]) => [mark, glyph]));
 const readVariant = { normal: 'plain', italic: 'italic', bold: 'bold', 'bold-italic': 'bold-italic' } as const;
 
-export function mathAttribute(node: HTML.Element, name: string): string | undefined {
+export function mathAttribute(node: MathMLElement, name: string): string | undefined {
   return node.attrs.find(attr => attr.name === name)?.value;
 }
 
-function displayText(node: HTML.Element): string {
-  const pending: HTML.ChildNode[] = [...node.childNodes].reverse();
+function displayText(node: MathMLElement): string {
+  const pending: MathMLChild[] = [...node.childNodes].reverse();
   const result: string[] = [];
   for (let child = pending.pop(); child; child = pending.pop()) {
     if ('value' in child) result.push(child.value);
@@ -24,8 +31,8 @@ function displayText(node: HTML.Element): string {
   return result.join(' ').replace(/\s+/gu, ' ').trim();
 }
 
-function presentationChildren(node: HTML.Element): HTML.Element[] {
-  const result: HTML.Element[] = [];
+function presentationChildren(node: MathMLElement): MathMLElement[] {
+  const result: MathMLElement[] = [];
   for (const child of node.childNodes) {
     if ('tagName' in child) {
       if (child.namespaceURI !== MATHML) throw new Error('Unsupported MathML vocabulary.');
@@ -35,7 +42,7 @@ function presentationChildren(node: HTML.Element): HTML.Element[] {
   return result;
 }
 
-function plainToken(node: HTML.Element): string {
+function plainToken(node: MathMLElement): string {
   let value = '';
   for (const child of node.childNodes) {
     if ('value' in child) value += child.value;
@@ -44,7 +51,7 @@ function plainToken(node: HTML.Element): string {
   return value;
 }
 
-function annotationSource(root: HTML.Element): string | undefined {
+function annotationSource(root: MathMLElement): string | undefined {
   const envelope = root.childNodes.find(child => 'tagName' in child && child.tagName === 'semantics' && child.namespaceURI === MATHML);
   if (!envelope || !('tagName' in envelope)) return;
   for (const child of envelope.childNodes) {
@@ -57,13 +64,13 @@ function annotationSource(root: HTML.Element): string | undefined {
   }
 }
 
-function parsePresentation(root: HTML.Element): MathExpression {
+function parsePresentation(root: MathMLElement): MathExpression {
   let count = 0;
-  const check = (node: HTML.Element, allowed: readonly string[] = []) => {
+  const check = (node: MathMLElement, allowed: readonly string[] = []) => {
     if (node.attrs.some(attr => !allowed.includes(attr.name))) throw new Error('Unsupported MathML attributes.');
   };
   const row = (content: readonly MathExpression[]): MathExpression => content.length === 1 ? content[0]! : { type: 'row', content };
-  const visit = (node: HTML.Element, depth: number): MathExpression => {
+  const visit = (node: MathMLElement, depth: number): MathExpression => {
     if (++count > 10_000 || depth > 64) throw new RangeError('MathML exceeds the expression limit.');
     const tag = node.tagName;
     if (['mi', 'mn', 'mo', 'mtext'].includes(tag)) {
@@ -75,7 +82,7 @@ function parsePresentation(root: HTML.Element): MathExpression {
       return { type: 'text', value, ...(variant === undefined ? {} : { style: readVariant[variant as keyof typeof readVariant] }) };
     }
     const children = presentationChildren(node);
-    const project = (part: HTML.Element) => visit(part, depth + 1);
+    const project = (part: MathMLElement) => visit(part, depth + 1);
     const arg = (i: number) => project(children[i]!);
     const arity = (length: number) => {
       if (children.length !== length) throw new Error('Unexpected MathML argument count.');
@@ -140,7 +147,7 @@ function parsePresentation(root: HTML.Element): MathExpression {
   return result;
 }
 
-export function readEPUBMath(root: HTML.Element): {
+export function readMathML(root: MathMLElement): {
   latex?: string; expression?: MathExpression; label: string; text: string; presentationLost: boolean;
 } {
   const source = annotationSource(root);
@@ -157,7 +164,7 @@ export function readEPUBMath(root: HTML.Element): {
   return { latex: source, label, text, presentationLost: true };
 }
 
-export function writeEPUBMath(expression: MathExpression, latex: string, label: string, display: boolean, escape: (text: string) => string): string {
+export function writeMathML(expression: MathExpression, latex: string, label: string, display: boolean, escape: (text: string) => string): string {
   const certainOperators = /^[^\p{L}\p{N}\s]$/u;
   const visit = (value: MathExpression): string => {
     switch (value.type) {

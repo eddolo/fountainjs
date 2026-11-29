@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { strFromU8, unzipSync } from 'fflate';
 
 test('edits a LibreOffice ODT and reopens both Writer and Word exports', async ({ page }, info) => {
   const source = await readFile(resolve('tests/fixtures/native-odt/creek-monitoring.odt'));
@@ -44,4 +45,32 @@ test('edits a LibreOffice ODT and reopens both Writer and Word exports', async (
     await expect(reopenedImage).toHaveJSProperty('naturalWidth', 320);
     await preview.screenshot({ path: info.outputPath(`03-reopened-${extension}.png`) });
   }
+});
+
+test('edits a native Writer fraction and exports editable ODF math', async ({ page }, info) => {
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles(resolve('tests/fixtures/native-odt/sampling-variance.odt'));
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: sampling-variance.odt', exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  const block = editor.locator('[data-fountain-math="block"]');
+  await expect(editor.locator('[data-fountain-math="inline"]')).toHaveAttribute('data-latex', String.raw`\sqrt{n}`);
+  await expect(block).toHaveAttribute('data-latex', String.raw`\frac{3}{5}`);
+  await block.locator('.fountain-math__output').click();
+  const latex = String.raw`\frac{7}{11}`;
+  const input = block.getByLabel('Edit math source', { exact: true });
+  await input.fill(latex);
+  await input.press('Control+Enter');
+  await expect(block).toHaveAttribute('data-latex', latex);
+  await expect(block.locator('.katex')).toBeVisible();
+  await editor.screenshot({ path: info.outputPath('math-edited-fountain.png') });
+
+  const download = page.waitForEvent('download');
+  await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+  const path = info.outputPath('sampling-variance.edited.odt');
+  await (await download).saveAs(path);
+  const parts = unzipSync(await readFile(path));
+  expect(strFromU8(parts['Formula2/content.xml']!)).toMatch(/<mfrac><mn(?: [^>]*)?>7<\/mn><mn(?: [^>]*)?>11<\/mn><\/mfrac>/);
+  const preview = workspace.getByRole('textbox', { name: 'Reopened export preview', exact: true });
+  await expect(preview.locator('[data-fountain-math="block"]')).toHaveAttribute('data-latex', latex);
+  await expect(preview.locator('[data-fountain-math="inline"]')).toHaveAttribute('data-latex', String.raw`\sqrt{n}`);
 });

@@ -1,6 +1,7 @@
 import { strToU8, zipSync, type Zippable } from 'fflate';
 import { isAutomaticTrailingParagraph } from '../core/editing-provenance';
 import { isListLayout, listMarkerAffixes, type ListLayout } from '../core/list-layout';
+import { isMathExpression, type MathExpression } from '../core/math-expression';
 import { readDocumentPageSettings } from '../core/page-settings';
 import { isParagraphLayout } from '../core/paragraph-layout';
 import type { Node } from '../core/schema';
@@ -12,6 +13,8 @@ import { isTablePreferredWidth } from '../core/table-width';
 import { isSafeURL } from '../core/url';
 import { xmlEscape } from '../docx/opc';
 import { rasterType } from '../docx/raster-type';
+import { writeMathML } from '../mathml/presentation';
+import { FORMULA_MIME, MAX_FORMULA_BYTES, MAX_FORMULA_PARTS } from './formula';
 import { ARCHIVE_LIMIT, EXPANDED_LIMIT, MAX_PART, MIME, ODF, xmlPart } from './package';
 import { points } from './styles';
 import { rasterDimensions } from './raster-dimensions';
@@ -20,6 +23,11 @@ import { writePageLayout } from './page-layout';
 export interface ODTExportResult {
   readonly bytes: Uint8Array;
   readonly issues: readonly { readonly code: string; readonly message: string }[];
+}
+
+export interface ODTExportOptions {
+  /** Resolve edited TeX when the document does not carry a semantic expression. */
+  readonly resolveMath?: (latex: string, display: boolean) => MathExpression;
 }
 
 type XMLAttribute = string | number | undefined;
@@ -44,7 +52,7 @@ function checkedPart(xml: string): Uint8Array {
 }
 
 /** Create a self-contained OpenDocument Text file from the current document. */
-export function exportODT(document: Node): ODTExportResult {
+export function exportODT(document: Node, options: ODTExportOptions = {}): ODTExportResult {
   if (document.type !== document.type.schema.topNodeType) throw new TypeError('ODT export needs a complete document.');
   const pending = [{ node: document, depth: 0 }];
   let nodes = 0, textLength = 0;
@@ -61,6 +69,7 @@ export function exportODT(document: Node): ODTExportResult {
   const styles = new Map<string, { name: string; xml: string }>();
   const listStyles = new Map<string, { name: string; xml: string }>();
   const media = new Map<string, { path: string; bytes: Uint8Array; type: string }>();
+  const equations: { path: string; bytes: Uint8Array }[] = [];
   let assetBytes = 0;
   let placedBytes = 0;
   let drawings = 0;
@@ -120,15 +129,40 @@ export function exportODT(document: Node): ODTExportResult {
     });
   }
 
+  function formula(node: Node, display: boolean): string {
+    const latex = String(node.attrs.latex ?? '');
+    let expression = node.attrs.expression;
+    if (!isMathExpression(expression) && options.resolveMath) {
+      try { expression = options.resolveMath(latex, display); } catch { /* Keep TeX when the host cannot compile it. */ }
+    }
+    if (isMathExpression(expression) && latex.trim() && latex.length <= 20_000 && equations.length < MAX_FORMULA_PARTS) {
+      const label = String(node.attrs.ariaLabel ?? '').slice(0, 1_000);
+      const escape = (value: string) => xmlEscape(value.replace(invalidXMLCharacters, '\ufffd')).replace(/\r/g, '&#13;');
+      const math = XML + writeMathML(expression, latex, label, true, escape);
+      const part = strToU8(math);
+      if (part.length <= MAX_FORMULA_BYTES) {
+        try {
+          xmlPart(part);
+          const path = `Formula${equations.length + 1}`;
+          equations.push({ path, bytes: part });
+          const graphic = style('graphic', property('graphic', {
+            'style:vertical-pos': 'middle', 'style:vertical-rel': 'text', 'draw:ole-draw-aspect': 1,
+          }));
+          return `<draw:frame draw:style-name="${graphic}" draw:name="${path}" text:anchor-type="as-char"><draw:object xlink:href="./${path}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>${label ? `<svg:desc>${escape(label)}</svg:desc>` : ''}</draw:frame>`;
+        } catch { /* An oversized expression falls back to its TeX source. */ }
+      }
+    }
+    warn('odt-math-source', 'An equation outside the native ODT profile was exported as readable TeX.');
+    return text(latex);
+  }
+
   function inline(node: Node): string {
     let content: string;
     switch (node.type.name) {
       case 'text': content = text(node.text ?? ''); break;
       case 'hard_break': content = '<text:line-break/>'; break;
       case 'inline_image': return `<text:span>${image(node)}</text:span>`;
-      case 'inline_math':
-        warn('odt-math-source', 'Equations retain TeX source as text. Native ODT equations are outside this profile.');
-        return text(String(node.attrs.latex ?? ''));
+      case 'inline_math': return `<text:span>${formula(node, false)}</text:span>`;
       default:
         warn('odt-inline-fallback', `Inline ${node.type.name} was reduced to readable text where available.`);
         return text(node.textContent);
@@ -173,7 +207,7 @@ export function exportODT(document: Node): ODTExportResult {
   function paragraph(content: string, node?: Node, pageBreak = false, indent = 0, monospace = false): string {
     const savedLayout = node?.attrs.imageLayout ?? node?.attrs.layout;
     const layout = isParagraphLayout(savedLayout) ? savedLayout : undefined;
-    const align = node?.attrs.align;
+    const align = node?.attrs.align ?? (node?.type.name === 'math_block' ? 'center' : undefined);
     const dir = node?.attrs.dir;
     const level = node?.type.name === 'heading' ? Math.min(6, Math.max(1, Math.trunc(Number(node.attrs.level)) || 1)) : 0;
     if (layout && Object.keys(layout).some(key => !['unit', 'fontFamily', 'fontSize', 'spacingBefore', 'spacingAfter', 'pageBreakBefore'].includes(key))) {
@@ -308,7 +342,6 @@ export function exportODT(document: Node): ODTExportResult {
       const type = node.type.name;
       if (type === 'paragraph' || type === 'heading' || type === 'code_block' || type === 'math_block' || type === 'image_super' || type === 'image') {
         if (type === 'code_block') warn('odt-code-projected', 'Code remains editable text with a monospace style. Its language metadata is outside this export.');
-        if (type === 'math_block') warn('odt-math-source', 'Equations retain TeX source as text. Native ODT equations are outside this profile.');
         const isImage = type === 'image_super' || type === 'image';
         if (isImage) {
           body += paragraph(image(node), node, pageBreak, indent);
@@ -319,7 +352,7 @@ export function exportODT(document: Node): ODTExportResult {
             body += caption;
           }
         } else {
-          const content = type === 'math_block' ? text(String(node.attrs.latex ?? '')) : node.content.map(inline).join('');
+          const content = type === 'math_block' ? formula(node, true) : node.content.map(inline).join('');
           body += paragraph(content, node, pageBreak, indent, type === 'code_block');
         }
         pageBreak = false;
@@ -366,8 +399,10 @@ export function exportODT(document: Node): ODTExportResult {
   }
   const stylePart = checkedPart(`${XML}<office:document-styles${root}><office:styles>${headings}${[...listStyles.values()].map(item => item.xml).join('')}</office:styles>${writePageLayout(page)}</office:document-styles>`);
   const assets = [...media.values()];
-  const files = [{ path: 'content.xml', bytes: content, type: 'text/xml' }, { path: 'styles.xml', bytes: stylePart, type: 'text/xml' }, ...assets];
-  const entries = [{ path: '/', type: MIME }, ...files].map(item => `<manifest:file-entry manifest:full-path="${item.path}" manifest:media-type="${item.type}"/>`).join('');
+  const files = [{ path: 'content.xml', bytes: content, type: 'text/xml' }, { path: 'styles.xml', bytes: stylePart, type: 'text/xml' }, ...assets,
+    ...equations.map(item => ({ path: `${item.path}/content.xml`, bytes: item.bytes, type: 'text/xml' }))];
+  const directories = equations.map(item => ({ path: `${item.path}/`, type: FORMULA_MIME }));
+  const entries = [{ path: '/', type: MIME }, ...directories, ...files].map(item => `<manifest:file-entry manifest:full-path="${item.path}" manifest:media-type="${item.type}"/>`).join('');
   const manifest = checkedPart(`${XML}<manifest:manifest xmlns:manifest="${ODF.manifest}" manifest:version="1.3">${entries}</manifest:manifest>`);
   if (files.reduce((total, file) => total + file.bytes.length, manifest.length + MIME.length) > EXPANDED_LIMIT) {
     throw new RangeError('ODT export exceeds the expanded package limit.');
