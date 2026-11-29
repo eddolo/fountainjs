@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { InputError, shape, validateTemplate, validateAnswers, renderResponse } from './model.mjs';
+import { validFieldKey } from './inline-fields.mjs';
 
 const digest = (key) => createHash('sha256').update(key).digest('hex');
 class RequestError extends Error {
@@ -43,7 +44,7 @@ function accountKey(id) {
   return 'account:' + digest(id);
 }
 
-export function createWorkspace(database, publicDir, { accounts, publicOrigin } = {}) {
+export function createWorkspace(database, publicDir, { accounts, publicOrigin, validators = {} } = {}) {
   if (
     accounts !== undefined &&
     (!accounts ||
@@ -56,6 +57,41 @@ export function createWorkspace(database, publicDir, { accounts, publicOrigin } 
     (!accounts || new URL(publicOrigin).origin !== publicOrigin || !publicOrigin.startsWith('https://'))
   )
     throw new TypeError('A public origin requires HTTPS and a host account adapter.');
+
+  if (!validators || typeof validators !== 'object' || Array.isArray(validators))
+    throw new TypeError('Provide application checks as an object keyed by ID.');
+  const registry = new Map();
+  for (const [id, definition] of Object.entries(validators)) {
+    const { label, validate } = definition ?? {};
+    if (!validFieldKey(id) || typeof label !== 'string' || !label.trim() || label.length > 160 ||
+        typeof validate !== 'function') {
+      throw new TypeError('Provide an application check with a valid ID, label and validate function.');
+    }
+    registry.set(id, { label, validate });
+  }
+  const validationChoices = Array.from(registry, ([id, { label }]) => ({ id, label }));
+  function registeredFields(template, stored = false) {
+    const fields = template.blocks.filter((block) => block.type === 'field' && block.validator);
+    for (const field of fields) {
+      if (registry.has(field.validator)) continue;
+      const message = 'The application check for “' + field.label + '” is unavailable.';
+      throw stored ? new RequestError(503, message) : new InputError(message);
+    }
+    return fields;
+  }
+  async function validateSubmission(template, answers, respondentId) {
+    renderResponse(template, answers);
+    for (const field of registeredFields(template, true)) {
+      const snapshot = structuredClone(answers);
+      const { validate } = registry.get(field.validator);
+      const issue = await validate({ field: field.key, value: snapshot[field.key], answers: snapshot, respondentId });
+      if (issue === undefined) continue;
+      if (typeof issue !== 'string' || !issue.trim() || issue.length > 300) {
+        throw new TypeError('An application check must return a short error message or undefined.');
+      }
+      throw Object.assign(new InputError(issue), { field: field.key });
+    }
+  }
 
   let signInUrl;
   if (accounts?.signInUrl !== undefined) {
@@ -109,8 +145,8 @@ export function createWorkspace(database, publicDir, { accounts, publicOrigin } 
     if (accounts && req.method !== 'GET' && req.headers['x-fountain-workspace'] !== '1')
       throw new RequestError(403, 'Send the workspace request header.');
     if (path === '/api/workspace' && req.method === 'GET') {
-      if (!accounts) return { mode: 'links' };
-      return { mode: 'accounts', canCreate: identity.canCreateTemplates === true };
+      if (!accounts) return { mode: 'links', validators: validationChoices };
+      return { mode: 'accounts', canCreate: identity.canCreateTemplates === true, validators: validationChoices };
     }
     if (accounts && path === '/api/documents' && req.method === 'GET') {
       return {
@@ -137,6 +173,7 @@ export function createWorkspace(database, publicDir, { accounts, publicOrigin } 
         throw new RequestError(403, 'This account cannot create templates.');
       const template = validateTemplate(await body(req)),
         id = randomUUID();
+      registeredFields(template);
       const key = accounts ? undefined : randomBytes(32).toString('base64url');
       db.prepare('INSERT INTO templates(id,owner,revision,document) VALUES(?,?,1,?)').run(
         id,
@@ -178,6 +215,7 @@ export function createWorkspace(database, publicDir, { accounts, publicOrigin } 
         );
         if (data.revision !== row.revision) throw conflict();
         if (action) {
+          registeredFields(JSON.parse(row.document), true);
           const label = data.label ?? '';
           if (typeof label !== 'string' || label.length > 120)
             throw new InputError('Use an invitation label of up to 120 characters.');
@@ -208,6 +246,7 @@ export function createWorkspace(database, publicDir, { accounts, publicOrigin } 
           return { id: responseId, key, templateRevision: data.revision };
         }
         const template = validateTemplate(data.template);
+        registeredFields(template);
         if (
           !db
             .prepare('UPDATE templates SET document=?,revision=revision+1 WHERE id=? AND revision=?')
@@ -245,7 +284,7 @@ export function createWorkspace(database, publicDir, { accounts, publicOrigin } 
         shape(data, ['revision', 'answers']);
         if (data.revision !== row.revision) throw conflict();
         const template = JSON.parse(row.template);
-        if (action) renderResponse(template, data.answers);
+        if (action) await validateSubmission(template, data.answers, identity?.id);
         else validateAnswers(template, data.answers, false);
         if (
           !db
@@ -309,10 +348,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const accounts = adapterFile ? (await import(pathToFileURL(resolve(adapterFile)).href)).default : undefined;
   if (adapterFile && !accounts)
     throw new TypeError('The configured host account module must export an adapter.');
+  const validatorFile = process.env.FOUNTAIN_TEMPLATE_VALIDATORS;
+  const validators = validatorFile ? (await import(pathToFileURL(resolve(validatorFile)).href)).default : undefined;
+  if (validatorFile && validators === undefined)
+    throw new TypeError('The configured application check module must export a registry.');
   const server = createWorkspace(
     process.env.FOUNTAIN_TEMPLATE_DB ?? resolve(root, 'workspace.sqlite'),
     resolve(root, 'dist'),
-    { accounts, publicOrigin: process.env.FOUNTAIN_TEMPLATE_ORIGIN },
+    { accounts, validators, publicOrigin: process.env.FOUNTAIN_TEMPLATE_ORIGIN },
   );
   server.listen(Number(process.env.PORT ?? 4310), '127.0.0.1', () =>
     console.log(

@@ -111,13 +111,14 @@ export function validateTemplate(template) {
       check(!Object.hasOwn(block, 'editable') || typeof block.editable === 'boolean', 'Choose whether the repeated answer is editable.');
       continue;
     }
-    shape(block, ['type', 'key', 'label', 'kind', 'required']);
+    shape(block, ['type', 'key', 'label', 'kind', 'required', 'validator']);
     label(block.label, 'field label');
     check(
       ['text', 'rich'].includes(block.kind) && typeof block.required === 'boolean',
       'Invalid field settings.',
     );
     check(!keys.has(block.key), 'Each field needs a unique key.');
+    check(!Object.hasOwn(block, 'validator') || validFieldKey(block.validator), 'Choose a named application check.');
     keys.add(block.key);
     if (block.kind === 'text') textKeys.add(block.key);
   }
@@ -202,10 +203,9 @@ export function validateAnswers(template, answers, submitting) {
         text = doc.content.flatMap((p) => (p.content ?? []).map((t) => t.text)).join('');
       }
     }
-    check(
-      !submitting || !field.required || !!text.trim(),
-      'Complete the required field “' + field.label + '”.',
-    );
+    if (submitting && field.required && !text.trim()) {
+      answerError(field.key, 'Complete the required field “' + field.label + '”.');
+    }
   }
   if (submitting && template.rules?.length) compareAnswers(template, answers, fields);
 }

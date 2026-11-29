@@ -195,6 +195,52 @@ test('edits a shared answer at either location and submits it once', async ({ pa
   }
 });
 
+test('an application check keeps the draft open until the respondent corrects their answer', async ({ page, browser }, info) => {
+  await page.goto('http://127.0.0.1:4203/');
+  await page.getByRole('button', { name: 'Create template', exact: true }).click();
+  const check = page.getByRole('combobox', { name: 'Application check', exact: true }).first();
+  await check.selectOption({ label: 'Study is registered and active' });
+  await page.getByRole('button', { name: 'Save template', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Template saved.');
+  await page.getByRole('button', { name: 'Create respondent link' }).click();
+  const response = await page.getByRole('link', { name: 'Open response' }).getAttribute('href');
+  expect(response).toBeTruthy();
+  const respondent = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const other = await respondent.newPage();
+    await other.goto(response!);
+    const study = other.getByRole('textbox', { name: 'Study title (required)', exact: true });
+    const findings = other.getByRole('textbox', { name: 'Findings (required)', exact: true });
+    await expect(study).toHaveAccessibleDescription('Study is registered and active');
+    await study.fill('CLOSED-12');
+    await other.getByRole('button', { name: 'Submit response', exact: true }).click();
+    await expect(findings).toBeFocused();
+    await expect(findings).toHaveAttribute('aria-invalid', 'true');
+    await findings.fill('Calibration confirmed.');
+    await expect(findings).not.toHaveAttribute('aria-invalid');
+    await other.getByRole('button', { name: 'Save draft', exact: true }).click();
+    await expect(other.getByRole('status')).toHaveText('Draft saved.');
+    await other.reload();
+    await expect(study).toHaveValue('CLOSED-12');
+    await other.getByRole('button', { name: 'Submit response', exact: true }).click();
+    await expect(study).toBeFocused();
+    await expect(study).toHaveAttribute('aria-invalid', 'true');
+    await expect(study).toHaveAccessibleDescription(/Enter an active study code/);
+    await expect(findings).toHaveText('Calibration confirmed.');
+    await other.screenshot({ path: info.outputPath('study-check-rejected.png'), fullPage: true });
+    await study.fill('OPTICS-17');
+    await expect(study).not.toHaveAttribute('aria-invalid');
+    await other.getByRole('button', { name: 'Submit response', exact: true }).click();
+    await expect(other.getByRole('status')).toHaveText('Response submitted.');
+    await expect(other.getByRole('textbox', { name: 'Completed document' })).toContainText('OPTICS-17');
+    await page.getByRole('button', { name: 'Refresh submissions' }).click();
+    await page.getByRole('button', { name: /Read submission 1/ }).click();
+    await expect(page.getByRole('textbox', { name: 'Completed document' })).toContainText('Calibration confirmed.');
+  } finally {
+    await respondent.close();
+  }
+});
+
 test('revoking an open draft blocks further writes while a separate invitation still works', async ({
   page,
   browser,

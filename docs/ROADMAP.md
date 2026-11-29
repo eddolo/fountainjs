@@ -1244,7 +1244,7 @@ including their scope, sources, and required proof.
   proof checking, review, and verified publication output.
 - Native renderer prototypes and a language-neutral document/operation protocol.
 - Monaco/CodeMirror, Jupyter-kernel, and terminal adapters for structured workspaces.
-- Extend the [working template project](../examples/starters/templates/README.md) with computed variables and host-defined validators. Authors can already allow edits at repeated answer placements, compare single-line answers, and assign responses to signed-in users. Inline fields also work in a host-defined caption schema.
+- Extend the [working template project](../examples/starters/templates/README.md) with computed variables. Authors can already allow edits at repeated answer placements, compare single-line answers, select registered application checks, and assign responses to signed-in users. Inline fields also work in a host-defined caption schema.
 - Editable charts/source-backed diagrams and an optional structured whiteboard surface. The
   [November 11 catalogue audit](TIPTAP_PARITY.md#catalogue-review--2026-11-11)
   records the missing outcomes and their upstream references.

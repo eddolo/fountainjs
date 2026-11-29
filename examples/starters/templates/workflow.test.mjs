@@ -285,6 +285,93 @@ test('published revisions, protected prose, private rich drafts, bindings and du
   }
 });
 
+test('named application checks guard submissions without blocking drafts or saved readers', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'fountain-template-check-'));
+  const database = join(directory, 'records.sqlite');
+  const validationStarted = Promise.withResolvers();
+  const finishValidation = Promise.withResolvers();
+  const validators = {
+    active_study_v1: {
+      label: 'Active study',
+      async validate({ value, answers }) {
+        if (value === 'IN-FLIGHT') {
+          validationStarted.resolve();
+          await finishValidation.promise;
+          return;
+        }
+        if (value !== 'OPTICS-17') return 'Choose an active study.';
+        // Host code receives a disposable snapshot, rather than the object persisted by the workspace.
+        answers.study = 'Changed by validator';
+      },
+    },
+  };
+  let server, base;
+  async function start(options) {
+    server = createWorkspace(database, directory, options);
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    base = 'http://127.0.0.1:' + server.address().port + '/api/';
+  }
+  const stop = () => new Promise((resolve) => server.close(resolve));
+  async function send(path, method = 'GET', key, body, expected = 200) {
+    const response = await fetch(base + path, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: 'Bearer ' + key } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const result = await response.json();
+    assert.equal(response.status, expected, result.error);
+    return result;
+  }
+  try {
+    await start({ validators });
+    assert.deepEqual((await send('workspace')).validators, [{ id: 'active_study_v1', label: 'Active study' }]);
+    const template = initialTemplate();
+    template.blocks[1].validator = 'unknown_v1';
+    await send('templates', 'POST', undefined, template, 422);
+    template.blocks[1].validator = 'active_study_v1';
+    const author = await send('templates', 'POST', undefined, template);
+    const authorPath = 'templates/' + author.id;
+    const invite = () => send(authorPath + '/invite', 'POST', author.key, { revision: 1 });
+    const draft = await invite(), pending = await invite(), racing = await invite();
+    const draftPath = 'responses/' + draft.id;
+    const answers = { study: 'CLOSED-12', findings: documentOf('Calibration confirmed') };
+    await send(draftPath, 'PUT', draft.key, { revision: 1, answers });
+    assert.deepEqual(await send(draftPath + '/submit', 'POST', draft.key, { revision: 2, answers }, 422), {
+      error: 'Choose an active study.', field: 'study',
+    });
+    assert.equal((await send(draftPath, 'GET', draft.key)).revision, 2);
+    answers.study = 'OPTICS-17';
+    await send(draftPath + '/submit', 'POST', draft.key, { revision: 2, answers });
+    assert.deepEqual((await send(draftPath, 'GET', author.key)).answers, answers);
+
+    const racePath = 'responses/' + racing.id;
+    const inFlight = send(racePath + '/submit', 'POST', racing.key, {
+      revision: 1, answers: { ...answers, study: 'IN-FLIGHT' },
+    }, 409);
+    try {
+      assert.equal(await Promise.race([validationStarted.promise.then(() => true), inFlight.then(() => false)]), true);
+      await send(racePath + '/revoke', 'POST', author.key);
+    } finally {
+      finishValidation.resolve();
+      await inFlight;
+    }
+    await send(racePath, 'GET', author.key, undefined, 404);
+    await stop();
+    await start();
+    const pendingPath = 'responses/' + pending.id;
+    await send(pendingPath, 'PUT', pending.key, { revision: 1, answers });
+    await send(pendingPath + '/submit', 'POST', pending.key, { revision: 2, answers }, 503);
+    await send(authorPath + '/invite', 'POST', author.key, { revision: 1 }, 503);
+    assert.equal((await send(pendingPath, 'GET', pending.key)).submitted, false);
+    const read = await send(draftPath, 'GET', author.key);
+    assert.deepEqual(read.document, renderResponse(template, answers));
+  } finally {
+    finishValidation.resolve();
+    if (server?.listening) await stop();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test('host accounts control ownership, assignments, forwarding and account changes across restarts', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'fountain-account-')),
     db = join(dir, 'records.sqlite');

@@ -142,7 +142,13 @@ if (mode === 'prepare') {
   assert(inside(realpathSync(receipt.root), realpathSync(project)));
   if (kind === 'templates') {
     const { createWorkspace } = await import(pathToFileURL(join(project, 'server.mjs')).href);
-    createWorkspace(':memory:', join(project, 'dist')).listen(4203, '127.0.0.1');
+    const activeStudies = new Set(['OPTICS-17']);
+    createWorkspace(':memory:', join(project, 'dist'), { validators: {
+      active_study_v1: {
+        label: 'Study is registered and active',
+        validate: ({ value }) => activeStudies.has(value) ? undefined : 'Enter an active study code from the lab registry.',
+      },
+    } }).listen(4203, '127.0.0.1');
   } else {
     const require = createRequire(join(project, 'package.json'));
     const { preview } = await import(pathToFileURL(require.resolve('vite')).href);

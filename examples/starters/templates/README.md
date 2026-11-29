@@ -41,6 +41,40 @@ Under **Answer rules**, choose **Add answer rule**. Select two single-line field
 
 Rules travel in the template JSON. The server checks them against the template revision captured by each invitation. Changing the author’s template applies the new rules to future invitations.
 
+## Check answers against application data
+
+Register application checks in the server to let template authors select one
+named check per field. Set `FOUNTAIN_TEMPLATE_VALIDATORS` to the path of a
+server-side module, or pass its registry as `validators` to `createWorkspace`.
+For example, an `active-studies.mjs` file can start with a local study registry.
+
+```js
+const activeStudies = new Set(['OPTICS-17']);
+
+export default {
+  active_study_v1: {
+    label: 'Study is registered and active',
+    validate({ value }) {
+      if (!activeStudies.has(value)) return 'Enter an active study code.';
+    },
+  },
+};
+```
+
+In the author form, select the rule from the field's **Application check**
+menu. The server validates the submitted document first and then runs its
+registered application checks. Each check can be asynchronous. It receives
+the field key, a string or Fountain JSON value, an isolated snapshot of all
+answers, and the respondent's host account ID in account mode. An omitted value
+arrives as `undefined`. Return `undefined` to accept or a short message to
+reject. Keep checks free of side effects. A draft save or a reopened
+submission does not run these callbacks.
+
+Template files and invitations store the check ID. Use a new ID when changing
+the rule and keep prior IDs registered while their invitations are open. If a
+check becomes unavailable, drafts remain available and submission is paused
+until the check is restored. Previously submitted documents can still be read.
+
 ## Use inline fields in a custom schema
 
 The download includes `inline-fields.mjs`. Compose its extension with your own nodes and marks. Any parent that accepts the inline group can contain a field, including a custom figure caption. The command inserts at the caret or replaces selected text in one parent. The field inherits the first text run's formatting.

@@ -74,7 +74,7 @@ function input(parent, label, value, set, choices) {
   parent.append(l);
   return c;
 }
-function rich(parent, label, content, onUpdate, { fields, sharedEditor } = {}) {
+function rich(parent, label, content, onUpdate, { fields, sharedEditor, attributes } = {}) {
   const card = el('div', undefined, onUpdate ? 'rich' : 'reader'),
     mount = el('div');
   parent.append(card);
@@ -134,7 +134,7 @@ function rich(parent, label, content, onUpdate, { fields, sharedEditor } = {}) {
     }
   }
   card.append(mount);
-  const view = new EditorView(mount, editor, { ariaLabel: label });
+  const view = new EditorView(mount, editor, { ariaLabel: label, attributes });
   views.push(() => {
     view.destroy();
     if (!sharedEditor) editor.destroy();
@@ -347,6 +347,7 @@ function author() {
     ),
   );
   input(root, 'Template title', template.title, (v) => (template.title = v));
+  const validators = workspace.validators ?? [];
   const fields = () => template.blocks.filter((b) => b.type === 'field');
   const ruleEditor = answerRulesEditor(template, fields);
   const usesRule = (key) => template.rules?.some((rule) => rule.field === key || rule.other === key);
@@ -436,6 +437,15 @@ function author() {
       };
       l.append(c, ' Required');
       card.append(l);
+      if (validators.length || b.validator) {
+        const choices = [['', 'None'], ...validators.map(({ id, label }) => [id, label])];
+        if (b.validator && !validators.some(({ id }) => id === b.validator))
+          choices.push([b.validator, b.validator + ' (unavailable)']);
+        input(card, 'Application check', b.validator ?? '', (id) => {
+          if (id) b.validator = id;
+          else delete b.validator;
+        }, choices);
+      }
     }
     if (b.type === 'reference') {
       const select = input(
@@ -674,7 +684,7 @@ function respondent() {
       if (!target.textContent) target.textContent = 'Awaiting answer';
     }
   }
-  function answer(card, field, label) {
+  function answer(card, field, label, attributes = {}) {
     const { key, kind } = field;
     const set = (value) => {
       answers[key] = value;
@@ -682,14 +692,14 @@ function respondent() {
     };
     if (kind === 'rich') {
       const sharedEditor = answerEditors.get(key);
-      const editor = rich(card, label, answers[key] ?? documentOf(), set, { sharedEditor });
+      const editor = rich(card, label, answers[key] ?? documentOf(), set, { sharedEditor, attributes });
       answerEditors.set(key, editor);
       return;
     }
     const control = input(card, label, answers[key] ?? '', set);
+    for (const [name, value] of Object.entries(attributes)) control.setAttribute(name, value);
     if (!textControls.has(key)) textControls.set(key, []);
     textControls.get(key).push(control);
-    return control;
   }
   for (const b of template.blocks) {
     if (b.type === 'prose') {
@@ -727,28 +737,27 @@ function respondent() {
     }
     const card = box(root),
       label = b.label + (b.required ? ' (required)' : '');
-    if (b.kind === 'rich') {
-      card.append(el('h2', label));
-      answer(card, b, label);
-    } else {
-      const control = answer(card, b, label);
-      control.id = 'answer-' + b.key;
-      const notes = el('div');
-      notes.id = 'hint-' + b.key;
-      for (const rule of template.rules ?? []) {
-        if (rule.field === b.key) {
-          const other = fields.get(rule.other);
-          const hint = comparisonLabels[rule.operator] + ' “' + other.label + '”.';
-          notes.append(el('p', hint, 'small'));
-        }
+    const notes = el('div');
+    notes.id = 'hint-' + b.key;
+    const registered = workspace.validators?.find(({ id }) => id === b.validator);
+    if (registered) notes.append(el('p', registered.label, 'small'));
+    for (const rule of template.rules ?? []) {
+      if (rule.field === b.key) {
+        const other = fields.get(rule.other);
+        const hint = comparisonLabels[rule.operator] + ' “' + other.label + '”.';
+        notes.append(el('p', hint, 'small'));
       }
-      if (template.rules?.some((rule) => rule.operator === 'onOrAfter' && (rule.field === b.key || rule.other === b.key)))
-        notes.append(el('p', 'Use YYYY-MM-DD.', 'small'));
-      const error = el('p', undefined, 'field-error');
-      error.id = 'error-' + b.key;
-      card.append(notes, error);
-      control.setAttribute('aria-describedby', [notes.childElementCount && notes.id, error.id].filter(Boolean).join(' '));
     }
+    if (template.rules?.some((rule) => rule.operator === 'onOrAfter' && (rule.field === b.key || rule.other === b.key)))
+      notes.append(el('p', 'Use YYYY-MM-DD.', 'small'));
+    const error = el('p', undefined, 'field-error');
+    error.id = 'error-' + b.key;
+    if (b.kind === 'rich') card.append(el('h2', label));
+    answer(card, b, label, {
+      id: 'answer-' + b.key,
+      'aria-describedby': [notes.childElementCount && notes.id, error.id].filter(Boolean).join(' '),
+    });
+    card.append(notes, error);
   }
   const commands = row(root, 'row actions');
   for (const submitting of [false, true]) {
