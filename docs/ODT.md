@@ -208,8 +208,18 @@ insertion. Later typing inside the original insertion stays independent. When
 such edits interrupt the native range, ODT export reports separate decisions
 so rejecting the original insertion still preserves the new text. Ranges
 crossing unsupported content, such as embedded fields, report a projection.
-Resolve boundaries with different styles or attached page breaks before
-exporting to Writer. [OpenDocument 1.3, section 5.5](https://docs.oasis-open.org/office/OpenDocument/v1.3/os/part3-schema/OpenDocument-v1.3-os-part3-schema.html).
+
+A Writer deletion spanning ordinary body paragraphs with compatible layout
+keeps its native review decisions. The [plain fixture](../tests/fixtures/native-odt/mixed-paragraph-deletion.odt)
+stores the deleted text and breaks as one region. The [styled fixture](../tests/fixtures/native-odt/styled-paragraph-deletion.odt)
+stores three regions, which Fountain presents separately. Rejecting restores
+the removed paragraphs and supported text styling. Accepting joins the
+surrounding text while retaining words typed later. If later edits interrupt
+a deleted range, ODT export reports separate native decisions. Native Writer
+may display adjacent deletions by the same author together.
+
+Resolve boundaries with different paragraph layouts or attached page breaks
+before exporting to Writer. [OpenDocument 1.3, section 5.5](https://docs.oasis-open.org/office/OpenDocument/v1.3/os/part3-schema/OpenDocument-v1.3-os-part3-schema.html).
 
 ## Format limits
 

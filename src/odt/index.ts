@@ -119,10 +119,15 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
   const parts = stylePart ? [xmlPart(stylePart), source] : [source];
   const styles = readStyles(parts, warn);
   const annotations = readAnnotations(parts, schema, styles.resolve, warn);
+  const paragraphStyle = (node: XMLElement) => styles.resolve('paragraph', attr(node, 'text', 'style-name'));
+  const paragraphGeometry = (node: XMLElement) => {
+    const { align, spaceBefore, spaceAfter, writingMode, masterPage } = paragraphStyle(node);
+    return JSON.stringify([align, spaceBefore, spaceAfter, writingMode, masterPage]);
+  };
   const revisions = readRevisions(parts, text, schema, warn, node => {
-    const style = styles.resolve('paragraph', attr(node, 'text', 'style-name'));
+    const style = paragraphStyle(node);
     return style.breakBefore !== 'page' && !Number(style.outline);
-  });
+  }, (left, right) => paragraphGeometry(left) === paragraphGeometry(right));
   const page = readPageLayout(parts, text, styles.resolve, warn);
 
   const wantedImages = new Set<string>();
@@ -287,7 +292,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
       if (type === 'text:line-break') return revisions.lineBreak();
       if (type === 'text:s') return formatted(revisions.fragment(repeatMarkup(' ', repeatCount(attr(child, 'text', 'c'), 1000))), inherited);
       if (type === 'text:tab') return formatted(revisions.fragment('&#9;'), inherited);
-      if (revisions.isMarker(type)) return revisions.project(child, deleted => inline(deleted, inherited));
+      if (revisions.isMarker(type)) return revisions.project(child, (deleted, ownStyle) => inline(deleted, ownStyle ? paragraphStyle(deleted) : inherited));
       if (type === 'draw:frame') return drawing(child, false);
       if (type === 'office:annotation' || type === 'office:annotation-end') {
         return annotations.capture(child, true);
@@ -323,7 +328,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
   }
 
   function paragraph(node: XMLElement, isHeading: boolean): string {
-    const style = styles.resolve('paragraph', attr(node, 'text', 'style-name'));
+    const style = paragraphStyle(node);
     const usable = node.children.filter(child => typeof child !== 'string' || child.trim());
     const first = usable[0];
     const priorBreak = style.breakBefore === 'page'

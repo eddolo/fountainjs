@@ -60,9 +60,9 @@ function withChanges(node: Node, records: readonly TrackedChangeRecord[]): Node 
   return node.withAttrs(attrs);
 }
 
-/** A caret inside a mixed native insertion can inherit its marks. Keep newly
+/** A caret inside a mixed native revision can inherit its marks. Keep newly
  * typed text independent from the imported review decision. */
-export function separateMixedInsertion(
+export function separateMixedRevisionTyping(
   transaction: Transaction, exact?: TrackedTextDiffHint,
 ): TrackedTextDiffHint | undefined {
   const edited = exact ? { hint: exact, path: exact.path, from: exact.from } : markedInsertion(transaction);
@@ -78,7 +78,7 @@ export function separateMixedInsertion(
   const mark = node.marks.find(candidate => candidate.type.name === TRACKED_CHANGE_MARK);
   if (!mark) return;
   const records = normalizeTrackedChangeList(mark.attrs.changes);
-  const remaining = records.filter(change => change.component !== 'insert'
+  const remaining = records.filter(change => (change.component !== 'insert' && change.component !== 'delete')
     || !boundaries.some(edge => edge.id === change.id && isBoundary(edge)));
   const end = from + text.length;
   const caret = transaction.selection;

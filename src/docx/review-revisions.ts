@@ -284,7 +284,7 @@ export function writeWordRevisions(document: Node, issues: DOCXIssue[]) {
   const escaped = (value: string) => xmlEscape(value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/gu, '\ufffd'));
   const revisionAttrs = (record: TrackedChangeRecord) => {
     if (next >= maxRevisions) throw new RangeError('DOCX exceeds the supported Word revision count.');
-    if (emittedIds.has(record.id) || record.component.startsWith('replacement')) warn('docx-revision-split', 'Word export stores replacement parts, grouped splits, disjoint ranges and formatting on separate runs as separate review decisions.');
+    if (emittedIds.has(record.id) || record.component.startsWith('replacement')) warn('docx-revision-split', 'Word export stores replacement parts, grouped splits and joins, disjoint ranges and separate formatting runs as separate review decisions.');
     if (record.reason || record.commentThreadId) warn('docx-revision-details-omitted', 'Word revisions retain the author and date. Fountain rationale and discussion links remain in the Fountain draft.');
     emittedIds.add(record.id);
     const date = nativeRevisionDateMissing(record.user) ? undefined : reviewDate(record.createdAt);

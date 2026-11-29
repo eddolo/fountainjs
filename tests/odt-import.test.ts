@@ -40,6 +40,59 @@ function find(node: Node, type: string): Node[] {
 }
 
 describe('ODT body interchange', () => {
+  it.each([
+    ['mixed-paragraph-deletion', 1, false],
+    ['styled-paragraph-deletion', 3, true],
+  ] as const)('retains native deletion decisions and restores original text from %s', (fixtureName, count, bold) => {
+    const source = readFileSync(new URL(`./fixtures/native-odt/${fixtureName}.odt`, import.meta.url));
+    const original = importODT(source, labSchema);
+    expect(original.issues.map(issue => issue.code)).not.toContain('odt-revision-projected');
+    const output = exportODT(original.document);
+    expect(output.issues.map(issue => issue.code)).not.toContain('odt-revision-split');
+    const xml = new TextDecoder().decode(unzipSync(output.bytes)['content.xml']);
+    expect(xml.match(/<text:deletion>/gu)).toHaveLength(count);
+    for (const draft of [original.document, labSchema.nodeFromJSON(original.document.toJSON()), importODT(output.bytes, labSchema).document]) {
+      const changes = findTrackedSuggestions(draft);
+      expect(changes).toHaveLength(count);
+      if (!bold) expect(changes[0]).toMatchObject({
+        type: 'structure', paragraphBoundary: 'join', paragraphBoundaryCount: 2,
+        replacedText: 'old cover.\nDiscard the duplicate.\nRemove the labels and keep the ',
+      });
+      const accepted = resolveTrackedDocument(draft, 'accept');
+      expect(accepted.content.map(node => node.textContent)).toEqual(['Keep the ledger.', 'Closing note.']);
+      const rejected = resolveTrackedDocument(draft, 'reject');
+      expect(rejected.content.map(node => node.textContent)).toEqual([
+        'Keep the old cover.', 'Discard the duplicate.', 'Remove the labels and keep the ledger.', 'Closing note.',
+      ]);
+      expect(rejected.child(1).child(0).marks.some(mark => mark.type.name === 'strong')).toBe(bold);
+      expect(findTrackedSuggestions(accepted)).toHaveLength(0);
+      expect(findTrackedSuggestions(rejected)).toHaveLength(0);
+    }
+  });
+
+  it.each([false, true])('keeps later typing out of a grouped deletion with tracking %s', enabled => {
+    const source = readFileSync(new URL('./fixtures/native-odt/mixed-paragraph-deletion.odt', import.meta.url));
+    const imported = importODT(source, labSchema);
+    const editor = createEditor({ schema: labKit.schema, plugins: labKit.plugins, content: imported.document.toJSON() });
+    const [original] = findTrackedSuggestions(editor.state.doc);
+    toggleTrackedChanges(editor, enabled);
+    selectText(editor, [1, 0], 'Discard '.length);
+    expect(toggleMark(editor, 'strong')).toBe(true);
+    expect(insertText(editor, 'signed ')).toBe(true);
+    const pending = findTrackedSuggestions(editor.state.doc);
+    expect(pending.find(change => change.id === original!.id)?.replacedText).toBe(original!.replacedText);
+    const accepted = resolveTrackedSuggestion(editor.state.doc, original!.id, 'accept');
+    expect(accepted.child(0).textContent).toBe('Keep the signed ledger.');
+    expect(accepted.child(0).content.find(node => node.text === 'signed ')?.marks.some(mark => mark.type.name === 'strong')).toBe(true);
+    if (enabled) expect(findTrackedSuggestions(accepted)).toMatchObject([{ type: 'insert', fullText: 'signed ' }]);
+    else expect(findTrackedSuggestions(accepted)).toHaveLength(0);
+    const output = exportODT(editor.state.doc);
+    expect(output.issues.map(issue => issue.code)).toContain('odt-revision-split');
+    expect(resolveTrackedDocument(importODT(output.bytes, labSchema).document, 'accept').child(0).textContent)
+      .toBe('Keep the signed ledger.');
+    editor.destroy();
+  });
+
   it('retains Writer’s grouped splits through JSON and a native ODT region', () => {
     const source = readFileSync(new URL('./fixtures/native-odt/grouped-paragraph-revisions.odt', import.meta.url));
     const original = importODT(source, labSchema);
@@ -103,7 +156,7 @@ describe('ODT body interchange', () => {
       expect(resolveTrackedDocument(draft, 'reject').content.map(node => node.textContent)).toEqual(['Alpha Saved Beta']);
     }
     const unrelated = document.copy([...document.content, labSchema.node('paragraph', {}, [marked.withText('Outside the group')])]);
-    expect(() => validateTrackedDocument(unrelated)).toThrow(/within the split paragraphs/);
+    expect(() => validateTrackedDocument(unrelated)).toThrow(/within the reviewed paragraphs/);
   });
 
   it('round trips partial endpoint inserts and a manual break in one Writer region', () => {

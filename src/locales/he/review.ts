@@ -59,6 +59,7 @@ const messages = {
   'Paragraph split': 'פיצול פסקה',
   '{count} paragraph splits': '{count} פיצולי פסקה',
   'Paragraph join': 'מיזוג פסקאות',
+  '{count} paragraph joins': '{count} מיזוגי פסקאות',
   '{label}: {content}': '{label}: {content}',
   '{count} document block': 'בלוק אחד במסמך',
   '{count} document blocks': '{count} בלוקים במסמך',

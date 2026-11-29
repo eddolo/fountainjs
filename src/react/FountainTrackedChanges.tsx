@@ -58,10 +58,12 @@ function nodeSetSummary(label: string, nodes: readonly unknown[] | undefined, t:
 
 function fullSummary(suggestion: TrackedSuggestion, t: ReturnType<typeof reviewMessages>): string {
   if (suggestion.paragraphBoundary) {
+    const split = suggestion.paragraphBoundary === 'split';
     const boundaries = suggestion.paragraphBoundaryCount
-      ? t('{count} paragraph splits', { count: suggestion.paragraphBoundaryCount })
-      : t(suggestion.paragraphBoundary === 'split' ? 'Paragraph split' : 'Paragraph join');
-    return [boundaries, suggestion.fullText && t('{label}: {content}', { label: t('Added'), content: suggestion.fullText })]
+      ? t(split ? '{count} paragraph splits' : '{count} paragraph joins', { count: suggestion.paragraphBoundaryCount })
+      : t(split ? 'Paragraph split' : 'Paragraph join');
+    const text = split ? suggestion.fullText : suggestion.replacedText;
+    return [boundaries, text && t('{label}: {content}', { label: t(split ? 'Added' : 'Removed'), content: text })]
       .filter(Boolean).join('\n');
   }
   if (suggestion.type === 'insert') return suggestion.fullText || t('Inserted content');

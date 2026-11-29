@@ -92,7 +92,7 @@ export interface TrackedSuggestion {
   readonly markChanges?: readonly TrackedMarkChange[];
   readonly attributeChanges?: readonly TrackedAttributeChange[];
   readonly paragraphBoundary?: 'split' | 'join';
-  /** Present when one split decision covers more than one boundary. */
+  /** Present when one decision covers more than one paragraph boundary. */
   readonly paragraphBoundaryCount?: number;
   readonly commentThreadId?: string;
 }
@@ -622,7 +622,7 @@ interface MutableSuggestion {
   attributeChanges: TrackedAttributeChange[];
   paragraphBoundary?: 'split' | 'join';
   paragraphBoundaryCount?: number;
-  insertedParagraph?: Node;
+  revisionParagraph?: Node;
   commentThreadId?: string;
 }
 
@@ -665,10 +665,12 @@ export function findTrackedSuggestions(document: Node, filter: SuggestionFilter 
     value.to = Math.max(value.to, to);
     if (change.updatedAt > value.updatedAt) value.updatedAt = change.updatedAt;
     const text = node.textContent;
-    if (value.paragraphBoundary === 'split' && parent && (change.component === 'insert' || (change.component === 'nodeInsertion' && isLineBreak(node)))) {
-      if (value.insertedParagraph && value.insertedParagraph !== parent) value.text += '\n';
-      value.insertedParagraph = parent;
-      if (isLineBreak(node)) value.text += '\n';
+    const revisionText = value.paragraphBoundary === 'split' && (change.component === 'insert' || change.component === 'nodeInsertion')
+      ? 'text' : value.paragraphBoundary === 'join' && (change.component === 'delete' || change.component === 'nodeDeletion') ? 'replacedText' : undefined;
+    if (revisionText && parent) {
+      if (value.revisionParagraph && value.revisionParagraph !== parent) value[revisionText] += '\n';
+      value.revisionParagraph = parent;
+      if (isLineBreak(node)) value[revisionText] += '\n';
     }
     if (['insert', 'replacementInsertion', 'markChange'].includes(change.component)) value.text += text;
     if (['delete', 'replacementDeletion'].includes(change.component)) value.replacedText += text;
@@ -759,18 +761,19 @@ export function validateTrackedDocument(document: Node): void {
       }
     });
   });
-  const mixed = new Map<string, { path: number[]; first: number; last: number; remaining: number }>();
+  const mixed = new Map<string, { path: number[]; first: number; last: number; remaining: number; join: boolean }>();
   for (const [id, { starts, ends }] of groups) {
     const first = starts[0];
     const inlineCount = seen.get(id)!.count - 2 * starts.length;
-    if (!first || starts.length !== ends.length || (inlineCount && first.change.component !== 'paragraphSplit')
+    if (!first || starts.length !== ends.length
       || starts.some((start, index) => start.parent !== first.parent || start.index !== first.index + index
         || ends[index]?.parent !== first.parent || ends[index]?.index !== start.index + 1
-        || (starts.length > 1 && (start.change.component !== 'paragraphSplit'
+        || (starts.length > 1 && (start.change.component !== first.change.component
           || start.change.retainLeftParagraph !== first.change.retainLeftParagraph)))) {
-      throw new Error('Tracked paragraph boundaries must pair adjacent paragraphs. A grouped split requires consecutive boundaries.');
+      throw new Error('Tracked paragraph boundaries must pair adjacent paragraphs. Grouped boundaries must be consecutive and of the same type.');
     }
-    if (inlineCount) mixed.set(id, { path: first.path.slice(0, -1), first: first.index, last: ends.at(-1)!.index, remaining: inlineCount });
+    if (inlineCount) mixed.set(id, { path: first.path.slice(0, -1), first: first.index, last: ends.at(-1)!.index,
+      remaining: inlineCount, join: first.change.component === 'paragraphJoin' });
   }
   if (mixed.size) {
     document.descendants((node, path) => {
@@ -779,14 +782,15 @@ export function validateTrackedDocument(document: Node): void {
         const span = mixed.get(change.id);
         if (!span) continue;
         const index = path.at(-2)!;
-        if (change.component !== (node.isText ? 'insert' : 'nodeInsertion') || index < span.first || index > span.last
+        const component = node.isText ? (span.join ? 'delete' : 'insert') : (span.join ? 'nodeDeletion' : 'nodeInsertion');
+        if (change.component !== component || index < span.first || index > span.last
           || path.length !== span.path.length + 2 || !samePath(span.path, path.slice(0, -2))) {
-          throw new Error('An insertion grouped with paragraph splits must stay within the split paragraphs.');
+          throw new Error('An edit grouped with paragraph boundaries must stay within the reviewed paragraphs.');
         }
         span.remaining--;
       }
     });
-    if ([...mixed.values()].some(span => span.remaining !== 0)) throw new Error('A paragraph split may only group inserted text and line breaks.');
+    if ([...mixed.values()].some(span => span.remaining !== 0)) throw new Error('A paragraph boundary may only group text and line breaks.');
   }
   if (seen.size > MAX_SUGGESTIONS || count > MAX_SUGGESTIONS * MAX_CHANGES_PER_TARGET) {
     throw new RangeError('The document contains too many tracked changes.');

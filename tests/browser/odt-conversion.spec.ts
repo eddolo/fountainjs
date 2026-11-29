@@ -252,6 +252,70 @@ test('reviews Writer suggestions in a list and table and reopens both office exp
   }
 });
 
+test('reviews native Writer paragraph deletions and keeps later typing when accepted', async ({ page }, info) => {
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles([
+    resolve('tests/fixtures/native-odt/mixed-paragraph-deletion.odt'),
+    resolve('tests/fixtures/native-odt/styled-paragraph-deletion.odt'),
+  ]);
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: mixed-paragraph-deletion.odt', exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  const review = workspace.getByRole('region', { name: 'Review suggested edits', exact: true });
+  const group = review.getByRole('listitem').filter({ hasText: '2 paragraph joins' });
+  const paragraphs = editor.locator('p');
+  const pending = ['Keep the old cover.', 'Discard the duplicate.', 'Remove the labels and keep the ledger.', 'Closing note.'];
+  await expect(review.getByText('1 open suggestion')).toBeVisible();
+  await expect(group).toContainText('Removed: old cover.');
+  await expect(paragraphs).toHaveText(pending);
+  await expect(editor.locator('del')).toHaveText(['old cover.', 'Discard the duplicate.', 'Remove the labels and keep the']);
+  await review.screenshot({ path: info.outputPath('writer-deletion-review.png') });
+  const undo = workspace.getByRole('button', { name: 'Undo', exact: true });
+  const accept = group.getByRole('button', { name: 'Accept', exact: true });
+  await accept.click();
+  await expect(paragraphs).toHaveText(['Keep the ledger.', 'Closing note.']);
+  await undo.click();
+  await group.getByRole('button', { name: 'Reject', exact: true }).click();
+  await expect(paragraphs).toHaveText(pending);
+  await expect(editor.locator('del')).toHaveCount(0);
+  await undo.click();
+  await expect(editor.locator('del')).toHaveCount(3);
+
+  const download = async (surface: typeof workspace, format: string, file: string) => {
+    await surface.getByLabel('Export format').selectOption(format);
+    const next = page.waitForEvent('download');
+    await surface.getByRole('button', { name: 'Download export', exact: true }).click();
+    await (await next).saveAs(info.outputPath(file));
+  };
+  await download(workspace, 'odt', 'writer-deletion.odt');
+  const preview = workspace.getByRole('textbox', { name: 'Reopened export preview' });
+  await expect(preview.locator('del')).toHaveCount(3);
+  await expect(workspace.getByText('odt-revision-split', { exact: true })).toHaveCount(0);
+  await download(workspace, 'docx', 'writer-deletion.docx');
+  await expect(workspace.getByText('docx-revision-split', { exact: true })).toBeVisible();
+
+  await paragraphs.nth(1).click();
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 'Discard '.length; i++) await page.keyboard.press('ArrowRight');
+  await workspace.getByRole('button', { name: 'Bold', exact: true }).click();
+  await page.keyboard.insertText('signed ');
+  await expect(paragraphs.nth(1)).toHaveText('Discard signed the duplicate.');
+  await download(workspace, 'odt', 'writer-deletion-edited.odt');
+  await expect(workspace.getByText('odt-revision-split', { exact: true })).toBeVisible();
+  await accept.click();
+  await expect(paragraphs).toHaveText(['Keep the signed ledger.', 'Closing note.']);
+  await expect(editor.locator('strong')).toHaveText('signed');
+
+  await page.getByRole('button', { name: 'styled-paragraph-deletion.odt', exact: true }).click();
+  const styled = page.getByRole('region', { name: 'Conversion workspace: styled-paragraph-deletion.odt', exact: true });
+  const styledReview = styled.getByRole('region', { name: 'Review suggested edits', exact: true });
+  const styledEditor = styled.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  await expect(styledReview.getByText('3 open suggestions')).toBeVisible();
+  await download(styled, 'odt', 'writer-styled-deletion.odt');
+  await styledReview.getByRole('button', { name: 'Reject shown', exact: true }).click();
+  await expect(styledEditor.locator('p')).toHaveText(pending);
+  await expect(styledEditor.locator('strong')).toHaveText('Discard the duplicate.');
+});
+
 test('reviews a mixed Writer insertion atomically and keeps text typed inside it independent', async ({ page }, info) => {
   await page.goto('/conversion-lab.html');
   await page.getByLabel('Choose documents').setInputFiles(resolve('tests/fixtures/native-odt/mixed-paragraph-insertion.odt'));

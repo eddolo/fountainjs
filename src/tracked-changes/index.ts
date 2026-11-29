@@ -37,7 +37,7 @@ import {
   type TrackedSuggestion,
   type TrackedTextDiffHint,
 } from './model';
-import { paragraphEdit, prepareParagraphEdit, separateMixedInsertion, touchesPendingBoundary } from './paragraph-edit';
+import { paragraphEdit, prepareParagraphEdit, separateMixedRevisionTyping, touchesPendingBoundary } from './paragraph-edit';
 
 export * from './model';
 
@@ -130,13 +130,13 @@ function markPresentation(mark: Mark): [string, Record<string, string>, 0] {
 
 function decorations(document: Node, state: TrackedChangesState | undefined): DecorationSet {
   if (!state) return DecorationSet.empty;
-  const grouped = new Map(state.suggestions.filter(suggestion => suggestion.paragraphBoundary === 'split'
-    && (suggestion.paragraphBoundaryCount || suggestion.fullText || suggestion.insertedNodes?.length))
+  const grouped = new Map(state.suggestions.filter(suggestion => suggestion.paragraphBoundary
+    && (suggestion.paragraphBoundaryCount || suggestion.fullText || suggestion.replacedText || suggestion.insertedNodes?.length || suggestion.deletedNodes?.length))
     .map(suggestion => [suggestion.id, [] as Array<{ from: number; to: number }>]));
   if (grouped.size) document.descendants((node, path) => {
     if (node.attrs[TRACKED_NODE_ATTRIBUTE] === undefined) return;
     for (const record of normalizeTrackedChangeList(node.attrs[TRACKED_NODE_ATTRIBUTE])) {
-      if (record.component === 'paragraphSplit') grouped.get(record.id)?.push(nodeRangeAtPath(document, path));
+      if (record.component === 'paragraphSplit' || record.component === 'paragraphJoin') grouped.get(record.id)?.push(nodeRangeAtPath(document, path));
     }
   });
   return DecorationSet.create(document, state.suggestions.flatMap((suggestion) => {
@@ -279,7 +279,7 @@ function createTrackedChangesExtensionWithKey(optionsValue: TrackedChangesOption
       const reason = transaction.getMeta<unknown>(TRACKED_CHANGES_REASON_META);
       if (!current || (reason !== undefined && typeof reason !== 'string')) return;
       if (!edit) {
-        const hint = separateMixedInsertion(transaction, textDiffHint(transaction));
+        const hint = separateMixedRevisionTyping(transaction, textDiffHint(transaction));
         return hint && transaction.setMeta(EXACT_TEXT_EDIT_META, hint);
       }
       return prepareParagraphEdit(transaction, state, edit, current.enabled ? current.user : undefined,

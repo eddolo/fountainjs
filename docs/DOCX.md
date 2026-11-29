@@ -98,9 +98,9 @@ authored boundaries before exporting them to DOCX. Numbered item boundaries,
 section changes and overlapping structural decisions require a separate profile.
 [WordprocessingML paragraph-mark deletion](https://learn.microsoft.com/en-us/office/open-xml/word/how-to-accept-all-revisions-in-a-word-processing-document).
 
-Converting a grouped Writer insertion to DOCX reports separate decisions for
-its text runs and paragraph marks. Accepting or rejecting all its parts
-produces the same text and paragraph structure as the original group.
+Converting a grouped Writer insertion or deletion to DOCX reports separate
+decisions for its text runs and paragraph marks. Accepting or rejecting all
+its parts produces the same text and paragraph structure as the original group.
 [WordprocessingML revision identifiers](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.trackchangetype.id?view=openxml-3.0.1).
 
 ### Formatting decisions

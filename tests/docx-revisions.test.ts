@@ -17,6 +17,21 @@ function withBody(content: string) {
 }
 
 describe('native Word tracked text changes', () => {
+  it('reports the separate Word revisions for a grouped Writer deletion and keeps both outcomes', () => {
+    const source = readFileSync(new URL('./fixtures/native-odt/mixed-paragraph-deletion.odt', import.meta.url));
+    const { document } = importODT(source, labSchema);
+    const output = exportDOCX(document);
+    expect(output.report.issues.map(issue => issue.code)).toContain('docx-revision-split');
+    const reopened = importDOCX(output.bytes, labSchema).document;
+    const changes = findTrackedSuggestions(reopened);
+    expect(changes.filter(change => change.paragraphBoundary === 'join')).toHaveLength(2);
+    expect(changes.filter(change => change.type === 'delete')).toHaveLength(3);
+    for (const decision of ['accept', 'reject'] as const) {
+      expect(resolveTrackedDocument(reopened, decision).content.map(node => node.textContent))
+        .toEqual(resolveTrackedDocument(document, decision).content.map(node => node.textContent));
+    }
+  });
+
   it('writes separate native Word revisions for Writer text and paragraph marks and reports the conversion', () => {
     const source = readFileSync(new URL('./fixtures/native-odt/mixed-paragraph-insertion.odt', import.meta.url));
     const { document } = importODT(source, labSchema);

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Review Writer deletions that span ordinary paragraphs. Rejecting restores the removed text, breaks, and supported styling. Accepting keeps independent edits typed later.
 - Review supported Writer insertions that span text and paragraph breaks as one decision. Keep later typing inside the affected paragraphs independent from the imported insertion.
 - Keep a Writer insertion spanning consecutive empty paragraph breaks as one review decision. Preserve text added between the breaks when reviewing or exporting it.
 - Record Enter, Backspace and Delete at ordinary paragraph boundaries as single review decisions. Adjacent decisions stay independently reviewable in Fountain and are written as distinct DOCX and ODT revisions.
