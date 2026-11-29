@@ -1,4 +1,5 @@
 import { strToU8, zipSync, type Zippable } from 'fflate';
+import type { CommentThread } from '../comments';
 import { isAutomaticTrailingParagraph } from '../core/editing-provenance';
 import { isListLayout, listMarkerAffixes, type ListLayout } from '../core/list-layout';
 import { isMathExpression, type MathExpression } from '../core/math-expression';
@@ -16,6 +17,7 @@ import { rasterType } from '../docx/raster-type';
 import { writeMathML } from '../mathml/presentation';
 import { inspectFootnotes, inspectPageTemplates, type PageTemplateKind, type PageTemplateVariant } from '../pages';
 import { FORMULA_MIME, MAX_FORMULA_BYTES, MAX_FORMULA_PARTS } from './formula';
+import { writeAnnotations } from './annotations';
 import { ARCHIVE_LIMIT, EXPANDED_LIMIT, MAX_PART, MIME, ODF, xmlPart } from './package';
 import { points } from './styles';
 import { rasterDimensions } from './raster-dimensions';
@@ -29,6 +31,8 @@ export interface ODTExportResult {
 export interface ODTExportOptions {
   /** Resolve edited TeX when the document does not carry a semantic expression. */
   readonly resolveMath?: (latex: string, display: boolean) => MathExpression;
+  /** Export attached threads as native Writer annotations. */
+  readonly comments?: readonly CommentThread[];
 }
 
 type XMLAttribute = string | number | undefined;
@@ -70,6 +74,8 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
 
   const issues = new Map<string, ODTExportResult['issues'][number]>();
   const warn = (code: string, message: string) => issues.set(code, Object.freeze({ code, message }));
+  const annotations = writeAnnotations(document, options.comments ?? [], warn, text);
+  document = annotations.document;
   warn('odt-generated-layout', 'The ODT uses a single generated page style. Editor history, revision state and advanced page layout are outside this export.');
   const noteReport = inspectFootnotes(document);
   const noteIssue = noteReport.issues[0];
@@ -175,7 +181,12 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
   function inline(node: Node): string {
     let content: string;
     switch (node.type.name) {
-      case 'text': content = text(node.text ?? ''); break;
+      case 'text': {
+        const reviewed = annotations.inline(node, inline);
+        if (reviewed !== undefined) return reviewed;
+        content = text(node.text ?? '');
+        break;
+      }
       case 'hard_break': content = '<text:line-break/>'; break;
       case 'inline_image': return `<text:span>${image(node)}</text:span>`;
       case 'inline_math': return `<text:span>${formula(node, false)}</text:span>`;
@@ -432,6 +443,7 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
   for (const { kind, variant, path } of pageReport.templates) {
     (templates[kind] ??= {})[variant] = blocks(document.child(path[0]!).content) || '<text:p/>';
   }
+  annotations.verify();
   const headings = Array.from({ length: 6 }, (_, index) => `<style:style style:name="FountainHeading${index + 1}" style:family="paragraph" style:default-outline-level="${index + 1}"><style:paragraph-properties fo:keep-with-next="always"/><style:text-properties fo:font-size="${[20, 16, 14, 12, 11, 11][index]}pt" fo:font-weight="bold"/></style:style>`).join('');
   const page = readDocumentPageSettings(document);
   if (page && (page.headerDistance !== undefined && !templates.header || page.footerDistance !== undefined && !templates.footer || page.gutter

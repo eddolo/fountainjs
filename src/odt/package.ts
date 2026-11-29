@@ -18,6 +18,7 @@ export const ODF = {
   draw: 'urn:oasis:names:tc:opendocument:xmlns:drawing:1.0',
   svg: 'urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0',
   manifest: 'urn:oasis:names:tc:opendocument:xmlns:manifest:1.0',
+  dc: 'http://purl.org/dc/elements/1.1/',
   xlink: 'http://www.w3.org/1999/xlink',
 } as const;
 export type Namespace = keyof typeof ODF;

@@ -1,3 +1,4 @@
+import type { CommentThread } from '../comments';
 import type { Node, Schema } from '../core/schema';
 import { isTableColumnWidth } from '../core/table-column-width';
 import { isSafeURL } from '../core/url';
@@ -5,6 +6,7 @@ import { xmlEscape } from '../docx/opc';
 import { rasterType } from '../docx/raster-type';
 import type { XMLElement } from '../docx/xml-types';
 import { ServerHTMLImporter } from '../html/server';
+import { readAnnotations } from './annotations';
 import { FORMULA_MIME, formulaPath, mathRoot, MAX_FORMULA_BYTES, MAX_FORMULA_PARTS, readFormula } from './formula';
 import { attr, children, kind, MIME, openODT, resourcePath, xmlPart } from './package';
 import { readPageLayout } from './page-layout';
@@ -20,6 +22,7 @@ export interface ODTImportIssue {
 export interface ODTImportResult {
   readonly document: Node;
   readonly issues: readonly ODTImportIssue[];
+  readonly comments: readonly CommentThread[];
 }
 
 const MAX_HTML = 2 * 1024 * 1024;
@@ -115,6 +118,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
   warn('odt-editable-projection', 'The document uses an editable flow. Advanced Writer styling, embedded objects and unsupported features remain in the source archive.');
   const stylePart = archive.get('styles.xml');
   const parts = stylePart ? [xmlPart(stylePart), source] : [source];
+  const annotations = readAnnotations(parts, warn);
   const styles = readStyles(parts, warn);
   const page = readPageLayout(parts, text, styles.resolve, warn);
 
@@ -281,8 +285,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
       if (type === 'text:tab') return formatted('&#9;', inherited);
       if (type === 'draw:frame') return drawing(child, false);
       if (type === 'office:annotation' || type === 'office:annotation-end') {
-        warn('odt-annotation-omitted', 'Comment annotations remain in the source ODT.');
-        return '';
+        return annotations.capture(child, true);
       }
       if (type === 'text:note') return noteMarker(child, inherited);
       if (type === 'text:note-ref') return noteReference(child, inherited);
@@ -422,6 +425,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
         case 'table:table': return table(node, depth);
         case 'draw:frame': return drawing(node, true);
         case 'text:section': return blocks(node, depth, inheritedList);
+        case 'office:annotation': return annotations.capture(node, false);
         case 'text:sequence-decls': return '';
         default:
           warn('odt-block-omitted', 'An unsupported block or document field remains in the original ODT.');
@@ -474,6 +478,8 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
   };
   let document = restore(result.document);
   if (page?.settings) document = document.withAttrs({ ...document.attrs, pageSettings: page.settings });
+  const reviewed = annotations.finish(document);
+  document = reviewed.document;
   schema.validate(document);
-  return Object.freeze({ document, issues: Object.freeze([...issues.values()]) });
+  return Object.freeze({ document, comments: reviewed.comments, issues: Object.freeze([...issues.values()]) });
 }

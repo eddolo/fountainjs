@@ -4,12 +4,13 @@ import { strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { exportLab, importLab, labImages, labSchema } from '../examples/react-app/src/conversion-lab';
 import { exportODT, importODT } from 'fountainjs-editor/odt';
-import { Schema, StarterKit, type Node } from 'fountainjs-editor';
+import { Schema, StarterKit, textPointToPosition, type Node } from 'fountainjs-editor';
 
 const fixture = new URL('./fixtures/native-odt/creek-monitoring.odt', import.meta.url);
 const writerFormulas = new URL('./fixtures/native-odt/sampling-variance.odt', import.meta.url);
 const writerNotes = new URL('./fixtures/native-odt/water-sampling-notes.odt', import.meta.url);
 const writerHeaders = new URL('./fixtures/native-odt/field-journal.odt', import.meta.url);
+const writerComments = new URL('./fixtures/native-odt/field-review.odt', import.meta.url);
 const MIME = 'application/vnd.oasis.opendocument.text';
 const namespace = 'urn:oasis:names:tc:opendocument:xmlns:';
 
@@ -241,5 +242,53 @@ describe('ODT body interchange', () => {
     expect(find(result.document, 'page_field')).toHaveLength(0);
     expect(find(result.document, 'page_footer').map(node => node.textContent)).toEqual(['Page 3 of 3', 'Page 1 of 3']);
     expect(result.issues).toContainEqual(expect.objectContaining({ code: 'odt-page-field-projected-as-text' }));
+  });
+
+  it('keeps native Writer range and point comments out of body text and reopens them as attached annotations', () => {
+    const result = importODT(readFileSync(writerComments), labSchema);
+    const [range, point] = result.comments;
+    expect(range).toMatchObject({ author: { name: 'Mina Park' }, anchor: { status: 'attached', quote: 'stayed cold' },
+      comments: [{ content: 'Can we cite the temperature log?\nPlease include the trip date.', createdAt: '2026-09-12T10:30:00.000Z' }] });
+    expect(point?.author.name).toBe('Ada Rivera');
+    expect(point?.anchor.from).toBe(point?.anchor.to);
+    expect(result.document.textContent).not.toContain('temperature log');
+    const reopened = importODT(exportODT(result.document, { comments: result.comments }).bytes, labSchema);
+    expect(reopened.document.textContent).toBe(result.document.textContent);
+    expect(reopened.comments.map(thread => [thread.author.name, thread.anchor, thread.comments[0]?.content])).toEqual(
+      result.comments.map(thread => [thread.author.name, thread.anchor, thread.comments[0]?.content]),
+    );
+  });
+
+  it('keeps a cross-paragraph comment range without treating source private-use text as a boundary', () => {
+    const source = testODT('<t:p>\ue0000\ue000 before <o:annotation o:name="r"><t:p>Review both lines.</t:p></o:annotation>first</t:p>'
+      + '<t:p>second<o:annotation-end o:name="r"/> after</t:p>');
+    const output = importODT(source, labSchema);
+    expect(output.document.child(0).textContent).toBe('\ue0000\ue000 before first');
+    expect(output.comments[0]?.anchor).toMatchObject({ status: 'attached', quote: 'first\nsecond' });
+    const reopened = importODT(exportODT(output.document, { comments: output.comments }).bytes, labSchema);
+    expect(reopened.comments[0]?.anchor.quote).toBe('first\nsecond');
+  });
+
+  it('writes an annotation only at the selected occurrence of a reused immutable leaf', () => {
+    const initial = importODT(readFileSync(writerComments), labSchema).comments[0]!;
+    const leaf = labSchema.text('Repeated sentence');
+    const paragraph = labSchema.node('paragraph', {}, [leaf]);
+    const document = labSchema.node('doc', {}, [paragraph, paragraph]);
+    const from = textPointToPosition(document, [1, 0], 0);
+    const to = textPointToPosition(document, [1, 0], 8);
+    const output = importODT(exportODT(document, { comments: [{ ...initial, anchor: { ...initial.anchor, from, to } }] }).bytes, labSchema);
+    expect(output.comments[0]?.anchor).toMatchObject({ from, to, quote: 'Repeated' });
+    expect(output.comments).toHaveLength(1);
+  });
+
+  it('retains a comment as unplaced when the same native marker projects to repeated table rows', () => {
+    const source = testODT('<table:table><table:table-row table:number-rows-repeated="2"><table:table-cell>'
+      + '<t:p>Sample<o:annotation><t:p>Check the source.</t:p></o:annotation></t:p>'
+      + '</table:table-cell></table:table-row></table:table>');
+    const output = importODT(source, labSchema);
+    expect(find(output.document, 'table_row')).toHaveLength(2);
+    expect(output.comments).toHaveLength(1);
+    expect(output.comments[0]?.anchor.status).toBe('orphaned');
+    expect(output.issues).toContainEqual(expect.objectContaining({ code: 'odt-comment-unplaced' }));
   });
 });

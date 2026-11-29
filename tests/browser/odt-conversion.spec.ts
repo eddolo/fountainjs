@@ -131,3 +131,35 @@ test('edits a running Writer header and retains native page number fields', asyn
   await expect(preview.locator('[data-fountain-page-header="default"]')).toContainText('Field journal | reviewed');
   await expect(preview.locator('[data-fountain-page-footer="default"] [data-fountain-page-field]')).toHaveCount(2);
 });
+
+test('moves a Writer comment anchor with a body edit and reopens native annotations', async ({ page }, info) => {
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles(resolve('tests/fixtures/native-odt/field-review.odt'));
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: field-review.odt', exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  const comments = workspace.getByRole('complementary', { name: 'Writer comments', exact: true });
+  await expect(comments.getByText('Mina Park', { exact: true })).toBeVisible();
+  await expect(comments.getByRole('region', { name: 'Thread by Ada Rivera' }).locator('time')).toHaveCount(0);
+  await expect(comments.getByText(/Can we cite the temperature log/)).toBeVisible();
+  const anchor = comments.getByRole('button', { name: /inline stayed cold/i });
+  await expect(anchor).toBeVisible();
+  await editor.locator('p').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('Draft: ');
+  await expect(editor).toContainText('Draft: Field review');
+  await expect(editor.locator('[data-fountain-comment-thread="odt-comment-1"]')).toHaveText('stayed cold');
+  await anchor.click();
+  await comments.screenshot({ path: info.outputPath('writer-review-panel.png') });
+
+  const download = page.waitForEvent('download');
+  await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+  const path = info.outputPath('field-review.edited.odt');
+  await (await download).saveAs(path);
+  const data = strFromU8(unzipSync(await readFile(path))['content.xml']!);
+  const nativeName = /<office:annotation office:name="([^"]+)"><dc:creator>Mina Park/.exec(data)?.[1];
+  expect(nativeName).toBeTruthy();
+  expect(data).toContain(`<office:annotation-end office:name="${nativeName}"/>`);
+  const reopened = workspace.getByRole('list', { name: 'Reopened Writer comments' });
+  await expect(reopened.getByText(/Mina Park · “stayed cold”/)).toBeVisible();
+  await expect(reopened.getByText(/Confirm the count/)).toBeVisible();
+});

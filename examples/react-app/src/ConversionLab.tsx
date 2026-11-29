@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createImageNode, EditorState, imageFileToDataURL, NodeSelection, readDocumentPageSettings, type DocumentPageSettings, type Editor, type Node } from 'fountainjs-editor';
+import { createCommentsExtension, getCommentsState, InMemoryCommentsStore, type CommentThread } from 'fountainjs-editor/comments';
 import type { DOCXPackagePart } from 'fountainjs-editor/docx';
 import { readEPUBContents, type EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { FountainComposer, FountainEditor, useFountain, useFountainState, type FountainEditorHandle } from 'fountainjs-editor/react';
+import { FountainComments } from 'fountainjs-editor/react/comments';
 import { computeFootnoteNumbering, inspectFootnotes, insertFootnote, selectFootnoteDefinition, reconnectFootnote, removeFootnote, inspectPageTemplates, selectPageTemplate, insertPageBreak, setDocumentPageSettings } from 'fountainjs-editor/pages';
 import { createLabContext, detectLabFormat, exportLab, importLab, isLabArchive, labFileLimit, labFileLimitMessage, labImages, labReportIssues, sameLabDocument, type LabContext, type LabExportFormat, type LabFormat, type LabIssue } from './conversion-lab';
 import { BpmnCanvasButton } from './BpmnCanvasButton';
@@ -17,11 +19,12 @@ type RoundTripCheck = {
   format: LabExportFormat;
   revision: Node;
   bytes: number;
+  commentRevision?: string;
   issues: LabIssue[];
   omitMarkdownCaretHosts: boolean;
   renderHTMLMath: boolean;
 } & (
-  | { reopened: true; id: string; document: Node; equal: boolean }
+  | { reopened: true; id: string; document: Node; equal: boolean; comments?: readonly CommentThread[] }
   | { reopened: false; reason: string }
 );
 const formats: LabExportFormat[] = ['json', 'markdown', 'html', 'docx', 'odt', 'epub', 'bpmn'];
@@ -130,12 +133,21 @@ function SourceImageRecovery({ file, parts, editor }: { file: File; parts: reado
   </section>;
 }
 function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
-  const [initialState] = useState(() => EditorState.create({ schema: entry.context.schema,
-    doc: entry.result!.document, plugins: [...entry.context.kit.plugins, diagramPlugin, bpmnPlugin] }));
+  const [initialState] = useState(() => {
+    const plugins = [...entry.context.kit.plugins, diagramPlugin, bpmnPlugin];
+    if (entry.format === 'odt') {
+      const store = new InMemoryCommentsStore(entry.result?.comments);
+      const review = createCommentsExtension({ adapter: () => store.createAdapter(), user: { id: 'local-reviewer', name: 'Local reviewer' } });
+      plugins.push(...(review.plugins ?? []));
+    }
+    return EditorState.create({ schema: entry.context.schema, doc: entry.result!.document, plugins });
+  });
   const editor = useFountain({ schema: entry.context.kit.schema, state: initialState });
   const surface = useRef<FountainEditorHandle>(null);
   const insertFootnoteButton = useRef<HTMLButtonElement>(null);
   const state = useFountainState(editor)!;
+  const reviewThreads = getCommentsState(editor)?.threads;
+  const commentRevision = reviewThreads && JSON.stringify(reviewThreads.map(thread => [thread.id, thread.revision, thread.anchor.status, thread.anchor.from, thread.anchor.to]));
   const [format, setFormat] = useState<LabExportFormat>(entry.format!);
   const [omitCaretHosts, setOmitCaretHosts] = useState(entry.format === 'markdown' && entry.context.options.commonMarkSourceReview);
   const [renderMath, setRenderMath] = useState(true);
@@ -151,7 +163,7 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
   const markdownHTML = format === 'html' && entry.format === 'markdown';
   const omitMarkdownCaretHosts = markdownHTML && omitCaretHosts;
   const renderHTMLMath = format === 'html' && renderMath;
-  const stale = check && (check.revision !== state.doc || check.format !== format || check.omitMarkdownCaretHosts !== omitMarkdownCaretHosts || check.renderHTMLMath !== renderHTMLMath);
+  const stale = check && (check.revision !== state.doc || check.format !== format || check.omitMarkdownCaretHosts !== omitMarkdownCaretHosts || check.renderHTMLMath !== renderHTMLMath || check.commentRevision !== commentRevision);
   const footnoteReport = inspectFootnotes(state.doc);
   const templateReport = inspectPageTemplates(state.doc);
   const pageSettings = readDocumentPageSettings(state.doc);
@@ -192,8 +204,9 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
     let output: ReturnType<typeof exportLab>;
     try {
       output = exportLab(state.doc, format, entry.result?.source, entry.context, {
-        omitMarkdownCaretHosts, renderHTMLMath, markdownBOM: entry.result?.markdownBOM, epubMetadata: entry.result?.epubMetadata,
+        omitMarkdownCaretHosts, renderHTMLMath, markdownBOM: entry.result?.markdownBOM, epubMetadata: entry.result?.epubMetadata, comments: reviewThreads,
       });
+      if (format !== 'odt' && reviewThreads?.length) output.issues.push({ code: 'writer-comments-not-exported', message: 'Writer comments stay with this draft. Choose ODT to write attached comments to the file.' });
       if (save) download(new Uint8Array(output.bytes), `${entry.file.name}.converted.${output.extension}`, output.mime);
     } catch (cause) {
       setCheck(undefined);
@@ -201,11 +214,11 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
       setError(cause instanceof Error ? cause.message : String(cause));
       return;
     }
-    const checked = { format, revision: state.doc, bytes: output.bytes.byteLength, omitMarkdownCaretHosts, renderHTMLMath };
+    const checked = { format, revision: state.doc, bytes: output.bytes.byteLength, omitMarkdownCaretHosts, renderHTMLMath, commentRevision };
     const action = save ? 'Download requested.' : 'Export generated in memory.';
     try {
       const reopened = importLab(output.bytes, format, entry.context);
-      setCheck({ ...checked, reopened: true, id: crypto.randomUUID(), document: reopened.document,
+      setCheck({ ...checked, reopened: true, id: crypto.randomUUID(), document: reopened.document, comments: reopened.comments,
         equal: sameLabDocument(state.doc, reopened.document), issues: [...output.issues, ...reopened.issues] });
       setStatus(save ? 'Export downloaded and reopened below.' : 'Export generated in memory and reopened below. The editable draft was not replaced.');
     } catch (cause) {
@@ -249,8 +262,8 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
         })}</ul>
       </section>}
       {unrepresentedMedia > 0 && <SourceImageRecovery file={entry.file} parts={unrepresentedParts} editor={editor} />}</section><section><h3>2. Imported document — editable</h3><p>Edit here, then check an export. Undo/redo stays separate for each file.</p><BpmnCanvasButton editor={editor} /><FountainComposer ref={surface} editor={editor} ariaLabel="Imported document editor" />
-      {templateReport.templates.length > 0 && <section className="lab-footnotes" aria-label="Page template controls"><h2>Headers and footers</h2><p>These are editable templates, not repeated page previews. Native DOCX parts retain supported text, images and simple page fields; the receiving application must lay out pages and recalculate field values.</p><ul>{templateReport.templates.map(item => <li key={`${item.kind}:${item.variant}`}><button onClick={() => { if (selectPageTemplate(editor, item.kind, item.variant)) { surface.current?.focus(); setError(''); } else setError('This template has no text cursor position. Select its content directly in the editor.'); }}>Edit {item.kind} ({item.variant})</button></li>)}</ul></section>}
-      <details className="lab-page-settings" aria-label="Document page settings"><summary>Page settings{pageSettings?.width && pageSettings?.height ? ` · ${pageSettings.width} × ${pageSettings.height} pt` : ' · unspecified values use export defaults'}</summary><p>Physical points (72 pt = 1 inch). These values travel with the document and DOCX export. They do not change this continuous editor into a paginated Word preview. Header/footer distances are offsets from the page edge, not content heights. Blank values are unspecified.</p>
+      {templateReport.templates.length > 0 && <section className="lab-footnotes" aria-label="Page template controls"><h2>Headers and footers</h2><p>Word and Writer exports retain supported templates and live page fields. Open the file in its native application to see the repeated headers and footers.</p><ul>{templateReport.templates.map(item => <li key={`${item.kind}:${item.variant}`}><button onClick={() => { if (selectPageTemplate(editor, item.kind, item.variant)) { surface.current?.focus(); setError(''); } else setError('This template has no text cursor position. Select its content directly in the editor.'); }}>Edit {item.kind} ({item.variant})</button></li>)}</ul></section>}
+      <details className="lab-page-settings" aria-label="Document page settings"><summary>Page settings{pageSettings?.width && pageSettings?.height ? ` · ${pageSettings.width} × ${pageSettings.height} pt` : ' · unspecified values use export defaults'}</summary><p>Physical points (72 pt = 1 inch). These values travel with the document and supported Word and Writer exports. They do not change this continuous editor into a paginated Word preview. Header/footer distances are offsets from the page edge, not content heights. Blank values are unspecified.</p>
         <form key={JSON.stringify(pageSettings)} onSubmit={event => { event.preventDefault(); const data = new FormData(event.currentTarget); const settings: Record<string, unknown> = { unit: 'pt' }; for (const [key] of pageSettingFields) { const value = String(data.get(key) ?? '').trim(); if (value) settings[key] = Number(value); } const orientation = data.get('orientation'); if (orientation) settings.orientation = orientation; if (setDocumentPageSettings(editor, settings as unknown as DocumentPageSettings)) { setError(''); setStatus('Page settings updated. Undo restores the previous settings.'); } else setError('Invalid page settings. Dimensions must be positive; distances must be finite numbers.'); }}>
           <div className="lab-page-setting-fields">{pageSettingFields.map(([key, label]) => <label key={key}>{label} (pt)<input name={key} type="number" step="any" defaultValue={pageSettings?.[key] ?? ''} /></label>)}<label>Page orientation<select name="orientation" defaultValue={pageSettings?.orientation ?? ''}><option value="">Unspecified</option><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label></div>
           <p>Orientation describes the stored dimensions; changing it does not swap width and height.</p><button type="submit">Apply page settings</button>
@@ -272,6 +285,9 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
         })}</ul>}
         {footnoteReport.issues.length > 0 && <ul>{footnoteReport.issues.map((issue, index) => <li key={index}>{issue.detail}</li>)}</ul>}
       </section></section></div>
+    {entry.format === 'odt' && <FountainComments editor={editor} title="Writer comments"
+      showTimestamp={comment => !comment.data?.writerDateMissing || !!comment.updatedAt}
+      onError={cause => setError(cause instanceof Error ? cause.message : String(cause))} />}
     {active && <ConversionPagePreview editor={editor} document={state.doc} surface={surface} />}
     <section className="lab-export"><h3>3. Export and reopen</h3><div className="lab-actions"><label>Export format<select value={format} onChange={event => setFormat(event.target.value as LabExportFormat)}>{formats.map(value => <option key={value} value={value}>{value.toUpperCase()}</option>)}</select></label><button onClick={() => convert(false)}>Check round trip</button><button className="lab-primary" onClick={() => convert(true)}>Download export</button></div><p>Compares the current draft with its generated export reimported through Fountain—not with Word or another independent renderer. JSON equality is stricter than visual similarity.</p>
       {format === 'html' && <label className="lab-checkbox"><input type="checkbox" checked={renderMath} onChange={event => setRenderMath(event.target.checked)} /> Render equations in the downloaded HTML (offline; original TeX is retained)</label>}
@@ -282,6 +298,9 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
           {!stale && <strong>{check.equal ? 'Exact Fountain document equality after reopening.' : 'The reopened Fountain document differs. Inspect the preview and report.'}</strong>}
           <p>This compares only the current Fountain draft, not the original file. Original import findings: {entry.result!.issues.length}. Missing original content is not restored by a successful round trip. Independent visual fidelity: not verified by this check.</p>
           <IssueList issues={check.issues} /><Preview key={check.id} document={check.document} context={entry.context} />
+          {!!check.comments?.length && <ul aria-label="Reopened Writer comments">{check.comments.map(thread => <li key={thread.id}>
+            {thread.author.name}{thread.anchor.quote ? ` · “${thread.anchor.quote}”` : ''} <p>{String(thread.comments[0]?.content ?? '')}</p>
+          </li>)}</ul>}
         </> : <>
           <p><strong>Reopening failed.</strong> {check.reason}</p>
           <p>The generated {check.format.toUpperCase()} file is {check.bytes.toLocaleString()} bytes. You can download it and inspect it locally.</p>

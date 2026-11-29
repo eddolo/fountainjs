@@ -91,12 +91,33 @@ footer. The browser edits the running header. LibreOffice opens the download,
 renders the three headers and the changing page numbers, then edits and saves
 the even-page header.
 
+## Review comments
+
+`importODT` returns a `comments` array alongside the document and its issues.
+Pass the array to the existing comments adapter to keep anchors mapped through
+editing, then pass the latest threads to `exportODT(document, { comments })`.
+The Conversion Lab does this with an in-memory store per ODT draft.
+
+Attached text ranges and cursor comments become native Writer annotations.
+The adapter retains their readable text, authors and available dates. When an
+anchor cannot be determined, the comment remains unplaced in the review
+store. Reply text is folded into the native annotation. Thread state, reactions,
+and rich comment formatting are outside this profile. Dates without a time zone
+are interpreted as UTC. The panel hides unavailable dates. Other Conversion Lab
+export formats carry the document. The lab reports when Writer comments remain
+with the draft.
+
+The [Writer review fixture](../tests/fixtures/native-odt/field-review.odt)
+contains a range comment and a point comment. The browser inserts text before
+the range, checks the highlight and downloads the ODT. Writer reopens the two
+native annotations and saves an additional edit to the ranged comment.
+
 ## Format limits
 
 The adapter checks ZIP paths, archive and expansion sizes, XML structure and
 image types. Linked media stays inactive and encrypted files are rejected.
 The current export profile writes one page style. Keep the original for
-advanced page styles, other embedded objects, comments, custom formula
+advanced page styles, other embedded objects, native review-thread styling, custom formula
 styling, and advanced numbering or fields. The Conversion Lab can also
 export to Word.
 

@@ -29,6 +29,7 @@ export interface FountainCommentsProps extends FountainReviewLocalization {
   className?: string;
   title?: string;
   showArchived?: boolean;
+  showTimestamp?: (comment: CommentMessage) => boolean;
   reactions?: readonly string[];
   onError?: (error: unknown) => void;
 }
@@ -66,6 +67,7 @@ function CommentBody({
   draft,
   changeDraft,
   pending,
+  showTimestamp,
   t,
   lang,
 }: {
@@ -77,6 +79,7 @@ function CommentBody({
   draft?: string;
   changeDraft: (value?: string, previous?: string) => void;
   pending: boolean;
+  showTimestamp: boolean;
   t: ReturnType<typeof reviewMessages>;
   lang?: string;
 }) {
@@ -96,7 +99,7 @@ function CommentBody({
   return <article className="fountain-comment" data-comment-id={comment.id}>
     <header>
       <strong dir="auto">{comment.author.name}</strong>
-      <time dateTime={timestamp}>{new Date(timestamp).toLocaleString(lang || undefined)}</time>
+      {showTimestamp && <time dateTime={timestamp}>{new Date(timestamp).toLocaleString(lang || undefined)}</time>}
     </header>
     {editing
       ? <form onSubmit={save}>
@@ -143,6 +146,7 @@ export function FountainComments({
   lang,
   dir,
   showArchived = false,
+  showTimestamp,
   reactions = ['👍', '✅'],
   onError,
 }: FountainCommentsProps) {
@@ -286,6 +290,7 @@ export function FountainComments({
               draft={drafts.get(key)}
               changeDraft={(value, previous) => changeDraft(key, value, previous)}
               pending={pending}
+              showTimestamp={showTimestamp?.(comment) ?? true}
               t={t}
               lang={lang}
             />;

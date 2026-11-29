@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep Writer range and point comments attached through ODT import, editing, and export. The Conversion Lab opens them in its local comments panel.
 - Preserve editable Writer headers and footers, including first-page and even-page variants and live page number and page count fields.
 - Keep Writer footnotes editable through ODT import and export, including multi-paragraph note bodies and repeated number references.
 - Import and export supported Writer formulas as editable native ODT math. The Conversion Lab compiles edited TeX and keeps unsupported source readable with an export issue.

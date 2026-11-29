@@ -1,5 +1,6 @@
 import { exportBpmnSource } from 'fountainjs-editor/diagrams';
 import { BarChartExtension } from 'fountainjs-editor/charts';
+import type { CommentThread } from 'fountainjs-editor/comments';
 import katex from 'katex';
 import { HTMLAnchorExtension, HTMLCommentExtension, HTMLContainerExtension, HTMLFlowExtension, HTMLExporter, MarkdownExporter, MarkdownImporter, Schema, StarterKit, composeExtensions, createKaTeXRenderer, createMathExtension, type Node, type MarkdownSourceSnapshot } from 'fountainjs-editor';
 import { PagesExtension } from 'fountainjs-editor/pages';
@@ -103,13 +104,13 @@ function boundedJSON(text: string) {
   return value;
 }
 export function importLab(bytes: Uint8Array, format: LabFormat, context: LabContext = defaultLabContext): {
-  document: Node; issues: LabIssue[]; source?: MarkdownSourceSnapshot; markdownBOM?: boolean; packageParts?: readonly DOCXPackagePart[]; chartWorkbooks?: readonly DOCXChartWorkbook[]; epubMetadata?: EPUBImportResult['metadata'];
+  document: Node; issues: LabIssue[]; source?: MarkdownSourceSnapshot; markdownBOM?: boolean; packageParts?: readonly DOCXPackagePart[]; chartWorkbooks?: readonly DOCXChartWorkbook[]; epubMetadata?: EPUBImportResult['metadata']; comments?: readonly CommentThread[];
 } {
   const labSchema = context.schema;
   if (bytes.byteLength > labFileLimit(format)) throw new Error(labFileLimitMessage);
   if (format === 'odt') {
     const result = importODT(bytes, labSchema);
-    return { document: result.document, issues: [...result.issues] };
+    return { document: result.document, issues: [...result.issues], comments: result.comments };
   }
   if (format === 'epub') {
     const result = importEPUB(bytes, labSchema);
@@ -172,8 +173,8 @@ export function exportLab(
   format: LabExportFormat,
   source?: MarkdownSourceSnapshot,
   context: LabContext = defaultLabContext,
-  { omitMarkdownCaretHosts = false, markdownBOM = false, renderHTMLMath = true, epubMetadata }:
-    { omitMarkdownCaretHosts?: boolean; markdownBOM?: boolean; renderHTMLMath?: boolean; epubMetadata?: EPUBExportOptions } = {},
+  { omitMarkdownCaretHosts = false, markdownBOM = false, renderHTMLMath = true, epubMetadata, comments }:
+    { omitMarkdownCaretHosts?: boolean; markdownBOM?: boolean; renderHTMLMath?: boolean; epubMetadata?: EPUBExportOptions; comments?: readonly CommentThread[] } = {},
 ): {
   bytes: Uint8Array; extension: string; mime: string; issues: LabIssue[];
 } {
@@ -183,7 +184,7 @@ export function exportLab(
   if (format === 'bpmn') return { bytes: new TextEncoder().encode(exportBpmnSource(document)), extension: 'bpmn', mime: 'application/xml', issues: [] };
   if (document.type.schema !== context.schema) document = context.schema.nodeFromJSON(document.toJSON());
   if (format === 'odt') {
-    const result = exportODT(document, { resolveMath: compileTeXForDOCX });
+    const result = exportODT(document, { resolveMath: compileTeXForDOCX, comments });
     return { bytes: result.bytes, extension: 'odt', mime: 'application/vnd.oasis.opendocument.text', issues: [...result.issues] };
   }
   if (format === 'epub') {

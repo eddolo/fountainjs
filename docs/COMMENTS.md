@@ -134,6 +134,8 @@ comment store.
 Anchors are document-relative metadata rather than marks in the document.
 Comments therefore do not appear in exported HTML, Markdown, JSON, or text
 unless the application deliberately exports its separate comment records.
+The [ODT adapter](ODT.md#review-comments) has an explicit sidecar input and
+output for Writer annotations.
 
 ## State, selection, hover, and events
 

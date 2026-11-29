@@ -91,8 +91,8 @@ const limits = Object.freeze({
   'dist/docx.cjs': 173 * kibibyte,
   'dist/epub.js': 37.25 * kibibyte,
   'dist/epub.cjs': 33.5 * kibibyte,
-  'dist/odt.js': 45.75 * kibibyte,
-  'dist/odt.cjs': 42.75 * kibibyte,
+  'dist/odt.js': 52.5 * kibibyte,
+  'dist/odt.cjs': 48.75 * kibibyte,
   // Complete strict HTML5 character-reference decoding is shared by Markdown
   // and the already bundled server HTML parser. Track that transitive cost
   // explicitly so entry-file sizes cannot hide it.
@@ -626,7 +626,8 @@ const limits = Object.freeze({
   // Native ODT math and the shared MathML adapter total 1,819,751 ESM bytes.
   // Writer footnotes and repeated reference support total 1,824,061 ESM bytes.
   // Writer master-page templates and page fields total 1,827,936 ESM bytes.
-  'all ESM runtime code': 1785.5 * kibibyte,
+  // Writer annotation round trips and timestamp presentation total 1,834,975 ESM bytes.
+  'all ESM runtime code': 1792.25 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -789,7 +790,8 @@ const limits = Object.freeze({
   // Native ODT math and the shared MathML adapter total 1,594,123 CommonJS bytes.
   // Writer footnotes and repeated reference support total 1,598,147 CommonJS bytes.
   // Writer master-page templates and page fields total 1,601,775 CommonJS bytes.
-  'all CommonJS runtime code': 1564.5 * kibibyte,
+  // Writer annotation round trips and timestamp presentation total 1,608,109 CommonJS bytes.
+  'all CommonJS runtime code': 1570.75 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });
