@@ -1,7 +1,8 @@
 import type { Mark, Node, Schema } from '../core/schema';
 import { xmlEscape } from '../docx/opc';
 import type { XMLElement } from '../docx/xml-types';
-import { TRACKED_CHANGE_MARK, TRACKED_NODE_ATTRIBUTE, type TrackedChangeRecord } from '../tracked-changes/model';
+import { TRACKED_CHANGE_MARK, type TrackedChangeRecord } from '../tracked-changes/model';
+import { nativeRevisionDateMissing, nativeRevisionIsDeletion, nativeTextRevision, renderNativeRevisionRuns } from '../tracked-changes/native-text';
 import { attr, children, kind } from './package';
 import { reviewCarrier } from './review-text';
 import { reviewDate } from '../comments/native-review';
@@ -167,51 +168,34 @@ export function readRevisions(roots: readonly XMLElement[], body: XMLElement, sc
 export function writeRevisions(document: Node, body: readonly Node[], warn: Warn) {
   const permitted = new Set(body.filter(node => node.type.name === 'paragraph' || node.type.name === 'heading'));
   const found = new Map<Node, TrackedChangeRecord>();
+  const unsupported = (): never => { throw new Error('Review pending formatting, structural, nested or overlapping suggestions before exporting to Writer. Fountain JSON retains them.'); };
   document.descendants((node, path, parent) => {
-    const mark = node.marks.find(mark => mark.type.name === TRACKED_CHANGE_MARK);
-    const changes = (mark?.attrs.changes ?? []) as readonly TrackedChangeRecord[];
-    if ((node.attrs[TRACKED_NODE_ATTRIBUTE] as readonly unknown[] | undefined)?.length || changes.length > 1
-      || changes.length && (!node.isText || path.length !== 2 || !parent || !permitted.has(parent)
-        || !['insert', 'delete', 'replacementInsertion', 'replacementDeletion'].includes(changes[0]!.component))) {
-      throw new Error('Review pending formatting, structural, nested or overlapping suggestions before exporting to Writer. Fountain JSON retains them.');
-    }
-    if (changes[0]) found.set(node, changes[0]);
+    const record = nativeTextRevision(node, unsupported);
+    if (!record) return;
+    if (path.length !== 2 || !parent || !permitted.has(parent)) unsupported();
+    if (nativeRevisionDateMissing(record.user)) throw new Error('Writer requires a revision date. Review the undated suggestion before exporting to ODT.');
+    found.set(node, record);
   });
   const definitions: string[] = [];
   const emitted = new Set<string>();
   const escape = (value: string) => xmlEscape(value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/gu, '\ufffd'));
   return {
     paragraph(node: Node, render: (inline: Node) => string, wrapDeleted: (content: string) => string): string {
-      let result = '';
-      let active: TrackedChangeRecord | undefined;
-      let content = '';
-      const flush = () => {
-        if (!active) { result += content; return; }
+      return renderNativeRevisionRuns(node.content, inline => found.get(inline), render, (record, content) => {
         if (definitions.length >= limit) throw new RangeError('ODT exceeds the supported Writer revision limit.');
         const id = `FountainRevision${definitions.length + 1}`;
-        const deletion = active.component === 'delete' || active.component === 'replacementDeletion';
+        const deletion = nativeRevisionIsDeletion(record);
         if (deletion && /<office:annotation(?:-end)?[\s/]/u.test(content)) {
           throw new Error('Review the deletion before exporting a Writer comment attached to deleted text.');
         }
         const tag = deletion ? 'deletion' : 'insertion';
-        const reason = active.reason ? active.reason.split(/\r\n?|\n/u).map(line => `<text:p>${escape(line)}</text:p>`).join('') : '';
-        definitions.push(`<text:changed-region xml:id="${id}" text:id="${id}"><text:${tag}><office:change-info><dc:creator>${escape(active.user.name)}</dc:creator><dc:date>${escape(active.createdAt)}</dc:date>${reason}</office:change-info>${deletion ? wrapDeleted(content) : ''}</text:${tag}></text:changed-region>`);
-        result += deletion ? `<text:change text:change-id="${id}"/>` : `<text:change-start text:change-id="${id}"/>${content}<text:change-end text:change-id="${id}"/>`;
-        if (emitted.has(active.id) || active.component.startsWith('replacement')) warn('odt-revision-split', 'Writer stores replacement parts and disjoint edited ranges as separate review decisions.');
-        if (active.commentThreadId) warn('odt-revision-discussion-link-omitted', 'A suggestion’s link to a comment is retained only in Fountain JSON.');
-        emitted.add(active.id);
-      };
-      for (const inline of node.content) {
-        const record = found.get(inline);
-        if (record?.id !== active?.id || record?.component !== active?.component) {
-          flush();
-          content = '';
-          active = record;
-        }
-        content += render(inline);
-      }
-      flush();
-      return result;
+        const reason = record.reason ? record.reason.split(/\r\n?|\n/u).map(line => `<text:p>${escape(line)}</text:p>`).join('') : '';
+        definitions.push(`<text:changed-region xml:id="${id}" text:id="${id}"><text:${tag}><office:change-info><dc:creator>${escape(record.user.name)}</dc:creator><dc:date>${escape(record.createdAt)}</dc:date>${reason}</office:change-info>${deletion ? wrapDeleted(content) : ''}</text:${tag}></text:changed-region>`);
+        if (emitted.has(record.id) || record.component.startsWith('replacement')) warn('odt-revision-split', 'Writer stores replacement parts and disjoint edited ranges as separate review decisions.');
+        if (record.commentThreadId) warn('odt-revision-discussion-link-omitted', 'A suggestion’s link to a comment is retained only in Fountain JSON.');
+        emitted.add(record.id);
+        return deletion ? `<text:change text:change-id="${id}"/>` : `<text:change-start text:change-id="${id}"/>${content}<text:change-end text:change-id="${id}"/>`;
+      });
     },
     registry() {
       return definitions.length ? `<text:tracked-changes text:track-changes="false">${definitions.join('')}</text:tracked-changes>` : '';

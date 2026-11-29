@@ -25,11 +25,11 @@ draft. Export to DOCX or ODT to keep attached comments. The file stores replies
 as author-labelled text in the original comment. See the
 [Word comment profile](DOCX.md#review-comments).
 
-Open an ODT with tracked text edits and use **Review suggested edits** to accept
-or reject a change. Keep supported edits pending in a new ODT or save their
-Fountain review data in JSON.
+Open a DOCX or ODT with tracked text edits and use **Review suggested edits** to
+accept or reject a change. Keep supported edits pending in DOCX, use ODT for
+supported dated edits, or save the Fountain review data in JSON.
 Before choosing another export format, finish reviewing the pending changes.
-See the [Writer profile and fixtures](ODT.md#tracked-text-edits).
+See the [Word profile](DOCX.md#tracked-text-edits) and [Writer profile](ODT.md#tracked-text-edits).
 
 ### Standalone HTML equations
 

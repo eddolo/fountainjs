@@ -177,7 +177,7 @@ test('reviews native Writer suggestions and exports both pending edits after und
   await expect(editor.locator('del')).toHaveText('old');
   await editor.screenshot({ path: info.outputPath('writer-edits-editor.png') });
 
-  await workspace.getByLabel('Export format').selectOption('docx');
+  await workspace.getByLabel('Export format').selectOption('html');
   await workspace.getByRole('button', { name: 'Check round trip', exact: true }).click();
   await expect(workspace.getByRole('alert')).toHaveText(/Accept or reject the pending suggestions/);
   await workspace.getByLabel('Export format').selectOption('odt');

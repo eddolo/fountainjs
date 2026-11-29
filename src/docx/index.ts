@@ -35,6 +35,8 @@ import { readWordTableWidth, wordTableWidthXML } from './table-width';
 import { createWordTableRegions, mergeWordTableProperties, WORD_TABLE_REGIONS } from './table-style';
 import { rasterType } from './raster-type';
 import { readWordComments, writeWordComments, type WordCommentPoint } from './review-comments';
+import { hasWordStructuralRevisions, readWordTextRevisions, writeWordRevisions, type WordTextRevision } from './review-revisions';
+import { TRACKED_CHANGE_MARK } from '../tracked-changes/model';
 import type { CommentThread } from '../comments';
 import type { PageFieldKind } from '../pages/templates';
 export type { DOCXMathExpression } from './math';
@@ -382,6 +384,7 @@ interface ImportMediaContext {
   readonly definitionIndent?: number;
   readonly paragraphBridge?: ReturnType<typeof readParagraphBridge>;
   readonly comments?: ReturnType<typeof readWordComments>;
+  readonly textRevisions?: ReturnType<typeof readWordTextRevisions>;
 }
 
 function packagePartPath(sourcePart: string, target: string): string | undefined {
@@ -655,7 +658,7 @@ function inlineContent(container: XMLElement, schema: Schema, media: ImportMedia
       output[output.length - 1] = previous.withText((previous.text ?? '') + value);
     } else output.push(schema.text(value, marks));
   };
-  const visit = (element: XMLElement, hyperlink?: string) => {
+  const visit = (element: XMLElement, hyperlink?: string, revision?: WordTextRevision | null) => {
     const name = localName(element.name);
     if ((name === 'commentRangeStart' || name === 'commentRangeEnd') && captureComment(element)) return;
     if (name === 'fldSimple' && expandedName(element) === `${WORD_NS}|fldSimple`) {
@@ -665,13 +668,13 @@ function inlineContent(container: XMLElement, schema: Schema, media: ImportMedia
         appendPageField(kind, descendants(element, 'r')[0], hyperlink);
       } else {
         issues.push({ code: 'unsupported-word-field', severity: 'warning', message: 'Only the cached result of the Word field, if present, was imported.', path, sourcePart });
-        elements(element).forEach(item => visit(item, hyperlink));
+        elements(element).forEach(item => visit(item, hyperlink, revision));
       }
       return;
     }
     if (name === 'sdt') {
       for (const content of contentControlContents(element, issues, path)) {
-        elements(content.element).forEach(item => visit(item, hyperlink));
+        elements(content.element).forEach(item => visit(item, hyperlink, revision));
       }
       return;
     }
@@ -703,11 +706,12 @@ function inlineContent(container: XMLElement, schema: Schema, media: ImportMedia
     }
     if (name === 'hyperlink') {
       const safeTarget = readHyperlink(attr(element, 'id'), media, issues, path);
-      elements(element).forEach((item) => visit(item, safeTarget));
+      elements(element).forEach((item) => visit(item, safeTarget, revision));
       return;
     }
     if (name === 'r') {
-      const marks = projectedMarks(element, hyperlink);
+      const baseMarks = projectedMarks(element, hyperlink);
+      const marks = revision ? [...baseMarks, revision.mark] : baseMarks;
       for (const item of elements(element)) {
         const itemName = localName(item.name);
         if (itemName === 'oMath' || itemName === 'oMathPara') visit(item, hyperlink);
@@ -720,7 +724,7 @@ function inlineContent(container: XMLElement, schema: Schema, media: ImportMedia
             issues.push({ code: 'unsupported-complex-word-field', severity: 'warning', message: 'Word field instructions were omitted. Ordinary cached result text remains editable.', path, sourcePart });
           }
         } else if (media.hiddenFieldContent?.has(item)) continue;
-        else if (itemName === 't' || itemName === 'delText') {
+        else if (itemName === 't' || itemName === 'delText' && revision?.deleted) {
           // An actual empty native text element retains a caret leaf and its run formatting.
           appendText(textContent(item), marks, expandedName(item) === `${WORD_NS}|t`);
         }
@@ -776,16 +780,22 @@ function inlineContent(container: XMLElement, schema: Schema, media: ImportMedia
       }
       return;
     }
-    if (name === 'ins') {
-      issues.push({ code: 'accepted-insertion', severity: 'info', message: 'Tracked insertion content was imported as accepted text.', path });
-      elements(element).forEach((item) => visit(item, hyperlink));
+    if (name === 'ins' || name === 'del') {
+      const tracked = revision === undefined && !media.sourcePart && expandedName(element) === `${WORD_NS}|${name}`
+        ? media.textRevisions?.(element, path) : undefined;
+      if (tracked) elements(element).forEach(item => visit(item, hyperlink, tracked));
+      else if (name === 'ins') {
+        issues.push({ code: 'accepted-insertion', severity: 'info', message: 'An insertion outside the review profile was imported as current text. Its revision remains in the original file.', path, sourcePart });
+        elements(element).forEach(item => visit(item, hyperlink, null));
+      } else issues.push({ code: 'omitted-deletion', severity: 'warning', message: 'A deletion outside the review profile remains in the original file.', path, sourcePart });
       return;
     }
-    if (name === 'del') {
-      issues.push({ code: 'omitted-deletion', severity: 'warning', message: 'Tracked deletion content was omitted during import.', path });
+    if ((name === 'moveFrom' || name === 'moveTo') && expandedName(element) === `${WORD_NS}|${name}`) {
+      issues.push({ code: 'docx-move-revision-projected', severity: 'warning', message: 'Moved text was kept at its destination. The move decision remains in the original file.', path, sourcePart });
+      if (name === 'moveTo') elements(element).forEach(item => visit(item, hyperlink, null));
       return;
     }
-    elements(element).forEach((item) => visit(item, hyperlink));
+    elements(element).forEach((item) => visit(item, hyperlink, revision));
   };
   elements(container).forEach((item) => visit(item));
   comments?.bind(output, commentPoints);
@@ -1941,6 +1951,8 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
     return chart;
   };
   const storyRels = relationshipXML ? descendants(relationshipXML, 'Relationship').filter(item => expandedName(item) === `${REL_NS}|Relationship`) : [];
+  if (hasWordStructuralRevisions(body)) issues.push({ code: 'docx-structural-revisions-not-imported', severity: 'warning', sourcePart: 'word/document.xml',
+    message: 'Word formatting and structural review decisions remain in the original file. The editable projection can differ from Word’s accepted view.' });
   const commentRels = storyRels.filter(item => item.attrs.Type === `${OFFICE_REL_NS}/comments`);
   let comments: ReturnType<typeof readWordComments> | undefined;
   let commentPart: string | undefined;
@@ -1966,7 +1978,8 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
         message: 'Modern Word conversation metadata remains in the original file. The supported comment bodies were read from the standard comments part.' });
     }
   }
-  const media: ImportMediaContext = { readChartPart, readImagePart: readBinaryPart, relationships, options, restoredMath, importedParts, footnotes, themeFonts, styles, paragraphBridge, comments, hiddenFieldContent: hiddenComplexFieldContent(body) };
+  const media: ImportMediaContext = { readChartPart, readImagePart: readBinaryPart, relationships, options, restoredMath, importedParts, footnotes, themeFonts, styles, paragraphBridge, comments,
+    textRevisions: readWordTextRevisions(schema, issues), hiddenFieldContent: hiddenComplexFieldContent(body) };
   const blocks = parseBlocks(body, schema, media, numbering, issues, []);
   const importedStories = new Set<string>();
   const sections = descendants(body, 'sectPr').filter(item => expandedName(item) === `${WORD_NS}|sectPr`);
@@ -2169,6 +2182,7 @@ interface ExportedMedia {
 
 interface ExportContext {
   readonly comments?: ReturnType<typeof writeWordComments>;
+  readonly revisions?: ReturnType<typeof writeWordRevisions>;
   readonly charts: Array<{ story: string; xml: string; workbook: Uint8Array }>;
   readonly paragraphBridge: ReturnType<typeof createParagraphBridge>;
   sourcePart: string;
@@ -2429,7 +2443,7 @@ function textRuns(node: FountainNode, context: ExportContext, path: readonly num
       message: 'Unresolved paragraph fonts use generated Word style defaults. Inline fonts remain; line geometry may change.', path });
   }
   const paragraphFont = paragraphFontProperties(isParagraphLayout(layout) ? layout : undefined, context.issues, path);
-  const render = (inline: FountainNode, index: number) => {
+  const render = (inline: FountainNode, index: number, deleted: boolean) => {
     if (inline.type.name === 'page_field') {
       const props = runProperties(inline.marks, context.issues, [...path, index], node.attrs.emphasis === 'explicit', paragraphFont, defaults);
       if (props.hyperlink || props.unsupported.length) context.issues.push({ code: 'page-field-mark-omitted', severity: 'warning', message: 'Unsupported marks or links on a page field were omitted.', path: [...path, index] });
@@ -2464,10 +2478,12 @@ function textRuns(node: FountainNode, context: ExportContext, path: readonly num
       value = value.replace(/\r\n?/g, '\n');
     }
     const runPath = [...path, index];
-    const { xml, hyperlink, unsupported } = runProperties(inline.marks, context.issues, runPath, !hardBreak && node.attrs.emphasis === 'explicit', paragraphFont, defaults);
+    const marks = context.revisions ? inline.marks.filter(mark => mark.type.name !== TRACKED_CHANGE_MARK) : inline.marks;
+    const { xml, hyperlink, unsupported } = runProperties(marks, context.issues, runPath, !hardBreak && node.attrs.emphasis === 'explicit', paragraphFont, defaults);
     unsupported.forEach((name) => context.issues.push({ code: 'unsupported-mark', severity: 'warning', message: `Word export omitted the ${name} mark.`, path: runPath }));
     const separators = node.type.name === 'code_block' ? /([\t\n\u00ad\u2011])/ : /([\t\u00ad\u2011])/;
-    const pieces = hardBreak ? '<w:br/>' : inline.isText && value === '' ? '<w:t/>'
+    const textTag = deleted ? 'delText' : 't';
+    const pieces = hardBreak ? '<w:br/>' : inline.isText && value === '' ? `<w:${textTag}/>`
       : value.split(separators).map(part => {
         if (part === '\n' && node.type.name === 'code_block') return '<w:br/>';
         switch (part) {
@@ -2477,16 +2493,18 @@ function textRuns(node: FountainNode, context: ExportContext, path: readonly num
           case '\u2011': return '<w:noBreakHyphen/>';
         }
         const preserve = /^\s|\s$|\s{2,}/.test(part) ? ' xml:space="preserve"' : '';
-        return `<w:t${preserve}>${xmlEscape(part)}</w:t>`;
+        return `<w:${textTag}${preserve}>${xmlEscape(part)}</w:${textTag}>`;
       }).join('');
     const run = `<w:r>${xml}${pieces}</w:r>`;
     const id = wordHyperlinkId(hyperlink, context, runPath);
     return id ? `<w:hyperlink r:id="${id}" w:history="1">${run}</w:hyperlink>` : run;
   };
   const comments = context.sourcePart === 'word/document.xml' ? context.comments : undefined;
-  return node.content.map((inline, index) => comments
-    ? comments.inline(inline, [...path, index], fragment => render(fragment, index))
-    : render(inline, index)).join('');
+  const renderCommented = (inline: FountainNode, index: number, deleted = false) => comments
+    ? comments.inline(inline, [...path, index], fragment => render(fragment, index, deleted))
+    : render(inline, index, deleted);
+  return context.sourcePart === 'word/document.xml' && context.revisions
+    ? context.revisions.paragraph(node, path, renderCommented) : node.content.map((inline, index) => renderCommented(inline, index)).join('');
 }
 
 type ExportList = { numId: number; level: number; continuation?: boolean; textIndent?: number; endIndent?: number; layout?: ListLayout };
@@ -2922,12 +2940,14 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
   const context: ExportContext = {
     charts: [], paragraphBridge: createParagraphBridge(), sourcePart: 'word/document.xml',
     comments: options.comments?.length ? writeWordComments(node, options.comments, issues) : undefined,
+    revisions: writeWordRevisions(node, issues),
     footnotes, hyperlinks: new Map(), mediaBySource: new Map(), media: [], issues, options, numbering: [], numberingDefinitions: [],
     maxMediaBytes: exportLimit(options.maxMediaBytes, DEFAULT_LIMITS.maxMediaBytes, 'maxMediaBytes'),
     maxMediaFiles: exportLimit(options.maxMediaFiles, DEFAULT_LIMITS.maxMediaFiles, 'maxMediaFiles'),
     mediaBytes: 0, nextDrawingId: 1, nextControlId: 1, mathSources: [], mathCharacters: 0,
   };
   const body = blocks.map((block, index) => blockXML(block, context, [index])).join('');
+  context.revisions?.verify();
   const commentsXML = context.comments?.finish();
   const noteXML = [...footnotes.values()].map(note => {
     context.sourcePart = 'word/footnotes.xml';

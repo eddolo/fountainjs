@@ -183,8 +183,8 @@ export function exportLab(
   // Keep live import/editing provenance when this file owns the schema. A JSON
   // copy would turn an automatic caret paragraph into an authored empty block.
   // Explicit foreign-schema callers still need normal portable reconstruction.
-  if (format !== 'odt' && format !== 'json' && findTrackedSuggestions(document).length) {
-    throw new Error('Accept or reject the pending suggestions before exporting to this format. Choose Writer ODT or Fountain JSON to keep reviewing.');
+  if (format !== 'odt' && format !== 'docx' && format !== 'json' && findTrackedSuggestions(document).length) {
+    throw new Error('Accept or reject the pending suggestions before exporting to this format. Choose DOCX, ODT or Fountain JSON to keep reviewing.');
   }
   if (format === 'bpmn') return { bytes: new TextEncoder().encode(exportBpmnSource(document)), extension: 'bpmn', mime: 'application/xml', issues: [] };
   if (document.type.schema !== context.schema) document = context.schema.nodeFromJSON(document.toJSON());

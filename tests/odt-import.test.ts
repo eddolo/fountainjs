@@ -44,7 +44,10 @@ describe('ODT body interchange', () => {
     expect(find(imported.document, 'text').find(node => node.text === 'sealed, ')?.marks.map(mark => mark.type.name)).toContain('strong');
     expect(resolveTrackedDocument(imported.document, 'accept').textContent).toContain('Keep the sealed, chilled bottles and the labels.');
     expect(resolveTrackedDocument(imported.document, 'reject').textContent).toContain('Keep the chilled bottles and the old labels.');
-    expect(() => exportLab(imported.document, 'docx')).toThrow(/Accept or reject/);
+    expect(() => exportLab(imported.document, 'html')).toThrow(/Accept or reject/);
+    const word = importLab(exportLab(imported.document, 'docx').bytes, 'docx').document;
+    expect(findTrackedSuggestions(word).map(suggestion => [suggestion.type, suggestion.text, suggestion.replacedText])).toEqual(
+      findTrackedSuggestions(imported.document).map(suggestion => [suggestion.type, suggestion.text, suggestion.replacedText]));
     const json = importLab(exportLab(imported.document, 'json').bytes, 'json').document;
     expect(findTrackedSuggestions(json)).toEqual(findTrackedSuggestions(imported.document));
     const exported = exportODT(imported.document);

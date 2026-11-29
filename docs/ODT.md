@@ -124,9 +124,10 @@ reconstructed on import.
 
 **Review suggested edits** in the Conversion Lab lets you accept or reject each
 change and undo that decision. Recording starts disabled. Export to ODT to keep
-supported edits pending in Writer, or choose Fountain JSON to keep their Fountain
-review data. The lab requires a review decision before exporting pending edits
-to other formats. Fountain replacement parts and disjoint ranges become separate
+supported edits pending in Writer. Use DOCX for supported Word edits or Fountain
+JSON to keep their Fountain review data. The lab requires a review decision before
+exporting pending edits to other formats. ODT requires a recorded revision date.
+Fountain replacement parts and disjoint ranges become separate
 Writer decisions. Formatting, structural, nested, and overlapping suggestions
 require review before exporting to ODT. A comment attached directly to pending
 deleted text also requires a decision before native export.

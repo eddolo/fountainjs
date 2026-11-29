@@ -24,6 +24,37 @@ reviewed phrase, replies to the comment, then reopens both DOCX and ODT exports.
 WordprocessingML supplies the range and reference syntax used here.
 [Microsoft Open XML comment examples](https://learn.microsoft.com/en-us/office/open-xml/word/how-to-insert-a-comment-into-a-word-processing-document).
 
+## Tracked text edits
+
+Include `createTrackedChangesExtension({ user, enabled: false })` from
+`fountainjs-editor/tracked-changes` in the receiving schema to open pending Word
+insertions and deletions. The supported profile covers runs inside one body
+paragraph or heading, including paragraphs in lists and tables. Adjacent runs
+with different text styling can remain one review decision. Fountain keeps the
+author and available date. It reads dates without a time zone as UTC and omits
+unavailable dates when writing Word revisions.
+
+The Conversion Lab’s **Review suggested edits** panel supports accepting,
+rejecting and undoing those decisions. Download DOCX to keep review pending in a
+Word file. Supported dated changes can also travel to ODT. Exporting to formats
+outside the review bridge requires resolving the changes first. Fountain JSON
+retains the original review data. DOCX assigns new native revision IDs and
+splits replacement parts or disjoint ranges into separate decisions. Fountain
+rationale and links to discussions stay with the draft. Resolve deletions with
+an attached Word comment before exporting the affected range.
+
+A schema without tracked changes still imports the current text of supported
+inline edits, with warnings. Moves are projected to their destination. Nested
+or complex revisions, changes to paragraph marks, formatting revisions, table
+structure and non-body stories remain outside native review fidelity.
+
+The [DOCX revision fixture](../tests/fixtures/native-docx/sample-revisions.docx)
+was saved by LibreOffice with one bold insertion and one deletion. The browser
+rejects a deletion, undoes that decision, changes body text and reopens both
+office exports. LibreOffice reopens the DOCX and saves distinct accepted and
+rejected versions. [WordprocessingML insertion](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.insertedrun)
+and [deletion text](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.deletedtext).
+
 ## Editable charts
 
 In the development build, exporting a supported bar, column, line or pie chart writes a native
@@ -260,8 +291,8 @@ unused duplicate metadata remains uninterpreted but appears in the inventory.
 - single-section native headers/footers as Pages templates, their supported raster
   images and links, and simple PAGE/NUMPAGES fields;
 - range and point comments in the main document, as a separate review sidecar;
-- tracked insertions as accepted content, with an informational report entry;
-- tracked deletions omitted from the current document, with a warning;
+- pending text insertions and deletions with a review-enabled schema, with
+  reported current-text projection outside the supported inline profile;
 - embedded PNG, JPEG, GIF, and WebP drawings as `image_super` or
   `inline_image`, including alternative text, title, pixel dimensions, and a
   following Word Caption paragraph for block-image captions. Transitional

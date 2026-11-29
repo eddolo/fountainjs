@@ -290,7 +290,7 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
     {(entry.format === 'odt' || entry.format === 'docx') && <FountainComments editor={editor} title={entry.format === 'docx' ? 'Word comments' : 'Writer comments'}
       showTimestamp={comment => !(comment.data?.nativeDateMissing || comment.data?.writerDateMissing) || !!comment.updatedAt}
       onError={cause => setError(cause instanceof Error ? cause.message : String(cause))} />}
-    {(entry.format === 'odt' || !!getTrackedChangesState(editor)?.suggestions.length) && <FountainTrackedChanges editor={editor} title="Review suggested edits"
+    {(entry.format === 'odt' || entry.format === 'docx' || !!getTrackedChangesState(editor)?.suggestions.length) && <FountainTrackedChanges editor={editor} title="Review suggested edits"
       onError={cause => setError(cause instanceof Error ? cause.message : String(cause))} />}
     {active && <ConversionPagePreview editor={editor} document={state.doc} surface={surface} />}
     <section className="lab-export"><h3>3. Export and reopen</h3><div className="lab-actions"><label>Export format<select value={format} onChange={event => setFormat(event.target.value as LabExportFormat)}>{formats.map(value => <option key={value} value={value}>{value.toUpperCase()}</option>)}</select></label><button onClick={() => convert(false)}>Check round trip</button><button className="lab-primary" onClick={() => convert(true)}>Download export</button></div><p>Compares the current draft with its generated export reimported through Fountain—not with Word or another independent renderer. JSON equality is stricter than visual similarity.</p>

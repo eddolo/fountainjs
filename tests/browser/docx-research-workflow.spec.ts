@@ -52,6 +52,47 @@ test('replies to a native Word comment and exports the moved range to Word and W
   }
 });
 
+test('reviews pending Word text edits and exports both decisions to DOCX and ODT', async ({ page }, info) => {
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles(resolve('tests/fixtures/native-docx/sample-revisions.docx'));
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: sample-revisions.docx', exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  const review = workspace.getByRole('region', { name: 'Review suggested edits', exact: true });
+  await expect(review.getByText('2 open suggestions')).toBeVisible();
+  const deletion = review.getByRole('listitem').filter({ hasText: 'Deletion' });
+  await expect(deletion.getByText('Mina Park')).toBeVisible();
+  await expect(editor.locator('ins')).toHaveText('sealed,');
+  await expect(editor.locator('del')).toHaveText('old');
+  await deletion.getByRole('button', { name: 'Reject', exact: true }).click();
+  await expect(review.getByText('1 open suggestion')).toBeVisible();
+  await expect(editor.locator('del')).toHaveCount(0);
+  await expect(editor).toContainText('the old labels');
+  await workspace.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(review.getByText('2 open suggestions')).toBeVisible();
+  await expect(editor.locator('del')).toHaveText('old');
+  await editor.locator('p').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('Draft: ');
+  await expect(editor).toContainText('Draft: Sample review');
+  await editor.screenshot({ path: info.outputPath('word-edits-in-editor.png') });
+  await review.screenshot({ path: info.outputPath('word-edits-panel.png') });
+
+  for (const format of ['docx', 'odt'] as const) {
+    await workspace.getByLabel('Export format').selectOption(format);
+    const download = page.waitForEvent('download');
+    await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+    const path = info.outputPath(`sample-revisions.edited.${format}`);
+    await (await download).saveAs(path);
+    const files = unzipSync(await readFile(path));
+    const body = strFromU8(files[format === 'docx' ? 'word/document.xml' : 'content.xml']!);
+    expect(body).toContain(format === 'docx' ? '<w:delText xml:space="preserve">old </w:delText>' : '<text:deletion>');
+    if (format === 'docx') expect(body).toMatch(/<w:ins w:id="\d+" w:author="Mina Park"/u);
+    const reopened = workspace.getByRole('textbox', { name: 'Reopened export preview', exact: true });
+    await expect(reopened.locator('ins')).toHaveText('sealed,');
+    await expect(reopened.locator('del')).toHaveText('old');
+  }
+});
+
 test('keeps native Word paragraph direction and alignment through editing and download', async ({ page }, info) => {
   const parts = [
     '<w:bidi/><w:ind w:left="600" w:right="200"/><w:jc w:val="start"/>',

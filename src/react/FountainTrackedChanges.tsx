@@ -13,6 +13,7 @@ import {
   type TrackedSuggestionType,
 } from '../tracked-changes';
 import { useFountainState } from './useFountain';
+import { nativeRevisionDateMissing } from '../tracked-changes/native-text';
 import { reviewMessages, type FountainReviewLocalization } from './review-messages';
 import type { ReviewMessage } from '../locales/he/review';
 
@@ -167,7 +168,8 @@ export function FountainTrackedChanges({
           >
             <span className={`fountain-tracked-change-card__type is-${suggestion.type}`}>{changeType}</span>
             <span className="fountain-tracked-change-card__author" title={suggestion.user.name} dir="auto">{suggestion.user.name}</span>
-            <time dateTime={suggestion.updatedAt}>{new Date(suggestion.updatedAt).toLocaleString(lang || undefined)}</time>
+            {(!nativeRevisionDateMissing(suggestion.user) || suggestion.updatedAt !== suggestion.createdAt)
+              && <time dateTime={suggestion.updatedAt}>{new Date(suggestion.updatedAt).toLocaleString(lang || undefined)}</time>}
           </button>
           <p className="fountain-tracked-change-card__summary" dir="auto" title={summary}>{summary}</p>
           {suggestion.reason && <p className="fountain-tracked-change-card__reason"><strong>{t('Reason:')}</strong> <bdi>{suggestion.reason}</bdi></p>}
