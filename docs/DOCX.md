@@ -12,16 +12,22 @@ time zone are interpreted as UTC.
 Initialize the [comments adapter](COMMENTS.md) with the imported threads so
 their anchors move with document edits. Pass the adapter's current threads to
 `exportDOCX(document, { comments })` to write native range and reference markers.
-The Conversion Lab lets you reply and then export attached comments to DOCX or
-ODT. Both exports include replies as author-labelled lines within the native
-comment. Modern Word threading metadata, reactions, resolution status and rich
-comment body formatting are outside the supported profile. The conversion report
-identifies those projections.
+The Conversion Lab lets you reply, resolve, reopen and export attached comments.
+DOCX keeps direct replies as separate messages with their authors and dates, and
+stores the thread's resolved flag in `commentsExtended.xml`. A point marker at
+the parent range's end keeps each reply readable in readers that use body markers.
+Ambiguous links, nested conversations and replies with a different body range
+are reported and kept separate on import. ODT writes replies as author-labelled
+lines inside the native annotation. Archive state, reaction data, the identity
+and time of resolution, and rich comment body formatting remain outside the
+DOCX profile. [Word comment extension contract](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-docx/9660dacc-2ceb-4352-87d2-42ba1184f522).
 
-The [native DOCX fixture](../tests/fixtures/native-docx/field-review.docx) was
-saved and reopened by LibreOffice. The browser journey inserts text before a
-reviewed phrase, replies to the comment, then reopens both DOCX and ODT exports.
-WordprocessingML supplies the range and reference syntax used here.
+The browser journey opens a resolved thread, inserts text before its anchor,
+reopens the conversation, adds a reply and resolves it again. Both DOCX and ODT
+exports reopen in Fountain. LibreOffice opens the DOCX with both named replies
+linked to the parent and keeps the conversation when reopened there and saved.
+The fixture combines LibreOffice-authored comments and native reply linkage.
+[Thread fixture](../tests/fixtures/native-docx/thread-review.docx) ·
 [Microsoft Open XML comment examples](https://learn.microsoft.com/en-us/office/open-xml/word/how-to-insert-a-comment-into-a-word-processing-document).
 
 ## Tracked text edits

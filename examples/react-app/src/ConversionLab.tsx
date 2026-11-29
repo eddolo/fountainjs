@@ -303,7 +303,8 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
           <p>This compares only the current Fountain draft, not the original file. Original import findings: {entry.result!.issues.length}. Missing original content is not restored by a successful round trip. Independent visual fidelity: not verified by this check.</p>
           <IssueList issues={check.issues} /><Preview key={check.id} document={check.document} context={entry.context} />
           {!!check.comments?.length && <ul aria-label={check.format === 'docx' ? 'Reopened Word comments' : 'Reopened Writer comments'}>{check.comments.map(thread => <li key={thread.id}>
-            {thread.author.name}{thread.anchor.quote ? ` · “${thread.anchor.quote}”` : ''} <p>{String(thread.comments[0]?.content ?? '')}</p>
+            {thread.author.name}{thread.anchor.quote ? ` · “${thread.anchor.quote}”` : ''}{thread.resolved && <span> · Resolved</span>}
+            {thread.comments.map((message, index) => <p key={message.id}>{index > 0 && <strong>{message.author.name} · </strong>}{String(message.content)}</p>)}
           </li>)}</ul>}
         </> : <>
           <p><strong>Reopening failed.</strong> {check.reason}</p>

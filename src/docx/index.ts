@@ -35,6 +35,7 @@ import { readWordTableWidth, wordTableWidthXML } from './table-width';
 import { createWordTableRegions, mergeWordTableProperties, WORD_TABLE_REGIONS } from './table-style';
 import { rasterType } from './raster-type';
 import { readWordComments, writeWordComments, type WordCommentPoint } from './review-comments';
+import { WORD_COMMENT_THREADS_REL } from './comment-threads';
 import { hasWordStructuralRevisions, readWordTextRevisions, writeWordRevisions, type WordFormattingRevision, type WordTextRevision } from './review-revisions';
 import { TRACKED_CHANGE_MARK, TRACKED_NODE_ATTRIBUTE, type TrackedChangeRecord } from '../tracked-changes/model';
 import type { CommentThread } from '../comments';
@@ -1973,17 +1974,35 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
         message: 'The Word comments relationship is missing, ambiguous or external. The original comments were left untouched.' });
     } else {
       readExtraParts([target]);
+      const extendedRels = storyRels.filter(item => item.attrs.Type === WORD_COMMENT_THREADS_REL);
+      let extended: { xml: XMLElement; part: string } | undefined;
+      if (extendedRels.length) {
+        const rel = extendedRels[0]!;
+        const part = packagePartPath('word/document.xml', rel.attrs.Target ?? '');
+        if (extendedRels.length === 1 && (!rel.attrs.TargetMode || rel.attrs.TargetMode === 'Internal')
+          && part && entrySizes.has(part) && !selectedParts.has(part)) {
+          readExtraParts([part]);
+          try {
+            const xml = parse(part);
+            if (xml) extended = { xml, part };
+          } catch (error) {
+            if (error instanceof RangeError) throw error;
+          }
+        }
+        if (!extended) issues.push({ code: 'docx-comment-thread-part-unavailable', severity: 'warning', sourcePart: 'word/_rels/document.xml.rels',
+          message: 'The Word thread metadata relationship is missing, ambiguous, unreadable or external. Comment bodies remain available.' });
+      }
       try {
-        comments = readWordComments(parse(target)!, body, target, issues);
+        comments = readWordComments(parse(target)!, body, target, issues, extended);
         commentPart = target;
       } catch (error) {
         if (error instanceof RangeError) throw error;
         issues.push({ code: 'docx-comment-part-unavailable', severity: 'warning', sourcePart: target, message: 'The Word comments part could not be read. Body content remains editable.' });
       }
     }
-    if (storyRels.some(item => /\/(?:commentsExtended|commentsExtensible|commentsIds|people)$/u.test(item.attrs.Type ?? ''))) {
+    if (storyRels.some(item => /\/(?:commentsExtensible|commentsIds|people)$/u.test(item.attrs.Type ?? ''))) {
       issues.push({ code: 'docx-comment-thread-projected', severity: 'warning', sourcePart: 'word/_rels/document.xml.rels',
-        message: 'Modern Word conversation metadata remains in the original file. The supported comment bodies were read from the standard comments part.' });
+        message: 'Additional Word comment identifiers, people records and conversation metadata remain in the original file.' });
     }
   }
   const media: ImportMediaContext = { readChartPart, readImagePart: readBinaryPart, relationships, options, restoredMath, importedParts, footnotes, themeFonts, styles, paragraphBridge, comments,
@@ -2973,7 +2992,7 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
   };
   const body = blocks.map((block, index) => blockXML(block, context, [index])).join('');
   context.revisions?.verify();
-  const commentsXML = context.comments?.finish();
+  const commentParts = context.comments?.finish();
   const noteXML = [...footnotes.values()].map(note => {
     context.sourcePart = 'word/footnotes.xml';
     let content = note.node.content.map((block, index) => blockXML(block, context, [...note.path, index])).join('');
@@ -3023,10 +3042,15 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
   const core = `${XML_DECLARATION}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${xmlEscape(options.title)}</dc:title><dc:creator>${xmlEscape(options.creator ?? 'FountainJS')}</dc:creator><dc:description>${xmlEscape(options.description)}</dc:description><dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified></cp:coreProperties>`;
   const app = `${XML_DECLARATION}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><Application>FountainJS</Application></Properties>`;
   const parts: Record<string, Uint8Array> = {};
-  if (commentsXML) {
+  if (commentParts) {
     overrides.push(wordPartType('comments.xml', 'comments'));
     documentRels.push(relationshipXML('rIdComments', `${OFFICE_REL_NS}/comments`, 'comments.xml'));
-    parts['word/comments.xml'] = strToU8(XML_DECLARATION + commentsXML);
+    parts['word/comments.xml'] = strToU8(XML_DECLARATION + commentParts.comments);
+    if (commentParts.extended) {
+      overrides.push(wordPartType('commentsExtended.xml', 'commentsExtended'));
+      documentRels.push(relationshipXML('rIdCommentsExtended', WORD_COMMENT_THREADS_REL, 'commentsExtended.xml'));
+      parts['word/commentsExtended.xml'] = strToU8(XML_DECLARATION + commentParts.extended);
+    }
   }
   context.charts.forEach((chart, i) => {
     const file = 'chart' + (i + 1);
@@ -3069,7 +3093,8 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
   // Word defaults while reading this part. In particular, LibreOffice otherwise
   // retains its additive paragraph-spacing default instead of Word's maximum.
   // Do not compensate by rewriting the author's before/after declarations.
-  parts['word/settings.xml'] = strToU8(`<w:settings xmlns:w="${WORD_NS}">${evenPages ? '<w:evenAndOddHeaders/>' : ''}</w:settings>`);
+  const threadCompatibility = commentParts?.extended ? '<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>' : '';
+  parts['word/settings.xml'] = strToU8(`<w:settings xmlns:w="${WORD_NS}">${evenPages ? '<w:evenAndOddHeaders/>' : ''}${threadCompatibility}</w:settings>`);
   overrides.push(wordPartType('settings.xml', 'settings'));
   documentRels.push(relationshipXML('rIdSettings', `${OFFICE_REL_NS}/settings`, 'settings.xml'));
   for (const item of context.media) parts[`word/media/${item.fileName}`] = item.bytes;

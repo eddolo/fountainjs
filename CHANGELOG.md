@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep direct Word comment replies, their authors and dates, and resolved threads through DOCX import and export.
 - Retain supported Word row additions and deletions as pending DOCX review decisions. Ordinary imports omit deleted rows.
 - Retain supported Word run-formatting revisions as pending DOCX review decisions, including the earlier marks for rejection.
 - Keep supported Word text insertions and deletions pending through DOCX and ODT review in the Conversion Lab.

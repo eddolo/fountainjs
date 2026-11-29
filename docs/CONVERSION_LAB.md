@@ -21,9 +21,9 @@ The diagnostic report records `reopened: false` and leaves equality undetermined
 ### Word and Writer review
 
 Open a DOCX or ODT to view and reply to comments. The anchors follow edits to the
-draft. Export to DOCX or ODT to keep attached comments. The file stores replies
-as author-labelled text in the original comment. See the
-[Word comment profile](DOCX.md#review-comments).
+draft. DOCX keeps supported direct replies separate and preserves whether the
+thread was resolved. ODT includes replies as author-labelled text within the
+native annotation. [Word comment profile](DOCX.md#review-comments).
 
 Open a DOCX or ODT with tracked text edits and use **Review suggested edits** to
 accept or reject a change. Keep supported edits pending in DOCX, use ODT for

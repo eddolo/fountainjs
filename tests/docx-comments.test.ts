@@ -8,8 +8,53 @@ import { exportODT, importODT } from 'fountainjs-editor/odt';
 import { labSchema } from '../examples/react-app/src/conversion-lab';
 
 const nativeSource = () => readFileSync(new URL('./fixtures/native-docx/field-review.docx', import.meta.url));
+const threadSource = () => readFileSync(new URL('./fixtures/native-docx/thread-review.docx', import.meta.url));
 
 describe('native DOCX review comments', () => {
+  it('retains separate reply authors, dates and resolved state in the native conversation part', () => {
+    const opened = importDOCX(threadSource(), labSchema);
+    expect(opened.comments).toHaveLength(2);
+    const [thread] = opened.comments;
+    expect(thread).toMatchObject({ resolved: true, anchor: { status: 'attached', quote: 'stayed cold' }, comments: [
+      { author: { name: 'Mina Park' }, content: 'Can we cite the temperature log?\nPlease include the trip date.' },
+      { author: { name: 'Nora Chen' }, content: 'Temperature log attached.', createdAt: '2026-09-12T10:45:00.000Z' },
+    ] });
+    const exported = exportDOCX(opened.document, { comments: opened.comments });
+    const entries = unzipSync(exported.bytes);
+    expect(strFromU8(entries['word/commentsExtended.xml']!)).toContain('w15:done="1"');
+    expect(strFromU8(entries['word/commentsExtended.xml']!)).toContain('w15:paraIdParent="60000000"');
+    expect(strFromU8(entries['word/comments.xml']!)).toContain('w:author="Nora Chen"');
+    expect(strFromU8(entries['[Content_Types].xml']!)).toContain('wordprocessingml.commentsExtended+xml');
+    const reopened = importDOCX(exported.bytes, labSchema);
+    expect(reopened.comments.map(item => [item.anchor, item.resolved, item.comments.map(message => [message.author.name, message.content, message.createdAt])]))
+      .toEqual(opened.comments.map(item => [item.anchor, item.resolved, item.comments.map(message => [message.author.name, message.content, message.createdAt])]));
+  });
+
+  it('reads a reply without a body marker and keeps ambiguous links or external thread metadata separate', () => {
+    const files = unzipSync(threadSource());
+    const original = strFromU8(files['word/commentsExtended.xml']!);
+    files['word/document.xml'] = strToU8(strFromU8(files['word/document.xml']!).replace('<w:r><w:commentReference w:id="1"/></w:r>', ''));
+    expect(importDOCX(zipSync(files), labSchema).comments[0]?.comments).toHaveLength(2);
+
+    files['word/commentsExtended.xml'] = strToU8(original.replace('w15:paraIdParent="01000000"', 'w15:paraIdParent="5AF00001"'));
+    const broken = importDOCX(zipSync(files), labSchema);
+    expect(broken.comments).toHaveLength(3);
+    expect(broken.report.issues.map(issue => issue.code)).toContain('docx-comment-thread-unbound');
+    expect(broken.comments.find(thread => thread.author.name === 'Nora Chen')?.comments[0]?.content).toBe('Temperature log attached.');
+
+    files['word/commentsExtended.xml'] = strToU8(original.replace('w15:paraId="5AF00001"', 'w15:paraId="5AF00001" xmlns:alias="http://schemas.microsoft.com/office/word/2012/wordml" alias:paraId="5AF00002"'));
+    const ambiguous = importDOCX(zipSync(files), labSchema);
+    expect(ambiguous.comments).toHaveLength(3);
+    expect(ambiguous.report.issues.map(issue => issue.code)).toContain('docx-comment-thread-unbound');
+
+    const relationship = 'word/_rels/document.xml.rels';
+    files['word/commentsExtended.xml'] = strToU8(original);
+    files[relationship] = strToU8(strFromU8(files[relationship]!).replace('Target="commentsExtended.xml"', 'Target="https://word-comments.invalid/thread.xml" TargetMode="External"'));
+    const external = importDOCX(zipSync(files), labSchema);
+    expect(external.report.issues.map(issue => issue.code)).toContain('docx-comment-thread-part-unavailable');
+    expect(external.comments.map(thread => thread.resolved)).toEqual([false, false, false]);
+  });
+
   it('recovers a range, point, author, and multiline text and retains them across DOCX and ODT', () => {
     expect(typeof globalThis.document).toBe('undefined');
     const { document, comments, report } = importDOCX(nativeSource(), labSchema);

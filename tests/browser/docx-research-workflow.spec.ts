@@ -15,13 +15,15 @@ test('a researcher edits the actual Word paper and retains spacing through HTML 
 
 test('replies to a native Word comment and exports the moved range to Word and Writer', async ({ page }, info) => {
   await page.goto('/conversion-lab.html');
-  await page.getByLabel('Choose documents').setInputFiles(resolve('tests/fixtures/native-docx/field-review.docx'));
-  const workspace = page.getByRole('region', { name: 'Conversion workspace: field-review.docx', exact: true });
+  await page.getByLabel('Choose documents').setInputFiles(resolve('tests/fixtures/native-docx/thread-review.docx'));
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: thread-review.docx', exact: true });
   const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
   const panel = workspace.getByRole('complementary', { name: 'Word comments', exact: true });
   const mina = panel.getByRole('region', { name: 'Thread by Mina Park' });
   const ada = panel.getByRole('region', { name: 'Thread by Ada Rivera' });
   await expect(mina.getByText(/cite the temperature log/)).toBeVisible();
+  await expect(mina.getByText('Nora Chen', { exact: true })).toBeVisible();
+  await expect(mina.getByText('Resolved', { exact: true })).toBeVisible();
   await expect(ada.getByText('Confirm the count.')).toBeVisible();
   await expect(ada.locator('time')).toHaveCount(0);
   await editor.locator('p').first().click();
@@ -29,25 +31,36 @@ test('replies to a native Word comment and exports the moved range to Word and W
   await page.keyboard.insertText('Draft: ');
   await expect(editor).toContainText('Draft: Field review');
   await expect(editor.locator('[data-fountain-comment-thread="docx-comment-1"]')).toHaveText('stayed cold');
+  await mina.getByRole('button', { name: 'Reopen', exact: true }).click();
   await mina.getByRole('button', { name: /inline stayed cold/i }).click();
   await mina.getByLabel('Reply to thread by Mina Park').fill('Temperature confirmed in Fountain.');
   await mina.getByRole('button', { name: 'Reply', exact: true }).click();
   await expect(mina.getByText('Temperature confirmed in Fountain.')).toBeVisible();
+  await mina.getByRole('button', { name: 'Resolve', exact: true }).click();
+  await expect(mina.getByText('Resolved', { exact: true })).toBeVisible();
   await panel.screenshot({ path: info.outputPath('word-comment-panel.png') });
 
   for (const [format, application] of [['docx', 'Word'], ['odt', 'Writer']] as const) {
     await workspace.getByLabel('Export format').selectOption(format);
     const download = page.waitForEvent('download');
     await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
-    const path = info.outputPath(`field-review.edited.${format}`);
+    const path = info.outputPath(`thread-review.edited.${format}`);
     await (await download).saveAs(path);
     const files = unzipSync(await readFile(path));
     const body = strFromU8(files[format === 'docx' ? 'word/document.xml' : 'content.xml']!);
     expect(body).toContain(format === 'docx' ? '<w:commentRangeStart ' : '<office:annotation-end ');
-    if (format === 'docx') expect(strFromU8(files['word/comments.xml']!)).toContain('Local reviewer: Temperature confirmed in Fountain.');
+    if (format === 'docx') {
+      expect(strFromU8(files['word/comments.xml']!)).toContain('w:author="Local reviewer"');
+      expect(strFromU8(files['word/commentsExtended.xml']!)).toContain('w15:done="1"');
+    }
     const reopened = workspace.getByRole('list', { name: `Reopened ${application} comments` });
     await expect(reopened.getByText(/Mina Park · “stayed cold”/)).toBeVisible();
     await expect(reopened.getByText(/Temperature confirmed in Fountain/)).toBeVisible();
+    await expect(reopened.getByText(/Nora Chen/)).toBeVisible();
+    if (format === 'docx') {
+      await expect(reopened.getByText('· Resolved', { exact: true })).toBeVisible();
+      await reopened.screenshot({ path: info.outputPath('word-thread-reopened.png') });
+    }
     await expect(reopened.getByText(/Confirm the count/)).toBeVisible();
   }
 });
