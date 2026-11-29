@@ -66,6 +66,62 @@ const scenarios = panels.map(([action, panel, firstLabel]) => ({
     } };
   },
 }));
+for (const [name, query, label, count] of [
+  ['mention', '@a', 'Mention a person or topic', 3],
+  ['emoji', ':rock', 'Choose an emoji', 1],
+  ['slash', '/heading', 'Insert a block or run a command', 3],
+  ['empty', '/zzz-no-such-command', 'Insert a block or run a command', 0],
+]) scenarios.push({ name: `suggestion-${name}`, route: '/', async open(page, failures) {
+  const editor = page.getByRole('textbox', { name: 'Rich text editor', exact: true });
+  await editor.locator('[data-fountain-node="paragraph"]').first().click();
+  await page.keyboard.press('End'); await page.keyboard.press('Enter');
+  await page.keyboard.type(query);
+  const menu = page.getByRole('region', { name: label, exact: true });
+  await expect(menu).toHaveAttribute('data-status', 'ready');
+  const listbox = menu.getByRole('listbox', { name: label, exact: true });
+  const options = menu.getByRole('option');
+  await expect(options).toHaveCount(count);
+  const linked = await editor.getAttribute('aria-controls');
+  if (await editor.getAttribute('aria-expanded') !== null) failures.push('The multiline editor has an incompatible expanded state');
+  if (count) {
+    if (linked !== await listbox.getAttribute('id')) failures.push('The editor does not control the active suggestion list');
+    if (count > 1) await page.keyboard.press('ArrowDown');
+    const active = options.nth(count > 1 ? 1 : 0);
+    await expect(active).toHaveAttribute('aria-selected', 'true');
+    if (await editor.getAttribute('aria-activedescendant') !== await active.getAttribute('id')) failures.push('The selected suggestion is not the active descendant');
+  } else {
+    await expect(menu.getByRole('status')).toContainText('No matching suggestions.');
+    if (linked || await listbox.count()) failures.push('No results should be announced without an empty listbox');
+    if (await editor.getAttribute('aria-activedescendant')) failures.push('The editor points to an absent suggestion');
+  }
+  await expect(editor).toBeFocused();
+  const text = await editor.textContent();
+  return { surface: page, capture: menu, async close() {
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(editor).toBeFocused();
+    if (await editor.getAttribute('aria-controls') || await editor.getAttribute('aria-activedescendant')) failures.push('Dismissal leaves a stale suggestion reference');
+    assert.equal(await editor.textContent(), text, 'Dismissal must preserve the typed query');
+    if (!count) {
+      const output = page.getByRole('region', { name: 'Live document source', exact: true });
+      await output.focus();
+      await expect(output).toBeFocused();
+      const scrollTop = () => output.evaluate(element => element.scrollTop);
+      const before = await scrollTop();
+      await page.keyboard.press('PageDown');
+      await expect.poll(scrollTop).toBeGreaterThan(before);
+      await page.keyboard.press('Home');
+      await expect.poll(scrollTop).toBe(0);
+      await page.keyboard.press('End');
+      const bottom = await output.evaluate(element => element.scrollHeight - element.clientHeight);
+      await expect.poll(scrollTop).toBe(bottom);
+      await page.keyboard.press('PageUp');
+      await expect.poll(scrollTop).toBeLessThan(bottom);
+      await page.keyboard.press('Tab');
+      await expect(output).not.toBeFocused();
+    }
+  } };
+} });
 for (const [name, route, readerName] of [
   ['issue-reader', '/issue-editor.html', 'Issue preview'],
   ['task-reader', '/task-workflow.html', 'Task description preview'],
@@ -171,7 +227,7 @@ for (const engine of requested) {
         await page.screenshot({ path: path.join(directory, 'failure.png') }).catch(() => {});
       } finally {
         await context.tracing.stop({ path: path.join(directory, 'trace.zip') }); await context.close();
-        const item = { engine, scenario: scenario.name, width, version: result?.testEngine.version,
+        const item = { engine, browserVersion: browser.version(), scenario: scenario.name, width, version: result?.testEngine.version,
           violations: result?.violations.map(rule => ({ id: rule.id, nodes: rule.nodes.length })),
           incomplete: result?.incomplete.map(rule => ({ id: rule.id, nodes: rule.nodes.length })),
           errors, behaviorFailures, failure, passed: !failure && !errors.length && !behaviorFailures.length && result?.violations.length === 0 };

@@ -61,6 +61,7 @@ export function FountainSuggestionMenu<Item extends SuggestionItemBase>({
   const menu = useRef<HTMLElement>(null);
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const listboxId = `fountain-suggestions-${useId().replace(/:/g, '')}`;
+  const hasOptions = snapshot.items.length > 0;
 
   useLayoutEffect(() => {
     if (!snapshot.open) return;
@@ -83,13 +84,11 @@ export function FountainSuggestionMenu<Item extends SuggestionItemBase>({
   }, [anchorElement, snapshot.open]);
 
   useEffect(() => {
-    if (!snapshot.open || !anchorElement) return;
-    const names = ['aria-autocomplete', 'aria-controls', 'aria-expanded', 'aria-haspopup', 'aria-activedescendant'] as const;
+    if (!hasOptions || !anchorElement) return;
+    const names = ['aria-autocomplete', 'aria-controls', 'aria-activedescendant'] as const;
     const previous = new Map(names.map((name) => [name, anchorElement.getAttribute(name)]));
     anchorElement.setAttribute('aria-autocomplete', 'list');
     anchorElement.setAttribute('aria-controls', listboxId);
-    anchorElement.setAttribute('aria-expanded', 'true');
-    anchorElement.setAttribute('aria-haspopup', 'listbox');
     if (snapshot.selectedIndex >= 0) {
       anchorElement.setAttribute('aria-activedescendant', `${listboxId}-option-${snapshot.selectedIndex}`);
     } else anchorElement.removeAttribute('aria-activedescendant');
@@ -98,7 +97,7 @@ export function FountainSuggestionMenu<Item extends SuggestionItemBase>({
       if (value === null || value === undefined) anchorElement.removeAttribute(name);
       else anchorElement.setAttribute(name, value);
     });
-  }, [anchorElement, listboxId, snapshot.open, snapshot.selectedIndex]);
+  }, [anchorElement, listboxId, hasOptions, snapshot.selectedIndex]);
 
   if (!snapshot.open) return null;
   const indexedItems = snapshot.items.map((item, index) => ({ item, index }));
@@ -145,12 +144,12 @@ export function FountainSuggestionMenu<Item extends SuggestionItemBase>({
     >
       <header>
         <strong>{label}</strong>
-        <kbd>↑↓</kbd><kbd>Enter</kbd><kbd>Esc</kbd>
+        {hasOptions && <><kbd>↑↓</kbd><kbd>Enter</kbd></>}<kbd>Esc</kbd>
       </header>
-      {snapshot.status === 'loading' && <p role="status">Loading suggestions…</p>}
+      {(snapshot.status === 'loading' || snapshot.status === 'ready' && !hasOptions) &&
+        <p role="status">{snapshot.status === 'loading' ? 'Loading suggestions…' : emptyMessage}</p>}
       {snapshot.status === 'error' && <p role="alert">{snapshot.error}</p>}
-      {snapshot.status === 'ready' && !snapshot.items.length && <p role="status">{emptyMessage}</p>}
-      <div id={listboxId} role="listbox" aria-label={label} aria-busy={snapshot.status === 'loading' || undefined}>
+      {hasOptions && <div id={listboxId} role="listbox" aria-label={label}>
         {groups.map((group, groupIndex) => groupBy ? <div
           role="group"
           aria-labelledby={group.label ? `${listboxId}-group-${groupIndex}` : undefined}
@@ -160,7 +159,7 @@ export function FountainSuggestionMenu<Item extends SuggestionItemBase>({
           {group.label && <div id={`${listboxId}-group-${groupIndex}`} className="fountain-suggestion-menu__group-label">{group.label}</div>}
           {group.entries.map(({ item, index }) => option(item, index))}
         </div> : group.entries.map(({ item, index }) => option(item, index)))}
-      </div>
+      </div>}
     </section>
   );
 }

@@ -132,12 +132,12 @@ export function FountainTrackedChanges({
       </div>
       : null}
 
-    <div className="fountain-tracked-changes-panel__list" role="list">
+    <div className="fountain-tracked-changes-panel__list" role={suggestions.length ? 'list' : undefined}>
       {!suggestions.length && <p className="fountain-tracked-changes-panel__empty">{state.suggestions.length ? 'No suggestions match these filters.' : 'No changes to review.'}</p>}
       {suggestions.map((suggestion) => {
         const selected = state.selectedSuggestionId === suggestion.id;
         const summary = fullSummary(suggestion);
-        return <article
+        return <div
           key={suggestion.id}
           role="listitem"
           className={['fountain-tracked-change-card', selected ? 'is-selected' : ''].filter(Boolean).join(' ')}
@@ -164,7 +164,7 @@ export function FountainTrackedChanges({
             <button type="button" disabled={Boolean(pending)} onClick={() => void run(suggestion.id, () => rejectTrackedSuggestion(editor, suggestion.id))}>Reject</button>
             {onCreateComment && <button type="button" disabled={Boolean(pending)} onClick={() => void run(suggestion.id, () => onCreateComment(suggestion))}>Discuss</button>}
           </footer>
-        </article>;
+        </div>;
       })}
     </div>
   </section>;

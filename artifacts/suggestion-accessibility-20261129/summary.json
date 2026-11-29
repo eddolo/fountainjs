@@ -1,0 +1,939 @@
+{
+  "sourceBase": "8d48c163af6c4d0a9675358993b86a04db1d3f46",
+  "candidateSourcePatch": "38da13e7256d861eac901a09177a587f0fbaf074",
+  "oracle": "axe-core 4.14.0",
+  "baseline": {
+    "siteSha256": "f4f56b1e51f635cfea52dc4276ce06a0300dbc919e55a9d1f21b2b4e51bf6480",
+    "states": [
+      {
+        "engine": "chromium",
+        "scenario": "suggestion-mention",
+        "width": 1280,
+        "version": "4.14.0",
+        "violations": [
+          {
+            "id": "aria-allowed-attr",
+            "nodes": 1
+          },
+          {
+            "id": "aria-allowed-role",
+            "nodes": 7
+          },
+          {
+            "id": "color-contrast",
+            "nodes": 15
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 2
+          },
+          {
+            "id": "scrollable-region-focusable",
+            "nodes": 1
+          }
+        ],
+        "incomplete": [
+          {
+            "id": "aria-prohibited-attr",
+            "nodes": 1
+          },
+          {
+            "id": "aria-valid-attr-value",
+            "nodes": 1
+          },
+          {
+            "id": "color-contrast",
+            "nodes": 22
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 3
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": false
+      },
+      {
+        "engine": "chromium",
+        "scenario": "suggestion-mention",
+        "width": 390,
+        "version": "4.14.0",
+        "violations": [
+          {
+            "id": "aria-allowed-attr",
+            "nodes": 1
+          },
+          {
+            "id": "aria-allowed-role",
+            "nodes": 7
+          },
+          {
+            "id": "color-contrast",
+            "nodes": 13
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 2
+          },
+          {
+            "id": "scrollable-region-focusable",
+            "nodes": 1
+          }
+        ],
+        "incomplete": [
+          {
+            "id": "aria-prohibited-attr",
+            "nodes": 1
+          },
+          {
+            "id": "aria-valid-attr-value",
+            "nodes": 1
+          },
+          {
+            "id": "color-contrast",
+            "nodes": 19
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 2
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": false
+      },
+      {
+        "engine": "chromium",
+        "scenario": "suggestion-emoji",
+        "width": 1280,
+        "version": "4.14.0",
+        "violations": [
+          {
+            "id": "aria-allowed-attr",
+            "nodes": 1
+          },
+          {
+            "id": "aria-allowed-role",
+            "nodes": 7
+          },
+          {
+            "id": "color-contrast",
+            "nodes": 12
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 2
+          },
+          {
+            "id": "scrollable-region-focusable",
+            "nodes": 1
+          }
+        ],
+        "incomplete": [
+          {
+            "id": "aria-prohibited-attr",
+            "nodes": 1
+          },
+          {
+            "id": "aria-valid-attr-value",
+            "nodes": 1
+          },
+          {
+            "id": "color-contrast",
+            "nodes": 22
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 3
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": false
+      },
+      {
+        "engine": "chromium",
+        "scenario": "suggestion-emoji",
+        "width": 390,
+        "version": "4.14.0",
+        "violations": [
+          {
+            "id": "aria-allowed-attr",
+            "nodes": 1
+          },
+          {
+            "id": "aria-allowed-role",
+            "nodes": 7
+          },
+          {
+            "id": "color-contrast",
+            "nodes": 10
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 2
+          },
+          {
+            "id": "scrollable-region-focusable",
+            "nodes": 1
+          }
+        ],
+        "incomplete": [
+          {
+            "id": "aria-prohibited-attr",
+            "nodes": 1
+          },
+          {
+            "id": "aria-valid-attr-value",
+            "nodes": 1
+          },
+          {
+            "id": "color-contrast",
+            "nodes": 19
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 2
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": false
+      },
+      {
+        "engine": "chromium",
+        "scenario": "suggestion-slash",
+        "width": 1280,
+        "version": "4.14.0",
+        "violations": [
+          {
+            "id": "aria-allowed-attr",
+            "nodes": 1
+          },
+          {
+            "id": "aria-allowed-role",
+            "nodes": 7
+          },
+          {
+            "id": "color-contrast",
+            "nodes": 16
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 2
+          },
+          {
+            "id": "scrollable-region-focusable",
+            "nodes": 1
+          }
+        ],
+        "incomplete": [
+          {
+            "id": "aria-prohibited-attr",
+            "nodes": 1
+          },
+          {
+            "id": "aria-valid-attr-value",
+            "nodes": 1
+          },
+          {
+            "id": "color-contrast",
+            "nodes": 23
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 3
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": false
+      },
+      {
+        "engine": "chromium",
+        "scenario": "suggestion-slash",
+        "width": 390,
+        "version": "4.14.0",
+        "violations": [
+          {
+            "id": "aria-allowed-attr",
+            "nodes": 1
+          },
+          {
+            "id": "aria-allowed-role",
+            "nodes": 7
+          },
+          {
+            "id": "color-contrast",
+            "nodes": 14
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 2
+          },
+          {
+            "id": "scrollable-region-focusable",
+            "nodes": 1
+          }
+        ],
+        "incomplete": [
+          {
+            "id": "aria-prohibited-attr",
+            "nodes": 1
+          },
+          {
+            "id": "aria-valid-attr-value",
+            "nodes": 1
+          },
+          {
+            "id": "color-contrast",
+            "nodes": 19
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 2
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": false
+      },
+      {
+        "engine": "chromium",
+        "scenario": "suggestion-empty",
+        "width": 1280,
+        "version": "4.14.0",
+        "violations": [
+          {
+            "id": "aria-allowed-attr",
+            "nodes": 1
+          },
+          {
+            "id": "aria-allowed-role",
+            "nodes": 7
+          },
+          {
+            "id": "color-contrast",
+            "nodes": 11
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 2
+          },
+          {
+            "id": "scrollable-region-focusable",
+            "nodes": 1
+          }
+        ],
+        "incomplete": [
+          {
+            "id": "aria-prohibited-attr",
+            "nodes": 1
+          },
+          {
+            "id": "aria-required-children",
+            "nodes": 1
+          },
+          {
+            "id": "aria-valid-attr-value",
+            "nodes": 1
+          },
+          {
+            "id": "color-contrast",
+            "nodes": 22
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 3
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [
+          "No results should be announced without an empty listbox"
+        ],
+        "passed": false
+      },
+      {
+        "engine": "chromium",
+        "scenario": "suggestion-empty",
+        "width": 390,
+        "version": "4.14.0",
+        "violations": [
+          {
+            "id": "aria-allowed-attr",
+            "nodes": 1
+          },
+          {
+            "id": "aria-allowed-role",
+            "nodes": 7
+          },
+          {
+            "id": "color-contrast",
+            "nodes": 9
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 2
+          },
+          {
+            "id": "scrollable-region-focusable",
+            "nodes": 1
+          }
+        ],
+        "incomplete": [
+          {
+            "id": "aria-prohibited-attr",
+            "nodes": 1
+          },
+          {
+            "id": "aria-required-children",
+            "nodes": 1
+          },
+          {
+            "id": "aria-valid-attr-value",
+            "nodes": 1
+          },
+          {
+            "id": "color-contrast",
+            "nodes": 19
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 2
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [
+          "No results should be announced without an empty listbox"
+        ],
+        "passed": false
+      }
+    ]
+  },
+  "intermediate": {
+    "siteSha256": "be6860c9b90fbbb927353a03e253e456afdcbf64e1cb0f2017351e7707b32ec5",
+    "chromiumInteractionChecks": 7,
+    "webKitPageDownFailures": [
+      {
+        "engine": "webkit",
+        "width": 1280,
+        "observedScrollTop": 0
+      },
+      {
+        "engine": "webkit",
+        "width": 390,
+        "observedScrollTop": 0
+      }
+    ]
+  },
+  "final": {
+    "siteSha256": "5dad868ea4ded53535707b2ad2b0e3e499ea2b74cce77c12beacb5636c8ea334",
+    "states": [
+      {
+        "engine": "chromium",
+        "browserVersion": "151.0.7922.34",
+        "scenario": "suggestion-mention",
+        "width": 1280,
+        "version": "4.14.0",
+        "violations": [],
+        "incomplete": [
+          {
+            "id": "color-contrast",
+            "nodes": 22
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 3
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": true
+      },
+      {
+        "engine": "chromium",
+        "browserVersion": "151.0.7922.34",
+        "scenario": "suggestion-mention",
+        "width": 390,
+        "version": "4.14.0",
+        "violations": [],
+        "incomplete": [
+          {
+            "id": "color-contrast",
+            "nodes": 19
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 2
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": true
+      },
+      {
+        "engine": "chromium",
+        "browserVersion": "151.0.7922.34",
+        "scenario": "suggestion-emoji",
+        "width": 1280,
+        "version": "4.14.0",
+        "violations": [],
+        "incomplete": [
+          {
+            "id": "color-contrast",
+            "nodes": 22
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 3
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": true
+      },
+      {
+        "engine": "chromium",
+        "browserVersion": "151.0.7922.34",
+        "scenario": "suggestion-emoji",
+        "width": 390,
+        "version": "4.14.0",
+        "violations": [],
+        "incomplete": [
+          {
+            "id": "color-contrast",
+            "nodes": 19
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 2
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": true
+      },
+      {
+        "engine": "chromium",
+        "browserVersion": "151.0.7922.34",
+        "scenario": "suggestion-slash",
+        "width": 1280,
+        "version": "4.14.0",
+        "violations": [],
+        "incomplete": [
+          {
+            "id": "color-contrast",
+            "nodes": 23
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 3
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": true
+      },
+      {
+        "engine": "chromium",
+        "browserVersion": "151.0.7922.34",
+        "scenario": "suggestion-slash",
+        "width": 390,
+        "version": "4.14.0",
+        "violations": [],
+        "incomplete": [
+          {
+            "id": "color-contrast",
+            "nodes": 19
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 2
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": true
+      },
+      {
+        "engine": "chromium",
+        "browserVersion": "151.0.7922.34",
+        "scenario": "suggestion-empty",
+        "width": 1280,
+        "version": "4.14.0",
+        "violations": [],
+        "incomplete": [
+          {
+            "id": "color-contrast",
+            "nodes": 21
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 3
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": true
+      },
+      {
+        "engine": "chromium",
+        "browserVersion": "151.0.7922.34",
+        "scenario": "suggestion-empty",
+        "width": 390,
+        "version": "4.14.0",
+        "violations": [],
+        "incomplete": [
+          {
+            "id": "color-contrast",
+            "nodes": 18
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 2
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": true
+      },
+      {
+        "engine": "firefox",
+        "browserVersion": "153.0",
+        "scenario": "suggestion-mention",
+        "width": 1280,
+        "version": "4.14.0",
+        "violations": [],
+        "incomplete": [
+          {
+            "id": "color-contrast",
+            "nodes": 20
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 3
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": true
+      },
+      {
+        "engine": "firefox",
+        "browserVersion": "153.0",
+        "scenario": "suggestion-mention",
+        "width": 390,
+        "version": "4.14.0",
+        "violations": [],
+        "incomplete": [
+          {
+            "id": "color-contrast",
+            "nodes": 17
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 2
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": true
+      },
+      {
+        "engine": "firefox",
+        "browserVersion": "153.0",
+        "scenario": "suggestion-emoji",
+        "width": 1280,
+        "version": "4.14.0",
+        "violations": [],
+        "incomplete": [
+          {
+            "id": "color-contrast",
+            "nodes": 20
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 3
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": true
+      },
+      {
+        "engine": "firefox",
+        "browserVersion": "153.0",
+        "scenario": "suggestion-emoji",
+        "width": 390,
+        "version": "4.14.0",
+        "violations": [],
+        "incomplete": [
+          {
+            "id": "color-contrast",
+            "nodes": 17
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 2
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": true
+      },
+      {
+        "engine": "firefox",
+        "browserVersion": "153.0",
+        "scenario": "suggestion-slash",
+        "width": 1280,
+        "version": "4.14.0",
+        "violations": [],
+        "incomplete": [
+          {
+            "id": "color-contrast",
+            "nodes": 21
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 3
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": true
+      },
+      {
+        "engine": "firefox",
+        "browserVersion": "153.0",
+        "scenario": "suggestion-slash",
+        "width": 390,
+        "version": "4.14.0",
+        "violations": [],
+        "incomplete": [
+          {
+            "id": "color-contrast",
+            "nodes": 17
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 2
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": true
+      },
+      {
+        "engine": "firefox",
+        "browserVersion": "153.0",
+        "scenario": "suggestion-empty",
+        "width": 1280,
+        "version": "4.14.0",
+        "violations": [],
+        "incomplete": [
+          {
+            "id": "color-contrast",
+            "nodes": 19
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 3
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": true
+      },
+      {
+        "engine": "firefox",
+        "browserVersion": "153.0",
+        "scenario": "suggestion-empty",
+        "width": 390,
+        "version": "4.14.0",
+        "violations": [],
+        "incomplete": [
+          {
+            "id": "color-contrast",
+            "nodes": 16
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 2
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": true
+      },
+      {
+        "engine": "webkit",
+        "browserVersion": "26.5",
+        "scenario": "suggestion-mention",
+        "width": 1280,
+        "version": "4.14.0",
+        "violations": [],
+        "incomplete": [
+          {
+            "id": "color-contrast",
+            "nodes": 20
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 3
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": true
+      },
+      {
+        "engine": "webkit",
+        "browserVersion": "26.5",
+        "scenario": "suggestion-mention",
+        "width": 390,
+        "version": "4.14.0",
+        "violations": [],
+        "incomplete": [
+          {
+            "id": "color-contrast",
+            "nodes": 17
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 2
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": true
+      },
+      {
+        "engine": "webkit",
+        "browserVersion": "26.5",
+        "scenario": "suggestion-emoji",
+        "width": 1280,
+        "version": "4.14.0",
+        "violations": [],
+        "incomplete": [
+          {
+            "id": "color-contrast",
+            "nodes": 20
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 3
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": true
+      },
+      {
+        "engine": "webkit",
+        "browserVersion": "26.5",
+        "scenario": "suggestion-emoji",
+        "width": 390,
+        "version": "4.14.0",
+        "violations": [],
+        "incomplete": [
+          {
+            "id": "color-contrast",
+            "nodes": 17
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 2
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": true
+      },
+      {
+        "engine": "webkit",
+        "browserVersion": "26.5",
+        "scenario": "suggestion-slash",
+        "width": 1280,
+        "version": "4.14.0",
+        "violations": [],
+        "incomplete": [
+          {
+            "id": "color-contrast",
+            "nodes": 21
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 3
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": true
+      },
+      {
+        "engine": "webkit",
+        "browserVersion": "26.5",
+        "scenario": "suggestion-slash",
+        "width": 390,
+        "version": "4.14.0",
+        "violations": [],
+        "incomplete": [
+          {
+            "id": "color-contrast",
+            "nodes": 17
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 2
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": true
+      },
+      {
+        "engine": "webkit",
+        "browserVersion": "26.5",
+        "scenario": "suggestion-empty",
+        "width": 1280,
+        "version": "4.14.0",
+        "violations": [],
+        "incomplete": [
+          {
+            "id": "color-contrast",
+            "nodes": 19
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 3
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": true
+      },
+      {
+        "engine": "webkit",
+        "browserVersion": "26.5",
+        "scenario": "suggestion-empty",
+        "width": 390,
+        "version": "4.14.0",
+        "violations": [],
+        "incomplete": [
+          {
+            "id": "color-contrast",
+            "nodes": 16
+          },
+          {
+            "id": "label-content-name-mismatch",
+            "nodes": 2
+          }
+        ],
+        "errors": [],
+        "behaviorFailures": [],
+        "passed": true
+      }
+    ]
+  }
+}

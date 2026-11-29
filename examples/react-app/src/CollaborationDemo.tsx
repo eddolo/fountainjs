@@ -339,7 +339,7 @@ export default function CollaborationDemo() {
           <header><span><i style={{ background: '#6d4aff' }} />Ada</span><code>{leftCollaboration?.status === 'error' ? 'local draft' : paused ? 'sync paused' : leftCollaboration?.status ?? 'connecting'}</code></header>
           <FountainComposer editor={left} showToolbar={false} ariaLabel="Ada collaborative editor" placeholder="Ada writes here…" />
           <div className="collaboration-demo__editor-footer collaboration-demo__formatting" role="group" aria-label="Ada formatting">
-            <button aria-label="Toggle Ada quote" onMouseDown={(event) => event.preventDefault()} onClick={() => toggleQuote(left)}>Toggle quote</button>
+            <button aria-label="Toggle quote for Ada" onMouseDown={(event) => event.preventDefault()} onClick={() => toggleQuote(left)}>Toggle quote</button>
           </div>
           <div className="collaboration-demo__editor-footer">
             <span>{leftState?.doc.textContent.length ?? 0} characters · {leftCollaboration?.presences.length ?? 0} peer · {leftComments?.threads.length ?? 0} threads</span>

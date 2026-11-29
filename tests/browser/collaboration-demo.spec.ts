@@ -469,7 +469,7 @@ test('continues editing after competing offline wraps in the public collaboratio
   await ada.locator('p').first().click({ position: { x: 5, y: 5 } });
   await page.keyboard.press('Home');
   await page.keyboard.type('Ada: ');
-  await demo.getByRole('button', { name: 'Toggle Ada quote' }).click();
+  await demo.getByRole('button', { name: 'Toggle quote for Ada' }).click();
   await expect(ada.locator('blockquote')).toHaveText('Ada: ' + text);
   await grace.locator('p').first().click();
   await demo.getByRole('button', { name: 'Toggle bullet list', exact: true }).click();

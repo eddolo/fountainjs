@@ -5670,8 +5670,8 @@ test('uses package-backed mentions, emoji, typography, and live counting in the 
   await expect(editor.locator('[data-fountain-suggestion-query="@"]')).toHaveText('@a');
   await expect(mentionMenu.getByRole('option')).toHaveCount(3);
   const mentionListboxId = await mentionMenu.getByRole('listbox').getAttribute('id') ?? '';
-  await expect(editor).toHaveAttribute('aria-expanded', 'true');
-  await expect(editor).toHaveAttribute('aria-haspopup', 'listbox');
+  await expect(editor).not.toHaveAttribute('aria-expanded');
+  await expect(editor).toHaveAttribute('aria-autocomplete', 'list');
   await expect(editor).toHaveAttribute('aria-controls', mentionListboxId);
   await expect(mentionMenu.getByRole('option').first()).toHaveAttribute('aria-selected', 'true');
   await expect(editor).toHaveAttribute('aria-activedescendant', await mentionMenu.getByRole('option').first().getAttribute('id') ?? '');
@@ -5680,7 +5680,7 @@ test('uses package-backed mentions, emoji, typography, and live counting in the 
   await expect(editor).toHaveAttribute('aria-activedescendant', await mentionMenu.getByRole('option').nth(1).getAttribute('id') ?? '');
   await page.keyboard.press('Enter');
   await expect(mentionMenu).toHaveCount(0);
-  await expect(editor).not.toHaveAttribute('aria-expanded');
+  await expect(editor).not.toHaveAttribute('aria-autocomplete');
   await expect(editor).not.toHaveAttribute('aria-controls');
   const mention = editor.locator('[data-fountain-mention="true"]').last();
   await expect(mention).toHaveText('@Grace Hopper');

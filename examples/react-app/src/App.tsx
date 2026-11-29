@@ -776,7 +776,7 @@ function App() {
         <div className="studio">
           <aside className="studio__outline"><Navigator editor={editor} /><div className="outline-tip">Markdown shortcuts<br /><kbd>##</kbd> heading · <kbd>-</kbd> list · <kbd>&gt;</kbd> quote</div></aside>
           <div className="studio__canvas">
-            <div className="quick-insert" aria-label="Insert rich content">
+            <div className="quick-insert" role="group" aria-label="Insert rich content">
               <span>Insert</span>
               <button onClick={() => addBlock('quote')}>❝ Quote</button>
               <button onClick={() => addBlock('task')}>☑ Tasks</button>
@@ -994,9 +994,9 @@ function App() {
       <section className="comparison" id="compare">
         <div className="comparison__intro"><span>HONEST COMPARISON</span><h2>FountainJS versus the complete ProseMirror + Tiptap stack.</h2><p>ProseMirror supplies Tiptap’s engine; Tiptap supplies the higher-level developer and product layer. FountainJS independently builds both responsibilities into one open-source project: its own engine plus native editing, review, collaboration, format, and UI modules. The older stack still has much greater production history and ecosystem scale.</p></div>
         <div className="comparison__table" role="table" aria-label="Rich text editor comparison">
-          {competitors.map((item) => <a key={item.name} href={item.href} className="comparison__row" role="row">
-            <strong role="cell">{item.name}</strong><span role="cell">{item.maturity}</span><span role="cell">{item.architecture}</span><span role="cell">{item.fit}</span><i aria-hidden="true">↗</i>
-          </a>)}
+          {competitors.map((item) => <div key={item.name} className="comparison__row" role="row">
+            <strong role="cell"><a href={item.href}>{item.name}</a></strong><span role="cell">{item.maturity}</span><span role="cell">{item.architecture}</span><span role="cell">{item.fit}</span><i aria-hidden="true">↗</i>
+          </div>)}
         </div>
         <div className="truth-cards">
           <article className="is-good"><span>FountainJS is a fit when…</span><p>You need a capable editor across multiple frontend surfaces, want extensions to stay host-controlled, and prefer portable JSON, open interfaces, and MIT licensing.</p></article>

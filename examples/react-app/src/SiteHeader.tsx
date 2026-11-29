@@ -62,7 +62,7 @@ export function SiteHeader({ page, base = './', children }: {
   }, [active]);
 
   const bar = <header className="site-header global-header" ref={header}>
-    <div className="global-bar"><a className="brand" href={home ? '#top' : base} aria-label="FountainJS home"><span aria-hidden="true">F</span> FountainJS</a>
+    <div className="global-bar"><a className="brand" href={home ? '#top' : base}><span aria-hidden="true">F</span> FountainJS</a>
       <nav aria-label="Primary navigation">{(Object.keys(pages) as (keyof typeof pages)[]).map(name =>
         <SitePageLink key={name} href={home && name === 'Home' ? '#top' : base + pages[name]}
           current={name === page && (!home || active === 'top')}>{name}</SitePageLink>)}</nav>

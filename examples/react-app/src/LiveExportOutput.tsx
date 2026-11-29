@@ -1,6 +1,23 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 type CopyState = { kind: 'pending' | 'copied' | 'failed'; text: string };
+
+function scrollLiveOutput(event: KeyboardEvent<HTMLPreElement>) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const output = event.currentTarget;
+  const { clientHeight, scrollHeight, scrollTop } = output;
+  if (scrollHeight <= clientHeight) return;
+  switch (event.key) {
+    case 'ArrowDown': output.scrollTop = scrollTop + 40; break;
+    case 'ArrowUp': output.scrollTop = scrollTop - 40; break;
+    case 'PageDown': output.scrollTop = scrollTop + clientHeight; break;
+    case 'PageUp': output.scrollTop = scrollTop - clientHeight; break;
+    case 'Home': output.scrollTop = 0; break;
+    case 'End': output.scrollTop = scrollHeight; break;
+    default: return;
+  }
+  event.preventDefault();
+}
 
 /** Clipboard feedback belongs to this host panel, not the document engine. */
 export function LiveExportOutput({ output, children }: { output: string; children: ReactNode }) {
@@ -43,6 +60,6 @@ export function LiveExportOutput({ output, children }: { output: string; childre
         <button type="button" onClick={() => { source.current?.focus(); source.current?.select(); }}>Select output</button>
       </div>
       <textarea ref={source} className="export-copy-source" aria-label="Exported document source" aria-describedby={description} readOnly value={output} spellCheck={false} rows={8} />
-    </> : <pre><code>{output}</code></pre>}
+    </> : <pre tabIndex={0} role="region" aria-label="Live document source" onKeyDown={scrollLiveOutput}><code>{output}</code></pre>}
   </section>;
 }
