@@ -40,9 +40,15 @@ export function checkTextDirection(api, root, serverHTML, docx) {
     assert.match(html, /text-align:start/);
     assert.deepEqual(serverHTML.ServerHTMLImporter.parse(html, editor.state.schema).toJSON(), editor.getJSON());
     assert.ok(api.MarkdownExporter.exportWithReport(editor.state.doc).losses.some(loss => loss.detail.includes('direction')));
-    const issues = docx.exportDOCX(editor.state.doc).report.issues;
-    assert.ok(issues.some(issue => issue.code === 'text-direction-not-exported'));
-    assert.ok(issues.some(issue => issue.code === 'logical-alignment-projected'));
+    const exported = docx.exportDOCX(editor.state.doc);
+    assert.ok(!exported.report.issues.some(issue => issue.code === 'text-direction-not-exported'));
+    const reopened = docx.importDOCX(exported.bytes, editor.state.schema);
+    assert.equal(reopened.document.child(0).attrs.dir, 'rtl');
+    assert.equal(reopened.document.child(0).attrs.align, 'start');
+    assert.equal(reopened.document.textContent, text);
+    assert.ok(!reopened.report.issues.some(issue => issue.code === 'logical-alignment-projected'));
+    assert.equal(api.setTextDirection(editor, 'auto'), true);
+    assert.ok(docx.exportDOCX(editor.state.doc).report.issues.some(issue => issue.code === 'text-direction-not-exported'));
     assert.equal(api.setTextDirection(editor, undefined), true);
     assert.equal(Object.hasOwn(editor.state.doc.child(0).attrs, 'dir'), false);
     assert.equal(editor.state.doc.child(0).attrs.align, 'start');
