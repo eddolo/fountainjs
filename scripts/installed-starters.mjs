@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { bundledFountainModules } from './starter-bundle-sources.mjs';
+import { bundledAngularFountainModules, bundledFountainModules } from './starter-bundle-sources.mjs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, readdirSync, writeFileSync } from 'node:fs';
@@ -50,7 +50,7 @@ if (mode === 'prepare') {
   const archive = join(root, `fountainjs-editor-${manifest.version}.tgz`);
   receipt.archive = { path: archive, sha256: sha256(archive) };
   cpSync(archive, join(evidence, 'candidate.tgz'));
-  for (const name of ['plain-dom', 'react', 'vue', 'svelte', 'node', 'templates']) {
+  for (const name of ['plain-dom', 'react', 'vue', 'svelte', 'angular', 'node', 'templates']) {
     const source = join(repository, 'examples/starters', name);
     const project = join(root, name);
     cpSync(source, project, { recursive: true });
@@ -61,7 +61,10 @@ if (mode === 'prepare') {
     console.log(`Installing ${name} outside the checkout`);
     writeFileSync(join(project, 'pnpm-workspace.yaml'), "packages:\n  - '.'\n");
     assert.equal(realpathSync(project), realpathSync(join(run(process.execPath, [pnpm, 'root', '-w'], project).trim(), '..')));
-    const install = run(process.execPath, [pnpm, '--ignore-workspace', 'install', '--config.auto-install-peers=false'], project);
+    // Angular's native build dependencies ship platform packages with their binaries.
+    // The installed audit compiles with those binaries and no dependency lifecycle hooks.
+    const installOptions = name === 'angular' ? ['--ignore-scripts'] : [];
+    const install = run(process.execPath, [pnpm, '--ignore-workspace', 'install', '--config.auto-install-peers=false', ...installOptions], project);
     writeFileSync(join(evidence, `${name}-install.log`), install);
     const installed = realpathSync(join(project, 'node_modules/fountainjs-editor'));
     assert(inside(realpathSync(project), installed), 'The package must be installed locally, not linked from the checkout.');
@@ -72,8 +75,11 @@ if (mode === 'prepare') {
     for (const file of files) assert.equal(sha256(join(project, file)), sha256(join(source, file)), file);
     receipt.projects[name] = { path: project, installed, identicalDistributionFiles: distribution.length, unchangedStarterFiles: files };
     if (name !== 'node') {
-      const output = run(process.execPath, [pnpm, '--ignore-workspace', 'run', 'build', '--sourcemap', 'hidden'], project);
-      receipt.projects[name].bundledFountainModules = bundledFountainModules(join(project, 'dist'), installed);
+      const buildOptions = name === 'angular' ? ['--stats-json'] : ['--sourcemap', 'hidden'];
+      const output = run(process.execPath, [pnpm, '--ignore-workspace', 'run', 'build', ...buildOptions], project);
+      receipt.projects[name].bundledFountainModules = name === 'angular'
+        ? bundledAngularFountainModules(project, installed)
+        : bundledFountainModules(join(project, 'dist'), installed);
       writeFileSync(join(evidence, `${name}-build.log`), output);
       assert(existsSync(join(project, 'dist/index.html')));
       if (name === 'templates') writeFileSync(join(evidence,'templates-workflow.log'),
@@ -135,7 +141,7 @@ if (mode === 'prepare') {
   receipt.complete = true;
   save();
   console.log(`Installed candidate starters prepared; evidence: ${receiptPath}`);
-} else if (mode === 'serve' && ['plain-dom', 'react', 'vue', 'svelte', 'templates'].includes(kind)) {
+} else if (mode === 'serve' && ['plain-dom', 'react', 'vue', 'svelte', 'angular', 'templates'].includes(kind)) {
   const receipt = readJSON(receiptPath);
   assert(receipt.complete, 'Run pnpm audit:starters:prepare before starting the preview servers.');
   const project = receipt.projects[kind].path;
@@ -150,13 +156,13 @@ if (mode === 'prepare') {
       },
     } }).listen(4203, '127.0.0.1');
   } else {
-    const require = createRequire(join(project, 'package.json'));
+    const require = createRequire(join(kind === 'angular' ? repository : project, 'package.json'));
     const { preview } = await import(pathToFileURL(require.resolve('vite')).href);
     const server = await preview({ root: project, configFile: false, preview: {
-      host: '127.0.0.1', port: { 'plain-dom': 4201, react: 4202, vue: 4205, svelte: 4206 }[kind], strictPort: true, open: false,
+      host: '127.0.0.1', port: { 'plain-dom': 4201, react: 4202, vue: 4205, svelte: 4206, angular: 4207 }[kind], strictPort: true, open: false,
     } });
     server.printUrls();
   }
 } else {
-  throw new Error('Usage: pnpm audit:starters:prepare, or node scripts/installed-starters.mjs serve plain-dom|react|vue|svelte|templates');
+  throw new Error('Usage: pnpm audit:starters:prepare, or node scripts/installed-starters.mjs serve plain-dom|react|vue|svelte|angular|templates');
 }

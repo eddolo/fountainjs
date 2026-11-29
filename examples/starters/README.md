@@ -9,6 +9,9 @@ FountainJS beta.
 - [Vue](vue) binds rich-text release review notes with `v-model`.
 - [Svelte](svelte) submits rich-text handoff notes through native `FormData` and
   reopens the saved document in the browser.
+- [Angular](angular) uses a standalone Angular CLI application with Reactive
+  Forms. It validates and saves an incident handoff, restores its formatting,
+  and shows disabled notes omitted from the submitted value.
 - [Node.js](node) validates and converts local Markdown and HTML without a
   browser or build step. Install it with `npm install` and run `npm start`.
 - [Document templates](templates) lets an author design a template, invite respondents,
@@ -20,6 +23,8 @@ as these directories and that the demos link back to their starter cards.
 To check a packed candidate, run the following from the FountainJS repository.
 Preparation installs each starter in its own temporary project, builds the
 browser applications, and exercises the Node converter and SQLite workflow.
+The Angular audit checks the resolved library and Forms entry points in the
+production build report.
 
 ```sh
 pnpm audit:starters:prepare

@@ -181,6 +181,14 @@ that Angular itself is a DOM-free document processor. Fountain's separate
 
 ## Demo and verification
 
+The [Angular starter](https://eddolo.github.io/fountainjs/developers.html#starter-angular)
+is a standalone incident handoff with Reactive Forms. It uses the published
+`0.5.0-beta.1` package. Download and extract it, then run `npm install` and
+`npm run dev`. The example shows validation, a disabled field omitted from
+form data, and reopening saved notes with their formatting. Its production
+build uses Angular's application builder and the installed library.
+[Starter source](../examples/starters/angular)
+
 The [Angular campaign demo](https://eddolo.github.io/fountainjs/demos/angular-media.html)
 uses compiled Angular components, a directive and signals for the actual
 editor, toolbar, metadata controls and inspector. React hosts the gallery

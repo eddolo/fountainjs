@@ -8,12 +8,13 @@ const templates = import.meta.glob<string>(
     '../../starters/{plain-dom,react,node}/{package.json,index.html,main.js,main.jsx,convert.mjs,sample.md,README.md}',
     '../../starters/vue/{package.json,index.html,main.js,ReviewForm.vue,vite.vue.config.js,README.md}',
     '../../starters/svelte/{package.json,index.html,main.js,HandoffForm.svelte,vite.config.js,README.md}',
+    '../../starters/angular/{package.json,angular.json,tsconfig.json,README.md,src/*}',
     '../../starters/templates/{package.json,index.html,main.js,inline-fields.mjs,model.mjs,server.mjs,workflow.test.mjs,style.css,README.md}',
   ],
   { query: '?raw', import: 'default' },
 );
 
-export function StarterDownload({ kind, label }: { kind: 'plain-dom' | 'react' | 'vue' | 'svelte' | 'node' | 'templates'; label: string }) {
+export function StarterDownload({ kind, label }: { kind: 'plain-dom' | 'react' | 'vue' | 'svelte' | 'angular' | 'node' | 'templates'; label: string }) {
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState(false);
 

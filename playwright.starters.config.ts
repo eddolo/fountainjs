@@ -33,7 +33,7 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 120_000,
     },
-    ...Object.entries({ 'plain-dom': 4201, react: 4202, templates: 4203, vue: 4205, svelte: 4206 }).map(([kind, port]) => ({
+    ...Object.entries({ 'plain-dom': 4201, react: 4202, templates: 4203, vue: 4205, svelte: 4206, angular: 4207 }).map(([kind, port]) => ({
       command: `node scripts/installed-starters.mjs serve ${kind}`,
       url: `http://127.0.0.1:${port}/`,
       reuseExistingServer: false,

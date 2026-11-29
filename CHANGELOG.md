@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Download a standalone Angular Reactive Forms starter from the developer guide and Angular demo. It validates, saves and reopens an incident handoff with rich-text notes.
 - Translate the supplied React toolbar, configuration panels, upload messages and clipboard history through the host. Set the toolbar language and direction independently of the editor document.
 - Opt into the Hebrew toolbar and clipboard picker with `fountainjs-editor/locales/he`. The default editor and React bundles do not load the catalog.
 - Translate both React review panels with a host callback or the optional `fountainjs-editor/locales/he/review` catalog. Switching language keeps comment drafts, filters and open suggestions.

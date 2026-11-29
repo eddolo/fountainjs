@@ -675,7 +675,7 @@ function Developers() {
           <section className="dev-section" id="starters">
             <p className="dev-label">00 · START HERE</p>
             <h2>Start with a working project.</h2>
-            <p>Download and extract a starter, then run <code>npm install</code> in its folder. Each project pins <code>fountainjs-editor@{publishedStarter.version}</code>. Check its availability in the <a href="https://www.npmjs.com/package/fountainjs-editor?activeTab=versions">npm version list</a>. Use Node.js 20.19+ or 22.12+ for the browser starters.</p>
+            <p>Download and extract a starter, then run <code>npm install</code> in its folder. Each project pins <code>fountainjs-editor@{publishedStarter.version}</code>. Use Node.js 24.15 or later in the Node 24 line to run any starter. Each README lists its requirements.</p>
             <div className="dev-starters">
               <article id="starter-plain-dom">
                 <h3>Plain JavaScript</h3>
@@ -700,6 +700,12 @@ function Developers() {
                 <p>Run <code>npm run dev</code> to put rich-text notes in a native form. Save a shift handoff in your browser and reload to see its formatting restored.</p>
                 <StarterDownload kind="svelte" label="Download Svelte starter" />
                 <a href="./demos/svelte-report.html">Explore the Svelte report →</a>
+              </article>
+              <article id="starter-angular">
+                <h3>Angular</h3>
+                <p>Run <code>npm run dev</code> to use Fountain in an Angular reactive form. Save an incident handoff, reopen its rich-text notes, and see how disabled controls are omitted.</p>
+                <StarterDownload kind="angular" label="Download Angular starter" />
+                <a href="./demos/angular-media.html">Explore the Angular campaign demo →</a>
               </article>
               <article id="starter-node">
                 <h3>Node.js</h3>

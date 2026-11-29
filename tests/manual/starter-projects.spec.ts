@@ -149,3 +149,57 @@ test('submits and reopens a rich handoff in the installed Svelte starter', async
   await page.getByText('Document JSON', { exact: true }).click();
   await page.screenshot({ path: info.outputPath('svelte-saved-handoff.png'), fullPage: true });
 });
+
+test('validates, saves and reopens a handoff in the installed Angular starter', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('http://127.0.0.1:4207/');
+  const incident = page.getByRole('textbox', { name: 'Incident', exact: true });
+  const notes = page.getByRole('textbox', { name: 'Handoff notes', exact: true });
+  const includeNotes = page.getByRole('checkbox', { name: 'Include notes in the handoff' });
+  const save = page.getByRole('button', { name: 'Save handoff' });
+  const status = page.getByRole('status');
+  const formValue = page.locator('details pre');
+  await expect(notes).toBeEditable();
+  await save.click();
+  await expect(incident).toHaveAttribute('aria-invalid', 'true');
+  await expect(status).toHaveText('Check the required fields before saving.');
+  await incident.fill('Queue delay');
+  await expect(page.getByText('Add handoff notes or clear the checkbox to omit them.')).toBeVisible();
+  await notes.click();
+  await page.keyboard.type('Retry the ingest job');
+  for (let offset = 0; offset < 10; offset++) await notes.press('Shift+ArrowLeft');
+  await page.getByRole('button', { name: 'Bold', exact: true }).click();
+  await expect(notes.locator('strong')).toHaveText('ingest job');
+  await notes.press('ControlOrMeta+z');
+  await expect(notes.locator('strong')).toHaveCount(0);
+  await notes.press('ControlOrMeta+Shift+z');
+  await expect(notes.locator('strong')).toHaveText('ingest job');
+  await page.getByText('Angular form value', { exact: true }).click();
+  const submitted = JSON.parse(await formValue.innerText());
+  expect(submitted.incident).toBe('Queue delay');
+  expect(submitted.notes.content[0].content).toContainEqual(expect.objectContaining({
+    text: 'ingest job', marks: [expect.objectContaining({ type: 'strong' })],
+  }));
+  await save.click();
+  await expect(status).toHaveText('Handoff saved in this browser.');
+  await page.reload();
+  await expect(status).toHaveText('Opened your saved handoff.');
+  await expect(incident).toHaveValue('Queue delay');
+  await expect(notes.locator('strong')).toHaveText('ingest job');
+  await page.screenshot({ path: info.outputPath('angular-saved-handoff.png'), fullPage: true });
+
+  await includeNotes.uncheck();
+  await expect(notes).not.toBeEditable();
+  await page.getByText('Angular form value', { exact: true }).click();
+  expect(JSON.parse(await formValue.innerText())).toEqual({ incident: 'Queue delay' });
+  await save.click();
+  await expect(status).toHaveText('Handoff saved in this browser.');
+  await page.reload();
+  await expect(status).toHaveText('Opened your saved handoff.');
+  await expect(includeNotes).not.toBeChecked();
+  await expect(notes).not.toContainText('ingest job');
+  await page.getByRole('button', { name: 'Reset form' }).click();
+  await expect(incident).toHaveValue('');
+  await expect(notes).toBeEditable();
+  await expect(includeNotes).toBeChecked();
+});
