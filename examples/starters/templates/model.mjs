@@ -95,6 +95,7 @@ export function validateTemplate(template) {
   const keys = new Set(),
     inline = [];
   const textKeys = new Set();
+  const computed = new Map();
   for (const block of template.blocks) {
     if (block?.type === 'prose') {
       shape(block, ['type', 'document']);
@@ -104,11 +105,30 @@ export function validateTemplate(template) {
       });
       continue;
     }
-    check(block?.type === 'field' || block?.type === 'reference', 'Unknown template block.');
+    check(['field', 'reference', 'computed'].includes(block?.type), 'Unknown template block.');
     check(validFieldKey(block.key), 'Use a lowercase field key with letters, numbers or underscores.');
     if (block.type === 'reference') {
       shape(block, ['type', 'key', 'editable']);
       check(!Object.hasOwn(block, 'editable') || typeof block.editable === 'boolean', 'Choose whether the repeated answer is editable.');
+      continue;
+    }
+    if (block.type === 'computed') {
+      shape(block, ['type', 'key', 'label', 'parts']);
+      label(block.label, 'computed value label');
+      check(!computed.has(block.key), 'Each computed value needs a unique key.');
+      check(Array.isArray(block.parts) && block.parts.length > 0 && block.parts.length <= 16,
+        'Use 1 to 16 parts per computed value.');
+      for (const part of block.parts) {
+        if (part?.type === 'text') {
+          shape(part, ['type', 'text']);
+          check(typeof part.text === 'string' && part.text.length <= 500 && !/[\r\n]/.test(part.text),
+            'Use a single line of up to 500 characters per text part.');
+        } else {
+          shape(part, ['type', 'key']);
+          check(part.type === 'value' && validFieldKey(part.key), 'Choose a value for this computed part.');
+        }
+      }
+      computed.set(block.key, block);
       continue;
     }
     shape(block, ['type', 'key', 'label', 'kind', 'required', 'validator']);
@@ -123,9 +143,17 @@ export function validateTemplate(template) {
     if (block.kind === 'text') textKeys.add(block.key);
   }
   check(
-    inline.every((key) => textKeys.has(key)),
-    'Inline fields require an existing single-line answer.',
+    inline.every((key) => textKeys.has(key) || computed.has(key)),
+    'Inline fields require an existing single-line answer or computed value.',
   );
+  for (const [key, block] of computed) {
+    check(!keys.has(key), 'Computed values and answer fields need different keys.');
+    for (const part of block.parts) {
+      check(part.type === 'text' || textKeys.has(part.key) || computed.has(part.key),
+        'Computed value “' + block.label + '” needs an existing single-line answer or computed value.');
+    }
+  }
+  computationOrder(computed);
   check(keys.size > 0, 'Add at least one field.');
   check(
     template.blocks.every((b) => b.type !== 'reference' || keys.has(b.key)),
@@ -142,6 +170,47 @@ export function validateTemplate(template) {
     }
   }
   return template;
+}
+
+function computationOrder(computed) {
+  const active = new Set(), done = new Set(), order = [];
+  function visit(block) {
+    if (done.has(block.key)) return;
+    check(!active.has(block.key), 'Computed values cannot depend on each other in a cycle.');
+    active.add(block.key);
+    for (const part of block.parts) {
+      if (part.type === 'value' && computed.has(part.key)) visit(computed.get(part.key));
+    }
+    active.delete(block.key);
+    done.add(block.key);
+    order.push(block);
+  }
+  for (const block of computed.values()) visit(block);
+  return order;
+}
+
+// The browser preview and completed document use the same deterministic rules.
+export function evaluateComputedValues(template, answers) {
+  const computed = new Map(template.blocks.filter((b) => b.type === 'computed').map((b) => [b.key, b]));
+  const values = new Map(), overflow = new Set();
+  for (const block of computationOrder(computed)) {
+    let text = '', pending = false, tooLong = false;
+    for (const part of block.parts) {
+      const value = part.type === 'text' ? part.text
+        : computed.has(part.key) ? values.get(part.key) : answers[part.key];
+      if (part.type === 'value' && overflow.has(part.key)) {
+        tooLong = true;
+        continue;
+      }
+      if (part.type === 'value' && !value) pending = true;
+      if (!tooLong) text += value ?? '';
+      if (text.length > 4000) tooLong = true;
+    }
+    if (pending) continue;
+    if (tooLong) overflow.add(block.key);
+    else values.set(block.key, text);
+  }
+  return { values, overflow };
 }
 
 export const comparisonLabels = Object.freeze({
@@ -213,19 +282,24 @@ export function validateAnswers(template, answers, submitting) {
 export function renderResponse(template, answers) {
   validateTemplate(template);
   validateAnswers(template, answers, true);
+  const { values, overflow } = evaluateComputedValues(template, answers);
+  if (overflow.size) {
+    const block = template.blocks.find(({ key }) => overflow.has(key));
+    throw new InputError('Computed value “' + block.label + '” exceeds 4,000 characters.');
+  }
   const heading = (text, level) => ({ ...paragraph(text), type: 'heading', attrs: { level } });
   const content = [heading(template.title, 1)];
   let size = 0;
   for (const block of template.blocks) {
     if (block.type === 'prose') {
-      const resolved = resolveTemplateFields(block.document, (key) => answers[key] ?? '');
+      const resolved = resolveTemplateFields(block.document, (key) => values.get(key) ?? answers[key] ?? '');
       size += JSON.stringify(resolved.content).length;
       check(size <= 1_000_000, 'Completed document exceeds the output limit.');
       content.push(...resolved.content);
       continue;
     }
-    if (block.type === 'field') content.push(heading(block.label, 2));
-    const value = answers[block.key];
+    if (block.type !== 'reference') content.push(heading(block.label, 2));
+    const value = values.get(block.key) ?? answers[block.key];
     const paragraphs =
       typeof value === 'string' ? documentOf(value).content : (value?.content ?? [paragraph()]);
     size += JSON.stringify(paragraphs).length;

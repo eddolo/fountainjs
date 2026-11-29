@@ -9,7 +9,41 @@ import { createWorkspace } from './server.mjs';
 import { createEditor, composeExtensions, createHistoryPlugin, undo, redo } from 'fountainjs-editor';
 import { NodeSelection, Selection, Schema, textPointToPosition } from 'fountainjs-editor/core';
 import { templateFieldExtension, resolveTemplateFields } from './inline-fields.mjs';
-import { initialTemplate, documentOf, renderResponse, validateTemplate, validateAnswers, InputError } from './model.mjs';
+import { initialTemplate, documentOf, renderResponse, validateTemplate, validateAnswers, evaluateComputedValues, InputError } from './model.mjs';
+
+test('computed text follows dependencies and is derived from validated answers on submission', () => {
+  const template = initialTemplate();
+  template.blocks[0].document.content[0].content.push(
+    { type: 'template_field', attrs: { key: 'handoff' }, marks: [{ type: 'strong' }] },
+  );
+  const badge = {
+    type: 'computed', key: 'badge', label: 'Study badge',
+    parts: [{ type: 'text', text: 'Study ' }, { type: 'value', key: 'study' }],
+  };
+  const handoff = {
+    type: 'computed', key: 'handoff', label: 'Handoff reference',
+    parts: [{ type: 'value', key: 'badge' }, { type: 'text', text: ' / Lab' }],
+  };
+  template.blocks.push(handoff, badge);
+  validateTemplate(template);
+  assert.equal(evaluateComputedValues(template, {}).values.size, 0);
+  const answers = { study: 'OPTICS-17', findings: documentOf('Reproduced') };
+  const { values } = evaluateComputedValues(template, answers);
+  assert.equal(values.get('handoff'), 'Study OPTICS-17 / Lab');
+  const document = renderResponse(template, answers);
+  assert.deepEqual(document.content[1].content.at(-1), {
+    type: 'text', text: 'Study OPTICS-17 / Lab', marks: [{ type: 'strong' }],
+  });
+  assert.throws(() => renderResponse(template, { ...answers, handoff: 'Forged' }), /Unexpected document property/);
+  assert.deepEqual(evaluateComputedValues(template, { ...answers, study: 'x'.repeat(4000) }).overflow,
+    new Set(['badge', 'handoff']));
+  assert.throws(() => renderResponse(template, { ...answers, study: 'x'.repeat(4000) }), /exceeds 4,000 characters/);
+
+  badge.parts[1].key = 'findings';
+  assert.throws(() => validateTemplate(template), /existing single-line answer or computed value/);
+  badge.parts[1].key = 'handoff';
+  assert.throws(() => validateTemplate(template), /depend on each other in a cycle/);
+});
 
 test('a custom nested schema can insert, undo, redo and resolve inline fields without a DOM', () => {
   const kit = composeExtensions([

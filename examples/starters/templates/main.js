@@ -1,5 +1,5 @@
 import { createEditor, EditorView, toggleMark, createHistoryPlugin, undo, redo } from 'fountainjs-editor';
-import { schemaSpec, initialTemplate, documentOf, validateTemplate, comparisonLabels } from './model.mjs';
+import { schemaSpec, initialTemplate, documentOf, validateTemplate, comparisonLabels, evaluateComputedValues } from './model.mjs';
 import { insertTemplateField, resolveTemplateFields, validFieldKey } from './inline-fields.mjs';
 import './style.css';
 
@@ -110,7 +110,7 @@ function rich(parent, label, content, onUpdate, { fields, sharedEditor, attribut
       select.setAttribute('aria-label', 'Field to insert');
       const populate = () => {
         const previous = select.value;
-        const single = fields().filter((field) => field.kind === 'text');
+        const single = fields();
         select.replaceChildren(
           ...single.map((field) => {
             const option = el('option', field.label);
@@ -124,7 +124,7 @@ function rich(parent, label, content, onUpdate, { fields, sharedEditor, attribut
       select.addEventListener('focus', populate);
       const insert = button('Insert field', () => {
         populate();
-        if (!select.value) throw Error('Add a single-line field to the template first.');
+        if (!select.value) throw Error('Add a single-line field or computed value first.');
         if (!insertTemplateField(editor, select.value))
           throw Error('Place the cursor in a paragraph or select text within that paragraph.');
         view.focus();
@@ -323,6 +323,68 @@ function answerRulesEditor(template, fields) {
   return { panel, refreshFields: () => refreshers.forEach((refresh) => refresh()) };
 }
 
+function computedParts(card, block, sources) {
+  input(card, 'Computed value label', block.label, (value) => { block.label = value; });
+  const parts = el('div');
+  const choices = () => sources().filter((source) => source !== block).map(({ key, label }) => [key, label]);
+  function render(focusIndex) {
+    parts.replaceChildren();
+    block.parts.forEach((part, index) => {
+      const controls = row(parts);
+      if (part.type === 'text') {
+        input(controls, 'Text part ' + (index + 1), part.text, (text) => { part.text = text; }).maxLength = 500;
+      } else {
+        const select = input(controls, 'Value part ' + (index + 1), part.key,
+          (key) => { part.key = key; }, choices());
+        select.addEventListener('focus', () => {
+          select.replaceChildren(...choices().map(([key, label]) => {
+            const option = el('option', label);
+            option.value = key;
+            return option;
+          }));
+          select.value = part.key;
+        });
+      }
+      for (const [name, offset] of [['Move part earlier', -1], ['Move part later', 1]]) {
+        const target = index + offset;
+        const move = button(name, () => {
+          block.parts[index] = block.parts[target];
+          block.parts[target] = part;
+          markDirty();
+          render(target);
+        });
+        move.disabled = target < 0 || target >= block.parts.length;
+        controls.append(move);
+      }
+      const remove = button('Remove part', () => {
+        block.parts.splice(index, 1);
+        markDirty();
+        render(Math.min(index, block.parts.length - 1));
+      });
+      remove.disabled = block.parts.length === 1;
+      controls.append(remove);
+      if (index === focusIndex) controls.querySelector('input, select').focus();
+    });
+  }
+  function append(part) {
+    if (block.parts.length >= 16) throw Error('Use up to 16 parts per computed value.');
+    block.parts.push(part);
+    markDirty();
+    render(block.parts.length - 1);
+  }
+  const controls = row(card, 'row actions');
+  controls.append(
+    button('Add text part', () => append({ type: 'text', text: '' })),
+    button('Add value part', () => {
+      const source = choices()[0];
+      if (!source) throw Error('Add an answer or another computed value first.');
+      append({ type: 'value', key: source[0] });
+    }),
+  );
+  card.insertBefore(parts, controls);
+  render();
+}
+
 function author() {
   const { template, revision, responses } = documentState;
   if (review) {
@@ -349,6 +411,7 @@ function author() {
   input(root, 'Template title', template.title, (v) => (template.title = v));
   const validators = workspace.validators ?? [];
   const fields = () => template.blocks.filter((b) => b.type === 'field');
+  const sources = () => template.blocks.filter((b) => b.type === 'computed' || b.kind === 'text');
   const ruleEditor = answerRulesEditor(template, fields);
   const usesRule = (key) => template.rules?.some((rule) => rule.field === key || rule.other === key);
   const usesInline = (key) =>
@@ -359,6 +422,8 @@ function author() {
           p.content?.some((run) => run.type === 'template_field' && run.attrs.key === key),
         ),
     );
+  const usesComputed = (key) => template.blocks.some((block) =>
+    block.type === 'computed' && block.parts.some((part) => part.type === 'value' && part.key === key));
   const add = (block) => {
     template.blocks.push(block);
     markDirty();
@@ -367,10 +432,11 @@ function author() {
   template.blocks.forEach((b, i) => {
     const card = box(
       root,
-      b.type === 'field' ? 'Response field' : b.type === 'prose' ? 'Fixed instructions' : 'Repeated answer',
+      { field: 'Response field', prose: 'Fixed instructions', computed: 'Computed value', reference: 'Repeated answer' }[b.type],
     );
     if (b.type === 'prose')
-      rich(card, 'Instructions ' + (i + 1), b.document, (v) => (b.document = v), { fields });
+      rich(card, 'Instructions ' + (i + 1), b.document, (v) => (b.document = v), { fields: sources });
+    if (b.type === 'computed') computedParts(card, b, sources);
     if (b.type === 'field') {
       const r = row(card);
       input(r, 'Field label', b.label, (v) => (b.label = v)).addEventListener('change', ruleEditor.refreshFields);
@@ -381,12 +447,12 @@ function author() {
       r.append(keyLabel);
       keyInput.addEventListener('change', () => {
         const key = keyInput.value;
-        if (key !== b.key && usesInline(b.key)) {
+        if (key !== b.key && (usesInline(b.key) || usesComputed(b.key))) {
           keyInput.value = b.key;
-          status.textContent = 'Remove inline uses before changing this field key.';
+          status.textContent = 'Remove inline and computed uses before changing this field key.';
           return;
         }
-        if (!validFieldKey(key) || fields().some((f) => f !== b && f.key === key)) {
+        if (!validFieldKey(key) || template.blocks.some((f) => f !== b && f.type !== 'reference' && f.key === key)) {
           keyInput.value = b.key;
           status.textContent = 'Choose a unique lowercase field key.';
           return;
@@ -409,9 +475,9 @@ function author() {
         'Answer type',
         b.kind,
         (v) => {
-          if (v !== 'text' && usesInline(b.key)) {
+          if (v !== 'text' && (usesInline(b.key) || usesComputed(b.key))) {
             kind.value = b.kind;
-            status.textContent = 'Remove inline uses before changing this answer type.';
+            status.textContent = 'Remove inline and computed uses before changing this answer type.';
             return false;
           }
           if (v !== 'text' && usesRule(b.key)) {
@@ -484,7 +550,8 @@ function author() {
     controls.append(
       button('Remove block', () => {
         if (b.type === 'field' && usesRule(b.key)) throw Error('Remove its answer rules first.');
-        if (b.type === 'field' && usesInline(b.key)) throw Error('Remove its inline uses first.');
+        if (b.key && b.type !== 'reference' && (usesInline(b.key) || usesComputed(b.key)))
+          throw Error('Remove its inline and computed uses first.');
         if (
           b.type === 'field' &&
           template.blocks.some((ref) => ref.type === 'reference' && ref.key === b.key)
@@ -501,8 +568,15 @@ function author() {
     button('Add instructions', () => add({ type: 'prose', document: documentOf() })),
     button('Add field', () => {
       let n = 1;
-      while (fields().some((f) => f.key === 'field_' + n)) n++;
+      while (template.blocks.some((f) => f.key === 'field_' + n)) n++;
       add({ type: 'field', key: 'field_' + n, label: 'New field', kind: 'text', required: false });
+    }),
+    button('Add computed value', () => {
+      let n = 1;
+      while (template.blocks.some((b) => b.key === 'computed_' + n)) n++;
+      const source = sources()[0];
+      const parts = [source ? { type: 'value', key: source.key } : { type: 'text', text: '' }];
+      add({ type: 'computed', key: 'computed_' + n, label: 'New computed value', parts });
     }),
     button('Repeat an answer', () => {
       if (!fields().length) throw Error('Add a field first.');
@@ -650,7 +724,14 @@ function respondent() {
   const mirrors = new Map(),
     inlinePreviews = new Map(),
     textControls = new Map(),
-    answerEditors = new Map();
+    answerEditors = new Map(),
+    computedPreviews = new Map();
+  let computed = evaluateComputedValues(template, answers);
+  function showComputed(key, target) {
+    target.textContent = computed.overflow.has(key)
+      ? 'Output exceeds 4,000 characters.'
+      : computed.values.get(key) ?? 'Awaiting source answers';
+  }
   function refresh(key) {
     for (const invalid of root.querySelectorAll('[aria-invalid="true"]')) {
       const invalidKey = invalid.id.slice('answer-'.length);
@@ -664,7 +745,17 @@ function respondent() {
     for (const control of textControls.get(key) ?? []) {
       if (control.value !== value) control.value = value;
     }
-    for (const update of inlinePreviews.get(key) ?? []) update();
+    const updates = new Set(inlinePreviews.get(key));
+    const previous = computed;
+    computed = evaluateComputedValues(template, answers);
+    for (const [name, target] of computedPreviews) {
+      if (previous.values.get(name) !== computed.values.get(name) ||
+          previous.overflow.has(name) !== computed.overflow.has(name)) {
+        showComputed(name, target);
+        for (const update of inlinePreviews.get(name) ?? []) updates.add(update);
+      }
+    }
+    for (const update of updates) update();
     for (const target of mirrors.get(key) ?? []) {
       target.replaceChildren();
       const paragraphs = typeof value === 'string' ? [{ content: [{ text: value }] }] : (value?.content ?? []);
@@ -702,23 +793,27 @@ function respondent() {
     textControls.get(key).push(control);
   }
   for (const b of template.blocks) {
+    if (b.type === 'computed') {
+      const target = el('p', undefined, 'reader');
+      box(root, b.label).append(target);
+      computedPreviews.set(b.key, target);
+      showComputed(b.key, target);
+      continue;
+    }
     if (b.type === 'prose') {
       const keys = new Set();
       const project = () =>
         resolveTemplateFields(b.document, (key) => {
           keys.add(key);
-          return answers[key] || '{{' + key + '}}';
+          return computed.values.get(key) ?? (answers[key] || '{{' + key + '}}');
         });
       const editor = rich(box(root), 'Fixed instructions', project());
+      const update = () => editor.dispatch(
+        editor.createTransaction().replaceDocument(editor.state.schema.nodeFromJSON(project())),
+      );
       for (const key of keys) {
         if (!inlinePreviews.has(key)) inlinePreviews.set(key, []);
-        inlinePreviews
-          .get(key)
-          .push(() =>
-            editor.dispatch(
-              editor.createTransaction().replaceDocument(editor.state.schema.nodeFromJSON(project())),
-            ),
-          );
+        inlinePreviews.get(key).push(update);
       }
       continue;
     }

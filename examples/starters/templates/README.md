@@ -75,6 +75,21 @@ the rule and keep prior IDs registered while their invitations are open. If a
 check becomes unavailable, drafts remain available and submission is paused
 until the check is restored. Previously submitted documents can still be read.
 
+## Compose a value from answers
+
+Choose **Add computed value** and give it a label. Arrange **Text part** and
+**Value part** entries in the order they should appear. A value part can use a
+single-line answer or another computed value. For example, build a study badge
+from the text `Study ` and the study code, then use the badge to build a lab
+reference. The **Field to insert** picker also places these values inline in
+the instructions.
+
+Respondents see read-only results as they fill in the source answers. A result
+waits for every source and appears as ordinary text in the completed document.
+Computed values travel with the template revision. Drafts store the answers,
+and the server derives the results again on submission. The workspace rejects
+dependency cycles and limits each completed value to 4,000 characters.
+
 ## Use inline fields in a custom schema
 
 The download includes `inline-fields.mjs`. Compose its extension with your own nodes and marks. Any parent that accepts the inline group can contain a field, including a custom figure caption. The command inserts at the caret or replaces selected text in one parent. The field inherits the first text run's formatting.

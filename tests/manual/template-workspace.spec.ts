@@ -241,6 +241,76 @@ test('an application check keeps the draft open until the respondent corrects th
   }
 });
 
+test('publishes computed text from a chained answer and reuses it inline', async ({ page, browser }, info) => {
+  await page.goto('http://127.0.0.1:4203/');
+  await page.getByRole('button', { name: 'Create template', exact: true }).click();
+  const add = page.getByRole('button', { name: 'Add computed value', exact: true });
+  const definitions = page.getByRole('heading', { name: 'Computed value', exact: true }).locator('..');
+  await add.click();
+  await definitions.first().getByRole('textbox', { name: 'Computed value label' }).fill('Study badge');
+  await definitions.first().getByRole('button', { name: 'Add text part' }).click();
+  await definitions.first().getByRole('textbox', { name: 'Text part 2' }).fill('Study ');
+  await definitions.first().getByRole('button', { name: 'Move part earlier' }).last().click();
+  await add.click();
+  await definitions.last().getByRole('textbox', { name: 'Computed value label' }).fill('Lab reference');
+  await definitions.last().getByRole('combobox', { name: 'Value part 1' }).selectOption({ label: 'Study badge' });
+  await definitions.last().getByRole('button', { name: 'Add text part' }).click();
+  await definitions.last().getByRole('textbox', { name: 'Text part 2' }).fill(' / Lab');
+  const instructions = page.getByRole('textbox', { name: 'Instructions 1' });
+  const prose = page.locator('section.card').filter({ has: instructions });
+  await instructions.click();
+  await instructions.press('End');
+  await page.keyboard.type(' Reference: ');
+  const inline = prose.getByRole('combobox', { name: 'Field to insert' });
+  await inline.focus();
+  await inline.selectOption({ label: 'Lab reference' });
+  await prose.getByRole('button', { name: 'Insert field', exact: true }).click();
+  await expect(instructions.locator('[data-template-field="computed_2"]')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Save template', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Template saved.');
+  await page.getByRole('button', { name: 'Create respondent link' }).click();
+  const address = await page.getByRole('link', { name: 'Open response' }).getAttribute('href');
+  expect(address).toBeTruthy();
+
+  const respondent = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const other = await respondent.newPage();
+    await other.goto(address!);
+    const study = other.getByRole('textbox', { name: 'Study title (required)', exact: true });
+    const preview = other.getByRole('heading', { name: 'Lab reference', exact: true }).locator('..');
+    const fixed = other.getByRole('textbox', { name: 'Fixed instructions' });
+    await expect(preview).toContainText('Awaiting source answers');
+    await study.fill('OPTICS-17');
+    await expect(preview).toContainText('Study OPTICS-17 / Lab');
+    await expect(fixed).toContainText('Reference: Study OPTICS-17 / Lab');
+    await study.fill('');
+    await expect(preview).toContainText('Awaiting source answers');
+    await study.fill('OPTICS-18');
+    await other.getByRole('textbox', { name: 'Findings (required)', exact: true }).fill('Reproduced the result.');
+    await other.getByRole('button', { name: 'Save draft', exact: true }).click();
+    await expect(other.getByRole('status')).toHaveText('Draft saved.');
+    await other.reload();
+    await expect(preview).toContainText('Study OPTICS-18 / Lab');
+    await expect(fixed).not.toBeEditable();
+    await other.screenshot({ path: info.outputPath('computed-reference.png'), fullPage: true });
+    await other.getByRole('button', { name: 'Submit response', exact: true }).click();
+    await expect(other.getByRole('status')).toHaveText('Response submitted.');
+    const completed = other.getByRole('textbox', { name: 'Completed document' });
+    await expect(completed).toContainText('Reference: Study OPTICS-18 / Lab');
+    const download = other.waitForEvent('download');
+    await other.getByRole('button', { name: 'Download Fountain JSON' }).click();
+    const file = await download;
+    const json = await readFile((await file.path())!, 'utf8');
+    expect(json).toContain('Study OPTICS-18 / Lab');
+    expect(json).not.toContain('computed_2');
+    await page.getByRole('button', { name: 'Refresh submissions' }).click();
+    await page.getByRole('button', { name: /Read submission 1/ }).click();
+    await expect(page.getByRole('textbox', { name: 'Completed document' })).toContainText('Study OPTICS-18 / Lab');
+  } finally {
+    await respondent.close();
+  }
+});
+
 test('revoking an open draft blocks further writes while a separate invitation still works', async ({
   page,
   browser,
