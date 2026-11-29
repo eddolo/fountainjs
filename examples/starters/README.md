@@ -6,6 +6,9 @@ FountainJS beta.
 
 - [Plain DOM](plain-dom) uses `EditorView` and defines a custom callout.
 - [React](react) uses `useFountain` and the supplied editor and toolbar.
+- [Vue](vue) binds rich-text release review notes with `v-model`.
+- [Svelte](svelte) submits rich-text handoff notes through native `FormData` and
+  reopens the saved document in the browser.
 - [Node.js](node) validates and converts local Markdown and HTML without a
   browser or build step. Install it with `npm install` and run `npm start`.
 - [Document templates](templates) lets an author design a template, invite respondents,

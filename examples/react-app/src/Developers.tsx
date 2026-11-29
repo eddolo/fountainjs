@@ -694,6 +694,12 @@ function Developers() {
                 <StarterDownload kind="vue" label="Download Vue starter" />
                 <a href="./demos/vue-runbook.html">Explore the Vue runbook →</a>
               </article>
+              <article id="starter-svelte">
+                <h3>Svelte</h3>
+                <p>Run <code>npm run dev</code> to put rich-text notes in a native form. Save a shift handoff in your browser and reload to see its formatting restored.</p>
+                <StarterDownload kind="svelte" label="Download Svelte starter" />
+                <a href="./demos/svelte-report.html">Explore the Svelte report →</a>
+              </article>
               <article id="starter-node">
                 <h3>Node.js</h3>
                 <p>Run <code>npm start</code> to convert Markdown to validated Fountain JSON. Try a local Markdown or HTML file without a browser or build step.</p>

@@ -78,6 +78,11 @@ keyboard activation uses the engine's stored selection.
 
 ## Use a document as a form value
 
+The [downloadable Svelte starter](https://eddolo.github.io/fountainjs/developers.html#starter-svelte)
+uses `createFountain` and `fountainEditor` from the pinned published beta, with a
+named hidden input for the document JSON. Its shift handoff form uses native
+`FormData` and validates the saved document before reopening it.
+
 The development build adds `fountainDocumentField` to `fountainjs-editor/svelte`.
 The action owns its editor for the lifetime of the host. Keep the JSON value in
 `$state.raw` and assign the document returned by `onChange`. The action keeps

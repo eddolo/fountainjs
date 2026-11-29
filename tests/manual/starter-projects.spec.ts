@@ -107,3 +107,45 @@ test('saves and reopens a release review in the installed Vue form starter', asy
   await page.getByText('Document JSON', { exact: true }).click();
   await page.screenshot({ path: info.outputPath('vue-saved-review.png'), fullPage: true });
 });
+
+test('submits and reopens a rich handoff in the installed Svelte starter', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('http://127.0.0.1:4206/');
+  const shift = page.getByRole('textbox', { name: 'Shift', exact: true });
+  const notes = page.getByRole('textbox', { name: 'Handoff notes' });
+  await expect(notes).toBeEditable();
+  await shift.fill('Evening shift');
+  await notes.click();
+  await page.keyboard.type('Check the dashboard');
+  for (let index = 0; index < 9; index += 1) await page.keyboard.press('Shift+ArrowLeft');
+  await page.getByRole('button', { name: 'Bold', exact: true }).click();
+  await expect(notes.locator('strong')).toHaveText('dashboard');
+  await notes.press('ControlOrMeta+z');
+  await expect(notes.locator('strong')).toHaveCount(0);
+  await notes.press('ControlOrMeta+Shift+z');
+  await expect(notes.locator('strong')).toHaveText('dashboard');
+  await expect(notes).toBeFocused();
+  await notes.press('ArrowRight');
+  await notes.press('Enter');
+  await page.keyboard.type('Mina will take over at 18:00.');
+  await expect(notes.locator('p').last()).toHaveText('Mina will take over at 18:00.');
+
+  const submitted = await page.locator('form').evaluate(form => Object.fromEntries(new FormData(form as HTMLFormElement)));
+  expect(submitted.shift).toBe('Evening shift');
+  const document = JSON.parse(String(submitted.notes));
+  expect(document.content).toHaveLength(2);
+  expect(document.content[0].content).toContainEqual(expect.objectContaining({
+    text: 'dashboard', marks: [expect.objectContaining({ type: 'strong' })],
+  }));
+  await page.getByRole('button', { name: 'Save handoff' }).click();
+  await expect(page.getByRole('status')).toHaveText('Handoff saved in this browser.');
+  await page.reload();
+  await expect(page.getByRole('status')).toHaveText('Opened your saved handoff.');
+  await expect(shift).toHaveValue('Evening shift');
+  await expect(notes.locator('strong').first()).toHaveText('dashboard');
+  await expect(notes.locator('p').last()).toHaveText('Mina will take over at 18:00.');
+  await page.getByText('Document JSON', { exact: true }).click();
+  expect(JSON.parse(await page.locator('details pre').innerText())).toEqual(document);
+  await page.getByText('Document JSON', { exact: true }).click();
+  await page.screenshot({ path: info.outputPath('svelte-saved-handoff.png'), fullPage: true });
+});
