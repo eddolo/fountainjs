@@ -1,6 +1,7 @@
 import type { Node } from '../core/schema';
 import { getNodeAtPath } from '../core/transaction/path';
 import { sharedDirectionDOMAttributes } from '../core/shared-direction';
+import { isTextDirection } from '../core/text-direction';
 
 const sharedProjections = new WeakMap<HTMLElement, { dir: string; group: string }>();
 
@@ -13,7 +14,8 @@ export function applySharedDirectionProjection(element: HTMLElement, node: Node,
   } else if (previous) {
     // Reused host views need only the attributes owned by this projection reset.
     if (element.getAttribute('dir') === previous.dir) {
-      if (['auto', 'ltr', 'rtl'].includes(String(node.attrs.dir))) element.setAttribute('dir', String(node.attrs.dir));
+      const dir = String(node.attrs.dir);
+      if (isTextDirection(dir)) element.setAttribute('dir', dir);
       else element.removeAttribute('dir');
     }
     if (element.dataset.fountainDirectionGroup === previous.group) {

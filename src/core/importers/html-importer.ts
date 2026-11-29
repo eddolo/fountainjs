@@ -58,17 +58,13 @@ function configuredNode(
     const contentRoot = ruleContentElement(element, rule);
     if (attrs === false || !contentRoot) continue;
     const expression = type.spec.content;
-    const candidates: FountainNode[][] = type.spec.atom || !expression
-      ? [[]]
-      : type.spec.code && expression === 'text*'
-      ? [inlineChildren(contentRoot, schema, inheritedMarks, true)]
-      : [
-          inlineChildren(contentRoot, schema, inheritedMarks),
-          blockChildren(contentRoot, schema),
-        ];
+    const empty = type.spec.atom || !expression;
+    const literal = type.spec.code && expression === 'text*';
     // Empty inline projection must not win over real children in block*.
-    if (/^block[+*?]$/.test(expression ?? '')) candidates.reverse();
-    for (const candidate of candidates) {
+    const blockFirst = /^block[+*?]$/.test(expression ?? '');
+    for (const asBlock of empty || literal ? [false] : [blockFirst, !blockFirst]) {
+      const candidate = empty ? [] : asBlock ? blockChildren(contentRoot, schema)
+        : inlineChildren(contentRoot, schema, inheritedMarks, literal);
       const content = relativeHTMLContent(restoreHTMLFlowCaret(type.name, contentRoot, candidate, schema), inheritedMarks);
       const emptyParagraph = type.name === 'paragraph' && !content.length
         && (element.childNodes.length > 0 || element.getAttribute('data-fountain-empty') !== 'block');

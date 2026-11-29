@@ -1,5 +1,7 @@
 import type { NodeSpec } from '../../core/schema';
-import { sharedDirectionGroupAttribute, readSharedDirectionSource } from '../../core/text-direction';
+import { isTextDirection, sharedDirectionGroupAttribute, readSharedDirectionSource } from '../../core/text-direction';
+
+const isolatedDirection = { default: 'auto', validate: isTextDirection };
 
 /** A neutral, shared reading-direction context. No layout or browser resolution
  * is performed by the model. Unlike independent automatic children, the whole
@@ -7,7 +9,7 @@ import { sharedDirectionGroupAttribute, readSharedDirectionSource } from '../../
  */
 export const directionScope: NodeSpec = {
   group: 'block', content: 'block+',
-  attrs: { dir: { default: 'auto', validate: value => value === 'auto' || value === 'ltr' || value === 'rtl' }, directionGroup: sharedDirectionGroupAttribute },
+  attrs: { dir: isolatedDirection, directionGroup: sharedDirectionGroupAttribute },
   markdown: 'html',
   parseHTML: [{ tag: 'div[data-fountain-direction-scope]', priority: 60,
     getAttrs: element => {
@@ -17,4 +19,16 @@ export const directionScope: NodeSpec = {
     },
   }],
   toDOM: node => ['div', { 'data-fountain-direction-scope': '', dir: node.attrs.dir }, 0],
+};
+
+/** Keep the isolation boundary around all runs, including differently marked text. */
+export const inlineDirection: NodeSpec = {
+  inline: true, group: 'inline', content: 'inline*', markdown: 'html',
+  attrs: { dir: isolatedDirection },
+  parseHTML: [{ tag: 'bdi', getAttrs: element => {
+    if (element.getAttributeNames?.().some(name => name !== 'dir')) return false;
+    const dir = element.getAttribute('dir')?.toLowerCase();
+    return { dir: isTextDirection(dir) ? dir : 'auto' };
+  } }],
+  toDOM: node => ['bdi', { dir: node.attrs.dir }, 0],
 };

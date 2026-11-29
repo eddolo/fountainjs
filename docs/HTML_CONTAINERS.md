@@ -166,8 +166,22 @@ This does not resolve automatic direction in the headless core or preserve an
 unsupported wrapper after flattening. Without the extension, the server report
 identifies lost wrapper attributes/behavior; paragraphs are not assigned guessed
 automatic directions. Full document-shell/body direction, unsupported wrapper
-attributes, arbitrary CSS inheritance and inline bidi isolation remain separate
-contracts. Removing a wrapper intentionally removes its shared direction too.
+attributes and arbitrary CSS inheritance remain separate contracts. Removing a
+wrapper intentionally removes its shared direction too.
+
+### Inline direction isolation
+
+The default schema now imports HTML `<bdi>` as an editable `inline_direction`
+node. Its direction is automatic unless the HTML specifies LTR or RTL. A single
+node keeps the whole phrase together across formatting changes. Its contents
+do not determine the surrounding paragraph's automatic direction.
+
+Browser and server HTML imports retain unadorned `<bdi>` and `<bdi dir>`.
+Fountain JSON and semantic HTML preserve the node. Markdown writes a semantic
+HTML wrapper that requires an HTML-enabled reader. Native Word export reports
+its readable fallback. Other inline CSS, arbitrary wrapper attributes, and
+the `<bdo>` direction override are outside this support.
+[HTML Standard](https://html.spec.whatwg.org/multipage/text-level-semantics.html#the-bdi-element)
 
 Baseline split-boundary audit (2026-10-08, before the scope fix): converting or lifting a middle item
 from a list that owns `dir="auto"` splits/removes its shared context. Native

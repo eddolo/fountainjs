@@ -7,8 +7,29 @@ import { exportDOCX } from '../src/docx';
 import * as Y from 'yjs';
 import { composeExtensions, CoreExtension, Plugin, Selection, toggleList } from '../src';
 import { createYjsCollaborationExtension } from '../src/yjs';
+import { containedTextDirection } from '../src/core/first-strong-direction';
+import { createSharedDirectionIndex } from '../src/core/shared-direction-index';
 
 const schema = new Schema(CoreSchemaSpec);
+
+it('keeps isolated text out of the enclosing automatic direction search', async () => {
+  const result = ServerHTMLImporter.parseWithReport('<p dir="auto"><bdi><strong>API</strong> (17)</bdi> אבגד</p>', schema);
+  const paragraph = result.document.child(0), isolation = paragraph.child(0);
+  expect(result.issues).toEqual([]);
+  expect(isolation.type.name).toBe('inline_direction');
+  expect(isolation.attrs.dir).toBe('auto');
+  expect(containedTextDirection(isolation)).toBe('ltr');
+  expect(containedTextDirection(paragraph)).toBe('rtl');
+  expect(createSharedDirectionIndex(() => null).contained(paragraph)).toBe('rtl');
+  expect(schema.nodeFromJSON(result.document.toJSON()).eq(result.document)).toBe(true);
+  const markdown = MarkdownExporter.exportWithReport(result.document);
+  expect(markdown.markdown).toContain('<bdi dir="auto">');
+  expect(markdown.losses.some(loss => loss.type === 'inline_direction')).toBe(true);
+  const word = await exportDOCX(result.document);
+  expect(word.report.issues).toEqual(expect.arrayContaining([
+    expect.objectContaining({ code: 'inline-fallback', path: [0, 0] }),
+  ]));
+});
 const sources = [
   '<ul dir="rtl"><li>List text</li></ul>',
   '<ol dir="rtl" start="7"><li>Ordered text</li></ol>',

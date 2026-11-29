@@ -156,3 +156,55 @@ export async function htmlStructuralDirectionJourney(page: Page, info: TestInfo)
     await info.attach('rtl-structural-observations', { path, contentType: 'application/json' });
   }
 }
+
+export async function htmlInlineDirectionJourney(page: Page, info: TestInfo): Promise<void> {
+  const original = '<p dir="auto"><bdi dir="ltr"><strong>Alpha</strong> (17)</bdi> אבגד: 31.</p>'
+    + '<p>Maintainer: <bdi>إيان</bdi> (6 tickets)</p>';
+  const directions = (root: Locator) => root.evaluate(element => ({
+    paragraphs: Array.from(element.querySelectorAll('p'), p => getComputedStyle(p).direction),
+    spans: Array.from(element.querySelectorAll('bdi'), bdi => {
+      const style = getComputedStyle(bdi);
+      return [style.direction, style.unicodeBidi];
+    }),
+  }));
+  const reader = await page.context().newPage();
+  try {
+    await reader.setContent(original);
+    const native = await directions(reader.locator('body'));
+    expect(native).toEqual({ paragraphs: ['rtl', 'ltr'], spans: [['ltr', 'isolate'], ['rtl', 'isolate']] });
+
+    await page.goto('/conversion-lab.html');
+    await page.getByLabel('Choose documents').setInputFiles({
+      name: 'inline-direction.html', mimeType: 'text/html', buffer: Buffer.from(original),
+    });
+    const workspace = page.getByRole('region', { name: 'Conversion workspace: inline-direction.html', exact: true });
+    const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+    const first = editor.locator('bdi').first();
+    await expect(first).toHaveText('Alpha (17)');
+    expect(await directions(editor)).toEqual(native);
+    await first.locator('strong').dblclick();
+    const selected = await page.evaluate(() => getSelection()!.toString());
+    expect(selected).toMatch(/^Alpha ?$/);
+    await page.keyboard.insertText(selected.endsWith(' ') ? 'Beta ' : 'Beta');
+    await expect(first).toHaveText('Beta (17)');
+    await workspace.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(first).toHaveText('Alpha (17)');
+    await workspace.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(first).toHaveText('Beta (17)');
+    expect(await directions(editor)).toEqual(native);
+    await editor.screenshot({ path: info.outputPath('inline-direction-editor.png') });
+
+    await workspace.getByRole('combobox', { name: 'Export format', exact: true }).selectOption('html');
+    const download = page.waitForEvent('download');
+    await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+    const html = await readFile((await (await download).path())!, 'utf8');
+    await reader.setContent(html);
+    expect(await directions(reader.locator('body'))).toEqual(native);
+    const exported = reader.locator('bdi[dir="ltr"]');
+    await expect(exported).toHaveText('Beta (17)');
+    await expect(exported.locator('strong')).toHaveText('Beta');
+    await reader.locator('body').screenshot({ path: info.outputPath('inline-direction-downloaded.png') });
+  } finally {
+    await reader.close();
+  }
+}

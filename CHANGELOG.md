@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Preserve editable inline HTML direction isolation with `<bdi>` in the default schema. Nested isolation, formatting, and surrounding automatic direction survive HTML reopening.
 - Keep mention, emoji, and slash-command suggestions linked to the editor while options are available. Improve default contrast for suggestions and editor controls.
 - Join or reconnect to verified collaboration checkpoints faster when the client has no saved updates, already holds the checkpoint, or merges to the same wire state.
 - Reuse the verified merge projection when reconnecting with unsynced edits.

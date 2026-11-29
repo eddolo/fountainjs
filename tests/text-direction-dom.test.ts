@@ -4,6 +4,28 @@ import { CoreSchemaSpec, EditorView, HTMLExporter, HTMLImporter, Schema, Selecti
 import { ServerHTMLImporter } from '../src/html/server';
 
 const schema = new Schema(CoreSchemaSpec);
+
+it('keeps one editable inline isolation around mixed marks and retains nested isolation', () => {
+  const html = '<p dir="auto"><bdi dir="LTR"><strong>API</strong> (17) <bdi>إيان</bdi></bdi> אבגד: 31.</p>';
+  const imported = HTMLImporter.parse(html, schema);
+  const span = imported.child(0).child(0);
+  expect(span.type.name).toBe('inline_direction');
+  expect(span.attrs.dir).toBe('ltr');
+  expect(span.child(0).marks[0]?.type.name).toBe('strong');
+  expect(span.child(2).attrs.dir).toBe('auto');
+  expect(ServerHTMLImporter.parse(html, schema).toJSON()).toEqual(imported.toJSON());
+  const saved = HTMLExporter.export(imported, { document: false });
+  expect(saved).toContain('<bdi dir="ltr"><strong>API</strong> (17) <bdi dir="auto">إيان</bdi></bdi>');
+  expect(HTMLImporter.parse(saved, schema).toJSON()).toEqual(imported.toJSON());
+});
+
+it('parses deep inline isolation without speculative alternate block projections', () => {
+  const count = 32;
+  const source = '<p>' + '<bdi>'.repeat(count) + 'test' + '</bdi>'.repeat(count) + '</p>';
+  const doc = HTMLImporter.parse(source, schema);
+  expect(doc.textContent).toBe('test');
+  expect(HTMLExporter.export(doc, { document: false }).split('<bdi dir="auto">')).toHaveLength(count + 1);
+});
 it.each(['ltr', 'rtl', 'auto'] as const)('retains %s code direction in browser/server imports and the editable view', async dir => {
   const html = `<pre dir="${dir}" data-language="python" data-line-numbers="false"><code># שלום\nprint("مرحبا")</code></pre>`;
   const imported = HTMLImporter.parse(html, schema);

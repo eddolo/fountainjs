@@ -173,7 +173,7 @@ import { explicitTextAlignmentJourney } from './explicit-text-alignment-journey'
 import { autoContainerDirectionJourney } from './auto-container-direction-journey';
 import { codeNativeFocusJourney, nativeCodeClickBaseline } from './code-native-focus-journey';
 import { htmlInheritedAlignmentJourney } from './html-inherited-alignment-journey';
-import { htmlStructuralDirectionJourney } from './html-structural-direction-journey';
+import { htmlInlineDirectionJourney, htmlStructuralDirectionJourney } from './html-structural-direction-journey';
 
 test('pastes native rich research notes with structure, marks, source and undo', async ({ page }, info) => {
   await nativeRichPasteJourney(page, info);
@@ -231,6 +231,10 @@ for (const sample of tableColumnSideCases) {
 
 test('retains structural RTL against native source through author controls, physical table editing and downloaded HTML', async ({ page }, info) => {
   await htmlStructuralDirectionJourney(page, info);
+});
+
+test('retains inline direction isolation through real editing and downloaded HTML', async ({ page }, info) => {
+  await htmlInlineDirectionJourney(page, info);
 });
 
 test('imports inherited inline alignment against a native surface and keeps it through real editing and downloaded HTML', async ({ page }, info) => {

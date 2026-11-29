@@ -1,4 +1,5 @@
 import type { Editor } from './editor';
+import { isTextDirection } from './text-direction';
 import { insertNode } from './commands';
 import { AllSelection, CellSelection, GapSelection, NodeSelection, RangeSelection, Selection } from './selection';
 import { blockSelectionRange, selectedBlockPaths } from './block-range';
@@ -126,7 +127,7 @@ type ListDirection = 'ltr' | 'rtl' | 'auto' | undefined;
 
 function ownListDirection(node: Node): ListDirection {
   const dir = node.type.spec.attrs?.dir ? node.attrs.dir : undefined;
-  return dir === 'ltr' || dir === 'rtl' || dir === 'auto' ? dir : undefined;
+  return isTextDirection(dir) ? dir : undefined;
 }
 
 /** Model declarations only: never infer host CSS or freeze an automatic scope. */

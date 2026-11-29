@@ -1,7 +1,7 @@
 import type { Attributes, Node } from './schema';
 import type { Transaction } from './transaction';
 import { getNodeAtPath, replaceNodeAtPath } from './transaction/path';
-import { sharedDirectionGroupAttribute } from './text-direction';
+import { isTextDirection, sharedDirectionGroupAttribute } from './text-direction';
 import { createSharedDirectionIndex } from './shared-direction-index';
 import type { Editor } from './editor';
 import { inheritBlockLineage } from './schema/block-lineage';
@@ -44,7 +44,7 @@ function ownerAt(document: Node, path: readonly number[]): DirectionOwner | null
   for (let length = path.length; length >= 0; length -= 1) {
     const ownerPath = path.slice(0, length);
     const node = getNodeAtPath(document, ownerPath);
-    if (node.type.spec.attrs?.dir && ['auto', 'ltr', 'rtl'].includes(String(node.attrs.dir))) return { node, path: ownerPath };
+    if (node.type.spec.attrs?.dir && isTextDirection(String(node.attrs.dir))) return { node, path: ownerPath };
   }
   return null;
 }
@@ -196,7 +196,7 @@ export function prepareSharedDirection(
  * explicit failure, not silent fixed-direction materialization.
  */
 export function retainSharedDirection(node: Node, group: string | undefined): Node | null {
-  if (!group || ['auto', 'ltr', 'rtl'].includes(String(node.attrs.dir))) return node;
+  if (!group || isTextDirection(String(node.attrs.dir))) return node;
   if (node.type.spec.attrs?.dir && node.type.spec.attrs?.directionGroup) {
     const attrs: Attributes = { ...node.attrs, dir: 'auto', directionGroup: group };
     if (node.type.spec.attrs.align && attrs.align === 'left' && attrs.alignExplicit !== true) attrs.align = 'start';

@@ -1211,7 +1211,7 @@ depends on the evidence above; the new outcomes do not expand this beta.
 | Browser behavior | Extend native interaction coverage and investigate intermittent failures. The tagged beta completed its hosted browser matrix with 18 skips. |
 | Mobile and IME | Physical iOS/Android keyboards, composition, autocorrect, selection, and clipboard evidence. |
 | Accessibility | Additional menu and custom-renderer states plus assistive-technology testing. |
-| RTL and localization | Remaining shared automatic-direction cases, inline isolation, broader host CSS and bidi behavior, and locale packages. |
+| RTL and localization | Remaining shared automatic-direction cases, author controls for inline isolation, broader host CSS and bidi behavior, and locale packages. |
 | Frameworks | Broader framework-version coverage and equivalent optional UI/form integrations. |
 | Onboarding | Stronger end-to-end examples, practical customization recipes, and independent developer integration evidence. |
 | Host infrastructure | Tested self-host references and example storage, authorization, REST, webhook, and notification contracts. |

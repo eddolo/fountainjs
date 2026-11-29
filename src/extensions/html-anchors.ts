@@ -1,4 +1,5 @@
 import type { NodeSpec } from '../core/schema';
+import { textDirectionAttribute } from '../core/text-direction';
 import { defineExtension } from './extension';
 
 const fields = { id: 'id', name: 'name', title: 'title', className: 'class', lang: 'lang', dir: 'dir' } as const;
@@ -12,7 +13,7 @@ export const htmlAnchor: NodeSpec = {
   inline: true, group: 'inline', content: 'inline*', selectable: true, markdown: 'html',
   attrs: {
     id: text(256), name: text(256), title: text(2048), className: text(2048), lang: text(128),
-    dir: { default: undefined, validate: value => value === undefined || value === 'ltr' || value === 'rtl' || value === 'auto' },
+    dir: textDirectionAttribute,
   },
   validate: node => {
     // HTML parsers repair nested anchors by moving content outside them. Reject

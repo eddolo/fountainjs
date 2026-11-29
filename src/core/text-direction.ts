@@ -6,9 +6,13 @@ export const textAlignmentAttribute = stableAttribute({
   validate: (value: unknown) => ['left', 'center', 'right', 'justify', 'start', 'end'].includes(String(value)),
 });
 
+export function isTextDirection(value: unknown): value is 'auto' | 'ltr' | 'rtl' {
+  return value === 'auto' || value === 'ltr' || value === 'rtl';
+}
+
 export const textDirectionAttribute = stableAttribute({
   default: undefined,
-  validate: (value: unknown) => value === undefined || value === 'ltr' || value === 'rtl' || value === 'auto',
+  validate: (value: unknown) => value === undefined || isTextDirection(value),
 });
 
 /** Optional portable ownership reference, never a cached computed direction. */
@@ -36,7 +40,7 @@ interface DirectionElement {
 export function readSharedDirectionSource(element: DirectionElement): Attributes | null {
   const group = element.getAttribute('data-fountain-direction-group');
   return element.getAttribute('data-fountain-direction-origin') === 'auto' && typeof group === 'string'
-    && sharedDirectionGroupAttribute.validate(group) && ['auto', 'ltr', 'rtl'].includes(element.getAttribute('dir')?.toLowerCase() ?? '')
+    && sharedDirectionGroupAttribute.validate(group) && isTextDirection(element.getAttribute('dir')?.toLowerCase())
     ? { dir: 'auto', directionGroup: group } : null;
 }
 
@@ -74,12 +78,10 @@ export function readTextDirection(element: DirectionElement, schema?: Schema, ch
     // on each child would freeze inheritance when an author changes the parent.
     if ((current !== element || childContext) && schema && retainedDirectionContainer(current, schema)) break;
     const dir = current.getAttribute('dir')?.toLowerCase();
-    if (current === element && (dir === 'auto' || dir === 'ltr' || dir === 'rtl')) {
-      const shared = readSharedDirectionSource(current);
-      if (shared) return shared;
-    }
-    if (dir === 'ltr' || dir === 'rtl' || (dir === 'auto' && current === element)) return { dir };
+    if (!isTextDirection(dir)) continue;
+    if (current === element) return readSharedDirectionSource(current) ?? { dir };
     if (dir === 'auto') break;
+    return { dir };
   }
   return {};
 }

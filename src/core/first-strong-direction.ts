@@ -1,5 +1,6 @@
 import type { Node } from './schema';
 import { bidiStrongRanges } from './bidi-strong-data';
+import { isTextDirection } from './text-direction';
 
 type StrongDirection = 'ltr' | 'rtl' | null;
 
@@ -12,7 +13,7 @@ export function ownsDirection(node: Node): boolean {
     const attrs = node.attrs.attributes;
     if (attrs && typeof attrs === 'object' && !Array.isArray(attrs)) value = (attrs as Record<string, unknown>).dir;
   }
-  return typeof value === 'string' && ['ltr', 'rtl', 'auto'].includes(value.toLowerCase());
+  return typeof value === 'string' && isTextDirection(value.toLowerCase());
 }
 
 /** Internal Unicode classifier, not a full bidi layout/reordering algorithm. */

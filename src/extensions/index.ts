@@ -12,7 +12,7 @@ import { blockquote } from './nodes/blockquote';
 import { bulletList } from './nodes/bullet-list';
 import { codeBlock } from './nodes/code-block';
 import { doc } from './nodes/doc';
-import { directionScope } from './nodes/direction-scope';
+import { directionScope, inlineDirection } from './nodes/direction-scope';
 import { definitionList, definitionTerm, definitionDescription } from './nodes/definition-list';
 import { figcaption } from './nodes/figcaption';
 import { hardBreak } from './nodes/hard-break';
@@ -111,7 +111,7 @@ export * from './plugins/mcp-integration';
 export const CoreExtension = defineExtension({
   name: 'fountain-core',
   nodes: {
-    doc, paragraph, text, heading, blockquote, direction_scope: directionScope,
+    doc, paragraph, text, heading, blockquote, direction_scope: directionScope, inline_direction: inlineDirection,
     definition_list: definitionList, definition_term: definitionTerm, definition_description: definitionDescription,
     bullet_list: bulletList, ordered_list: orderedList, list_item: listItem,
     task_list: taskList, task_item: taskItem,
