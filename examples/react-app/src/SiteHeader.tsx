@@ -38,14 +38,16 @@ export function SiteHeader({ page, base = './', children }: {
       setActive(section);
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
-    const size = new ResizeObserver(schedule);
-    size.observe(bar);
-    if (home) size.observe(document.body);
+    const size = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(schedule);
+    size?.observe(bar);
+    if (home) size?.observe(document.body);
+    if (!size) window.addEventListener('resize', schedule);
     update();
     if (home) window.addEventListener('scroll', schedule, { passive: true });
     return () => {
       cancelAnimationFrame(frame);
-      size.disconnect();
+      size?.disconnect();
+      window.removeEventListener('resize', schedule);
       window.removeEventListener('scroll', schedule);
       root.style.removeProperty('--site-scroll-offset');
     };
