@@ -259,9 +259,12 @@ export async function verifyRetainedCheckpoint(checkpoint: RetainedCheckpoint, s
     if (gate(document, manifest.room) !== manifest.roomId) throw new Error('Checkpoint room identity mismatch.');
     const baseDocument = projection(document, manifest.room, schema).node;
     const encoded = new TextEncoder().encode(stableJSON(baseDocument.toJSON()));
+    const projectedSha256 = await digest(encoded);
+    // The replay is isolated until it is returned. Check the entire wire
+    // after the final await, including any writes during model projection.
     assertUnchanged(document, update, manifest.roots);
-    if (await digest(encoded) !== manifest.documentSha256) throw new Error('Checkpoint document projection mismatch.');
-    assertUnchanged(document, update, manifest.roots); document.gc = manifest.gc;
+    if (projectedSha256 !== manifest.documentSha256) throw new Error('Checkpoint document projection mismatch.');
+    document.gc = manifest.gc;
     return { document, baseDocument, checkpoint: ownedCheckpoint(manifest, update) };
   } catch (error) { document.destroy(); throw error; }
 }

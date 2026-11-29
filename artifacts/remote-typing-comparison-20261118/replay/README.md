@@ -232,6 +232,37 @@ Generate the benchmark's `snapshot-5000` checkpoint using the earlier
 with the baseline build directory and source ID, the candidate build directory
 and source ID, the checkpoint file stem and the output JSON path.
 
+### Checking the isolated replay once
+
+Checkpoint restore verifies the manifest, original update and projected
+document digests. It checks the complete replayed wire and shared-root
+inventory after hashing the projection, immediately before returning the
+isolated document.
+
+On Node 24.22.3, the median time until a fresh client was ready fell from
+1,121.9 to 1,036.8 ms and from 1,160.5 to 1,054.9 ms in opposite run orders.
+Each median uses three fresh 5,000-paragraph joins. The runs share the same
+7,008,219-byte checkpoint. A separate baseline-then-candidate run measured
+acknowledged reconnect at 1,270.5 versus 1,209.1 ms and a one-edit-behind
+reconnect at 1,558.7 versus 1,509.3 ms. Each reconnect median uses three runs.
+One offline-draft trial per build kept the pending draft and accepted the
+first new edit.
+
+The provider stub and checkpoint bytes are already in memory. The runner
+validates the complete document, the state vector when the client added no
+local edits, and the first real transaction before discarding each run.
+These timings cover admission in Node. [Build fingerprints, fixture digests
+and raw timings](checkpoint-restore-results.json). Use the same
+`checkpoint-join.mjs` reproduction above, alternating the builds for fresh
+joins and enabling `FOUNTAIN_ADMISSION_RECONNECT=1` for reconnect scenarios.
+
+The focused collaboration suites passed 166 cases. Twelve local SQLite-backed
+journeys across Chromium, Firefox and WebKit verified freeze during binding,
+catch-up, undo and redo with remote edits, and recovery from a retired epoch.
+The expanded draft archive exceeded the ad hoc 1,100-pixel fixture height on
+both builds. The recovery journey passed at the canonical harness's existing
+1,200-pixel height. Type checking and the existing package size checks passed.
+
 ## Verification and experiment decision
 
 A native Chromium writer typed 24 characters into the first or last paragraph. Each engine generated its own seed and incremental updates. Within an engine, every receiver in the four ordered comparisons consumed byte-identical inputs. The first three updates in each receiver warmed it up. The runner checks every mounted DOM edit, every live editor model edit, complete final JSON equality and exact Yjs state-vector equality. It attaches a full editor to the raw Yjs receiver after timing to verify that the resulting state can be opened.

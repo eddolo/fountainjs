@@ -61,6 +61,13 @@ merge replay. When the client and server had each edited since the cached
 checkpoint, the local median fell from 2.88–2.93 seconds to 2.36 seconds
 across the same 5,000-paragraph inputs. [Offline reconnect measurements](../artifacts/remote-typing-comparison-20261118/replay/README.md#reconnect-with-unsynced-local-edits).
 
+Checkpoint restore now checks the isolated Yjs replay once at the return
+boundary. In opposite run orders, median fresh admission for the saved
+5,000-paragraph room improved from 1,122 to 1,037 ms and from 1,161 to
+1,055 ms. The benchmark checks every paragraph, the state vector and the
+first local edit. This is a local admission measurement.
+[Checkpoint restore evidence](../artifacts/remote-typing-comparison-20261118/replay/README.md#checking-the-isolated-replay-once).
+
 Direct byte comparison reduced the median verified SQLite checkpoint write
 from 1.79 seconds to 1.53 seconds in the 5,000-paragraph fixture. The two
 builds produced the same checkpoint hash at every revision and restored

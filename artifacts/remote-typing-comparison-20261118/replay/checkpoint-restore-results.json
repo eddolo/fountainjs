@@ -1,0 +1,266 @@
+{
+  "baselineCommit": "43bfac4f2ad56cfcb1423631973113c58f3f99f6",
+  "candidateRetainedCheckpointSourceSha256": "e6ada7576bb6001cf13ac8bdb31073399c5fcf510390310cdccf8ce2ab180bd9",
+  "runtime": "v24.22.3",
+  "method": "Fresh opens ran with alternating build order on one machine. Reconnects ran once per build in baseline-then-candidate order. Node process-local provider; fixture already in memory.",
+  "freshMedianReadyMs": {
+    "guard-baseline-a": 1121.9,
+    "guard-candidate-a": 1036.8,
+    "guard-candidate-b": 1054.9,
+    "guard-baseline-b": 1160.5
+  },
+  "reconnectMedianReadyMs": {
+    "baseline-reconnect": {
+      "acknowledged": 1270.5,
+      "behind": 1558.7,
+      "offline draft": 2035.4,
+      "empty application root": 1137.6
+    },
+    "candidate-reconnect": {
+      "acknowledged": 1209.1,
+      "behind": 1509.3,
+      "offline draft": 1830.8,
+      "empty application root": 1066.2
+    }
+  },
+  "freshRuns": [
+    {
+      "label": "guard-baseline-a",
+      "bundleSha256": "ed6757d1691dc32327bb9204360d90c66eb462632c05e61bb508d4b9f0355acf",
+      "node": "v24.22.3",
+      "bytes": 7008219,
+      "sourceCheckpointSha256": "3525d3073e95e29a0aa07c986cbfa0f486b20fc73ed81cf8975b881954e662dd",
+      "runs": [
+        {
+          "extraRoot": false,
+          "providerMs": 1179.7173000000003,
+          "readyMs": 1180.0828000000001
+        },
+        {
+          "extraRoot": true,
+          "providerMs": 1158.9991,
+          "readyMs": 1159.1544
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 1116.8105999999998,
+          "readyMs": 1117.0149999999999
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 1121.7451999999994,
+          "readyMs": 1121.8608999999997
+        }
+      ]
+    },
+    {
+      "label": "guard-candidate-a",
+      "bundleSha256": "718a1c4ec3ccb01633594dff4f3878e609aa59143b86d4fd0ba99f56fd0a20dd",
+      "node": "v24.22.3",
+      "bytes": 7008219,
+      "sourceCheckpointSha256": "3525d3073e95e29a0aa07c986cbfa0f486b20fc73ed81cf8975b881954e662dd",
+      "runs": [
+        {
+          "extraRoot": false,
+          "providerMs": 1086.1021,
+          "readyMs": 1086.3409000000001
+        },
+        {
+          "extraRoot": true,
+          "providerMs": 1054.7616,
+          "readyMs": 1055.0091
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 1036.699,
+          "readyMs": 1036.8415
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 1025.3760000000002,
+          "readyMs": 1025.7907000000005
+        }
+      ]
+    },
+    {
+      "label": "guard-candidate-b",
+      "bundleSha256": "718a1c4ec3ccb01633594dff4f3878e609aa59143b86d4fd0ba99f56fd0a20dd",
+      "node": "v24.22.3",
+      "bytes": 7008219,
+      "sourceCheckpointSha256": "3525d3073e95e29a0aa07c986cbfa0f486b20fc73ed81cf8975b881954e662dd",
+      "runs": [
+        {
+          "extraRoot": false,
+          "providerMs": 1086.5989,
+          "readyMs": 1086.7730999999999
+        },
+        {
+          "extraRoot": true,
+          "providerMs": 1052.7064,
+          "readyMs": 1052.8788999999997
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 1054.8005000000003,
+          "readyMs": 1054.9143000000004
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 1046.1747999999998,
+          "readyMs": 1046.3514000000005
+        }
+      ]
+    },
+    {
+      "label": "guard-baseline-b",
+      "bundleSha256": "ed6757d1691dc32327bb9204360d90c66eb462632c05e61bb508d4b9f0355acf",
+      "node": "v24.22.3",
+      "bytes": 7008219,
+      "sourceCheckpointSha256": "3525d3073e95e29a0aa07c986cbfa0f486b20fc73ed81cf8975b881954e662dd",
+      "runs": [
+        {
+          "extraRoot": false,
+          "providerMs": 1243.3593,
+          "readyMs": 1243.5958
+        },
+        {
+          "extraRoot": true,
+          "providerMs": 1186.5172000000002,
+          "readyMs": 1186.6532000000002
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 1160.4126999999999,
+          "readyMs": 1160.5239000000001
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 1124.4795000000004,
+          "readyMs": 1124.8223000000007
+        }
+      ]
+    }
+  ],
+  "reconnectRuns": [
+    {
+      "label": "baseline-reconnect",
+      "bundleSha256": "ed6757d1691dc32327bb9204360d90c66eb462632c05e61bb508d4b9f0355acf",
+      "node": "v24.22.3",
+      "bytes": 7008219,
+      "sourceCheckpointSha256": "3525d3073e95e29a0aa07c986cbfa0f486b20fc73ed81cf8975b881954e662dd",
+      "advancedCheckpointSha256": "19d5f1eba5f8a7fe4a156f9d6eb246261f97b436bb8b61b4faaf6de6dc316a8d",
+      "runs": [
+        {
+          "scenario": "empty application root",
+          "providerMs": 1148.0203,
+          "readyMs": 1148.2402
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 1277.6657000000002,
+          "readyMs": 1277.8542
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 1592.6686999999997,
+          "readyMs": 1592.7833000000005
+        },
+        {
+          "scenario": "offline draft",
+          "providerMs": 2035.2636000000002,
+          "readyMs": 2035.3826
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 1551.7807000000003,
+          "readyMs": 1551.9003999999995
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 1256.9279000000006,
+          "readyMs": 1257.1093
+        },
+        {
+          "scenario": "empty application root",
+          "providerMs": 1137.4493999999995,
+          "readyMs": 1137.5771999999997
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 1558.5101999999988,
+          "readyMs": 1558.697399999999
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 1270.4076999999997,
+          "readyMs": 1270.5285000000003
+        },
+        {
+          "scenario": "empty application root",
+          "providerMs": 1116.8383999999987,
+          "readyMs": 1117.4587999999985
+        }
+      ]
+    },
+    {
+      "label": "candidate-reconnect",
+      "bundleSha256": "718a1c4ec3ccb01633594dff4f3878e609aa59143b86d4fd0ba99f56fd0a20dd",
+      "node": "v24.22.3",
+      "bytes": 7008219,
+      "sourceCheckpointSha256": "3525d3073e95e29a0aa07c986cbfa0f486b20fc73ed81cf8975b881954e662dd",
+      "advancedCheckpointSha256": "19d5f1eba5f8a7fe4a156f9d6eb246261f97b436bb8b61b4faaf6de6dc316a8d",
+      "runs": [
+        {
+          "scenario": "empty application root",
+          "providerMs": 1131.8815000000002,
+          "readyMs": 1132.0792000000001
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 1206.5877,
+          "readyMs": 1206.7266
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 1503.4726000000005,
+          "readyMs": 1503.6823
+        },
+        {
+          "scenario": "offline draft",
+          "providerMs": 1830.6852,
+          "readyMs": 1830.8053999999993
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 1509.1503000000002,
+          "readyMs": 1509.2696000000005
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 1208.8576000000012,
+          "readyMs": 1209.1106
+        },
+        {
+          "scenario": "empty application root",
+          "providerMs": 1062.9765000000007,
+          "readyMs": 1063.106600000001
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 1647.7829999999994,
+          "readyMs": 1648.0107000000007
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 1226.2122,
+          "readyMs": 1226.3629999999994
+        },
+        {
+          "scenario": "empty application root",
+          "providerMs": 1066.0950999999986,
+          "readyMs": 1066.2127999999993
+        }
+      ]
+    }
+  ]
+}
