@@ -60,8 +60,9 @@ describe('React document utility primitives', () => {
     expect(view.dom.querySelector('[data-fountain-suggestion-query="@"]')).not.toBeNull();
     const listbox = reactMount.querySelector<HTMLElement>('[role="listbox"]');
     expect(listbox?.getAttribute('aria-label')).toBe('Mention someone');
-    expect(view.dom.getAttribute('aria-expanded')).toBe('true');
-    expect(view.dom.getAttribute('aria-haspopup')).toBe('listbox');
+    expect(view.dom.getAttribute('role')).toBe('textbox');
+    expect(view.dom.hasAttribute('aria-expanded')).toBe(false);
+    expect(view.dom.hasAttribute('aria-haspopup')).toBe(false);
     expect(view.dom.getAttribute('aria-autocomplete')).toBe('list');
     expect(view.dom.getAttribute('aria-controls')).toBe(listbox?.id);
     expect(reactMount.querySelectorAll('[role="option"]')).toHaveLength(2);
@@ -82,7 +83,7 @@ describe('React document utility primitives', () => {
     expect(editor.getText()).toBe('@Alan Turing ');
     expect(reactMount.querySelector('.fountain-character-count')?.textContent).toContain('13 / 40 characters');
     expect(reactMount.querySelector('[aria-label="Mention someone"]')).toBeNull();
-    expect(view.dom.hasAttribute('aria-expanded')).toBe(false);
+    expect(view.dom.hasAttribute('aria-autocomplete')).toBe(false);
     expect(view.dom.hasAttribute('aria-controls')).toBe(false);
     expect(view.dom.hasAttribute('aria-activedescendant')).toBe(false);
 

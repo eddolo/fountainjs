@@ -26,6 +26,6 @@ it('renders a disabled document field host without starting its editor on the se
     modelValue: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Local draft' }] }] },
     disabled: true,
   }) });
-  expect(await renderToString(createSSRApp(App))).toBe('<div inert data-fountain-root></div>');
+  expect(await renderToString(createSSRApp(App))).toBe('<div inert aria-disabled="true" data-fountain-root></div>');
   expect(onCreate).not.toHaveBeenCalled();
 });

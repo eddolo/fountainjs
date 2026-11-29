@@ -224,7 +224,8 @@ for (const [input, editorName] of [['docx', 'Word'], ['odt', 'Writer']] as const
     await expect(editor.locator(`[data-fountain-comment-thread="${input}-comment-1"]`)).toHaveText('stayed cold');
     await mina.getByRole('button', { name: 'Reopen', exact: true }).click();
     await mina.getByRole('button', { name: /inline stayed cold/i }).click();
-    await mina.getByLabel('Reply to thread by Mina Park').fill('Temperature confirmed in Fountain.');
+    const reply = mina.getByRole('form', { name: 'Reply to thread by Mina Park', exact: true });
+    await reply.getByRole('textbox', { name: 'Reply to thread by Mina Park', exact: true }).fill('Temperature confirmed in Fountain.');
     await mina.getByRole('button', { name: 'Reply', exact: true }).click();
     await expect(mina.getByText('Temperature confirmed in Fountain.')).toBeVisible();
     await mina.getByRole('button', { name: 'Resolve', exact: true }).click();

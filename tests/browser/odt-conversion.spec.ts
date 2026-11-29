@@ -49,7 +49,13 @@ test('edits a LibreOffice ODT and reopens both Writer and Word exports', async (
 
 test('edits a native Writer fraction and exports editable ODF math', async ({ page }, info) => {
   await page.goto('/conversion-lab.html');
-  await page.getByLabel('Choose documents').setInputFiles(resolve('tests/fixtures/native-odt/sampling-variance.odt'));
+  // Windows WebKit can reject this disk-backed File before the importer runs.
+  // Supply the original fixture bytes so the workflow still exercises ODT conversion.
+  await page.getByLabel('Choose documents').setInputFiles({
+    name: 'sampling-variance.odt',
+    mimeType: 'application/vnd.oasis.opendocument.text',
+    buffer: await readFile(resolve('tests/fixtures/native-odt/sampling-variance.odt')),
+  });
   const workspace = page.getByRole('region', { name: 'Conversion workspace: sampling-variance.odt', exact: true });
   const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
   const block = editor.locator('[data-fountain-math="block"]');
