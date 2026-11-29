@@ -1,6 +1,6 @@
 import { TextExporter } from '../core/exporters/text-exporter';
-import type { Schema } from '../core/schema';
-import type { CommentAnchor, CommentAuthor, CommentMessage, CommentThread } from './index';
+import type { Node, NodeJSON, Schema } from '../core/schema';
+import type { CommentAnchor, CommentAuthor, CommentContent, CommentMessage, CommentThread } from './index';
 
 const epoch = '1970-01-01T00:00:00.000Z';
 
@@ -23,12 +23,30 @@ export function nativeTextAnchor(text: string, start?: NativeReviewBoundary, end
     prefix: text.slice(Math.max(0, start.flat - 32), start.flat), suffix: text.slice(end.flat, end.flat + 32) };
 }
 
-export function nativeReviewThread(id: string, author: CommentAuthor, content: string, date?: string, anchor?: CommentAnchor): CommentThread {
+export function nativeReviewThread(id: string, author: CommentAuthor, content: CommentContent, date?: string, anchor?: CommentAnchor): CommentThread {
   const createdAt = date ?? epoch;
   const message: CommentMessage = Object.freeze({ id: `${id}-message`, author, content,
     createdAt, reactions: Object.freeze([]), ...(!date ? { data: Object.freeze({ nativeDateMissing: true }) } : {}) });
   return Object.freeze({ id, anchor: Object.freeze<CommentAnchor>(anchor ?? { type: 'inline', status: 'orphaned', from: 0, to: 0 }),
     author, comments: Object.freeze([message]), resolved: false, archived: false, createdAt, updatedAt: createdAt, revision: 1 });
+}
+
+export const nativeCommentMarks = new Set(['strong', 'em', 'underline', 'strike', 'subscript', 'superscript']);
+
+export function nativeCommentDocument(schema: Schema, paragraphs: readonly Node[][], maxLength: number): NodeJSON {
+  const body = schema.node(schema.topNodeType, {}, paragraphs.map(content => schema.node('paragraph', {}, content)));
+  schema.validate(body);
+  const json = JSON.stringify(body.toJSON());
+  if (json.length > maxLength) throw new RangeError('A rich comment exceeds the supported content limit.');
+  return freezeCommentJSON(JSON.parse(json) as NodeJSON);
+}
+
+function freezeCommentJSON<T>(value: T): T {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.values(value).forEach(freezeCommentJSON);
+    Object.freeze(value);
+  }
+  return value;
 }
 
 export interface NativeThreadLink {

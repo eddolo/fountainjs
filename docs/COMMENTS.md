@@ -97,7 +97,8 @@ globally unique scheme and `now` for a trusted clock.
 `CommentContent` is either a string or `NodeJSON`. Rich comment JSON is portable
 application data; it is not inserted into the edited document or interpreted
 as HTML. A custom UI can render it with its own comment schema. The supplied
-React panel presents its text projection.
+React panel renders paragraphs, line breaks, bold, italic, underline, strike,
+subscript and superscript. Other rich content has a text fallback.
 
 ## Anchors and document changes
 
@@ -278,6 +279,13 @@ forms and buttons, selection state through `aria-pressed`, pending status,
 errors through `role="alert"`, and the full supported thread lifecycle. It is a
 replaceable surface over the same public APIs; DOM, Web Component, Vue, Svelte,
 and Angular products can subscribe and render their own interface.
+
+Use `FountainCommentContent` from the same React entry to display
+`comment.content` in a custom review panel or read-only export preview. It
+renders the supported formatting without mounting an editor or running
+custom NodeViews. The default panel labels its textarea action **Edit as
+plain text** for formatted comments. Closing an unchanged edit keeps the
+stored formatting intact.
 
 Pass `translate`, `lang` and `dir` for localized comment controls and dates.
 The optional Hebrew catalog also supports tracked changes.

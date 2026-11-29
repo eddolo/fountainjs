@@ -18,9 +18,9 @@ stores the thread's resolved flag in `commentsExtended.xml`. A point marker at
 the parent range's end keeps each reply readable in readers that use body markers.
 Ambiguous links, nested conversations and replies with a different body range
 are reported and kept separate on import. ODT also retains direct replies and
-resolved state in LibreOffice Writer. Archive state, reaction data, the identity
-and time of resolution, and rich comment body formatting remain outside the
-DOCX profile. [Writer comment profile](ODT.md#review-comments) ·
+resolved state in LibreOffice Writer. Archive state, reaction data, and the
+identity and time of resolution remain outside the DOCX profile.
+[Writer comment profile](ODT.md#review-comments) ·
 [Word comment extension contract](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-docx/9660dacc-2ceb-4352-87d2-42ba1184f522).
 
 The browser journey opens a resolved thread, inserts text before its anchor,
@@ -30,6 +30,17 @@ linked to the parent and keeps the conversation when reopened there and saved.
 The fixture combines LibreOffice-authored comments and native reply linkage.
 [Thread fixture](../tests/fixtures/native-docx/thread-review.docx) ·
 [Microsoft Open XML comment examples](https://learn.microsoft.com/en-us/office/open-xml/word/how-to-insert-a-comment-into-a-word-processing-document).
+
+Comment bodies can preserve paragraph boundaries, line breaks, bold, italic,
+single underline, strike, subscript and superscript. Import returns those
+bodies as document JSON when the receiving schema supports the formatting.
+Plain comments remain strings. Comment typography, hyperlinks, embedded
+objects and unsupported layout can generate conversion warnings. Hyperlink
+labels remain as text. Native readers can use their own default comment font.
+The [formatted comment fixture](../tests/fixtures/native-docx/rich-review.docx)
+was authored with python-docx. The Conversion Lab preserves its emphasis when
+editing the document and reopening the export. LibreOffice independently
+preserves the same emphasized phrases and range through a native second save.
 
 ## Tracked text edits
 

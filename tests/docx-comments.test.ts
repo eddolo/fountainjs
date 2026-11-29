@@ -2,15 +2,57 @@
 import { readFileSync } from 'node:fs';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
-import { textPointToPosition } from 'fountainjs-editor';
+import { Schema, StarterKit, textPointToPosition } from 'fountainjs-editor';
 import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { exportODT, importODT } from 'fountainjs-editor/odt';
 import { labSchema } from '../examples/react-app/src/conversion-lab';
 
 const nativeSource = () => readFileSync(new URL('./fixtures/native-docx/field-review.docx', import.meta.url));
 const threadSource = () => readFileSync(new URL('./fixtures/native-docx/thread-review.docx', import.meta.url));
+const richSource = () => readFileSync(new URL('./fixtures/native-docx/rich-review.docx', import.meta.url));
 
 describe('native DOCX review comments', () => {
+  it('retains common Word comment marks, paragraphs and line breaks on import and export', () => {
+    const opened = importDOCX(richSource(), labSchema);
+    const [thread] = opened.comments;
+    expect(thread?.anchor).toMatchObject({ status: 'attached', quote: 'stayed cold' });
+    expect(opened.report.issues).not.toContainEqual(expect.objectContaining({ code: 'docx-comment-format-projected' }));
+    const content = thread?.comments[0]?.content;
+    expect(content).toMatchObject({ type: 'doc', content: [
+      { type: 'paragraph', content: [
+        { text: 'Can we cite ' },
+        { text: 'the temperature log', marks: [{ type: 'strong' }, { type: 'underline' }] },
+        { text: '?' }, { type: 'hard_break' }, { text: 'Use the field copy.' },
+      ] },
+      { type: 'paragraph', content: [
+        { text: 'Please include the ' }, { text: 'trip date', marks: [{ type: 'em' }] }, { text: '.' },
+      ] },
+    ] });
+    const rewritten = exportDOCX(opened.document, { comments: opened.comments });
+    expect(rewritten.report.issues).not.toContainEqual(expect.objectContaining({ code: 'docx-comment-format-projected' }));
+    expect(importDOCX(rewritten.bytes, labSchema).comments).toEqual(opened.comments);
+  });
+
+  it('retains supported runs and reports unsupported comment formatting and links', () => {
+    const files = unzipSync(richSource());
+    const name = 'word/comments.xml';
+    files[name] = strToU8(strFromU8(files[name]!).replace('<w:u w:val="single"/>', '<w:u w:val="double"/>')
+      .replace('<w:r><w:t>Use the field copy.</w:t></w:r>', '<w:hyperlink r:id="external"><w:r><w:t>Use the field copy.</w:t></w:r></w:hyperlink>'));
+    const data = zipSync(files);
+    const opened = importDOCX(data, labSchema);
+    expect(opened.report.issues).toContainEqual(expect.objectContaining({ code: 'docx-comment-format-projected', sourcePart: name }));
+    const content = opened.comments[0]!.comments[0]!.content;
+    expect(JSON.stringify(content)).toContain('Use the field copy.');
+    expect(JSON.stringify(content)).toContain('"strong"');
+    expect(JSON.stringify(content)).not.toMatch(/underline|external/);
+
+    const schema = new Schema({ ...StarterKit.schema, marks: {} });
+    const stripped = importDOCX(data, schema);
+    expect(stripped.comments[0]!.comments[0]!.content).toMatchObject({ type: 'doc' });
+    expect(JSON.stringify(stripped.comments[0]!.comments[0]!.content)).not.toContain('"strong"');
+    expect(stripped.report.issues).toContainEqual(expect.objectContaining({ code: 'docx-comment-format-projected' }));
+  });
+
   it('retains separate reply authors, dates and resolved state in the native conversation part', () => {
     const opened = importDOCX(threadSource(), labSchema);
     expect(opened.comments).toHaveLength(2);

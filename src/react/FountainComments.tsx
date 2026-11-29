@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { createElement, Fragment, FormEvent, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Editor, NodeJSON } from '../core';
 import {
   addComment,
@@ -36,8 +36,34 @@ export interface FountainCommentsProps extends FountainReviewLocalization {
 
 function contentText(content: CommentContent): string {
   if (typeof content === 'string') return content;
-  const collect = (node: NodeJSON): string => [node.text ?? '', ...(node.content ?? []).map(collect)].join('');
-  return collect(content) || JSON.stringify(content);
+  const collect = (node: NodeJSON): string => node.type === 'hard_break' ? '\n' : node.text ?? (node.content ?? []).map(collect).join('');
+  return (content.content ?? [content]).map(collect).join('\n') || JSON.stringify(content);
+}
+
+const commentTags = new Map([
+  ['strong', 'strong'], ['em', 'em'], ['underline', 'u'], ['strike', 's'],
+  ['subscript', 'sub'], ['superscript', 'sup'],
+]);
+
+/** Render regular review text or supported inline marks without mounting an editor. */
+export function FountainCommentContent({ content }: { content: CommentContent }) {
+  function inline(node: NodeJSON): ReactNode {
+    if (node.type === 'hard_break') return <br />;
+    let result: ReactNode = node.text ?? '';
+    for (const mark of node.marks ?? []) {
+      const tag = commentTags.get(mark.type);
+      if (tag) result = createElement(tag, null, result);
+    }
+    return result;
+  }
+  const paragraphs = typeof content !== 'string' ? content.content : undefined;
+  if (paragraphs?.length && paragraphs.every(block => block.type === 'paragraph'
+    && (block.content ?? []).every(node => node.type === 'text' || node.type === 'hard_break'))) {
+    return <>{paragraphs.map((block, index) => <p key={index} dir="auto" style={{ whiteSpace: 'pre-wrap' }}>
+      {block.content?.map((node, offset) => <Fragment key={offset}>{inline(node)}</Fragment>)}
+    </p>)}</>;
+  }
+  return <p dir="auto" style={{ whiteSpace: 'pre-wrap' }}>{contentText(content)}</p>;
 }
 
 function anchorLabel(thread: CommentThread, t: ReturnType<typeof reviewMessages>): string {
@@ -86,13 +112,14 @@ function CommentBody({
   const content = contentText(comment.content);
   const timestamp = comment.updatedAt ?? comment.createdAt;
   const editing = draft !== undefined;
+  const rich = typeof comment.content !== 'string';
   const message = draft?.trim();
   const run = commentRunner(onError);
   const save = async (event: FormEvent) => {
     event.preventDefault();
     if (pending || !message) return;
     await run(async () => {
-      await updateComment(editor, thread.id, comment.id, message);
+      if (!rich || draft !== content) await updateComment(editor, thread.id, comment.id, message);
       changeDraft(undefined, draft);
     });
   };
@@ -104,7 +131,7 @@ function CommentBody({
     {editing
       ? <form onSubmit={save}>
         <label>
-          <span>{t('Edit comment')}</span>
+          <span>{t(rich ? 'Edit comment as plain text' : 'Edit comment')}</span>
           <textarea dir="auto" value={draft} onChange={(event) => changeDraft(event.currentTarget.value)} />
         </label>
         <div className="fountain-comments__actions">
@@ -112,7 +139,7 @@ function CommentBody({
           {actionButton(t('Cancel'), () => changeDraft())}
         </div>
       </form>
-      : <p dir="auto">{content}</p>}
+      : <FountainCommentContent content={comment.content} />}
     <div className="fountain-comments__actions">
       {reactions.map((emoji) => {
         const count = comment.reactions.find((value) => value.emoji === emoji)?.userIds.length;
@@ -126,7 +153,7 @@ function CommentBody({
         >{emoji}{count ? ` ${count}` : ''}</button>;
       })}
       {!editing && canComment(editor, 'edit-comment', thread.id, comment.id)
-        ? actionButton(t('Edit'), () => changeDraft(content))
+        ? actionButton(t(rich ? 'Edit as plain text' : 'Edit'), () => changeDraft(content))
         : null}
       {canComment(editor, 'delete-comment', thread.id, comment.id)
         ? actionButton(t('Delete'), () => void run(async () => {

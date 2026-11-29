@@ -4,7 +4,7 @@ import { createCommentsExtension, getCommentsState, InMemoryCommentsStore, type 
 import type { DOCXPackagePart } from 'fountainjs-editor/docx';
 import { readEPUBContents, type EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { FountainComposer, FountainEditor, useFountain, useFountainState, type FountainEditorHandle } from 'fountainjs-editor/react';
-import { FountainComments } from 'fountainjs-editor/react/comments';
+import { FountainCommentContent, FountainComments } from 'fountainjs-editor/react/comments';
 import { FountainTrackedChanges } from 'fountainjs-editor/react/tracked-changes';
 import { getTrackedChangesState } from 'fountainjs-editor/tracked-changes';
 import { computeFootnoteNumbering, inspectFootnotes, insertFootnote, selectFootnoteDefinition, reconnectFootnote, removeFootnote, inspectPageTemplates, selectPageTemplate, insertPageBreak, setDocumentPageSettings } from 'fountainjs-editor/pages';
@@ -304,7 +304,9 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
           <IssueList issues={check.issues} /><Preview key={check.id} document={check.document} context={entry.context} />
           {!!check.comments?.length && <ul aria-label={check.format === 'docx' ? 'Reopened Word comments' : 'Reopened Writer comments'}>{check.comments.map(thread => <li key={thread.id}>
             {thread.author.name}{thread.anchor.quote ? ` · “${thread.anchor.quote}”` : ''}{thread.resolved && <span> · Resolved</span>}
-            {thread.comments.map((message, index) => <p key={message.id}>{index > 0 && <strong>{message.author.name} · </strong>}{String(message.content)}</p>)}
+            {thread.comments.map((message, index) => typeof message.content === 'string'
+              ? <p key={message.id}>{index > 0 && <strong>{message.author.name} · </strong>}{message.content}</p>
+              : <div key={message.id}>{index > 0 && <strong>{message.author.name}</strong>}<FountainCommentContent content={message.content} /></div>)}
           </li>)}</ul>}
         </> : <>
           <p><strong>Reopening failed.</strong> {check.reason}</p>

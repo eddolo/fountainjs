@@ -142,6 +142,12 @@ Writer decisions. Formatting, structural, nested, and overlapping suggestions
 require review before exporting to ODT. A comment attached directly to pending
 deleted text also requires a decision before native export.
 
+ODF 1.3 records the range and author of a pending format change. The standard
+format-change element has no field for the earlier formatting. In a native
+Writer check, rejecting a change that added bold after an ODT save also removed
+the italics that preceded the change. Keep a DOCX or Fountain JSON copy when
+both formatting states are needed for review.
+
 Unsupported native revisions and imports using a schema without the tracked
 mark open with the current Writer text and a conversion issue. Their original
 review history remains in the source file. The

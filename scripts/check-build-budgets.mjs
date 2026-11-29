@@ -88,7 +88,8 @@ const limits = Object.freeze({
   // Approved theme-language capacity: +739 / 599 measured bytes.
   // Retain all independent semantic, CSS, runtime and heap gates.
   'dist/docx.js': 210.75 * kibibyte,
-  'dist/docx.cjs': 173 * kibibyte,
+  // Native formatted Word comments measure 177,660 CommonJS bytes.
+  'dist/docx.cjs': 173.625 * kibibyte,
   'dist/epub.js': 37.25 * kibibyte,
   'dist/epub.cjs': 33.5 * kibibyte,
   'dist/odt.js': 58.75 * kibibyte,
@@ -110,7 +111,7 @@ const limits = Object.freeze({
   'dist/locales/he.js': 15 * kibibyte,
   'dist/locales/he.cjs': 15 * kibibyte,
   'dist/locales/he/review.js': 7.5 * kibibyte,
-  'dist/locales/he/review.cjs': 7.5 * kibibyte,
+  'dist/locales/he/review.cjs': 7.5625 * kibibyte,
   'dist/review-dom.js': 2.5 * kibibyte,
   'dist/review-dom.cjs': 2.5 * kibibyte,
   // The supplied text-style panel adds five validated controls without
@@ -628,7 +629,8 @@ const limits = Object.freeze({
   // Writer master-page templates and page fields total 1,827,936 ESM bytes.
   // Writer annotation round trips and timestamp presentation total 1,834,975 ESM bytes.
   // Native Writer reply links and resolved state total 1823.2 KiB.
-  'all ESM runtime code': 1823.25 * kibibyte,
+  // Word comment formatting and its read-only React renderer total 1826.8 KiB.
+  'all ESM runtime code': 1827 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -793,7 +795,8 @@ const limits = Object.freeze({
   // Writer master-page templates and page fields total 1,601,775 CommonJS bytes.
   // Writer annotation round trips and timestamp presentation total 1,608,109 CommonJS bytes.
   // Native Writer reply links and resolved state total 1598.6 KiB.
-  'all CommonJS runtime code': 1598.75 * kibibyte,
+  // Word comment formatting and its read-only React renderer total 1601.6 KiB.
+  'all CommonJS runtime code': 1601.75 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Preserve common Word comment formatting and line breaks through DOCX import and export. The React review panel and new `FountainCommentContent` renderer display supported comment formatting.
 - Keep direct Writer comment replies, their authors and dates, and resolved threads through ODT import, export, and Word conversion.
 - Keep direct Word comment replies, their authors and dates, and resolved threads through DOCX import and export.
 - Retain supported Word row additions and deletions as pending DOCX review decisions. Ordinary imports omit deleted rows.

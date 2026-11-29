@@ -1993,7 +1993,7 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
           message: 'The Word thread metadata relationship is missing, ambiguous, unreadable or external. Comment bodies remain available.' });
       }
       try {
-        comments = readWordComments(parse(target)!, body, target, issues, extended);
+        comments = readWordComments(parse(target)!, body, target, issues, schema, run => runMarks(run, schema), extended);
         commentPart = target;
       } catch (error) {
         if (error instanceof RangeError) throw error;
@@ -2983,7 +2983,7 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
   }
   const context: ExportContext = {
     charts: [], paragraphBridge: createParagraphBridge(), sourcePart: 'word/document.xml',
-    comments: options.comments?.length ? writeWordComments(node, options.comments, issues) : undefined,
+    comments: options.comments?.length ? writeWordComments(node, options.comments, issues, marks => runProperties(marks).xml) : undefined,
     revisions: writeWordRevisions(node, issues),
     footnotes, hyperlinks: new Map(), mediaBySource: new Map(), media: [], issues, options, numbering: [], numberingDefinitions: [],
     maxMediaBytes: exportLimit(options.maxMediaBytes, DEFAULT_LIMITS.maxMediaBytes, 'maxMediaBytes'),

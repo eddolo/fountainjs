@@ -13,6 +13,32 @@ test('a researcher edits the actual Word paper and retains spacing through HTML 
   await docxResearchWorkflowJourney(page, info);
 });
 
+test('reads a formatted Word comment and keeps it intact while editing and downloading the paper', async ({ page }, info) => {
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles(resolve('tests/fixtures/native-docx/rich-review.docx'));
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: rich-review.docx', exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  const thread = workspace.getByRole('region', { name: 'Thread by Mina Park' });
+  await expect(thread.locator('strong').filter({ hasText: 'the temperature log' }).locator('u')
+    .or(thread.locator('u strong').filter({ hasText: 'the temperature log' }))).toHaveText('the temperature log');
+  await expect(thread.locator('em')).toHaveText('trip date');
+  await expect(thread.locator('p').filter({ hasText: 'Use the field copy.' }).locator('br')).toHaveCount(1);
+  await editor.locator('h1').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('Draft: ');
+  await expect(editor.locator('h1')).toHaveText('Draft: Field review');
+  await expect(editor.locator('[data-fountain-comment-thread="docx-comment-1"]')).toHaveText('stayed cold');
+  const download = page.waitForEvent('download');
+  await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+  await (await download).saveAs(info.outputPath('rich-review.edited.docx'));
+  const reopened = workspace.getByRole('list', { name: 'Reopened Word comments' });
+  await expect(reopened.locator('u')).toHaveText('the temperature log');
+  await expect(reopened.locator('em')).toHaveText('trip date');
+  await expect(reopened.locator('p').filter({ hasText: 'Use the field copy.' }).locator('br')).toHaveCount(1);
+  await thread.screenshot({ path: info.outputPath('rich-comment-editor.png') });
+  await reopened.screenshot({ path: info.outputPath('rich-comment-reopened.png') });
+});
+
 for (const [input, editorName] of [['docx', 'Word'], ['odt', 'Writer']] as const) {
   test(`replies to a native ${editorName} comment and exports the moved range to Word and Writer`, async ({ page }, info) => {
     await page.goto('/conversion-lab.html');
