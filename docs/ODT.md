@@ -69,6 +69,28 @@ LibreOffice reopened the download with two native notes and one cross-reference.
 A second edit in Writer survived save and reopen. The source and export were
 also compared visually.
 
+## Running headers and footers
+
+One Writer master page can supply editable default, first-page, and even-page
+header and footer templates in a Pages-enabled Fountain schema. Writer
+renders a default story on odd pages when there is an even-page override.
+Fountain's distinct odd template maps to that Writer story on export.
+The exporter writes native current-page and total-page fields. Writer
+calculates the displayed numbers when it lays out the document. The total-page
+field uses its surrounding paragraph style. Fixed-value, offset, and other
+unsupported page fields keep their cached text with a report entry.
+
+The model keeps the body margins and running-region distances for the basic
+single-master profile. Side-by-side regions become sequential text. Dynamic
+region sizing, custom numbering and documents that switch between multiple
+masters retain the original ODT as the reference.
+
+The [three-page Writer fixture](../tests/fixtures/native-odt/field-journal.odt)
+exercises a first-page header, a separate even-page header, and a running
+footer. The browser edits the running header. LibreOffice opens the download,
+renders the three headers and the changing page numbers, then edits and saves
+the even-page header.
+
 ## Format limits
 
 The adapter checks ZIP paths, archive and expansion sizes, XML structure and

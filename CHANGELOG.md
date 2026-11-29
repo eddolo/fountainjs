@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Preserve editable Writer headers and footers, including first-page and even-page variants and live page number and page count fields.
 - Keep Writer footnotes editable through ODT import and export, including multi-paragraph note bodies and repeated number references.
 - Import and export supported Writer formulas as editable native ODT math. The Conversion Lab compiles edited TeX and keeps unsupported source readable with an export issue.
 - Export an editable native Writer ODT from the Conversion Lab or Node. Preserve supported lists, table placement and spans, embedded raster bytes, and single-style paper dimensions and margins.

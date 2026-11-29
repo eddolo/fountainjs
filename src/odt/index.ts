@@ -73,11 +73,13 @@ function formatted(text: string, style: Appearance): string {
   return css.length ? `<span${htmlStyle(css)}>${text}</span>` : text;
 }
 
-function paragraphLayout(style: Appearance): string {
+function paragraphLayout(style: Appearance, template = false): string {
   const spacingBefore = points(style.spaceBefore);
   const spacingAfter = points(style.spaceAfter);
-  if (spacingBefore === undefined && spacingAfter === undefined) return '';
-  return ` data-fountain-paragraph-layout="${xmlEscape(JSON.stringify({ unit: 'pt', spacingBefore, spacingAfter }))}"`;
+  const fontSize = template ? points(style.size, 384) || undefined : undefined;
+  const fontFamily = template ? style.family : undefined;
+  if (spacingBefore === undefined && spacingAfter === undefined && !fontSize && !fontFamily) return '';
+  return ` data-fountain-paragraph-layout="${xmlEscape(JSON.stringify({ unit: 'pt', spacingBefore, spacingAfter, fontSize, fontFamily }))}"`;
 }
 
 /** Import packaged ODF text into an existing Fountain schema without a DOM. */
@@ -114,12 +116,12 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
   const stylePart = archive.get('styles.xml');
   const parts = stylePart ? [xmlPart(stylePart), source] : [source];
   const styles = readStyles(parts, warn);
-  const pageSettings = readPageLayout(parts, text, styles.resolve, warn);
+  const page = readPageLayout(parts, text, styles.resolve, warn);
 
   const wantedImages = new Set<string>();
   const wantedFormulas = new Map<string, string>();
   const footnoteTargets = new Map<string, XMLElement | null>();
-  const pending = [{ element: text, noteBody: false }];
+  const pending = [{ element: text, noteBody: false }, ...(page?.templates ?? []).map(({ source: element }) => ({ element, noteBody: true }))];
   while (pending.length) {
     const { element, noteBody } = pending.pop()!;
     const type = kind(element);
@@ -168,6 +170,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
   const fallbackNotes = new Map<XMLElement, { label: string; body: XMLElement }>();
   const seenNoteAnchors = new Set<XMLElement>();
   let inNoteBody = false;
+  let inPageTemplate = false;
   let nextNoteId = 1;
   let reportedNoteNumbering = false;
 
@@ -191,7 +194,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
     const noteBody = children(note, 'text:note-body')[0];
     const type = attr(note, 'text', 'note-class');
     const label = textOnly(citation) || (type === 'endnote' ? '[Endnote]' : '[Footnote]');
-    if (noteBody && type === 'footnote' && hasFootnotes && !inNoteBody) {
+    if (noteBody && type === 'footnote' && hasFootnotes && !inNoteBody && !inPageTemplate) {
       seenNoteAnchors.add(note);
       const reference = noteLink(note, noteBody, label);
       if ((citation && attr(citation, 'text', 'label') !== undefined)
@@ -211,7 +214,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
     const nativeId = attr(reference, 'text', 'ref-name');
     const note = nativeId && footnoteTargets.get(nativeId);
     const noteBody = note && children(note, 'text:note-body')[0];
-    if (note && noteBody && hasFootnotes && !inNoteBody && attr(reference, 'text', 'note-class') === 'footnote'
+    if (note && noteBody && hasFootnotes && !inNoteBody && !inPageTemplate && attr(reference, 'text', 'note-class') === 'footnote'
       && attr(reference, 'text', 'reference-format') === 'text') {
       if (!seenNoteAnchors.has(note)) {
         warn('odt-forward-footnote-reference', 'A footnote field precedes its note anchor. Native export places the note at the first reference.');
@@ -283,6 +286,20 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
       }
       if (type === 'text:note') return noteMarker(child, inherited);
       if (type === 'text:note-ref') return noteReference(child, inherited);
+      if (type === 'text:page-number' || type === 'text:page-count') {
+        const value = xmlText(textOnly(child));
+        const fixed = attr(child, 'text', 'fixed');
+        const mode = attr(child, 'text', 'select-page');
+        const offset = attr(child, 'text', 'page-adjust');
+        const numbering = attr(child, 'style', 'num-format');
+        const field = type.slice(5);
+        if (inPageTemplate && schema.nodes.page_field && (numbering === '1' || !numbering && page?.decimalFields)
+          && (!fixed || fixed === 'false' || fixed === '0') && (!mode || mode === 'current') && (!offset || Number(offset) === 0)) {
+          return formatted(`<span data-fountain-page-field="${field}">${value}</span>`, inherited);
+        }
+        warn('odt-page-field-projected-as-text', 'A page field outside the supported running decimal page-number profile was kept as cached text.');
+        return formatted(value, inherited);
+      }
       if (type === 'text:span' || type === 'text:a') {
         const appearance = { ...inherited, ...styles.resolve('text', attr(child, 'text', 'style-name')) };
         const label = inline(child, appearance);
@@ -308,7 +325,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
     const level = Math.min(6, Math.max(1, Math.trunc(Number(attr(node, 'text', 'outline-level') || style.outline)) || 1));
     const tag = isHeading || style.outline && Number(style.outline) > 0 ? `h${level}` : 'p';
     const dir = style.writingMode === 'rl-tb' ? ' dir="rtl"' : style.writingMode === 'lr-tb' ? ' dir="ltr"' : '';
-    return `${priorBreak}<${tag}${dir}${paragraphLayout(style)}${htmlStyle(declarations({ 'text-align': style.align }))}>${inline(node, style)}</${tag}>`;
+    return `${priorBreak}<${tag}${dir}${paragraphLayout(style, inPageTemplate)}${htmlStyle(declarations({ 'text-align': style.align }))}>${inline(node, style)}</${tag}>`;
   }
 
   let cellCount = 0;
@@ -414,6 +431,25 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
   }
 
   const bodyMarkup = blocks(text);
+  const templates = (region: 'header' | 'footer') => boundedJoin((page?.templates ?? []).flatMap(({ kind: type, variant, source }) => {
+    if (type !== region) return [];
+    const templateSupported = Boolean(schema.nodes[`page_${region}`]);
+    inPageTemplate = templateSupported;
+    // Spreadsheet-origin ODF can express regions side by side. Their text
+    // remains editable in reading order in a Writer-oriented projection.
+    const regions = children(source).filter(child => /^style:region-(?:left|center|right)$/u.test(kind(child)));
+    let markup = blocks(source);
+    if (regions.length) {
+      warn('odt-page-template-regions-projected', 'Side-by-side running regions were converted to sequential text.');
+      markup += boundedJoin(regions.map(child => blocks(child)));
+    }
+    inPageTemplate = false;
+    if (templateSupported) return [`<${region} data-fountain-page-${region}="${variant}">${markup || '<p></p>'}</${region}>`];
+    warn('odt-page-template-projected-as-text', 'A running header or footer was kept as ordinary text because the receiving schema has no page template.');
+    return [markup];
+  }));
+  const headerMarkup = templates('header');
+  const footerMarkup = templates('footer');
   inNoteBody = true;
   const footnoteMarkup = boundedJoin(Array.from(linkedNotes.values(), ({ id, body }) =>
     `<aside data-fountain-footnote-definition="${id}">${blocks(body) || '<p></p>'}</aside>`));
@@ -423,7 +459,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
       yield blocks(body);
     }
   }
-  const result = ServerHTMLImporter.parseWithReport(boundedJoin([bodyMarkup, footnoteMarkup, boundedJoin(fallbackMarkup())]), schema, { maxInputBytes: MAX_HTML });
+  const result = ServerHTMLImporter.parseWithReport(boundedJoin([headerMarkup, bodyMarkup, footerMarkup, footnoteMarkup, boundedJoin(fallbackMarkup())]), schema, { maxInputBytes: MAX_HTML });
   for (const issue of result.issues) warn(issue.code, issue.message);
   let placed = 0;
   const restore = (node: Node): Node => {
@@ -437,7 +473,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
     return result.withAttrs({ ...result.attrs, src: item.url });
   };
   let document = restore(result.document);
-  if (pageSettings) document = document.withAttrs({ ...document.attrs, pageSettings });
+  if (page?.settings) document = document.withAttrs({ ...document.attrs, pageSettings: page.settings });
   schema.validate(document);
   return Object.freeze({ document, issues: Object.freeze([...issues.values()]) });
 }

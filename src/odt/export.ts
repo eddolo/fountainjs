@@ -14,7 +14,7 @@ import { isSafeURL } from '../core/url';
 import { xmlEscape } from '../docx/opc';
 import { rasterType } from '../docx/raster-type';
 import { writeMathML } from '../mathml/presentation';
-import { inspectFootnotes } from '../pages';
+import { inspectFootnotes, inspectPageTemplates, type PageTemplateKind, type PageTemplateVariant } from '../pages';
 import { FORMULA_MIME, MAX_FORMULA_BYTES, MAX_FORMULA_PARTS } from './formula';
 import { ARCHIVE_LIMIT, EXPANDED_LIMIT, MAX_PART, MIME, ODF, xmlPart } from './package';
 import { points } from './styles';
@@ -77,9 +77,12 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
   if (noteReport.references.some(entry => ['footnote_definition', 'page_header', 'page_footer'].includes(document.child(entry.path[0]!).type.name))) {
     throw new Error('ODT does not support footnote references inside a note, header or footer.');
   }
+  const pageReport = inspectPageTemplates(document);
+  if (pageReport.issues[0]) throw new Error(`Cannot export ODT page templates. ${pageReport.issues[0].detail}`);
   const noteBodies = new Map(noteReport.definitions.map(entry => [entry.id, document.child(entry.path[0]!).content]));
   const noteNumbers = new Map<string, number>();
-  const styles = new Map<string, { name: string; xml: string }>();
+  let styles = new Map<string, { name: string; xml: string }>();
+  let nextStyle = 1;
   const listStyles = new Map<string, { name: string; xml: string }>();
   const media = new Map<string, { path: string; bytes: Uint8Array; type: string }>();
   const equations: { path: string; bytes: Uint8Array }[] = [];
@@ -94,7 +97,7 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
     const key = `${family}\0${parent ?? ''}\0${properties}`;
     const existing = styles.get(key);
     if (existing) return existing.name;
-    const name = `F${styles.size + 1}`;
+    const name = `F${nextStyle++}`;
     const attrs = attributes({ 'style:name': name, 'style:family': family, 'style:parent-style-name': parent });
     styles.set(key, { name, xml: `<style:style${attrs}>${properties}</style:style>` });
     return name;
@@ -176,6 +179,13 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
       case 'hard_break': content = '<text:line-break/>'; break;
       case 'inline_image': return `<text:span>${image(node)}</text:span>`;
       case 'inline_math': return `<text:span>${formula(node, false)}</text:span>`;
+      case 'page_field':
+        if (node.attrs.kind === 'page-count') {
+          if (node.marks.length) warn('odt-page-count-uses-paragraph-style', 'The page count uses its running paragraph’s style.');
+          return '<text:page-count style:num-format="1">1</text:page-count>';
+        }
+        content = '<text:page-number style:num-format="1" text:select-page="current">1</text:page-number>';
+        break;
       case 'footnote_reference': {
         const id = String(node.attrs.id);
         const reference = xmlEscape(id.replace(invalidXMLCharacters, '\ufffd'));
@@ -411,19 +421,25 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
   }
 
   const children = isAutomaticTrailingParagraph(document.content.at(-1)) ? document.content.slice(0, -1) : document.content;
-  const body = blocks(children.filter(node => node.type.name !== 'footnote_definition')) || '<text:p/>';
+  const body = blocks(children.filter(node => !['footnote_definition', 'page_header', 'page_footer'].includes(node.type.name))) || '<text:p/>';
   if (noteNumbers.size !== noteBodies.size) throw new Error('ODT could not write a footnote anchor in an unsupported block.');
   const namespace = Object.fromEntries(Object.entries(ODF).filter(([prefix]) => prefix !== 'manifest')
     .map(([prefix, uri]) => [`xmlns:${prefix}`, uri]));
   const root = attributes({ ...namespace, 'office:version': '1.3' });
   const content = checkedPart(`${XML}<office:document-content${root}><office:automatic-styles>${[...styles.values()].map(item => item.xml).join('')}</office:automatic-styles><office:body><office:text>${body}</office:text></office:body></office:document-content>`);
+  styles = new Map();
+  const templates: Partial<Record<PageTemplateKind, Partial<Record<PageTemplateVariant, string>>>> = {};
+  for (const { kind, variant, path } of pageReport.templates) {
+    (templates[kind] ??= {})[variant] = blocks(document.child(path[0]!).content) || '<text:p/>';
+  }
   const headings = Array.from({ length: 6 }, (_, index) => `<style:style style:name="FountainHeading${index + 1}" style:family="paragraph" style:default-outline-level="${index + 1}"><style:paragraph-properties fo:keep-with-next="always"/><style:text-properties fo:font-size="${[20, 16, 14, 12, 11, 11][index]}pt" fo:font-weight="bold"/></style:style>`).join('');
   const page = readDocumentPageSettings(document);
-  if (page && (page.headerDistance !== undefined || page.footerDistance !== undefined || page.gutter
+  if (page && (page.headerDistance !== undefined && !templates.header || page.footerDistance !== undefined && !templates.footer || page.gutter
     || Object.values(page).some(value => typeof value === 'number' && (value < 0 || value > 1500)))) {
     warn('odt-page-geometry-omitted', 'Page settings outside the supported paper and margin profile were omitted.');
   }
-  const stylePart = checkedPart(`${XML}<office:document-styles${root}><office:styles>${headings}${[...listStyles.values()].map(item => item.xml).join('')}${noteBodies.size ? FOOTNOTE_STYLES : ''}</office:styles>${writePageLayout(page, noteBodies.size > 0)}</office:document-styles>`);
+  const templateStyles = [...styles.values()].map(item => item.xml).join('');
+  const stylePart = checkedPart(`${XML}<office:document-styles${root}><office:styles>${headings}${[...listStyles.values()].map(item => item.xml).join('')}${noteBodies.size ? FOOTNOTE_STYLES : ''}</office:styles>${writePageLayout(page, noteBodies.size > 0, templates, templateStyles)}</office:document-styles>`);
   const assets = [...media.values()];
   const files = [{ path: 'content.xml', bytes: content, type: 'text/xml' }, { path: 'styles.xml', bytes: stylePart, type: 'text/xml' }, ...assets,
     ...equations.map(item => ({ path: `${item.path}/content.xml`, bytes: item.bytes, type: 'text/xml' }))];

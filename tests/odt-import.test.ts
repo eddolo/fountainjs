@@ -9,6 +9,7 @@ import { Schema, StarterKit, type Node } from 'fountainjs-editor';
 const fixture = new URL('./fixtures/native-odt/creek-monitoring.odt', import.meta.url);
 const writerFormulas = new URL('./fixtures/native-odt/sampling-variance.odt', import.meta.url);
 const writerNotes = new URL('./fixtures/native-odt/water-sampling-notes.odt', import.meta.url);
+const writerHeaders = new URL('./fixtures/native-odt/field-journal.odt', import.meta.url);
 const MIME = 'application/vnd.oasis.opendocument.text';
 const namespace = 'urn:oasis:names:tc:opendocument:xmlns:';
 
@@ -197,5 +198,48 @@ describe('ODT body interchange', () => {
     expect(find(result.document, 'footnote_definition')).toHaveLength(0);
     expect(result.document.content.map(node => node.textContent)).toEqual(['Maini.', 'See page 4.', 'Endnote i', 'Endnote text.']);
     expect(result.issues.map(issue => issue.code)).toEqual(expect.arrayContaining(['odt-note-projected-as-text', 'odt-note-field-projected-as-text']));
+  });
+
+  it('retains native Writer header variants and dynamic page fields in the master page', () => {
+    const { document, issues } = importODT(readFileSync(writerHeaders), labSchema);
+    expect(issues.map(issue => issue.code)).not.toContain('odt-master-content-omitted');
+    const headers = find(document, 'page_header');
+    expect(headers.map(node => [node.attrs.variant, node.textContent])).toEqual([
+      ['default', 'Field journal'], ['even', 'Field journal | even pages'], ['first', 'Field journal | first page'],
+    ]);
+    expect(find(document, 'page_footer').map(node => node.attrs.variant)).toEqual(['default', 'first']);
+    expect(find(document, 'page_field').map(node => node.attrs.kind)).toEqual(['page-number', 'page-count', 'page-number', 'page-count']);
+    expect(find(document, 'page_break')).toHaveLength(2);
+    expect(document.attrs.pageSettings).toMatchObject({ headerDistance: 56.693, footerDistance: 56.693, marginTop: 82.721, marginBottom: 82.721 });
+    const header = headers[0]!;
+    const paragraph = header.child(0);
+    const updated = header.copy([paragraph.copy([...paragraph.content, labSchema.text(' | reviewed')])]);
+    const draft = document.copy(document.content.map(node => node === header ? updated : node));
+    const { bytes } = exportODT(draft);
+    const bundle = unzipSync(bytes);
+    const styles = new TextDecoder().decode(bundle['styles.xml']);
+    expect(styles).toContain('<style:header-left>');
+    expect(styles).toContain('<style:header-first>');
+    expect(styles).toContain('<style:footer-first>');
+    expect(styles).toContain('<text:page-number style:num-format="1" text:select-page="current">');
+    expect(styles).toContain('<text:page-count style:num-format="1">');
+    expect(new TextDecoder().decode(bundle['content.xml'])).not.toContain('Field journal');
+    const reopened = importODT(bytes, labSchema).document;
+    expect(find(reopened, 'page_header').map(node => node.textContent)).toEqual(['Field journal | reviewed', 'Field journal | even pages', 'Field journal | first page']);
+    expect(find(reopened, 'page_footer')[0]?.textContent).toBe('Page {page} of {pages}');
+    expect(reopened.attrs.pageSettings).toEqual(document.attrs.pageSettings);
+  });
+
+  it('keeps fixed and offset page fields as readable text', () => {
+    const original = unzipSync(readFileSync(writerHeaders));
+    const mime = original.mimetype!;
+    delete original.mimetype;
+    original['styles.xml'] = strToU8(new TextDecoder().decode(original['styles.xml'])
+      .replaceAll('text:select-page="current"', 'text:select-page="next"')
+      .replaceAll('<text:page-count ', '<text:page-count text:fixed="true" '));
+    const result = importODT(zipSync({ mimetype: [mime, { level: 0 }], ...original }), labSchema);
+    expect(find(result.document, 'page_field')).toHaveLength(0);
+    expect(find(result.document, 'page_footer').map(node => node.textContent)).toEqual(['Page 3 of 3', 'Page 1 of 3']);
+    expect(result.issues).toContainEqual(expect.objectContaining({ code: 'odt-page-field-projected-as-text' }));
   });
 });

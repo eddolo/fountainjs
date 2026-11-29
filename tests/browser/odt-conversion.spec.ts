@@ -101,3 +101,33 @@ test('edits a Writer footnote and keeps its second reference native', async ({ p
   await expect(preview.locator('[data-fountain-footnote-reference="ftn0"]')).toHaveCount(2);
   await expect(preview.locator('[data-fountain-footnote-definition="ftn0"]')).toContainText('Verified in Fountain.');
 });
+
+test('edits a running Writer header and retains native page number fields', async ({ page }, info) => {
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles(resolve('tests/fixtures/native-odt/field-journal.odt'));
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: field-journal.odt', exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  const header = editor.locator('[data-fountain-page-header="default"] p');
+  await expect(header).toHaveText('Field journal');
+  await expect(editor.locator('[data-fountain-page-header="first"]')).toContainText('first page');
+  await expect(editor.locator('[data-fountain-page-header="even"]')).toContainText('even pages');
+  await expect(editor.locator('[data-fountain-page-footer="default"] [data-fountain-page-field]')).toHaveCount(2);
+  await header.click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' | reviewed');
+  await expect(header).toHaveText('Field journal | reviewed');
+  await header.screenshot({ path: info.outputPath('running-header-edited.png') });
+
+  const download = page.waitForEvent('download');
+  await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+  const path = info.outputPath('field-journal.edited.odt');
+  await (await download).saveAs(path);
+  const styles = strFromU8(unzipSync(await readFile(path))['styles.xml']!);
+  expect(styles).toContain('<style:header-first>');
+  expect(styles).toContain('<style:footer-first>');
+  expect(styles).toContain('<text:page-number style:num-format="1" text:select-page="current">');
+  expect(styles).toContain('<text:page-count style:num-format="1">');
+  const preview = workspace.getByRole('textbox', { name: 'Reopened export preview', exact: true });
+  await expect(preview.locator('[data-fountain-page-header="default"]')).toContainText('Field journal | reviewed');
+  await expect(preview.locator('[data-fountain-page-footer="default"] [data-fountain-page-field]')).toHaveCount(2);
+});
