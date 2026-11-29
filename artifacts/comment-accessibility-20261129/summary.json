@@ -1,0 +1,629 @@
+{
+  "sourceParent": "b0497581b9f76d0dbfe386946e6958f66196b2fb",
+  "scope": "Word comments panel on the Conversion Lab with the local typography-review.docx fixture",
+  "screens": [
+    {
+      "width": 1280,
+      "height": 720,
+      "pointer": "fine"
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "pointer": "coarse (browser emulation)"
+    }
+  ],
+  "sha256": {
+    "dist/react-comments.js": "b23b3b1bbd52a16977d9da33a6ea4feda8372047eebc0eac9eb9fe1291b7aada",
+    "dist/styles.css": "47faab8847923172dd6875e24792046a0421542c9c871a2cb515b71fdec64586",
+    "scripts/check-browser-interactive-accessibility.mjs": "fa4df4f9b933c299d01621068d98a5f91a875e4f9049603e40b92058ae3bf253",
+    "artifacts/suggestion-accessibility-work/axe-core/package/axe.min.js": "20c09fe157a8a34a30e241aaa1fcdade657734f08ab379ecfbeb7d45cc46e878",
+    "tests/fixtures/native-docx/typography-review.docx": "cd42de4981421c46dff140c7a44a19ea398a0df24220ee3b2c65897849b777ed"
+  },
+  "baseline": [
+    {
+      "engine": "chromium",
+      "browserVersion": "151.0.7922.34",
+      "scenario": "comment-new",
+      "width": 1280,
+      "version": "4.14.0",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "label-content-name-mismatch",
+          "nodes": 2
+        }
+      ],
+      "errors": [],
+      "behaviorFailures": [
+        "Comment form has no accessible name",
+        "New comment trigger does not control its form",
+        "Escape does not close the comment form",
+        "Closing the comment form does not return focus to the trigger"
+      ],
+      "passed": false
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "151.0.7922.34",
+      "scenario": "comment-new",
+      "width": 390,
+      "version": "4.14.0",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "label-content-name-mismatch",
+          "nodes": 2
+        }
+      ],
+      "errors": [],
+      "behaviorFailures": [
+        "Comment form has no accessible name",
+        "New comment trigger does not control its form",
+        "Controls under 44 CSS pixels: [{\"label\":\"Format text\",\"width\":99.84375,\"height\":41.5},{\"label\":\"Cancel\",\"width\":71.984375,\"height\":41.5},{\"label\":\"React 👍 to comment by Mina Park\",\"width\":51.859375,\"height\":41.5},{\"label\":\"React ✅ to comment by Mina Park\",\"width\":51.859375,\"height\":41.5},{\"label\":\"Edit\",\"width\":55.796875,\"height\":41.5},{\"label\":\"Resolve\",\"width\":295,\"height\":41.5}]",
+        "Escape does not close the comment form",
+        "Closing the comment form does not return focus to the trigger"
+      ],
+      "passed": false
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "151.0.7922.34",
+      "scenario": "comment-reply",
+      "width": 1280,
+      "version": "4.14.0",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "label-content-name-mismatch",
+          "nodes": 2
+        }
+      ],
+      "errors": [],
+      "behaviorFailures": [
+        "Comment form has no accessible name",
+        "Typing in the comment field falls inside the discussion live region"
+      ],
+      "passed": false
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "151.0.7922.34",
+      "scenario": "comment-reply",
+      "width": 390,
+      "version": "4.14.0",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "label-content-name-mismatch",
+          "nodes": 2
+        }
+      ],
+      "errors": [],
+      "behaviorFailures": [
+        "Comment form has no accessible name",
+        "Typing in the comment field falls inside the discussion live region",
+        "Controls under 44 CSS pixels: [{\"label\":\"React 👍 to comment by Mina Park\",\"width\":51.859375,\"height\":41.5},{\"label\":\"React ✅ to comment by Mina Park\",\"width\":51.859375,\"height\":41.5},{\"label\":\"Edit\",\"width\":55.796875,\"height\":41.5},{\"label\":\"Bold\",\"width\":59.875,\"height\":41.5},{\"label\":\"Italic\",\"width\":60.78125,\"height\":41.5},{\"label\":\"Underline\",\"width\":89.71875,\"height\":41.5},{\"label\":\"Resolve\",\"width\":295,\"height\":41.5}]"
+      ],
+      "passed": false
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "151.0.7922.34",
+      "scenario": "comment-edit",
+      "width": 1280,
+      "version": "4.14.0",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "label-content-name-mismatch",
+          "nodes": 2
+        }
+      ],
+      "errors": [],
+      "behaviorFailures": [
+        "Comment form has no accessible name",
+        "Typing in the comment field falls inside the discussion live region",
+        "Escape does not close the comment form"
+      ],
+      "passed": false
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "151.0.7922.34",
+      "scenario": "comment-edit",
+      "width": 390,
+      "version": "4.14.0",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "label-content-name-mismatch",
+          "nodes": 2
+        }
+      ],
+      "errors": [],
+      "behaviorFailures": [
+        "Comment form has no accessible name",
+        "Typing in the comment field falls inside the discussion live region",
+        "Controls under 44 CSS pixels: [{\"label\":\"Bold\",\"width\":59.875,\"height\":41.5},{\"label\":\"Italic\",\"width\":60.78125,\"height\":41.5},{\"label\":\"Underline\",\"width\":89.71875,\"height\":41.5},{\"label\":\"Save\",\"width\":60.546875,\"height\":41.5},{\"label\":\"Cancel\",\"width\":71.984375,\"height\":41.5},{\"label\":\"React 👍 to comment by Mina Park\",\"width\":51.859375,\"height\":41.5},{\"label\":\"React ✅ to comment by Mina Park\",\"width\":51.859375,\"height\":41.5},{\"label\":\"Resolve\",\"width\":295,\"height\":41.5}]",
+        "Escape does not close the comment form"
+      ],
+      "passed": false
+    }
+  ],
+  "candidate": [
+    {
+      "engine": "chromium",
+      "browserVersion": "151.0.7922.34",
+      "scenario": "comment-new",
+      "width": 1280,
+      "version": "4.14.0",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "label-content-name-mismatch",
+          "nodes": 2
+        }
+      ],
+      "geometry": {
+        "coarse": false,
+        "minimum": 24,
+        "small": [],
+        "fits": true
+      },
+      "errors": [],
+      "behaviorFailures": [],
+      "passed": true
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "151.0.7922.34",
+      "scenario": "comment-new",
+      "width": 390,
+      "version": "4.14.0",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "label-content-name-mismatch",
+          "nodes": 2
+        }
+      ],
+      "geometry": {
+        "coarse": true,
+        "minimum": 44,
+        "small": [],
+        "fits": true
+      },
+      "errors": [],
+      "behaviorFailures": [],
+      "passed": true
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "151.0.7922.34",
+      "scenario": "comment-reply",
+      "width": 1280,
+      "version": "4.14.0",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "label-content-name-mismatch",
+          "nodes": 2
+        }
+      ],
+      "geometry": {
+        "coarse": false,
+        "minimum": 24,
+        "small": [],
+        "fits": true
+      },
+      "errors": [],
+      "behaviorFailures": [],
+      "passed": true
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "151.0.7922.34",
+      "scenario": "comment-reply",
+      "width": 390,
+      "version": "4.14.0",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "label-content-name-mismatch",
+          "nodes": 2
+        }
+      ],
+      "geometry": {
+        "coarse": true,
+        "minimum": 44,
+        "small": [],
+        "fits": true
+      },
+      "errors": [],
+      "behaviorFailures": [],
+      "passed": true
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "151.0.7922.34",
+      "scenario": "comment-edit",
+      "width": 1280,
+      "version": "4.14.0",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "label-content-name-mismatch",
+          "nodes": 2
+        }
+      ],
+      "geometry": {
+        "coarse": false,
+        "minimum": 24,
+        "small": [],
+        "fits": true
+      },
+      "errors": [],
+      "behaviorFailures": [],
+      "passed": true
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "151.0.7922.34",
+      "scenario": "comment-edit",
+      "width": 390,
+      "version": "4.14.0",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "label-content-name-mismatch",
+          "nodes": 2
+        }
+      ],
+      "geometry": {
+        "coarse": true,
+        "minimum": 44,
+        "small": [],
+        "fits": true
+      },
+      "errors": [],
+      "behaviorFailures": [],
+      "passed": true
+    },
+    {
+      "engine": "firefox",
+      "browserVersion": "153.0",
+      "scenario": "comment-new",
+      "width": 1280,
+      "version": "4.14.0",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "label-content-name-mismatch",
+          "nodes": 2
+        }
+      ],
+      "geometry": {
+        "coarse": false,
+        "minimum": 24,
+        "small": [],
+        "fits": true
+      },
+      "errors": [],
+      "behaviorFailures": [],
+      "passed": true
+    },
+    {
+      "engine": "firefox",
+      "browserVersion": "153.0",
+      "scenario": "comment-new",
+      "width": 390,
+      "version": "4.14.0",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "label-content-name-mismatch",
+          "nodes": 2
+        }
+      ],
+      "geometry": {
+        "coarse": true,
+        "minimum": 44,
+        "small": [],
+        "fits": true
+      },
+      "errors": [],
+      "behaviorFailures": [],
+      "passed": true
+    },
+    {
+      "engine": "firefox",
+      "browserVersion": "153.0",
+      "scenario": "comment-reply",
+      "width": 1280,
+      "version": "4.14.0",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "label-content-name-mismatch",
+          "nodes": 2
+        }
+      ],
+      "geometry": {
+        "coarse": false,
+        "minimum": 24,
+        "small": [],
+        "fits": true
+      },
+      "errors": [],
+      "behaviorFailures": [],
+      "passed": true
+    },
+    {
+      "engine": "firefox",
+      "browserVersion": "153.0",
+      "scenario": "comment-reply",
+      "width": 390,
+      "version": "4.14.0",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "label-content-name-mismatch",
+          "nodes": 2
+        }
+      ],
+      "geometry": {
+        "coarse": true,
+        "minimum": 44,
+        "small": [],
+        "fits": true
+      },
+      "errors": [],
+      "behaviorFailures": [],
+      "passed": true
+    },
+    {
+      "engine": "firefox",
+      "browserVersion": "153.0",
+      "scenario": "comment-edit",
+      "width": 1280,
+      "version": "4.14.0",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "label-content-name-mismatch",
+          "nodes": 2
+        }
+      ],
+      "geometry": {
+        "coarse": false,
+        "minimum": 24,
+        "small": [],
+        "fits": true
+      },
+      "errors": [],
+      "behaviorFailures": [],
+      "passed": true
+    },
+    {
+      "engine": "firefox",
+      "browserVersion": "153.0",
+      "scenario": "comment-edit",
+      "width": 390,
+      "version": "4.14.0",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "label-content-name-mismatch",
+          "nodes": 2
+        }
+      ],
+      "geometry": {
+        "coarse": true,
+        "minimum": 44,
+        "small": [],
+        "fits": true
+      },
+      "errors": [],
+      "behaviorFailures": [],
+      "passed": true
+    },
+    {
+      "engine": "webkit",
+      "browserVersion": "26.5",
+      "scenario": "comment-new",
+      "width": 1280,
+      "version": "4.14.0",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "label-content-name-mismatch",
+          "nodes": 2
+        }
+      ],
+      "geometry": {
+        "coarse": false,
+        "minimum": 24,
+        "small": [],
+        "fits": true
+      },
+      "errors": [],
+      "behaviorFailures": [],
+      "passed": true
+    },
+    {
+      "engine": "webkit",
+      "browserVersion": "26.5",
+      "scenario": "comment-new",
+      "width": 390,
+      "version": "4.14.0",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "label-content-name-mismatch",
+          "nodes": 2
+        }
+      ],
+      "geometry": {
+        "coarse": true,
+        "minimum": 44,
+        "small": [],
+        "fits": true
+      },
+      "errors": [],
+      "behaviorFailures": [],
+      "passed": true
+    },
+    {
+      "engine": "webkit",
+      "browserVersion": "26.5",
+      "scenario": "comment-reply",
+      "width": 1280,
+      "version": "4.14.0",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "label-content-name-mismatch",
+          "nodes": 2
+        }
+      ],
+      "geometry": {
+        "coarse": false,
+        "minimum": 24,
+        "small": [],
+        "fits": true
+      },
+      "errors": [],
+      "behaviorFailures": [],
+      "passed": true
+    },
+    {
+      "engine": "webkit",
+      "browserVersion": "26.5",
+      "scenario": "comment-reply",
+      "width": 390,
+      "version": "4.14.0",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "label-content-name-mismatch",
+          "nodes": 2
+        }
+      ],
+      "geometry": {
+        "coarse": true,
+        "minimum": 44,
+        "small": [],
+        "fits": true
+      },
+      "errors": [],
+      "behaviorFailures": [],
+      "passed": true
+    },
+    {
+      "engine": "webkit",
+      "browserVersion": "26.5",
+      "scenario": "comment-edit",
+      "width": 1280,
+      "version": "4.14.0",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "label-content-name-mismatch",
+          "nodes": 2
+        }
+      ],
+      "geometry": {
+        "coarse": false,
+        "minimum": 24,
+        "small": [],
+        "fits": true
+      },
+      "errors": [],
+      "behaviorFailures": [],
+      "passed": true
+    },
+    {
+      "engine": "webkit",
+      "browserVersion": "26.5",
+      "scenario": "comment-edit",
+      "width": 390,
+      "version": "4.14.0",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "label-content-name-mismatch",
+          "nodes": 2
+        }
+      ],
+      "geometry": {
+        "coarse": true,
+        "minimum": 44,
+        "small": [],
+        "fits": true
+      },
+      "errors": [],
+      "behaviorFailures": [],
+      "passed": true
+    }
+  ],
+  "labelContentReview": [
+    "<button type=\"button\" aria-label=\"React ✅ to comment by Mina Park\">✅</button>",
+    "<button type=\"button\" aria-label=\"React 👍 to comment by Mina Park\">👍</button>"
+  ],
+  "screenReaderOrPhysicalDeviceTesting": false,
+  "emptyReplyBaselineAfterInitialAccessibilityFixes": [
+    {
+      "engine": "chromium",
+      "browserVersion": "151.0.7922.34",
+      "scenario": "comment-reply",
+      "width": 1280,
+      "version": "4.14.0",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "label-content-name-mismatch",
+          "nodes": 2
+        }
+      ],
+      "geometry": {
+        "coarse": false,
+        "minimum": 24,
+        "small": [],
+        "fits": true
+      },
+      "errors": [],
+      "behaviorFailures": [
+        "Formatting cannot be enabled in an empty reply",
+        "The first text typed in an empty reply loses its chosen formatting"
+      ],
+      "passed": false
+    },
+    {
+      "engine": "chromium",
+      "browserVersion": "151.0.7922.34",
+      "scenario": "comment-reply",
+      "width": 390,
+      "version": "4.14.0",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "label-content-name-mismatch",
+          "nodes": 2
+        }
+      ],
+      "geometry": {
+        "coarse": true,
+        "minimum": 44,
+        "small": [],
+        "fits": true
+      },
+      "errors": [],
+      "behaviorFailures": [
+        "Formatting cannot be enabled in an empty reply",
+        "The first text typed in an empty reply loses its chosen formatting"
+      ],
+      "passed": false
+    }
+  ]
+}

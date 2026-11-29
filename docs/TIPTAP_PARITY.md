@@ -2281,6 +2281,26 @@ output directory and pinned axe-core bundle. Pass
 `suggestion-mention,suggestion-emoji,suggestion-slash,suggestion-empty`
 as the final two arguments. [Oracle setup](../scripts/prepare-accessibility-oracle.mjs).
 
+### Comment keyboard and touch controls — 2026-11-29
+
+The Conversion Lab audit reproduced missing form names, focus loss after
+Cancel, and touch targets under 44 CSS pixels. New-comment and edit forms now
+close with Escape and return focus to their buttons. Reopening a new comment
+keeps its draft. Formatted replies start with a caret inside the empty
+paragraph, so the first typed text uses the selected mark.
+
+All 18 comment states passed the scoped axe-core and interaction checks in
+Chromium, Firefox and WebKit at 1,280 pixels and at 390 pixels with a coarse
+pointer. Axe marked emoji reaction labels for manual review. Their accessible
+names contain the visible glyphs. Screen-reader and physical-device checks
+remain open. [Results and build fingerprints](../artifacts/comment-accessibility-20261129/summary.json).
+
+To reproduce, run `scripts/check-browser-interactive-accessibility.mjs` from
+the repository root with a local Vite origin, an output directory, the pinned
+axe-core bundle, `chromium,firefox,webkit` and
+`comment-new,comment-reply,comment-edit`. The audit opens the existing Word
+typography fixture through the Conversion Lab.
+
 Current audit status: the recorded 585-case desktop matrix finished with 568
 passes, 15 explicit capability skips and two failures: Firefox's comment-reader
 capture and WebKit's initial JSON-pane read before editor initialization (not

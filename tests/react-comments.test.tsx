@@ -120,6 +120,7 @@ describe('React comments surface', () => {
       await act(async () => root.render(<FountainComments editor={editor} onError={onError} />));
       const edit = [...mount.querySelectorAll('button')].find(button => button.textContent === 'Edit');
       await act(async () => edit?.click());
+      expect(field()).toBe(document.activeElement);
       await act(async () => setTextArea(field()!, 'Draft to retry'));
       await act(async () => { submit(); });
       expect(onError).toHaveBeenCalledWith(new Error('Could not save this edit'));
@@ -136,6 +137,7 @@ describe('React comments surface', () => {
       await act(async () => { submit(); });
       expect(store.snapshot[0].comments[0].content).toBe('Newer draft');
       expect(field()).toBeNull();
+      expect(document.activeElement).toBe([...mount.querySelectorAll('button')].find(button => button.textContent === 'Edit'));
       expect(mount.textContent).toContain('Newer draft');
     } finally {
       await act(async () => root.unmount());

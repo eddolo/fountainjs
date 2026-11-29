@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Improve review comment accessibility with named forms, Escape dismissal, focus restoration, and larger targets for touch. Apply chosen formatting from the first keystroke in an empty draft.
 - Keep supported typography inherited from named Word comment paragraph styles, including direct formatting overrides on individual runs.
 - Add formatting to new comments and replies. Keep newer drafts and formatting through delayed or failed submissions.
 - Edit supported formatted comments in place with a separate undo history, preserving their links, formatting, and native Word and Writer export.

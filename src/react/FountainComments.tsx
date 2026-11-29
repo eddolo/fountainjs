@@ -1,4 +1,4 @@
-import { createElement, Fragment, FormEvent, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
+import { createElement, Fragment, FormEvent, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import type { Editor, NodeJSON } from '../core';
 import {
   addComment,
@@ -22,7 +22,7 @@ import {
 } from '../comments';
 import { groupCommentRuns, nativeCommentHref } from '../comments/native-review';
 import { fontFamilyCSS, normalizeFontFamily, normalizeFontSize, normalizeTextStyleColor } from '../text-style/values';
-import { createRichCommentDraft, editableComment, RichCommentEditor, RichCommentFields, type RichCommentDraft } from './RichCommentEditor';
+import { createRichCommentDraft, dismissCommentOnEscape, editableComment, RichCommentEditor, RichCommentFields, type RichCommentDraft } from './RichCommentEditor';
 import { useFountainState } from './useFountain';
 import { reviewMessages, type FountainReviewLocalization } from './review-messages';
 import type { ReviewMessage } from '../locales/he/review';
@@ -108,13 +108,14 @@ function captureDraft(draft: CommentDraft | undefined) {
   return { content: document.toJSON(), matches: (current: CommentDraft | undefined) => current === draft && draft.state.doc === document };
 }
 
-function CommentComposer({ draft, fieldLabel, placeholder, submitLabel, pending, inputRef, className, change, submit, cancel, children, onError, t }: {
+function CommentComposer({ draft, fieldLabel, placeholder, submitLabel, pending, inputRef, id, className, change, submit, cancel, children, onError, t }: {
   draft: CommentDraft;
   fieldLabel: string;
   placeholder: string;
   submitLabel: string;
   pending: boolean;
   inputRef?: Ref<HTMLTextAreaElement>;
+  id?: string;
   className: string;
   change: (value: CommentDraft) => void;
   submit: () => void;
@@ -128,7 +129,8 @@ function CommentComposer({ draft, fieldLabel, placeholder, submitLabel, pending,
     {typeof draft === 'string' && actionButton(t('Format text'), () => change(createRichCommentDraft(draft)))}
     {cancel && actionButton(t('Cancel'), cancel)}
   </div>;
-  return <form className={className} onSubmit={event => { event.preventDefault(); submit(); }}>
+  return <form id={id} className={className} aria-label={fieldLabel} aria-live="off"
+    onSubmit={event => { event.preventDefault(); submit(); }} onKeyDown={event => dismissCommentOnEscape(event, cancel)}>
     {children}
     {typeof draft === 'string' ? <>
       <label>
@@ -174,11 +176,15 @@ function CommentBody({
   const plainDraft = typeof draft === 'string' ? draft : undefined;
   const editing = draft !== undefined;
   const editButton = useRef<HTMLButtonElement>(null);
+  const editInput = useRef<HTMLTextAreaElement>(null);
   const wasEditing = useRef(false);
+  const editingPlain = plainDraft !== undefined;
+  const closeDraft = () => changeDraft();
   useEffect(() => {
+    if (editingPlain) editInput.current?.focus();
     if (wasEditing.current && !editing) editButton.current?.focus();
     wasEditing.current = editing;
-  }, [editing]);
+  }, [editing, editingPlain]);
   const message = plainDraft?.trim();
   const run = commentRunner(onError);
   const save = async (event: FormEvent) => {
@@ -199,14 +205,15 @@ function CommentBody({
         save={document => updateComment(editor, thread.id, comment.id, document.toJSON())}
         close={() => changeDraft(undefined, richDraft)} />
       : plainDraft !== undefined
-      ? <form onSubmit={save}>
+      ? <form aria-label={t(rich ? 'Edit comment as plain text' : 'Edit comment')} aria-live="off"
+        onSubmit={save} onKeyDown={event => dismissCommentOnEscape(event, closeDraft)}>
         <label>
           <span>{t(rich ? 'Edit comment as plain text' : 'Edit comment')}</span>
-          <textarea dir="auto" value={plainDraft} onChange={(event) => changeDraft(event.currentTarget.value)} />
+          <textarea ref={editInput} dir="auto" value={plainDraft} onChange={(event) => changeDraft(event.currentTarget.value)} />
         </label>
         <div className="fountain-comments__actions">
           <button type="submit" disabled={pending || !message}>{t('Save')}</button>
-          {actionButton(t('Cancel'), () => changeDraft())}
+          {actionButton(t('Cancel'), closeDraft)}
         </div>
       </form>
       : <FountainCommentContent content={comment.content} />}
@@ -259,6 +266,8 @@ export function FountainComments({
   const postingReplies = useRef(new Set<string>());
   const updateComposer = (change: Partial<typeof composer>) => setComposer(current => ({ ...current, ...change }));
   const draftInput = useRef<HTMLTextAreaElement>(null);
+  const composerButton = useRef<HTMLButtonElement>(null);
+  const composerId = useId();
   useEffect(() => {
     if (creating) draftInput.current?.focus();
   }, [creating]);
@@ -273,6 +282,10 @@ export function FountainComments({
   const t = reviewMessages(translate);
   const label = title ?? t('Comments');
   const run = commentRunner(onError);
+  const dismissComposer = () => {
+    updateComposer({ open: false });
+    composerButton.current?.focus();
+  };
   const changeDraft = (key: string, value?: CommentDraft, previous?: CommentDraft) => {
     setDrafts(current => {
       if (previous !== undefined && current.get(key) !== previous) return current;
@@ -331,17 +344,19 @@ export function FountainComments({
           { count: threads.length, status: t(state.status) })}</span>
       </div>
       <button
+        ref={composerButton}
         type="button"
         disabled={!canComment(editor, 'create-thread')}
         aria-expanded={creating}
-        onClick={() => updateComposer({ open: !creating })}
+        aria-controls={creating ? composerId : undefined}
+        onClick={() => creating ? dismissComposer() : updateComposer({ open: true })}
       >{t('New comment')}</button>
     </header>
     {state.error ? <p className="fountain-comments__error" role="alert">{state.error.message}</p> : null}
-    {creating ? <CommentComposer className="fountain-comments__composer" draft={draft} inputRef={draftInput}
+    {creating ? <CommentComposer id={composerId} className="fountain-comments__composer" draft={draft} inputRef={draftInput}
       fieldLabel={t('New comment')} placeholder={t('Add context or feedback…')} submitLabel={t(posting ? 'Posting…' : 'Create thread')}
       pending={posting} change={value => updateComposer({ draft: value })} submit={submitThread}
-      cancel={() => updateComposer({ open: false })} onError={onError} t={t}>
+      cancel={dismissComposer} onError={onError} t={t}>
       <label>
         <span>{t('Comment target')}</span>
         <select value={target} onChange={(event) => updateComposer({ target: event.currentTarget.value as CommentThreadType })}>

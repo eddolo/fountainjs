@@ -134,6 +134,71 @@ for (const [name, route, readerName] of [
   for (const checkbox of await reader.getByRole('checkbox').all()) await expect(checkbox).toBeDisabled();
   return { surface: page, capture: reader };
 } });
+for (const mode of ['new', 'reply', 'edit']) {
+  scenarios.push({ name: `comment-${mode}`, route: '/conversion-lab.html', importsDocument: true,
+    async open(page, failures) {
+      await page.getByLabel('Choose documents').setInputFiles(path.resolve('tests/fixtures/native-docx/typography-review.docx'));
+      const panel = page.getByRole('complementary', { name: 'Word comments', exact: true });
+      const thread = panel.getByRole('region', { name: 'Thread by Mina Park' });
+      const trigger = mode === 'new' ? panel.getByRole('button', { name: 'New comment', exact: true })
+        : thread.getByRole('button', { name: mode === 'edit' ? 'Edit' : /inline stayed cold/i });
+      await trigger.focus();
+      await trigger.press('Enter');
+      const form = panel.locator(mode === 'new' ? '.fountain-comments__composer'
+        : mode === 'reply' ? '.fountain-comments__reply' : '.fountain-comments__rich-form');
+      if (mode === 'reply') {
+        const format = form.getByRole('button', { name: 'Format text', exact: true });
+        await format.focus();
+        await format.press('Enter');
+      }
+      const field = form.getByRole('textbox');
+      await expect(field).toBeVisible();
+      if (!await field.evaluate(element => element === document.activeElement)) failures.push('Keyboard opening leaves focus outside the comment field');
+      if (mode === 'reply') {
+        const italic = form.getByRole('button', { name: 'Italic', exact: true });
+        await italic.focus();
+        await italic.press('Enter');
+        if (await italic.getAttribute('aria-pressed') !== 'true') failures.push('Formatting cannot be enabled in an empty reply');
+        await expect(field).toBeFocused();
+        await page.keyboard.insertText('Checked with the lab.');
+        if (await field.locator('em').textContent({ timeout: 500 }).catch(() => '') !== 'Checked with the lab.')
+          failures.push('The first text typed in an empty reply loses its chosen formatting');
+      }
+      if (!await form.getAttribute('aria-label') && !await form.getAttribute('aria-labelledby')) failures.push('Comment form has no accessible name');
+      if (mode === 'new' && ((await trigger.getAttribute('aria-controls')) !== (await form.getAttribute('id')) || !await form.getAttribute('id')))
+        failures.push('New comment trigger does not control its form');
+      if (await field.evaluate(element => element.closest('[aria-live]')?.getAttribute('aria-live') === 'polite'))
+        failures.push('Typing in the comment field falls inside the discussion live region');
+      const geometry = await panel.evaluate(element => {
+        const coarse = matchMedia('(pointer: coarse)').matches;
+        const minimum = coarse ? 44 : 24;
+        const small = [...element.querySelectorAll('button:not(:disabled), select:not(:disabled)')]
+          .filter(target => target.checkVisibility())
+          .flatMap(target => {
+            const { width, height } = target.getBoundingClientRect();
+            return Math.min(width, height) >= minimum ? [] : [{ label: target.getAttribute('aria-label') ?? target.textContent.trim(), width, height }];
+          });
+        return { coarse, minimum, small, fits: element.scrollWidth <= element.clientWidth + 1 };
+      });
+      if (geometry.small.length) failures.push(`Controls under ${geometry.minimum} CSS pixels: ${JSON.stringify(geometry.small)}`);
+      if (!geometry.fits) failures.push('The comment panel clips horizontal content');
+      return { surface: page, capture: form, axeScope: '.fountain-comments', geometry, async close() {
+        if (mode === 'reply') return;
+        if (mode === 'new') await field.fill('Preserve this draft when I dismiss the composer.');
+        await field.press('Escape');
+        if (await form.count()) {
+          failures.push('Escape does not close the comment form');
+          await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+        }
+        if (!await trigger.evaluate(element => element === document.activeElement)) failures.push('Closing the comment form does not return focus to the trigger');
+        if (mode === 'new') {
+          await trigger.press('Enter');
+          await expect(field).toHaveValue('Preserve this draft when I dismiss the composer.');
+        }
+      } };
+    },
+  });
+}
 scenarios.push({ name: 'comment-saved-reader', route: '/demos/node-markdown.html', async open(page) {
   const workshop = page.getByRole('region', { name: 'HTML comment authoring workshop' });
   await workshop.getByRole('button', { name: 'Save comment Markdown and preview', exact: true }).click();
@@ -162,10 +227,11 @@ for (const engine of requested) {
     for (const scenario of selectedScenarios) for (const width of [1280, 390]) {
       const name = `${engine}-${scenario.name}-${width}`;
       const directory = path.join(output, name); await mkdir(directory, { recursive: true });
-      const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 720 }, recordVideo: { dir: directory } });
+      const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 720 },
+        hasTouch: width === 390 && scenario.importsDocument === true, recordVideo: { dir: directory } });
       await context.tracing.start({ screenshots: true, snapshots: true });
       const page = await context.newPage(); page.setDefaultTimeout(10000);
-      const errors = []; const behaviorFailures = []; let result; let failure;
+      const errors = []; const behaviorFailures = []; let result; let failure; let geometry;
       page.on('pageerror', error => errors.push(error.message));
       page.on('response', response => {
         if (response.status() >= 400 && new URL(response.url()).origin === origin.origin
@@ -173,8 +239,10 @@ for (const engine of requested) {
       });
       try {
         await page.goto(new URL(scenario.route, origin).href, { waitUntil: 'domcontentloaded' });
-        await page.locator('[contenteditable="true"]').first().waitFor();
-        const { surface, capture, close, sandbox } = await scenario.open(page, behaviorFailures);
+        if (!scenario.importsDocument) await page.locator('[contenteditable="true"]').first().waitFor();
+        const opened = await scenario.open(page, behaviorFailures);
+        const { surface, capture, close, sandbox, axeScope } = opened;
+        geometry = opened.geometry;
         if (!sandbox) await surface.evaluate(async () => {
           const deadline = performance.now() + 10000;
           for (;;) {
@@ -199,12 +267,12 @@ for (const engine of requested) {
             incomplete: [{ id: 'sandboxed-axe-coverage-unavailable', nodes: [metadata] }] };
         } else {
           await surface.evaluate(axeSource);
-          result = await surface.evaluate(tags => globalThis.axe.run(document, {
+          result = await surface.evaluate(({ tags, axeScope }) => globalThis.axe.run(axeScope ?? document, {
             runOnly: { type: 'tag', values: tags }, iframes: false,
-          }), tags);
+          }), { tags, axeScope });
         }
         await writeFile(path.join(directory, 'rules.json'), JSON.stringify({ ...result,
-          coverage: { scenario: scenario.name, route: scenario.route, nestedFrames: 'only explicitly selected saved reader', sandbox,
+          coverage: { scenario: scenario.name, route: scenario.route, axeScope, nestedFrames: 'only explicitly selected saved reader', sandbox,
             screenReaderCertification: false }, errors }, null, 2));
         await writeFile(path.join(directory, 'surface.aria.txt'), await surface.locator('body').ariaSnapshot());
         if (scenario.name.startsWith('panel-')) {
@@ -230,7 +298,7 @@ for (const engine of requested) {
         const item = { engine, browserVersion: browser.version(), scenario: scenario.name, width, version: result?.testEngine.version,
           violations: result?.violations.map(rule => ({ id: rule.id, nodes: rule.nodes.length })),
           incomplete: result?.incomplete.map(rule => ({ id: rule.id, nodes: rule.nodes.length })),
-          errors, behaviorFailures, failure, passed: !failure && !errors.length && !behaviorFailures.length && result?.violations.length === 0 };
+          geometry, errors, behaviorFailures, failure, passed: !failure && !errors.length && !behaviorFailures.length && result?.violations.length === 0 };
         summary.push(item); console.log(JSON.stringify(item));
         await writeFile(path.join(output, 'summary.json'), JSON.stringify(summary, null, 2));
       }

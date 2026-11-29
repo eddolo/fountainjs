@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import type { CommentContent } from '../comments';
-import { EditorState, Schema, isMarkActive, toggleMark, type Node } from '../core';
+import { EditorState, Schema, isMarkActive, selectionAtPosition, toggleMark, type Node } from '../core';
 import { em } from '../extensions/marks/em';
 import { fontFamily } from '../extensions/marks/font-family';
 import { fontSize } from '../extensions/marks/font-size';
@@ -40,10 +40,19 @@ export interface RichCommentDraft {
 export function createRichCommentDraft(content: Node | string): RichCommentDraft {
   const document = typeof content === 'string' ? schema.node('doc', {}, content.split(/\r\n?|\n/u)
     .map(line => schema.node('paragraph', {}, line ? [schema.text(line)] : []))) : content;
-  return { state: EditorState.create({ schema, doc: document, plugins: [historyPlugin] }), acknowledged: document, saving: false };
+  // Place the caret inside an empty opening paragraph so formatting can apply before the first keystroke.
+  const selection = document.child(0).childCount ? undefined : selectionAtPosition(document, 1);
+  return { state: EditorState.create({ schema, doc: document, selection, plugins: [historyPlugin] }), acknowledged: document, saving: false };
 }
 
 const formatting = [['Bold', 'strong'], ['Italic', 'em'], ['Underline', 'underline']] as const;
+
+export function dismissCommentOnEscape(event: KeyboardEvent, dismiss?: () => void) {
+  if (!dismiss || event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
+  event.preventDefault();
+  event.stopPropagation();
+  dismiss();
+}
 
 export function RichCommentFields({ draft, label, placeholder, onError, t, actions }: {
   draft: RichCommentDraft;
@@ -101,7 +110,8 @@ export function RichCommentEditor({ draft, pending, canSave, save, close, onErro
     finally { draft.saving = false; }
   }
 
-  return <form className="fountain-comments__rich-form" onSubmit={submit}>
+  return <form className="fountain-comments__rich-form" aria-label={t('Edit comment')} aria-live="off"
+    onSubmit={submit} onKeyDown={event => dismissCommentOnEscape(event, close)}>
     <RichCommentFields draft={draft} label={t('Edit comment')} onError={onError} t={t} actions={nonEmpty =>
       <div className="fountain-comments__actions">
         <button type="submit" disabled={pending || !canSave || !nonEmpty}>{t('Save')}</button>

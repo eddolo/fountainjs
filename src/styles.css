@@ -416,6 +416,10 @@
 
 .fountain-comments { display: flex; flex-direction: column; min-width: 280px; max-height: 760px; overflow: hidden; color: var(--fountain-ink); background: var(--fountain-surface); border: 1px solid var(--fountain-border); border-radius: 14px; font: 13px/1.5 ui-sans-serif, system-ui, sans-serif; }
 .fountain-comments button, .fountain-comments textarea, .fountain-comments select { font: inherit; }
+.fountain-comments button, .fountain-comments select { min-inline-size: 24px; min-block-size: 24px; }
+@media (pointer: coarse) {
+  .fountain-comments button, .fountain-comments select { min-inline-size: 44px; min-block-size: 44px; }
+}
 .fountain-comments button { color: var(--fountain-ink); background: var(--fountain-surface); border: 1px solid var(--fountain-border); border-radius: 7px; cursor: pointer; }
 .fountain-comments button:hover:not(:disabled), .fountain-comments button:focus-visible { color: var(--fountain-accent); border-color: var(--fountain-accent); }
 .fountain-comments button:disabled { cursor: not-allowed; opacity: .5; }

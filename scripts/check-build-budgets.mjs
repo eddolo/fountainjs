@@ -164,8 +164,9 @@ const limits = Object.freeze({
   'dist/comments.cjs': 25 * kibibyte,
   // The formatted comment editor measures 12,073 / 10,423 bytes.
   // Sharing it with thread and reply composers brings this to 13,157 / 11,464 bytes.
-  'dist/react-comments.js': 12.9375 * kibibyte,
-  'dist/react-comments.cjs': 11.25 * kibibyte,
+  // Naming and dismissing comment forms and retaining an empty draft caret measure 13,778 / 12,025 bytes.
+  'dist/react-comments.js': 13.5 * kibibyte,
+  'dist/react-comments.cjs': 11.8125 * kibibyte,
   // Review metadata, deterministic resolution, and the optional React review
   // panel are isolated entry points; applications that do not use suggestions
   // do not download either surface.
@@ -295,7 +296,8 @@ const limits = Object.freeze({
   // Mixed bullet/task and numbered-checkbox presentation adds 336 bytes,
   // including independent nested-item decoration. Measured 91,242 bytes;
   // a 320-byte ceiling increase retains 22 bytes of raw CSS headroom.
-  'dist/styles.css': 89.75 * kibibyte,
+  // Review form pointer target sizes bring the stylesheet to 92,027 bytes.
+  'dist/styles.css': 90 * kibibyte,
   // The aggregate includes every independently loadable surface. The optional
   // slash registry added about 10 KiB and contextual-menu core/React support
   // added about 9.5 KiB. Framework-neutral nested block controls add another
@@ -661,7 +663,8 @@ const limits = Object.freeze({
   // The formatted comment draft and editor total 1855.580 KiB.
   // Formatted comments and replies total 1856.639 KiB.
   // Word comment paragraph style projection totals 1857.188 KiB.
-  'all ESM runtime code': 1857.25 * kibibyte,
+  // Comment form accessibility totals 1857.794 KiB.
+  'all ESM runtime code': 1857.875 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -840,7 +843,8 @@ const limits = Object.freeze({
   // The formatted comment draft and editor total 1626.982 KiB.
   // Formatted comments and replies total 1627.999 KiB.
   // Word comment paragraph style projection totals 1628.491 KiB.
-  'all CommonJS runtime code': 1628.5625 * kibibyte,
+  // Comment form accessibility totals 1629.039 KiB.
+  'all CommonJS runtime code': 1629.125 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });
