@@ -460,8 +460,8 @@ profile and independent corpus before promising support. The local candidate
 can import [linear EPUB chapters and packaged raster images](EPUB.md) and export
 a multi-chapter reflowable book with cross-chapter links and heading navigation.
 [ODT import and export](ODT.md) cover editable Writer text, lists, supported
-tables, embedded raster images, basic paper geometry, and supported native
-formula objects. Broader book fidelity, full TeX documents, and advanced Writer
+tables, embedded raster images, basic paper geometry, native footnotes, and
+supported native formula objects. Broader book fidelity, full TeX documents, and advanced Writer
 layout remain open.
 
 Distinguish full TeX documents from equation blocks, PDF export from PDF structural

@@ -4,10 +4,11 @@ import { strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { exportLab, importLab, labImages, labSchema } from '../examples/react-app/src/conversion-lab';
 import { exportODT, importODT } from 'fountainjs-editor/odt';
-import type { Node } from 'fountainjs-editor';
+import { Schema, StarterKit, type Node } from 'fountainjs-editor';
 
 const fixture = new URL('./fixtures/native-odt/creek-monitoring.odt', import.meta.url);
 const writerFormulas = new URL('./fixtures/native-odt/sampling-variance.odt', import.meta.url);
+const writerNotes = new URL('./fixtures/native-odt/water-sampling-notes.odt', import.meta.url);
 const MIME = 'application/vnd.oasis.opendocument.text';
 const namespace = 'urn:oasis:names:tc:opendocument:xmlns:';
 
@@ -162,5 +163,39 @@ describe('ODT body interchange', () => {
     expect(find(result.document, 'math_block')).toHaveLength(0);
     expect(result.document.textContent).toContain('Working ratio');
     expect(result.issues).toContainEqual(expect.objectContaining({ code: 'odt-formula-unavailable', sourcePart: 'Object 2/content.xml' }));
+  });
+
+  it('keeps Writer footnote bodies, styling and repeated anchors linked through a native ODT round trip', () => {
+    const source = readFileSync(writerNotes);
+    const { document, issues } = importODT(source, labSchema);
+    expect(issues.some(issue => issue.code.startsWith('odt-footnote'))).toBe(false);
+    expect(find(document, 'footnote_reference').map(note => note.attrs.id)).toEqual(['ftn0', 'ftn1', 'ftn0']);
+    const definitions = find(document, 'footnote_definition');
+    expect(definitions.map(node => [node.attrs.id, node.childCount])).toEqual([['ftn0', 2], ['ftn1', 1]]);
+    expect(find(definitions[0]!, 'text').find(node => node.text === 'Field protocol.')?.marks.some(mark => mark.type.name === 'em')).toBe(true);
+    const definition = definitions[0]!;
+    const last = definition.child(1);
+    const editedNote = definition.copy([definition.child(0), last.copy([...last.content, labSchema.text(' Verified in Fountain.')])]);
+    const draft = document.copy(document.content.map(node => node === definition ? editedNote : node));
+    const exported = exportODT(draft);
+    const content = new TextDecoder().decode(unzipSync(exported.bytes)['content.xml']);
+    expect(content.match(/<text:note text:note-class="footnote"/g)).toHaveLength(2);
+    expect(content).toContain('<text:note-ref text:note-class="footnote" text:reference-format="text" text:ref-name="ftn0">1</text:note-ref>');
+    expect(content).toContain('Verified in Fountain.');
+    const reopened = importODT(exported.bytes, labSchema).document;
+    expect(find(reopened, 'footnote_reference').map(note => note.attrs.id)).toEqual(['ftn0', 'ftn1', 'ftn0']);
+    expect(find(reopened, 'footnote_definition')[0]?.child(1).textContent).toBe('Bottle blanks were kept on ice. Verified in Fountain.');
+    expect(() => exportODT(draft.copy(draft.content.filter(node => node !== editedNote)))).toThrow('Footnote reference ftn0 has no definition');
+    const flat = importODT(source, new Schema(StarterKit.schema));
+    expect(flat.document.textContent).toContain('Bottle blanks were kept on ice.');
+    expect(flat.issues).toContainEqual(expect.objectContaining({ code: 'odt-note-projected-as-text' }));
+  });
+
+  it('keeps unsupported endnote bodies and cached page reference values readable', () => {
+    const result = importODT(testODT(`<t:p>Main<t:note t:id="end" t:note-class="endnote"><t:note-citation>i</t:note-citation><t:note-body><t:p>Endnote text.</t:p></t:note-body></t:note>.</t:p>
+      <t:p>See page <t:note-ref t:note-class="endnote" t:reference-format="page" t:ref-name="end">4</t:note-ref>.</t:p>`), labSchema);
+    expect(find(result.document, 'footnote_definition')).toHaveLength(0);
+    expect(result.document.content.map(node => node.textContent)).toEqual(['Maini.', 'See page 4.', 'Endnote i', 'Endnote text.']);
+    expect(result.issues.map(issue => issue.code)).toEqual(expect.arrayContaining(['odt-note-projected-as-text', 'odt-note-field-projected-as-text']));
   });
 });

@@ -47,13 +47,35 @@ LibreOffice loaded both native formula objects. A second edit to 13/17 in Writer
 survived save and reopen. The original and exported pages were visually compared,
 and both packaged formula parts passed the [MathML 2 grammar](https://www.w3.org/Math/DTD/).
 
+## Footnotes
+
+Schemas with Fountain's Pages extension import Writer footnotes as editable
+body references linked to note definitions. Multi-paragraph notes retain
+supported formatting. A Writer number field can point to the same note from a
+second location. On export, the first reference creates the native Writer
+footnote and later references use number fields. Writer places the notes at the
+bottom of the page and numbers them in document order.
+
+Custom labels and numbering restart rules can be normalized. Endnotes, nested
+notes, and notes opened with a schema that omits the Pages extension remain
+readable as markers and note text. Page and other unsupported note reference
+fields keep their cached text. The conversion report identifies these changes.
+Reconnect orphan note definitions before exporting to Writer.
+
+The [footnote fixture](../tests/fixtures/native-odt/water-sampling-notes.odt)
+was authored in LibreOffice 24.2. The Conversion Lab browser check edits a
+two-paragraph note and reopens the ODT with both references still linked.
+LibreOffice reopened the download with two native notes and one cross-reference.
+A second edit in Writer survived save and reopen. The source and export were
+also compared visually.
+
 ## Format limits
 
 The adapter checks ZIP paths, archive and expansion sizes, XML structure and
 image types. Linked media stays inactive and encrypted files are rejected.
 The current export profile writes one page style. Keep the original for
-advanced page styles, other embedded objects, comments, note bodies, custom
-formula styling, and advanced numbering or fields. The Conversion Lab can also
+advanced page styles, other embedded objects, comments, custom formula
+styling, and advanced numbering or fields. The Conversion Lab can also
 export to Word.
 
 The [test document](../tests/fixtures/native-odt/creek-monitoring.odt) was

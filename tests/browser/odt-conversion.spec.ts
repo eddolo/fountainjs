@@ -74,3 +74,30 @@ test('edits a native Writer fraction and exports editable ODF math', async ({ pa
   await expect(preview.locator('[data-fountain-math="block"]')).toHaveAttribute('data-latex', latex);
   await expect(preview.locator('[data-fountain-math="inline"]')).toHaveAttribute('data-latex', String.raw`\sqrt{n}`);
 });
+
+test('edits a Writer footnote and keeps its second reference native', async ({ page }, info) => {
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles(resolve('tests/fixtures/native-odt/water-sampling-notes.odt'));
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: water-sampling-notes.odt', exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  const first = editor.locator('[data-fountain-footnote-definition="ftn0"]');
+  await expect(editor.locator('[data-fountain-footnote-reference="ftn0"]')).toHaveCount(2);
+  await expect(first.locator('em').filter({ hasText: 'Field protocol.' })).toBeVisible();
+  const body = first.locator('p').filter({ hasText: 'Bottle blanks were kept on ice.' });
+  await body.click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Verified in Fountain.');
+  await expect(body).toHaveText('Bottle blanks were kept on ice. Verified in Fountain.');
+  await first.screenshot({ path: info.outputPath('footnote-edited.png') });
+
+  const download = page.waitForEvent('download');
+  await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+  const path = info.outputPath('water-sampling-notes.edited.odt');
+  await (await download).saveAs(path);
+  const content = strFromU8(unzipSync(await readFile(path))['content.xml']!);
+  expect(content.match(/<text:note text:note-class="footnote"/g)).toHaveLength(2);
+  expect(content).toContain('<text:note-ref text:note-class="footnote" text:reference-format="text" text:ref-name="ftn0">1</text:note-ref>');
+  const preview = workspace.getByRole('textbox', { name: 'Reopened export preview', exact: true });
+  await expect(preview.locator('[data-fountain-footnote-reference="ftn0"]')).toHaveCount(2);
+  await expect(preview.locator('[data-fountain-footnote-definition="ftn0"]')).toContainText('Verified in Fountain.');
+});

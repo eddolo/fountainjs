@@ -14,6 +14,7 @@ import { isSafeURL } from '../core/url';
 import { xmlEscape } from '../docx/opc';
 import { rasterType } from '../docx/raster-type';
 import { writeMathML } from '../mathml/presentation';
+import { inspectFootnotes } from '../pages';
 import { FORMULA_MIME, MAX_FORMULA_BYTES, MAX_FORMULA_PARTS } from './formula';
 import { ARCHIVE_LIMIT, EXPANDED_LIMIT, MAX_PART, MIME, ODF, xmlPart } from './package';
 import { points } from './styles';
@@ -39,6 +40,10 @@ const family = (value: unknown) => typeof value === 'string' && /^[\p{L}\p{N} ._
 const pt = (value: number) => `${Math.round(value * 1000) / 1000}pt`;
 const physical = (value: unknown, maximum = 1500) => typeof value === 'number' && value >= 0 && value <= maximum ? pt(value) : undefined;
 const XML = '<?xml version="1.0" encoding="UTF-8"?>';
+const FOOTNOTE_STYLES = '<style:style style:name="Footnote" style:family="paragraph"><style:paragraph-properties fo:margin-left="17pt" fo:text-indent="-17pt"/><style:text-properties fo:font-size="10pt"/></style:style>'
+  + '<style:style style:name="FountainNoteNumber" style:family="text"/>'
+  + '<style:style style:name="FountainNoteAnchor" style:family="text"><style:text-properties style:text-position="super 58%"/></style:style>'
+  + '<text:notes-configuration text:note-class="footnote" text:citation-style-name="FountainNoteNumber" text:citation-body-style-name="FountainNoteAnchor" style:num-format="1" text:start-value="0" text:footnotes-position="page" text:start-numbering-at="document"/>';
 
 function attributes(values: Readonly<Record<string, XMLAttribute>>) {
   return Object.entries(values).map(([key, value]) => value === undefined ? '' : ` ${key}="${xmlEscape(value)}"`).join('');
@@ -66,6 +71,14 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
   const issues = new Map<string, ODTExportResult['issues'][number]>();
   const warn = (code: string, message: string) => issues.set(code, Object.freeze({ code, message }));
   warn('odt-generated-layout', 'The ODT uses a single generated page style. Editor history, revision state and advanced page layout are outside this export.');
+  const noteReport = inspectFootnotes(document);
+  const noteIssue = noteReport.issues[0];
+  if (noteIssue) throw new Error(`Cannot export ODT footnotes. ${noteIssue.detail}`);
+  if (noteReport.references.some(entry => ['footnote_definition', 'page_header', 'page_footer'].includes(document.child(entry.path[0]!).type.name))) {
+    throw new Error('ODT does not support footnote references inside a note, header or footer.');
+  }
+  const noteBodies = new Map(noteReport.definitions.map(entry => [entry.id, document.child(entry.path[0]!).content]));
+  const noteNumbers = new Map<string, number>();
   const styles = new Map<string, { name: string; xml: string }>();
   const listStyles = new Map<string, { name: string; xml: string }>();
   const media = new Map<string, { path: string; bytes: Uint8Array; type: string }>();
@@ -163,6 +176,18 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
       case 'hard_break': content = '<text:line-break/>'; break;
       case 'inline_image': return `<text:span>${image(node)}</text:span>`;
       case 'inline_math': return `<text:span>${formula(node, false)}</text:span>`;
+      case 'footnote_reference': {
+        const id = String(node.attrs.id);
+        const reference = xmlEscape(id.replace(invalidXMLCharacters, '\ufffd'));
+        if (node.marks.length) warn('odt-footnote-reference-mark-omitted', 'Writer uses its native style for footnote markers.');
+        const numbered = noteNumbers.get(id);
+        if (numbered !== undefined) {
+          return `<text:note-ref text:note-class="footnote" text:reference-format="text" text:ref-name="${reference}">${numbered}</text:note-ref>`;
+        }
+        const number = noteNumbers.size + 1;
+        noteNumbers.set(id, number);
+        return `<text:note text:note-class="footnote" text:id="${reference}"><text:note-citation>${number}</text:note-citation><text:note-body>${blocks(noteBodies.get(id)!, 0, true) || '<text:p text:style-name="Footnote"/>'}</text:note-body></text:note>`;
+      }
       default:
         warn('odt-inline-fallback', `Inline ${node.type.name} was reduced to readable text where available.`);
         return text(node.textContent);
@@ -204,7 +229,7 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
     return href ? `<text:a xlink:type="simple" xlink:href="${xmlEscape(href)}">${content}</text:a>` : content;
   }
 
-  function paragraph(content: string, node?: Node, pageBreak = false, indent = 0, monospace = false): string {
+  function paragraph(content: string, node?: Node, pageBreak = false, indent = 0, monospace = false, footnote = false): string {
     const savedLayout = node?.attrs.imageLayout ?? node?.attrs.layout;
     const layout = isParagraphLayout(savedLayout) ? savedLayout : undefined;
     const align = node?.attrs.align ?? (node?.type.name === 'math_block' ? 'center' : undefined);
@@ -225,7 +250,7 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
       'fo:font-family': monospace ? 'Liberation Mono' : family(layout?.fontFamily),
       'fo:font-size': physical(layout?.fontSize, 400),
     });
-    const name = style('paragraph', paragraphProperties + fontProperties, level ? `FountainHeading${level}` : undefined);
+    const name = style('paragraph', paragraphProperties + fontProperties, level ? `FountainHeading${level}` : footnote ? 'Footnote' : undefined);
     const attrs = attributes({ 'text:style-name': name || undefined, 'text:outline-level': level || undefined });
     const tag = level ? 'h' : 'p';
     return `<text:${tag}${attrs}>${content}</text:${tag}>`;
@@ -330,7 +355,7 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
     return `<table:table table:name="Table${tableName}"${tableStyle ? ` table:style-name="${tableStyle}"` : ''}>${columns}${leading}${rows.slice(headers).join('')}</table:table>`;
   }
 
-  function blocks(children: readonly Node[], indent = 0): string {
+  function blocks(children: readonly Node[], indent = 0, footnote = false): string {
     let body = '';
     let pageBreak = false;
     for (const node of children) {
@@ -353,7 +378,7 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
           }
         } else {
           const content = type === 'math_block' ? formula(node, true) : node.content.map(inline).join('');
-          body += paragraph(content, node, pageBreak, indent, type === 'code_block');
+          body += paragraph(content, node, pageBreak, indent, type === 'code_block', footnote && type === 'paragraph');
         }
         pageBreak = false;
         continue;
@@ -386,7 +411,8 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
   }
 
   const children = isAutomaticTrailingParagraph(document.content.at(-1)) ? document.content.slice(0, -1) : document.content;
-  const body = blocks(children) || '<text:p/>';
+  const body = blocks(children.filter(node => node.type.name !== 'footnote_definition')) || '<text:p/>';
+  if (noteNumbers.size !== noteBodies.size) throw new Error('ODT could not write a footnote anchor in an unsupported block.');
   const namespace = Object.fromEntries(Object.entries(ODF).filter(([prefix]) => prefix !== 'manifest')
     .map(([prefix, uri]) => [`xmlns:${prefix}`, uri]));
   const root = attributes({ ...namespace, 'office:version': '1.3' });
@@ -397,7 +423,7 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
     || Object.values(page).some(value => typeof value === 'number' && (value < 0 || value > 1500)))) {
     warn('odt-page-geometry-omitted', 'Page settings outside the supported paper and margin profile were omitted.');
   }
-  const stylePart = checkedPart(`${XML}<office:document-styles${root}><office:styles>${headings}${[...listStyles.values()].map(item => item.xml).join('')}</office:styles>${writePageLayout(page)}</office:document-styles>`);
+  const stylePart = checkedPart(`${XML}<office:document-styles${root}><office:styles>${headings}${[...listStyles.values()].map(item => item.xml).join('')}${noteBodies.size ? FOOTNOTE_STYLES : ''}</office:styles>${writePageLayout(page, noteBodies.size > 0)}</office:document-styles>`);
   const assets = [...media.values()];
   const files = [{ path: 'content.xml', bytes: content, type: 'text/xml' }, { path: 'styles.xml', bytes: stylePart, type: 'text/xml' }, ...assets,
     ...equations.map(item => ({ path: `${item.path}/content.xml`, bytes: item.bytes, type: 'text/xml' }))];

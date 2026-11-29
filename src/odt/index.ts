@@ -25,6 +25,7 @@ export interface ODTImportResult {
 const MAX_HTML = 2 * 1024 * 1024;
 const MAX_PLACED_MEDIA = 24 * 1024 * 1024;
 const raster = /^image\/(?:png|jpeg|gif|webp)$/;
+const portableNoteId = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
 const xmlText = (value: string) => xmlEscape(value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/gu, '\ufffd'));
 const textOnly = (node: XMLElement | undefined) => node?.children.filter((child): child is string => typeof child === 'string').join('').trim() ?? '';
 const htmlStyle = (rules: readonly string[]) => rules.length ? ` style="${xmlEscape(rules.join(';'))}"` : '';
@@ -117,10 +118,15 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
 
   const wantedImages = new Set<string>();
   const wantedFormulas = new Map<string, string>();
-  const pending = [text];
+  const footnoteTargets = new Map<string, XMLElement | null>();
+  const pending = [{ element: text, noteBody: false }];
   while (pending.length) {
-    const element = pending.pop()!;
+    const { element, noteBody } = pending.pop()!;
     const type = kind(element);
+    if (!noteBody && type === 'text:note' && attr(element, 'text', 'note-class') === 'footnote') {
+      const id = attr(element, 'text', 'id');
+      if (id) footnoteTargets.set(id, footnoteTargets.has(id) ? null : element);
+    }
     if (type === 'draw:image') {
       const path = resourcePath(attr(element, 'xlink', 'href') ?? '');
       if (path && declaredImages.has(path)) wantedImages.add(path);
@@ -129,7 +135,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
       const directory = formulaPath(element);
       if (directory && declaredFormulas.has(directory)) wantedFormulas.set(directory, `${directory}/content.xml`);
     }
-    for (const child of children(element)) pending.push(child);
+    for (const child of children(element)) pending.push({ element: child, noteBody: noteBody || type === 'text:note' });
   }
   if (wantedFormulas.size > MAX_FORMULA_PARTS) throw new RangeError('ODT exceeds the formula object limit.');
   const wantedParts = new Set([...wantedImages, ...wantedFormulas.values()]);
@@ -156,6 +162,65 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
     media.set(key, { url: dataURL(bytes, type), size: bytes.length });
   }
   if (declaredImages.size > media.size) warn('odt-archive-images-unrepresented', 'Some raster parts in the original archive were unused or could not be recovered.', 'META-INF/manifest.xml');
+
+  const hasFootnotes = Boolean(schema.nodes.footnote_reference && schema.nodes.footnote_definition);
+  const linkedNotes = new Map<XMLElement, { id: string; body: XMLElement }>();
+  const fallbackNotes = new Map<XMLElement, { label: string; body: XMLElement }>();
+  const seenNoteAnchors = new Set<XMLElement>();
+  let inNoteBody = false;
+  let nextNoteId = 1;
+  let reportedNoteNumbering = false;
+
+  function noteLink(note: XMLElement, body: XMLElement, label: string): string {
+    let entry = linkedNotes.get(note);
+    if (!entry) {
+      const nativeId = attr(note, 'text', 'id');
+      let id = nativeId && portableNoteId.test(nativeId) && footnoteTargets.get(nativeId) === note ? nativeId : '';
+      if (!id) {
+        do { id = `odt-note-${nextNoteId++}`; } while (footnoteTargets.has(id));
+        if (nativeId) warn('odt-footnote-id-normalized', 'An ambiguous or unsupported Writer note identifier was replaced.');
+      }
+      entry = { id, body };
+      linkedNotes.set(note, entry);
+    }
+    return `<sup data-fountain-footnote-reference="${entry.id}">${xmlText(label)}</sup>`;
+  }
+
+  function noteMarker(note: XMLElement, inherited: Appearance): string {
+    const citation = children(note, 'text:note-citation')[0];
+    const noteBody = children(note, 'text:note-body')[0];
+    const type = attr(note, 'text', 'note-class');
+    const label = textOnly(citation) || (type === 'endnote' ? '[Endnote]' : '[Footnote]');
+    if (noteBody && type === 'footnote' && hasFootnotes && !inNoteBody) {
+      seenNoteAnchors.add(note);
+      const reference = noteLink(note, noteBody, label);
+      if ((citation && attr(citation, 'text', 'label') !== undefined)
+        || (!reportedNoteNumbering && label !== String(linkedNotes.size))) {
+        reportedNoteNumbering = true;
+        warn('odt-footnote-numbering-normalized', 'Writer notes use Fountain’s document-wide decimal numbering. Custom labels or numbering were normalized.');
+      }
+      return reference;
+    }
+    if (noteBody) fallbackNotes.set(note, { label: `${type === 'endnote' ? 'Endnote' : 'Footnote'} ${label}`, body: noteBody });
+    warn('odt-note-projected-as-text', 'A note outside the editable footnote profile was kept as a marker with its readable body at the end.');
+    return formatted(xmlText(label), { ...inherited, position: 'super' });
+  }
+
+  function noteReference(reference: XMLElement, inherited: Appearance): string {
+    const label = textOnly(reference);
+    const nativeId = attr(reference, 'text', 'ref-name');
+    const note = nativeId && footnoteTargets.get(nativeId);
+    const noteBody = note && children(note, 'text:note-body')[0];
+    if (note && noteBody && hasFootnotes && !inNoteBody && attr(reference, 'text', 'note-class') === 'footnote'
+      && attr(reference, 'text', 'reference-format') === 'text') {
+      if (!seenNoteAnchors.has(note)) {
+        warn('odt-forward-footnote-reference', 'A footnote field precedes its note anchor. Native export places the note at the first reference.');
+      }
+      return noteLink(note, noteBody, label);
+    }
+    warn('odt-note-field-projected-as-text', 'A note field outside the supported number reference profile was kept as text.');
+    return formatted(xmlText(label), inherited);
+  }
 
   function drawing(frame: XMLElement, standalone: boolean, style?: Appearance): string {
     const imageNode = children(frame, 'draw:image')[0];
@@ -216,10 +281,8 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
         warn('odt-annotation-omitted', 'Comment annotations remain in the source ODT.');
         return '';
       }
-      if (type === 'text:note') {
-        warn('odt-note-omitted', 'A note reference was retained as text. The note body remains in the source.');
-        return formatted(xmlText(textOnly(children(child, 'text:note-citation')[0])), inherited);
-      }
+      if (type === 'text:note') return noteMarker(child, inherited);
+      if (type === 'text:note-ref') return noteReference(child, inherited);
       if (type === 'text:span' || type === 'text:a') {
         const appearance = { ...inherited, ...styles.resolve('text', attr(child, 'text', 'style-name')) };
         const label = inline(child, appearance);
@@ -350,7 +413,17 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
     }));
   }
 
-  const result = ServerHTMLImporter.parseWithReport(blocks(text), schema, { maxInputBytes: MAX_HTML });
+  const bodyMarkup = blocks(text);
+  inNoteBody = true;
+  const footnoteMarkup = boundedJoin(Array.from(linkedNotes.values(), ({ id, body }) =>
+    `<aside data-fountain-footnote-definition="${id}">${blocks(body) || '<p></p>'}</aside>`));
+  function* fallbackMarkup() {
+    for (const { label, body } of fallbackNotes.values()) {
+      yield `<p>${xmlText(label)}</p>`;
+      yield blocks(body);
+    }
+  }
+  const result = ServerHTMLImporter.parseWithReport(boundedJoin([bodyMarkup, footnoteMarkup, boundedJoin(fallbackMarkup())]), schema, { maxInputBytes: MAX_HTML });
   for (const issue of result.issues) warn(issue.code, issue.message);
   let placed = 0;
   const restore = (node: Node): Node => {

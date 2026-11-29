@@ -49,12 +49,14 @@ export function readPageLayout(
   return { unit: 'pt', ...settings, ...(orientation === 'portrait' || orientation === 'landscape' ? { orientation } : {}) };
 }
 
-export function writePageLayout(settings?: DocumentPageSettings): string {
+export function writePageLayout(settings?: DocumentPageSettings, footnotes = false): string {
   const values = settings && Object.entries(lengths).map(([key, attribute]) => {
     const value = settings[key as keyof typeof lengths];
     return value !== undefined && value >= 0 && value <= 1500
       ? ` fo:${attribute}="${xmlEscape(Math.round(value * 1000) / 1000)}pt"` : '';
   }).join('');
   const orientation = settings?.orientation ? ` style:print-orientation="${settings.orientation}"` : '';
-  return `<office:automatic-styles><style:page-layout style:name="FountainPaper"><style:page-layout-properties${values ?? ''}${orientation}/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="FountainPaper"/></office:master-styles>`;
+  const separator = footnotes ? '<style:footnote-sep style:width="0.5pt" style:distance-before-sep="3pt" style:distance-after-sep="3pt" style:line-style="solid" style:adjustment="left" style:rel-width="25%" style:color="#000000"/>' : '';
+  const properties = `<style:page-layout-properties${values ?? ''}${orientation}${separator ? `>${separator}</style:page-layout-properties>` : '/>'}`;
+  return `<office:automatic-styles><style:page-layout style:name="FountainPaper">${properties}</style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="FountainPaper"/></office:master-styles>`;
 }
