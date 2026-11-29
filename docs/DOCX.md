@@ -17,10 +17,11 @@ DOCX keeps direct replies as separate messages with their authors and dates, and
 stores the thread's resolved flag in `commentsExtended.xml`. A point marker at
 the parent range's end keeps each reply readable in readers that use body markers.
 Ambiguous links, nested conversations and replies with a different body range
-are reported and kept separate on import. ODT writes replies as author-labelled
-lines inside the native annotation. Archive state, reaction data, the identity
+are reported and kept separate on import. ODT also retains direct replies and
+resolved state in LibreOffice Writer. Archive state, reaction data, the identity
 and time of resolution, and rich comment body formatting remain outside the
-DOCX profile. [Word comment extension contract](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-docx/9660dacc-2ceb-4352-87d2-42ba1184f522).
+DOCX profile. [Writer comment profile](ODT.md#review-comments) ·
+[Word comment extension contract](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-docx/9660dacc-2ceb-4352-87d2-42ba1184f522).
 
 The browser journey opens a resolved thread, inserts text before its anchor,
 reopens the conversation, adds a reply and resolves it again. Both DOCX and ODT

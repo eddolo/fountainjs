@@ -12,6 +12,7 @@ const writerFormulas = new URL('./fixtures/native-odt/sampling-variance.odt', im
 const writerNotes = new URL('./fixtures/native-odt/water-sampling-notes.odt', import.meta.url);
 const writerHeaders = new URL('./fixtures/native-odt/field-journal.odt', import.meta.url);
 const writerComments = new URL('./fixtures/native-odt/field-review.odt', import.meta.url);
+const writerThreads = new URL('./fixtures/native-odt/thread-review.odt', import.meta.url);
 const writerRevisions = new URL('./fixtures/native-odt/sample-revisions.odt', import.meta.url);
 const MIME = 'application/vnd.oasis.opendocument.text';
 const namespace = 'urn:oasis:names:tc:opendocument:xmlns:';
@@ -21,7 +22,8 @@ function testODT(body: string, extraManifest = ''): Uint8Array {
     mimetype: [strToU8(MIME), { level: 0 }],
     'content.xml': strToU8(`<o:document-content xmlns:o="${namespace}office:1.0"
       xmlns:t="${namespace}text:1.0" xmlns:g="${namespace}drawing:1.0"
-      xmlns:table="${namespace}table:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:x="http://www.w3.org/1999/xlink"><o:body><o:text>${body}</o:text></o:body></o:document-content>`),
+      xmlns:table="${namespace}table:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:x="http://www.w3.org/1999/xlink"
+      xmlns:writer="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"><o:body><o:text>${body}</o:text></o:body></o:document-content>`),
     'META-INF/manifest.xml': strToU8(`<m:manifest xmlns:m="${namespace}manifest:1.0">
       <m:file-entry m:full-path="/" m:media-type="${MIME}"/>
       <m:file-entry m:full-path="content.xml" m:media-type="text/xml"/>${extraManifest}</m:manifest>`),
@@ -317,6 +319,41 @@ describe('ODT body interchange', () => {
     expect(output.comments[0]?.anchor).toMatchObject({ status: 'attached', quote: 'first\nsecond' });
     const reopened = importODT(exportODT(output.document, { comments: output.comments }).bytes, labSchema);
     expect(reopened.comments[0]?.anchor.quote).toBe('first\nsecond');
+  });
+
+  it('keeps a resolved Writer conversation, named reply and independent point through DOCX and ODT', () => {
+    const source = importODT(readFileSync(writerThreads), labSchema);
+    const expected = [
+      { author: { name: 'Mina Park' }, resolved: true, anchor: { status: 'attached', quote: 'stayed cold' },
+        comments: [
+          { author: { name: 'Mina Park' }, createdAt: '2026-09-12T10:30:00.000Z' },
+          { author: { name: 'Nora Chen' }, content: 'Temperature log attached.', createdAt: '2026-09-12T10:45:00.000Z' },
+        ] },
+      { author: { name: 'Ada Rivera' }, resolved: false, anchor: { status: 'attached', quote: '' },
+        comments: [{ content: 'Confirm the count.' }] },
+    ];
+    expect(source.comments).toMatchObject(expected);
+    expect(source.issues).not.toContainEqual(expect.objectContaining({ code: 'odt-comment-thread-unbound' }));
+    for (const format of ['odt', 'docx'] as const) {
+      const file = exportLab(source.document, format, undefined, undefined, { comments: source.comments });
+      const reopened = importLab(file.bytes, format);
+      expect(reopened.comments).toMatchObject(expected);
+      expect(reopened.document.textContent).toBe(source.document.textContent);
+    }
+  });
+
+  it('keeps conflicting Writer reply links separate and binds only the matching parent and point', () => {
+    const source = testODT('<t:p><o:annotation o:name="r" writer:resolved="1"><t:p>Root.</t:p></o:annotation>'
+      + 'First<o:annotation-end o:name="r"/><o:annotation writer:parent-name="r"><t:p>Correct reply.</t:p></o:annotation>'
+      + ' <o:annotation o:name="s" writer:parent-name="r"><t:p>Different range.</t:p></o:annotation>'
+      + 'second<o:annotation-end o:name="s"/><o:annotation writer:parent-name="missing"><t:p>Missing parent.</t:p></o:annotation></t:p>');
+    const result = importODT(source, labSchema);
+    expect(result.comments.map(thread => [thread.anchor.quote, thread.resolved, thread.comments.map(message => message.content)])).toEqual([
+      ['First', true, ['Root.', 'Correct reply.']],
+      ['second', false, ['Different range.']],
+      ['', false, ['Missing parent.']],
+    ]);
+    expect(result.issues).toContainEqual(expect.objectContaining({ code: 'odt-comment-thread-unbound' }));
   });
 
   it('writes an annotation only at the selected occurrence of a reused immutable leaf', () => {

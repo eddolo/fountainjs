@@ -440,7 +440,7 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
   const revisions = writeRevisions(document, mainStory, warn);
   const body = blocks(mainStory, 0, false, true) || '<text:p/>';
   if (noteNumbers.size !== noteBodies.size) throw new Error('ODT could not write a footnote anchor in an unsupported block.');
-  const namespace = Object.fromEntries(Object.entries(ODF).filter(([prefix]) => prefix !== 'manifest')
+  const namespace = Object.fromEntries(Object.entries(ODF).filter(([prefix]) => prefix !== 'manifest' && (prefix !== 'loext' || annotations.extended))
     .map(([prefix, uri]) => [`xmlns:${prefix}`, uri]));
   const root = attributes({ ...namespace, 'office:version': '1.3' });
   const content = checkedPart(`${XML}<office:document-content${root}><office:automatic-styles>${[...styles.values()].map(item => item.xml).join('')}</office:automatic-styles><office:body><office:text>${revisions.registry()}${body}</office:text></office:body></office:document-content>`);

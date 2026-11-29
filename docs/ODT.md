@@ -101,16 +101,26 @@ The Conversion Lab does this with an in-memory store per ODT draft.
 Attached text ranges and cursor comments become native Writer annotations.
 The adapter retains their readable text, authors and available dates. When an
 anchor cannot be determined, the comment remains unplaced in the review
-store. Reply text is folded into the native annotation. Thread state, reactions,
-and rich comment formatting are outside this profile. Dates without a time zone
-are interpreted as UTC. The panel hides unavailable dates. Conversion Lab DOCX
-exports also carry supported attached comments. The lab reports when
-comments remain with the draft during other exports.
+store. Direct replies and the resolved flag use LibreOffice's annotation
+extensions. Readers without these extensions can still read each message as a
+separate annotation. Ambiguous links and replies with conflicting body anchors
+remain separate. Archive state, reactions, who resolved the thread and when,
+and rich comment formatting are outside this profile. Dates without a time
+zone are interpreted as UTC. The panel hides unavailable dates. Conversion Lab
+DOCX exports also carry supported attached comments and threads. The lab reports
+when comments remain with the draft during other exports.
 
 The [Writer review fixture](../tests/fixtures/native-odt/field-review.odt)
 contains a range comment and a point comment. The browser inserts text before
 the range, checks the highlight and downloads the ODT. Writer reopens the two
 native annotations and saves an additional edit to the ranged comment.
+
+The [Writer thread fixture](../tests/fixtures/native-odt/thread-review.odt)
+contains a resolved range with a named reply and a separate point annotation.
+In the Conversion Lab, edit the document before the range, reopen the
+conversation, add a reply and resolve it again. The DOCX and ODT exports reopen
+with both replies and the moved anchor. In LibreOffice Writer, reopen the thread
+in the exported ODT and save to persist that change.
 
 ## Tracked text edits
 

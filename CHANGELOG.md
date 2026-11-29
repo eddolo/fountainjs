@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep direct Writer comment replies, their authors and dates, and resolved threads through ODT import, export, and Word conversion.
 - Keep direct Word comment replies, their authors and dates, and resolved threads through DOCX import and export.
 - Retain supported Word row additions and deletions as pending DOCX review decisions. Ordinary imports omit deleted rows.
 - Retain supported Word run-formatting revisions as pending DOCX review decisions, including the earlier marks for rejection.

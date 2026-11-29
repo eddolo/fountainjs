@@ -1,5 +1,5 @@
 import type { CommentAuthor, CommentThread } from '../comments';
-import { nativeCommentDateMissing, nativeCommentText, nativeReviewThread, nativeTextAnchor, reviewDate } from '../comments/native-review';
+import { mergeNativeReviewThreads, nativeCommentDateMissing, nativeCommentText, nativeReviewThread, nativeTextAnchor, reviewDate } from '../comments/native-review';
 import type { Node } from '../core/schema';
 import { positionToTextPoint, textPointToPosition } from '../core/transaction/mapping';
 import { xmlEscape } from '../docx/opc';
@@ -36,7 +36,10 @@ function reviewParagraphs(node: XMLElement): string[] {
  * projection. Choose a character absent from the parsed source and remove all
  * markers before giving the caller the document or any structural positions. */
 export function readAnnotations(roots: readonly XMLElement[], warn: Warn) {
-  type Entry = { id: string; author: CommentAuthor; content: string; date?: string; start?: number; end?: number };
+  type Entry = {
+    index: number; name?: string; parentName?: string; resolved?: string;
+    author: CommentAuthor; content: string; date?: string; start?: number; end?: number;
+  };
   let nextMarker = 0;
   const entries: Entry[] = [];
   const authors = new Map<string, CommentAuthor>();
@@ -76,7 +79,11 @@ export function readAnnotations(roots: readonly XMLElement[], warn: Warn) {
     if (!text.trim()) warn('odt-comment-empty', 'An annotation with no readable body was represented by a label.');
     if (text.length > 100_000) throw new RangeError('A Writer comment exceeds the editable text limit.');
     const boundary = canAnchor ? marker() : { value: '', index: undefined };
-    const entry: Entry = { id: `odt-comment-${entries.length + 1}`, author, content: text.trim() ? text : '[Empty Writer annotation]', date, start: boundary.index };
+    const entry: Entry = {
+      index: entries.length, name, parentName: attr(node, 'loext', 'parent-name'),
+      resolved: attr(node, 'loext', 'resolved'), author,
+      content: text.trim() ? text : '[Empty Writer annotation]', date, start: boundary.index,
+    };
     entries.push(entry);
     if (name) {
       if (named.has(name)) {
@@ -126,9 +133,21 @@ export function readAnnotations(roots: readonly XMLElement[], warn: Warn) {
       const end = entry.end === undefined ? start : boundaries.get(entry.end);
       const anchor = nativeTextAnchor(text, start, end);
       if (!anchor) warn('odt-comment-unplaced', 'A Writer comment body was kept without attaching it to a different location.');
-      return nativeReviewThread(entry.id, entry.author, entry.content, entry.date, anchor);
+      return nativeReviewThread(`odt-comment-${entry.index + 1}`, entry.author, entry.content, entry.date, anchor);
     });
-    return { document, comments: Object.freeze(comments) };
+    const unbound = () => warn('odt-comment-thread-unbound',
+      'Some Writer reply links or resolution state could not be bound to unique comments. The affected comment bodies remain separate.');
+    const links = entries.map(({ name, parentName, resolved }) => {
+      if (parentName === undefined && resolved === undefined) return;
+      const parent = parentName === undefined ? undefined : named.get(parentName)?.index;
+      if ((name && named.get(name) === null) || (parentName !== undefined && parent === undefined)
+        || (resolved !== undefined && !/^(?:true|false|1|0)$/u.test(resolved))) {
+        unbound();
+        return null;
+      }
+      return { parent, resolved: resolved === 'true' || resolved === '1' };
+    });
+    return { document, comments: mergeNativeReviewThreads(comments, links, () => true, unbound) };
   }
   return { capture, finish };
 }
@@ -146,7 +165,10 @@ export function writeAnnotations(document: Node, threads: readonly CommentThread
   const groups = new Map<string, AnnotationMarker[]>();
   const leaves = new WeakMap<Node, readonly AnnotationMarker[]>();
   const emitted = new Set<AnnotationMarker>();
-  if (threads.length > limit) throw new RangeError('ODT exceeds the supported Writer comment limit.');
+  if (threads.reduce((count, thread) => count + thread.comments.length, 0) > limit) {
+    throw new RangeError('ODT exceeds the supported Writer comment limit.');
+  }
+  let extended = false;
   const paragraph = (value: string) => `<text:p>${escape(value.replace(invalidXML, '\ufffd'))}</text:p>`;
   for (const [index, thread] of threads.entries()) {
     const { anchor } = thread;
@@ -165,26 +187,31 @@ export function writeAnnotations(document: Node, threads: readonly CommentThread
       warn('odt-comment-not-exported', 'A comment without a supported attached text range remains in the review store.');
       continue;
     }
-    if (thread.resolved || thread.archived || thread.comments.length > 1 || thread.comments.some(message => message.reactions.length)) {
-      warn('odt-comment-thread-projected', 'Writer export stores the discussion as one plain annotation. Replies retain their text and authors. Thread status and reactions stay in the review store.');
+    if (thread.archived || thread.resolvedAt || thread.resolvedBy || thread.comments.some(message => message.reactions.length)) {
+      warn('odt-comment-thread-projected', 'Archive state, reactions and the identity and time of resolution stay in the review store.');
     }
+    extended ||= thread.resolved || thread.comments.length > 1;
     const name = `FountainAnnotation${index + 1}`;
-    const first = thread.comments[0]!;
-    const date = nativeCommentDateMissing(first) ? undefined : reviewDate(first.createdAt);
-    const content = thread.comments.map((message, messageIndex) => {
+    const [root, ...replies] = thread.comments.map((message, messageIndex) => {
       const value = nativeCommentText(message, document.type.schema, () =>
         warn('odt-comment-format-projected', 'Rich comment formatting was converted to readable text.'));
-      const prefix = messageIndex ? `${message.author.name}: ` : '';
-      return (prefix + value).replace(/\r\n?/gu, '\n').split('\n').map(paragraph).join('');
-    }).join('');
+      if (value.length > 100_000) throw new RangeError('A Writer comment exceeds the editable text limit.');
+      const content = value.replace(/\r\n?/gu, '\n').split('\n').map(paragraph).join('');
+      const date = nativeCommentDateMissing(message) ? undefined : reviewDate(message.createdAt);
+      const author = xmlEscape(message.author.name.replace(invalidXML, '\ufffd'));
+      const identity = messageIndex ? `loext:parent-name="${name}"` : `office:name="${name}"`;
+      const resolved = !messageIndex && thread.resolved ? ' loext:resolved="true"' : '';
+      return `<office:annotation ${identity}${resolved}><dc:creator>${author}</dc:creator>${date ? `<dc:date>${date}</dc:date>` : ''}${content}</office:annotation>`;
+    });
     const add = (point: typeof start, marker: AnnotationMarker) => {
       const key = point.path.join('.');
       let list = groups.get(key);
       if (!list) groups.set(key, list = []);
       list.push(marker);
     };
-    add(start, { offset: start.offset, xml: `<office:annotation office:name="${name}"><dc:creator>${xmlEscape(first.author.name.replace(invalidXML, '\ufffd'))}</dc:creator>${date ? `<dc:date>${date}</dc:date>` : ''}${content}</office:annotation>` });
-    if (to !== from) add(end, { offset: end.offset, xml: `<office:annotation-end office:name="${name}"/>`, end: true });
+    const replyXML = replies.join('');
+    add(start, { offset: start.offset, xml: to === from ? root! + replyXML : root! });
+    if (to !== from) add(end, { offset: end.offset, xml: `<office:annotation-end office:name="${name}"/>${replyXML}`, end: true });
   }
   function bind(node: Node, path: string): Node {
     if (node.isText) {
@@ -198,6 +225,7 @@ export function writeAnnotations(document: Node, threads: readonly CommentThread
     return content.every((child, index) => child === node.content[index]) ? node : node.copy(content);
   }
   return {
+    extended,
     document: groups.size ? bind(document, '') : document,
     inline(node: Node, render: (node: Node) => string): string | undefined {
       const found = leaves.get(node);

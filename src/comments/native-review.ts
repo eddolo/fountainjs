@@ -31,6 +31,53 @@ export function nativeReviewThread(id: string, author: CommentAuthor, content: s
     author, comments: Object.freeze([message]), resolved: false, archived: false, createdAt, updatedAt: createdAt, revision: 1 });
 }
 
+export interface NativeThreadLink {
+  readonly parent?: number;
+  readonly resolved: boolean;
+}
+
+/** Native Word and Writer files store direct replies as separate annotations.
+ * A reply with a conflicting body anchor keeps its own conversation. */
+export function mergeNativeReviewThreads(
+  threads: readonly CommentThread[],
+  links: readonly (NativeThreadLink | null | undefined)[],
+  isAnchored: (index: number) => boolean,
+  warn: () => void,
+): readonly CommentThread[] {
+  const replies = new Map<number, CommentThread[]>();
+  const attached = new Set<number>();
+  for (const [index, link] of links.entries()) {
+    const parent = link?.parent;
+    if (parent === undefined) continue;
+    if (parent === index || !threads[parent] || links[parent] === null || links[parent]?.parent !== undefined) {
+      warn();
+      continue;
+    }
+    const reply = threads[index]!.anchor;
+    const root = threads[parent]!.anchor;
+    const coincident = reply.status === 'attached' && root.status === 'attached' && reply.to === root.to
+      && (reply.from === root.from || reply.from === root.to);
+    if (isAnchored(index) && !coincident) {
+      warn();
+      continue;
+    }
+    let children = replies.get(parent);
+    if (!children) replies.set(parent, children = []);
+    children.push(threads[index]!);
+    attached.add(index);
+  }
+  return Object.freeze(threads.flatMap((thread, index) => {
+    if (attached.has(index)) return [];
+    const link = links[index];
+    const children = replies.get(index) ?? [];
+    const resolved = link?.parent === undefined && link?.resolved === true;
+    if (!resolved && !children.length) return [thread];
+    const comments = [thread.comments[0]!, ...children.map(reply => reply.comments[0]!)];
+    const updatedAt = comments.reduce((latest, message) => message.createdAt > latest ? message.createdAt : latest, thread.createdAt);
+    return [Object.freeze({ ...thread, comments: Object.freeze(comments), resolved, updatedAt })];
+  }));
+}
+
 export function nativeCommentText(message: CommentMessage, schema: Schema, reportProjection: () => void): string {
   if (typeof message.content === 'string') return message.content;
   reportProjection();

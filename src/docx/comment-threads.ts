@@ -1,4 +1,5 @@
 import type { CommentThread } from '../comments';
+import { mergeNativeReviewThreads } from '../comments/native-review';
 import type { DOCXIssue } from './index';
 import { expandedXMLName, qualifiedAttribute } from './xml-names';
 import type { XMLElement } from './xml-types';
@@ -46,37 +47,13 @@ export function readWordCommentThreads(source: ExtraPart, paragraphs: readonly (
       warn();
     } else extras.set(id, { parent, resolved: done === '1' || done === 'true' || done === 'on' });
   }
-  return (threads: readonly CommentThread[], anchored: ReadonlySet<number>): readonly CommentThread[] => {
-    const replies = new Map<number, CommentThread[]>();
-    const attached = new Set<number>();
-    for (const [index, id] of paragraphs.entries()) {
-      const link = id && extras.get(id);
-      if (!link || !link.parent) continue;
-      const parent = owners.get(link.parent);
-      const extra = extras.get(link.parent);
-      if (parent === undefined || extra === null || extra?.parent) { warn(); continue; }
-      const reply = threads[index]!.anchor;
-      const root = threads[parent]!.anchor;
-      const coincident = reply.status === 'attached' && root.status === 'attached' && reply.to === root.to
-        && (reply.from === root.from || reply.from === root.to);
-      // A legacy point marker at the root's end keeps replies visible in
-      // older readers. A different body range must stay independent.
-      if (anchored.has(index) && !coincident) { warn(); continue; }
-      let children = replies.get(parent);
-      if (!children) replies.set(parent, children = []);
-      children.push(threads[index]!);
-      attached.add(index);
-    }
-    return Object.freeze(threads.flatMap((thread, index) => {
-      if (attached.has(index)) return [];
-      const id = paragraphs[index];
-      const extra = id && extras.get(id);
-      const children = replies.get(index) ?? [];
-      const resolved = Boolean(extra && !extra.parent && extra.resolved);
-      if (!resolved && !children.length) return [thread];
-      const comments = [thread.comments[0]!, ...children.map(reply => reply.comments[0]!)];
-      const updatedAt = comments.reduce((latest, message) => message.createdAt > latest ? message.createdAt : latest, thread.createdAt);
-      return [Object.freeze({ ...thread, comments: Object.freeze(comments), resolved, updatedAt })];
-    }));
-  };
+  const links = paragraphs.map(id => {
+    const extra = id ? extras.get(id) : undefined;
+    if (!extra?.parent) return extra && { resolved: extra.resolved };
+    const parent = owners.get(extra.parent);
+    if (parent === undefined) { warn(); return null; }
+    return { parent, resolved: extra.resolved };
+  });
+  return (threads: readonly CommentThread[], anchored: ReadonlySet<number>) =>
+    mergeNativeReviewThreads(threads, links, index => anchored.has(index), warn);
 }
