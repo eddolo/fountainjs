@@ -45,8 +45,8 @@ an attached Word comment before exporting the affected range.
 
 A schema without tracked changes still imports the current text of supported
 inline edits, with warnings. Moves are projected to their destination. Nested
-or complex revisions, changes to paragraph marks, formatting revisions, table
-structure and non-body stories remain outside native review fidelity.
+or complex revisions, changes to paragraph marks, table structure and non-body
+stories remain outside native review fidelity.
 
 The [DOCX revision fixture](../tests/fixtures/native-docx/sample-revisions.docx)
 was saved by LibreOffice with one bold insertion and one deletion. The browser
@@ -54,6 +54,26 @@ rejects a deletion, undoes that decision, changes body text and reopens both
 office exports. LibreOffice reopens the DOCX and saves distinct accepted and
 rejected versions. [WordprocessingML insertion](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.insertedrun)
 and [deletion text](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.deletedtext).
+
+### Formatting decisions
+
+Supported native changes to text-run properties also stay pending in DOCX.
+Fountain resolves the previous and current marks through the same paragraph,
+character and table style context. Rejecting restores the earlier marks across
+the reviewed text. Accepting keeps the current marks. The supported direct
+properties include bold, italic, single underline and strike, sub/superscript,
+explicit color, named highlights and compatible physical font declarations.
+Runs with changes outside the supported profile open with their current
+formatting and a conversion issue. This covers independent text-run changes.
+Nested decisions, paragraph and table formatting, changed style bindings and
+hyperlink edits remain outside the profile. Resolve pending formatting edits
+before ODT export or keep them reviewable in DOCX or Fountain JSON.
+
+The [formatting fixture](../tests/fixtures/native-docx/format-review.docx) was
+authored in LibreOffice. It tracks the addition of bold to an italic phrase.
+Both Fountain and LibreOffice verify that rejection removes bold while keeping
+italic. Word export writes the complete previous property set as a native
+run-formatting revision. [Open XML run properties change](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.runpropertieschange).
 
 ## Editable charts
 

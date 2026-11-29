@@ -627,7 +627,7 @@ const limits = Object.freeze({
   // Writer footnotes and repeated reference support total 1,824,061 ESM bytes.
   // Writer master-page templates and page fields total 1,827,936 ESM bytes.
   // Writer annotation round trips and timestamp presentation total 1,834,975 ESM bytes.
-  'all ESM runtime code': 1812.75 * kibibyte,
+  'all ESM runtime code': 1816.5 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -791,7 +791,7 @@ const limits = Object.freeze({
   // Writer footnotes and repeated reference support total 1,598,147 CommonJS bytes.
   // Writer master-page templates and page fields total 1,601,775 CommonJS bytes.
   // Writer annotation round trips and timestamp presentation total 1,608,109 CommonJS bytes.
-  'all CommonJS runtime code': 1589.5 * kibibyte,
+  'all CommonJS runtime code': 1592.75 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

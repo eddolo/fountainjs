@@ -9,6 +9,7 @@ import { findTrackedSuggestions, resolveTrackedDocument } from 'fountainjs-edito
 import { labSchema } from '../examples/react-app/src/conversion-lab';
 
 const source = () => readFileSync(new URL('./fixtures/native-docx/sample-revisions.docx', import.meta.url));
+const formattingSource = () => readFileSync(new URL('./fixtures/native-docx/format-review.docx', import.meta.url));
 const word = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 function withBody(content: string) {
@@ -16,6 +17,59 @@ function withBody(content: string) {
 }
 
 describe('native Word tracked text changes', () => {
+  it('round trips a native formatting decision and restores its complete previous marks on reject', () => {
+    const lookup = (document: ReturnType<typeof importDOCX>['document']) => {
+      let result: string[] = [];
+      document.descendants(node => {
+        if (node.isText && node.text?.includes('sterile vials')) result = node.marks.map(mark => mark.type.name);
+      });
+      return result;
+    };
+    const { document, report } = importDOCX(formattingSource(), labSchema);
+    const [change] = findTrackedSuggestions(document);
+    expect(change).toMatchObject({ type: 'markChange', text: 'sterile vials', user: { name: 'Mina Park' } });
+    expect(change?.markChanges?.[0]?.before.map(mark => mark.type)).toContain('em');
+    expect(change?.markChanges?.[0]?.before.map(mark => mark.type)).not.toContain('strong');
+    expect(report.issues.map(issue => issue.code)).not.toContain('docx-format-revision-projected');
+    for (const draft of [document, importDOCX(exportDOCX(document).bytes, labSchema).document]) {
+      expect(findTrackedSuggestions(draft)).toHaveLength(1);
+      const accepted = resolveTrackedDocument(draft, 'accept');
+      const rejected = resolveTrackedDocument(draft, 'reject');
+      expect(accepted.textContent).toBe(rejected.textContent);
+      expect(lookup(accepted)).toEqual(expect.arrayContaining(['em', 'strong']));
+      expect(lookup(rejected)).toContain('em');
+      expect(lookup(rejected)).not.toContain('strong');
+    }
+    expect(() => exportODT(document)).toThrow(/Review pending formatting/);
+  });
+
+  it('reopens compatible font-family and physical font-size changes in both directions', () => {
+    const fonts = (face: string) => `<w:rFonts w:ascii="${face}" w:hAnsi="${face}" w:cs="${face}"/>`;
+    const bytes = withBody(`<w:p><w:r><w:rPr>${fonts('Liberation Sans')}<w:sz w:val="28"/><w:szCs w:val="28"/>`
+      + `<w:rPrChange w:id="0" w:author="Ada"><w:rPr>${fonts('Liberation Serif')}<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrChange>`
+      + '</w:rPr><w:t>Reviewed</w:t></w:r></w:p>');
+    const { document } = importDOCX(bytes, labSchema);
+    const reopened = importDOCX(exportDOCX(document).bytes, labSchema).document;
+    expect(findTrackedSuggestions(reopened)[0]?.markChanges?.[0]).toMatchObject({
+      before: expect.arrayContaining([{ type: 'font_size', attrs: { size: '11pt' } }, { type: 'font_family', attrs: { family: 'Liberation Serif' } }]),
+      after: expect.arrayContaining([{ type: 'font_size', attrs: { size: '14pt' } }, { type: 'font_family', attrs: { family: 'Liberation Sans' } }]),
+    });
+  });
+
+  it('reports unsupported Word formatting decisions and requires resolving a pending link change before DOCX export', () => {
+    const bytes = withBody('<w:p><w:r><w:rPr><w:u w:val="double"/>'
+      + '<w:rPrChange w:id="0" w:author="Ada"><w:rPr><w:u w:val="single"/></w:rPr></w:rPrChange>'
+      + '</w:rPr><w:t>Reviewed</w:t></w:r></w:p>');
+    const { document, report } = importDOCX(bytes, labSchema);
+    expect(findTrackedSuggestions(document)).toEqual([]);
+    expect(report.issues.map(issue => issue.code)).toContain('docx-format-revision-projected');
+    const link = labSchema.mark('link', { href: 'https://example.test/previous' });
+    const mark = labSchema.mark('tracked_change', { changes: [{ id: 'c1', component: 'markChange', user: { id: 'ada', name: 'Ada' },
+      createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', markChange: { before: [link.toJSON()], after: [] } }] });
+    const linkDraft = labSchema.node('doc', {}, [labSchema.node('paragraph', {}, [labSchema.text('Link', [mark])])]);
+    expect(() => exportDOCX(linkDraft)).toThrow(/Both formatting states must be representable/);
+  });
+
   it('preserves reviewable Word runs through DOCX and ODT with the original outcomes', () => {
     expect(typeof globalThis.document).toBe('undefined');
     const { document } = importDOCX(source(), labSchema);

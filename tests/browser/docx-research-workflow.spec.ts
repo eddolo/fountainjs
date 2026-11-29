@@ -93,6 +93,43 @@ test('reviews pending Word text edits and exports both decisions to DOCX and ODT
   }
 });
 
+test('reviews native Word formatting, restores earlier marks and downloads the pending decision', async ({ page }, info) => {
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles(resolve('tests/fixtures/native-docx/format-review.docx'));
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: format-review.docx', exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  const review = workspace.getByRole('region', { name: 'Review suggested edits', exact: true });
+  const italic = editor.locator('em').filter({ hasText: 'sterile vials' });
+  const bold = editor.locator('strong').filter({ hasText: 'sterile vials' });
+  await expect(review.getByText('1 open suggestion')).toBeVisible();
+  await expect(review.getByRole('listitem').getByText('Mina Park')).toBeVisible();
+  await expect(italic).toBeVisible();
+  await expect(bold).toBeVisible();
+
+  await review.getByRole('button', { name: 'Reject', exact: true }).click();
+  await expect(review.getByText('No changes to review.')).toBeVisible();
+  await expect(italic).toBeVisible();
+  await expect(bold).toHaveCount(0);
+  await editor.screenshot({ path: info.outputPath('rejected-format-editor.png') });
+  await workspace.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(review.getByText('1 open suggestion')).toBeVisible();
+  await expect(bold).toBeVisible();
+
+  await editor.locator('p').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('Draft: ');
+  await expect(editor).toContainText('Draft: Field protocol');
+  await editor.screenshot({ path: info.outputPath('pending-format-editor.png') });
+  const download = page.waitForEvent('download');
+  await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+  const path = info.outputPath('format-review.edited.docx');
+  await (await download).saveAs(path);
+  const xml = strFromU8(unzipSync(await readFile(path))['word/document.xml']!);
+  expect(xml).toMatch(/<w:rPrChange w:id="\d+" w:author="Mina Park"[^>]*><w:rPr>[^]*?<w:b w:val="0"\/>[^]*?<w:i\/>[^]*?<\/w:rPr><\/w:rPrChange>/u);
+  const preview = workspace.getByRole('textbox', { name: 'Reopened export preview', exact: true });
+  await expect(preview.locator('[data-fountain-suggestion]')).toHaveText('sterile vials');
+});
+
 test('keeps native Word paragraph direction and alignment through editing and download', async ({ page }, info) => {
   const parts = [
     '<w:bidi/><w:ind w:left="600" w:right="200"/><w:jc w:val="start"/>',

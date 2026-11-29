@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Retain supported Word run-formatting revisions as pending DOCX review decisions, including the earlier marks for rejection.
 - Keep supported Word text insertions and deletions pending through DOCX and ODT review in the Conversion Lab.
 - Import and export attached Word range and point comments, including DOCX and ODT conversion in the Conversion Lab.
 - Review pending Writer insertions and deletions in the Conversion Lab and export them as native ODT tracked edits.

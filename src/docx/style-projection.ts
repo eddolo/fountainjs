@@ -33,7 +33,7 @@ export function projectWordRunStyle(run: XMLElement, paragraphStyle: string | un
   const characterStyle = wordStyleReference(properties, 'rStyle');
   const directIssues: WordStyleReadIssue[] = [];
   const direct = readWordRunFormatting(properties && { ...properties,
-    children: properties.children.filter(item => typeof item === 'string' || !isWord(item, 'rStyle')),
+    children: properties.children.filter(item => typeof item === 'string' || !isWord(item, 'rStyle') && !isWord(item, 'rPrChange')),
   }, directIssues);
   const resolved = sheet.resolve({ paragraphStyle, characterStyle, direct, table });
   if (table?.runs.length && resolved.paragraphChain.includes('Normal')) warn('table-normal-style-precedence-unverified',

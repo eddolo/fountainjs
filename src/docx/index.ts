@@ -35,7 +35,7 @@ import { readWordTableWidth, wordTableWidthXML } from './table-width';
 import { createWordTableRegions, mergeWordTableProperties, WORD_TABLE_REGIONS } from './table-style';
 import { rasterType } from './raster-type';
 import { readWordComments, writeWordComments, type WordCommentPoint } from './review-comments';
-import { hasWordStructuralRevisions, readWordTextRevisions, writeWordRevisions, type WordTextRevision } from './review-revisions';
+import { hasWordStructuralRevisions, readWordTextRevisions, writeWordRevisions, type WordFormattingRevision, type WordTextRevision } from './review-revisions';
 import { TRACKED_CHANGE_MARK } from '../tracked-changes/model';
 import type { CommentThread } from '../comments';
 import type { PageFieldKind } from '../pages/templates';
@@ -711,7 +711,9 @@ function inlineContent(container: XMLElement, schema: Schema, media: ImportMedia
     }
     if (name === 'r') {
       const baseMarks = projectedMarks(element, hyperlink);
-      const marks = revision ? [...baseMarks, revision.mark] : baseMarks;
+      const formatting = media.textRevisions?.formatting(element, path, baseMarks, before => projectedMarks(before, hyperlink), revision !== undefined || Boolean(media.sourcePart));
+      const reviewMark = revision?.mark ?? formatting;
+      const marks = reviewMark ? [...baseMarks, reviewMark] : baseMarks;
       for (const item of elements(element)) {
         const itemName = localName(item.name);
         if (itemName === 'oMath' || itemName === 'oMathPara') visit(item, hyperlink);
@@ -782,7 +784,7 @@ function inlineContent(container: XMLElement, schema: Schema, media: ImportMedia
     }
     if (name === 'ins' || name === 'del') {
       const tracked = revision === undefined && !media.sourcePart && expandedName(element) === `${WORD_NS}|${name}`
-        ? media.textRevisions?.(element, path) : undefined;
+        ? media.textRevisions?.text(element, path) : undefined;
       if (tracked) elements(element).forEach(item => visit(item, hyperlink, tracked));
       else if (name === 'ins') {
         issues.push({ code: 'accepted-insertion', severity: 'info', message: 'An insertion outside the review profile was imported as current text. Its revision remains in the original file.', path, sourcePart });
@@ -2443,7 +2445,7 @@ function textRuns(node: FountainNode, context: ExportContext, path: readonly num
       message: 'Unresolved paragraph fonts use generated Word style defaults. Inline fonts remain; line geometry may change.', path });
   }
   const paragraphFont = paragraphFontProperties(isParagraphLayout(layout) ? layout : undefined, context.issues, path);
-  const render = (inline: FountainNode, index: number, deleted: boolean) => {
+  const render = (inline: FountainNode, index: number, deleted: boolean, formatting?: WordFormattingRevision) => {
     if (inline.type.name === 'page_field') {
       const props = runProperties(inline.marks, context.issues, [...path, index], node.attrs.emphasis === 'explicit', paragraphFont, defaults);
       if (props.hyperlink || props.unsupported.length) context.issues.push({ code: 'page-field-mark-omitted', severity: 'warning', message: 'Unsupported marks or links on a page field were omitted.', path: [...path, index] });
@@ -2479,7 +2481,23 @@ function textRuns(node: FountainNode, context: ExportContext, path: readonly num
     }
     const runPath = [...path, index];
     const marks = context.revisions ? inline.marks.filter(mark => mark.type.name !== TRACKED_CHANGE_MARK) : inline.marks;
-    const { xml, hyperlink, unsupported } = runProperties(marks, context.issues, runPath, !hardBreak && node.attrs.emphasis === 'explicit', paragraphFont, defaults);
+    const explicitEmphasis = !hardBreak && node.attrs.emphasis === 'explicit';
+    const { xml, hyperlink, unsupported } = runProperties(marks, context.issues, runPath, explicitEmphasis, paragraphFont, defaults);
+    let runStyle = xml;
+    if (formatting) {
+      const earlier = formatting.record.markChange!.before.map(mark => node.type.schema.markFromJSON(mark));
+      const previous = runProperties(earlier, context.issues, runPath, explicitEmphasis, paragraphFont, defaults);
+      const beforeLink = earlier.find(mark => mark.type.name === 'link');
+      const currentLink = marks.find(mark => mark.type.name === 'link');
+      const unsupportedHighlight = [...marks, ...earlier].some(mark => mark.type.name === 'highlight'
+        && !Object.values(WORD_HIGHLIGHTS).includes(String(mark.attrs.color ?? '').toLowerCase()));
+      if (unsupported.length || previous.unsupported.length || unsupportedHighlight || previous.xml === xml
+        || (beforeLink && (!currentLink || !beforeLink.eq(currentLink))) || (!beforeLink && currentLink)) {
+        throw new Error('Review the pending formatting change before exporting to Word. Both formatting states must be representable in a Word text run.');
+      }
+      const change = formatting.xml(previous.xml);
+      runStyle = xml ? xml.replace('</w:rPr>', `${change}</w:rPr>`) : `<w:rPr>${change}</w:rPr>`;
+    }
     unsupported.forEach((name) => context.issues.push({ code: 'unsupported-mark', severity: 'warning', message: `Word export omitted the ${name} mark.`, path: runPath }));
     const separators = node.type.name === 'code_block' ? /([\t\n\u00ad\u2011])/ : /([\t\u00ad\u2011])/;
     const textTag = deleted ? 'delText' : 't';
@@ -2495,14 +2513,14 @@ function textRuns(node: FountainNode, context: ExportContext, path: readonly num
         const preserve = /^\s|\s$|\s{2,}/.test(part) ? ' xml:space="preserve"' : '';
         return `<w:${textTag}${preserve}>${xmlEscape(part)}</w:${textTag}>`;
       }).join('');
-    const run = `<w:r>${xml}${pieces}</w:r>`;
+    const run = `<w:r>${runStyle}${pieces}</w:r>`;
     const id = wordHyperlinkId(hyperlink, context, runPath);
     return id ? `<w:hyperlink r:id="${id}" w:history="1">${run}</w:hyperlink>` : run;
   };
   const comments = context.sourcePart === 'word/document.xml' ? context.comments : undefined;
-  const renderCommented = (inline: FountainNode, index: number, deleted = false) => comments
-    ? comments.inline(inline, [...path, index], fragment => render(fragment, index, deleted))
-    : render(inline, index, deleted);
+  const renderCommented = (inline: FountainNode, index: number, deleted = false, formatting?: WordFormattingRevision) => comments
+    ? comments.inline(inline, [...path, index], fragment => render(fragment, index, deleted, formatting))
+    : render(inline, index, deleted, formatting);
   return context.sourcePart === 'word/document.xml' && context.revisions
     ? context.revisions.paragraph(node, path, renderCommented) : node.content.map((inline, index) => renderCommented(inline, index)).join('');
 }
