@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { strFromU8, unzipSync, zipSync } from 'fflate';
 import { createLabContext, labImages, labSchema, detectLabFormat, exportLab, importLab } from '../examples/react-app/src/conversion-lab';
-import { exportEPUB, importEPUB } from 'fountainjs-editor/epub';
+import { exportEPUB, importEPUB, readEPUBContents } from 'fountainjs-editor/epub';
 import { chartAlt, firstChapter, imagePath, makeEPUB, nativeMath, secondChapter } from './fixtures/epub-fixture';
 
 describe('reflowable EPUB import', () => {
@@ -220,10 +220,13 @@ describe('EPUB internal navigation with the optional HTML anchor schema', () => 
     const archive = unzipSync(exported.bytes);
     expect(strFromU8(archive['EPUB/package.opf']!)).toContain('<spine><itemref idref="chapter-1"/><itemref idref="chapter-2"/></spine>');
     expect(strFromU8(archive['EPUB/package.opf']!)).toContain('href="chapter-2.xhtml" media-type="application/xhtml+xml" properties="mathml"');
-    expect(strFromU8(archive['EPUB/nav.xhtml']!)).toContain('<a href="chapter-1.xhtml">Revised method</a>');
+    const contents = strFromU8(archive['EPUB/nav.xhtml']!);
+    expect(contents).toMatch(/href="chapter-1\.xhtml#epub-bookmark-\d+">Sampling method<\/a>/);
+    expect(contents.indexOf('>Sampling method</a>')).toBeLessThan(contents.indexOf('>Observations</a>'));
     const first = strFromU8(archive['EPUB/chapter-1.xhtml']!);
     const second = strFromU8(archive['EPUB/chapter-2.xhtml']!);
     expect(first).toContain('lang="en-GB" dir="ltr"');
+    expect(first).toContain('<title>Revised method</title>');
     expect(first).toContain('Sampling method</h2>');
     expect(first).not.toContain('Creek discharge observations');
     const bookmark = /href="chapter-1\.xhtml#(epub-bookmark-\d+)">sampling method/.exec(second)?.[1];
@@ -246,5 +249,43 @@ describe('EPUB internal navigation with the optional HTML anchor schema', () => 
     expect(markdown.issues.map(issue => issue.code)).toContain('epub-chapter-structure-omitted');
     expect(strFromU8(markdown.bytes)).toContain('The readings are ready for review.');
     expect(strFromU8(markdown.bytes)).toContain('**rising discharge**');
+  });
+
+  it('retains authored contents and nesting in Fountain JSON and rewrites available destinations on export', () => {
+    const source = makeEPUB({ contents: `<nav xmlns:book="http://www.idpf.org/2007/ops" book:type="toc"><h1>Field guide</h1>
+      <ol><li><span>Core material</span><ol>
+      <li><a href="Text/observations.xhtml"><em>Survey</em> results</a></li>
+      <li><a href="Text/method.xhtml#procedure">How to repeat it</a></li>
+      </ol></li><li><a href="https://example.invalid/">External supplement</a></li></ol></nav>` });
+    const imported = importEPUB(source, context.schema);
+    expect(imported.issues.some(issue => issue.code === 'epub-contents-target-omitted')).toBe(true);
+    const fromJSON = context.schema.nodeFromJSON(imported.document.toJSON());
+    const contents = readEPUBContents(fromJSON);
+    expect(contents).toMatchObject({ title: 'Field guide', entries: [
+      { label: 'Core material', children: [
+        { label: 'Survey results', target: expect.stringMatching(/^epub-bookmark-/) },
+        { label: 'How to repeat it', target: expect.stringMatching(/^epub-bookmark-/) },
+      ] },
+      { label: 'External supplement', children: [] },
+    ] });
+    const updated = fromJSON.copy([fromJSON.child(0)]);
+    const exported = exportEPUB(updated, imported.metadata);
+    const nav = strFromU8(unzipSync(exported.bytes)['EPUB/nav.xhtml']!);
+    expect(nav).toMatch(/<h1>Field guide<\/h1><ol><li><span>Core material<\/span><ol><li><a href="book\.xhtml#epub-bookmark-\d+">Survey results/);
+    expect(nav).not.toContain('How to repeat it');
+    expect(nav).not.toContain('example.invalid');
+    expect(exported.issues.map(issue => issue.code)).toContain('epub-contents-target-omitted');
+    expect(readEPUBContents(importEPUB(exported.bytes, context.schema).document)?.entries).toHaveLength(1);
+  });
+
+  it('uses generated headings when the source contents exceeds the entry budget', () => {
+    const source = makeEPUB({ contents: '<nav epub:type="toc"><ol>' + '<li><a href="Text/observations.xhtml">Extra</a></li>'.repeat(513) + '</ol></nav>' });
+    const imported = importEPUB(source, context.schema);
+    expect(imported.document.childCount).toBe(2);
+    expect(readEPUBContents(imported.document)).toBeUndefined();
+    expect(imported.issues.map(issue => issue.code)).toContain('epub-contents-omitted');
+    const nav = strFromU8(unzipSync(exportEPUB(imported.document, imported.metadata).bytes)['EPUB/nav.xhtml']!);
+    expect(nav).toContain('href="chapter-2.xhtml#heading-2"');
+    expect(nav).not.toContain('>Extra<');
   });
 });

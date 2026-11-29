@@ -27,6 +27,11 @@
 .conversion-lab .fountain-editor [data-fountain-epub-chapter] + [data-fountain-epub-chapter] { border-block-start: 1px solid #d6d0e3; margin-block-start: 1.5rem; }
 .conversion-lab .fountain-editor [data-fountain-epub-chapter]:not([data-fountain-epub-chapter=""])::before { content: attr(data-fountain-epub-chapter); display: block; margin-block-end: .5rem; color: #514b63; font-weight: 650; font-size: .875rem; overflow-wrap: anywhere; }
 .lab-export,.lab-report { background: white; padding: 24px; border: 1px solid #d6d0e3; border-radius: 12px; margin: 24px 0; }.lab-check { margin-top: 18px; overflow-wrap: anywhere; }.lab-check ul { max-height: 200px; overflow: auto; }
+.lab-epub-contents { margin-block: 0 1rem; }
+.lab-epub-contents summary { cursor: pointer; font-weight: 650; }
+.lab-epub-contents ol { padding-inline-start: 1.5rem; }
+.lab-epub-contents > ol { max-block-size: 18rem; overflow: auto; }
+.conversion-lab .lab-epub-contents button { padding: .2rem .3rem; border: 0; color: #5140aa; text-decoration: underline; text-align: start; }
 /* Source comments remain inspectable in the author surface, but native HTML comments are invisible to readers. */
 .lab-check .fountain-editor [data-fountain-html-comment] { display: none !important; }
 .lab-footnotes { margin-top: 16px; }.lab-footnotes h2 { margin: 0; font-size: 20px; }.lab-footnotes p { font-size: 14px; }.lab-footnotes ul { padding: 0; list-style: none; }.lab-footnotes li { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 10px 0; }

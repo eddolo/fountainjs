@@ -72,11 +72,13 @@ export function collectEPUBNavigation(
   chapters: readonly string[],
   readBody: (path: string) => Tree.Element | undefined,
   resolvePath: (base: string, uri: string) => string | undefined,
+  contents?: { path: string; hrefs: readonly string[] },
 ) {
   const targets = new Map(chapters.map(path => [path, new Map<string, string>()]));
   const reserved = new Map<string, string | null>();
   const allocated = new Set<string>();
   const placed = new Set<string>();
+  const retained = new Set<string>();
   let next = 1;
   const endpoint = (chapter: string, href: string) => {
     const split = href.indexOf('#');
@@ -89,6 +91,10 @@ export function collectEPUBNavigation(
       if (fragment.length <= 256 && !/[\u0000-\u0020\u007f]/u.test(fragment)) return { chapterTargets, fragment };
     } catch { /* Invalid escapes leave the link unresolved. */ }
   };
+  const register = (base: string, href: string) => {
+    const target = endpoint(base, href);
+    if (target && !target.chapterTargets.has(target.fragment)) target.chapterTargets.set(target.fragment, '');
+  };
   // Globally unique generated IDs survive reimport, including across files.
   // A repeated source ID still needs a fresh destination within each chapter.
   for (const chapter of targets.keys()) {
@@ -98,10 +104,10 @@ export function collectEPUBNavigation(
       const id = attribute(node, 'id');
       if (id && bookmark.test(id)) reserved.set(id, reserved.has(id) ? null : chapter);
       const href = node.tagName === 'a' ? attribute(node, 'href')?.trim() : undefined;
-      const target = href && endpoint(chapter, href);
-      if (target && !target.chapterTargets.has(target.fragment)) target.chapterTargets.set(target.fragment, '');
+      if (href) register(chapter, href);
     }
   }
+  if (contents) for (const href of contents.hrefs) register(contents.path, href);
   for (const [chapter, chapterTargets] of targets) {
     for (const fragment of chapterTargets.keys()) {
       let id = reserved.get(fragment) === chapter ? fragment : '';
@@ -117,6 +123,11 @@ export function collectEPUBNavigation(
     link(chapter: string, href: string) {
       const target = href && endpoint(chapter, href);
       return target ? target.chapterTargets.get(target.fragment) : undefined;
+    },
+    contentsTarget(base: string, href: string): string | undefined {
+      const endpointInfo = endpoint(base, href);
+      const id = endpointInfo?.chapterTargets.get(endpointInfo.fragment);
+      return id && retained.has(id) ? id : undefined;
     },
     mark(chapter: string, body: Tree.Element) {
       const chapterTargets = targets.get(chapter)!;
@@ -142,7 +153,6 @@ export function collectEPUBNavigation(
     },
     retainResolved<T>(chapters: ReadonlyArray<{ path: string; nodes: readonly Node[]; metadata: T }>, report: (path: string) => Issue) {
       if (!allocated.size) return chapters;
-      const retained = new Set<string>();
       for (const chapter of chapters) for (const block of chapter.nodes) block.descendants(node => {
         if (node.type.name === 'html_anchor' && typeof node.attrs.id === 'string') retained.add(node.attrs.id);
       });

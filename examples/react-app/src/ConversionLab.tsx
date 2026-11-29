@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createImageNode, EditorState, imageFileToDataURL, NodeSelection, readDocumentPageSettings, type DocumentPageSettings, type Editor, type Node } from 'fountainjs-editor';
 import type { DOCXPackagePart } from 'fountainjs-editor/docx';
+import { readEPUBContents, type EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { FountainComposer, FountainEditor, useFountain, useFountainState, type FountainEditorHandle } from 'fountainjs-editor/react';
 import { computeFootnoteNumbering, inspectFootnotes, insertFootnote, selectFootnoteDefinition, reconnectFootnote, removeFootnote, inspectPageTemplates, selectPageTemplate, insertPageBreak, setDocumentPageSettings } from 'fountainjs-editor/pages';
 import { createLabContext, detectLabFormat, exportLab, importLab, isLabArchive, labFileLimit, labFileLimitMessage, labImages, labReportIssues, sameLabDocument, type LabContext, type LabFormat, type LabIssue } from './conversion-lab';
@@ -34,17 +35,32 @@ function download(data: BlobPart, name: string, type = 'application/octet-stream
   const link = document.createElement('a'); link.href = url; link.download = name; link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+function ContentsEntries({ entries, jump }: { entries: readonly EPUBContentsEntry[]; jump: (target: string) => void }) {
+  return <ol>{entries.map((entry, index) => <li key={index}>{entry.target
+    ? <button type="button" onClick={() => jump(entry.target!)}>{entry.label}</button> : <span>{entry.label}</span>}
+    {entry.children.length > 0 && <ContentsEntries entries={entry.children} jump={jump} />}</li>)}</ol>;
+}
 function Preview({ document, context }: { document: Node; context: LabContext }) {
   const editor = useFountain({ schema: context.kit.schema, content: document.toJSON(), plugins: [diagramPlugin, bpmnPlugin], editable: false });
+  const reader = useRef<HTMLDivElement>(null);
   const preview = <FountainEditor editor={editor} ariaLabel="Reopened export preview" />;
-  if (!context.options.epubNavigation) return preview;
-  return <div onClickCapture={event => {
+  const contents = readEPUBContents(document);
+  if (!context.options.epubNavigation && !contents) return preview;
+  const jump = (target: string) => {
+    const marker = reader.current?.querySelector(`[id="${target}"]`);
+    (marker?.closest('h1,h2,h3,h4,h5,h6,p,dt,figcaption') ?? marker)?.scrollIntoView({ block: 'center' });
+  };
+  return <div>
+    {contents?.entries.length ? <details className="lab-epub-contents"><summary>{contents.title}</summary>
+      <ContentsEntries entries={contents.entries} jump={jump} />
+    </details> : null}
+    <div ref={reader} onClickCapture={event => {
     const href = event.target instanceof Element ? event.target.closest('a[href]')?.getAttribute('href') : undefined;
     if (!href || !/^#epub-bookmark-[1-9]\d{0,5}$/u.test(href)) return;
     event.preventDefault();
     event.stopPropagation();
-    event.currentTarget.querySelector(`[id="${href.slice(1)}"]`)?.scrollIntoView({ block: 'nearest' });
-  }}>{preview}</div>;
+    jump(href.slice(1));
+  }}>{preview}</div></div>;
 }
 function IssueList({ issues }: { issues: readonly LabIssue[] }) {
   return <ul>{issues.map((issue, index) => <li key={index}><code>{issue.code}{issue.type && ` · ${issue.type}`}</code> — {issue.message}{issue.path !== undefined && <> Document path: <code>{issue.path.length ? issue.path.join('.') : 'root'}</code>.</>}{issue.sourcePart && <> Source part: <code>{issue.sourcePart}</code>.</>}</li>)}</ul>;

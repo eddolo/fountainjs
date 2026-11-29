@@ -14,7 +14,9 @@ async function serveBook(page: Page, prefix: string, parts: Record<string, Uint8
 }
 
 test('reads, edits and exports the chapters and embedded chart of a real EPUB file', async ({ page }, info) => {
-  const source = Buffer.from(makeEPUB());
+  const source = Buffer.from(makeEPUB({ contents: `<nav epub:type="toc"><h1>Field guide</h1>
+    <ol><li><span>Field report</span><ol><li><a href="Text/observations.xhtml">Observations</a></li>
+    <li><a href="Text/method.xhtml#procedure">Reading the gauges</a></li></ol></li></ol></nav>` }));
   const parts = unzipSync(source);
   const prefix = '/epub-source-reference/';
   await serveBook(page, prefix, parts);
@@ -73,13 +75,21 @@ test('reads, edits and exports the chapters and embedded chart of a real EPUB fi
   await expect(preview.getByRole('heading', { name: 'Sampling method', exact: true })).toBeInViewport();
   expect(new URL(page.url()).hash).toBe('');
   await preview.screenshot({ path: info.outputPath('03-reopened-export.png') });
+  const toc = workspace.locator('details.lab-epub-contents');
+  await toc.getByText('Field guide', { exact: true }).click();
+  await expect(toc.locator('ol ol').getByRole('button', { name: 'Reading the gauges' })).toBeVisible();
+  await toc.getByRole('button', { name: 'Reading the gauges' }).press('Enter');
+  await expect(preview.getByRole('heading', { name: 'Sampling method', exact: true })).toBeInViewport();
 
   const output = unzipSync(await readFile(exportPath));
   const exportedPrefix = '/epub-export-reference/';
   await serveBook(page, exportedPrefix, output);
   await page.goto(exportedPrefix + 'EPUB/nav.xhtml');
+  await expect(page.getByRole('heading', { name: 'Field guide' })).toBeVisible();
+  await expect(page.locator('ol ol').getByRole('link', { name: 'Reading the gauges' })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('06-authored-contents.png'), fullPage: true });
   await page.getByRole('link', { name: 'Observations', exact: true }).click();
-  await expect(page).toHaveURL(/\/chapter-1\.xhtml$/);
+  await expect(page).toHaveURL(/\/chapter-1\.xhtml#epub-bookmark-\d+$/);
   await expect(page.getByRole('img', { name: chartAlt })).toHaveJSProperty('naturalWidth', 320);
   await page.screenshot({ path: info.outputPath('04-downloaded-chapter-one.png'), fullPage: true });
   await page.getByRole('link', { name: 'sampling method', exact: true }).click();
@@ -89,9 +99,9 @@ test('reads, edits and exports the chapters and embedded chart of a real EPUB fi
   await expect(page.getByRole('img', { name: chartAlt })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('05-downloaded-chapter-two.png'), fullPage: true });
   await page.goto(exportedPrefix + 'EPUB/nav.xhtml');
-  await page.getByRole('link', { name: 'Sampling method', exact: true }).click();
-  await expect(page).toHaveURL(/\/chapter-2\.xhtml#heading-2$/);
-  await expect(page.locator(':target')).toHaveText('Sampling method');
+  await page.getByRole('link', { name: 'Reading the gauges', exact: true }).click();
+  await expect(page).toHaveURL(url => url.pathname.endsWith('/chapter-2.xhtml') && url.hash === destination);
+  await expect(page.locator('h2:has(:target)')).toHaveText('Sampling method');
 });
 
 test('edits source MathML and renders native MathML in the downloaded EPUB', async ({ page }, info) => {

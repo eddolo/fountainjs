@@ -9,6 +9,7 @@ import { xmlEscape } from '../docx/opc';
 import { rasterType } from '../docx/raster-type';
 import { writeEPUBMath } from './math';
 import { chapterAttribute, chapterNode } from './chapter';
+import { readEPUBContents, writeEPUBContents } from './contents';
 import { CONTAINER, DC, MAX_ARCHIVE_BYTES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MAX_SPINE_ENTRIES, MIME, OPF } from './profile';
 
 export interface EPUBExportOptions {
@@ -287,7 +288,17 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
     links.push(reading.length === 1 && entries ? entries
       : `<li><a href="${part.file}">${label}</a>${entries ? `<ol>${entries}</ol>` : ''}</li>`);
   }
-  const nav = strToU8(xhtml(title, language, `<nav epub:type="toc" id="toc"><h1>Contents</h1><ol>${links.join('')}</ol></nav>`, true));
+  const authored = readEPUBContents(document);
+  const order = new Map(reading.map((part, index) => [part.file, index]));
+  const authoredLinks = authored && writeEPUBContents(authored, id => {
+    const file = ids.get(id);
+    return file ? { href: `${file}#${id}`, order: order.get(file)! } : undefined;
+  }, () => report('epub-contents-target-omitted', 'A contents destination was unavailable. The EPUB lists its remaining linked entries.'));
+  if (Object.hasOwn(document.attrs, 'epubContents') && !authoredLinks) {
+    report('epub-contents-generated', 'The authored contents had no usable links. Headings were used to generate a contents list.');
+  }
+  const navHeading = authoredLinks ? escape(authored!.title) : 'Contents';
+  const nav = strToU8(xhtml(title, language, `<nav epub:type="toc" id="toc"><h1>${navHeading}</h1><ol>${authoredLinks || links.join('')}</ol></nav>`, true));
   if (nav.length > MAX_CHAPTER_BYTES) throw new RangeError('EPUB XHTML exceeds the 1 MiB per-part limit.');
   const manifest = [...assets.values()].map(({ href, mime }, index) => `<item id="image-${index + 1}" href="${href}" media-type="${mime}"/>`).join('');
   const chapterManifest = reading.map(part => `<item id="${part.id}" href="${part.file}" media-type="application/xhtml+xml"${part.nativeMath ? ' properties="mathml"' : ''}/>`).join('');

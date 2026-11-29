@@ -10,9 +10,11 @@ import { CONTAINER, DC, MAX_ARCHIVE_BYTES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES
 import { MATHML, mathAttribute, readEPUBMath } from './math';
 import { collectEPUBNavigation } from './navigation';
 import { chapterNode } from './chapter';
+import { bindEPUBContents, readSourceContents } from './contents';
 
 export { exportEPUB, type EPUBExportOptions, type EPUBExportResult } from './export';
 export { EPUBChapterExtension } from './chapter';
+export { readEPUBContents, type EPUBContents, type EPUBContentsEntry } from './contents';
 
 const excluded = new Set(['audio', 'video', 'iframe', 'embed', 'object', 'script', 'style', 'svg', 'link', 'source', 'base', 'template']);
 const blockMathParents = new Set(['article', 'aside', 'blockquote', 'body', 'dd', 'div', 'footer', 'header', 'li', 'main', 'section', 'td', 'th']);
@@ -68,7 +70,8 @@ function openArchive(input: ArrayBuffer | Uint8Array) {
   const entries = new Set<string>();
   const cached = new Map<string, Uint8Array>();
   let expanded = 0;
-  const read = (wanted: ReadonlySet<string>, inventory = false) => {
+  const read = (wanted: ReadonlySet<string>, inventory = false, limit = MAX_IMAGE_BYTES) => {
+    let selectedBytes = 0;
     const parts = unzipSync(bytes, { filter: file => {
       if (inventory) {
         if (entries.size >= 1200) throw new RangeError('EPUB exceeds the archive entry limit.');
@@ -80,12 +83,13 @@ function openArchive(input: ArrayBuffer | Uint8Array) {
         entries.add(file.name);
       }
       if (!wanted.has(file.name) || cached.has(file.name)) return false;
-      expanded += file.originalSize;
-      if (file.originalSize > MAX_IMAGE_BYTES || expanded > MAX_EXPANDED_BYTES) {
+      selectedBytes += file.originalSize;
+      if (file.originalSize > limit || expanded + selectedBytes > MAX_EXPANDED_BYTES) {
         throw new RangeError('EPUB exceeds the selected expanded-content limit.');
       }
       return true;
     } });
+    expanded += selectedBytes;
     for (const [name, content] of Object.entries(parts)) cached.set(name, content);
   };
   read(new Set(['mimetype', 'META-INF/container.xml', 'META-INF/encryption.xml']), true);
@@ -282,13 +286,17 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
     seenIssues.add(key);
     issues.push(Object.freeze({ code, message, sourcePart }));
   };
-  report('epub-reflow-projection', 'The editable document follows the linear spine. The original contents list, stylesheets and page appearance remain in the source EPUB.', packagePath);
+  report('epub-reflow-projection', 'The editable document follows the linear spine. Stylesheets and page appearance remain in the source EPUB.', packagePath);
   if (packagePaths.length > 1) report('epub-other-rendition-omitted', 'Only the first publication rendition was imported.', packagePath);
   const items = new Map<string, { path?: string; mime?: string }>();
+  let contentsPath: string | undefined;
   for (const item of children(manifest, OPF, 'item')) {
     const id = item.attrs.id;
     if (!id || items.has(id)) throw new Error('EPUB has an invalid or duplicate manifest id.');
-    items.set(id, { path: partPath(packagePath, item.attrs.href ?? ''), mime: item.attrs['media-type'] });
+    const path = partPath(packagePath, item.attrs.href ?? '');
+    const mime = item.attrs['media-type'];
+    items.set(id, { path, mime });
+    if (path && mime === 'application/xhtml+xml' && item.attrs.properties?.split(/\s+/u).includes('nav')) contentsPath ??= path;
   }
   const chapters: string[] = [];
   const refs = children(spine, OPF, 'itemref');
@@ -316,8 +324,23 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
     if (bytes.length > MAX_CHAPTER_BYTES) throw new RangeError('An EPUB chapter exceeds 1 MiB.');
     return chapterBody(decoder.decode(bytes));
   };
-  const navigation = schema.nodes.html_anchor && schema.marks.link
-    ? collectEPUBNavigation(chapters, readBody, partPath) : undefined;
+  const supportsNavigation = schema.nodes.html_anchor && schema.marks.link;
+  let authoredContents: ReturnType<typeof readSourceContents>;
+  if (contentsPath) {
+    if (supportsNavigation) {
+      try {
+        archive.read(new Set([contentsPath]), false, MAX_CHAPTER_BYTES);
+        const bytes = archive.get(contentsPath);
+        const body = bytes && bytes.length <= MAX_CHAPTER_BYTES ? chapterBody(decoder.decode(bytes)) : undefined;
+        if (body) authoredContents = readSourceContents(body);
+      } catch { /* Keep the readable spine when the optional contents are malformed or oversized. */ }
+    }
+    if (!authoredContents?.entries.length) report('epub-contents-omitted', 'The authored EPUB contents could not be imported.', contentsPath);
+    else if (authoredContents.omitted) report('epub-contents-entry-omitted', 'An invalid contents entry was omitted.', contentsPath);
+  }
+  const navigation = supportsNavigation
+    ? collectEPUBNavigation(chapters, readBody, partPath, contentsPath && authoredContents ? { path: contentsPath, hrefs: authoredContents.hrefs } : undefined)
+    : undefined;
   const images = new Map([...items.values()].filter(item => item.path && /^image\/(png|jpeg|gif|webp)$/.test(item.mime ?? ''))
     .map(item => [item.path!, item.mime!]));
   const assetKeys = new Map<string, string | undefined>();
@@ -371,7 +394,11 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
   const blocks = schema.nodes[chapterNode]
     ? projected.map(section => schema.node(chapterNode, section.metadata, section.nodes.length ? section.nodes : editableEmpty()))
     : projected.flatMap(chapter => chapter.nodes);
-  const document = schema.topNodeType.create({}, blocks.length ? blocks : editableEmpty());
+  const epubContents = navigation && contentsPath && authoredContents?.entries.length
+    ? bindEPUBContents(authoredContents, href => navigation.contentsTarget(contentsPath!, href),
+      () => report('epub-contents-target-omitted', 'A contents destination could not be imported. The label was retained.', contentsPath))
+    : undefined;
+  const document = schema.topNodeType.create(epubContents ? { epubContents } : {}, blocks.length ? blocks : editableEmpty());
   schema.validate(document);
   return Object.freeze({
     document, metadata: Object.freeze({ title: meta('title'), language: meta('language'), identifier: meta('identifier', packageNode.attrs['unique-identifier']) }),

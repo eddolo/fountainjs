@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Preserve authored EPUB 3 contents labels, groups and bookmark destinations through editing and EPUB export.
 - Keep EPUB chapters as editable document sections. EPUB export follows the draft's chapter order and rewrites cross-chapter links to the resulting files.
 - Keep supported EPUB chapter links clickable in the Conversion Lab preview and reading export, with warnings for unresolved destinations.
 - Import supported native EPUB MathML as editable inline and block equations, and export validated semantic math as offline MathML with the original TeX.
