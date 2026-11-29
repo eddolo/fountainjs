@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
-import { AllSelection, CoreExtension, EditorView, Plugin, composeExtensions, createEditor, defineExtension, type Editor, type Node } from '../src';
+import { AllSelection, CoreExtension, EditorView, Plugin, Selection, composeExtensions, createEditor, createHistoryPlugin,
+  defineExtension, undo, type Editor, type Node, type NodeJSON } from '../src';
 
 const mime = 'application/x-fountainjs+json';
 const p = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
@@ -10,14 +11,66 @@ function clipboard(type: 'copy' | 'cut' | 'paste', values: Record<string, string
     setData: (key: string, value: string) => data.set(key, value) } });
   return { event, data };
 }
-function mount(plugins: Plugin[] = [], options: ConstructorParameters<typeof EditorView>[2] = {}) {
-  const editor = createEditor({ schema: composeExtensions([CoreExtension]).schema, plugins,
-    content: { type: 'doc', content: [p('Original')] } });
+function mount(plugins: NonNullable<Parameters<typeof createEditor>[0]['plugins']> = [], options: ConstructorParameters<typeof EditorView>[2] = {},
+  content: NodeJSON = { type: 'doc', content: [p('Original')] }) {
+  const editor = createEditor({ schema: composeExtensions([CoreExtension]).schema, plugins, content });
   const target = document.createElement('div'); document.body.append(target);
   const view = new EditorView(target, editor, options);
   editor.dispatch(editor.createTransaction().setSelection(new AllSelection(editor.state.doc)));
   return { editor, view, cleanup: () => { view.destroy(); editor.destroy(); target.remove(); } };
 }
+
+it.each(['fountain', 'html'] as const)('pastes clipped isolated text inline via %s without copying its RTL paragraph', source => {
+  const original = mount([], {}, { type: 'doc', content: [{ type: 'paragraph', attrs: { dir: 'rtl' }, content: [
+    { type: 'text', text: 'פרטי ' },
+    { type: 'inline_direction', attrs: { dir: 'ltr' }, content: [
+      { type: 'text', text: 'API', marks: [{ type: 'strong' }] },
+      { type: 'text', text: '-17 extra' },
+    ] },
+    { type: 'text', text: ' סיום' },
+  ] }] });
+  const target = mount([createHistoryPlugin()], {}, { type: 'doc', content: [p('Before .')] });
+  try {
+    const before = original.editor.getJSON();
+    original.editor.dispatch(original.editor.createTransaction().setSelection(Selection.range([0, 1, 0], 0, [0, 1, 1], 3)));
+    const copied = clipboard('copy');
+    original.view.dom.dispatchEvent(copied.event);
+    expect(copied.data.get('text/plain')).toBe('API-17');
+    expect(copied.data.get('text/html')).toContain('<bdi dir="ltr"><strong>API</strong>-17</bdi>');
+    target.editor.dispatch(target.editor.createTransaction().setSelection(Selection.cursor([0, 0], 7)));
+    const paste = clipboard('paste', {
+      'text/html': copied.data.get('text/html')!,
+      ...(source === 'fountain' ? { [mime]: copied.data.get(mime)! } : {}),
+    });
+    target.view.dom.dispatchEvent(paste.event);
+    expect(paste.event.defaultPrevented).toBe(true);
+    expect(target.editor.state.doc.childCount).toBe(1);
+    expect(target.editor.getText()).toBe('Before API-17.');
+    expect(target.editor.state.doc.child(0).attrs.dir).toBeUndefined();
+    expect(target.view.dom.querySelector('bdi strong')?.textContent).toBe('API');
+    expect(original.editor.getJSON()).toEqual(before);
+    expect(undo(target.editor)).toBe(true);
+    expect(target.editor.getText()).toBe('Before .');
+    original.editor.dispatch(original.editor.createTransaction().setSelection(new AllSelection(original.editor.state.doc)));
+    const whole = clipboard('copy');
+    original.view.dom.dispatchEvent(whole.event);
+    expect(whole.data.get('text/html')).toContain('<p dir="rtl"');
+    expect(whole.data.get('text/plain')).toBe('פרטי API-17 extra סיום');
+  } finally { target.cleanup(); original.cleanup(); }
+});
+
+it('keeps explicit line breaks in the plain representation of an isolated phrase', () => {
+  const source = mount([], {}, { type: 'doc', content: [{ type: 'paragraph', content: [
+    { type: 'inline_direction', content: [
+      { type: 'text', text: 'Alpha' }, { type: 'hard_break' }, { type: 'text', text: 'Beta' },
+    ] },
+  ] }] });
+  try {
+    const copied = clipboard('copy');
+    source.view.dom.dispatchEvent(copied.event);
+    expect(copied.data.get('text/plain')).toBe('Alpha\nBeta');
+  } finally { source.cleanup(); }
+});
 
 it('copies model dependencies without editing the original document', () => {
   const { editor, view, cleanup } = mount([new Plugin({ props: { transformCopiedDocument: (editor, fragment) =>

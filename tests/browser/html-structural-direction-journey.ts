@@ -235,3 +235,75 @@ export async function htmlInlineDirectionJourney(page: Page, info: TestInfo): Pr
     await reader.close();
   }
 }
+
+export async function htmlInlineDirectionCopyJourney(page: Page, info: TestInfo): Promise<void> {
+  const source = '<p dir="rtl">פרטי <bdi dir="ltr"><strong>System API</strong>-17 extra</bdi> סיום.</p>';
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles([
+    { name: 'isolated.html', mimeType: 'text/html', buffer: Buffer.from(source) },
+    { name: 'destination.html', mimeType: 'text/html', buffer: Buffer.from('<p>Before .</p>') },
+  ]);
+  const files = page.getByRole('navigation', { name: 'Imported files' });
+  const workspace = (name: string) => page.getByRole('region', { name: 'Conversion workspace: ' + name, exact: true });
+  const editor = (name: string) => workspace(name).getByRole('textbox', { name: 'Imported document editor', exact: true });
+  await files.getByRole('button', { name: 'isolated.html', exact: true }).click();
+  const original = editor('isolated.html');
+  const isolation = original.locator('bdi');
+  await isolation.scrollIntoViewIfNeeded();
+  const [start, end] = await isolation.evaluate(root => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const point = (text: Node, offset: number) => {
+      const range = document.createRange();
+      range.setStart(text, offset);
+      range.collapse(true);
+      const { left, top, height } = range.getBoundingClientRect();
+      return { x: left, y: top + height / 2 };
+    };
+    return [point(walker.nextNode()!, 'System '.length), point(walker.nextNode()!, '-17'.length)] as const;
+  });
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y, { steps: 12 });
+  await page.mouse.up();
+  expect(await page.evaluate(() => getSelection()?.toString())).toBe('API-17');
+  await page.keyboard.press('ControlOrMeta+c');
+
+  const external = await page.context().newPage();
+  try {
+    await external.setContent('<div role="textbox" aria-label="External rich editor" contenteditable="true"></div>'
+      + '<textarea aria-label="External plain text"></textarea>');
+    await external.bringToFront();
+    const rich = external.getByRole('textbox', { name: 'External rich editor' });
+    await rich.click();
+    await external.keyboard.press('ControlOrMeta+v');
+    await expect(rich).toHaveText('API-17');
+    await expect(rich.locator('bdi[dir="ltr"] strong')).toHaveText('API');
+    await expect(rich.locator('p[dir]')).toHaveCount(0);
+    const plain = external.getByRole('textbox', { name: 'External plain text' });
+    await plain.click();
+    await external.keyboard.press('ControlOrMeta+v');
+    await expect(plain).toHaveValue('API-17');
+    await external.locator('body').screenshot({ path: info.outputPath('isolated-copy-external.png') });
+  } finally {
+    await external.close();
+  }
+
+  await page.bringToFront();
+  await files.getByRole('button', { name: 'destination.html', exact: true }).click();
+  const target = editor('destination.html');
+  const line = target.locator('p').filter({ hasText: 'Before' });
+  await line.click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(line).toHaveText('Before API-17.');
+  await expect(line.locator('bdi[dir="ltr"] strong')).toHaveText('API');
+  await expect(line).not.toHaveAttribute('dir', 'rtl');
+  await target.screenshot({ path: info.outputPath('isolated-copy-fountain.png') });
+  await workspace('destination.html').getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(line).toHaveText('Before .');
+  await workspace('destination.html').getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(line.locator('bdi')).toHaveText('API-17');
+  await files.getByRole('button', { name: 'isolated.html', exact: true }).click();
+  await expect(original.locator('bdi')).toHaveText('System API-17 extra');
+}

@@ -185,6 +185,11 @@ undoable. Hosts with their own toolbar can call
 the current wrapper with `getActiveInlineDirection(editor)` from
 `fountainjs-editor/core`.
 
+Copying text wholly inside an isolate keeps the selected characters and the
+isolation in rich HTML and Fountain clipboard data. It pastes inline into an
+existing paragraph. Copying the whole paragraph also carries its direction and
+layout. Plain text retains the selected characters and explicit line breaks.
+
 Browser and server HTML imports retain unadorned `<bdi>` and `<bdi dir>`.
 Fountain JSON and semantic HTML preserve the node. Markdown writes a semantic
 HTML wrapper that requires an HTML-enabled reader. Native Word export reports

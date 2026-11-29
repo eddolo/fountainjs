@@ -39,6 +39,7 @@ import { comparePaths, getNodeAtPath } from '../core/transaction/path';
 import { textReplacementSelection } from '../core/text-replacement-selection';
 import { extractDocumentRange } from '../core/transaction/document-fragment';
 import { copySharedDirectionGroups, snapshotIncompleteSharedDirections, snapshotInheritedNodeDirection } from '../core/shared-direction';
+import { getActiveInlineDirection } from '../extensions/inline-direction';
 import { redo, setHistoryGroup, undo } from '../extensions/plugins/history';
 import {
   insertAssetFile,
@@ -115,7 +116,7 @@ function clipboardText(node: Node, render?: (node: Node, serialize: (child: Node
     case 'table': return node.content.map(serialize).join('\n');
     case 'table_row': return node.content.map(serialize).join('\t');
     case 'table_header': case 'table_cell': return node.content.map(serialize).join('\n');
-    case 'paragraph': case 'heading': case 'code_block': case 'figcaption': return childText();
+    case 'paragraph': case 'heading': case 'code_block': case 'figcaption': case 'inline_direction': return childText();
     default: return node.textContent;
   }
 }
@@ -744,6 +745,19 @@ export class InputManager {
       } else document = schema.topNodeType.create({}, [selected]);
     }
     if (!document) return null;
+    // Text inside an isolate owns its direction. Carry the inline fragment
+    // without the source paragraph's layout, which would force a block paste.
+    if (schema.nodes.paragraph && getActiveInlineDirection(this.editor)) {
+      let scope = document;
+      while (scope.childCount === 1 && !scope.child(0).type.isInline) scope = scope.child(0);
+      if (scope.childCount && scope.content.every(node => node.type.isInline)) {
+        try {
+          const inline = document.copy([schema.nodes.paragraph.create({}, scope.content)]);
+          schema.validate(inline);
+          document = inline;
+        } catch { /* A custom schema can require the original carrier. */ }
+      }
+    }
     try { schema.validate(document); }
     catch { return null; }
     return document;

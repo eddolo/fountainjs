@@ -173,7 +173,7 @@ import { explicitTextAlignmentJourney } from './explicit-text-alignment-journey'
 import { autoContainerDirectionJourney } from './auto-container-direction-journey';
 import { codeNativeFocusJourney, nativeCodeClickBaseline } from './code-native-focus-journey';
 import { htmlInheritedAlignmentJourney } from './html-inherited-alignment-journey';
-import { htmlInlineDirectionJourney, htmlStructuralDirectionJourney } from './html-structural-direction-journey';
+import { htmlInlineDirectionCopyJourney, htmlInlineDirectionJourney, htmlStructuralDirectionJourney } from './html-structural-direction-journey';
 
 test('pastes native rich research notes with structure, marks, source and undo', async ({ page }, info) => {
   await nativeRichPasteJourney(page, info);
@@ -235,6 +235,11 @@ test('retains structural RTL against native source through author controls, phys
 
 test('retains inline direction isolation through real editing and downloaded HTML', async ({ page }, info) => {
   await htmlInlineDirectionJourney(page, info);
+});
+
+test('copies a clipped isolate to Fountain and external editors through the native clipboard', async ({ page, browserName }, info) => {
+  test.skip(browserName === 'webkit' && process.platform === 'win32', 'Independent controls reproduce Windows Playwright WebKit loss of event-authored clipboard payloads.');
+  await htmlInlineDirectionCopyJourney(page, info);
 });
 
 test('imports inherited inline alignment against a native surface and keeps it through real editing and downloaded HTML', async ({ page }, info) => {
