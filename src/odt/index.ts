@@ -6,7 +6,9 @@ import { rasterType } from '../docx/raster-type';
 import type { XMLElement } from '../docx/xml-types';
 import { ServerHTMLImporter } from '../html/server';
 import { attr, children, kind, MIME, openODT, resourcePath, xmlPart } from './package';
+import { readPageLayout } from './page-layout';
 import { points, readStyles, type Appearance } from './styles';
+export { exportODT, type ODTExportResult } from './export';
 
 export interface ODTImportIssue {
   readonly code: string;
@@ -69,6 +71,13 @@ function formatted(text: string, style: Appearance): string {
   return css.length ? `<span${htmlStyle(css)}>${text}</span>` : text;
 }
 
+function paragraphLayout(style: Appearance): string {
+  const spacingBefore = points(style.spaceBefore);
+  const spacingAfter = points(style.spaceAfter);
+  if (spacingBefore === undefined && spacingAfter === undefined) return '';
+  return ` data-fountain-paragraph-layout="${xmlEscape(JSON.stringify({ unit: 'pt', spacingBefore, spacingAfter }))}"`;
+}
+
 /** Import packaged ODF text into an existing Fountain schema without a DOM. */
 export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTImportResult {
   const archive = openODT(input);
@@ -94,9 +103,11 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
     const key = `${code}\0${message}\0${sourcePart}`;
     if (!issues.has(key)) issues.set(key, Object.freeze({ code, message, sourcePart }));
   };
-  warn('odt-editable-projection', 'The document uses an editable flow. Original page styling, embedded objects and unsupported features remain in the source archive.');
+  warn('odt-editable-projection', 'The document uses an editable flow. Advanced Writer styling, embedded objects and unsupported features remain in the source archive.');
   const stylePart = archive.get('styles.xml');
-  const styles = readStyles(stylePart ? [xmlPart(stylePart), source] : [source], warn);
+  const parts = stylePart ? [xmlPart(stylePart), source] : [source];
+  const styles = readStyles(parts, warn);
+  const pageSettings = readPageLayout(parts, text, styles.resolve, warn);
 
   const wantedImages = new Set<string>();
   const pending = [text];
@@ -141,7 +152,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
       width: width ? `${Math.round(width * 4 / 3 * 1000) / 1000}px` : undefined,
       height: height ? `${Math.round(height * 4 / 3 * 1000) / 1000}px` : undefined,
     });
-    const tag = `<img src="${src}" alt="${xmlText(alternate)}" title="${xmlText(title)}"${htmlStyle(css)}>`;
+    const tag = `<img src="${src}" alt="${xmlText(alternate)}" title="${xmlText(title)}"${htmlStyle(css)}${style ? paragraphLayout(style) : ''}>`;
     const align = style?.align === 'center' ? 'center'
       : style?.align === 'right' || style?.align !== 'left' && style?.writingMode === 'rl-tb' ? 'right' : 'left';
     if (standalone && !['as-char', undefined].includes(attr(frame, 'text', 'anchor-type'))) {
@@ -191,10 +202,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
     const level = Math.min(6, Math.max(1, Math.trunc(Number(attr(node, 'text', 'outline-level') || style.outline)) || 1));
     const tag = isHeading || style.outline && Number(style.outline) > 0 ? `h${level}` : 'p';
     const dir = style.writingMode === 'rl-tb' ? ' dir="rtl"' : style.writingMode === 'lr-tb' ? ' dir="ltr"' : '';
-    const layout = { spacingBefore: points(style.spaceBefore), spacingAfter: points(style.spaceAfter) };
-    const spacing = layout.spacingBefore !== undefined || layout.spacingAfter !== undefined
-      ? ` data-fountain-paragraph-layout="${xmlEscape(JSON.stringify(layout))}"` : '';
-    return `${priorBreak}<${tag}${dir}${spacing}${htmlStyle(declarations({ 'text-align': style.align }))}>${inline(node, style)}</${tag}>`;
+    return `${priorBreak}<${tag}${dir}${paragraphLayout(style)}${htmlStyle(declarations({ 'text-align': style.align }))}>${inline(node, style)}</${tag}>`;
   }
 
   let cellCount = 0;
@@ -215,7 +223,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
     const layout = grid.length > 0 && grid.every(width => width > 0) ? ' data-fountain-table-layout="fixed"' : '';
     const preference = tableStyle.tableWidth === undefined ? ''
       : ` data-fountain-table-preferred-width="${xmlEscape(JSON.stringify({ unit: 'pt', value: tableStyle.tableWidth }))}"`;
-    const placement = tableStyle.tableAlign ? ` align="${tableStyle.tableAlign}"` : '';
+    const placement = tableStyle.tableAlign ? ` data-fountain-table-placement="${tableStyle.tableAlign}"` : '';
     // Native tables do not acquire Fountain's default borders in the absence
     // of explicit source borders. Cell declarations can add edges and padding.
     const appearance = tableStyle.tableWidth !== undefined ? ' data-fountain-table-appearance="{&quot;unit&quot;:&quot;pt&quot;}"' : '';
@@ -269,7 +277,17 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
     if (items.slice(1).some(item => attr(item, 'text', 'start-value'))) warn('odt-list-restart-omitted', 'A mid-list numbering restart was omitted.');
     const tag = ordered ? 'ol' : 'ul';
     const counter = ordered && Number.isSafeInteger(start) && start >= 0 && start < 1e9 ? ` start="${start}"` : '';
-    return `<${tag}${counter}>${boundedJoin(items.map(item => `<li>${blocks(item, depth, name) || '<p></p>'}</li>`))}</${tag}>`;
+    const properties = level && children(level, 'style:list-level-properties')[0];
+    const before = properties && points(attr(properties, 'text', 'space-before'));
+    const labelWidth = properties && points(attr(properties, 'text', 'min-label-width'));
+    const marker = level && (ordered ? attr(level, 'style', 'num-prefix') : attr(level, 'text', 'bullet-char'));
+    const geometry = depth === 1 && level && before !== undefined && labelWidth !== undefined
+      ? ` data-fountain-list-layout="${xmlEscape(JSON.stringify({
+        unit: 'pt', indentStart: before + labelWidth, markerOffset: -labelWidth,
+        markerStyle: ordered ? 'decimal' : 'literal', markerPrefix: marker,
+        markerSuffix: ordered ? attr(level, 'style', 'num-suffix') : undefined,
+      }))}"` : '';
+    return `<${tag}${counter}${geometry}>${boundedJoin(items.map(item => `<li>${blocks(item, depth, name) || '<p></p>'}</li>`))}</${tag}>`;
   }
 
   function blocks(container: XMLElement, depth = 0, inheritedList?: string): string {
@@ -302,7 +320,8 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
     if (placed > MAX_PLACED_MEDIA) throw new RangeError('ODT exceeds the 24 MiB placed raster limit.');
     return result.withAttrs({ ...result.attrs, src: item.url });
   };
-  const document = restore(result.document);
+  let document = restore(result.document);
+  if (pageSettings) document = document.withAttrs({ ...document.attrs, pageSettings });
   schema.validate(document);
   return Object.freeze({ document, issues: Object.freeze([...issues.values()]) });
 }

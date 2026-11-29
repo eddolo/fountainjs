@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { exportLab, importLab, labImages, labSchema } from '../examples/react-app/src/conversion-lab';
-import { importODT } from 'fountainjs-editor/odt';
+import { exportODT, importODT } from 'fountainjs-editor/odt';
 import type { Node } from 'fountainjs-editor';
 
 const fixture = new URL('./fixtures/native-odt/creek-monitoring.odt', import.meta.url);
@@ -66,5 +66,65 @@ describe('ODT body interchange', () => {
     expect(() => importODT(testODT('<t:p>A<t:s t:c="4294967295"/>B</t:p>'), labSchema)).toThrow('repetition');
     const { mimetype, ...parts } = unzipSync(testODT('<t:p>Text</t:p>'));
     expect(() => importODT(zipSync({ mimetype: [mimetype!, { level: 0 }], ...parts, '../outside.xml': strToU8('unsafe') }), labSchema)).toThrow('archive path');
+  });
+
+  it('writes native Writer paragraphs, lists, table headers, and a byte-identical package image', () => {
+    const original = readFileSync(fixture);
+    const { document } = importODT(original, labSchema);
+    const last = document.child(document.childCount - 1);
+    const edit = last.copy([...last.content, labSchema.text(' Checked by Mina.')]);
+    const draft = document.copy([...document.content.slice(0, -1), edit]);
+    const result = exportODT(draft);
+    const archive = unzipSync(result.bytes);
+    const originalParts = unzipSync(original);
+    const picture = Object.keys(originalParts).find(name => name.startsWith('Pictures/') && name.endsWith('.png'))!;
+    expect(Object.keys(archive)[0]).toBe('mimetype');
+    expect(archive['Pictures/Image1.png']).toEqual(originalParts[picture]);
+    const content = new TextDecoder().decode(archive['content.xml']);
+    expect(content).toContain('<text:list-item text:start-value="3">');
+    expect(content).toContain('<table:table-header-rows>');
+    expect(content).toContain('<table:covered-table-cell/>');
+    expect(content).not.toContain('data:image');
+    const reopened = importODT(result.bytes, labSchema).document;
+    expect(reopened.textContent).toContain('The readings are ready for review. Checked by Mina.');
+    expect(find(reopened, 'ordered_list')[0]?.attrs.start).toBe(3);
+    expect(find(reopened, 'table_header')[0]?.attrs.colspan).toBe(2);
+    expect(find(reopened, 'table')[0]?.attrs.preferredWidth).toEqual({ unit: 'pt', value: 139.5 });
+    expect(find(reopened, 'table')[0]?.attrs.placement).toBe('left');
+    expect(document.attrs.pageSettings).toMatchObject({ unit: 'pt', marginTop: 28.346, marginLeft: 56.693 });
+    expect(reopened.attrs.pageSettings).toEqual(document.attrs.pageSettings);
+    expect(find(reopened, 'ordered_list')[0]?.attrs.layout).toMatchObject({ indentStart: 35.467, markerOffset: -14.148 });
+    const imageLayout = find(document, 'image_super')[0]?.attrs.imageLayout;
+    expect(imageLayout).toMatchObject({ unit: 'pt', spacingAfter: expect.any(Number) });
+    expect(find(reopened, 'image_super')[0]?.attrs.imageLayout).toEqual(imageLayout);
+    expect(find(reopened, 'text').find(node => node.text === '2')?.marks.map(mark => mark.type.name)).toContain('superscript');
+    expect(labImages(reopened)).toEqual(labImages(document));
+  });
+
+  it('retains repeated edge spaces, nested list types, vertical spans, and an inline image without fetching remote media', () => {
+    const { document } = importODT(readFileSync(fixture), labSchema);
+    const [image] = find(document, 'image_super');
+    const node = labSchema.node.bind(labSchema);
+    const p = (value: string) => node('paragraph', {}, [labSchema.text(value)]);
+    const cell = (value: string, rowspan = 1) => node('table_cell', { rowspan }, [p(value)]);
+    const row = (...cells: Node[]) => node('table_row', {}, cells);
+    const draft = node('doc', {}, [
+      p('  A  B  '),
+      node('ordered_list', { start: 3 }, [node('list_item', {}, [p('Parent'),
+        node('bullet_list', {}, [node('list_item', {}, [p('Child')])])])]),
+      node('table', {}, [row(cell('A', 2), cell('B')), row(cell('C'))]),
+      node('paragraph', {}, [node('inline_image', { src: image!.attrs.src, alt: 'Inline chart' })]),
+      node('image_super', { src: 'https://example.invalid/remote.png', alt: 'Remote photo' }),
+    ]);
+    const result = exportODT(draft);
+    const reopened = importODT(result.bytes, labSchema).document;
+    expect(reopened.child(0).textContent).toBe('  A  B  ');
+    expect(find(reopened, 'ordered_list')[0]?.attrs.start).toBe(3);
+    expect(find(reopened, 'bullet_list')[0]?.textContent).toBe('Child');
+    expect(find(reopened, 'table_cell')[0]?.attrs.rowspan).toBe(2);
+    expect(find(reopened, 'inline_image')[0]?.attrs.alt).toBe('Inline chart');
+    expect(reopened.textContent).toContain('Remote photo');
+    expect(result.issues.map(issue => issue.code)).toContain('odt-image-omitted');
+    expect(new TextDecoder().decode(unzipSync(result.bytes)['content.xml'])).not.toContain('example.invalid');
   });
 });

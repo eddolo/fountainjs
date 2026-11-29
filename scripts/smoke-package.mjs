@@ -230,10 +230,11 @@ function checkEPUB(epub, schema) {
 checkEPUB(esmEPUB, markdownSchema);
 const odtFixture = readFileSync(new URL('../tests/fixtures/native-odt/creek-monitoring.odt', import.meta.url));
 function checkODT(odt, schema, label) {
-  assertExports(odt, ['importODT'], label);
+  assertExports(odt, ['importODT', 'exportODT'], label);
   const { document } = odt.importODT(odtFixture, schema);
-  if (!document.textContent.includes('The readings are ready for review.')) {
-    throw new Error(`${label} could not import a Writer document in pure Node.`);
+  const { document: reopened } = odt.importODT(odt.exportODT(document).bytes, schema);
+  if (!document.textContent.includes('The readings are ready for review.') || reopened.textContent !== document.textContent) {
+    throw new Error(`${label} could not import, export, and reopen a Writer document in pure Node.`);
   }
 }
 checkODT(await import('fountainjs-editor/odt'), markdownSchema, 'ESM ODT entry');

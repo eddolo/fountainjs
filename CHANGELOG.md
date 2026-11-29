@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Export an editable native Writer ODT from the Conversion Lab or Node. Preserve supported lists, table placement and spans, embedded raster bytes, and single-style paper dimensions and margins.
+
 - Import ODT locally in the Conversion Lab and pure Node. Keep supported Writer text styling, list numbering, table spans, and embedded raster images in an editable draft.
 - Preserve subscript and superscript on ordinary text through native Word export and reopen.
 - Preserve authored EPUB 3 contents labels, groups and bookmark destinations through editing and EPUB export.

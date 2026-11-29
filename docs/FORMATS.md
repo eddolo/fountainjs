@@ -7,7 +7,7 @@ browsers and servers without a DOM, Word process, or conversion SaaS. It returns
 explicit fidelity reports and never replaces validated Fountain JSON as the
 lossless persistence format. Print-quality PDF uses the separately measured
 [page and print pipeline](PAGINATION.md). Optional adapters cover
-[editable ODT intake](ODT.md) and [reflowable EPUB import and export](EPUB.md).
+[editable ODT import and export](ODT.md) and [reflowable EPUB import and export](EPUB.md).
 
 ## JSON
 

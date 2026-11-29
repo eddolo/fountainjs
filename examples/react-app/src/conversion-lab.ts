@@ -8,12 +8,12 @@ import { createHTMLSourceEmptyBodyExtension, createHTMLSourceEOFExtension, creat
 import { createHTMLSourceMarkdownAdapter } from 'fountainjs-editor/html/source';
 import { exportDOCX, importDOCX, type DOCXChartWorkbook, type DOCXPackagePart } from 'fountainjs-editor/docx';
 import { EPUBChapterExtension, exportEPUB, importEPUB, type EPUBExportOptions, type EPUBImportResult } from 'fountainjs-editor/epub';
-import { importODT } from 'fountainjs-editor/odt';
+import { exportODT, importODT } from 'fountainjs-editor/odt';
 import { compileTeXForDOCX } from './mathjax-docx';
 import { renderLabHTMLMath } from './conversion-html-math';
 
-export type LabExportFormat = 'markdown' | 'html' | 'docx' | 'json' | 'bpmn' | 'epub';
-export type LabFormat = LabExportFormat | 'odt';
+export type LabExportFormat = 'markdown' | 'html' | 'docx' | 'json' | 'bpmn' | 'epub' | 'odt';
+export type LabFormat = LabExportFormat;
 export const isLabArchive = (format: LabFormat) => format === 'docx' || format === 'epub' || format === 'odt';
 export const labFileLimit = (format: LabFormat) => (isLabArchive(format) ? 4 : 1) * 1024 * 1024;
 export const labFileLimitMessage = 'Lab limit: 1 MiB per text/JSON file; 4 MiB per DOCX, EPUB or ODT archive.';
@@ -182,6 +182,10 @@ export function exportLab(
   // Explicit foreign-schema callers still need normal portable reconstruction.
   if (format === 'bpmn') return { bytes: new TextEncoder().encode(exportBpmnSource(document)), extension: 'bpmn', mime: 'application/xml', issues: [] };
   if (document.type.schema !== context.schema) document = context.schema.nodeFromJSON(document.toJSON());
+  if (format === 'odt') {
+    const result = exportODT(document);
+    return { bytes: result.bytes, extension: 'odt', mime: 'application/vnd.oasis.opendocument.text', issues: [...result.issues] };
+  }
   if (format === 'epub') {
     const result = exportEPUB(document, { resolveMath: compileTeXForDOCX, ...epubMetadata });
     return { bytes: result.bytes, extension: 'epub', mime: 'application/epub+zip', issues: [...result.issues] };

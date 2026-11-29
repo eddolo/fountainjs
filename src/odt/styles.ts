@@ -6,7 +6,7 @@ export type Appearance = {
   bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean;
   position?: string; size?: string; color?: string; background?: string; family?: string;
   align?: string; spaceBefore?: string; spaceAfter?: string;
-  outline?: string; list?: string; writingMode?: string; breakBefore?: string;
+  outline?: string; writingMode?: string; breakBefore?: string; masterPage?: string;
   tableWidth?: number; tableAlign?: string; columnWidth?: number; cell?: TableAppearance;
 };
 
@@ -115,9 +115,9 @@ export function readStyles(documents: readonly XMLElement[], warn: (code: string
     const width = column && points(attr(column, 'style', 'column-width'));
     if (width !== undefined) style.columnWidth = width;
     const outline = attr(node, 'style', 'default-outline-level');
-    const list = attr(node, 'style', 'list-style-name');
     if (outline) style.outline = outline;
-    if (list !== undefined) style.list = list;
+    const masterPage = attr(node, 'style', 'master-page-name');
+    if (masterPage !== undefined) style.masterPage = masterPage;
     return style;
   }
 

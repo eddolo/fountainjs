@@ -5,8 +5,8 @@ import type { XMLElement } from '../docx/xml-types';
 
 export const MIME = 'application/vnd.oasis.opendocument.text';
 export const MAX_PART = 4 * 1024 * 1024;
-const ARCHIVE_LIMIT = 8 * 1024 * 1024;
-const EXPANDED_LIMIT = 24 * 1024 * 1024;
+export const ARCHIVE_LIMIT = 8 * 1024 * 1024;
+export const EXPANDED_LIMIT = 24 * 1024 * 1024;
 const decoder = new TextDecoder('utf-8', { fatal: true });
 
 export const ODF = {
