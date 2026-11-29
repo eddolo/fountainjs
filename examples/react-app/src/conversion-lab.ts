@@ -10,6 +10,7 @@ import { createHTMLSourceMarkdownAdapter } from 'fountainjs-editor/html/source';
 import { exportDOCX, importDOCX, type DOCXChartWorkbook, type DOCXPackagePart } from 'fountainjs-editor/docx';
 import { EPUBChapterExtension, exportEPUB, importEPUB, type EPUBExportOptions, type EPUBImportResult } from 'fountainjs-editor/epub';
 import { exportODT, importODT } from 'fountainjs-editor/odt';
+import { createTrackedChangesExtension, findTrackedSuggestions } from 'fountainjs-editor/tracked-changes';
 import { compileTeXForDOCX } from './mathjax-docx';
 import { renderLabHTMLMath } from './conversion-html-math';
 
@@ -46,7 +47,8 @@ export function createLabContext(options: LabImportOptions = {}) {
     retainBlockedAutolinks: commonMarkSourceReview || preserveHTMLStructure && options.retainBlockedAutolinks === true,
     commonMarkSourceReview,
   });
-  const kit = composeExtensions([...StarterKit.extensions, PagesExtension, BarChartExtension, createMathExtension({
+  const review = createTrackedChangesExtension({ enabled: false, user: { id: 'conversion-lab-reviewer', name: 'Local reviewer' } });
+  const kit = composeExtensions([...StarterKit.extensions, PagesExtension, BarChartExtension, review, createMathExtension({
     renderer: createKaTeXRenderer(katex, { maxExpand: 1000, maxSize: 20 }),
   }), ...(settings.preserveHTMLStructure ? [HTMLContainerExtension, HTMLCommentExtension, HTMLFlowExtension] : []),
   ...(settings.preserveHTMLStructure || settings.epubNavigation ? [HTMLAnchorExtension] : []),
@@ -181,6 +183,9 @@ export function exportLab(
   // Keep live import/editing provenance when this file owns the schema. A JSON
   // copy would turn an automatic caret paragraph into an authored empty block.
   // Explicit foreign-schema callers still need normal portable reconstruction.
+  if (format !== 'odt' && format !== 'json' && findTrackedSuggestions(document).length) {
+    throw new Error('Accept or reject the pending suggestions before exporting to this format. Choose Writer ODT or Fountain JSON to keep reviewing.');
+  }
   if (format === 'bpmn') return { bytes: new TextEncoder().encode(exportBpmnSource(document)), extension: 'bpmn', mime: 'application/xml', issues: [] };
   if (document.type.schema !== context.schema) document = context.schema.nodeFromJSON(document.toJSON());
   if (format === 'odt') {

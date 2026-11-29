@@ -18,6 +18,14 @@ input limit. The result shows the exported byte count and why reopening failed.
 The diagnostic report records `reopened: false` and leaves equality undetermined.
 **Check round trip** runs the same check in memory without starting a download.
 
+### Writer review
+
+Open an ODT to review supported Writer comments and pending text edits directly
+in the lab. Use **Review suggested edits** to accept or reject a change. Keep
+supported edits pending in a new ODT or save their Fountain review data in JSON.
+Before choosing another export format, finish reviewing the pending changes.
+See the [Writer profile and fixtures](ODT.md#tracked-text-edits).
+
 ### Standalone HTML equations
 
 The local candidate’s HTML export offers **Render equations in the downloaded
@@ -457,7 +465,7 @@ This is not font kerning or native Word appearance certification.
 
 Future: independent original-format previews, reviewed/redacted repro bundles,
 worker execution, deeper attribute-level diffs and separately verified adapters.
-PDF, TeX, ODT, EPUB, spreadsheets and folders remain outside the lab's import
+PDF, full TeX projects, spreadsheets and folders remain outside the lab's import
 formats. Saving the current preview as PDF uses the browser's print dialog.
 
 ## Page settings — 2026-09-12

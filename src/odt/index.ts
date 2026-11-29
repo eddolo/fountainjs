@@ -10,6 +10,7 @@ import { readAnnotations } from './annotations';
 import { FORMULA_MIME, formulaPath, mathRoot, MAX_FORMULA_BYTES, MAX_FORMULA_PARTS, readFormula } from './formula';
 import { attr, children, kind, MIME, openODT, resourcePath, xmlPart } from './package';
 import { readPageLayout } from './page-layout';
+import { readRevisions } from './revisions';
 import { points, readStyles, type Appearance } from './styles';
 export { exportODT, type ODTExportOptions, type ODTExportResult } from './export';
 
@@ -119,6 +120,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
   const stylePart = archive.get('styles.xml');
   const parts = stylePart ? [xmlPart(stylePart), source] : [source];
   const annotations = readAnnotations(parts, warn);
+  const revisions = readRevisions(parts, text, schema, warn);
   const styles = readStyles(parts, warn);
   const page = readPageLayout(parts, text, styles.resolve, warn);
 
@@ -129,6 +131,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
   while (pending.length) {
     const { element, noteBody } = pending.pop()!;
     const type = kind(element);
+    if (type === 'text:tracked-changes') continue;
     if (!noteBody && type === 'text:note' && attr(element, 'text', 'note-class') === 'footnote') {
       const id = attr(element, 'text', 'id');
       if (id) footnoteTargets.set(id, footnoteTargets.has(id) ? null : element);
@@ -278,11 +281,12 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
 
   function inline(parent: XMLElement, inherited: Appearance): string {
     return boundedJoin(parent.children.map(child => {
-      if (typeof child === 'string') return formatted(xmlText(child), inherited);
+      if (typeof child === 'string') return formatted(revisions.fragment(xmlText(child)), inherited);
       const type = kind(child);
       if (type === 'text:line-break') return '<br>';
-      if (type === 'text:s') return formatted(repeatMarkup(' ', repeatCount(attr(child, 'text', 'c'), 1000)), inherited);
-      if (type === 'text:tab') return formatted('&#9;', inherited);
+      if (type === 'text:s') return formatted(revisions.fragment(repeatMarkup(' ', repeatCount(attr(child, 'text', 'c'), 1000))), inherited);
+      if (type === 'text:tab') return formatted(revisions.fragment('&#9;'), inherited);
+      if (revisions.isMarker(type)) return revisions.project(child, deleted => inline(deleted, inherited));
       if (type === 'draw:frame') return drawing(child, false);
       if (type === 'office:annotation' || type === 'office:annotation-end') {
         return annotations.capture(child, true);
@@ -426,6 +430,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
         case 'draw:frame': return drawing(node, true);
         case 'text:section': return blocks(node, depth, inheritedList);
         case 'office:annotation': return annotations.capture(node, false);
+        case 'text:tracked-changes': return '';
         case 'text:sequence-decls': return '';
         default:
           warn('odt-block-omitted', 'An unsupported block or document field remains in the original ODT.');
@@ -478,7 +483,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
   };
   let document = restore(result.document);
   if (page?.settings) document = document.withAttrs({ ...document.attrs, pageSettings: page.settings });
-  const reviewed = annotations.finish(document);
+  const reviewed = annotations.finish(revisions.finish(document));
   document = reviewed.document;
   schema.validate(document);
   return Object.freeze({ document, comments: reviewed.comments, issues: Object.freeze([...issues.values()]) });

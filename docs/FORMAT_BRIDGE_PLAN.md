@@ -461,8 +461,9 @@ can import [linear EPUB chapters and packaged raster images](EPUB.md) and export
 a multi-chapter reflowable book with cross-chapter links and heading navigation.
 [ODT import and export](ODT.md) cover editable Writer text, lists, supported
 tables, embedded raster images, basic paper geometry, running page templates,
-native footnotes, anchored Writer comments, and supported native formula objects. Broader book fidelity,
-full TeX documents, and advanced Writer layout remain open.
+native footnotes, anchored Writer comments, pending inline insertions and
+deletions, and supported native formula objects. Broader book fidelity, full TeX
+documents, and advanced Writer layout and revisions remain open.
 
 Distinguish full TeX documents from equation blocks, PDF export from PDF structural
 import, and stored chart images from editable chart objects. Source and destination

@@ -5,6 +5,7 @@ import { positionToTextPoint, textPointToPosition } from '../core/transaction/ma
 import { xmlEscape } from '../docx/opc';
 import type { XMLElement } from '../docx/xml-types';
 import { attr, children, kind } from './package';
+import { reviewCarrier, reviewDate } from './review-text';
 
 type Warn = (code: string, message: string) => void;
 const limit = 1000;
@@ -32,12 +33,6 @@ function reviewParagraphs(node: XMLElement): string[] {
   });
 }
 
-function importDate(raw: string): string | undefined {
-  if (!raw || raw.length > 50) return;
-  const value = Date.parse(/(?:Z|[+-]\d\d:\d\d)$/i.test(raw) ? raw : `${raw}Z`);
-  if (Number.isFinite(value)) return new Date(value).toISOString();
-}
-
 /** A private marker carries each XML boundary through the existing HTML
  * projection. Choose a character absent from the parsed source and remove all
  * markers before giving the caller the document or any structural positions. */
@@ -50,23 +45,7 @@ export function readAnnotations(roots: readonly XMLElement[], warn: Warn) {
   let carrier: string | undefined;
 
   function marker(): { value: string; index?: number } {
-    if (carrier === undefined) {
-      const used = new Set<string>();
-      const pending = [...roots];
-      for (let node = pending.pop(); node; node = pending.pop()) {
-        for (const value of Object.values(node.attrs)) for (const match of value.matchAll(/[\ue000-\uf8ff]/gu)) used.add(match[0]);
-        for (const child of node.children) {
-          if (typeof child === 'string') {
-            for (const match of child.matchAll(/[\ue000-\uf8ff]/gu)) used.add(match[0]);
-          } else pending.push(child);
-        }
-      }
-      carrier = '';
-      for (let point = 0xe000; point <= 0xf8ff; point++) {
-        const candidate = String.fromCharCode(point);
-        if (!used.has(candidate)) { carrier = candidate; break; }
-      }
-    }
+    carrier ??= reviewCarrier(roots);
     if (!carrier) return { value: '' };
     const index = nextMarker++;
     return { index, value: `${carrier}${index}${carrier}` };
@@ -93,7 +72,7 @@ export function readAnnotations(roots: readonly XMLElement[], warn: Warn) {
       authors.set(authorName, author);
     }
     const dateNode = children(node, 'dc:date')[0];
-    const date = importDate(dateNode ? inlineText(dateNode).trim() : '');
+    const date = reviewDate(dateNode ? inlineText(dateNode).trim() : '');
     const text = reviewParagraphs(node).join('\n');
     if (!text.trim()) warn('odt-comment-empty', 'An annotation with no readable body was represented by a label.');
     if (text.length > 100_000) throw new RangeError('A Writer comment exceeds the editable text limit.');
@@ -208,7 +187,7 @@ export function writeAnnotations(document: Node, threads: readonly CommentThread
       warn('odt-comment-format-projected', 'Rich comment formatting was converted to readable text.');
       try { return TextExporter.export(document.type.schema.nodeFromJSON(message.content)); } catch { return '[Unsupported rich comment]'; }
     };
-    const date = first.data?.writerDateMissing ? undefined : importDate(first.createdAt);
+    const date = first.data?.writerDateMissing ? undefined : reviewDate(first.createdAt);
     const content = thread.comments.map((message, messageIndex) => {
       const value = plain(message);
       const prefix = messageIndex ? `${message.author.name}: ` : '';

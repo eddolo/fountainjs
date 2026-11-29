@@ -5,6 +5,8 @@ import type { DOCXPackagePart } from 'fountainjs-editor/docx';
 import { readEPUBContents, type EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { FountainComposer, FountainEditor, useFountain, useFountainState, type FountainEditorHandle } from 'fountainjs-editor/react';
 import { FountainComments } from 'fountainjs-editor/react/comments';
+import { FountainTrackedChanges } from 'fountainjs-editor/react/tracked-changes';
+import { getTrackedChangesState } from 'fountainjs-editor/tracked-changes';
 import { computeFootnoteNumbering, inspectFootnotes, insertFootnote, selectFootnoteDefinition, reconnectFootnote, removeFootnote, inspectPageTemplates, selectPageTemplate, insertPageBreak, setDocumentPageSettings } from 'fountainjs-editor/pages';
 import { createLabContext, detectLabFormat, exportLab, importLab, isLabArchive, labFileLimit, labFileLimitMessage, labImages, labReportIssues, sameLabDocument, type LabContext, type LabExportFormat, type LabFormat, type LabIssue } from './conversion-lab';
 import { BpmnCanvasButton } from './BpmnCanvasButton';
@@ -287,6 +289,8 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
       </section></section></div>
     {entry.format === 'odt' && <FountainComments editor={editor} title="Writer comments"
       showTimestamp={comment => !comment.data?.writerDateMissing || !!comment.updatedAt}
+      onError={cause => setError(cause instanceof Error ? cause.message : String(cause))} />}
+    {(entry.format === 'odt' || !!getTrackedChangesState(editor)?.suggestions.length) && <FountainTrackedChanges editor={editor} title="Review suggested edits"
       onError={cause => setError(cause instanceof Error ? cause.message : String(cause))} />}
     {active && <ConversionPagePreview editor={editor} document={state.doc} surface={surface} />}
     <section className="lab-export"><h3>3. Export and reopen</h3><div className="lab-actions"><label>Export format<select value={format} onChange={event => setFormat(event.target.value as LabExportFormat)}>{formats.map(value => <option key={value} value={value}>{value.toUpperCase()}</option>)}</select></label><button onClick={() => convert(false)}>Check round trip</button><button className="lab-primary" onClick={() => convert(true)}>Download export</button></div><p>Compares the current draft with its generated export reimported through Fountain—not with Word or another independent renderer. JSON equality is stricter than visual similarity.</p>

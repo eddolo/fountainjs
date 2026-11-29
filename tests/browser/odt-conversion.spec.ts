@@ -163,3 +163,47 @@ test('moves a Writer comment anchor with a body edit and reopens native annotati
   await expect(reopened.getByText(/Mina Park · “stayed cold”/)).toBeVisible();
   await expect(reopened.getByText(/Confirm the count/)).toBeVisible();
 });
+
+test('reviews native Writer suggestions and exports both pending edits after undo', async ({ page }, info) => {
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles(resolve('tests/fixtures/native-odt/sample-revisions.odt'));
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: sample-revisions.odt', exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  const review = workspace.getByRole('region', { name: 'Review suggested edits', exact: true });
+  const insertion = review.getByRole('listitem').filter({ hasText: 'Insertion' });
+  await expect(review.getByText('2 open suggestions')).toBeVisible();
+  await expect(insertion.getByText('Mina Park')).toBeVisible();
+  await expect(editor.locator('ins')).toHaveText('sealed,');
+  await expect(editor.locator('del')).toHaveText('old');
+  await editor.screenshot({ path: info.outputPath('writer-edits-editor.png') });
+
+  await workspace.getByLabel('Export format').selectOption('docx');
+  await workspace.getByRole('button', { name: 'Check round trip', exact: true }).click();
+  await expect(workspace.getByRole('alert')).toHaveText(/Accept or reject the pending suggestions/);
+  await workspace.getByLabel('Export format').selectOption('odt');
+
+  await insertion.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect(review.getByText('1 open suggestion')).toBeVisible();
+  await expect(editor.locator('ins')).toHaveCount(0);
+  await expect(editor).toContainText('sealed, chilled');
+  await workspace.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(review.getByText('2 open suggestions')).toBeVisible();
+  await expect(editor.locator('ins')).toHaveText('sealed,');
+  await editor.locator('p').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('Draft: ');
+  await expect(editor).toContainText('Draft: Sample review');
+  await expect(review.getByText('2 open suggestions')).toBeVisible();
+  await review.screenshot({ path: info.outputPath('writer-edits-panel.png') });
+
+  const download = page.waitForEvent('download');
+  await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+  const path = info.outputPath('sample-revisions.edited.odt');
+  await (await download).saveAs(path);
+  const content = strFromU8(unzipSync(await readFile(path))['content.xml']!);
+  expect(content).toContain('<text:insertion><office:change-info><dc:creator>Mina Park</dc:creator>');
+  expect(content).toContain('<text:deletion><office:change-info><dc:creator>Mina Park</dc:creator>');
+  const preview = workspace.getByRole('textbox', { name: 'Reopened export preview', exact: true });
+  await expect(preview.locator('ins')).toHaveText('sealed,');
+  await expect(preview.locator('del')).toHaveText('old');
+});

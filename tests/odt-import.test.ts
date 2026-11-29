@@ -5,12 +5,14 @@ import { describe, expect, it } from 'vitest';
 import { exportLab, importLab, labImages, labSchema } from '../examples/react-app/src/conversion-lab';
 import { exportODT, importODT } from 'fountainjs-editor/odt';
 import { Schema, StarterKit, textPointToPosition, type Node } from 'fountainjs-editor';
+import { findTrackedSuggestions, resolveTrackedDocument } from 'fountainjs-editor/tracked-changes';
 
 const fixture = new URL('./fixtures/native-odt/creek-monitoring.odt', import.meta.url);
 const writerFormulas = new URL('./fixtures/native-odt/sampling-variance.odt', import.meta.url);
 const writerNotes = new URL('./fixtures/native-odt/water-sampling-notes.odt', import.meta.url);
 const writerHeaders = new URL('./fixtures/native-odt/field-journal.odt', import.meta.url);
 const writerComments = new URL('./fixtures/native-odt/field-review.odt', import.meta.url);
+const writerRevisions = new URL('./fixtures/native-odt/sample-revisions.odt', import.meta.url);
 const MIME = 'application/vnd.oasis.opendocument.text';
 const namespace = 'urn:oasis:names:tc:opendocument:xmlns:';
 
@@ -19,7 +21,7 @@ function testODT(body: string, extraManifest = ''): Uint8Array {
     mimetype: [strToU8(MIME), { level: 0 }],
     'content.xml': strToU8(`<o:document-content xmlns:o="${namespace}office:1.0"
       xmlns:t="${namespace}text:1.0" xmlns:g="${namespace}drawing:1.0"
-      xmlns:table="${namespace}table:1.0" xmlns:x="http://www.w3.org/1999/xlink"><o:body><o:text>${body}</o:text></o:body></o:document-content>`),
+      xmlns:table="${namespace}table:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:x="http://www.w3.org/1999/xlink"><o:body><o:text>${body}</o:text></o:body></o:document-content>`),
     'META-INF/manifest.xml': strToU8(`<m:manifest xmlns:m="${namespace}manifest:1.0">
       <m:file-entry m:full-path="/" m:media-type="${MIME}"/>
       <m:file-entry m:full-path="content.xml" m:media-type="text/xml"/>${extraManifest}</m:manifest>`),
@@ -33,6 +35,51 @@ function find(node: Node, type: string): Node[] {
 }
 
 describe('ODT body interchange', () => {
+  it('retains native inserted and deleted text as independent decisions with author, whitespace and styling', () => {
+    const source = readFileSync(writerRevisions);
+    const imported = importODT(source, labSchema);
+    const [insertion, deletion] = findTrackedSuggestions(imported.document);
+    expect(insertion).toMatchObject({ type: 'insert', text: 'sealed, ', user: { name: 'Mina Park' } });
+    expect(deletion).toMatchObject({ type: 'delete', replacedText: 'old ', user: { name: 'Mina Park' } });
+    expect(find(imported.document, 'text').find(node => node.text === 'sealed, ')?.marks.map(mark => mark.type.name)).toContain('strong');
+    expect(resolveTrackedDocument(imported.document, 'accept').textContent).toContain('Keep the sealed, chilled bottles and the labels.');
+    expect(resolveTrackedDocument(imported.document, 'reject').textContent).toContain('Keep the chilled bottles and the old labels.');
+    expect(() => exportLab(imported.document, 'docx')).toThrow(/Accept or reject/);
+    const json = importLab(exportLab(imported.document, 'json').bytes, 'json').document;
+    expect(findTrackedSuggestions(json)).toEqual(findTrackedSuggestions(imported.document));
+    const exported = exportODT(imported.document);
+    const reopened = importODT(exported.bytes, labSchema);
+    expect(findTrackedSuggestions(reopened.document)).toEqual(findTrackedSuggestions(imported.document));
+    expect(find(reopened.document, 'text').filter(node => node.marks.some(mark => mark.type.name === 'tracked_change')).map(node => node.text)).toEqual(['sealed, ', 'old ']);
+    const plain = importODT(source, new Schema(StarterKit.schema));
+    expect(plain.document.textContent).toContain('Keep the sealed, chilled bottles and the labels.');
+    expect(plain.document.textContent).not.toContain('old labels');
+    expect(plain.issues).toContainEqual(expect.objectContaining({ code: 'odt-revision-schema' }));
+  });
+
+  it('never restores an unsupported or multiply bound deleted region into visible text', () => {
+    const info = '<o:change-info><dc:creator>Reviewer</dc:creator><dc:date>2026-11-01T09:00:00Z</dc:date></o:change-info>';
+    const source = testODT(`<t:tracked-changes><t:changed-region t:id="d"><t:deletion>${info}<t:p>Removed.</t:p></t:deletion></t:changed-region>`
+      + `<t:changed-region t:id="i"><t:insertion>${info}</t:insertion></t:changed-region></t:tracked-changes>`
+      + '<t:p>Live<t:change t:change-id="d"/><t:change-start t:change-id="i"/></t:p>'
+      + '<t:p> text<t:change-end t:change-id="i"/><t:change t:change-id="d"/></t:p>');
+    const { document, issues } = importODT(source, labSchema);
+    expect(document.content.slice(0, 2).map(node => node.textContent)).toEqual(['Live', ' text']);
+    expect(findTrackedSuggestions(document)).toEqual([]);
+    expect(issues).toContainEqual(expect.objectContaining({ code: 'odt-revision-projected' }));
+  });
+
+  it('keeps a heading on both review branches and requires a decision for nested Fountain changes', () => {
+    const source = testODT('<t:tracked-changes><t:changed-region t:id="d"><t:deletion>'
+      + '<o:change-info><dc:creator>Reviewer</dc:creator><dc:date>2026-11-01T09:00:00Z</dc:date></o:change-info>'
+      + '<t:h t:outline-level="2">Draft </t:h></t:deletion></t:changed-region></t:tracked-changes>'
+      + '<t:h t:outline-level="2"><t:change t:change-id="d"/>Conclusions</t:h>');
+    const { document } = importODT(source, labSchema);
+    const reopened = importODT(exportODT(document).bytes, labSchema).document;
+    expect(resolveTrackedDocument(reopened, 'reject').content[0]).toMatchObject({ type: { name: 'heading' }, attrs: { level: 2 }, textContent: 'Draft Conclusions' });
+    const nested = document.copy([labSchema.node('blockquote', {}, [document.content[0]!])]);
+    expect(() => exportODT(nested)).toThrow(/Review pending formatting, structural, nested or overlapping suggestions/);
+  });
   it('recovers the LibreOffice-authored fixture in pure Node and reopens its Word conversion', () => {
     expect(typeof globalThis.document).toBe('undefined');
     const source = readFileSync(fixture);

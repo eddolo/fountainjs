@@ -22,6 +22,7 @@ import { ARCHIVE_LIMIT, EXPANDED_LIMIT, MAX_PART, MIME, ODF, xmlPart } from './p
 import { points } from './styles';
 import { rasterDimensions } from './raster-dimensions';
 import { writePageLayout } from './page-layout';
+import { writeRevisions } from './revisions';
 
 export interface ODTExportResult {
   readonly bytes: Uint8Array;
@@ -217,6 +218,7 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
     let href: string | undefined;
     for (const mark of node.marks) {
       switch (mark.type.name) {
+        case 'tracked_change': continue; // The containing Writer paragraph serializes the edit range.
         case 'strong': css['fo:font-weight'] = 'bold'; continue;
         case 'em': css['fo:font-style'] = 'italic'; continue;
         case 'underline': css['style:text-underline-style'] = 'solid'; css['style:text-underline-width'] = 'auto'; continue;
@@ -376,7 +378,7 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
     return `<table:table table:name="Table${tableName}"${tableStyle ? ` table:style-name="${tableStyle}"` : ''}>${columns}${leading}${rows.slice(headers).join('')}</table:table>`;
   }
 
-  function blocks(children: readonly Node[], indent = 0, footnote = false): string {
+  function blocks(children: readonly Node[], indent = 0, footnote = false, mainStory = false): string {
     let body = '';
     let pageBreak = false;
     for (const node of children) {
@@ -398,7 +400,9 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
             body += caption;
           }
         } else {
-          const content = type === 'math_block' ? formula(node, true) : node.content.map(inline).join('');
+          const content = type === 'math_block' ? formula(node, true)
+            : mainStory && (type === 'paragraph' || type === 'heading')
+              ? revisions.paragraph(node, inline, value => paragraph(value, node)) : node.content.map(inline).join('');
           body += paragraph(content, node, pageBreak, indent, type === 'code_block', footnote && type === 'paragraph');
         }
         pageBreak = false;
@@ -432,12 +436,14 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
   }
 
   const children = isAutomaticTrailingParagraph(document.content.at(-1)) ? document.content.slice(0, -1) : document.content;
-  const body = blocks(children.filter(node => !['footnote_definition', 'page_header', 'page_footer'].includes(node.type.name))) || '<text:p/>';
+  const mainStory = children.filter(node => !['footnote_definition', 'page_header', 'page_footer'].includes(node.type.name));
+  const revisions = writeRevisions(document, mainStory, warn);
+  const body = blocks(mainStory, 0, false, true) || '<text:p/>';
   if (noteNumbers.size !== noteBodies.size) throw new Error('ODT could not write a footnote anchor in an unsupported block.');
   const namespace = Object.fromEntries(Object.entries(ODF).filter(([prefix]) => prefix !== 'manifest')
     .map(([prefix, uri]) => [`xmlns:${prefix}`, uri]));
   const root = attributes({ ...namespace, 'office:version': '1.3' });
-  const content = checkedPart(`${XML}<office:document-content${root}><office:automatic-styles>${[...styles.values()].map(item => item.xml).join('')}</office:automatic-styles><office:body><office:text>${body}</office:text></office:body></office:document-content>`);
+  const content = checkedPart(`${XML}<office:document-content${root}><office:automatic-styles>${[...styles.values()].map(item => item.xml).join('')}</office:automatic-styles><office:body><office:text>${revisions.registry()}${body}</office:text></office:body></office:document-content>`);
   styles = new Map();
   const templates: Partial<Record<PageTemplateKind, Partial<Record<PageTemplateVariant, string>>>> = {};
   for (const { kind, variant, path } of pageReport.templates) {

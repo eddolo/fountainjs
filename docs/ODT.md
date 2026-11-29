@@ -112,6 +112,34 @@ contains a range comment and a point comment. The browser inserts text before
 the range, checks the highlight and downloads the ODT. Writer reopens the two
 native annotations and saves an additional edit to the ranged comment.
 
+## Tracked text edits
+
+Include `createTrackedChangesExtension({ user, enabled: false })` from
+`fountainjs-editor/tracked-changes` in the receiving schema to reopen pending
+Writer insertions and deletions. The supported profile covers text within a
+single main-story paragraph or heading, including styled text runs. Fountain
+keeps the author, timestamp, and a plain change note when present. It interprets
+dates without a time zone as UTC. Native region IDs are assigned on export and
+reconstructed on import.
+
+**Review suggested edits** in the Conversion Lab lets you accept or reject each
+change and undo that decision. Recording starts disabled. Export to ODT to keep
+supported edits pending in Writer, or choose Fountain JSON to keep their Fountain
+review data. The lab requires a review decision before exporting pending edits
+to other formats. Fountain replacement parts and disjoint ranges become separate
+Writer decisions. Formatting, structural, nested, and overlapping suggestions
+require review before exporting to ODT. A comment attached directly to pending
+deleted text also requires a decision before native export.
+
+Unsupported native revisions and imports using a schema without the tracked
+mark open with the current Writer text and a conversion issue. Their original
+review history remains in the source file. The
+[Writer tracked-edits fixture](../tests/fixtures/native-odt/sample-revisions.odt)
+contains one bold insertion and one deletion made in LibreOffice. The browser
+accepts an insertion, undoes that decision, edits the body, and downloads the
+document. LibreOffice opens the download with both changes pending and saves
+the distinct accepted and rejected versions.
+
 ## Format limits
 
 The adapter checks ZIP paths, archive and expansion sizes, XML structure and
