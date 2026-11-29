@@ -1,15 +1,14 @@
-import type { CommentAnchor, CommentAuthor, CommentMessage, CommentThread } from '../comments';
-import { TextExporter } from '../core/exporters/text-exporter';
+import type { CommentAuthor, CommentThread } from '../comments';
+import { nativeCommentDateMissing, nativeCommentText, nativeReviewThread, nativeTextAnchor, reviewDate } from '../comments/native-review';
 import type { Node } from '../core/schema';
 import { positionToTextPoint, textPointToPosition } from '../core/transaction/mapping';
 import { xmlEscape } from '../docx/opc';
 import type { XMLElement } from '../docx/xml-types';
 import { attr, children, kind } from './package';
-import { reviewCarrier, reviewDate } from './review-text';
+import { reviewCarrier } from './review-text';
 
 type Warn = (code: string, message: string) => void;
 const limit = 1000;
-const epoch = '1970-01-01T00:00:00.000Z';
 const invalidXML = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/gu;
 
 function inlineText(node: XMLElement): string {
@@ -125,20 +124,9 @@ export function readAnnotations(roots: readonly XMLElement[], warn: Warn) {
     const comments = entries.map(entry => {
       const start = entry.start === undefined ? undefined : boundaries.get(entry.start);
       const end = entry.end === undefined ? start : boundaries.get(entry.end);
-      let anchor: CommentAnchor;
-      if (start && end && start.position <= end.position) {
-        anchor = { type: 'inline', status: 'attached', from: start.position, to: end.position,
-          quote: text.slice(start.flat, end.flat).slice(0, 10_000),
-          prefix: text.slice(Math.max(0, start.flat - 32), start.flat), suffix: text.slice(end.flat, end.flat + 32) };
-      } else {
-        anchor = { type: 'inline', status: 'orphaned', from: 0, to: 0 };
-        warn('odt-comment-unplaced', 'A Writer comment body was kept without attaching it to a different location.');
-      }
-      const createdAt = entry.date ?? epoch;
-      const message: CommentMessage = Object.freeze({ id: `${entry.id}-message`, author: entry.author, content: entry.content,
-        createdAt, reactions: Object.freeze([]), ...(!entry.date ? { data: Object.freeze({ writerDateMissing: true }) } : {}) });
-      return Object.freeze({ id: entry.id, anchor: Object.freeze(anchor), author: entry.author, comments: Object.freeze([message]),
-        resolved: false, archived: false, createdAt, updatedAt: createdAt, revision: 1 });
+      const anchor = nativeTextAnchor(text, start, end);
+      if (!anchor) warn('odt-comment-unplaced', 'A Writer comment body was kept without attaching it to a different location.');
+      return nativeReviewThread(entry.id, entry.author, entry.content, entry.date, anchor);
     });
     return { document, comments: Object.freeze(comments) };
   }
@@ -182,14 +170,10 @@ export function writeAnnotations(document: Node, threads: readonly CommentThread
     }
     const name = `FountainAnnotation${index + 1}`;
     const first = thread.comments[0]!;
-    const plain = (message: CommentMessage) => {
-      if (typeof message.content === 'string') return message.content;
-      warn('odt-comment-format-projected', 'Rich comment formatting was converted to readable text.');
-      try { return TextExporter.export(document.type.schema.nodeFromJSON(message.content)); } catch { return '[Unsupported rich comment]'; }
-    };
-    const date = first.data?.writerDateMissing ? undefined : reviewDate(first.createdAt);
+    const date = nativeCommentDateMissing(first) ? undefined : reviewDate(first.createdAt);
     const content = thread.comments.map((message, messageIndex) => {
-      const value = plain(message);
+      const value = nativeCommentText(message, document.type.schema, () =>
+        warn('odt-comment-format-projected', 'Rich comment formatting was converted to readable text.'));
       const prefix = messageIndex ? `${message.author.name}: ` : '';
       return (prefix + value).replace(/\r\n?/gu, '\n').split('\n').map(paragraph).join('');
     }).join('');

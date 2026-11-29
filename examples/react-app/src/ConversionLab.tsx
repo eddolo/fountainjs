@@ -137,7 +137,7 @@ function SourceImageRecovery({ file, parts, editor }: { file: File; parts: reado
 function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
   const [initialState] = useState(() => {
     const plugins = [...entry.context.kit.plugins, diagramPlugin, bpmnPlugin];
-    if (entry.format === 'odt') {
+    if (entry.format === 'odt' || entry.format === 'docx') {
       const store = new InMemoryCommentsStore(entry.result?.comments);
       const review = createCommentsExtension({ adapter: () => store.createAdapter(), user: { id: 'local-reviewer', name: 'Local reviewer' } });
       plugins.push(...(review.plugins ?? []));
@@ -208,7 +208,7 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
       output = exportLab(state.doc, format, entry.result?.source, entry.context, {
         omitMarkdownCaretHosts, renderHTMLMath, markdownBOM: entry.result?.markdownBOM, epubMetadata: entry.result?.epubMetadata, comments: reviewThreads,
       });
-      if (format !== 'odt' && reviewThreads?.length) output.issues.push({ code: 'writer-comments-not-exported', message: 'Writer comments stay with this draft. Choose ODT to write attached comments to the file.' });
+      if (format !== 'odt' && format !== 'docx' && reviewThreads?.length) output.issues.push({ code: 'review-comments-not-exported', message: 'Comments stay with this draft. Choose DOCX or ODT to write attached comments to the file.' });
       if (save) download(new Uint8Array(output.bytes), `${entry.file.name}.converted.${output.extension}`, output.mime);
     } catch (cause) {
       setCheck(undefined);
@@ -287,8 +287,8 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
         })}</ul>}
         {footnoteReport.issues.length > 0 && <ul>{footnoteReport.issues.map((issue, index) => <li key={index}>{issue.detail}</li>)}</ul>}
       </section></section></div>
-    {entry.format === 'odt' && <FountainComments editor={editor} title="Writer comments"
-      showTimestamp={comment => !comment.data?.writerDateMissing || !!comment.updatedAt}
+    {(entry.format === 'odt' || entry.format === 'docx') && <FountainComments editor={editor} title={entry.format === 'docx' ? 'Word comments' : 'Writer comments'}
+      showTimestamp={comment => !(comment.data?.nativeDateMissing || comment.data?.writerDateMissing) || !!comment.updatedAt}
       onError={cause => setError(cause instanceof Error ? cause.message : String(cause))} />}
     {(entry.format === 'odt' || !!getTrackedChangesState(editor)?.suggestions.length) && <FountainTrackedChanges editor={editor} title="Review suggested edits"
       onError={cause => setError(cause instanceof Error ? cause.message : String(cause))} />}
@@ -302,7 +302,7 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
           {!stale && <strong>{check.equal ? 'Exact Fountain document equality after reopening.' : 'The reopened Fountain document differs. Inspect the preview and report.'}</strong>}
           <p>This compares only the current Fountain draft, not the original file. Original import findings: {entry.result!.issues.length}. Missing original content is not restored by a successful round trip. Independent visual fidelity: not verified by this check.</p>
           <IssueList issues={check.issues} /><Preview key={check.id} document={check.document} context={entry.context} />
-          {!!check.comments?.length && <ul aria-label="Reopened Writer comments">{check.comments.map(thread => <li key={thread.id}>
+          {!!check.comments?.length && <ul aria-label={check.format === 'docx' ? 'Reopened Word comments' : 'Reopened Writer comments'}>{check.comments.map(thread => <li key={thread.id}>
             {thread.author.name}{thread.anchor.quote ? ` · “${thread.anchor.quote}”` : ''} <p>{String(thread.comments[0]?.content ?? '')}</p>
           </li>)}</ul>}
         </> : <>

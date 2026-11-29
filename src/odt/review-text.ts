@@ -20,9 +20,3 @@ export function reviewCarrier(roots: readonly XMLElement[], reserved = 0): strin
   }
   return '';
 }
-
-export function reviewDate(raw: string): string | undefined {
-  if (!raw || raw.length > 50) return;
-  const value = Date.parse(/(?:Z|[+-]\d\d:\d\d)$/i.test(raw) ? raw : `${raw}Z`);
-  if (Number.isFinite(value)) return new Date(value).toISOString();
-}

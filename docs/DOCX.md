@@ -1,5 +1,29 @@
 # Word DOCX interchange
 
+## Review comments
+
+`importDOCX(bytes, schema)` returns `comments` separately from the document.
+Supported Word range and point comments keep their authors, plain text, and
+available dates. The adapter reads the comments part owned by the document
+relationship. It only attaches comments with an unambiguous main-story anchor.
+Unplaced bodies remain in the review store for reattachment. Dates without a
+time zone are interpreted as UTC.
+
+Initialize the [comments adapter](COMMENTS.md) with the imported threads so
+their anchors move with document edits. Pass the adapter's current threads to
+`exportDOCX(document, { comments })` to write native range and reference markers.
+The Conversion Lab lets you reply and then export attached comments to DOCX or
+ODT. Both exports include replies as author-labelled lines within the native
+comment. Modern Word threading metadata, reactions, resolution status and rich
+comment body formatting are outside the supported profile. The conversion report
+identifies those projections.
+
+The [native DOCX fixture](../tests/fixtures/native-docx/field-review.docx) was
+saved and reopened by LibreOffice. The browser journey inserts text before a
+reviewed phrase, replies to the comment, then reopens both DOCX and ODT exports.
+WordprocessingML supplies the range and reference syntax used here.
+[Microsoft Open XML comment examples](https://learn.microsoft.com/en-us/office/open-xml/word/how-to-insert-a-comment-into-a-word-processing-document).
+
 ## Editable charts
 
 In the development build, exporting a supported bar, column, line or pie chart writes a native
@@ -198,12 +222,12 @@ feature retention. Only successfully created image nodes mark media as imported.
 Unrepresented media can be unused, unsupported or belong to omitted content.
 Parts are not automatically embedded as fallback attachments in the output.
 
-Omitted header/footer/note/comment relationships and conventional story parts
+Omitted header, footer, note, and comment relationships and conventional story parts
 produce warnings with `sourcePart`; body note-reference warnings also have a
 document `path`. A package location is not a Fountain node path. This identifies
 omissions without claiming they were recovered. Native footnotes are now handled
-when the receiving schema includes Pages, as described below; other story types
-remain reported omissions unless covered by the header/footer contract below.
+when the receiving schema includes Pages. Supported comments and running
+headers and footers have their own import contracts below.
 Package names may be sensitive.
 `maxArchiveEntries` defaults to 10,000, counting skipped entries too; selected
 expanded-byte/media limits still apply. Duplicate selected parts remain invalid;
@@ -235,6 +259,7 @@ unused duplicate metadata remains uninterpreted but appears in the inventory.
   are present, including supported rich text, links and embedded raster images;
 - single-section native headers/footers as Pages templates, their supported raster
   images and links, and simple PAGE/NUMPAGES fields;
+- range and point comments in the main document, as a separate review sidecar;
 - tracked insertions as accepted content, with an informational report entry;
 - tracked deletions omitted from the current document, with a warning;
 - embedded PNG, JPEG, GIF, and WebP drawings as `image_super` or
@@ -642,7 +667,7 @@ Limits and remaining work:
   retained, and export reports this when definitions precede remaining body blocks.
   Use Fountain JSON for exact node order and non-native IDs.
 - Original footnote styles and native Word page placement are not certified.
-  Endnotes, comments and header/footer stories are not covered by this bridge.
+  Endnotes remain outside the footnote bridge.
 - Image dimensions follow the existing DOCX image contract: absent/automatic
   dimensions currently acquire fixed export defaults. The rich-note image test
   uses explicit dimensions; this is not an automatic-size fidelity guarantee.

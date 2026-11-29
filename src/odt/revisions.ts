@@ -3,7 +3,8 @@ import { xmlEscape } from '../docx/opc';
 import type { XMLElement } from '../docx/xml-types';
 import { TRACKED_CHANGE_MARK, TRACKED_NODE_ATTRIBUTE, type TrackedChangeRecord } from '../tracked-changes/model';
 import { attr, children, kind } from './package';
-import { reviewCarrier, reviewDate } from './review-text';
+import { reviewCarrier } from './review-text';
+import { reviewDate } from '../comments/native-review';
 
 type Warn = (code: string, message: string) => void;
 const markers = new Set(['text:change', 'text:change-start', 'text:change-end']);

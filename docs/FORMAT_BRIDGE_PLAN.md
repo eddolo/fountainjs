@@ -464,6 +464,8 @@ tables, embedded raster images, basic paper geometry, running page templates,
 native footnotes, anchored Writer comments, pending inline insertions and
 deletions, and supported native formula objects. Broader book fidelity, full TeX
 documents, and advanced Writer layout and revisions remain open.
+The Conversion Lab also bridges supported [Word range and point comments](DOCX.md#review-comments)
+between DOCX and ODT, including anchor mapping through body edits.
 
 Distinguish full TeX documents from equation blocks, PDF export from PDF structural
 import, and stored chart images from editable chart objects. Source and destination

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Import and export attached Word range and point comments, including DOCX and ODT conversion in the Conversion Lab.
 - Review pending Writer insertions and deletions in the Conversion Lab and export them as native ODT tracked edits.
 - Keep Writer range and point comments attached through ODT import, editing, and export. The Conversion Lab opens them in its local comments panel.
 - Preserve editable Writer headers and footers, including first-page and even-page variants and live page number and page count fields.

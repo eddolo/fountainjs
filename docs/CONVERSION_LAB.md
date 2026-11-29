@@ -18,11 +18,16 @@ input limit. The result shows the exported byte count and why reopening failed.
 The diagnostic report records `reopened: false` and leaves equality undetermined.
 **Check round trip** runs the same check in memory without starting a download.
 
-### Writer review
+### Word and Writer review
 
-Open an ODT to review supported Writer comments and pending text edits directly
-in the lab. Use **Review suggested edits** to accept or reject a change. Keep
-supported edits pending in a new ODT or save their Fountain review data in JSON.
+Open a DOCX or ODT to view and reply to comments. The anchors follow edits to the
+draft. Export to DOCX or ODT to keep attached comments. The file stores replies
+as author-labelled text in the original comment. See the
+[Word comment profile](DOCX.md#review-comments).
+
+Open an ODT with tracked text edits and use **Review suggested edits** to accept
+or reject a change. Keep supported edits pending in a new ODT or save their
+Fountain review data in JSON.
 Before choosing another export format, finish reviewing the pending changes.
 See the [Writer profile and fixtures](ODT.md#tracked-text-edits).
 

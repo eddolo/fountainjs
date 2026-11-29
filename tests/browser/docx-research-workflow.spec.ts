@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { writeFile } from 'node:fs/promises';
-import { strToU8, zipSync } from 'fflate';
+import { readFile, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { docxResearchWorkflowJourney } from './docx-research-workflow-journey';
 
 // The original manual audit uses a 90-second budget. Preserve its interactions
@@ -10,6 +11,45 @@ test.setTimeout(90_000);
 
 test('a researcher edits the actual Word paper and retains spacing through HTML and native export/reopen', async ({ page }, info) => {
   await docxResearchWorkflowJourney(page, info);
+});
+
+test('replies to a native Word comment and exports the moved range to Word and Writer', async ({ page }, info) => {
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles(resolve('tests/fixtures/native-docx/field-review.docx'));
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: field-review.docx', exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  const panel = workspace.getByRole('complementary', { name: 'Word comments', exact: true });
+  const mina = panel.getByRole('region', { name: 'Thread by Mina Park' });
+  const ada = panel.getByRole('region', { name: 'Thread by Ada Rivera' });
+  await expect(mina.getByText(/cite the temperature log/)).toBeVisible();
+  await expect(ada.getByText('Confirm the count.')).toBeVisible();
+  await expect(ada.locator('time')).toHaveCount(0);
+  await editor.locator('p').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('Draft: ');
+  await expect(editor).toContainText('Draft: Field review');
+  await expect(editor.locator('[data-fountain-comment-thread="docx-comment-1"]')).toHaveText('stayed cold');
+  await mina.getByRole('button', { name: /inline stayed cold/i }).click();
+  await mina.getByLabel('Reply to thread by Mina Park').fill('Temperature confirmed in Fountain.');
+  await mina.getByRole('button', { name: 'Reply', exact: true }).click();
+  await expect(mina.getByText('Temperature confirmed in Fountain.')).toBeVisible();
+  await panel.screenshot({ path: info.outputPath('word-comment-panel.png') });
+
+  for (const [format, application] of [['docx', 'Word'], ['odt', 'Writer']] as const) {
+    await workspace.getByLabel('Export format').selectOption(format);
+    const download = page.waitForEvent('download');
+    await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+    const path = info.outputPath(`field-review.edited.${format}`);
+    await (await download).saveAs(path);
+    const files = unzipSync(await readFile(path));
+    const body = strFromU8(files[format === 'docx' ? 'word/document.xml' : 'content.xml']!);
+    expect(body).toContain(format === 'docx' ? '<w:commentRangeStart ' : '<office:annotation-end ');
+    if (format === 'docx') expect(strFromU8(files['word/comments.xml']!)).toContain('Local reviewer: Temperature confirmed in Fountain.');
+    const reopened = workspace.getByRole('list', { name: `Reopened ${application} comments` });
+    await expect(reopened.getByText(/Mina Park · “stayed cold”/)).toBeVisible();
+    await expect(reopened.getByText(/Temperature confirmed in Fountain/)).toBeVisible();
+    await expect(reopened.getByText(/Confirm the count/)).toBeVisible();
+  }
 });
 
 test('keeps native Word paragraph direction and alignment through editing and download', async ({ page }, info) => {

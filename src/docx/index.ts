@@ -34,6 +34,8 @@ import { isTableAppearance, type TableAppearance } from '../core/table-appearanc
 import { readWordTableWidth, wordTableWidthXML } from './table-width';
 import { createWordTableRegions, mergeWordTableProperties, WORD_TABLE_REGIONS } from './table-style';
 import { rasterType } from './raster-type';
+import { readWordComments, writeWordComments, type WordCommentPoint } from './review-comments';
+import type { CommentThread } from '../comments';
 import type { PageFieldKind } from '../pages/templates';
 export type { DOCXMathExpression } from './math';
 
@@ -72,6 +74,7 @@ export interface DOCXImportResult {
   /** Original embedded XLSX packages, available when requested at import. */
   readonly chartWorkbooks?: readonly DOCXChartWorkbook[];
   readonly document: FountainNode;
+  readonly comments: readonly CommentThread[];
   readonly report: DOCXReport;
   /** Intake inventory, not a semantic coverage or original-byte retention claim. */
   readonly packageParts: readonly DOCXPackagePart[];
@@ -130,6 +133,8 @@ export interface DOCXExportOptions extends Pick<DOCXLimits, 'maxMediaBytes' | 'm
   readonly page?: 'a4' | 'letter';
   /** Omit the live editor's untouched automatic typing paragraph from Word output. */
   readonly omitTrailingCaret?: boolean;
+  /** Export currently mapped, attached review threads as native Word comments. */
+  readonly comments?: readonly CommentThread[];
   /** Resolves non-data image sources without giving the converter network access. */
   readonly resolveImage?: (source: string, node: FountainNode, path: readonly number[]) => DOCXExportImage | undefined;
   /** Experimental native Word math boundary. Supply semantic data, never raw XML.
@@ -376,6 +381,7 @@ interface ImportMediaContext {
   readonly tableText?: WordTableTextFormatting;
   readonly definitionIndent?: number;
   readonly paragraphBridge?: ReturnType<typeof readParagraphBridge>;
+  readonly comments?: ReturnType<typeof readWordComments>;
 }
 
 function packagePartPath(sourcePart: string, target: string): string | undefined {
@@ -623,6 +629,14 @@ function hiddenComplexFieldContent(story: XMLElement, projectPageFields = false)
 function inlineContent(container: XMLElement, schema: Schema, media: ImportMediaContext, issues: DOCXIssue[], path: readonly number[]): FountainNode[] {
   const output: FountainNode[] = [];
   const sourcePart = media.sourcePart ?? 'word/document.xml';
+  const comments = !media.sourcePart ? media.comments : undefined;
+  const commentPoints: WordCommentPoint[] = [];
+  const captureComment = (element: XMLElement) => {
+    const marker = comments?.marker(element);
+    if (!marker) return false;
+    commentPoints.push({ marker, index: output.length - 1, offset: output.at(-1)?.text?.length });
+    return true;
+  };
   let reportedComplexField = false;
   const paragraphStyle = media.styles ? wordStyleReference(wordStyleChild(container, 'pPr'), 'pStyle') : undefined;
   const projectedMarks = (run: XMLElement, hyperlink?: string) => {
@@ -643,6 +657,7 @@ function inlineContent(container: XMLElement, schema: Schema, media: ImportMedia
   };
   const visit = (element: XMLElement, hyperlink?: string) => {
     const name = localName(element.name);
+    if ((name === 'commentRangeStart' || name === 'commentRangeEnd') && captureComment(element)) return;
     if (name === 'fldSimple' && expandedName(element) === `${WORD_NS}|fldSimple`) {
       if (media.hiddenFieldContent?.has(element)) return;
       const kind = media.projectPageFields && unlockedField(element) && pageFieldKind(wordPageAttribute(element, 'instr'));
@@ -730,6 +745,7 @@ function inlineContent(container: XMLElement, schema: Schema, media: ImportMedia
             issues.push({ code: 'unresolved-footnote-reference', severity: 'warning', message: 'The footnote reference has no matching definition, or is illegally nested inside a note. A visible placeholder was retained.', path, sourcePart: media.sourcePart ?? 'word/document.xml' });
           }
         }
+        else if (itemName === 'commentReference' && captureComment(item)) continue;
         else if (itemName === 'footnoteReference' || itemName === 'endnoteReference' || itemName === 'commentReference') {
           issues.push({ code: 'unrepresented-note-reference', severity: 'warning', message: `The ${itemName} marker and its associated content were not imported.`, path, sourcePart: 'word/document.xml' });
         }
@@ -772,6 +788,7 @@ function inlineContent(container: XMLElement, schema: Schema, media: ImportMedia
     elements(element).forEach((item) => visit(item, hyperlink));
   };
   elements(container).forEach((item) => visit(item));
+  comments?.bind(output, commentPoints);
   return output;
 }
 
@@ -1923,7 +1940,33 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
     }
     return chart;
   };
-  const media: ImportMediaContext = { readChartPart, readImagePart: readBinaryPart, relationships, options, restoredMath, importedParts, footnotes, themeFonts, styles, paragraphBridge, hiddenFieldContent: hiddenComplexFieldContent(body) };
+  const storyRels = relationshipXML ? descendants(relationshipXML, 'Relationship').filter(item => expandedName(item) === `${REL_NS}|Relationship`) : [];
+  const commentRels = storyRels.filter(item => item.attrs.Type === `${OFFICE_REL_NS}/comments`);
+  let comments: ReturnType<typeof readWordComments> | undefined;
+  let commentPart: string | undefined;
+  if (commentRels.length) {
+    const relationship = commentRels[0]!;
+    const target = packagePartPath('word/document.xml', relationship.attrs.Target ?? '');
+    if (commentRels.length !== 1 || relationship.attrs.TargetMode && relationship.attrs.TargetMode !== 'Internal'
+      || !target || !entrySizes.has(target) || selectedParts.has(target)) {
+      issues.push({ code: 'docx-comment-part-unavailable', severity: 'warning', sourcePart: 'word/_rels/document.xml.rels',
+        message: 'The Word comments relationship is missing, ambiguous or external. The original comments were left untouched.' });
+    } else {
+      readExtraParts([target]);
+      try {
+        comments = readWordComments(parse(target)!, body, target, issues);
+        commentPart = target;
+      } catch (error) {
+        if (error instanceof RangeError) throw error;
+        issues.push({ code: 'docx-comment-part-unavailable', severity: 'warning', sourcePart: target, message: 'The Word comments part could not be read. Body content remains editable.' });
+      }
+    }
+    if (storyRels.some(item => /\/(?:commentsExtended|commentsExtensible|commentsIds|people)$/u.test(item.attrs.Type ?? ''))) {
+      issues.push({ code: 'docx-comment-thread-projected', severity: 'warning', sourcePart: 'word/_rels/document.xml.rels',
+        message: 'Modern Word conversation metadata remains in the original file. The supported comment bodies were read from the standard comments part.' });
+    }
+  }
+  const media: ImportMediaContext = { readChartPart, readImagePart: readBinaryPart, relationships, options, restoredMath, importedParts, footnotes, themeFonts, styles, paragraphBridge, comments, hiddenFieldContent: hiddenComplexFieldContent(body) };
   const blocks = parseBlocks(body, schema, media, numbering, issues, []);
   const importedStories = new Set<string>();
   const sections = descendants(body, 'sectPr').filter(item => expandedName(item) === `${WORD_NS}|sectPr`);
@@ -2017,6 +2060,7 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
     const kind = (attr(relationship, 'Type') ?? '').match(/\/relationships\/(header|footer|footnotes|endnotes|comments)$/)?.[1];
     if (!kind) continue;
     const target = attr(relationship, 'Target') ?? '';
+    if (kind === 'comments' && commentPart && packagePartPath('word/document.xml', target) === commentPart) continue;
     if (kind === 'footnotes' && footnotes && packagePartPath('word/document.xml', target) === footnotePart) continue;
     if ((kind === 'header' || kind === 'footer') && importedStories.has(packagePartPath('word/document.xml', target) ?? '')) continue;
     // Report the source relationship rather than trusting its target as a path.
@@ -2032,7 +2076,7 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
     }
   }
   for (const part of entrySizes.keys()) {
-    if (part !== footnotePart && !importedStories.has(part) && /^word\/(?:header[^/]*|footer[^/]*|footnotes|endnotes|comments)\.xml$/i.test(part)) omittedStories.add(part);
+    if (part !== footnotePart && part !== commentPart && !importedStories.has(part) && /^word\/(?:header[^/]*|footer[^/]*|footnotes|endnotes|comments)\.xml$/i.test(part)) omittedStories.add(part);
   }
   for (const part of omittedStories) issues.push({ code: 'unrepresented-story-part', severity: 'warning', message: 'This packaged header, footer, note or comment part was not imported. Its text, assets, references and behaviour remain only in the original file.', sourcePart: part });
   const packageParts = Object.freeze(entries.map(([path, declaredBytes]): DOCXPackagePart => {
@@ -2048,7 +2092,8 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
         : 'The host node does not declare the paragraph-flow text-carrier contract. Spacing intent is retained without claiming a live gap projection.' });
   }, paragraphBridge?.identities));
   schema.validate(document);
-  return Object.freeze({ document, report: report(issues), packageParts, ...(options.includeChartWorkbooks ? { chartWorkbooks: Object.freeze(chartWorkbooks) } : {}) });
+  const reviewThreads = comments?.finish(document) ?? Object.freeze([]);
+  return Object.freeze({ document, comments: reviewThreads, report: report(issues), packageParts, ...(options.includeChartWorkbooks ? { chartWorkbooks: Object.freeze(chartWorkbooks) } : {}) });
 }
 
 const PAGE_SIZE_KEYS = { width: 'w', height: 'h' } as const;
@@ -2123,6 +2168,7 @@ interface ExportedMedia {
 }
 
 interface ExportContext {
+  readonly comments?: ReturnType<typeof writeWordComments>;
   readonly charts: Array<{ story: string; xml: string; workbook: Uint8Array }>;
   readonly paragraphBridge: ReturnType<typeof createParagraphBridge>;
   sourcePart: string;
@@ -2383,7 +2429,7 @@ function textRuns(node: FountainNode, context: ExportContext, path: readonly num
       message: 'Unresolved paragraph fonts use generated Word style defaults. Inline fonts remain; line geometry may change.', path });
   }
   const paragraphFont = paragraphFontProperties(isParagraphLayout(layout) ? layout : undefined, context.issues, path);
-  return node.content.map((inline, index) => {
+  const render = (inline: FountainNode, index: number) => {
     if (inline.type.name === 'page_field') {
       const props = runProperties(inline.marks, context.issues, [...path, index], node.attrs.emphasis === 'explicit', paragraphFont, defaults);
       if (props.hyperlink || props.unsupported.length) context.issues.push({ code: 'page-field-mark-omitted', severity: 'warning', message: 'Unsupported marks or links on a page field were omitted.', path: [...path, index] });
@@ -2436,7 +2482,11 @@ function textRuns(node: FountainNode, context: ExportContext, path: readonly num
     const run = `<w:r>${xml}${pieces}</w:r>`;
     const id = wordHyperlinkId(hyperlink, context, runPath);
     return id ? `<w:hyperlink r:id="${id}" w:history="1">${run}</w:hyperlink>` : run;
-  }).join('');
+  };
+  const comments = context.sourcePart === 'word/document.xml' ? context.comments : undefined;
+  return node.content.map((inline, index) => comments
+    ? comments.inline(inline, [...path, index], fragment => render(fragment, index))
+    : render(inline, index)).join('');
 }
 
 type ExportList = { numId: number; level: number; continuation?: boolean; textIndent?: number; endIndent?: number; layout?: ListLayout };
@@ -2871,12 +2921,14 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
   }
   const context: ExportContext = {
     charts: [], paragraphBridge: createParagraphBridge(), sourcePart: 'word/document.xml',
+    comments: options.comments?.length ? writeWordComments(node, options.comments, issues) : undefined,
     footnotes, hyperlinks: new Map(), mediaBySource: new Map(), media: [], issues, options, numbering: [], numberingDefinitions: [],
     maxMediaBytes: exportLimit(options.maxMediaBytes, DEFAULT_LIMITS.maxMediaBytes, 'maxMediaBytes'),
     maxMediaFiles: exportLimit(options.maxMediaFiles, DEFAULT_LIMITS.maxMediaFiles, 'maxMediaFiles'),
     mediaBytes: 0, nextDrawingId: 1, nextControlId: 1, mathSources: [], mathCharacters: 0,
   };
   const body = blocks.map((block, index) => blockXML(block, context, [index])).join('');
+  const commentsXML = context.comments?.finish();
   const noteXML = [...footnotes.values()].map(note => {
     context.sourcePart = 'word/footnotes.xml';
     let content = note.node.content.map((block, index) => blockXML(block, context, [...note.path, index])).join('');
@@ -2926,6 +2978,11 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
   const core = `${XML_DECLARATION}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${xmlEscape(options.title)}</dc:title><dc:creator>${xmlEscape(options.creator ?? 'FountainJS')}</dc:creator><dc:description>${xmlEscape(options.description)}</dc:description><dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified></cp:coreProperties>`;
   const app = `${XML_DECLARATION}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><Application>FountainJS</Application></Properties>`;
   const parts: Record<string, Uint8Array> = {};
+  if (commentsXML) {
+    overrides.push(wordPartType('comments.xml', 'comments'));
+    documentRels.push(relationshipXML('rIdComments', `${OFFICE_REL_NS}/comments`, 'comments.xml'));
+    parts['word/comments.xml'] = strToU8(XML_DECLARATION + commentsXML);
+  }
   context.charts.forEach((chart, i) => {
     const file = 'chart' + (i + 1);
     const workbook = `embeddings/${file}.xlsx`;

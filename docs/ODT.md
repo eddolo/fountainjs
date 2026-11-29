@@ -103,9 +103,9 @@ The adapter retains their readable text, authors and available dates. When an
 anchor cannot be determined, the comment remains unplaced in the review
 store. Reply text is folded into the native annotation. Thread state, reactions,
 and rich comment formatting are outside this profile. Dates without a time zone
-are interpreted as UTC. The panel hides unavailable dates. Other Conversion Lab
-export formats carry the document. The lab reports when Writer comments remain
-with the draft.
+are interpreted as UTC. The panel hides unavailable dates. Conversion Lab DOCX
+exports also carry supported attached comments. The lab reports when
+comments remain with the draft during other exports.
 
 The [Writer review fixture](../tests/fixtures/native-odt/field-review.odt)
 contains a range comment and a point comment. The browser inserts text before

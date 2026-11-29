@@ -120,7 +120,7 @@ export function importLab(bytes: Uint8Array, format: LabFormat, context: LabCont
   }
   if (format === 'docx') {
     const result = importDOCX(bytes, labSchema, { includeChartWorkbooks: true, maxArchiveBytes: 4 * 1024 * 1024, maxExpandedBytes: 24 * 1024 * 1024 });
-    return { document: result.document, issues: result.report.issues.map(issue => ({ code: issue.code, message: issue.message, path: issue.path, sourcePart: issue.sourcePart })), packageParts: result.packageParts, chartWorkbooks: result.chartWorkbooks };
+    return { document: result.document, issues: result.report.issues.map(issue => ({ code: issue.code, message: issue.message, path: issue.path, sourcePart: issue.sourcePart })), packageParts: result.packageParts, chartWorkbooks: result.chartWorkbooks, comments: result.comments };
   }
   const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: format === 'bpmn' }).decode(bytes);
   if (format === 'bpmn') {
@@ -217,6 +217,7 @@ export function exportLab(
     const result = exportDOCX(document, {
       omitTrailingCaret: true,
       resolveMath: node => compileTeXForDOCX(String(node.attrs.latex), node.type.name === 'math_block'),
+      comments,
     });
     return { bytes: result.bytes, extension: 'docx', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', issues: [...chapterIssues, ...result.report.issues.map(issue => ({ code: issue.code, message: issue.message, path: issue.path, sourcePart: issue.sourcePart }))] };
   }
