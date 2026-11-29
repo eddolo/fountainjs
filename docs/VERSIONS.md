@@ -103,6 +103,13 @@ DOM, Web Component, Vue, Svelte, Angular, and other consumers subscribe with
 `versions.subscribe()` and read `versions.getSnapshot()`. They call the same
 methods; React is not required by the version engine.
 
+The React panel accepts `translate`, `lang` and `dir`. It can use
+`hebrewReview` from `fountainjs-editor/locales/he/review` on the same active
+controller while a user compares versions or confirms a restore. Comparison
+endpoints carry `generatedLabel` for labels derived from a revision or from
+the current document. This lets clients translate generated labels while
+displaying saved names as authored. [Review panel localization](TOOLBAR.md#translate-the-review-panels)
+
 ## Provider contract
 
 ```ts

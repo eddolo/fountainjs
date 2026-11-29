@@ -218,7 +218,7 @@ export class VersionController {
       const dirty = this.currentFingerprint() !== this.snapshot.versions[0]?.contentFingerprint;
       this.publish({
         dirty,
-        ...(this.snapshot.comparison?.to.id === 'current' ? { comparison: undefined } : {}),
+        ...(this.snapshot.comparison?.to.generatedLabel === 'current' ? { comparison: undefined } : {}),
       });
       this.scheduleAutoSave();
     });
@@ -368,14 +368,17 @@ export class VersionController {
       const comparison = compareVersionDocuments(before, after, {
         id: fromVersion.id,
         label: versionLabel(fromVersion),
+        ...(fromVersion.name === undefined ? { generatedLabel: fromVersion.revision } : {}),
         contentFingerprint: fromVersion.contentFingerprint,
       }, toVersion ? {
         id: toVersion.id,
         label: versionLabel(toVersion),
+        ...(toVersion.name === undefined ? { generatedLabel: toVersion.revision } : {}),
         contentFingerprint: toVersion.contentFingerprint,
       } : {
         id: 'current',
         label: 'Current document',
+        generatedLabel: 'current',
         contentFingerprint: versionContentFingerprint(afterJSON),
       });
       if (!controller.signal.aborted && !this.destroyed) {

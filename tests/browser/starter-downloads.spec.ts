@@ -14,7 +14,7 @@ test('switches the toolbar language without replacing the document or its histor
   await example.getByRole('textbox', { name: 'Find text' }).fill('launch');
   await expect(example.getByText('2 matches', { exact: true })).toBeVisible();
 
-  const language = example.getByRole('combobox', { name: 'Toolbar language' });
+  const language = example.getByRole('combobox', { name: 'Editor controls language' });
   await language.selectOption('he');
   const toolbar = example.getByRole('toolbar', { name: 'עיצוב ותוכן' });
   const search = example.getByRole('form', { name: 'חיפוש והחלפה' });
@@ -51,7 +51,7 @@ test('uses packaged Hebrew table and clipboard controls on a narrow viewport', a
   const example = page.locator('#localized-toolbar');
   const editor = example.getByRole('textbox', { name: 'Localization example document' });
   await expect(editor).toContainText('Review the launch plan');
-  await example.getByRole('combobox', { name: 'Toolbar language' }).selectOption('he');
+  await example.getByRole('combobox', { name: 'Editor controls language' }).selectOption('he');
 
   await example.getByRole('button', { name: 'הוספת טבלה', exact: true }).click();
   const insert = example.getByRole('form', { name: 'הוספת טבלה' });
@@ -84,7 +84,7 @@ test('uses packaged Hebrew table and clipboard controls on a narrow viewport', a
 test('keeps an open discussion draft and tracked edit when switching review language', async ({ page }, info) => {
   await page.goto('./developers.html#localized-toolbar');
   const example = page.locator('#localized-toolbar');
-  const language = example.getByRole('combobox', { name: 'Toolbar language' });
+  const language = example.getByRole('combobox', { name: 'Editor controls language' });
   const editor = example.getByRole('textbox', { name: 'Localization example document' });
   await expect(editor).toContainText('Review the launch plan');
   await language.selectOption('he');
@@ -143,6 +143,56 @@ test('keeps an open discussion draft and tracked edit when switching review lang
   await expect(editor).toHaveCSS('direction', 'ltr');
   await comments.getByRole('button', { name: 'סימון כנפתר' }).click();
   await expect(comments.getByText('נפתר', { exact: true })).toBeVisible();
+});
+
+test('saves, compares and safely restores versions while switching review language', async ({ page }, info) => {
+  await page.goto('./developers.html#localized-toolbar');
+  const example = page.locator('#localized-toolbar');
+  const language = example.getByRole('combobox', { name: 'Editor controls language' });
+  const editor = example.getByRole('textbox', { name: 'Localization example document' });
+  const original = 'Review the launch plan before confirming the launch date.';
+  await expect(editor).toHaveText(original);
+  await example.getByText('Save and compare versions', { exact: true }).click();
+  await language.selectOption('he');
+  const versions = example.getByRole('region', { name: 'היסטוריית גרסאות' });
+  await versions.getByRole('button', { name: 'שמירת הגרסה הנוכחית' }).click();
+  const first = versions.getByRole('article').filter({ has: page.getByRole('heading', { name: 'גרסה 1', exact: true }) });
+  await expect(first).toBeVisible();
+  await editor.click();
+  await editor.press('End');
+  await page.keyboard.insertText(' Review ready.');
+  await versions.getByRole('textbox', { name: 'שם הגרסה (רשות)' }).fill('Current document');
+  await versions.getByRole('button', { name: 'שמירת הגרסה הנוכחית' }).click();
+  await expect(versions.getByRole('heading', { name: 'Current document', exact: true })).toBeVisible();
+  await editor.click();
+  await editor.press('End');
+  await page.keyboard.insertText(' Release approved.');
+
+  await versions.getByRole('combobox', { name: 'גרסת בסיס' }).selectOption({ label: 'גרסה 1' });
+  await versions.getByRole('combobox', { name: 'גרסה להשוואה' }).selectOption({ label: 'Current document' });
+  await versions.getByRole('button', { name: 'השוואה', exact: true }).click();
+  const comparison = versions.getByRole('region', { name: 'השוואת גרסאות' });
+  await expect(comparison.getByRole('heading')).toHaveText('גרסת בסיס: גרסה 1 · להשוואה: Current document');
+  await expect(comparison.locator('ol')).toContainText('Review ready.');
+  await expect(comparison.locator('ol')).not.toContainText('Release approved.');
+
+  await first.getByRole('button', { name: 'השוואה למסמך הנוכחי' }).click();
+  await expect(comparison.getByRole('heading')).toContainText('המסמך הנוכחי');
+  await expect(versions.getByRole('combobox', { name: 'גרסה להשוואה' })).toHaveValue('');
+  await expect(comparison.locator('ol')).toContainText('Release approved.');
+  await comparison.screenshot({ path: info.outputPath('hebrew-version-comparison.png') });
+  await first.getByRole('button', { name: 'שחזור', exact: true }).click();
+  await language.selectOption('en');
+  const english = example.getByRole('region', { name: 'Version history' });
+  await expect(english.getByRole('region', { name: 'Version comparison' }).getByRole('heading')).toHaveText('Version 1 → Current document');
+  await expect(english.getByRole('combobox', { name: 'To' }).locator('optgroup')).toHaveAttribute('label', 'Saved versions');
+  await expect(editor).toContainText('Release approved.');
+  await english.getByRole('button', { name: 'Confirm restore' }).click();
+  await expect(editor).toHaveText(original);
+  const backup = english.getByRole('article').filter({ hasText: 'Before restoring Version 1' });
+  await expect(backup).toBeVisible();
+  await backup.getByRole('button', { name: 'Preview', exact: true }).click();
+  await expect(english.getByRole('region', { name: 'Preview of Before restoring Version 1' })).toContainText('Release approved.');
 });
 
 test('opens the homepage at the requested section while the embedded editors initialize', async ({ page }) => {

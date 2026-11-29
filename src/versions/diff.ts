@@ -16,6 +16,8 @@ export type VersionChangeKind =
 export interface VersionComparisonEndpoint {
   readonly id: string;
   readonly label: string;
+  /** Identifies a generated label for UI localization. A number is the saved revision. */
+  readonly generatedLabel?: 'current' | number;
   readonly contentFingerprint: string;
 }
 

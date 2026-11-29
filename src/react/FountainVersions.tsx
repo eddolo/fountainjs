@@ -3,9 +3,12 @@ import type { NodeJSON } from '../core';
 import {
   type DocumentVersionSummary,
   type VersionChange,
+  type VersionComparisonEndpoint,
   type VersionController,
   type VersionControllerSnapshot,
 } from '../versions';
+import { reviewMessages, type FountainReviewLocalization } from './review-messages';
+import type { ReviewMessage } from '../locales/he/review';
 
 const EMPTY_SNAPSHOT: VersionControllerSnapshot = Object.freeze({
   status: 'idle',
@@ -15,16 +18,12 @@ const EMPTY_SNAPSHOT: VersionControllerSnapshot = Object.freeze({
 });
 const noopSubscribe = () => () => {};
 
-export interface FountainVersionsProps {
+export interface FountainVersionsProps extends FountainReviewLocalization {
   controller: VersionController | null;
   className?: string;
   title?: string;
   formatDate?: (date: Date, version: DocumentVersionSummary) => string;
   onError?: (error: unknown) => void;
-}
-
-function versionName(version: DocumentVersionSummary): string {
-  return version.name ?? `Version ${version.revision}`;
 }
 
 function fullNodeText(node: NodeJSON | undefined): string {
@@ -54,7 +53,7 @@ function changeValues(change: VersionChange): { before: string; after: string } 
   return { before: change.beforeText ?? '', after: change.afterText ?? '' };
 }
 
-const changeLabels: Readonly<Record<VersionChange['kind'], string>> = Object.freeze({
+const changeLabels: Readonly<Record<VersionChange['kind'], ReviewMessage>> = Object.freeze({
   'node-inserted': 'Block inserted',
   'node-deleted': 'Block deleted',
   'node-replaced': 'Block replaced',
@@ -68,8 +67,11 @@ const changeLabels: Readonly<Record<VersionChange['kind'], string>> = Object.fre
 export function FountainVersions({
   controller,
   className,
-  title = 'Version history',
-  formatDate = (date) => date.toLocaleString(),
+  title,
+  formatDate,
+  translate,
+  lang,
+  dir,
   onError,
 }: FountainVersionsProps) {
   const snapshot = useSyncExternalStore(
@@ -82,15 +84,19 @@ export function FountainVersions({
   const [restoreCandidate, setRestoreCandidate] = useState<string>();
   const [removeCandidate, setRemoveCandidate] = useState<string>();
   const [fromId, setFromId] = useState('');
-  const [toId, setToId] = useState('current');
+  const [toId, setToId] = useState('');
   if (!controller) return null;
 
+  const t = reviewMessages(translate);
+  const panelLabel = title ?? t('Version history');
+  const revisionLabel = (revision: number) => t('Version {revision}', { revision });
+  const versionName = (version: DocumentVersionSummary) => version.name ?? revisionLabel(version.revision);
+  const endpointLabel = ({ label, generatedLabel }: VersionComparisonEndpoint) => generatedLabel === 'current'
+    ? t('Current document') : generatedLabel === undefined ? label : revisionLabel(generatedLabel);
   const effectiveFromId = snapshot.versions.some((version) => version.id === fromId)
     ? fromId
     : snapshot.versions[0]?.id ?? '';
-  const effectiveToId = toId === 'current' || snapshot.versions.some((version) => version.id === toId)
-    ? toId
-    : 'current';
+  const effectiveToId = snapshot.versions.some((version) => version.id === toId) ? toId : '';
   const busy = snapshot.status !== 'idle' && snapshot.status !== 'error';
   const run = async (key: string, operation: () => Promise<unknown>) => {
     setPending(key);
@@ -105,20 +111,28 @@ export function FountainVersions({
       setName('');
     });
   };
-  const compare = () => run('compare', () => controller.compare(
-    effectiveFromId,
-    effectiveToId === 'current' ? undefined : effectiveToId,
-  ));
+  const compare = (from = effectiveFromId, to = effectiveToId) =>
+    run('compare', () => controller.compare(from, to || undefined));
+  const compareToCurrent = (versionId: string) => {
+    setFromId(versionId);
+    setToId('');
+    return compare(versionId, '');
+  };
 
   return <section
     className={['fountain-versions', className].filter(Boolean).join(' ')}
-    aria-label={title}
+    aria-label={panelLabel}
+    lang={lang}
+    dir={dir}
     aria-busy={busy}
   >
     <header className="fountain-versions__header">
       <div>
-        <h2>{title}</h2>
-        <p aria-live="polite">{snapshot.versions.length} loaded · {snapshot.dirty ? 'Unsaved changes' : 'Current version saved'} · {snapshot.status}</p>
+        <h2>{panelLabel}</h2>
+        <p aria-live="polite">{t('{count} loaded · {dirty} · {status}', {
+          count: snapshot.versions.length, dirty: t(snapshot.dirty ? 'Unsaved changes' : 'Current version saved'),
+          status: t(snapshot.status),
+        })}</p>
       </div>
       {controller.autoSaveAvailable ? <label className="fountain-versions__autosave">
         <input
@@ -126,7 +140,7 @@ export function FountainVersions({
           checked={snapshot.autoSaveEnabled}
           onChange={(event) => controller.setAutoSave(event.currentTarget.checked)}
         />
-        Automatic versions
+        {t('Automatic versions')}
       </label> : null}
     </header>
 
@@ -134,31 +148,33 @@ export function FountainVersions({
 
     <form className="fountain-versions__save" onSubmit={(event) => void save(event)}>
       <label>
-        <span>Version name (optional)</span>
-        <input value={name} maxLength={300} onChange={(event) => setName(event.currentTarget.value)} placeholder="For example, Client review draft" />
+        <span>{t('Version name (optional)')}</span>
+        <input dir="auto" value={name} maxLength={300} onChange={(event) => setName(event.currentTarget.value)} placeholder={t('For example, Client review draft')} />
       </label>
-      <button type="submit" disabled={Boolean(pending) || !controller.can('save')}>Save current version</button>
+      <button type="submit" disabled={Boolean(pending) || !controller.can('save')}>{t('Save current version')}</button>
     </form>
 
     {snapshot.versions.length ? <fieldset className="fountain-versions__compare">
-      <legend>Compare any two states</legend>
-      <label>From
+      <legend>{t('Compare any two states')}</legend>
+      <label>{t('From')}
         <select value={effectiveFromId} onChange={(event) => setFromId(event.currentTarget.value)}>
           {snapshot.versions.map((version) => <option key={version.id} value={version.id}>{versionName(version)}</option>)}
         </select>
       </label>
-      <label>To
+      <label>{t('To')}
         <select value={effectiveToId} onChange={(event) => setToId(event.currentTarget.value)}>
-          <option value="current">Current document</option>
-          {snapshot.versions.map((version) => <option key={version.id} value={version.id}>{versionName(version)}</option>)}
+          <option value="">{t('Current document')}</option>
+          <optgroup label={t('Saved versions')}>
+            {snapshot.versions.map((version) => <option key={version.id} value={version.id}>{versionName(version)}</option>)}
+          </optgroup>
         </select>
       </label>
-      <button type="button" disabled={Boolean(pending)} onClick={() => void compare()}>Compare</button>
+      <button type="button" disabled={Boolean(pending)} onClick={() => void compare()}>{t('Compare')}</button>
     </fieldset> : null}
 
     <div className="fountain-versions__list" aria-live="polite">
       {!snapshot.versions.length && snapshot.status !== 'loading'
-        ? <p className="fountain-versions__empty">No saved versions yet. Name the current document state and save it here.</p>
+        ? <p className="fountain-versions__empty">{t('No saved versions yet. Name the current document state and save it here.')}</p>
         : null}
       {snapshot.versions.map((version) => {
         const label = versionName(version);
@@ -167,16 +183,18 @@ export function FountainVersions({
         return <article className="fountain-version-card" key={version.id} data-version-id={version.id}>
           <header>
             <div>
-              <h3 title={label}>{label}</h3>
-              <p>{version.kind} · Revision {version.revision}</p>
+              <h3 dir="auto" title={label}>{label}</h3>
+              <p>{t('{kind} · Revision {revision}', { kind: t(version.kind), revision: version.revision })}</p>
             </div>
-            <time dateTime={version.createdAt}>{formatDate(new Date(version.createdAt), version)}</time>
+            <time dateTime={version.createdAt}>{formatDate
+              ? formatDate(new Date(version.createdAt), version)
+              : new Date(version.createdAt).toLocaleString(lang || undefined)}</time>
           </header>
-          {version.createdBy ? <p className="fountain-version-card__author">Saved by {version.createdBy.name}</p> : null}
-          {version.restoredFromVersionId ? <p>Restored from {version.restoredFromVersionId}</p> : null}
+          {version.createdBy ? <p className="fountain-version-card__author">{t('Saved by {author}', { author: version.createdBy.name })}</p> : null}
+          {version.restoredFromVersionId ? <p>{t('Restored from {id}', { id: version.restoredFromVersionId })}</p> : null}
           <footer>
-            <button type="button" disabled={Boolean(pending)} onClick={() => void run(`preview-${version.id}`, () => controller.preview(version.id))}>Preview</button>
-            <button type="button" disabled={Boolean(pending)} onClick={() => void run(`compare-${version.id}`, () => controller.compare(version.id))}>Compare to current</button>
+            <button type="button" disabled={Boolean(pending)} onClick={() => void run(`preview-${version.id}`, () => controller.preview(version.id))}>{t('Preview')}</button>
+            <button type="button" disabled={Boolean(pending)} onClick={() => void compareToCurrent(version.id)}>{t('Compare to current')}</button>
             {controller.can('restore', version) ? <button
               type="button"
               className={confirmingRestore ? 'is-warning' : undefined}
@@ -186,7 +204,7 @@ export function FountainVersions({
                 setRestoreCandidate(undefined);
                 void run(`restore-${version.id}`, () => controller.restore(version.id));
               }}
-            >{confirmingRestore ? 'Confirm restore' : 'Restore'}</button> : null}
+            >{t(confirmingRestore ? 'Confirm restore' : 'Restore')}</button> : null}
             {controller.can('remove', version) ? <button
               type="button"
               className={confirmingRemove ? 'is-danger' : undefined}
@@ -196,45 +214,47 @@ export function FountainVersions({
                 setRemoveCandidate(undefined);
                 void run(`remove-${version.id}`, () => controller.remove(version.id));
               }}
-            >{confirmingRemove ? 'Confirm delete' : 'Delete'}</button> : null}
+            >{t(confirmingRemove ? 'Confirm delete' : 'Delete')}</button> : null}
           </footer>
         </article>;
       })}
     </div>
 
-    {snapshot.nextCursor ? <button className="fountain-versions__more" type="button" disabled={Boolean(pending)} onClick={() => void run('more', () => controller.loadMore())}>Load older versions</button> : null}
+    {snapshot.nextCursor ? <button className="fountain-versions__more" type="button" disabled={Boolean(pending)} onClick={() => void run('more', () => controller.loadMore())}>{t('Load older versions')}</button> : null}
 
-    {snapshot.preview ? <section className="fountain-version-preview" aria-label={`Preview of ${versionName(snapshot.preview)}`}>
+    {snapshot.preview ? <section className="fountain-version-preview" aria-label={t('Preview of {version}', { version: versionName(snapshot.preview) })}>
       <header>
-        <h3>Preview: {versionName(snapshot.preview)}</h3>
-        <button type="button" onClick={() => controller.closePreview()}>Close preview</button>
+        <h3>{t('Preview: {version}', { version: versionName(snapshot.preview) })}</h3>
+        <button type="button" onClick={() => controller.closePreview()}>{t('Close preview')}</button>
       </header>
-      <pre>{JSON.stringify(snapshot.preview.content, null, 2)}</pre>
+      <pre dir="ltr">{JSON.stringify(snapshot.preview.content, null, 2)}</pre>
     </section> : null}
 
-    {snapshot.comparison ? <section className="fountain-version-comparison" aria-label="Version comparison">
+    {snapshot.comparison ? <section className="fountain-version-comparison" aria-label={t('Version comparison')}>
       <header>
         <div>
-          <h3>{snapshot.comparison.from.label} → {snapshot.comparison.to.label}</h3>
-          <p>{snapshot.comparison.identical ? 'These states are identical.' : `${snapshot.comparison.changes.length} exact changes`}</p>
+          <h3>{t('{from} → {to}', {
+            from: endpointLabel(snapshot.comparison.from), to: endpointLabel(snapshot.comparison.to),
+          })}</h3>
+          <p>{snapshot.comparison.identical ? t('These states are identical.') : t('{count} exact changes', { count: snapshot.comparison.changes.length })}</p>
         </div>
-        <button type="button" onClick={() => controller.clearComparison()}>Close comparison</button>
+        <button type="button" onClick={() => controller.clearComparison()}>{t('Close comparison')}</button>
       </header>
       <div className="fountain-version-comparison__counts">
-        <span>{snapshot.comparison.counts.inserted} inserted</span>
-        <span>{snapshot.comparison.counts.deleted} deleted</span>
-        <span>{snapshot.comparison.counts.replaced} replaced</span>
-        <span>{snapshot.comparison.counts.formatting} formatting</span>
-        <span>{snapshot.comparison.counts.attributes} attributes</span>
+        <span>{t('{count} inserted', { count: snapshot.comparison.counts.inserted })}</span>
+        <span>{t('{count} deleted', { count: snapshot.comparison.counts.deleted })}</span>
+        <span>{t('{count} replaced', { count: snapshot.comparison.counts.replaced })}</span>
+        <span>{t('{count} formatting', { count: snapshot.comparison.counts.formatting })}</span>
+        <span>{t('{count} attributes', { count: snapshot.comparison.counts.attributes })}</span>
       </div>
       <ol>
         {snapshot.comparison.changes.map((change) => {
           const values = changeValues(change);
           return <li key={change.id}>
-            <strong>{changeLabels[change.kind]}</strong>
+            <strong>{t(changeLabels[change.kind])}</strong>
             <span>{change.nodeType}</span>
-            {values.before ? <div><b>Before</b><pre>{values.before}</pre></div> : null}
-            {values.after ? <div><b>After</b><pre>{values.after}</pre></div> : null}
+            {values.before ? <div><b>{t('Before')}</b><pre dir="auto">{values.before}</pre></div> : null}
+            {values.after ? <div><b>{t('After')}</b><pre dir="auto">{values.after}</pre></div> : null}
           </li>;
         })}
       </ol>

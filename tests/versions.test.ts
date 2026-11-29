@@ -101,6 +101,32 @@ describe('portable document versions', () => {
     expect(Object.isFrozen(firstPage.versions)).toBe(true);
   });
 
+  it('distinguishes generated comparison labels from an authored version named Current document', async () => {
+    const provider = new InMemoryVersionProvider();
+    const first = await provider.save({ ...saveInput('first', 'op1', document('First'), null), name: undefined });
+    const saved = await provider.save({ ...saveInput('current', 'op2', document('Saved'), first.id), name: 'Current document' });
+    const editor = createEditor({ schema: CoreSchemaSpec, content: document('Working') });
+    const controller = new VersionController({
+      editor, provider, user: { id: 'ada', name: 'Ada' }, documentId: 'document-1', autoLoad: false,
+    });
+    try {
+      const savedComparison = await controller.compare(first.id, saved.id);
+      expect(savedComparison.from.generatedLabel).toBe(1);
+      expect(savedComparison.to).toMatchObject({ id: 'current', label: 'Current document' });
+      expect(savedComparison.to).not.toHaveProperty('generatedLabel');
+      expect(insertText(editor, '!')).toBe(true);
+      expect(controller.getSnapshot().comparison).toBe(savedComparison);
+
+      const liveComparison = await controller.compare(first.id);
+      expect(liveComparison.to).toMatchObject({ label: 'Current document', generatedLabel: 'current' });
+      expect(insertText(editor, '?')).toBe(true);
+      expect(controller.getSnapshot().comparison).toBeUndefined();
+    } finally {
+      controller.destroy();
+      editor.destroy();
+    }
+  });
+
   it('reports full text, structure, formatting, and attribute changes without ellipses', () => {
     const schema = new Schema(CoreSchemaSpec);
     const before = schema.nodeFromJSON({

@@ -105,8 +105,8 @@ const limits = Object.freeze({
   // Opt-in translation data has its own cap. Package checks enforce bundle isolation.
   'dist/locales/he.js': 15 * kibibyte,
   'dist/locales/he.cjs': 15 * kibibyte,
-  'dist/locales/he/review.js': 4.75 * kibibyte,
-  'dist/locales/he/review.cjs': 4.75 * kibibyte,
+  'dist/locales/he/review.js': 7.5 * kibibyte,
+  'dist/locales/he/review.cjs': 7.5 * kibibyte,
   'dist/review-dom.js': 2.5 * kibibyte,
   'dist/review-dom.cjs': 2.5 * kibibyte,
   // The supplied text-style panel adds five validated controls without
@@ -610,7 +610,8 @@ const limits = Object.freeze({
   // Toolbar and panel localization measure 1,736,602 ESM bytes.
   // Optional comments and tracked changes panels share a formatter and measure 1,737,645 bytes in the aggregate.
   // The optional review marker adapter and DOM projection hook measure 1,740,453 bytes in the aggregate.
-  'all ESM runtime code': 1699.75 * kibibyte,
+  // Localized version history and comparison label provenance measure 1,741,209 bytes.
+  'all ESM runtime code': 1700.5 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -761,7 +762,8 @@ const limits = Object.freeze({
   // Toolbar and panel localization measure 1,516,199 CommonJS bytes.
   // The same review panel changes measure 1,517,334 bytes in the aggregate.
   // The same review marker changes measure 1,519,958 bytes in the aggregate.
-  'all CommonJS runtime code': 1484.5 * kibibyte,
+  // The localized version panel and controller delta measure 1,520,672 bytes in total.
+  'all CommonJS runtime code': 1485.25 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

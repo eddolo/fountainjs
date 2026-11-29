@@ -101,6 +101,13 @@ data, so changing them preserves the document, selection, and exports.
 Open **Review this document** in the developer guide example to try posting
 a comment and accepting a tracked edit in either language.
 
+`FountainVersions` accepts the same props and works with `hebrewReview`.
+The panel translates generated version labels, statuses, previews and comparison
+controls on the existing controller. Saved names and document content are
+shown as stored. Use `formatDate` to replace the panel's locale-based timestamp
+formatting. The guide's **Save and compare versions** section exercises save,
+preview, comparison, and backup-first restore.
+
 ## Contextual toolbar keyboard behavior
 
 In `FountainBubbleMenu` and `FountainFloatingMenu`, ArrowLeft and ArrowRight
