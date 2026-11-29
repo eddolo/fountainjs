@@ -13,6 +13,35 @@ test('a researcher edits the actual Word paper and retains spacing through HTML 
   await docxResearchWorkflowJourney(page, info);
 });
 
+test('preserves inherited and direct Word comment typography through both exports', async ({ page }, info) => {
+  await page.goto('/conversion-lab.html');
+  const source = 'comment-paragraph-style.docx';
+  await page.getByLabel('Choose documents').setInputFiles(resolve(`tests/fixtures/native-docx/${source}`));
+  const workspace = page.getByRole('region', { name: `Conversion workspace: ${source}`, exact: true });
+  const thread = workspace.getByRole('region', { name: 'Thread by Mina Park' });
+  const verify = async (scope: typeof thread) => {
+    const inherited = scope.locator('span').filter({ hasText: /^Can we cite\s*$/u });
+    const direct = scope.getByText('the temperature log', { exact: true });
+    await expect(inherited).toHaveCSS('font-family', /^"?Liberation Mono"?$/u);
+    await expect(inherited).toHaveCSS('font-size', '18px');
+    await expect(inherited).toHaveCSS('color', 'rgb(57, 90, 66)');
+    await expect(direct).toHaveCSS('font-family', /^"?Liberation Serif"?$/u);
+    await expect(direct).toHaveCSS('font-size', '22px');
+    await expect(direct).toHaveCSS('color', 'rgb(50, 83, 106)');
+  };
+  await verify(thread);
+  await thread.screenshot({ path: info.outputPath('comment-paragraph-style.png') });
+  for (const [format, name] of [['docx', 'Word'], ['odt', 'Writer']] as const) {
+    await workspace.getByLabel('Export format').selectOption(format);
+    const pending = page.waitForEvent('download');
+    await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+    await (await pending).saveAs(info.outputPath(`comment-paragraph-style.round-trip.${format}`));
+    const reopened = workspace.getByRole('list', { name: `Reopened ${name} comments` });
+    await expect(reopened.getByText(/Mina Park · “stayed cold”/)).toBeVisible();
+    await verify(reopened);
+  }
+});
+
 test('exports a newly formatted range comment and reply to Word and Writer', async ({ page }, info) => {
   await page.goto('/conversion-lab.html');
   await page.getByLabel('Choose documents').setInputFiles(resolve('tests/fixtures/native-docx/typography-review.docx'));

@@ -11,10 +11,68 @@ const nativeSource = () => readFileSync(new URL('./fixtures/native-docx/field-re
 const threadSource = () => readFileSync(new URL('./fixtures/native-docx/thread-review.docx', import.meta.url));
 const richSource = () => readFileSync(new URL('./fixtures/native-docx/rich-review.docx', import.meta.url));
 const linkedSource = () => readFileSync(new URL('./fixtures/native-docx/linked-review.docx', import.meta.url));
+const styledSource = () => readFileSync(new URL('./fixtures/native-docx/comment-paragraph-style.docx', import.meta.url));
 const citationsPart = 'word/_rels/comments.xml.rels';
 const citationURL = 'https://example.com/field-log?day=12&view=review#temperature';
 
 describe('native DOCX review comments', () => {
+  it('materializes a named comment paragraph style and keeps direct run overrides across both formats', () => {
+    const imported = importDOCX(styledSource(), labSchema);
+    const [thread] = imported.comments;
+    expect(thread?.anchor).toMatchObject({ status: 'attached', quote: 'stayed cold' });
+    const content = thread!.comments[0]!.content;
+    expect(content).toMatchObject({ type: 'doc', content: [
+      { type: 'paragraph', content: [
+        { text: 'Can we cite ', marks: [
+          { type: 'font_family', attrs: { family: 'Liberation Mono' } },
+          { type: 'font_size', attrs: { size: '13.5pt' } },
+          { type: 'text_color', attrs: { color: '#395a42' } },
+        ] },
+        { text: 'the temperature log', marks: [
+          { type: 'font_family', attrs: { family: 'Liberation Serif' } },
+          { type: 'font_size', attrs: { size: '16.5pt' } },
+          { type: 'strong' }, { type: 'underline' },
+          { type: 'text_color', attrs: { color: '#32536a' } },
+        ] },
+        { text: '?' }, { type: 'hard_break' }, { text: 'Use the field copy.' },
+      ] },
+      { type: 'paragraph', content: [{ text: 'Please include the ' }, { text: 'trip date' }, { text: '.' }] },
+    ] });
+    const unstyledSource = readFileSync(new URL('./fixtures/native-docx/typography-review.docx', import.meta.url));
+    expect(imported.document.toJSON()).toEqual(importDOCX(unstyledSource, labSchema).document.toJSON());
+    for (const reopened of [
+      importDOCX(exportDOCX(imported.document, { comments: imported.comments }).bytes, labSchema),
+      importODT(exportODT(imported.document, { comments: imported.comments }).bytes, labSchema),
+    ]) {
+      expect(reopened.comments[0]).toMatchObject({ anchor: { quote: 'stayed cold' }, comments: [{ content }] });
+    }
+  });
+
+  it('honors direct automatic color and reports unknown comment paragraph styles without losing other formatting', () => {
+    const files = unzipSync(styledSource());
+    const part = 'word/comments.xml';
+    const original = strFromU8(files[part]!);
+    for (const color of ['w:val="auto"', 'w:val="993366" w:themeColor="accent1"']) {
+      files[part] = strToU8(original.replace('<w:r><w:t xml:space="preserve">Can we cite ',
+        `<w:r><w:rPr><w:color ${color}/></w:rPr><w:t xml:space="preserve">Can we cite `));
+      const opened = importDOCX(zipSync(files), labSchema);
+      const content = opened.comments[0]!.comments[0]!.content;
+      if (typeof content === 'string') throw new Error('Expected styled comment paragraphs.');
+      expect(content.content?.[0]?.content?.[0]).toEqual({ type: 'text', text: 'Can we cite ', marks: [
+        { type: 'font_family', attrs: { family: 'Liberation Mono' } }, { type: 'font_size', attrs: { size: '13.5pt' } },
+      ] });
+    }
+
+    files[part] = strToU8(original.replaceAll('w:val="CommentText"', 'w:val="UnknownReviewStyle"'));
+    const missing = importDOCX(zipSync(files), labSchema);
+    expect(missing.report.issues).toContainEqual(expect.objectContaining({ code: 'docx-comment-format-projected', sourcePart: part }));
+    const projected = missing.comments[0]!.comments[0]!.content;
+    if (typeof projected === 'string') throw new Error('Expected the direct formatting to survive.');
+    expect(projected.content?.[0]?.content?.[0]).toEqual({ type: 'text', text: 'Can we cite ' });
+    expect(JSON.stringify(projected)).toContain('Liberation Serif');
+    expect(JSON.stringify(projected)).not.toContain('Liberation Mono');
+  });
+
   it.each(['docx', 'odt'] as const)('preserves explicit %s comment typography through both office formats', format => {
     const source = readFileSync(new URL(`./fixtures/native-${format}/typography-review.${format}`, import.meta.url));
     const opened = format === 'docx' ? importDOCX(source, labSchema) : importODT(source, labSchema);

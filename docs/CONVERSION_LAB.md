@@ -29,7 +29,8 @@ extensions. [Word comment profile](DOCX.md#review-comments) ·
 The review panel and both reopened previews show supported emphasis,
 explicit typefaces, sizes, text colors and paragraph structure inside formatted
 comments. Editing the main document and converting between DOCX and ODT
-preserves that formatting. Web and email citations stay clickable.
+preserves that formatting, including typography inherited from explicitly
+named Word comment paragraph styles. Web and email citations stay clickable.
 Unavailable or unsupported destinations keep their readable labels.
 Use **Edit** on an imported comment to revise your local copy. The comment
 editor has its own undo history. Save the comment before downloading the

@@ -2028,11 +2028,25 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
               message: 'The Word comment relationships could not be read. The comment labels remain available.' });
           }
         }
+        const commentStyles = new Set(styles?.styles.filter(style => style.kind === 'paragraph').map(style => style.id));
+        const commentStyleLayout = new Map<string, boolean>();
         comments = readWordComments(parse(target)!, body, target, issues, schema, (run, projected) => {
           const formattingIssues: DOCXIssue[] = [];
           const marks = runMarks(run, schema, undefined, formattingIssues, [], themeFonts);
           if (formattingIssues.some(issue => issue.severity !== 'info')) projected();
           return marks;
+        }, (run, paragraphStyle, projected) => {
+          if (!styles || !commentStyles.has(paragraphStyle)) {
+            if (paragraphStyle !== 'CommentText') projected();
+            return run;
+          }
+          let hasLayout = commentStyleLayout.get(paragraphStyle);
+          if (hasLayout === undefined) {
+            hasLayout = Object.keys(styles.resolveParagraph({ paragraphStyle }).formatting).length > 0;
+            commentStyleLayout.set(paragraphStyle, hasLayout);
+          }
+          if (hasLayout) projected();
+          return projectWordRunStyle(run, paragraphStyle, styles, projected);
         }, extended, commentRelationships);
         commentPart = target;
       } catch (error) {

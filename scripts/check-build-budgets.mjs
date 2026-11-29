@@ -94,7 +94,8 @@ const limits = Object.freeze({
   // Native Word paragraph-boundary review measures 180,057 bytes.
   // Consecutive boundary review measures 180,197 bytes.
   // Explicit comment typography measures 180,622 CommonJS bytes.
-  'dist/docx.cjs': 176.5 * kibibyte,
+  // Named comment paragraph styles measure 181,087 CommonJS bytes.
+  'dist/docx.cjs': 176.875 * kibibyte,
   'dist/epub.js': 37.25 * kibibyte,
   'dist/epub.cjs': 33.5 * kibibyte,
   // Formatted Writer annotations measure 61,830 ESM and 56,840 CommonJS bytes.
@@ -659,7 +660,8 @@ const limits = Object.freeze({
   // Explicit comment typography and preview render at 1852.259 KiB.
   // The formatted comment draft and editor total 1855.580 KiB.
   // Formatted comments and replies total 1856.639 KiB.
-  'all ESM runtime code': 1856.8125 * kibibyte,
+  // Word comment paragraph style projection totals 1857.188 KiB.
+  'all ESM runtime code': 1857.25 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -837,7 +839,8 @@ const limits = Object.freeze({
   // Explicit comment typography and preview render at 1624.132 KiB.
   // The formatted comment draft and editor total 1626.982 KiB.
   // Formatted comments and replies total 1627.999 KiB.
-  'all CommonJS runtime code': 1628.125 * kibibyte,
+  // Word comment paragraph style projection totals 1628.491 KiB.
+  'all CommonJS runtime code': 1628.5625 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });
