@@ -144,6 +144,7 @@ export class EditorView {
   private mutationObserver?: MutationObserver;
   private decorations = DecorationSet.empty;
   private destroyed = false;
+  private domProjections?: Set<() => void>;
   private selectionSyncVersion = 0;
   private editableValue: boolean;
   private readonly managesReadonlyAttribute: boolean;
@@ -236,6 +237,19 @@ export class EditorView {
     if (!this.destroyed) this.revealCaret();
   }
 
+  /** Project view-owned labels or controls after reconciliation, outside input observation. */
+  addDOMProjection(project: () => void): () => void {
+    if (this.destroyed) return () => {};
+    const projections = this.domProjections ??= new Set();
+    projections.add(project);
+    if (this.mutationObserver?.takeRecords().some(affectsDOMPaths)) dirtyDOMPaths.add(this.dom);
+    this.pauseMutationObserver(() => {
+      try { project(); }
+      catch (error) { this.onError(error); }
+    });
+    return () => { projections.delete(project); };
+  }
+
   /** True while the view is currently rendering a reduced viewport window. */
   get virtualized(): boolean { return this.dom.dataset.fountainVirtualized === 'true'; }
 
@@ -282,6 +296,7 @@ export class EditorView {
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.domProjections?.clear();
     this.mutationObserver?.disconnect();
     this.stopVirtualization();
     this.unsubscribe();
@@ -541,6 +556,10 @@ export class EditorView {
       catch { activeElement.focus(); }
     }
     this.blockHandles?.refresh(document, this.editor.state.selection);
+    this.domProjections?.forEach(project => {
+      try { project(); }
+      catch (error) { contextErrors.push(error); }
+    });
     if (virtualPlan) this.queueVirtualMeasurement();
     this.mutationObserver?.takeRecords();
     if (!previous.length) dirtyDOMPaths.delete(this.dom);

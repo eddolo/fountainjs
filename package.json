@@ -44,6 +44,9 @@
       "locales/he/review": [
         "dist/locales/he/review.d.ts"
       ],
+      "review-dom": [
+        "dist/review/dom.d.ts"
+      ],
       "vue": [
         "dist/vue/index.d.ts"
       ],
@@ -286,6 +289,16 @@
       "require": {
         "types": "./dist/locales/he/review.d.cts",
         "default": "./dist/locales/he/review.cjs"
+      }
+    },
+    "./review-dom": {
+      "import": {
+        "types": "./dist/review/dom.d.ts",
+        "default": "./dist/review-dom.js"
+      },
+      "require": {
+        "types": "./dist/review/dom.d.cts",
+        "default": "./dist/review-dom.cjs"
       }
     },
     "./vue": {

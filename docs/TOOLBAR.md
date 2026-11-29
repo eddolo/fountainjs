@@ -80,9 +80,26 @@ import { FountainTrackedChanges } from 'fountainjs-editor/react/tracked-changes'
 
 The review catalog is a separate import. The panels format dates with
 `lang`; comment bodies, author names, reasons and provider errors come from
-the application or document. Editor decoration labels retain their existing
-language. Open **Review this document** in the developer guide example to
-try posting a comment and accepting a tracked edit in either language.
+the application or document.
+
+To use the same language for the labels and tooltips inside a mounted editor,
+bind the view where you manage its lifecycle:
+
+```ts
+import { localizeReviewMarkers } from 'fountainjs-editor/review-dom'
+
+const restoreLabels = localizeReviewMarkers(view, hebrewReview)
+// On cleanup, or to return to the default marker labels:
+restoreLabels()
+```
+
+Use the mounted `EditorView` directly or read it from a React editor handle.
+The binding applies to that view, including markers created after installation.
+Another view sharing the editor may use a different language. A new binding
+replaces the previous one on the same view. Marker labels are presentation
+data, so changing them preserves the document, selection, and exports.
+Open **Review this document** in the developer guide example to try posting
+a comment and accepting a tracked edit in either language.
 
 ## Contextual toolbar keyboard behavior
 

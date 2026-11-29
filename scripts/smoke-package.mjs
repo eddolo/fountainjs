@@ -272,6 +272,7 @@ if (esmEmojiData.unicodeEmojis.length < 1_900) throw new Error('ESM Unicode emoj
 assertExports(await import('fountainjs-editor/react'), reactNames, 'ESM React entry');
 checkHebrewToolbar(await import('fountainjs-editor/locales/he'));
 checkHebrewReview(await import('fountainjs-editor/locales/he/review'));
+assertExports(await import('fountainjs-editor/review-dom'), ['localizeReviewMarkers'], 'ESM review marker adapter');
 assertExports(await import('fountainjs-editor/vue'), ['FountainDocumentField', 'FountainEditor', 'useFountain', 'useFountainState'], 'ESM Vue entry');
 assertExports(await import('fountainjs-editor/svelte'), ['createFountain', 'fountainState', 'fountainEditor', 'fountainDocumentField'], 'ESM Svelte entry');
 // Angular's published directive is partial-Ivy. A normal Angular application
@@ -532,6 +533,7 @@ if (cjsEmojiData.unicodeEmojis.length < 1_900) throw new Error('CommonJS Unicode
 assertExports(require('fountainjs-editor/react'), reactNames, 'CommonJS React entry');
 checkHebrewToolbar(require('fountainjs-editor/locales/he'));
 checkHebrewReview(require('fountainjs-editor/locales/he/review'));
+assertExports(require('fountainjs-editor/review-dom'), ['localizeReviewMarkers'], 'CommonJS review marker adapter');
 assertExports(require('fountainjs-editor/vue'), ['FountainDocumentField', 'FountainEditor', 'useFountain', 'useFountainState'], 'CommonJS Vue entry');
 assertExports(require('fountainjs-editor/svelte'), ['createFountain', 'fountainState', 'fountainEditor', 'fountainDocumentField'], 'CommonJS Svelte entry');
 assertExports(require('fountainjs-editor/comments'), commentsNames, 'CommonJS comments entry');

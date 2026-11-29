@@ -2754,6 +2754,13 @@ For localization, pass `translate`, `lang` and `dir` to the toolbar or through
 `toolbarProps`. The optional `fountainjs-editor/locales/he` entry supplies
 `hebrewToolbar` for the toolbar and clipboard picker.
 See [the translation contract](TOOLBAR.md#translate-the-supplied-toolbar).
+
+`fountainjs-editor/review-dom` exposes `localizeReviewMarkers(view, locale)`
+for comment anchors and tracked change markers. It returns a cleanup that
+restores the default labels. Built-in review locales work with both the
+marker binding and the React panels.
+[Review localization](TOOLBAR.md#translate-the-review-panels)
+
 The standalone toolbar primitives can compose product-owned commands without
 mounting the supplied toolbar. See [TOOLBAR.md](TOOLBAR.md) for the complete ID
 registry, render context, keyboard/focus contract, responsive behavior, and

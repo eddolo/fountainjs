@@ -83,6 +83,20 @@ const messages = {
   'Accept': 'אישור',
   'Reject': 'דחייה',
   'Discuss': 'דיון',
+  'Comment thread by {author}': 'דיון בתגובה מאת {author}',
+  'Open comment thread by {author}': 'פתיחת הדיון בתגובה של {author}',
+  'Comment by {author}': 'תגובה מאת {author}',
+  'Comment': 'תגובה',
+  'insert suggestion by {author}': 'הצעת הוספה מאת {author}',
+  'delete suggestion by {author}': 'הצעת מחיקה מאת {author}',
+  'replace suggestion by {author}': 'הצעת החלפה מאת {author}',
+  'markChange suggestion by {author}': 'הצעת עיצוב מאת {author}',
+  'attributeChange suggestion by {author}': 'הצעה לשינוי מאפיינים מאת {author}',
+  'structure suggestion by {author}': 'הצעה לשינוי המבנה מאת {author}',
+  'Suggested deletion by {authors}': 'הצעת מחיקה מאת {authors}',
+  'Suggested insertion by {authors}': 'הצעת הוספה מאת {authors}',
+  'Suggested formatting change by {authors}': 'הצעת עיצוב מאת {authors}',
+  '{label} — {reason}': '{label} — {reason}',
 };
 
 export type ReviewMessage = keyof typeof messages;

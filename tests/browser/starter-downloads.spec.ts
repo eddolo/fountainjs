@@ -103,6 +103,8 @@ test('keeps an open discussion draft and tracked edit when switching review lang
   await comments.getByRole('textbox', { name: 'תגובה חדשה' }).fill('Please verify the date.');
   await comments.getByRole('button', { name: 'פתיחת דיון' }).click();
   await expect(comments.getByText('Please verify the date.')).toBeVisible();
+  const anchor = editor.locator('[data-fountain-comment-thread]').first();
+  await expect(anchor).toHaveAttribute('aria-label', 'דיון בתגובה מאת Ada');
   const reply = comments.getByRole('textbox', { name: 'מענה לדיון של Ada' });
   await reply.fill('The schedule is confirmed.');
 
@@ -112,6 +114,11 @@ test('keeps an open discussion draft and tracked edit when switching review lang
   await page.keyboard.insertText(' Confirmed.');
   await expect(changes.getByText('הצעה פתוחה אחת')).toBeVisible();
   await expect(changes.locator('.fountain-tracked-change-card__summary')).toContainText('Confirmed.');
+  const marker = editor.locator('[data-fountain-suggestion-id]').first();
+  const mark = editor.locator('ins[data-fountain-suggestion]').first();
+  await expect(marker).toHaveAttribute('aria-label', 'הצעת הוספה מאת Ada');
+  await expect(mark).toHaveAttribute('title', 'הצעת הוספה מאת Ada');
+  const originalMark = await mark.elementHandle();
   await changes.getByRole('combobox', { name: 'סוג השינוי' }).selectOption('insert');
   await expect(comments.getByRole('heading', { name: 'תגובות' })).toHaveCSS('font-size', '16px');
   await expect(changes.locator('.fountain-tracked-change-card footer')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -122,6 +129,9 @@ test('keeps an open discussion draft and tracked edit when switching review lang
   const englishChanges = review.getByRole('region', { name: 'Review changes' });
   await expect(englishComments.getByRole('textbox', { name: 'Reply to thread by Ada' })).toHaveValue('The schedule is confirmed.');
   await expect(englishChanges.getByText('1 open suggestion')).toBeVisible();
+  await expect(anchor).toHaveAttribute('aria-label', 'Comment thread by Ada');
+  await expect(mark).toHaveAttribute('title', 'Suggested insertion by Ada');
+  expect(await mark.evaluate((node, before) => node === before, originalMark)).toBe(true);
   await expect(englishChanges.getByRole('combobox', { name: 'Change type' })).toHaveValue('insert');
   await englishComments.getByRole('button', { name: 'Reply', exact: true }).click();
   await expect(englishComments.getByText('The schedule is confirmed.', { exact: true })).toBeVisible();
