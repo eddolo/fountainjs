@@ -5,6 +5,7 @@ import type { Mark, Node, Schema } from '../core/schema';
 import { positionToTextPoint, textPointToPosition } from '../core/transaction/mapping';
 import { xmlEscape } from '../docx/opc';
 import type { XMLElement } from '../docx/xml-types';
+import { normalizeFontFamily, normalizeFontSize, normalizeTextStyleColor } from '../text-style/values';
 import { attr, children, kind } from './package';
 import { reviewCarrier } from './review-text';
 import { odtEmphasis, type Appearance, type readStyles } from './styles';
@@ -43,11 +44,21 @@ function readCommentBody(annotation: XMLElement, schema: Schema, resolve: Return
   let rich = false;
   function readMarks(style: Appearance): Mark[] {
     const { size, color, background, family, align, spaceBefore, spaceAfter } = style;
-    if (size || color || background || family || align || spaceBefore || spaceAfter) projected();
-    return odtEmphasis(style).flatMap(name => {
-      try { return [schema.mark(name)]; }
-      catch { projected(); return []; }
-    });
+    if (background || align || spaceBefore || spaceAfter) projected();
+    const marks: Mark[] = [];
+    const add = (name: string, attrs?: Record<string, string>) => {
+      try { marks.push(schema.mark(name, attrs)); }
+      catch { projected(); }
+    };
+    const typography = (name: string, attribute: string, original: string | undefined, value: string | null) => {
+      if (value) add(name, { [attribute]: value });
+      else if (original) projected();
+    };
+    typography('font_family', 'family', family, normalizeFontFamily(family));
+    typography('font_size', 'size', size, size?.endsWith('pt') ? normalizeFontSize(size) : null);
+    for (const name of odtEmphasis(style)) add(name);
+    typography('text_color', 'color', color, normalizeTextStyleColor(color));
+    return marks;
   }
   const paragraphs = reviewParagraphs(annotation, projected).map(paragraph => {
     const leaves: Node[] = [];
@@ -69,7 +80,7 @@ function readCommentBody(annotation: XMLElement, schema: Schema, resolve: Return
         if (typeof child === 'string') { append(child, marks); continue; }
         switch (kind(child)) {
           case 'text:span':
-            inline(child, { ...style, ...resolve('text', attr(child, 'text', 'style-name')) }, link);
+            inline(child, { ...style, ...resolve('text', attr(child, 'text', 'style-name'), false) }, link);
             break;
           case 'text:a': {
             const type = attr(child, 'xlink', 'type');
@@ -97,8 +108,7 @@ function readCommentBody(annotation: XMLElement, schema: Schema, resolve: Return
     }
     // Writer's default comment font is reader-specific. Resolve an explicitly
     // named comment paragraph style without applying the body paragraph default.
-    const style = attr(paragraph, 'text', 'style-name');
-    inline(paragraph, style ? resolve('paragraph', style) : {});
+    inline(paragraph, resolve('paragraph', attr(paragraph, 'text', 'style-name'), false));
     lines.push(line);
     return leaves;
   });

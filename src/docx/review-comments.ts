@@ -23,6 +23,7 @@ const maxComments = 1000;
 const maxCommentText = 100_000;
 const maxTotalText = 1_000_000;
 const directMarks: Readonly<Record<string, string>> = { b: 'strong', i: 'em', u: 'underline', strike: 'strike' };
+type ReadCommentMarks = (run: XMLElement, projected: () => void) => readonly Mark[];
 
 function commentLinks(root: XMLElement | undefined): ReadonlyMap<string, string | undefined> {
   const links = new Map<string, string | undefined>();
@@ -39,7 +40,7 @@ function commentLinks(root: XMLElement | undefined): ReadonlyMap<string, string 
   return links;
 }
 
-function readCommentRunMarks(run: XMLElement, schema: Schema, readMarks: (run: XMLElement) => readonly Mark[], linked: boolean, projected: () => void) {
+function readCommentRunMarks(run: XMLElement, schema: Schema, readMarks: ReadCommentMarks, linked: boolean, projected: () => void) {
   const properties = children(run).filter(part => word(part) === 'rPr');
   if (!properties.length) return [];
   try {
@@ -48,15 +49,19 @@ function readCommentRunMarks(run: XMLElement, schema: Schema, readMarks: (run: X
       const name = word(part);
       const value = wordAttr(part, 'val');
       if (name === 'rStyle' && (value === 'CommentReference' || linked && value === 'Hyperlink')
-        || name === 'vertAlign' && value === 'baseline') return false;
-      const key = name === 'vertAlign' ? value : directMarks[name];
+        || name === 'vertAlign' && value === 'baseline'
+        || name === 'color' && value === 'auto' && !wordAttr(part, 'themeColor')) return false;
+      if (name === 'rFonts' || name === 'sz' || name === 'szCs') return true;
+      const key = name === 'vertAlign' ? value : name === 'color' ? 'text_color' : directMarks[name];
       const allowed = name === 'u' ? /^(?:single|none)$/u.test(value ?? 'single')
-        : name === 'vertAlign' ? key === 'superscript' || key === 'subscript' : /^(?:0|1|true|false|on|off)$/u.test(value ?? 'true');
+        : name === 'vertAlign' ? key === 'superscript' || key === 'subscript'
+          : name === 'color' ? /^[a-f0-9]{6}$/iu.test(value ?? '') && !wordAttr(part, 'themeColor')
+            : /^(?:0|1|true|false|on|off)$/u.test(value ?? 'true');
       if (!key || !allowed || !schema.marks[key]) { projected(); return false; }
       return true;
     });
     if (new Set(supported.map(word)).size !== supported.length) throw new Error('Ambiguous Word comment formatting.');
-    return supported.length ? readMarks({ ...run, children: [{ ...properties[0]!, children: supported }] }) : [];
+    return supported.length ? readMarks({ ...run, children: [{ ...properties[0]!, children: supported }] }, projected) : [];
   } catch {
     projected();
     return [];
@@ -79,7 +84,7 @@ function readMarker(node: XMLElement): Marker | undefined {
 }
 
 function readBody(
-  comment: XMLElement, schema: Schema, readMarks: (run: XMLElement) => readonly Mark[],
+  comment: XMLElement, schema: Schema, readMarks: ReadCommentMarks,
   links: ReadonlyMap<string, string | undefined>, projected: () => void, recordParagraph: (paragraph: XMLElement) => void,
 ) {
   const paragraphs: Node[][] = [];
@@ -162,7 +167,7 @@ function readBody(
  * actual leaf after run merging, then resolve positions after block grouping. */
 export function readWordComments(
   root: XMLElement, body: XMLElement, part: string, issues: DOCXIssue[], schema: Schema,
-  readMarks: (run: XMLElement) => readonly Mark[], extended?: { xml: XMLElement; part: string }, relationships?: XMLElement,
+  readMarks: ReadCommentMarks, extended?: { xml: XMLElement; part: string }, relationships?: XMLElement,
 ) {
   const containers = children(root);
   if (containers.length !== 1 || word(containers[0]!) !== 'comments') throw new Error('Invalid Word comments root.');
@@ -266,7 +271,8 @@ export function readWordComments(
 type Event = { readonly offset: number; readonly id: number; readonly order: number; readonly xml: string };
 
 export function writeWordComments(
-  document: Node, comments: readonly CommentThread[], issues: DOCXIssue[], writeMarks: (marks: readonly Mark[]) => string,
+  document: Node, comments: readonly CommentThread[], issues: DOCXIssue[],
+  writeMarks: (marks: readonly Mark[], projected: () => void) => string,
 ) {
   if (comments.length > maxComments) throw new RangeError('DOCX exceeds the supported comment count.');
   const points = new Map<string, { leaf: Node; events: Event[] }>();
@@ -339,7 +345,7 @@ export function writeWordComments(
       total += text.length;
       if (text.length > maxCommentText || total > maxTotalText) throw new RangeError('DOCX exceeds the supported comment text limit.');
       const lines = paragraphs?.map(block => writeNativeCommentRuns(block, projected,
-        (inline, marks) => `<w:r>${writeMarks(marks)}${inline.isText ? textContent(inline.text ?? '') : '<w:br/>'}</w:r>`,
+        (inline, marks) => `<w:r>${writeMarks(marks, projected)}${inline.isText ? textContent(inline.text ?? '') : '<w:br/>'}</w:r>`,
         (href, content) => {
           const id = links.get(href) ?? `rId${links.size + 1}`;
           links.set(href, id);

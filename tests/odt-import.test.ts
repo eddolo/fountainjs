@@ -543,9 +543,14 @@ describe('ODT body interchange', () => {
   it('keeps native Writer range and point comments out of body text and reopens them as attached annotations', () => {
     const result = importODT(readFileSync(writerComments), labSchema);
     const [range, point] = result.comments;
+    const styledParagraph = (text: string) => ({ type: 'paragraph', content: [
+      { text, marks: [{ type: 'font_size', attrs: { size: '10pt' } }] },
+    ] });
     expect(range).toMatchObject({ author: { name: 'Mina Park' }, anchor: { status: 'attached', quote: 'stayed cold' },
-      comments: [{ content: 'Can we cite the temperature log?\nPlease include the trip date.', createdAt: '2026-09-12T10:30:00.000Z' }] });
-    expect(point?.author.name).toBe('Ada Rivera');
+      comments: [{ content: { type: 'doc', content: [styledParagraph('Can we cite the temperature log?'),
+        styledParagraph('Please include the trip date.')] }, createdAt: '2026-09-12T10:30:00.000Z' }] });
+    expect(point).toMatchObject({ author: { name: 'Ada Rivera' },
+      comments: [{ content: { type: 'doc', content: [styledParagraph('Confirm the count.')] } }] });
     expect(point?.anchor.from).toBe(point?.anchor.to);
     expect(result.document.textContent).not.toContain('temperature log');
     const reopened = importODT(exportODT(result.document, { comments: result.comments }).bytes, labSchema);

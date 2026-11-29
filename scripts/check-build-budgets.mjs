@@ -93,7 +93,8 @@ const limits = Object.freeze({
   // Native Word line-break review and inherited outline handling measure 178,836 bytes.
   // Native Word paragraph-boundary review measures 180,057 bytes.
   // Consecutive boundary review measures 180,197 bytes.
-  'dist/docx.cjs': 176.0625 * kibibyte,
+  // Explicit comment typography measures 180,622 CommonJS bytes.
+  'dist/docx.cjs': 176.5 * kibibyte,
   'dist/epub.js': 37.25 * kibibyte,
   'dist/epub.cjs': 33.5 * kibibyte,
   // Formatted Writer annotations measure 61,830 ESM and 56,840 CommonJS bytes.
@@ -105,8 +106,9 @@ const limits = Object.freeze({
   // Grouped paragraph splits measure 67,684 / 61,336 bytes.
   // Mixed text and paragraph insertions measure 68,547 / 62,067 bytes.
   // Mixed paragraph deletions measure 69,161 / 62,677 bytes.
-  'dist/odt.js': 67.625 * kibibyte,
-  'dist/odt.cjs': 61.3125 * kibibyte,
+  // Explicit comment typography measures 69,402 / 62,895 bytes.
+  'dist/odt.js': 67.875 * kibibyte,
+  'dist/odt.cjs': 61.5 * kibibyte,
   // Complete strict HTML5 character-reference decoding is shared by Markdown
   // and the already bundled server HTML parser. Track that transitive cost
   // explicitly so entry-file sizes cannot hide it.
@@ -652,7 +654,8 @@ const limits = Object.freeze({
   // Grouped Writer splits total 1846.9 KiB.
   // Mixed Writer insertions and independent typing total 1850.2 KiB.
   // Mixed Writer paragraph deletions bring the total to 1851.084 KiB.
-  'all ESM runtime code': 1851.25 * kibibyte,
+  // Explicit comment typography and preview render at 1852.259 KiB.
+  'all ESM runtime code': 1852.4375 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -827,7 +830,8 @@ const limits = Object.freeze({
   // Grouped Writer splits total 1619.4 KiB.
   // Mixed Writer insertions and independent typing total 1622.2 KiB.
   // Mixed Writer paragraph deletions bring the total to 1622.944 KiB.
-  'all CommonJS runtime code': 1623.125 * kibibyte,
+  // Explicit comment typography and preview render at 1624.132 KiB.
+  'all CommonJS runtime code': 1624.3125 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

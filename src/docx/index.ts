@@ -297,7 +297,10 @@ function runTypography(run: XMLElement, issues: DOCXIssue[], path: readonly numb
       else fontWarning('font-family-not-imported', 'The explicit Word font cannot be represented by the receiving font-family mark; text remains.');
     }
     if (['eastAsiaTheme', 'cstheme', 'csTheme'].some(key => attribute(key) !== undefined)) fontWarning('font-theme-not-resolved', 'Script-specific Word theme font selection is not represented by one font-family mark.');
-    if ((ascii && hAnsi && ascii !== hAnsi) || ['eastAsia', 'cs', 'hint'].some(key => attribute(key) !== undefined)) fontWarning('script-fonts-not-imported', 'Script-specific Word font selection is not represented by one font-family mark; any explicit Latin font is retained.');
+    if (['hAnsi', 'eastAsia', 'cs'].some(key => {
+      const face = key === 'hAnsi' ? hAnsi : attribute(key);
+      return face !== undefined && face !== family;
+    }) || attribute('hint') && attribute('hint') !== 'default') fontWarning('script-fonts-not-imported', 'Script-specific Word font selection is not represented by one font-family mark; any explicit Latin font is retained.');
   }
   const sizeElement = fontProperty('sz');
   if (sizeElement) {
@@ -2025,7 +2028,12 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
               message: 'The Word comment relationships could not be read. The comment labels remain available.' });
           }
         }
-        comments = readWordComments(parse(target)!, body, target, issues, schema, run => runMarks(run, schema), extended, commentRelationships);
+        comments = readWordComments(parse(target)!, body, target, issues, schema, (run, projected) => {
+          const formattingIssues: DOCXIssue[] = [];
+          const marks = runMarks(run, schema, undefined, formattingIssues, [], themeFonts);
+          if (formattingIssues.some(issue => issue.severity !== 'info')) projected();
+          return marks;
+        }, extended, commentRelationships);
         commentPart = target;
       } catch (error) {
         if (error instanceof RangeError) throw error;
@@ -3018,7 +3026,12 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
   }
   const context: ExportContext = {
     charts: [], paragraphBridge: createParagraphBridge(), sourcePart: 'word/document.xml',
-    comments: options.comments?.length ? writeWordComments(node, options.comments, issues, marks => runProperties(marks).xml) : undefined,
+    comments: options.comments?.length ? writeWordComments(node, options.comments, issues, (marks, projected) => {
+      const formattingIssues: DOCXIssue[] = [];
+      const { xml, unsupported } = runProperties(marks, formattingIssues);
+      if (unsupported.length || formattingIssues.some(issue => issue.severity !== 'info')) projected();
+      return xml;
+    }) : undefined,
     revisions: writeWordRevisions(node, issues),
     footnotes, hyperlinks: new Map(), mediaBySource: new Map(), media: [], issues, options, numbering: [], numberingDefinitions: [],
     maxMediaBytes: exportLimit(options.maxMediaBytes, DEFAULT_LIMITS.maxMediaBytes, 'maxMediaBytes'),

@@ -1,4 +1,4 @@
-import { createElement, Fragment, FormEvent, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createElement, Fragment, FormEvent, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Editor, NodeJSON } from '../core';
 import {
   addComment,
@@ -21,6 +21,7 @@ import {
   type CommentThreadType,
 } from '../comments';
 import { groupCommentRuns, nativeCommentHref } from '../comments/native-review';
+import { fontFamilyCSS, normalizeFontFamily, normalizeFontSize, normalizeTextStyleColor } from '../text-style/values';
 import { useFountainState } from './useFountain';
 import { reviewMessages, type FountainReviewLocalization } from './review-messages';
 import type { ReviewMessage } from '../locales/he/review';
@@ -51,11 +52,15 @@ export function FountainCommentContent({ content }: { content: CommentContent })
   function inline(node: NodeJSON): ReactNode {
     if (node.type === 'hard_break') return <br />;
     let result: ReactNode = node.text ?? '';
+    const style: CSSProperties = {};
     for (const mark of node.marks ?? []) {
       const tag = commentTags.get(mark.type);
       if (tag) result = createElement(tag, null, result);
+      if (mark.type === 'font_family' && normalizeFontFamily(mark.attrs?.family)) style.fontFamily = fontFamilyCSS(mark.attrs?.family);
+      if (mark.type === 'font_size') style.fontSize = normalizeFontSize(mark.attrs?.size) ?? style.fontSize;
+      if (mark.type === 'text_color') style.color = normalizeTextStyleColor(mark.attrs?.color) ?? style.color;
     }
-    return result;
+    return Object.values(style).some(Boolean) ? <span style={style}>{result}</span> : result;
   }
   const paragraphs = typeof content !== 'string' ? content.content : undefined;
   if (paragraphs?.length && paragraphs.every(block => block.type === 'paragraph'

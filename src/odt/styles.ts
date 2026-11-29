@@ -146,9 +146,10 @@ export function readStyles(documents: readonly XMLElement[], warn: (code: string
     if (type === 'text:list-style' && name) lists.set(name, node);
   }
 
-  function resolve(family: string, name?: string): Appearance {
-    if (!name) return defaults.get(family) ?? {};
-    const key = `${family}\0${name}`;
+  function resolve(family: string, name?: string, includeDefaults = true): Appearance {
+    const base = includeDefaults ? defaults.get(family) : undefined;
+    if (!name) return base ?? {};
+    const key = `${family}\0${name}${includeDefaults ? '' : '\0'}`;
     const cached = cache.get(key);
     if (cached) return cached;
     const chain: Appearance[] = [];
@@ -165,7 +166,7 @@ export function readStyles(documents: readonly XMLElement[], warn: (code: string
       chain.push(item.style);
       current = item.parent;
     }
-    const effective = Object.assign({}, defaults.get(family), ...chain.reverse()) as Appearance;
+    const effective = Object.assign({}, base, ...chain.reverse()) as Appearance;
     cache.set(key, effective);
     return effective;
   }

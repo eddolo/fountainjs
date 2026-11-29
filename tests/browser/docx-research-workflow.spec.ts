@@ -13,6 +13,39 @@ test('a researcher edits the actual Word paper and retains spacing through HTML 
   await docxResearchWorkflowJourney(page, info);
 });
 
+test('shows comment typography and retains it in Word and Writer downloads', async ({ page }, info) => {
+  await page.goto('/conversion-lab.html');
+  const input = 'typography-review.docx';
+  await page.getByLabel('Choose documents').setInputFiles(resolve(`tests/fixtures/native-docx/${input}`));
+  const workspace = page.getByRole('region', { name: `Conversion workspace: ${input}`, exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  const thread = workspace.getByRole('region', { name: 'Thread by Mina Park' });
+  const verifyTypography = async (scope: typeof thread) => {
+    const styled = scope.locator('strong u, u strong').filter({ hasText: 'the temperature log' });
+    await expect(styled).toHaveText('the temperature log');
+    await expect(styled).toHaveCSS('font-family', /^"?Liberation Serif"?$/u);
+    await expect(styled).toHaveCSS('font-size', '22px');
+    await expect(styled).toHaveCSS('color', 'rgb(50, 83, 106)');
+    await expect(scope.getByText(/Can we cite/)).not.toHaveCSS('font-size', '22px');
+  };
+  await verifyTypography(thread);
+  await editor.locator('h1').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('Draft: ');
+  await expect(editor.locator('h1')).toHaveText('Draft: Field review');
+  await expect(editor.locator('[data-fountain-comment-thread="docx-comment-1"]')).toHaveText('stayed cold');
+  await thread.screenshot({ path: info.outputPath('comment-typography.png') });
+  for (const [format, application] of [['docx', 'Word'], ['odt', 'Writer']] as const) {
+    await workspace.getByLabel('Export format').selectOption(format);
+    const download = page.waitForEvent('download');
+    await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+    await (await download).saveAs(info.outputPath(`typography-review.edited.${format}`));
+    const reopened = workspace.getByRole('list', { name: `Reopened ${application} comments` });
+    await expect(reopened.getByText(/Mina Park · “stayed cold”/)).toBeVisible();
+    await verifyTypography(reopened);
+  }
+});
+
 for (const [input, editorName] of [['docx', 'Word'], ['odt', 'Writer']] as const) {
   test(`reads a formatted ${editorName} comment and keeps it intact while editing and converting the paper`, async ({ page }, info) => {
     const citationURL = 'https://example.com/field-log?day=12&view=review#temperature';

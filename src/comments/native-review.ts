@@ -32,7 +32,7 @@ export function nativeReviewThread(id: string, author: CommentAuthor, content: C
     author, comments: Object.freeze([message]), resolved: false, archived: false, createdAt, updatedAt: createdAt, revision: 1 });
 }
 
-const nativeCommentMarks = new Set(['strong', 'em', 'underline', 'strike', 'subscript', 'superscript']);
+const nativeCommentMarks = new Set(['strong', 'em', 'underline', 'strike', 'subscript', 'superscript', 'font_family', 'font_size', 'text_color']);
 
 export function nativeCommentHref(value: unknown): string | undefined {
   if (typeof value !== 'string' || /[\u0000-\u001f\u007f]/u.test(value)) return;

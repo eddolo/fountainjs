@@ -15,6 +15,57 @@ const citationsPart = 'word/_rels/comments.xml.rels';
 const citationURL = 'https://example.com/field-log?day=12&view=review#temperature';
 
 describe('native DOCX review comments', () => {
+  it.each(['docx', 'odt'] as const)('preserves explicit %s comment typography through both office formats', format => {
+    const source = readFileSync(new URL(`./fixtures/native-${format}/typography-review.${format}`, import.meta.url));
+    const opened = format === 'docx' ? importDOCX(source, labSchema) : importODT(source, labSchema);
+    const [thread] = opened.comments;
+    const content = thread!.comments[0]!.content;
+    if (typeof content === 'string') throw new Error('Expected styled comment paragraphs.');
+    const marks = content.content?.[0]?.content?.find(node => node.text === 'the temperature log')?.marks;
+    expect(marks).toEqual(expect.arrayContaining([
+      { type: 'font_family', attrs: { family: 'Liberation Serif' } },
+      { type: 'font_size', attrs: { size: '16.5pt' } },
+      { type: 'text_color', attrs: { color: '#32536a' } },
+      { type: 'strong' }, { type: 'underline' },
+    ]));
+    expect(content.content?.[0]?.content?.[0]).toEqual({ type: 'text', text: 'Can we cite ' });
+    expect(thread?.anchor).toMatchObject({ status: 'attached', quote: 'stayed cold' });
+
+    const word = exportDOCX(opened.document, { comments: opened.comments });
+    const writer = exportODT(opened.document, { comments: opened.comments });
+    expect(word.report.issues.some(issue => issue.code === 'docx-comment-format-projected')).toBe(false);
+    expect(writer.issues.some(issue => issue.code === 'odt-comment-format-projected')).toBe(false);
+    for (const result of [importDOCX(word.bytes, labSchema), importODT(writer.bytes, labSchema)]) {
+      expect(result.comments[0]).toMatchObject({ anchor: { quote: 'stayed cold' }, comments: [{ content }] });
+      expect(('report' in result ? result.report.issues : result.issues).some(issue => issue.code.endsWith('comment-format-projected'))).toBe(false);
+    }
+  });
+
+  it('reports unavailable typography on import and unrepresentable sizes on export', () => {
+    const source = readFileSync(new URL('./fixtures/native-docx/typography-review.docx', import.meta.url));
+    const opened = importDOCX(source, labSchema);
+    const limited = new Schema({ ...StarterKit.schema, marks: { strong: StarterKit.schema.marks!.strong! } });
+    const stripped = importDOCX(source, limited);
+    expect(stripped.report.issues).toContainEqual(expect.objectContaining({ code: 'docx-comment-format-projected' }));
+    expect(JSON.stringify(stripped.comments)).toContain('the temperature log');
+    expect(JSON.stringify(stripped.comments)).not.toContain('font_family');
+
+    const files = unzipSync(source);
+    const part = 'word/comments.xml';
+    files[part] = strToU8(strFromU8(files[part]!).replace('w:val="32536A"', 'w:val="32536A" w:themeColor="accent1"'));
+    const themed = importDOCX(zipSync(files), labSchema);
+    expect(themed.report.issues).toContainEqual(expect.objectContaining({ code: 'docx-comment-format-projected' }));
+    expect(JSON.stringify(themed.comments)).not.toContain('text_color');
+
+    const comments = opened.comments.map(thread => ({
+      ...thread, comments: thread.comments.map(message => ({
+        ...message, content: JSON.parse(JSON.stringify(message.content).replace('"16.5pt"', '"1.5em"')),
+      })),
+    }));
+    expect(exportDOCX(opened.document, { comments }).report.issues).toContainEqual(expect.objectContaining({ code: 'docx-comment-format-projected' }));
+    expect(exportODT(opened.document, { comments }).issues).toContainEqual(expect.objectContaining({ code: 'odt-mark-omitted' }));
+  });
+
   it('keeps a comment-local citation spanning multiple styled runs in Word and Writer', () => {
     const imported = importDOCX(linkedSource(), labSchema);
     const content = imported.comments[0]!.comments[0]!.content;

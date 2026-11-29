@@ -37,8 +37,11 @@ bodies as document JSON when the receiving schema supports the formatting.
 Plain comments remain strings. Supported absolute web and email citations use
 the relationships part owned by the comments story. Unsupported or ambiguous
 destinations keep their label and generate a conversion warning. Comment
-typography, embedded objects and unsupported layout can also generate
-warnings. Native readers can use their own default comment font.
+body runs can also retain a directly assigned font face, physical size and
+explicit RGB text color. The receiving schema needs the corresponding text
+style marks. Unformatted runs use the reader's own defaults. Script-dependent
+font choices, unsupported color styles, embedded objects and layout can
+generate warnings.
 The [formatted comment fixture](../tests/fixtures/native-docx/rich-review.docx)
 was authored with python-docx. The Conversion Lab preserves its emphasis when
 editing the document and reopening the export. LibreOffice independently
@@ -47,6 +50,11 @@ in both DOCX and ODT.
 The [linked comment fixture](../tests/fixtures/native-docx/linked-review.docx)
 also keeps the citation's label, destination, query and fragment through both
 export formats.
+The [typography fixture](../tests/fixtures/native-docx/typography-review.docx)
+sets the typeface, size and color of one phrase in the same sample comment.
+The browser review and both exports preserve its appearance and anchor.
+The files contain font names. Rendering depends on fonts available to the
+reader.
 
 ## Tracked text edits
 
