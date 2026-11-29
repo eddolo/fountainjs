@@ -2281,10 +2281,10 @@ function paragraphFontProperties(layout: ParagraphLayout | undefined, issues: DO
   return { family, size };
 }
 
-interface ParagraphRunDefaults { family: string; size: string; bold?: boolean; color?: string }
+interface ParagraphRunDefaults { family: string; size: string; bold?: boolean }
 
 function paragraphRunDefaults(node: Pick<FountainNode, 'type' | 'attrs'>, definition?: DefinitionLayout): ParagraphRunDefaults | undefined {
-  if (node.type.name === 'heading') return { ...paragraphFontProperties({ unit: 'pt', fontFamily: 'Arial', fontSize: [32, 26, 22, 18, 15, 13][Math.max(0, Math.min(5, Number(node.attrs.level) - 1))] }, [], []), bold: true, color: '181426' };
+  if (node.type.name === 'heading') return { family: uniformWordFont('Arial'), size: uniformWordSize(HEADING_SIZES[Math.max(0, Math.min(5, Number(node.attrs.level) - 1))]!), bold: true };
   if (node.type.name === 'code_block') return paragraphFontProperties({ unit: 'pt', fontFamily: 'Consolas', fontSize: 10 }, [], []);
   if (definition?.term) return { family: '', size: '', bold: true };
 }
@@ -2298,7 +2298,6 @@ function runProperties(marks: readonly Mark[], issues: DOCXIssue[] = [], path: r
   if (!marks.some(mark => mark.type.name === 'code') && !paragraphFont?.family && defaults?.family && !marks.some(mark => mark.type.name === 'font_family')) properties.push(defaults.family);
   if (!paragraphFont?.size && defaults?.size && !marks.some(mark => mark.type.name === 'font_size')) properties.push(defaults.size);
   if (!explicitEmphasis && defaults?.bold && !marks.some(mark => mark.type.name === 'strong')) properties.push('<w:b/>');
-  if (defaults?.color && !marks.some(mark => mark.type.name === 'text_color')) properties.push(`<w:color w:val="${defaults.color}"/>`);
   if (explicitEmphasis && !marks.some(mark => mark.type.name === 'strong')) properties.push('<w:b w:val="0"/>');
   if (explicitEmphasis && !marks.some(mark => mark.type.name === 'em')) properties.push('<w:i w:val="0"/>');
   let hyperlink: string | undefined;
@@ -2485,7 +2484,7 @@ function paragraphProperties(node: Pick<FountainNode, 'type' | 'attrs'>, list?: 
   // unmarked, since Word's pPr/rPr is not a text-run formatting declaration.
   const font = paragraphFontProperties(layout, [], []);
   const defaults = nativeStyle ? paragraphRunDefaults(node, definition) : undefined;
-  const markProperties = `${node.attrs.emphasis === 'explicit' ? '<w:b w:val="0"/><w:i w:val="0"/>' : defaults?.bold ? '<w:b/>' : ''}${font.family || defaults?.family || ''}${font.size || defaults?.size || ''}${defaults?.color ? `<w:color w:val="${defaults.color}"/>` : ''}`;
+  const markProperties = `${node.attrs.emphasis === 'explicit' ? '<w:b w:val="0"/><w:i w:val="0"/>' : defaults?.bold ? '<w:b/>' : ''}${font.family || defaults?.family || ''}${font.size || defaults?.size || ''}`;
   if (markProperties) properties.push(`<w:rPr>${markProperties}</w:rPr>`);
   return properties.length ? `<w:pPr>${properties.join('')}</w:pPr>` : '';
 }
@@ -2795,7 +2794,7 @@ const ROOT_RELS = XML_DECLARATION + relationshipsXML(
 );
 
 const HEADING_SIZES = [64, 52, 44, 36, 30, 26] as const;
-const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="160" w:line="276" w:lineRule="auto"/></w:pPr><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/></w:rPr></w:style>${HEADING_SIZES.map((size, index) => `<w:style w:type="paragraph" w:styleId="Heading${index + 1}"><w:name w:val="heading ${index + 1}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="${index === 0 ? 360 : 240}" w:after="160"/></w:pPr><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:b/><w:color w:val="181426"/><w:sz w:val="${size}"/><w:szCs w:val="${size}"/></w:rPr></w:style>`).join('')}<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:pPr><w:jc w:val="left"/><w:ind w:left="360" w:right="360"/><w:pBdr><w:left w:val="single" w:sz="18" w:space="12" w:color="7047FF"/></w:pBdr><w:spacing w:before="160" w:after="200"/></w:pPr><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:color w:val="51476A"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="Caption"/><w:basedOn w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Code"><w:name w:val="Code"/><w:basedOn w:val="Normal"/><w:pPr><w:shd w:val="clear" w:fill="F2EFF8"/><w:spacing w:before="120" w:after="160"/></w:pPr><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/><w:sz w:val="20"/></w:rPr></w:style><w:style w:type="character" w:styleId="CodeChar"><w:name w:val="Code Char"/><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/><w:shd w:val="clear" w:fill="F2EFF8"/></w:rPr></w:style><w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/></w:style></w:styles>`;
+const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="160" w:line="276" w:lineRule="auto"/></w:pPr><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/></w:rPr></w:style>${HEADING_SIZES.map((size, index) => `<w:style w:type="paragraph" w:styleId="Heading${index + 1}"><w:name w:val="heading ${index + 1}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="${index === 0 ? 360 : 240}" w:after="160"/></w:pPr><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:b/><w:sz w:val="${size}"/><w:szCs w:val="${size}"/></w:rPr></w:style>`).join('')}<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:pPr><w:jc w:val="left"/><w:ind w:left="360" w:right="360"/><w:pBdr><w:left w:val="single" w:sz="18" w:space="12" w:color="7047FF"/></w:pBdr><w:spacing w:before="160" w:after="200"/></w:pPr><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:color w:val="51476A"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="Caption"/><w:basedOn w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Code"><w:name w:val="Code"/><w:basedOn w:val="Normal"/><w:pPr><w:shd w:val="clear" w:fill="F2EFF8"/><w:spacing w:before="120" w:after="160"/></w:pPr><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/><w:sz w:val="20"/></w:rPr></w:style><w:style w:type="character" w:styleId="CodeChar"><w:name w:val="Code Char"/><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/><w:shd w:val="clear" w:fill="F2EFF8"/></w:rPr></w:style><w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/></w:style></w:styles>`;
 
 
 export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}): DOCXExportResult {

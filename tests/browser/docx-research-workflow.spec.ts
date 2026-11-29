@@ -24,7 +24,8 @@ test('keeps native Word paragraph direction and alignment through editing and do
     `<w:p><w:pPr>${properties}</w:pPr><w:r><w:t>שלום ${labels[index]} 17.</w:t></w:r></w:p>`).join('');
   const word = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
   const fonts = '<w:rFonts w:ascii="Liberation Sans" w:hAnsi="Liberation Sans" w:cs="Liberation Sans"/>';
-  const styles = `<w:styles xmlns:w="${word}"><w:docDefaults><w:rPrDefault><w:rPr>${fonts}<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="Heading 2"/><w:pPr><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr></w:style></w:styles>`;
+  const headingProperties = '<w:spacing w:before="240" w:after="0" w:line="240" w:lineRule="auto"/><w:outlineLvl w:val="1"/>';
+  const styles = `<w:styles xmlns:w="${word}"><w:docDefaults><w:rPrDefault><w:rPr>${fonts}<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="Heading 2"/><w:pPr>${headingProperties}</w:pPr><w:rPr><w:b/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr></w:style></w:styles>`;
   const source = Buffer.from(zipSync({
     '[Content_Types].xml': strToU8('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>'),
     '_rels/.rels': strToU8('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'),
@@ -46,6 +47,7 @@ test('keeps native Word paragraph direction and alignment through editing and do
       await expect(line).toHaveCSS('text-align', expected[index]![1]!);
     }
     await expect(surface.locator('h2')).toContainText('NativeHeading');
+    await expect(surface.locator('h2')).toHaveCSS('margin-block-start', '16px');
   };
   await check(editor);
   const edited = editor.locator('p').filter({ hasText: 'NativeLtr' });

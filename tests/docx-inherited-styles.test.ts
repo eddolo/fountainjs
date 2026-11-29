@@ -83,4 +83,12 @@ describe('public DOCX inherited run styles', () => {
     expect(names(reopened)).not.toContain('strong');
     expect(reopened.child(0).child(1).marks.some(m => m.type.name === 'strong')).toBe(true);
   });
+
+  it('keeps automatic and explicit heading colors distinct through native export', () => {
+    const source = importDOCX(fixture(style('Heading2', '<w:color w:val="1A7550"/>'), p('Heading2',
+      r('Automatic', '<w:color w:val="auto"/>') + r('Inherited') + r('Explicit', '<w:color w:val="125599"/>'))), schema).document;
+    const heading = importDOCX(exportDOCX(source).bytes, schema).document.child(0);
+    expect(heading.content.map(child => child.marks.find(mark => mark.type.name === 'text_color')?.attrs.color))
+      .toEqual([undefined, '#1a7550', '#125599']);
+  });
 });

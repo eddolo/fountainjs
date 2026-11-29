@@ -88,7 +88,6 @@ export function withDOCXExportStyles(document: NodeJSON, role = '', context: DOC
       ?? (document.type === 'code_block' || marks.has('code') ? 'Consolas' : 'Arial')) });
     put('font_size', { size: `${(document.attrs?.layout as Record<string, unknown> | undefined)?.fontSize
       ?? (document.type === 'heading' ? [32, 26, 22, 18, 15, 13][Number(document.attrs?.level ?? 1) - 1] : document.type === 'code_block' ? 10 : 11)}pt` });
-    if (document.type === 'heading') put('text_color', { color: '#181426' });
     if (currentRole === 'quote') put('text_color', { color: '#51476a' });
     if (document.attrs?.emphasis !== 'explicit' && (document.type === 'heading' || currentRole === 'term')) put('strong');
     // Character pitch is retained between the native font declarations and
