@@ -31,6 +31,13 @@ describe('native DOCX review comments', () => {
     const rewritten = exportDOCX(opened.document, { comments: opened.comments });
     expect(rewritten.report.issues).not.toContainEqual(expect.objectContaining({ code: 'docx-comment-format-projected' }));
     expect(importDOCX(rewritten.bytes, labSchema).comments).toEqual(opened.comments);
+
+    const writer = exportODT(opened.document, { comments: opened.comments });
+    expect(writer.issues).not.toContainEqual(expect.objectContaining({ code: 'odt-comment-format-projected' }));
+    const native = strFromU8(unzipSync(writer.bytes)['content.xml']!);
+    expect(native).toContain('<text:line-break/>');
+    const [converted] = importODT(writer.bytes, labSchema).comments;
+    expect(converted).toMatchObject({ anchor: { quote: 'stayed cold' }, comments: [{ content }] });
   });
 
   it('retains supported runs and reports unsupported comment formatting and links', () => {

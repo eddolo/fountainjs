@@ -10,6 +10,20 @@ export type Appearance = {
   tableWidth?: number; tableAlign?: string; columnWidth?: number; cell?: TableAppearance;
 };
 
+export const emphasisTags = { strong: 'strong', em: 'em', underline: 'u', strike: 's', superscript: 'sup', subscript: 'sub' } as const;
+
+export function odtEmphasis(style: Appearance): (keyof typeof emphasisTags)[] {
+  const result: (keyof typeof emphasisTags)[] = [];
+  if (style.bold) result.push('strong');
+  if (style.italic) result.push('em');
+  if (style.underline) result.push('underline');
+  if (style.strike) result.push('strike');
+  const position = style.position ?? '';
+  if (position === 'super' || /^\+?[1-9]\d*(?:\.\d+)?%$/u.test(position)) result.push('superscript');
+  else if (position === 'sub' || /^-[1-9]\d*(?:\.\d+)?%$/u.test(position)) result.push('subscript');
+  return result;
+}
+
 const color = (value?: string) => value && /^#[0-9a-f]{6}$/i.test(value) ? value : undefined;
 const lengthFactors: Readonly<Record<string, number>> = { pt: 1, in: 72, cm: 72 / 2.54, mm: 72 / 25.4, pc: 12, px: .75 };
 

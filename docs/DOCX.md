@@ -3,7 +3,7 @@
 ## Review comments
 
 `importDOCX(bytes, schema)` returns `comments` separately from the document.
-Supported Word range and point comments keep their authors, plain text, and
+Supported Word range and point comments keep their authors, content, and
 available dates. The adapter reads the comments part owned by the document
 relationship. It only attaches comments with an unambiguous main-story anchor.
 Unplaced bodies remain in the review store for reattachment. Dates without a
@@ -40,7 +40,8 @@ labels remain as text. Native readers can use their own default comment font.
 The [formatted comment fixture](../tests/fixtures/native-docx/rich-review.docx)
 was authored with python-docx. The Conversion Lab preserves its emphasis when
 editing the document and reopening the export. LibreOffice independently
-preserves the same emphasized phrases and range through a native second save.
+preserves the same emphasized phrases and range through a native second save
+in both DOCX and ODT.
 
 ## Tracked text edits
 

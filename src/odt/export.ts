@@ -75,7 +75,7 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
 
   const issues = new Map<string, ODTExportResult['issues'][number]>();
   const warn = (code: string, message: string) => issues.set(code, Object.freeze({ code, message }));
-  const annotations = writeAnnotations(document, options.comments ?? [], warn, text);
+  const annotations = writeAnnotations(document, options.comments ?? [], warn, text, inline);
   document = annotations.document;
   warn('odt-generated-layout', 'The ODT uses a single generated page style. Editor history, revision state and advanced page layout are outside this export.');
   const noteReport = inspectFootnotes(document);

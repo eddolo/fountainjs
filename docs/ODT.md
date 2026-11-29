@@ -104,9 +104,9 @@ anchor cannot be determined, the comment remains unplaced in the review
 store. Direct replies and the resolved flag use LibreOffice's annotation
 extensions. Readers without these extensions can still read each message as a
 separate annotation. Ambiguous links and replies with conflicting body anchors
-remain separate. Archive state, reactions, who resolved the thread and when,
-and rich comment formatting are outside this profile. Dates without a time
-zone are interpreted as UTC. The panel hides unavailable dates. Conversion Lab
+remain separate. Archive state, reactions, and who resolved the thread and when
+are outside this profile. Dates without a time zone are interpreted as UTC.
+The panel hides unavailable dates. Conversion Lab
 DOCX exports also carry supported attached comments and threads. The lab reports
 when comments remain with the draft during other exports.
 
@@ -121,6 +121,14 @@ In the Conversion Lab, edit the document before the range, reopen the
 conversation, add a reply and resolve it again. The DOCX and ODT exports reopen
 with both replies and the moved anchor. In LibreOffice Writer, reopen the thread
 in the exported ODT and save to persist that change.
+
+Comment bodies keep supported paragraphs, line breaks, bold, italic, underline,
+strikethrough, subscript and superscript. The DOCX adapter uses the same format
+profile. Fonts, advanced decoration variants, links and embedded objects
+remain outside it. The [formatted Writer fixture](../tests/fixtures/native-odt/rich-review.odt)
+was saved in LibreOffice Writer. Both native formats retained the tested
+emphasis and range when opened and saved again in Writer. Writer can turn a
+comment line break into a paragraph on its own save, keeping the visible break.
 
 ## Tracked text edits
 

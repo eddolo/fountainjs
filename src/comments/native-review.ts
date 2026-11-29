@@ -33,6 +33,22 @@ export function nativeReviewThread(id: string, author: CommentAuthor, content: C
 
 export const nativeCommentMarks = new Set(['strong', 'em', 'underline', 'strike', 'subscript', 'superscript']);
 
+export function nativeCommentParagraphs(content: CommentContent, schema: Schema, reportProjection: () => void): readonly Node[] | undefined {
+  if (typeof content === 'string') return;
+  try {
+    const root = schema.nodeFromJSON(content);
+    if (root.type !== schema.topNodeType || !root.childCount || !root.content.every(block => block.type.name === 'paragraph'
+      && block.content.every(inline => inline.isText || inline.type.name === 'hard_break'))) return;
+    const defaults = schema.node('paragraph').attrs;
+    if (root.content.some(block => Object.keys(block.attrs).some(key => block.attrs[key] !== defaults[key]))) reportProjection();
+    return root.content;
+  } catch { /* A comment may use a different host schema. */ }
+}
+
+export function nativeCommentParagraphText(paragraphs: readonly Node[]): string {
+  return paragraphs.map(block => block.content.map(inline => inline.isText ? inline.text : '\n').join('')).join('\n');
+}
+
 export function nativeCommentDocument(schema: Schema, paragraphs: readonly Node[][], maxLength: number): NodeJSON {
   const body = schema.node(schema.topNodeType, {}, paragraphs.map(content => schema.node('paragraph', {}, content)));
   schema.validate(body);

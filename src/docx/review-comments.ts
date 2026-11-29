@@ -1,5 +1,5 @@
 import type { CommentAuthor, CommentThread } from '../comments';
-import { nativeCommentDateMissing, nativeCommentDocument, nativeCommentMarks, nativeCommentText, nativeReviewThread, nativeTextAnchor, reviewDate, type NativeReviewBoundary } from '../comments/native-review';
+import { nativeCommentDateMissing, nativeCommentDocument, nativeCommentMarks, nativeCommentParagraphs, nativeCommentParagraphText, nativeCommentText, nativeReviewThread, nativeTextAnchor, reviewDate, type NativeReviewBoundary } from '../comments/native-review';
 import type { Mark, Node, Schema } from '../core/schema';
 import { positionToTextPoint, textPointToPosition } from '../core/transaction/mapping';
 import type { DOCXIssue } from './index';
@@ -299,21 +299,9 @@ export function writeWordComments(
     for (const [index, message] of messages.entries()) {
       const messageId = id + index;
       const projected = () => warn('docx-comment-format-projected', 'Unsupported rich comment formatting or objects were reduced to readable text.');
-      let paragraphs: readonly Node[] | undefined;
-      if (typeof message.content !== 'string') {
-        const schema = document.type.schema;
-        try {
-          const root = schema.nodeFromJSON(message.content);
-          if (root.type === schema.topNodeType && root.childCount && root.content.every(block => block.type.name === 'paragraph'
-            && block.content.every(inline => inline.isText || inline.type.name === 'hard_break'))) {
-            paragraphs = root.content;
-            const defaults = schema.node('paragraph').attrs;
-            if (paragraphs.some(block => Object.keys(block.attrs).some(key => block.attrs[key] !== defaults[key]))) projected();
-          }
-        } catch { /* A comment may use a different host schema. */ }
-      }
-      const text = paragraphs ? paragraphs.map(block => block.content.map(inline => inline.isText ? inline.text : '\n').join('')).join('\n')
-        : nativeCommentText(message, document.type.schema, projected);
+      const schema = document.type.schema;
+      const paragraphs = nativeCommentParagraphs(message.content, schema, projected);
+      const text = paragraphs ? nativeCommentParagraphText(paragraphs) : nativeCommentText(message, schema, projected);
       total += text.length;
       if (text.length > maxCommentText || total > maxTotalText) throw new RangeError('DOCX exceeds the supported comment text limit.');
       const lines = paragraphs?.map(block => block.content.map(inline => {

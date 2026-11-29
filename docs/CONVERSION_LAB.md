@@ -26,10 +26,9 @@ preserve whether the thread was resolved. ODT uses LibreOffice's annotation
 extensions. [Word comment profile](DOCX.md#review-comments) ·
 [Writer comment profile](ODT.md#review-comments).
 
-The panel and reopened Word preview show supported emphasis and paragraph
-structure inside formatted comments. Editing the main document preserves
-that formatting. Exporting formatted comments to ODT currently preserves the
-text and reports the formatting loss.
+The review panel and both reopened previews show supported emphasis and
+paragraph structure inside formatted comments. Editing the main document
+and converting between DOCX and ODT preserves that formatting.
 
 Open a DOCX or ODT with tracked text edits and use **Review suggested edits** to
 accept or reject a change. Keep supported edits pending in DOCX, use ODT for

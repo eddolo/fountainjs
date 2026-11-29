@@ -11,7 +11,7 @@ import { FORMULA_MIME, formulaPath, mathRoot, MAX_FORMULA_BYTES, MAX_FORMULA_PAR
 import { attr, children, kind, MIME, openODT, resourcePath, xmlPart } from './package';
 import { readPageLayout } from './page-layout';
 import { readRevisions } from './revisions';
-import { points, readStyles, type Appearance } from './styles';
+import { emphasisTags, odtEmphasis, points, readStyles, type Appearance } from './styles';
 export { exportODT, type ODTExportOptions, type ODTExportResult } from './export';
 
 export interface ODTImportIssue {
@@ -66,12 +66,10 @@ function dataURL(bytes: Uint8Array, mime: string): string {
 
 function formatted(text: string, style: Appearance): string {
   if (!text) return '';
-  const position = style.position ?? '';
-  const superscript = position === 'super' || /^\+?[1-9]\d*(?:\.\d+)?%$/.test(position);
-  const subscript = position === 'sub' || /^-[1-9]\d*(?:\.\d+)?%$/.test(position);
-  const tags = [style.bold && 'strong', style.italic && 'em', style.underline && 'u', style.strike && 's',
-    superscript && 'sup', subscript && 'sub'].filter(Boolean);
-  for (const tag of tags) text = `<${tag}>${text}</${tag}>`;
+  for (const emphasis of odtEmphasis(style)) {
+    const tag = emphasisTags[emphasis];
+    text = `<${tag}>${text}</${tag}>`;
+  }
   const css = declarations({ color: style.color, 'background-color': style.background,
     'font-size': /^\d+(?:\.\d+)?pt$/.test(style.size ?? '') ? style.size : undefined, 'font-family': style.family });
   return css.length ? `<span${htmlStyle(css)}>${text}</span>` : text;
@@ -119,9 +117,9 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
   warn('odt-editable-projection', 'The document uses an editable flow. Advanced Writer styling, embedded objects and unsupported features remain in the source archive.');
   const stylePart = archive.get('styles.xml');
   const parts = stylePart ? [xmlPart(stylePart), source] : [source];
-  const annotations = readAnnotations(parts, warn);
-  const revisions = readRevisions(parts, text, schema, warn);
   const styles = readStyles(parts, warn);
+  const annotations = readAnnotations(parts, schema, styles.resolve, warn);
+  const revisions = readRevisions(parts, text, schema, warn);
   const page = readPageLayout(parts, text, styles.resolve, warn);
 
   const wantedImages = new Set<string>();

@@ -13,6 +13,7 @@ const writerNotes = new URL('./fixtures/native-odt/water-sampling-notes.odt', im
 const writerHeaders = new URL('./fixtures/native-odt/field-journal.odt', import.meta.url);
 const writerComments = new URL('./fixtures/native-odt/field-review.odt', import.meta.url);
 const writerThreads = new URL('./fixtures/native-odt/thread-review.odt', import.meta.url);
+const writerRichComments = new URL('./fixtures/native-odt/rich-review.odt', import.meta.url);
 const writerRevisions = new URL('./fixtures/native-odt/sample-revisions.odt', import.meta.url);
 const MIME = 'application/vnd.oasis.opendocument.text';
 const namespace = 'urn:oasis:names:tc:opendocument:xmlns:';
@@ -319,6 +320,34 @@ describe('ODT body interchange', () => {
     expect(output.comments[0]?.anchor).toMatchObject({ status: 'attached', quote: 'first\nsecond' });
     const reopened = importODT(exportODT(output.document, { comments: output.comments }).bytes, labSchema);
     expect(reopened.comments[0]?.anchor.quote).toBe('first\nsecond');
+  });
+
+  it('preserves formatted Writer comments through DOCX and ODT with their original paragraph boundaries', () => {
+    const source = importODT(readFileSync(writerRichComments), labSchema);
+    const [thread] = source.comments;
+    expect(source.document.textContent).not.toContain('Can we cite');
+    expect(thread?.anchor).toMatchObject({ status: 'attached', quote: 'stayed cold' });
+    const content = thread?.comments[0]?.content;
+    expect(content).toMatchObject({ type: 'doc', content: [
+      { type: 'paragraph', content: [
+        { text: 'Can we cite ' },
+        { text: 'the temperature log', marks: [{ type: 'strong' }, { type: 'underline' }] },
+        { text: '?' },
+      ] },
+      { type: 'paragraph', content: [{ text: 'Use the field copy.' }] },
+      { type: 'paragraph', content: [
+        { text: 'Please include the ' }, { text: 'trip date', marks: [{ type: 'em' }] }, { text: '.' },
+      ] },
+    ] });
+    for (const format of ['odt', 'docx'] as const) {
+      const file = exportLab(source.document, format, undefined, undefined, { comments: source.comments });
+      const reopened = importLab(file.bytes, format);
+      expect(file.issues).not.toContainEqual(expect.objectContaining({ code: `${format}-comment-format-projected` }));
+      expect(reopened.comments).toMatchObject([{ anchor: { quote: 'stayed cold' }, comments: [{ content }] }]);
+    }
+    const plain = importODT(readFileSync(writerRichComments), new Schema({ ...StarterKit.schema, marks: {} }));
+    expect(plain.issues).toContainEqual(expect.objectContaining({ code: 'odt-comment-format-projected' }));
+    expect(plain.comments[0]?.comments[0]?.content).toBe('Can we cite the temperature log?\nUse the field copy.\nPlease include the trip date.');
   });
 
   it('keeps a resolved Writer conversation, named reply and independent point through DOCX and ODT', () => {

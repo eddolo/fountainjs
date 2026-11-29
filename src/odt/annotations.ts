@@ -1,14 +1,18 @@
-import type { CommentAuthor, CommentThread } from '../comments';
-import { mergeNativeReviewThreads, nativeCommentDateMissing, nativeCommentText, nativeReviewThread, nativeTextAnchor, reviewDate } from '../comments/native-review';
-import type { Node } from '../core/schema';
+import type { CommentAuthor, CommentContent, CommentThread } from '../comments';
+import { mergeNativeReviewThreads, nativeCommentDateMissing, nativeCommentDocument, nativeCommentMarks, nativeCommentParagraphs, nativeCommentParagraphText,
+  nativeCommentText, nativeReviewThread, nativeTextAnchor, reviewDate } from '../comments/native-review';
+import type { Mark, Node, Schema } from '../core/schema';
 import { positionToTextPoint, textPointToPosition } from '../core/transaction/mapping';
 import { xmlEscape } from '../docx/opc';
 import type { XMLElement } from '../docx/xml-types';
 import { attr, children, kind } from './package';
 import { reviewCarrier } from './review-text';
+import { odtEmphasis, type Appearance, type readStyles } from './styles';
 
 type Warn = (code: string, message: string) => void;
 const limit = 1000;
+const maxCommentText = 100_000;
+const maxTotalText = 1_000_000;
 const invalidXML = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/gu;
 
 function inlineText(node: XMLElement): string {
@@ -23,28 +27,96 @@ function inlineText(node: XMLElement): string {
   return node.children.map(child => typeof child === 'string' ? child : inlineText(child)).join('');
 }
 
-function reviewParagraphs(node: XMLElement): string[] {
+function reviewParagraphs(node: XMLElement, projected: () => void): XMLElement[] {
   return children(node).flatMap(child => {
     const type = kind(child);
-    if (type === 'text:p' || type === 'text:h') return [inlineText(child)];
-    if (type === 'text:list' || type === 'text:list-item') return reviewParagraphs(child);
+    if (type === 'text:p') return [child];
+    if (type === 'text:h') { projected(); return [child]; }
+    if (type === 'text:list' || type === 'text:list-item') { projected(); return reviewParagraphs(child, projected); }
+    if (type !== 'dc:creator' && type !== 'dc:date' && !child.name.endsWith(':creator-initials')) projected();
     return [];
   });
+}
+
+function readCommentBody(annotation: XMLElement, schema: Schema, resolve: ReturnType<typeof readStyles>['resolve'], projected: () => void) {
+  const lines: string[] = [];
+  let rich = false;
+  function readMarks(style: Appearance): Mark[] {
+    const { size, color, background, family, align, spaceBefore, spaceAfter } = style;
+    if (size || color || background || family || align || spaceBefore || spaceAfter) projected();
+    return odtEmphasis(style).flatMap(name => {
+      try { return [schema.mark(name)]; }
+      catch { projected(); return []; }
+    });
+  }
+  const paragraphs = reviewParagraphs(annotation, projected).map(paragraph => {
+    const leaves: Node[] = [];
+    let line = '';
+    const append = (value: string, marks: readonly Mark[]) => {
+      if (!value) return;
+      line += value;
+      if (line.length > maxCommentText) throw new RangeError('A Writer comment exceeds the editable text limit.');
+      rich ||= marks.length > 0;
+      const last = leaves.at(-1);
+      if (last?.isText && last.marks.length === marks.length && marks.every((mark, index) => mark.eq(last.marks[index]!))) {
+        leaves[leaves.length - 1] = last.withText(last.text! + value);
+      } else leaves.push(schema.text(value, marks));
+    };
+    function inline(parent: XMLElement, style: Appearance, marks = readMarks(style)) {
+      for (const child of parent.children) {
+        if (typeof child === 'string') { append(child, marks); continue; }
+        switch (kind(child)) {
+          case 'text:span':
+            inline(child, { ...style, ...resolve('text', attr(child, 'text', 'style-name')) });
+            break;
+          case 'text:a':
+            projected();
+            inline(child, style, marks);
+            break;
+          case 'text:s': case 'text:tab':
+            append(inlineText(child), marks);
+            break;
+          case 'text:line-break':
+            try {
+              leaves.push(schema.node('hard_break'));
+              rich = true;
+              line += '\n';
+            } catch { projected(); append('\n', marks); }
+            break;
+          default:
+            projected();
+            append(inlineText(child), marks);
+        }
+      }
+    }
+    // Writer's default comment font is reader-specific. Resolve an explicitly
+    // named comment paragraph style without applying the body paragraph default.
+    const style = attr(paragraph, 'text', 'style-name');
+    inline(paragraph, style ? resolve('paragraph', style) : {});
+    lines.push(line);
+    return leaves;
+  });
+  const text = lines.join('\n');
+  if (text.length > maxCommentText) throw new RangeError('A Writer comment exceeds the editable text limit.');
+  if (!rich || !text.trim()) return { text, content: text };
+  try { return { text, content: nativeCommentDocument(schema, paragraphs, maxCommentText) }; }
+  catch { projected(); return { text, content: text }; }
 }
 
 /** A private marker carries each XML boundary through the existing HTML
  * projection. Choose a character absent from the parsed source and remove all
  * markers before giving the caller the document or any structural positions. */
-export function readAnnotations(roots: readonly XMLElement[], warn: Warn) {
+export function readAnnotations(roots: readonly XMLElement[], schema: Schema, resolve: ReturnType<typeof readStyles>['resolve'], warn: Warn) {
   type Entry = {
     index: number; name?: string; parentName?: string; resolved?: string;
-    author: CommentAuthor; content: string; date?: string; start?: number; end?: number;
+    author: CommentAuthor; content: CommentContent; date?: string; start?: number; end?: number;
   };
   let nextMarker = 0;
   const entries: Entry[] = [];
   const authors = new Map<string, CommentAuthor>();
   const named = new Map<string, Entry | null>();
   let carrier: string | undefined;
+  let total = 0;
 
   function marker(): { value: string; index?: number } {
     carrier ??= reviewCarrier(roots);
@@ -75,14 +147,16 @@ export function readAnnotations(roots: readonly XMLElement[], warn: Warn) {
     }
     const dateNode = children(node, 'dc:date')[0];
     const date = reviewDate(dateNode ? inlineText(dateNode).trim() : '');
-    const text = reviewParagraphs(node).join('\n');
+    const { text, content } = readCommentBody(node, schema, resolve, () =>
+      warn('odt-comment-format-projected', 'Some comment formatting or objects remain in the original Writer file. Supported text and inline emphasis are available in the draft.'));
+    total += text.length;
+    if (total > maxTotalText) throw new RangeError('ODT exceeds the supported Writer comment text limit.');
     if (!text.trim()) warn('odt-comment-empty', 'An annotation with no readable body was represented by a label.');
-    if (text.length > 100_000) throw new RangeError('A Writer comment exceeds the editable text limit.');
     const boundary = canAnchor ? marker() : { value: '', index: undefined };
     const entry: Entry = {
       index: entries.length, name, parentName: attr(node, 'loext', 'parent-name'),
       resolved: attr(node, 'loext', 'resolved'), author,
-      content: text.trim() ? text : '[Empty Writer annotation]', date, start: boundary.index,
+      content: text.trim() ? content : '[Empty Writer annotation]', date, start: boundary.index,
     };
     entries.push(entry);
     if (name) {
@@ -154,14 +228,14 @@ export function readAnnotations(roots: readonly XMLElement[], warn: Warn) {
 
 interface AnnotationMarker {
   readonly offset: number;
-  readonly xml: string;
+  readonly render: () => string;
   readonly end?: boolean;
 }
 
 /** Bind each event to a specific text occurrence before traversing the draft.
  * Nodes may be immutable and shared by two paths. Clone only the marked leaves
  * so export cannot confuse occurrences that reuse the same Node instance. */
-export function writeAnnotations(document: Node, threads: readonly CommentThread[], warn: Warn, escape: (value: string) => string) {
+export function writeAnnotations(document: Node, threads: readonly CommentThread[], warn: Warn, escape: (value: string) => string, renderInline: (node: Node) => string) {
   const groups = new Map<string, AnnotationMarker[]>();
   const leaves = new WeakMap<Node, readonly AnnotationMarker[]>();
   const emitted = new Set<AnnotationMarker>();
@@ -169,6 +243,7 @@ export function writeAnnotations(document: Node, threads: readonly CommentThread
     throw new RangeError('ODT exceeds the supported Writer comment limit.');
   }
   let extended = false;
+  let total = 0;
   const paragraph = (value: string) => `<text:p>${escape(value.replace(invalidXML, '\ufffd'))}</text:p>`;
   for (const [index, thread] of threads.entries()) {
     const { anchor } = thread;
@@ -192,11 +267,18 @@ export function writeAnnotations(document: Node, threads: readonly CommentThread
     }
     extended ||= thread.resolved || thread.comments.length > 1;
     const name = `FountainAnnotation${index + 1}`;
-    const [root, ...replies] = thread.comments.map((message, messageIndex) => {
-      const value = nativeCommentText(message, document.type.schema, () =>
-        warn('odt-comment-format-projected', 'Rich comment formatting was converted to readable text.'));
-      if (value.length > 100_000) throw new RangeError('A Writer comment exceeds the editable text limit.');
-      const content = value.replace(/\r\n?/gu, '\n').split('\n').map(paragraph).join('');
+    const [root, ...replies] = thread.comments.map((message, messageIndex) => () => {
+      const projected = () => warn('odt-comment-format-projected', 'Unsupported rich comment formatting or objects were reduced to readable text.');
+      const schema = document.type.schema;
+      const paragraphs = nativeCommentParagraphs(message.content, schema, projected);
+      const value = paragraphs ? nativeCommentParagraphText(paragraphs) : nativeCommentText(message, schema, projected);
+      total += value.length;
+      if (value.length > maxCommentText || total > maxTotalText) throw new RangeError('ODT exceeds the supported Writer comment text limit.');
+      const content = paragraphs?.map(block => `<text:p>${block.content.map(node => {
+        const marks = node.marks.filter(mark => nativeCommentMarks.has(mark.type.name));
+        if (marks.length !== node.marks.length) projected();
+        return renderInline(marks.length === node.marks.length ? node : node.withMarks(marks));
+      }).join('')}</text:p>`).join('') ?? value.replace(/\r\n?/gu, '\n').split('\n').map(paragraph).join('');
       const date = nativeCommentDateMissing(message) ? undefined : reviewDate(message.createdAt);
       const author = xmlEscape(message.author.name.replace(invalidXML, '\ufffd'));
       const identity = messageIndex ? `loext:parent-name="${name}"` : `office:name="${name}"`;
@@ -209,9 +291,11 @@ export function writeAnnotations(document: Node, threads: readonly CommentThread
       if (!list) groups.set(key, list = []);
       list.push(marker);
     };
-    const replyXML = replies.join('');
-    add(start, { offset: start.offset, xml: to === from ? root! + replyXML : root! });
-    if (to !== from) add(end, { offset: end.offset, xml: `<office:annotation-end office:name="${name}"/>${replyXML}`, end: true });
+    // Render only when the anchor's story is emitted so its text styles are
+    // registered in that story's content.xml or styles.xml style collection.
+    const replyXML = () => replies.map(render => render()).join('');
+    add(start, { offset: start.offset, render: to === from ? () => root!() + replyXML() : root! });
+    if (to !== from) add(end, { offset: end.offset, render: () => `<office:annotation-end office:name="${name}"/>${replyXML()}`, end: true });
   }
   function bind(node: Node, path: string): Node {
     if (node.isText) {
@@ -235,7 +319,7 @@ export function writeAnnotations(document: Node, threads: readonly CommentThread
       let xml = '';
       for (const event of found) {
         if (event.offset > offset) xml += render(node.withText(source.slice(offset, event.offset)));
-        xml += event.xml;
+        xml += event.render();
         emitted.add(event);
         offset = event.offset;
       }
