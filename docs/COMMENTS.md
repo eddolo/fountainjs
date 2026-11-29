@@ -98,7 +98,8 @@ globally unique scheme and `now` for a trusted clock.
 application data; it is not inserted into the edited document or interpreted
 as HTML. A custom UI can render it with its own comment schema. The supplied
 React panel renders paragraphs, line breaks, bold, italic, underline, strike,
-subscript and superscript. Other rich content has a text fallback.
+subscript, superscript, and safe web and email links. Other rich content has a
+text fallback. A citation split across styled runs has one keyboard stop.
 
 ## Anchors and document changes
 

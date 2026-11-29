@@ -34,14 +34,19 @@ The fixture combines LibreOffice-authored comments and native reply linkage.
 Comment bodies can preserve paragraph boundaries, line breaks, bold, italic,
 single underline, strike, subscript and superscript. Import returns those
 bodies as document JSON when the receiving schema supports the formatting.
-Plain comments remain strings. Comment typography, hyperlinks, embedded
-objects and unsupported layout can generate conversion warnings. Hyperlink
-labels remain as text. Native readers can use their own default comment font.
+Plain comments remain strings. Supported absolute web and email citations use
+the relationships part owned by the comments story. Unsupported or ambiguous
+destinations keep their label and generate a conversion warning. Comment
+typography, embedded objects and unsupported layout can also generate
+warnings. Native readers can use their own default comment font.
 The [formatted comment fixture](../tests/fixtures/native-docx/rich-review.docx)
 was authored with python-docx. The Conversion Lab preserves its emphasis when
 editing the document and reopening the export. LibreOffice independently
 preserves the same emphasized phrases and range through a native second save
 in both DOCX and ODT.
+The [linked comment fixture](../tests/fixtures/native-docx/linked-review.docx)
+also keeps the citation's label, destination, query and fragment through both
+export formats.
 
 ## Tracked text edits
 

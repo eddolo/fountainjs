@@ -20,6 +20,7 @@ import {
   type CommentThread,
   type CommentThreadType,
 } from '../comments';
+import { groupCommentRuns, nativeCommentHref } from '../comments/native-review';
 import { useFountainState } from './useFountain';
 import { reviewMessages, type FountainReviewLocalization } from './review-messages';
 import type { ReviewMessage } from '../locales/he/review';
@@ -60,7 +61,12 @@ export function FountainCommentContent({ content }: { content: CommentContent })
   if (paragraphs?.length && paragraphs.every(block => block.type === 'paragraph'
     && (block.content ?? []).every(node => node.type === 'text' || node.type === 'hard_break'))) {
     return <>{paragraphs.map((block, index) => <p key={index} dir="auto" style={{ whiteSpace: 'pre-wrap' }}>
-      {block.content?.map((node, offset) => <Fragment key={offset}>{inline(node)}</Fragment>)}
+      {groupCommentRuns(block.content ?? [], node => node.type === 'text'
+        ? nativeCommentHref(node.marks?.find(mark => mark.type === 'link')?.attrs?.href) : undefined).map(({ href, runs }, offset) => {
+        const markup = runs.map((node, position) => <Fragment key={position}>{inline(node)}</Fragment>);
+        return href ? <a key={offset} href={href} target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'underline' }}>{markup}</a>
+          : <Fragment key={offset}>{markup}</Fragment>;
+      })}
     </p>)}</>;
   }
   return <p dir="auto" style={{ whiteSpace: 'pre-wrap' }}>{contentText(content)}</p>;

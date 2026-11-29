@@ -1,5 +1,6 @@
 import { TextExporter } from '../core/exporters/text-exporter';
-import type { Node, NodeJSON, Schema } from '../core/schema';
+import type { Mark, Node, NodeJSON, Schema } from '../core/schema';
+import { isSafeURL } from '../core/url';
 import type { CommentAnchor, CommentAuthor, CommentContent, CommentMessage, CommentThread } from './index';
 
 const epoch = '1970-01-01T00:00:00.000Z';
@@ -31,7 +32,54 @@ export function nativeReviewThread(id: string, author: CommentAuthor, content: C
     author, comments: Object.freeze([message]), resolved: false, archived: false, createdAt, updatedAt: createdAt, revision: 1 });
 }
 
-export const nativeCommentMarks = new Set(['strong', 'em', 'underline', 'strike', 'subscript', 'superscript']);
+const nativeCommentMarks = new Set(['strong', 'em', 'underline', 'strike', 'subscript', 'superscript']);
+
+export function nativeCommentHref(value: unknown): string | undefined {
+  if (typeof value !== 'string' || /[\u0000-\u001f\u007f]/u.test(value)) return;
+  const href = value.trim();
+  if (href.length <= 2048 && /^(?:https?:\/\/|mailto:)/iu.test(href) && isSafeURL(href)) return href;
+}
+
+export function nativeCommentLink(schema: Schema, href: string | undefined) {
+  if (!href) return;
+  try { return schema.marks.link?.create({ href, title: '', target: '_blank' }); }
+  catch { return; }
+}
+
+/** Inline formatting can split a single citation into multiple text runs. */
+export function groupCommentRuns<T>(nodes: readonly T[], destination: (node: T) => string | undefined) {
+  const groups: { href?: string; runs: T[] }[] = [];
+  for (const node of nodes) {
+    const href = destination(node);
+    const previous = groups.at(-1);
+    if (previous && previous.href === href) previous.runs.push(node);
+    else groups.push({ href, runs: [node] });
+  }
+  return groups;
+}
+
+export function writeNativeCommentRuns(
+  block: Node, projected: () => void, render: (node: Node, marks: readonly Mark[]) => string, wrapLink: (href: string, content: string) => string,
+): string {
+  return groupCommentRuns(block.content, node => nativeCommentExportHref(node, projected)).map(({ href, runs }) => {
+    const content = runs.map(node => render(node, nativeCommentExportMarks(node, projected))).join('');
+    return href ? wrapLink(href, content) : content;
+  }).join('');
+}
+
+export function nativeCommentExportHref(node: Node, projected: () => void): string | undefined {
+  const link = node.marks.find(mark => mark.type.name === 'link');
+  if (!link) return;
+  const href = node.isText ? nativeCommentHref(link.attrs.href) : undefined;
+  if (!href || link.attrs.title) projected();
+  return href;
+}
+
+export function nativeCommentExportMarks(node: Node, projected: () => void): readonly Mark[] {
+  const marks = node.marks.filter(mark => nativeCommentMarks.has(mark.type.name));
+  if (node.marks.some(mark => mark.type.name !== 'link' && !nativeCommentMarks.has(mark.type.name))) projected();
+  return marks;
+}
 
 export function nativeCommentParagraphs(content: CommentContent, schema: Schema, reportProjection: () => void): readonly Node[] | undefined {
   if (typeof content === 'string') return;

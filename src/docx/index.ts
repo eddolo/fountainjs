@@ -1993,7 +1993,20 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
           message: 'The Word thread metadata relationship is missing, ambiguous, unreadable or external. Comment bodies remain available.' });
       }
       try {
-        comments = readWordComments(parse(target)!, body, target, issues, schema, run => runMarks(run, schema), extended);
+        const split = target.lastIndexOf('/') + 1;
+        const linkPart = `${target.slice(0, split)}_rels/${target.slice(split)}.rels`;
+        let commentRelationships: XMLElement | undefined;
+        if (entrySizes.has(linkPart)) {
+          try {
+            readExtraParts([linkPart]);
+            commentRelationships = parse(linkPart);
+          } catch (error) {
+            if (error instanceof RangeError) throw error;
+            issues.push({ code: 'docx-comment-link-part-unavailable', severity: 'warning', sourcePart: linkPart,
+              message: 'The Word comment relationships could not be read. The comment labels remain available.' });
+          }
+        }
+        comments = readWordComments(parse(target)!, body, target, issues, schema, run => runMarks(run, schema), extended, commentRelationships);
         commentPart = target;
       } catch (error) {
         if (error instanceof RangeError) throw error;
@@ -3046,6 +3059,7 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
     overrides.push(wordPartType('comments.xml', 'comments'));
     documentRels.push(relationshipXML('rIdComments', `${OFFICE_REL_NS}/comments`, 'comments.xml'));
     parts['word/comments.xml'] = strToU8(XML_DECLARATION + commentParts.comments);
+    if (commentParts.relationships) parts['word/_rels/comments.xml.rels'] = strToU8(XML_DECLARATION + commentParts.relationships);
     if (commentParts.extended) {
       overrides.push(wordPartType('commentsExtended.xml', 'commentsExtended'));
       documentRels.push(relationshipXML('rIdCommentsExtended', WORD_COMMENT_THREADS_REL, 'commentsExtended.xml'));

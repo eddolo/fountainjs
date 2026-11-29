@@ -1,6 +1,6 @@
 import type { CommentAuthor, CommentContent, CommentThread } from '../comments';
-import { mergeNativeReviewThreads, nativeCommentDateMissing, nativeCommentDocument, nativeCommentMarks, nativeCommentParagraphs, nativeCommentParagraphText,
-  nativeCommentText, nativeReviewThread, nativeTextAnchor, reviewDate } from '../comments/native-review';
+import { mergeNativeReviewThreads, nativeCommentDateMissing, nativeCommentDocument, nativeCommentExportHref, nativeCommentExportMarks, nativeCommentHref,
+  nativeCommentLink, nativeCommentParagraphs, nativeCommentParagraphText, nativeCommentText, nativeReviewThread, nativeTextAnchor, reviewDate } from '../comments/native-review';
 import type { Mark, Node, Schema } from '../core/schema';
 import { positionToTextPoint, textPointToPosition } from '../core/transaction/mapping';
 import { xmlEscape } from '../docx/opc';
@@ -62,17 +62,23 @@ function readCommentBody(annotation: XMLElement, schema: Schema, resolve: Return
         leaves[leaves.length - 1] = last.withText(last.text! + value);
       } else leaves.push(schema.text(value, marks));
     };
-    function inline(parent: XMLElement, style: Appearance, marks = readMarks(style)) {
+    function inline(parent: XMLElement, style: Appearance, link?: Mark) {
+      const marks = readMarks(style);
+      if (link) marks.push(link);
       for (const child of parent.children) {
         if (typeof child === 'string') { append(child, marks); continue; }
         switch (kind(child)) {
           case 'text:span':
-            inline(child, { ...style, ...resolve('text', attr(child, 'text', 'style-name')) });
+            inline(child, { ...style, ...resolve('text', attr(child, 'text', 'style-name')) }, link);
             break;
-          case 'text:a':
-            projected();
-            inline(child, style, marks);
+          case 'text:a': {
+            const type = attr(child, 'xlink', 'type');
+            const href = !link && (!type || type === 'simple') ? nativeCommentHref(attr(child, 'xlink', 'href')) : undefined;
+            const destination = nativeCommentLink(schema, href);
+            if (!destination) projected();
+            inline(child, style, destination);
             break;
+          }
           case 'text:s': case 'text:tab':
             append(inlineText(child), marks);
             break;
@@ -148,7 +154,7 @@ export function readAnnotations(roots: readonly XMLElement[], schema: Schema, re
     const dateNode = children(node, 'dc:date')[0];
     const date = reviewDate(dateNode ? inlineText(dateNode).trim() : '');
     const { text, content } = readCommentBody(node, schema, resolve, () =>
-      warn('odt-comment-format-projected', 'Some comment formatting or objects remain in the original Writer file. Supported text and inline emphasis are available in the draft.'));
+      warn('odt-comment-format-projected', 'Some comment formatting, links or objects remain in the original Writer file. Their readable text is available where supported.'));
     total += text.length;
     if (total > maxTotalText) throw new RangeError('ODT exceeds the supported Writer comment text limit.');
     if (!text.trim()) warn('odt-comment-empty', 'An annotation with no readable body was represented by a label.');
@@ -235,7 +241,10 @@ interface AnnotationMarker {
 /** Bind each event to a specific text occurrence before traversing the draft.
  * Nodes may be immutable and shared by two paths. Clone only the marked leaves
  * so export cannot confuse occurrences that reuse the same Node instance. */
-export function writeAnnotations(document: Node, threads: readonly CommentThread[], warn: Warn, escape: (value: string) => string, renderInline: (node: Node) => string) {
+export function writeAnnotations(
+  document: Node, threads: readonly CommentThread[], warn: Warn, escape: (value: string) => string,
+  renderInline: (node: Node, marks: readonly Mark[], href?: string) => string,
+) {
   const groups = new Map<string, AnnotationMarker[]>();
   const leaves = new WeakMap<Node, readonly AnnotationMarker[]>();
   const emitted = new Set<AnnotationMarker>();
@@ -268,17 +277,15 @@ export function writeAnnotations(document: Node, threads: readonly CommentThread
     extended ||= thread.resolved || thread.comments.length > 1;
     const name = `FountainAnnotation${index + 1}`;
     const [root, ...replies] = thread.comments.map((message, messageIndex) => () => {
-      const projected = () => warn('odt-comment-format-projected', 'Unsupported rich comment formatting or objects were reduced to readable text.');
+      const projected = () => warn('odt-comment-format-projected', 'Unsupported rich comment formatting, links or objects were reduced to readable text.');
       const schema = document.type.schema;
       const paragraphs = nativeCommentParagraphs(message.content, schema, projected);
       const value = paragraphs ? nativeCommentParagraphText(paragraphs) : nativeCommentText(message, schema, projected);
       total += value.length;
       if (value.length > maxCommentText || total > maxTotalText) throw new RangeError('ODT exceeds the supported Writer comment text limit.');
-      const content = paragraphs?.map(block => `<text:p>${block.content.map(node => {
-        const marks = node.marks.filter(mark => nativeCommentMarks.has(mark.type.name));
-        if (marks.length !== node.marks.length) projected();
-        return renderInline(marks.length === node.marks.length ? node : node.withMarks(marks));
-      }).join('')}</text:p>`).join('') ?? value.replace(/\r\n?/gu, '\n').split('\n').map(paragraph).join('');
+      const content = paragraphs?.map(block => `<text:p>${block.content.map(node =>
+        renderInline(node, nativeCommentExportMarks(node, projected), nativeCommentExportHref(node, projected))).join('')}</text:p>`).join('')
+        ?? value.replace(/\r\n?/gu, '\n').split('\n').map(paragraph).join('');
       const date = nativeCommentDateMissing(message) ? undefined : reviewDate(message.createdAt);
       const author = xmlEscape(message.author.name.replace(invalidXML, '\ufffd'));
       const identity = messageIndex ? `loext:parent-name="${name}"` : `office:name="${name}"`;

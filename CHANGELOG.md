@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep web and email citations clickable in Word and Writer comments while preserving the label across differently styled runs.
 - Keep supported comment formatting and paragraph breaks when converting in either direction between Word DOCX and Writer ODT.
 - Preserve common Word comment formatting and line breaks through DOCX import and export. The React review panel and new `FountainCommentContent` renderer display supported comment formatting.
 - Keep direct Writer comment replies, their authors and dates, and resolved threads through ODT import, export, and Word conversion.

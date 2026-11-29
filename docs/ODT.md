@@ -124,11 +124,17 @@ in the exported ODT and save to persist that change.
 
 Comment bodies keep supported paragraphs, line breaks, bold, italic, underline,
 strikethrough, subscript and superscript. The DOCX adapter uses the same format
-profile. Fonts, advanced decoration variants, links and embedded objects
+profile. Fonts, advanced decoration variants and embedded objects
 remain outside it. The [formatted Writer fixture](../tests/fixtures/native-odt/rich-review.odt)
 was saved in LibreOffice Writer. Both native formats retained the tested
 emphasis and range when opened and saved again in Writer. Writer can turn a
 comment line break into a paragraph on its own save, keeping the visible break.
+
+Absolute web and email links keep their label and destination. A Writer
+annotation link field reads plain text. Mixed formatting uses adjacent
+links to the same destination, with styles around each link, so Writer can
+load the entire label. The Conversion Lab presents those runs as one link.
+[Native linked fixture](../tests/fixtures/native-odt/linked-review.odt).
 
 ## Tracked text edits
 

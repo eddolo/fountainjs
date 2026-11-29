@@ -89,12 +89,14 @@ const limits = Object.freeze({
   // Retain all independent semantic, CSS, runtime and heap gates.
   'dist/docx.js': 210.75 * kibibyte,
   // Native formatted Word comments measure 177,660 CommonJS bytes.
-  'dist/docx.cjs': 173.625 * kibibyte,
+  // Comment-local citation relationships bring CommonJS to 178,545 bytes.
+  'dist/docx.cjs': 174.5 * kibibyte,
   'dist/epub.js': 37.25 * kibibyte,
   'dist/epub.cjs': 33.5 * kibibyte,
   // Formatted Writer annotations measure 61,830 ESM and 56,840 CommonJS bytes.
-  'dist/odt.js': 60.5 * kibibyte,
-  'dist/odt.cjs': 55.625 * kibibyte,
+  // Writer-compatible citation fields measure 62,310 / 57,132 bytes.
+  'dist/odt.js': 61 * kibibyte,
+  'dist/odt.cjs': 55.875 * kibibyte,
   // Complete strict HTML5 character-reference decoding is shared by Markdown
   // and the already bundled server HTML parser. Track that transitive cost
   // explicitly so entry-file sizes cannot hide it.
@@ -632,7 +634,8 @@ const limits = Object.freeze({
   // Native Writer reply links and resolved state total 1823.2 KiB.
   // Word comment formatting and its read-only React renderer total 1826.8 KiB.
   // Writer comment formatting and the shared native profile total 1828.9 KiB.
-  'all ESM runtime code': 1829.125 * kibibyte,
+  // Comment citations and their keyboard-accessible renderer total 1831.8 KiB.
+  'all ESM runtime code': 1832 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -799,7 +802,8 @@ const limits = Object.freeze({
   // Native Writer reply links and resolved state total 1598.6 KiB.
   // Word comment formatting and its read-only React renderer total 1601.6 KiB.
   // Writer comment formatting and the shared native profile total 1603.4 KiB.
-  'all CommonJS runtime code': 1603.625 * kibibyte,
+  // Comment citations and their keyboard-accessible renderer total 1606.1 KiB.
+  'all CommonJS runtime code': 1606.25 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

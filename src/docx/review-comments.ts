@@ -1,9 +1,11 @@
 import type { CommentAuthor, CommentThread } from '../comments';
-import { nativeCommentDateMissing, nativeCommentDocument, nativeCommentMarks, nativeCommentParagraphs, nativeCommentParagraphText, nativeCommentText, nativeReviewThread, nativeTextAnchor, reviewDate, type NativeReviewBoundary } from '../comments/native-review';
+import { nativeCommentDateMissing, nativeCommentDocument, nativeCommentHref, nativeCommentLink,
+  nativeCommentParagraphs, nativeCommentParagraphText, nativeCommentText, nativeReviewThread, nativeTextAnchor, reviewDate,
+  writeNativeCommentRuns, type NativeReviewBoundary } from '../comments/native-review';
 import type { Mark, Node, Schema } from '../core/schema';
 import { positionToTextPoint, textPointToPosition } from '../core/transaction/mapping';
 import type { DOCXIssue } from './index';
-import { xmlEscape } from './opc';
+import { OFFICE_REL_NS, REL_NS, relationshipXML, relationshipsXML, xmlEscape } from './opc';
 import { expandedXMLName, qualifiedAttribute, qualifiedWordAttribute as wordAttr } from './xml-names';
 import type { XMLElement } from './xml-types';
 import { readWordCommentThreads, WORD_COMMENT_PARA_NS, WORD_COMMENT_THREADS_NS, wordCommentParaId } from './comment-threads';
@@ -22,7 +24,22 @@ const maxCommentText = 100_000;
 const maxTotalText = 1_000_000;
 const directMarks: Readonly<Record<string, string>> = { b: 'strong', i: 'em', u: 'underline', strike: 'strike' };
 
-function readCommentRunMarks(run: XMLElement, schema: Schema, readMarks: (run: XMLElement) => readonly Mark[], projected: () => void) {
+function commentLinks(root: XMLElement | undefined): ReadonlyMap<string, string | undefined> {
+  const links = new Map<string, string | undefined>();
+  const parts = root ? children(root) : [];
+  if (parts.length !== 1 || expandedXMLName(parts[0]!) !== `${REL_NS}|Relationships`) return links;
+  for (const relation of children(parts[0]!)) {
+    if (expandedXMLName(relation) !== `${REL_NS}|Relationship`) continue;
+    const { Id: id, Type, Target, TargetMode } = relation.attrs;
+    if (!id) continue;
+    const href = !links.has(id) && Type === `${OFFICE_REL_NS}/hyperlink` && TargetMode === 'External'
+      ? nativeCommentHref(Target) : undefined;
+    links.set(id, href);
+  }
+  return links;
+}
+
+function readCommentRunMarks(run: XMLElement, schema: Schema, readMarks: (run: XMLElement) => readonly Mark[], linked: boolean, projected: () => void) {
   const properties = children(run).filter(part => word(part) === 'rPr');
   if (!properties.length) return [];
   try {
@@ -30,7 +47,8 @@ function readCommentRunMarks(run: XMLElement, schema: Schema, readMarks: (run: X
     const supported = children(properties[0]!).filter(part => {
       const name = word(part);
       const value = wordAttr(part, 'val');
-      if (name === 'rStyle' && value === 'CommentReference' || name === 'vertAlign' && value === 'baseline') return false;
+      if (name === 'rStyle' && (value === 'CommentReference' || linked && value === 'Hyperlink')
+        || name === 'vertAlign' && value === 'baseline') return false;
       const key = name === 'vertAlign' ? value : directMarks[name];
       const allowed = name === 'u' ? /^(?:single|none)$/u.test(value ?? 'single')
         : name === 'vertAlign' ? key === 'superscript' || key === 'subscript' : /^(?:0|1|true|false|on|off)$/u.test(value ?? 'true');
@@ -62,7 +80,7 @@ function readMarker(node: XMLElement): Marker | undefined {
 
 function readBody(
   comment: XMLElement, schema: Schema, readMarks: (run: XMLElement) => readonly Mark[],
-  projected: () => void, recordParagraph: (paragraph: XMLElement) => void,
+  links: ReadonlyMap<string, string | undefined>, projected: () => void, recordParagraph: (paragraph: XMLElement) => void,
 ) {
   const paragraphs: Node[][] = [];
   const lines: string[] = [];
@@ -76,12 +94,13 @@ function readBody(
       const append = (value: string, marks: readonly Mark[]) => {
         if (!value) return;
         text += value;
+        rich ||= marks.length > 0;
         const last = leaves.at(-1);
         if (last?.isText && last.marks.length === marks.length && marks.every((mark, index) => mark.eq(last.marks[index]!))) {
           leaves[leaves.length - 1] = last.withText(last.text! + value);
         } else leaves.push(schema.text(value, marks));
       };
-      const inline = (element: XMLElement, marks: readonly Mark[] = []) => {
+      const inline = (element: XMLElement, marks: readonly Mark[] = [], link?: Mark) => {
         switch (word(element)) {
           case 't': append(directText(element), marks); return;
           case 'tab': append('\t', marks); return;
@@ -97,12 +116,25 @@ function readBody(
             }
             return;
           case 'r': {
-            const formatting = readCommentRunMarks(element, schema, readMarks, projected);
-            rich ||= formatting.length > 0;
-            children(element).forEach(part => inline(part, formatting));
+            const formatting = readCommentRunMarks(element, schema, readMarks, Boolean(link), projected);
+            children(element).forEach(part => inline(part, link ? [...formatting, link] : formatting, link));
             return;
           }
-          case 'hyperlink': case 'ins': case 'moveTo': projected(); children(element).forEach(part => inline(part, marks)); return;
+          case 'hyperlink': {
+            let destination: Mark | undefined;
+            try {
+              const id = qualifiedAttribute(element, 'id', OFFICE_REL_NS);
+              // External destinations are relationship-owned. Bookmark-only
+              // links and alternate subaddresses remain readable labels.
+              if (id && !link && !wordAttr(element, 'anchor') && !wordAttr(element, 'docLocation')) {
+                destination = nativeCommentLink(schema, links.get(id));
+              }
+            } catch { /* An ambiguous reference has no unique destination. */ }
+            if (!destination) projected();
+            children(element).forEach(part => inline(part, marks, destination));
+            return;
+          }
+          case 'ins': case 'moveTo': projected(); children(element).forEach(part => inline(part, marks, link)); return;
           case 'annotationRef': case 'rPr': return;
           case 'pPr':
             if (children(element).some(part => word(part) !== 'pStyle' || wordAttr(part, 'val') !== 'CommentText')) projected();
@@ -130,7 +162,7 @@ function readBody(
  * actual leaf after run merging, then resolve positions after block grouping. */
 export function readWordComments(
   root: XMLElement, body: XMLElement, part: string, issues: DOCXIssue[], schema: Schema,
-  readMarks: (run: XMLElement) => readonly Mark[], extended?: { xml: XMLElement; part: string },
+  readMarks: (run: XMLElement) => readonly Mark[], extended?: { xml: XMLElement; part: string }, relationships?: XMLElement,
 ) {
   const containers = children(root);
   if (containers.length !== 1 || word(containers[0]!) !== 'comments') throw new Error('Invalid Word comments root.');
@@ -140,6 +172,7 @@ export function readWordComments(
   const ids = new Map<string, number>();
   const paragraphCounts = new Map<string, number>();
   const authors = new Map<string, CommentAuthor>();
+  const links = commentLinks(relationships);
   let total = 0;
   let formatted = false;
   let ambiguousParagraphId = false;
@@ -150,7 +183,7 @@ export function readWordComments(
     let author = authors.get(name);
     if (!author) authors.set(name, author = Object.freeze({ id: `docx-reviewer-${authors.size + 1}`, name }));
     let paragraphId: string | undefined;
-    const { content, text } = readBody(node, schema, readMarks, () => { formatted = true; }, paragraph => {
+    const { content, text } = readBody(node, schema, readMarks, links, () => { formatted = true; }, paragraph => {
       if (!extended) return;
       try { paragraphId = wordCommentParaId(qualifiedAttribute(paragraph, 'paraId', WORD_COMMENT_PARA_NS)); }
       catch { ambiguousParagraphId = true; paragraphId = undefined; }
@@ -165,7 +198,7 @@ export function readWordComments(
   const threadLinks = extended && !ambiguousParagraphId
     ? readWordCommentThreads(extended, entries.map(entry => entry.id !== undefined && ids.get(entry.id) === 1 ? entry.paragraphId : undefined), paragraphCounts, issues) : undefined;
   if (formatted) issues.push({ code: 'docx-comment-format-projected', severity: 'warning', sourcePart: part,
-    message: 'Some comment formatting or objects remain in the original Word file. Supported text and inline emphasis are available in the draft.' });
+    message: 'Some comment formatting, links or objects remain in the original Word file. Their readable text is available where supported.' });
 
   const observed = new Map<string, number>();
   const boundaryKey = (marker: Marker) => `${marker.id}:${marker.role}`;
@@ -240,6 +273,7 @@ export function writeWordComments(
   const emitted = new Set<Event>();
   const definitions: string[] = [];
   const extensions: string[] = [];
+  const links = new Map<string, string>();
   const paraId = (id: number) => (0x60000000 + id).toString(16).toUpperCase();
   let total = 0;
   const warn = (code: string, message: string) => {
@@ -298,17 +332,19 @@ export function writeWordComments(
     const threaded = thread.resolved || messages.length > 1;
     for (const [index, message] of messages.entries()) {
       const messageId = id + index;
-      const projected = () => warn('docx-comment-format-projected', 'Unsupported rich comment formatting or objects were reduced to readable text.');
+      const projected = () => warn('docx-comment-format-projected', 'Unsupported rich comment formatting, links or objects were reduced to readable text.');
       const schema = document.type.schema;
       const paragraphs = nativeCommentParagraphs(message.content, schema, projected);
       const text = paragraphs ? nativeCommentParagraphText(paragraphs) : nativeCommentText(message, schema, projected);
       total += text.length;
       if (text.length > maxCommentText || total > maxTotalText) throw new RangeError('DOCX exceeds the supported comment text limit.');
-      const lines = paragraphs?.map(block => block.content.map(inline => {
-        const marks = inline.marks.filter(mark => nativeCommentMarks.has(mark.type.name));
-        if (marks.length !== inline.marks.length) projected();
-        return `<w:r>${writeMarks(marks)}${inline.isText ? textContent(inline.text ?? '') : '<w:br/>'}</w:r>`;
-      }).join('')) ?? text.split(/\r\n?|\n/u).map(line => `<w:r>${textContent(line)}</w:r>`);
+      const lines = paragraphs?.map(block => writeNativeCommentRuns(block, projected,
+        (inline, marks) => `<w:r>${writeMarks(marks)}${inline.isText ? textContent(inline.text ?? '') : '<w:br/>'}</w:r>`,
+        (href, content) => {
+          const id = links.get(href) ?? `rId${links.size + 1}`;
+          links.set(href, id);
+          return `<w:hyperlink r:id="${id}">${content}</w:hyperlink>`;
+        })) ?? text.split(/\r\n?|\n/u).map(line => `<w:r>${textContent(line)}</w:r>`);
       const paragraph = threaded ? paraId(messageId) : undefined;
       const date = nativeCommentDateMissing(message) ? undefined : reviewDate(message.createdAt);
       const body = lines.map((line, i) => `<w:p${paragraph && i === lines.length - 1 ? ` w14:paraId="${paragraph}"` : ''}>${line}</w:p>`).join('');
@@ -330,14 +366,17 @@ export function writeWordComments(
       }
       return value + (offset < source.length ? render(node.withText(source.slice(offset))) : '');
     },
-    finish(): { comments: string; extended?: string } | undefined {
+    finish(): { comments: string; extended?: string; relationships?: string } | undefined {
       if ([...points.values()].some(list => list.events.some(event => !emitted.has(event)))) {
         throw new Error('A Word comment targets editable content outside the native text-run profile. Reattach it to body text before exporting.');
       }
       if (!definitions.length) return;
       const namespaces = extensions.length ? ` xmlns:w14="${WORD_COMMENT_PARA_NS}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14"` : '';
-      return { comments: `<w:comments xmlns:w="${WORD}"${namespaces}>${definitions.join('')}</w:comments>`,
-        extended: extensions.length ? `<w15:commentsEx xmlns:w15="${WORD_COMMENT_THREADS_NS}">${extensions.join('')}</w15:commentsEx>` : undefined };
+      const hrefNamespace = links.size ? ` xmlns:r="${OFFICE_REL_NS}"` : '';
+      return { comments: `<w:comments xmlns:w="${WORD}"${namespaces}${hrefNamespace}>${definitions.join('')}</w:comments>`,
+        extended: extensions.length ? `<w15:commentsEx xmlns:w15="${WORD_COMMENT_THREADS_NS}">${extensions.join('')}</w15:commentsEx>` : undefined,
+        relationships: links.size ? relationshipsXML([...links].map(([href, id]) => relationshipXML(id, `${OFFICE_REL_NS}/hyperlink`, href, true)).join('')) : undefined,
+      };
     },
   };
 }

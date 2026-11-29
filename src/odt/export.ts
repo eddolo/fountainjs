@@ -75,7 +75,13 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
 
   const issues = new Map<string, ODTExportResult['issues'][number]>();
   const warn = (code: string, message: string) => issues.set(code, Object.freeze({ code, message }));
-  const annotations = writeAnnotations(document, options.comments ?? [], warn, text, inline);
+  const annotations = writeAnnotations(document, options.comments ?? [], warn, text, (node, marks, href) => {
+    if (!href) return inline(marks.length === node.marks.length ? node : node.withMarks(marks));
+    // Writer annotations use a hyperlink field that reads character data only.
+    // Put emphasis around each field so its label survives opening and saving.
+    const label = xmlEscape((node.text ?? '').replace(invalidXMLCharacters, '\ufffd')).replace(/[\t\n\r]/gu, char => `&#${char.charCodeAt(0)};`);
+    return styledInline(marks, `<text:a xlink:type="simple" xlink:href="${xmlEscape(href)}">${label}</text:a>`);
+  });
   document = annotations.document;
   warn('odt-generated-layout', 'The ODT uses a single generated page style. Editor history, revision state and advanced page layout are outside this export.');
   const noteReport = inspectFootnotes(document);
@@ -214,9 +220,13 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
         warn('odt-inline-fallback', `Inline ${node.type.name} was reduced to readable text where available.`);
         return text(node.textContent);
     }
+    return styledInline(node.marks, content);
+  }
+
+  function styledInline(marks: Node['marks'], content: string): string {
     const css: Record<string, XMLAttribute> = {};
     let href: string | undefined;
-    for (const mark of node.marks) {
+    for (const mark of marks) {
       switch (mark.type.name) {
         case 'tracked_change': continue; // The containing Writer paragraph serializes the edit range.
         case 'strong': css['fo:font-weight'] = 'bold'; continue;

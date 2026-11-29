@@ -14,6 +14,7 @@ const writerHeaders = new URL('./fixtures/native-odt/field-journal.odt', import.
 const writerComments = new URL('./fixtures/native-odt/field-review.odt', import.meta.url);
 const writerThreads = new URL('./fixtures/native-odt/thread-review.odt', import.meta.url);
 const writerRichComments = new URL('./fixtures/native-odt/rich-review.odt', import.meta.url);
+const writerLinkedComments = new URL('./fixtures/native-odt/linked-review.odt', import.meta.url);
 const writerRevisions = new URL('./fixtures/native-odt/sample-revisions.odt', import.meta.url);
 const MIME = 'application/vnd.oasis.opendocument.text';
 const namespace = 'urn:oasis:names:tc:opendocument:xmlns:';
@@ -369,6 +370,28 @@ describe('ODT body interchange', () => {
       expect(reopened.comments).toMatchObject(expected);
       expect(reopened.document.textContent).toBe(source.document.textContent);
     }
+  });
+
+  it('keeps a native Writer citation as a safe link in both formats with an inert fallback', () => {
+    const bytes = readFileSync(writerLinkedComments);
+    const source = importODT(bytes, labSchema);
+    const content = source.comments[0]!.comments[0]!.content;
+    if (typeof content === 'string') throw new Error('Expected a structured comment.');
+    expect(content.content?.at(-1)?.content).toMatchObject([
+      { text: 'Source: ' },
+      { text: 'field temperature log', marks: [{ type: 'link', attrs: { href: 'https://example.com/field-log?day=12&view=review#temperature' } }] },
+    ]);
+    for (const format of ['odt', 'docx'] as const) {
+      const file = exportLab(source.document, format, undefined, undefined, { comments: source.comments });
+      expect(importLab(file.bytes, format).comments?.[0]?.comments[0]?.content).toEqual(content);
+    }
+    const { mimetype, ...files } = unzipSync(bytes);
+    files['content.xml'] = strToU8(new TextDecoder().decode(files['content.xml'])
+      .replace(/xlink:href="https:\/\/example\.com\/field-log[^"]*"/u, 'xlink:href="file:///opt/review.txt"'));
+    const blocked = importODT(zipSync({ mimetype: [mimetype!, { level: 0 }], ...files }), labSchema);
+    expect(blocked.issues).toContainEqual(expect.objectContaining({ code: 'odt-comment-format-projected' }));
+    expect(JSON.stringify(blocked.comments[0]?.comments[0]?.content)).not.toContain('"link"');
+    expect(JSON.stringify(blocked.comments[0]?.comments[0]?.content)).toContain('field temperature log');
   });
 
   it('keeps conflicting Writer reply links separate and binds only the matching parent and point', () => {

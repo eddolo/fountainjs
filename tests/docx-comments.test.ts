@@ -10,8 +10,75 @@ import { labSchema } from '../examples/react-app/src/conversion-lab';
 const nativeSource = () => readFileSync(new URL('./fixtures/native-docx/field-review.docx', import.meta.url));
 const threadSource = () => readFileSync(new URL('./fixtures/native-docx/thread-review.docx', import.meta.url));
 const richSource = () => readFileSync(new URL('./fixtures/native-docx/rich-review.docx', import.meta.url));
+const linkedSource = () => readFileSync(new URL('./fixtures/native-docx/linked-review.docx', import.meta.url));
+const citationsPart = 'word/_rels/comments.xml.rels';
+const citationURL = 'https://example.com/field-log?day=12&view=review#temperature';
 
 describe('native DOCX review comments', () => {
+  it('keeps a comment-local citation spanning multiple styled runs in Word and Writer', () => {
+    const imported = importDOCX(linkedSource(), labSchema);
+    const content = imported.comments[0]!.comments[0]!.content;
+    if (typeof content === 'string') throw new Error('Expected a structured comment.');
+    expect(content.content?.at(-1)?.content).toMatchObject([
+      { text: 'Source: ' },
+      { text: 'field ', marks: [{ type: 'link', attrs: { href: citationURL } }] },
+      { text: 'temperature log', marks: [{ type: 'strong' }, { type: 'link', attrs: { href: citationURL } }] },
+    ]);
+    const word = exportDOCX(imported.document, { comments: imported.comments });
+    const files = unzipSync(word.bytes);
+    expect(strFromU8(files[citationsPart]!)).toContain('Target="https://example.com/field-log?day=12&amp;view=review#temperature" TargetMode="External"');
+    expect(strFromU8(files['word/comments.xml']!).match(/<w:hyperlink /gu)).toHaveLength(1);
+    expect(strFromU8(files['word/_rels/document.xml.rels']!)).not.toContain('field-log');
+    expect(importDOCX(word.bytes, labSchema).comments).toEqual(imported.comments);
+    const writer = exportODT(imported.document, { comments: imported.comments });
+    const annotations = strFromU8(unzipSync(writer.bytes)['content.xml']!);
+    expect(annotations).toMatch(/>field <\/text:a><text:span [^>]+><text:a [^>]+>temperature log<\/text:a><\/text:span>/u);
+    expect(importODT(writer.bytes, labSchema).comments[0]?.comments[0]?.content).toEqual(content);
+    const unsupported = {
+      ...content, content: content.content?.map(block => ({ ...block, content: block.content?.map(node => ({
+        ...node, marks: node.marks?.map(mark => mark.type === 'link' ? { ...mark, attrs: { ...mark.attrs, href: '#local' } } : mark),
+      })) })),
+    };
+    const comments = imported.comments.map(thread => ({ ...thread, comments: [{ ...thread.comments[0]!, content: unsupported }] }));
+    const blocked = exportDOCX(imported.document, { comments });
+    expect(unzipSync(blocked.bytes)[citationsPart]).toBeUndefined();
+    expect(blocked.report.issues).toContainEqual(expect.objectContaining({ code: 'docx-comment-format-projected' }));
+    expect(JSON.stringify(importDOCX(blocked.bytes, labSchema).comments)).toContain('temperature log');
+  });
+
+  it('keeps labels for unavailable, ambiguous and disallowed comment-local relationships', () => {
+    const files = unzipSync(linkedSource());
+    const original = strFromU8(files[citationsPart]!);
+    const relationship = /<Relationship .*?\/>/u.exec(original)?.[0];
+    expect(relationship).toBeTruthy();
+    for (const changed of [
+      undefined,
+      original.replace(/Target="[^"]+"/u, 'Target="file:///opt/review.txt"'),
+      original.replace(' TargetMode="External"', ''),
+      original.replace('</Relationships>', `${relationship}</Relationships>`),
+    ]) {
+      if (changed === undefined) delete files[citationsPart];
+      else files[citationsPart] = strToU8(changed);
+      const imported = importDOCX(zipSync(files), labSchema);
+      expect(imported.report.issues).toContainEqual(expect.objectContaining({ code: 'docx-comment-format-projected' }));
+      const content = JSON.stringify(imported.comments[0]?.comments[0]?.content);
+      expect(content).toContain('temperature log');
+      expect(content).not.toContain('"link"');
+    }
+    files[citationsPart] = strToU8(original.replace(/Target="[^"]+"/u, 'Target="mailto:lab@example.com"'));
+    const mail = importDOCX(zipSync(files), labSchema);
+    expect(JSON.stringify(mail.comments[0]?.comments[0]?.content)).toContain('mailto:lab@example.com');
+
+    const docRelationships = 'word/_rels/document.xml.rels';
+    files[docRelationships] = strToU8(strFromU8(files[docRelationships]!).replace('Target="comments.xml"', 'Target="review/notes.xml"'));
+    files['word/review/notes.xml'] = files['word/comments.xml']!;
+    files['word/review/_rels/notes.xml.rels'] = strToU8(original);
+    delete files['word/comments.xml'];
+    delete files[citationsPart];
+    const moved = importDOCX(zipSync(files), labSchema);
+    expect(JSON.stringify(moved.comments[0]?.comments[0]?.content)).toContain(citationURL);
+  });
+
   it('retains common Word comment marks, paragraphs and line breaks on import and export', () => {
     const opened = importDOCX(richSource(), labSchema);
     const [thread] = opened.comments;

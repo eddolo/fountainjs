@@ -15,13 +15,21 @@ test('a researcher edits the actual Word paper and retains spacing through HTML 
 
 for (const [input, editorName] of [['docx', 'Word'], ['odt', 'Writer']] as const) {
   test(`reads a formatted ${editorName} comment and keeps it intact while editing and converting the paper`, async ({ page }, info) => {
+    const citationURL = 'https://example.com/field-log?day=12&view=review#temperature';
+    const citation = { name: 'field temperature log', exact: true };
+    let requests = 0;
+    await page.context().route(/^https:\/\/example\.com\/field-log\?/u, route => {
+      requests++;
+      return route.fulfill({ body: 'Field log', contentType: 'text/plain' });
+    });
     await page.goto('/conversion-lab.html');
-    await page.getByLabel('Choose documents').setInputFiles(resolve(`tests/fixtures/native-${input}/rich-review.${input}`));
-    const workspace = page.getByRole('region', { name: `Conversion workspace: rich-review.${input}`, exact: true });
+    await page.getByLabel('Choose documents').setInputFiles(resolve(`tests/fixtures/native-${input}/linked-review.${input}`));
+    const workspace = page.getByRole('region', { name: `Conversion workspace: linked-review.${input}`, exact: true });
     const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
     const thread = workspace.getByRole('region', { name: 'Thread by Mina Park' });
     await expect(thread.locator('strong u, u strong').filter({ hasText: 'the temperature log' })).toHaveText('the temperature log');
     await expect(thread.locator('em')).toHaveText('trip date');
+    await expect(thread.getByRole('link', citation)).toHaveAttribute('href', citationURL);
     const lineBreaks = input === 'docx' ? 1 : 0;
     await expect(thread.locator('p').filter({ hasText: 'Use the field copy.' }).locator('br')).toHaveCount(lineBreaks);
     await editor.locator('h1').first().click();
@@ -35,14 +43,24 @@ for (const [input, editorName] of [['docx', 'Word'], ['odt', 'Writer']] as const
       await workspace.getByLabel('Export format').selectOption(format);
       const download = page.waitForEvent('download');
       await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
-      await (await download).saveAs(info.outputPath(`rich-review.edited.${format}`));
+      await (await download).saveAs(info.outputPath(`linked-review.edited.${format}`));
       const reopened = workspace.getByRole('list', { name: `Reopened ${application} comments` });
       await expect(reopened.getByText(/Mina Park · “stayed cold”/)).toBeVisible();
       await expect(reopened.locator('strong u, u strong')).toHaveText('the temperature log');
       await expect(reopened.locator('em')).toHaveText('trip date');
+      await expect(reopened.getByRole('link', citation)).toHaveAttribute('href', citationURL);
       await expect(reopened.locator('p').filter({ hasText: 'Use the field copy.' }).locator('br')).toHaveCount(lineBreaks);
       await reopened.screenshot({ path: info.outputPath(`rich-comment-reopened-${format}.png`) });
     }
+    expect(requests).toBe(0);
+    const activate = page.waitForEvent('popup');
+    await thread.getByRole('link', citation).focus();
+    await page.keyboard.press('Enter');
+    const destination = await activate;
+    await destination.waitForURL(citationURL);
+    await expect(destination.locator('body')).toHaveText('Field log');
+    expect(requests).toBe(1);
+    await destination.close();
   });
 }
 
