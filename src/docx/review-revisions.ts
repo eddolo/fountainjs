@@ -1,6 +1,6 @@
 import { reviewDate } from '../comments/native-review';
 import type { Mark, Node, Schema } from '../core/schema';
-import { TRACKED_CHANGE_MARK, type TrackedChangeBase, type TrackedChangeRecord, type TrackedChangesUser } from '../tracked-changes/model';
+import { normalizeTrackedChangeList, TRACKED_CHANGE_MARK, TRACKED_NODE_ATTRIBUTE, type TrackedChangeBase, type TrackedChangeRecord, type TrackedChangesUser } from '../tracked-changes/model';
 import { nativeRevisionDateMissing, nativeRevisionIsDeletion, nativeTextRevision, renderNativeRevisionRuns } from '../tracked-changes/native-text';
 import type { DOCXIssue } from './index';
 import { xmlEscape } from './opc';
@@ -18,6 +18,7 @@ const word = (element: XMLElement) => {
 
 export interface WordTextRevision { readonly mark: Mark; readonly deleted: boolean }
 export interface WordFormattingRevision { readonly record: TrackedChangeRecord; readonly xml: (previous: string) => string }
+interface WordReviewRow { readonly element: XMLElement; readonly revision?: TrackedChangeRecord }
 
 /** Only text runs and independently anchored comments can participate in a
  * single decision. Preflight the entire range before importing deleted text. */
@@ -48,9 +49,39 @@ const formatChanges = new Set(['pPrChange', 'sectPrChange', 'tblPrChange', 'tblG
 
 export function hasWordStructuralRevisions(element: XMLElement, parent = '', grandparent = ''): boolean {
   const kind = word(element);
-  return formatChanges.has(kind) || (kind === 'ins' || kind === 'del') && (parent === 'rPr' || parent === 'trPr')
+  return formatChanges.has(kind) || (kind === 'ins' || kind === 'del') && parent === 'rPr'
     || kind === 'rPrChange' && grandparent !== 'r'
     || children(element).some(child => hasWordStructuralRevisions(child, kind, parent));
+}
+
+function sourceRowProperties(row: XMLElement): XMLElement[] {
+  return children(row).filter(child => word(child) === 'trPr').flatMap(children);
+}
+
+/** Dropping a row must leave a nonempty table and a complete common grid. A
+ * vertical merge couples decisions across rows and needs a different model. */
+function independentWordRows(rows: readonly XMLElement[]): boolean {
+  const widths = rows.map(row => {
+    if (sourceRowProperties(row).some(property => ['gridBefore', 'gridAfter'].includes(word(property)) && wordAttr(property, 'val') !== '0')) return 0;
+    let width = 0;
+    for (const cell of children(row).filter(child => word(child) === 'tc')) {
+      const properties = children(cell).filter(child => word(child) === 'tcPr').flatMap(children);
+      if (properties.some(property => ['vMerge', 'hMerge', 'cellIns', 'cellDel', 'cellMerge'].includes(word(property)))) return 0;
+      const span = properties.find(property => word(property) === 'gridSpan');
+      const columns = span ? Number(wordAttr(span, 'val')) : 1;
+      if (!Number.isSafeInteger(columns) || columns < 1) return 0;
+      width += columns;
+    }
+    return width;
+  });
+  return !!widths[0] && widths.every(width => width === widths[0]);
+}
+
+function independentModelRows(table: Node): boolean {
+  if (!table.content.some(row => !(row.attrs[TRACKED_NODE_ATTRIBUTE] as readonly unknown[] | undefined)?.length)) return false;
+  const widths = table.content.map(row => row.content.every(cell => Number(cell.attrs.rowspan ?? 1) === 1)
+    ? row.content.reduce((width, cell) => width + Number(cell.attrs.colspan ?? 1), 0) : 0);
+  return !!widths[0] && widths.every(width => width === widths[0]);
 }
 
 function nativeFormattingValue(element: XMLElement): unknown[] {
@@ -134,6 +165,22 @@ export function readWordTextRevisions(schema: Schema, issues: DOCXIssue[]) {
     return { id: `docx-revision-${count}`, user, createdAt: date || unknownDate, updatedAt: date || unknownDate };
   };
   return {
+    rows(rows: readonly XMLElement[], path: readonly number[], sourcePart?: string): WordReviewRow[] {
+      const markers = rows.map(row => sourceRowProperties(row).filter(property => word(property) === 'ins' || word(property) === 'del'));
+      const canReview = !sourcePart && schema.marks[TRACKED_CHANGE_MARK] && markers.some(mark => mark.length)
+        && markers.some(mark => !mark.length) && independentWordRows(rows);
+      return rows.flatMap((element, index) => {
+        const changes = markers[index]!;
+        if (!changes.length) return [{ element }];
+        const deleted = changes.some(change => word(change) === 'del');
+        const rowPath = [...path, index];
+        const metadata = canReview && changes.length === 1 ? base(changes[0]!, rowPath) : undefined;
+        if (metadata) return [{ element, revision: { ...metadata, component: deleted ? 'nodeDeletion' : 'nodeInsertion' } }];
+        issues.push({ code: 'docx-row-revision-projected', severity: 'warning', path: rowPath, sourcePart: sourcePart ?? 'word/document.xml',
+          message: 'A row revision outside the editable review profile was projected to the current table. Its original review decision remains in the source file.' });
+        return deleted ? [] : [{ element }];
+      });
+    },
     text(element: XMLElement, path: readonly number[]): WordTextRevision | undefined {
       const deleted = word(element) === 'del';
       if (!schema.marks[TRACKED_CHANGE_MARK] || !isTextRevision(element, deleted)) return;
@@ -162,18 +209,30 @@ export function readWordTextRevisions(schema: Schema, issues: DOCXIssue[]) {
 }
 
 export function writeWordRevisions(document: Node, issues: DOCXIssue[]) {
-  if (!document.type.schema.marks[TRACKED_CHANGE_MARK]) return;
   const records = new Map<string, TrackedChangeRecord>();
-  const unsupported = (): never => { throw new Error('Review pending structural or overlapping suggestions before exporting to Word. Only supported text and formatting edits in body paragraphs and headings can remain pending.'); };
+  const rowRecords = new Map<string, TrackedChangeRecord>();
+  const tables = new WeakMap<Node, boolean>();
+  const unsupported = (): never => { throw new Error('Review unsupported structural or overlapping suggestions before exporting to Word. Native review covers supported body text edits and independent table rows.'); };
   document.descendants((node, path, parent) => {
+    const inBody = !['page_header', 'page_footer', 'footnote_definition'].includes(document.content[path[0]!]?.type.name ?? '');
+    const rowChanges = node.type.name === 'table_row' ? node.attrs[TRACKED_NODE_ATTRIBUTE] : undefined;
+    if (rowChanges !== undefined) {
+      const [record, extra] = normalizeTrackedChangeList(rowChanges);
+      if (!record) return;
+      if (extra || !inBody || parent?.type.name !== 'table' || (record.component !== 'nodeInsertion' && record.component !== 'nodeDeletion')) return unsupported();
+      if (!tables.has(parent)) tables.set(parent, independentModelRows(parent));
+      if (!tables.get(parent)) unsupported();
+      rowRecords.set(path.join('.'), record);
+      return;
+    }
     const record = nativeTextRevision(node, unsupported, true);
     if (!record) return;
-    if (!node.text || !parent || (parent.type.name !== 'paragraph' && parent.type.name !== 'heading')
-      || ['page_header', 'page_footer', 'footnote_definition'].includes(document.content[path[0]!]?.type.name ?? '')) unsupported();
+    if (!node.text || !parent || (parent.type.name !== 'paragraph' && parent.type.name !== 'heading') || !inBody) unsupported();
     records.set(path.join('.'), record);
   });
-  if (!records.size) return;
+  if (!records.size && !rowRecords.size) return;
   const emittedPaths = new Set<string>();
+  const emittedRows = new Set<string>();
   const emittedIds = new Set<string>();
   let next = 0;
   const warn = (code: string, message: string) => {
@@ -189,6 +248,14 @@ export function writeWordRevisions(document: Node, issues: DOCXIssue[]) {
     return ` w:id="${next++}" w:author="${escaped(record.user.name)}"${date ? ` w:date="${date}"` : ''}`;
   };
   return {
+    row(path: readonly number[]) {
+      const key = path.join('.');
+      const record = rowRecords.get(key);
+      if (!record) return '';
+      if (emittedRows.has(key)) unsupported();
+      emittedRows.add(key);
+      return `<w:${record.component === 'nodeDeletion' ? 'del' : 'ins'}${revisionAttrs(record)}/>`;
+    },
     paragraph(node: Node, path: readonly number[], render: (inline: Node, index: number, deleted: boolean, formatting?: WordFormattingRevision) => string): string {
       const prefix = path.join('.');
       return renderNativeRevisionRuns(node.content, (_, index) => {
@@ -211,7 +278,7 @@ export function writeWordRevisions(document: Node, issues: DOCXIssue[]) {
       });
     },
     verify() {
-      if (emittedPaths.size !== records.size) unsupported();
+      if (emittedPaths.size !== records.size || emittedRows.size !== rowRecords.size) unsupported();
     },
   };
 }

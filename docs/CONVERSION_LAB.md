@@ -28,8 +28,8 @@ as author-labelled text in the original comment. See the
 Open a DOCX or ODT with tracked text edits and use **Review suggested edits** to
 accept or reject a change. Keep supported edits pending in DOCX, use ODT for
 supported dated edits, or save the Fountain review data in JSON.
-Supported Word run-formatting decisions stay pending in DOCX and JSON. Resolve
-them before exporting to ODT.
+Supported Word run-formatting and table row decisions stay pending in DOCX and
+JSON. Resolve them before exporting to ODT.
 Before choosing another export format, finish reviewing the pending changes.
 See the [Word profile](DOCX.md#tracked-text-edits) and [Writer profile](ODT.md#tracked-text-edits).
 

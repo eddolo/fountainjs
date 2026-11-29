@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Retain supported Word row additions and deletions as pending DOCX review decisions. Ordinary imports omit deleted rows.
 - Retain supported Word run-formatting revisions as pending DOCX review decisions, including the earlier marks for rejection.
 - Keep supported Word text insertions and deletions pending through DOCX and ODT review in the Conversion Lab.
 - Import and export attached Word range and point comments, including DOCX and ODT conversion in the Conversion Lab.

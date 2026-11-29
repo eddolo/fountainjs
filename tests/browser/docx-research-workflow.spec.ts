@@ -130,6 +130,42 @@ test('reviews native Word formatting, restores earlier marks and downloads the p
   await expect(preview.locator('[data-fountain-suggestion]')).toHaveText('sterile vials');
 });
 
+test('reviews native Word table rows and downloads the pending table after undo', async ({ page }, info) => {
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles(resolve('tests/fixtures/native-docx/row-review.docx'));
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: row-review.docx', exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  const review = workspace.getByRole('region', { name: 'Review suggested edits', exact: true });
+  const grid = editor.getByRole('table');
+  await expect(review.getByText('6 open suggestions')).toBeVisible();
+  await expect(grid.locator('tr.fountain-tracked-suggestion--structure')).toHaveCount(2);
+  const removed = review.getByRole('listitem').filter({ hasText: 'Structure' }).filter({ hasText: 'Retired inlet' });
+  await removed.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect(grid.getByRole('row')).toHaveCount(3);
+  await expect(grid.getByRole('cell', { name: 'Retired inlet' })).toHaveCount(0);
+  await expect(review.getByText('3 open suggestions')).toBeVisible();
+  await workspace.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(grid.getByRole('row')).toHaveCount(4);
+  await expect(review.getByText('6 open suggestions')).toBeVisible();
+  await editor.locator('p').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('Draft: ');
+  await expect(editor).toContainText('Draft: Sampling schedule');
+  await grid.screenshot({ path: info.outputPath('pending-row-review.png') });
+
+  const download = page.waitForEvent('download');
+  await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+  const path = info.outputPath('row-review.edited.docx');
+  await (await download).saveAs(path);
+  const body = strFromU8(unzipSync(await readFile(path))['word/document.xml']!);
+  expect(body).toMatch(/<w:trPr>(?:(?!<\/w:trPr>).)*<w:del w:id="\d+" w:author="Mina Park"[^>]*\/><\/w:trPr>/u);
+  expect(body).toMatch(/<w:trPr>(?:(?!<\/w:trPr>).)*<w:ins w:id="\d+" w:author="Mina Park"[^>]*\/><\/w:trPr>/u);
+  const preview = workspace.getByRole('textbox', { name: 'Reopened export preview', exact: true });
+  await expect(preview.getByRole('row')).toHaveCount(4);
+  await expect(preview).toContainText('Retired inlet');
+  await expect(preview).toContainText('Overflow inlet');
+});
+
 test('keeps native Word paragraph direction and alignment through editing and download', async ({ page }, info) => {
   const parts = [
     '<w:bidi/><w:ind w:left="600" w:right="200"/><w:jc w:val="start"/>',

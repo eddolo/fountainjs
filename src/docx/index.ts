@@ -36,7 +36,7 @@ import { createWordTableRegions, mergeWordTableProperties, WORD_TABLE_REGIONS } 
 import { rasterType } from './raster-type';
 import { readWordComments, writeWordComments, type WordCommentPoint } from './review-comments';
 import { hasWordStructuralRevisions, readWordTextRevisions, writeWordRevisions, type WordFormattingRevision, type WordTextRevision } from './review-revisions';
-import { TRACKED_CHANGE_MARK } from '../tracked-changes/model';
+import { TRACKED_CHANGE_MARK, TRACKED_NODE_ATTRIBUTE, type TrackedChangeRecord } from '../tracked-changes/model';
 import type { CommentThread } from '../comments';
 import type { PageFieldKind } from '../pages/templates';
 export type { DOCXMathExpression } from './math';
@@ -1167,7 +1167,8 @@ function parseBlocks(container: XMLElement, schema: Schema, media: ImportMediaCo
         } else paragraphs.push(parsed);
       } else if (name === 'tbl') {
         flush();
-        blocks.push(parseTable(item, schema, media, numbering, issues, currentPath));
+        const table = parseTable(item, schema, media, numbering, issues, currentPath);
+        if (table) blocks.push(table);
       } else if (name === 'sdt') {
         const control = structuralControl(item);
         if (control?.tag === CHART_GROUP) {
@@ -1316,7 +1317,7 @@ function readCellWidths(
   return width ? [width] : null;
 }
 
-function parseTable(element: XMLElement, schema: Schema, media: ImportMediaContext, numbering: ReadonlyMap<string, NumberingLevel>, issues: DOCXIssue[], path: readonly number[]): FountainNode {
+function parseTable(element: XMLElement, schema: Schema, media: ImportMediaContext, numbering: ReadonlyMap<string, NumberingLevel>, issues: DOCXIssue[], path: readonly number[]): FountainNode | undefined {
   interface MutableCell { content: FountainNode[]; colspan: number; rowspan: number; scope?: string; continuation: boolean; background: string; colwidth: readonly number[] | null; appearance?: TableAppearance }
   const directProperties = wordStyleChild(element, 'tblPr');
   const warnAppearance = (code: string, message: string) => issues.push({ code, severity: 'warning' as const, message, path });
@@ -1364,7 +1365,10 @@ function parseTable(element: XMLElement, schema: Schema, media: ImportMediaConte
     });
   }
   const grid = readTableGrid(element, issues, path);
-  const sourceRows = elements(element, 'tr');
+  const originalRows = elements(element, 'tr');
+  const reviewRows = media.textRevisions?.rows(originalRows, path, media.sourcePart);
+  const sourceRows = reviewRows ? reviewRows.map(row => row.element) : originalRows;
+  if (originalRows.length && !sourceRows.length) return undefined;
   // Resolve region positions from the source's grid, not flattened cell indexes.
   const sourceSpan = (cell: XMLElement) => Math.max(1, Number(wordStyleReference(wordStyleChild(cell, 'tcPr'), 'gridSpan') ?? 1) || 1);
   let conditionalWidth = grid.length;
@@ -1372,7 +1376,7 @@ function parseTable(element: XMLElement, schema: Schema, media: ImportMediaConte
   const hasConditions = Boolean(inherited?.regions.size || inherited?.regionalText.size);
   const baseText = readWordTableText(inherited?.text, warnAppearance);
   const rows: MutableCell[][] = [];
-  const rowAttrs: Array<{ repeatHeader?: boolean; keepTogether?: boolean; rowHeight?: TableRowHeight }> = [];
+  const rowAttrs: Array<{ repeatHeader?: boolean; keepTogether?: boolean; rowHeight?: TableRowHeight; [TRACKED_NODE_ATTRIBUTE]?: readonly TrackedChangeRecord[] }> = [];
   const rowSpec = schema.nodes.table_row?.spec.attrs;
   let leadingRepeat = true;
   const active = new Map<number, MutableCell>();
@@ -1414,6 +1418,8 @@ function parseTable(element: XMLElement, schema: Schema, media: ImportMediaConte
     const headerValue = header && wordPageAttribute(header, 'val');
     const rowHeader = Boolean(header) && (headerValue === undefined || ['1', 'true', 'on'].includes(headerValue));
     const attrs: typeof rowAttrs[number] = rowSpec?.repeatHeader ? { repeatHeader: rowHeader } : {};
+    const revision = reviewRows?.[rowIndex]?.revision;
+    if (revision) attrs[TRACKED_NODE_ATTRIBUTE] = [revision];
     rowAttrs.push(attrs);
     const cantSplit = readWordTableProperty([offsetProperties, inherited?.row], 'cantSplit', warnRow);
     if (cantSplit) {
@@ -2657,6 +2663,7 @@ function tableXML(node: FountainNode, context: ExportContext, path: readonly num
   let leadingRepeat = true;
   const rows = node.content.map((row, rowIndex) => {
     reportDirectionLoss(row, context, [...path, rowIndex]);
+    const revision = context.sourcePart === 'word/document.xml' ? context.revisions?.row([...path, rowIndex]) ?? '' : '';
     const pending = [...(continuations.get(rowIndex) ?? [])].sort((left, right) => left.column - right.column);
     let continuationIndex = 0;
     let sourceIndex = 0;
@@ -2718,7 +2725,7 @@ function tableXML(node: FountainNode, context: ExportContext, path: readonly num
     const heightXML = isTableRowHeight(height) ? `<w:trHeight w:val="${height.twips}" w:hRule="${height.rule}"/>` : '';
     const keepTogether = row.attrs.keepTogether;
     const cantSplit = typeof keepTogether === 'boolean' ? `<w:cantSplit${keepTogether ? '' : ' w:val="false"'}/>` : '';
-    const rowProperties = `<w:trPr>${cantSplit}${heightXML}<w:tblHeader${repeats ? '' : ' w:val="false"'}/></w:trPr>`;
+    const rowProperties = `<w:trPr>${cantSplit}${heightXML}<w:tblHeader${repeats ? '' : ' w:val="false"'}/>${revision}</w:trPr>`;
     return `<w:tr>${rowProperties}${cells.join('')}</w:tr>`;
   }).join('');
   const grid = `<w:tblGrid>${columnTwips.map(width => `<w:gridCol w:w="${width}"/>`).join('')}</w:tblGrid>`;

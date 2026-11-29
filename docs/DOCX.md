@@ -45,8 +45,8 @@ an attached Word comment before exporting the affected range.
 
 A schema without tracked changes still imports the current text of supported
 inline edits, with warnings. Moves are projected to their destination. Nested
-or complex revisions, changes to paragraph marks, table structure and non-body
-stories remain outside native review fidelity.
+or complex revisions, changes to paragraph marks and non-body stories remain
+outside native review fidelity.
 
 The [DOCX revision fixture](../tests/fixtures/native-docx/sample-revisions.docx)
 was saved by LibreOffice with one bold insertion and one deletion. The browser
@@ -74,6 +74,26 @@ authored in LibreOffice. It tracks the addition of bold to an italic phrase.
 Both Fountain and LibreOffice verify that rejection removes bold while keeping
 italic. Word export writes the complete previous property set as a native
 run-formatting revision. [Open XML run properties change](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.runpropertieschange).
+
+### Row insertions and deletions
+
+Body tables with a common grid, independent rows, and at least one unchanged
+row can keep native row insertions and deletions pending in DOCX. These appear
+as **Structure** suggestions in the Conversion Lab. Accepting a deletion or
+rejecting an insertion removes that row. Undo restores the row and its review
+state. If Word also marked the text of individual cells, those decisions remain
+separate while their row exists. [Open XML table row revisions](https://learn.microsoft.com/en-us/office/open-xml/word/how-to-accept-all-revisions-in-a-word-processing-document).
+
+A schema without review support opens the current table and omits deleted
+rows. The same fallback applies with a conversion issue when vertical merges,
+cell structure changes, grid offsets, or a lack of any stable row prevent
+independent review. A table with every row deleted is omitted in that view.
+Resolve row suggestions before ODT export or keep them in DOCX or Fountain JSON.
+
+The native fixture tracks the replacement of one sampling station with another.
+The browser accepts the row deletion, undoes it, edits the title, and downloads
+the pending table. LibreOffice saves and reopens both the accepted and rejected
+tables. [Tracked rows fixture](../tests/fixtures/native-docx/row-review.docx).
 
 ## Editable charts
 
