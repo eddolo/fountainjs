@@ -25,6 +25,7 @@ export function labReportIssues(issues: readonly LabIssue[], includeSourcePaths:
 export const labPolicy = 'starter-kit-pages-v2; markdown-inert-html; bounded-html-docx; json-depth64-nodes20000';
 export type LabImportOptions = {
   readonly preserveHTMLStructure?: boolean;
+  readonly epubNavigation?: boolean;
   readonly commonMarkText?: boolean;
   readonly retainBlockedAutolinks?: boolean;
   readonly commonMarkSourceReview?: boolean;
@@ -37,18 +38,21 @@ export function createLabContext(options: LabImportOptions = {}) {
   const preserveHTMLStructure = commonMarkSourceReview || options.preserveHTMLStructure === true;
   const settings = Object.freeze({
     preserveHTMLStructure,
+    epubNavigation: options.epubNavigation === true,
     commonMarkText: commonMarkSourceReview || options.commonMarkText === true,
     retainBlockedAutolinks: commonMarkSourceReview || preserveHTMLStructure && options.retainBlockedAutolinks === true,
     commonMarkSourceReview,
   });
   const kit = composeExtensions([...StarterKit.extensions, PagesExtension, BarChartExtension, createMathExtension({
     renderer: createKaTeXRenderer(katex, { maxExpand: 1000, maxSize: 20 }),
-  }), ...(settings.preserveHTMLStructure ? [HTMLContainerExtension, HTMLCommentExtension, HTMLFlowExtension, HTMLAnchorExtension] : []),
+  }), ...(settings.preserveHTMLStructure ? [HTMLContainerExtension, HTMLCommentExtension, HTMLFlowExtension] : []),
+  ...(settings.preserveHTMLStructure || settings.epubNavigation ? [HTMLAnchorExtension] : []),
   ...(settings.retainBlockedAutolinks ? [createInertHTMLAnchorExtension()] : []),
   ...(commonMarkSourceReview ? [createHTMLSourceEmptyBodyExtension(), createHTMLSourceEOFExtension(),
     createInertHTMLRawTextExtension({ tags: ['script', 'style', 'textarea'] })] : [])]);
   const policy = (settings.preserveHTMLStructure ? 'starter-kit-pages-html-structure-v1; markdown-document-html; bounded-html-docx; json-depth64-nodes20000' : labPolicy)
     + '; table-backed-bar-charts-v1'
+    + (settings.epubNavigation ? '; epub-navigation' : '')
     + (settings.retainBlockedAutolinks ? '; blocked-autolinks-inert' : '')
     + (commonMarkSourceReview ? '; markdown-source-review-v1' : '');
   return Object.freeze({ options: settings, kit, schema: new Schema(kit.schema),

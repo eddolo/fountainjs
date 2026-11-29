@@ -55,9 +55,9 @@ export const chapterSource = {
 };
 
 export function makeEPUB({
-  layout = '', extraMarkup = '', encrypted = false, firstImage = makeDischargeChart(),
+  layout = '', extraMarkup = '', extraMethodMarkup = '', encrypted = false, firstImage = makeDischargeChart(),
   mime = 'application/epub+zip',
-}: { layout?: string; extraMarkup?: string; encrypted?: boolean; firstImage?: Uint8Array; mime?: string } = {}): Uint8Array {
+}: { layout?: string; extraMarkup?: string; extraMethodMarkup?: string; encrypted?: boolean; firstImage?: Uint8Array; mime?: string } = {}): Uint8Array {
   const xhtml = (title: string, body: string) => strToU8(`<?xml version="1.0" encoding="UTF-8"?>
     <!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="en" xml:lang="en">
     <head><title>${title}</title></head><body>${body}</body></html>`);
@@ -83,7 +83,7 @@ export function makeEPUB({
         <spine><itemref idref="observations"/><itemref idref="method"/></spine>
       </package>`),
     [firstChapter]: xhtml('Observations', chapterSource[firstChapter] + extraMarkup),
-    [secondChapter]: xhtml('Method', chapterSource[secondChapter]),
+    [secondChapter]: xhtml('Method', chapterSource[secondChapter] + extraMethodMarkup),
     [imagePath]: firstImage,
     'OEBPS/nav.xhtml': xhtml('Contents', '<nav epub:type="toc"><h1>Contents</h1><ol><li><a href="Text/observations.xhtml">Observations</a></li><li><a href="Text/method.xhtml">Sampling method</a></li></ol></nav>'),
     ...(encrypted ? { 'META-INF/encryption.xml': strToU8('<encryption/>') } : {}),

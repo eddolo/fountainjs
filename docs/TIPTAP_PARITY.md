@@ -958,8 +958,8 @@ source-data profile matches all 652 CommonMark body examples, with separate
 exact-source checks. Safe HTML keeps blocked destinations inactive. DOCX/PDF
 have bounded supported workflows. Reflowable EPUB has a local import and export
 profile with reading-order XHTML, packaged raster images, heading navigation,
-and editable supported MathML with native export. Original book structure and
-ODT remain open. [EPUB](EPUB.md).
+supported links between imported chapters, and editable MathML with native
+export. Original book structure and ODT remain open. [EPUB](EPUB.md).
 [Markdown source policy](MARKDOWN_SOURCE.md).
 
 The local `2e10151a` release check passes all 5,226 source tests in 322 files,

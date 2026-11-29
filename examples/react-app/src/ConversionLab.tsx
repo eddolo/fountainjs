@@ -36,7 +36,15 @@ function download(data: BlobPart, name: string, type = 'application/octet-stream
 }
 function Preview({ document, context }: { document: Node; context: LabContext }) {
   const editor = useFountain({ schema: context.kit.schema, content: document.toJSON(), plugins: [diagramPlugin, bpmnPlugin], editable: false });
-  return <FountainEditor editor={editor} ariaLabel="Reopened export preview" />;
+  const preview = <FountainEditor editor={editor} ariaLabel="Reopened export preview" />;
+  if (!context.options.epubNavigation) return preview;
+  return <div onClickCapture={event => {
+    const href = event.target instanceof Element ? event.target.closest('a[href]')?.getAttribute('href') : undefined;
+    if (!href || !/^#epub-bookmark-[1-9]\d{0,5}$/u.test(href)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.querySelector(`[id="${href.slice(1)}"]`)?.scrollIntoView({ block: 'nearest' });
+  }}>{preview}</div>;
 }
 function IssueList({ issues }: { issues: readonly LabIssue[] }) {
   return <ul>{issues.map((issue, index) => <li key={index}><code>{issue.code}{issue.type && ` · ${issue.type}`}</code> — {issue.message}{issue.path !== undefined && <> Document path: <code>{issue.path.length ? issue.path.join('.') : 'root'}</code>.</>}{issue.sourcePart && <> Source part: <code>{issue.sourcePart}</code>.</>}</li>)}</ul>;
@@ -318,12 +326,14 @@ export function ConversionLab() {
     try {
       const context = createLabContext({ preserveHTMLStructure, commonMarkText, retainBlockedAutolinks });
       const sourceReviewContext = commonMarkSourceReview ? createLabContext({ commonMarkSourceReview }) : context;
+      let epubContext: LabContext | undefined;
       for (const file of files) {
         const entry: Entry = { id: crypto.randomUUID(), file, context };
         try {
           entry.format = detectLabFormat(file.name);
           const archive = isLabArchive(entry.format);
-          if (!archive) entry.context = sourceReviewContext;
+          if (entry.format === 'epub') entry.context = epubContext ??= createLabContext({ ...context.options, epubNavigation: true });
+          else if (!archive) entry.context = sourceReviewContext;
           if (file.size > labFileLimit(entry.format)) throw new Error(labFileLimitMessage);
           const bytes = new Uint8Array(await file.arrayBuffer());
           entry.result = importLab(bytes, entry.format, entry.context);

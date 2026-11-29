@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep supported EPUB chapter links clickable in the Conversion Lab preview and reading export, with warnings for unresolved destinations.
 - Import supported native EPUB MathML as editable inline and block equations, and export validated semantic math as offline MathML with the original TeX.
 - Export a reflowable EPUB with a heading-based contents list and packaged raster images. The Conversion Lab can reopen the generated book and report unsupported content.
 - Import reflowable EPUB through the optional DOM-free `fountainjs-editor/epub` entry or the Conversion Lab. Keep the linear chapter order and supported embedded raster images, report omissions, and download the untouched original.

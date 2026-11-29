@@ -8,6 +8,7 @@ import { rasterType } from '../docx/raster-type';
 import { ServerHTMLImporter } from '../html/server';
 import { CONTAINER, DC, MAX_ARCHIVE_BYTES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MIME, OPF } from './profile';
 import { MATHML, mathAttribute, readEPUBMath } from './math';
+import { collectEPUBNavigation } from './navigation';
 
 export { exportEPUB, type EPUBExportOptions, type EPUBExportResult } from './export';
 
@@ -119,17 +120,23 @@ function imageDataURL({ bytes, mime }: Image): string {
   return `data:${mime};base64,${pieces.join('')}`;
 }
 
+function chapterBody(html: string): DefaultTreeAdapterTypes.Element | undefined {
+  const tree = parse(html, { scriptingEnabled: false });
+  const root = tree.childNodes.find(node => 'tagName' in node && node.tagName === 'html');
+  if (!root || !('tagName' in root)) return;
+  const body = root.childNodes.find(node => 'tagName' in node && node.tagName === 'body');
+  return body && 'tagName' in body ? body : undefined;
+}
+
 function prepareChapter(
-  html: string,
+  body: DefaultTreeAdapterTypes.Element | undefined,
   schema: Schema,
   readImages: (sources: ReadonlySet<string>) => (source: string) => string | undefined,
   issue: (code: string, message: string) => void,
+  chapter: string,
+  navigation?: ReturnType<typeof collectEPUBNavigation>,
 ): string {
-  const tree = parse(html, { scriptingEnabled: false });
-  const element = tree.childNodes.find(node => 'tagName' in node && node.tagName === 'html');
-  if (!element || !('tagName' in element)) return '';
-  const body = element.childNodes.find(node => 'tagName' in node && node.tagName === 'body');
-  if (!body || !('tagName' in body)) return '';
+  if (!body) return '';
   const sources = new Set<string>();
   const pending = [body];
   for (let node = pending.pop(); node; node = pending.pop()) {
@@ -191,9 +198,16 @@ function prepareChapter(
         if (attr('srcset')) issue('epub-responsive-image-omitted', 'The primary image was retained. Alternate image candidates were omitted.');
       }
       const href = node.tagName === 'a' ? attr('href') : undefined;
-      if (href && !/^(?:https?:\/\/|mailto:)/i.test(href.value)) {
-        node.attrs = node.attrs.filter(value => value !== href);
-        issue('epub-package-link-omitted', 'An internal or unsupported chapter link was made inactive. Its label remains.');
+      if (href && !/^(?:https?:\/\/|mailto:)/i.test(href.value.trim())) {
+        const id = navigation?.link(chapter, href.value.trim());
+        if (id) {
+          href.value = `#${id}`;
+          node.attrs = node.attrs.filter(value => value.name !== 'target' && value.name !== 'data-fountain-html-href');
+          node.attrs.push({ name: 'target', value: '_self' });
+        } else {
+          node.attrs = node.attrs.filter(value => value !== href && value.name !== 'data-fountain-html-href');
+          issue('epub-package-link-omitted', 'An internal or unsupported chapter link was made inactive. Its label remains.');
+        }
       }
       if (node.attrs.some(value => value.prefix === 'epub' || value.name.startsWith('epub:'))) {
         issue('epub-content-role-omitted', 'EPUB-specific content roles require separate verification.');
@@ -211,11 +225,13 @@ function prepareChapter(
       return [node];
     });
   };
-  const head = element.childNodes.find(node => 'tagName' in node && node.tagName === 'head');
+  const root = body.parentNode;
+  const head = root?.childNodes.find(node => 'tagName' in node && node.tagName === 'head');
   if (head && 'tagName' in head && head.childNodes.some(node => 'tagName' in node && excluded.has(node.tagName))) {
     issue('epub-chapter-head-omitted', 'Chapter styles, scripts and linked resources in the head were not applied.');
   }
   filter(body, 0, false);
+  navigation?.mark(chapter, body);
   return serialize(body);
 }
 
@@ -250,7 +266,7 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
     seenIssues.add(key);
     issues.push(Object.freeze({ code, message, sourcePart }));
   };
-  report('epub-reflow-projection', 'The editable document follows the linear spine. Original navigation, stylesheets and page appearance remain in the source EPUB.', packagePath);
+  report('epub-reflow-projection', 'The editable document follows the linear spine. The original contents list, stylesheets and page appearance remain in the source EPUB.', packagePath);
   if (packagePaths.length > 1) report('epub-other-rendition-omitted', 'Only the first publication rendition was imported.', packagePath);
   const items = new Map<string, { path?: string; mime?: string }>();
   for (const item of children(manifest, OPF, 'item')) {
@@ -278,6 +294,14 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
   }
   if (!chapters.length) throw new Error('EPUB has no supported linear XHTML chapters.');
   archive.read(new Set(chapters));
+  const readBody = (chapter: string) => {
+    const bytes = archive.get(chapter);
+    if (!bytes) throw new Error('A linear EPUB chapter is missing from the archive.');
+    if (bytes.length > MAX_CHAPTER_BYTES) throw new RangeError('An EPUB chapter exceeds 1 MiB.');
+    return chapterBody(decoder.decode(bytes));
+  };
+  const navigation = schema.nodes.html_anchor && schema.marks.link
+    ? collectEPUBNavigation(chapters, readBody, partPath) : undefined;
   const images = new Map([...items.values()].filter(item => item.path && /^image\/(png|jpeg|gif|webp)$/.test(item.mime ?? ''))
     .map(item => [item.path!, item.mime!]));
   const assetKeys = new Map<string, string | undefined>();
@@ -293,12 +317,9 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
     if (projectedImageBytes > MAX_EXPANDED_BYTES) throw new RangeError('EPUB exceeds the 24 MiB placed-image limit.');
     return result.withAttrs({ ...result.attrs, src: asset.source });
   };
-  const blocks: Node[] = [];
+  const projectedChapters: { path: string; nodes: Node[] }[] = [];
   for (const chapter of chapters) {
-    const bytes = archive.get(chapter);
-    if (!bytes) throw new Error('A linear EPUB chapter is missing from the archive.');
-    if (bytes.length > MAX_CHAPTER_BYTES) throw new RangeError('An EPUB chapter exceeds 1 MiB.');
-    const html = prepareChapter(decoder.decode(bytes), schema, sources => {
+    const html = prepareChapter(readBody(chapter), schema, sources => {
       const paths = new Map<string, string>();
       const wanted = new Set<string>();
       for (const source of sources) {
@@ -323,11 +344,13 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
         const path = paths.get(source);
         return path === undefined ? undefined : assetKeys.get(path);
       };
-    }, (code, message) => report(code, message, chapter));
+    }, (code, message) => report(code, message, chapter), chapter, navigation);
     const parsed = ServerHTMLImporter.parseFragmentWithReport(html, schema, { maxInputBytes: 2 * MAX_CHAPTER_BYTES });
     for (const issue of parsed.issues) report(issue.code, issue.message, chapter);
-    blocks.push(...parsed.nodes.map(restoreImages));
+    projectedChapters.push({ path: chapter, nodes: parsed.nodes.map(restoreImages) });
   }
+  const blocks = navigation?.retainResolved(projectedChapters, chapter => (code, message) => report(code, message, chapter))
+    ?? projectedChapters.flatMap(chapter => chapter.nodes);
   const document = schema.topNodeType.create({}, blocks.length ? blocks : [schema.node('paragraph', {}, [schema.text('')])]);
   schema.validate(document);
   return Object.freeze({

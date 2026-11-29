@@ -29,8 +29,11 @@ test('reads, edits and exports the chapters and embedded chart of a real EPUB fi
   });
   const workspace = page.getByRole('region', { name: 'Conversion workspace: creek-discharge.epub', exact: true });
   const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
-  await expect(workspace.getByText('epub-package-link-omitted', { exact: true })).toBeVisible();
+  await expect(workspace.getByText('epub-package-link-omitted', { exact: true })).toHaveCount(0);
   await expect(editor.locator('h1,h2')).toHaveText(['Creek discharge observations', 'Sampling method']);
+  const internal = editor.getByRole('link', { name: 'sampling method', exact: true });
+  await expect(internal).toHaveAttribute('href', /^#epub-bookmark-\d+$/);
+  const destination = (await internal.getAttribute('href'))!;
   await expect(editor.locator('p').filter({ hasText: 'Read the sampling method' }))
     .toHaveJSProperty('textContent', 'Read the sampling method or see the USGS reference.');
   const importedImage = editor.getByRole('img', { name: chartAlt });
@@ -61,6 +64,11 @@ test('reads, edits and exports the chapters and embedded chart of a real EPUB fi
   await reopenedImage.scrollIntoViewIfNeeded();
   await expect(reopenedImage).toHaveJSProperty('naturalWidth', 320);
   await expect(preview).toContainText('Checked by Mina.');
+  const reopenedLink = preview.getByRole('link', { name: 'sampling method', exact: true });
+  await expect(reopenedLink).toHaveAttribute('href', destination);
+  await reopenedLink.press('Enter');
+  await expect(preview.getByRole('heading', { name: 'Sampling method', exact: true })).toBeInViewport();
+  expect(new URL(page.url()).hash).toBe('');
   await preview.screenshot({ path: info.outputPath('03-reopened-export.png') });
 
   const output = unzipSync(await readFile(exportPath));
@@ -72,6 +80,9 @@ test('reads, edits and exports the chapters and embedded chart of a real EPUB fi
   await expect(page.locator(':target')).toHaveText('Sampling method');
   await expect(page.getByText('The readings are ready for review. Checked by Mina.')).toBeVisible();
   await expect(page.getByRole('img', { name: chartAlt })).toHaveJSProperty('naturalWidth', 320);
+  await page.getByRole('link', { name: 'sampling method', exact: true }).click();
+  await expect(page).toHaveURL(url => url.hash === destination);
+  await expect(page.locator('h2:has(:target)')).toHaveText('Sampling method');
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: info.outputPath('04-downloaded-epub.png'), fullPage: true });
 });

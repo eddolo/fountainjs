@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { strFromU8, unzipSync, zipSync } from 'fflate';
-import { labImages, labSchema, detectLabFormat, exportLab, importLab } from '../examples/react-app/src/conversion-lab';
+import { createLabContext, labImages, labSchema, detectLabFormat, exportLab, importLab } from '../examples/react-app/src/conversion-lab';
 import { exportEPUB, importEPUB } from 'fountainjs-editor/epub';
 import { chartAlt, firstChapter, imagePath, makeEPUB, nativeMath, secondChapter } from './fixtures/epub-fixture';
 
@@ -148,5 +148,61 @@ describe('reflowable EPUB export', () => {
     expect(body).not.toMatch(/https:\/\/example\.invalid|href="\/account"/);
     expect(result.issues.map(issue => issue.code)).toEqual(expect.arrayContaining(['epub-image-omitted', 'epub-link-omitted']));
     expect(importEPUB(result.bytes, labSchema).document.textContent).toContain('Quarterly chart');
+  });
+});
+
+describe('EPUB internal navigation with the optional HTML anchor schema', () => {
+  const context = createLabContext({ epubNavigation: true });
+
+  it('preserves forward and backward links, percent-encoded fragments, and repeated IDs in separate chapters', () => {
+    const book = makeEPUB({
+      extraMarkup: '<p id="procedure">Local observation.</p><p><a href="#procedure">Observations detail</a> '
+        + '<a href="method.xhtml">Start of method</a> <a href="method.xhtml#fran%C3%A7ais">French notes</a> '
+        + '<a href="method.xhtml#old-note">Named bookmark</a></p>',
+      extraMethodMarkup: '<p><em id="français">Translated note</em>. <a href="observations.xhtml#procedure">Return to observations</a></p>'
+        + '<p><a name="old-note" style="color:black"></a>Archived note.</p>',
+    });
+    const imported = importEPUB(book, context.schema);
+    expect(imported.issues.map(issue => issue.code)).not.toContain('epub-package-link-omitted');
+    const exportFrom = (document: typeof imported.document) => exportLab(document, 'epub', undefined, context, { epubMetadata: imported.metadata });
+    const exportBytes = exportFrom(imported.document).bytes;
+    const chapter = strFromU8(unzipSync(exportBytes)['EPUB/book.xhtml']!);
+    const destination = (label: string) => new RegExp(`<a[^>]+href="#(epub-bookmark-\\d+)"[^>]*>${label}</a>`).exec(chapter)?.[1];
+    const method = destination('sampling method');
+    const local = destination('Observations detail');
+    const start = destination('Start of method');
+    const translation = destination('French notes');
+    const named = destination('Named bookmark');
+    expect(method).toBeDefined();
+    expect(local).toBeDefined();
+    expect(start).toBeDefined();
+    expect(translation).toBeDefined();
+    expect(named).toBeDefined();
+    expect(new Set([method, local, start, translation, named]).size).toBe(5);
+    expect(destination('Return to observations')).toBe(local);
+    expect(chapter).toMatch(new RegExp(`<h2[^>]*>(?:<a id="[^"]+"></a>)*<a id="${method}"></a>(?:<a id="[^"]+"></a>)*Sampling method</h2>`));
+    expect(chapter).toContain(`<a id="${local}"></a>Local observation.`);
+    expect(chapter).toContain(`<a id="${translation}"></a><em>Translated note</em>`);
+    expect(chapter).toContain(`<a id="${named}"></a>Archived note.`);
+    const reopened = importEPUB(exportBytes, context.schema);
+    const after = strFromU8(unzipSync(exportFrom(reopened.document).bytes)['EPUB/book.xhtml']!);
+    for (const target of [method, local, start, translation, named]) {
+      expect(after).toContain(`href="#${target}"`);
+      expect(after).toContain(`id="${target}"`);
+    }
+  });
+
+  it('makes missing, omitted-media and escaping targets inactive', () => {
+    const book = makeEPUB({ extraMarkup: '<p><a href="method.xhtml#missing">Missing</a> <a href="#video">Video</a>'
+      + ' <a href="../../../outside.xhtml#foo">Outside</a> <a href="#bad%E0">Malformed</a></p>'
+      + '<video id="video" src="movie.mp4"></video>' });
+    const imported = importEPUB(book, context.schema);
+    expect(imported.issues).toContainEqual(expect.objectContaining({ code: 'epub-package-link-omitted', sourcePart: firstChapter }));
+    const xhtml = strFromU8(unzipSync(exportEPUB(imported.document, imported.metadata).bytes)['EPUB/book.xhtml']!);
+    for (const label of ['Missing', 'Video', 'Outside', 'Malformed']) {
+      expect(xhtml).toContain(label);
+      expect(xhtml).not.toMatch(new RegExp(`<a[^>]*href=[^>]+>${label}</a>`));
+    }
+    expect(xhtml).not.toContain('outside.xhtml');
   });
 });

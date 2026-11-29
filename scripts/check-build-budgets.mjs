@@ -89,8 +89,8 @@ const limits = Object.freeze({
   // Retain all independent semantic, CSS, runtime and heap gates.
   'dist/docx.js': 210.75 * kibibyte,
   'dist/docx.cjs': 173 * kibibyte,
-  'dist/epub.js': 26.25 * kibibyte,
-  'dist/epub.cjs': 24 * kibibyte,
+  'dist/epub.js': 30 * kibibyte,
+  'dist/epub.cjs': 27.25 * kibibyte,
   // Complete strict HTML5 character-reference decoding is shared by Markdown
   // and the already bundled server HTML parser. Track that transitive cost
   // explicitly so entry-file sizes cannot hide it.
@@ -616,7 +616,8 @@ const limits = Object.freeze({
   // The optional EPUB importer and shared codec chunks measure 1,752,019 ESM bytes.
   // EPUB export brings shared and optional ESM output to 1,761,248 bytes.
   // The optional EPUB MathML projection brings this to 1,769,578 bytes.
-  'all ESM runtime code': 1728.25 * kibibyte,
+  // EPUB chapter links bring shared and optional ESM output to 1,773,499 bytes.
+  'all ESM runtime code': 1732.25 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -771,7 +772,8 @@ const limits = Object.freeze({
   // The optional EPUB importer and shared codec chunks measure 1,531,010 CommonJS bytes.
   // EPUB export brings shared and optional CommonJS output to 1,539,935 bytes.
   // The optional EPUB MathML projection brings this to 1,547,687 bytes.
-  'all CommonJS runtime code': 1511.75 * kibibyte,
+  // EPUB chapter links bring shared and optional CommonJS output to 1,551,072 bytes.
+  'all CommonJS runtime code': 1515 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });
