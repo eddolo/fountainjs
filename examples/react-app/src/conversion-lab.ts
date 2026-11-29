@@ -171,7 +171,7 @@ export function exportLab(
   if (format === 'bpmn') return { bytes: new TextEncoder().encode(exportBpmnSource(document)), extension: 'bpmn', mime: 'application/xml', issues: [] };
   if (document.type.schema !== context.schema) document = context.schema.nodeFromJSON(document.toJSON());
   if (format === 'epub') {
-    const result = exportEPUB(document, epubMetadata);
+    const result = exportEPUB(document, { resolveMath: compileTeXForDOCX, ...epubMetadata });
     return { bytes: result.bytes, extension: 'epub', mime: 'application/epub+zip', issues: [...result.issues] };
   }
   if (format === 'docx') {

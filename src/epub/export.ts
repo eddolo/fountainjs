@@ -1,10 +1,12 @@
 import { strToU8, zipSync, type Zippable } from 'fflate';
 import { parseFragment, type DefaultTreeAdapterTypes as HTML } from 'parse5';
 import { HTMLExporter } from '../core/exporters/html-exporter';
+import { isMathExpression, parseMathExpressionJSON, type MathExpression } from '../core/math-expression';
 import type { Node } from '../core/schema';
 import { isSafeURL } from '../core/url';
 import { xmlEscape } from '../docx/opc';
 import { rasterType } from '../docx/raster-type';
+import { writeEPUBMath } from './math';
 import { CONTAINER, DC, MAX_ARCHIVE_BYTES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MIME, OPF } from './profile';
 
 export interface EPUBExportOptions {
@@ -12,6 +14,8 @@ export interface EPUBExportOptions {
   readonly language?: string;
   readonly identifier?: string;
   readonly modified?: Date;
+  /** Optional host compiler for TeX equations that do not carry a semantic tree. */
+  readonly resolveMath?: (latex: string, display: boolean) => MathExpression;
 }
 
 export interface EPUBExportResult {
@@ -126,6 +130,9 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
   if (!/^\d{4}-/.test(modified)) throw new RangeError('EPUB modified date needs a four-digit year.');
   const assets = new Map<string, { href: string; mime: string; bytes: Uint8Array }>();
   const imagePaths = new Map<string, string | undefined>();
+  let nativeMath = false;
+  let resolvedEquations = 0;
+  let resolvedCharacters = 0;
   let expanded = 0;
   const packageImage = (source: string): string | undefined => {
     if (imagePaths.has(source)) return imagePaths.get(source);
@@ -163,7 +170,7 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
       report('epub-form-control-omitted', 'Interactive form controls were omitted.');
       return '';
     }
-    const content = node.childNodes.map(render).join('');
+    let content = node.childNodes.map(render).join('');
     if (!elements.has(tag)) {
       report('epub-element-flattened', 'Markup outside the EPUB profile was flattened to its supported content.');
       return content;
@@ -197,7 +204,29 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
       if (getAttribute(node, 'alt') === undefined) output.push(' alt=""');
       output.push(` src="${path}"`);
     }
-    if (getAttribute(node, 'data-fountain-math')) report('epub-math-as-source', 'Equations are displayed as their editable TeX source.');
+    const mathKind = getAttribute(node, 'data-fountain-math');
+    const source = getAttribute(node, 'data-latex');
+    if ((mathKind === 'inline' || mathKind === 'block') && source !== undefined) {
+      const retained = parseMathExpressionJSON(getAttribute(node, 'data-fountain-math-expression'));
+      try {
+        let expression = retained;
+        if (!expression && options.resolveMath && source.trim()) {
+          resolvedCharacters += source.length;
+          if (++resolvedEquations <= 128 && resolvedCharacters <= 128_000) {
+            const resolved = options.resolveMath(source, mathKind === 'block');
+            if (isMathExpression(resolved)) expression = resolved;
+          }
+        }
+        if (expression) {
+          content = writeEPUBMath(expression, source, getAttribute(node, 'data-math-aria-label') ?? '', mathKind === 'block', escape);
+          const json = JSON.stringify(expression);
+          if (!retained && json.length <= 65_536) output.push(` data-fountain-math-expression="${escape(json)}"`);
+          nativeMath = true;
+        } else report('epub-math-as-source', 'Some equations could not be converted to MathML and are displayed as editable TeX source.');
+      } catch {
+        report('epub-math-as-source', 'Some equations could not be converted to MathML and are displayed as editable TeX source.');
+      }
+    }
     return voidElements.has(tag) ? `<${tag}${output.join('')}/>` : `<${tag}${output.join('')}>${content}</${tag}>`;
   };
 
@@ -207,7 +236,7 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
   const nav = strToU8(xhtml(title, language, `<nav epub:type="toc" id="toc"><h1>Contents</h1><ol>${links}</ol></nav>`, true));
   if (book.length > MAX_CHAPTER_BYTES || nav.length > MAX_CHAPTER_BYTES) throw new RangeError('EPUB XHTML exceeds the 1 MiB per-part limit.');
   const manifest = [...assets.values()].map(({ href, mime }, index) => `<item id="image-${index + 1}" href="${href}" media-type="${mime}"/>`).join('');
-  const opf = strToU8(`${XML}<package xmlns="${OPF}" version="3.0" unique-identifier="book-id"><metadata xmlns:dc="${DC}"><dc:identifier id="book-id">${identifier}</dc:identifier><dc:title>${title}</dc:title><dc:language>${language}</dc:language><meta property="dcterms:modified">${modified}</meta></metadata><manifest><item id="book" href="book.xhtml" media-type="application/xhtml+xml"/><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="style" href="book.css" media-type="text/css"/>${manifest}</manifest><spine><itemref idref="book"/></spine></package>`);
+  const opf = strToU8(`${XML}<package xmlns="${OPF}" version="3.0" unique-identifier="book-id"><metadata xmlns:dc="${DC}"><dc:identifier id="book-id">${identifier}</dc:identifier><dc:title>${title}</dc:title><dc:language>${language}</dc:language><meta property="dcterms:modified">${modified}</meta></metadata><manifest><item id="book" href="book.xhtml" media-type="application/xhtml+xml"${nativeMath ? ' properties="mathml"' : ''}/><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="style" href="book.css" media-type="text/css"/>${manifest}</manifest><spine><itemref idref="book"/></spine></package>`);
   const container = strToU8(`${XML}<container xmlns="${CONTAINER}" version="1.0"><rootfiles><rootfile full-path="EPUB/package.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`);
   const parts: Zippable = {
     mimetype: [strToU8(MIME), { level: 0 }],

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { strFromU8, unzipSync, zipSync } from 'fflate';
 import { labImages, labSchema, detectLabFormat, exportLab, importLab } from '../examples/react-app/src/conversion-lab';
 import { exportEPUB, importEPUB } from 'fountainjs-editor/epub';
-import { chartAlt, firstChapter, imagePath, makeEPUB, secondChapter } from './fixtures/epub-fixture';
+import { chartAlt, firstChapter, imagePath, makeEPUB, nativeMath, secondChapter } from './fixtures/epub-fixture';
 
 describe('reflowable EPUB import', () => {
   it('reads a complete book in spine order in pure Node and preserves packaged image bytes', () => {
@@ -34,7 +34,7 @@ describe('reflowable EPUB import', () => {
       firstImage: new TextEncoder().encode('<svg/>'),
       extraMarkup: '<p><img src="https://example.invalid/image.png" alt="Remote image description"/>'
         + '<img src="../Images/missing.png" alt="Missing image description"/></p>'
-        + '<p>Formula: <math xmlns="http://www.w3.org/1998/Math/MathML"><mi>v</mi><mo>=</mo><mn>4</mn></math></p>'
+        + '<p>Formula: <math xmlns="http://www.w3.org/1998/Math/MathML"><mphantom><mi>v</mi></mphantom><mo>=</mo><mn>4</mn></math></p>'
         + '<pre>Raw   spacing\n  remains.</pre>'
         + '<script>alert(document.domain)</script><p onclick="alert(1)">Text stays.</p>',
     }), labSchema);
@@ -63,6 +63,59 @@ describe('reflowable EPUB import', () => {
 });
 
 describe('reflowable EPUB export', () => {
+  it('imports native MathML and keeps inline, block, and exact annotated TeX through EPUB and back', () => {
+    const annotatedSource = String.raw` \frac{z}{8} `;
+    const annotated = `<math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mfrac><mi>z</mi><mn>8</mn></mfrac><annotation encoding="application/x-tex">${annotatedSource}</annotation></semantics></math>`;
+    const imported = importEPUB(makeEPUB({ extraMarkup: nativeMath + `<p>Threshold ${annotated} is fixed.</p>` }), labSchema);
+    const formulas = (doc: typeof imported.document) => {
+      const result: { kind: string; latex: unknown; label: unknown; expression: unknown }[] = [];
+      doc.descendants(node => {
+        if (node.type.name === 'math_block' || node.type.name === 'inline_math') result.push({ kind: node.type.name,
+          latex: node.attrs.latex, label: node.attrs.ariaLabel, expression: node.attrs.expression });
+      });
+      return result;
+    };
+    expect(formulas(imported.document)).toMatchObject([
+      { kind: 'inline_math', latex: String.raw`\sqrt{n}`, expression: { type: 'radical' } },
+      { kind: 'math_block', latex: String.raw`\frac{{d}^{2}}{2}`, label: 'Normalized depth formula',
+        expression: { type: 'fraction', numerator: { type: 'script' } } },
+      { kind: 'inline_math', latex: annotatedSource, expression: { type: 'fraction' } },
+    ]);
+    const exported = exportEPUB(imported.document, imported.metadata);
+    const parts = unzipSync(exported.bytes);
+    expect(strFromU8(parts['EPUB/package.opf']!)).toContain('properties="mathml"');
+    expect(strFromU8(parts['EPUB/book.xhtml']!)).toContain('<mfrac><msup><mi>d</mi><mn>2</mn></msup><mn>2</mn></mfrac>');
+    expect(formulas(importEPUB(exported.bytes, labSchema).document)).toEqual(formulas(imported.document));
+    expect(exported.issues.map(issue => issue.code)).not.toContain('epub-math-as-source');
+  });
+
+  it('retains usable source and reports unsupported presentation and host compiler failures', () => {
+    const book = makeEPUB({ extraMarkup: '<p><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><menclose><mi>x</mi></menclose>'
+      + '<annotation encoding="application/x-tex">x</annotation></semantics></math></p>' });
+    const imported = importEPUB(book, labSchema);
+    expect(imported.issues.map(issue => issue.code)).toContain('epub-math-presentation-omitted');
+    const output = exportEPUB(imported.document, { ...imported.metadata, resolveMath() { throw new Error('Unsupported'); } });
+    expect(output.issues.map(issue => issue.code)).toContain('epub-math-as-source');
+    expect(strFromU8(unzipSync(output.bytes)['EPUB/book.xhtml']!)).toContain('<code>x</code>');
+  });
+
+  it('keeps structured limits and rectangular matrices in the native reading copy', () => {
+    const book = makeEPUB({ extraMarkup: '<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow>'
+      + '<munder><mi mathvariant="normal">lim</mi><mrow><mi>x</mi><mo>→</mo><mn>0</mn></mrow></munder>'
+      + '<mtable><mtr><mtd><mn>1</mn></mtd><mtd><mi>x</mi></mtd></mtr>'
+      + '<mtr><mtd><mn>0</mn></mtd><mtd><mn>1</mn></mtd></mtr></mtable></mrow></math>' });
+    const imported = importEPUB(book, labSchema);
+    const equation = imported.document.content.find(node => node.type.name === 'math_block');
+    expect(equation?.attrs.expression).toMatchObject({ type: 'row', content: [
+      { type: 'limit', position: 'lower' },
+      { type: 'matrix', rows: [[{ value: '1' }, { value: 'x' }], [{ value: '0' }, { value: '1' }]] },
+    ] });
+    const result = exportEPUB(imported.document, imported.metadata);
+    const xhtml = strFromU8(unzipSync(result.bytes)['EPUB/book.xhtml']!);
+    expect(xhtml).toContain('<munder><mi mathvariant="normal">lim</mi>');
+    expect(xhtml).toContain('<mtable><mtr><mtd><mn>1</mn></mtd><mtd><mi>x</mi></mtd>');
+  });
+
   it('writes a package with metadata, a linked table of contents and original raster bytes', () => {
     const source = makeEPUB();
     const imported = importLab(source, 'epub');

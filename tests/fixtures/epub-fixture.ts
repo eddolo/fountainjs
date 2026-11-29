@@ -5,6 +5,10 @@ export const chartAlt = 'Five bars showing rising creek discharge';
 export const imagePath = 'OEBPS/Images/discharge chart.png';
 export const firstChapter = 'OEBPS/Text/observations.xhtml';
 export const secondChapter = 'OEBPS/Text/method.xhtml';
+export const nativeMath = `<p>Normalize the samples by <math xmlns="http://www.w3.org/1998/Math/MathML"><msqrt><mi>n</mi></msqrt></math> before averaging.</p>
+  <p><math xmlns="http://www.w3.org/1998/Math/MathML" display="block" alttext="Normalized depth formula">
+    <mfrac><msup><mi>d</mi><mn>2</mn></msup><mn>2</mn></mfrac>
+  </math></p>`;
 
 function pngChunk(name: string, bytes: Uint8Array): Buffer {
   const length = Buffer.alloc(4);
@@ -72,7 +76,7 @@ export function makeEPUB({
         </metadata>
         <manifest>
           <item id="method" href="Text/method.xhtml" media-type="application/xhtml+xml"/>
-          <item id="observations" href="Text/observations.xhtml" media-type="application/xhtml+xml"/>
+          <item id="observations" href="Text/observations.xhtml" media-type="application/xhtml+xml"${extraMarkup.includes('<math') ? ' properties="mathml"' : ''}/>
           <item id="chart" href="Images/discharge%20chart.png" media-type="image/png"/>
           <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
         </manifest>

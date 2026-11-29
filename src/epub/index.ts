@@ -1,5 +1,5 @@
 import { unzipSync } from 'fflate';
-import { parse, serialize, type DefaultTreeAdapterTypes } from 'parse5';
+import { defaultTreeAdapter, html as htmlNames, parse, serialize, type DefaultTreeAdapterTypes } from 'parse5';
 import type { Node, Schema } from '../core/schema';
 import { expandedXMLName } from '../docx/xml-names';
 import { parseDOCXXML } from '../docx/xml-parser';
@@ -7,11 +7,16 @@ import type { XMLElement } from '../docx/xml-types';
 import { rasterType } from '../docx/raster-type';
 import { ServerHTMLImporter } from '../html/server';
 import { CONTAINER, DC, MAX_ARCHIVE_BYTES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MIME, OPF } from './profile';
+import { MATHML, mathAttribute, readEPUBMath } from './math';
 
 export { exportEPUB, type EPUBExportOptions, type EPUBExportResult } from './export';
 
 const excluded = new Set(['audio', 'video', 'iframe', 'embed', 'object', 'script', 'style', 'svg', 'link', 'source', 'base', 'template']);
+const blockMathParents = new Set(['article', 'aside', 'blockquote', 'body', 'dd', 'div', 'footer', 'header', 'li', 'main', 'section', 'td', 'th']);
 const decoder = new TextDecoder('utf-8', { fatal: true });
+
+const isMathML = (node: DefaultTreeAdapterTypes.ChildNode): node is DefaultTreeAdapterTypes.Element & { tagName: 'math' } =>
+  'tagName' in node && node.tagName === 'math' && node.namespaceURI === MATHML;
 
 export interface EPUBImportIssue {
   readonly code: string;
@@ -116,6 +121,7 @@ function imageDataURL({ bytes, mime }: Image): string {
 
 function prepareChapter(
   html: string,
+  schema: Schema,
   readImages: (sources: ReadonlySet<string>) => (source: string) => string | undefined,
   issue: (code: string, message: string) => void,
 ): string {
@@ -136,22 +142,38 @@ function prepareChapter(
     }
   }
   const readImage = readImages(sources);
+  const projectMath = (node: DefaultTreeAdapterTypes.Element, parent: DefaultTreeAdapterTypes.Element, paragraph = false): DefaultTreeAdapterTypes.ChildNode => {
+    const display = mathAttribute(node, 'display') === 'block';
+    const block = display && blockMathParents.has(parent.tagName);
+    const kind = block ? 'block' : 'inline';
+    const type = block ? 'math_block' : 'inline_math';
+    const info = readEPUBMath(node);
+    const expression = info.expression && JSON.stringify(info.expression);
+    const makeMath = info.latex !== undefined && Object.hasOwn(schema.nodes, type);
+    if (!makeMath) issue('epub-math-omitted', 'MathML outside the supported expression or schema profile was retained as readable text.');
+    else if (info.presentationLost || (expression?.length ?? 0) > 65_536) issue('epub-math-presentation-omitted', 'Unsupported MathML presentation was omitted. Its TeX source remains editable.');
+    if (makeMath && display && !block) issue('epub-math-display-omitted', 'Display math inside a text run was imported as an inline equation.');
+    if (!makeMath && !paragraph) return { nodeName: '#text', value: info.text || info.latex || '', parentNode: parent };
+    const projected = defaultTreeAdapter.createElement(makeMath ? block ? 'div' : 'span' : 'p', htmlNames.NS.HTML,
+      makeMath ? Object.entries({
+        'data-fountain-math': kind, 'data-latex': info.latex!, 'data-math-aria-label': info.label,
+        ...(expression && expression.length <= 65_536 ? { 'data-fountain-math-expression': expression } : {}),
+      }).map(([name, value]) => ({ name, value })) : []);
+    defaultTreeAdapter.insertText(projected, makeMath ? info.latex! : info.text || info.latex || '');
+    projected.parentNode = parent;
+    return projected;
+  };
   const filter = (parent: DefaultTreeAdapterTypes.Element, depth: number, preserveWhitespace: boolean): void => {
     if (depth > 128) throw new RangeError('EPUB chapter exceeds the allowed nesting depth.');
     parent.childNodes = parent.childNodes.flatMap<DefaultTreeAdapterTypes.ChildNode>(node => {
       if ('value' in node && !preserveWhitespace) node.value = node.value.replace(/[\t\n\f\r ]+/g, ' ');
       if (!('tagName' in node)) return [node];
-      if (node.tagName === 'math') {
-        issue('epub-math-omitted', 'MathML was reduced to readable text. Keep the original EPUB for the equation structure.');
-        const elements: DefaultTreeAdapterTypes.ChildNode[] = [...node.childNodes].reverse();
-        const values: string[] = [];
-        for (let item = elements.pop(); item; item = elements.pop()) {
-          if ('value' in item) values.push(item.value);
-          if ('childNodes' in item && !['annotation', 'annotation-xml'].includes(item.tagName)) {
-            for (let index = item.childNodes.length - 1; index >= 0; index--) elements.push(item.childNodes[index]!);
-          }
-        }
-        return [{ nodeName: '#text', value: values.join(' '), parentNode: parent }];
+      if (isMathML(node)) return [projectMath(node, parent)];
+      if (node.tagName === 'p') {
+        const significant = node.childNodes.filter(child => 'tagName' in child || 'value' in child && child.value.trim());
+        const only = significant[0];
+        if (significant.length === 1 && only && isMathML(only) && mathAttribute(only, 'display') === 'block'
+          && blockMathParents.has(parent.tagName)) return [projectMath(only, parent, true)];
       }
       if (excluded.has(node.tagName)) {
         issue('epub-resource-omitted', `An unsupported ${node.tagName} element was omitted.`);
@@ -180,6 +202,11 @@ function prepareChapter(
         issue('epub-event-handler-omitted', 'Inline event handlers were removed.');
       }
       node.attrs = node.attrs.filter(value => !/^on/i.test(value.name) && value.name !== 'srcset');
+      const mathKind = attr('data-fountain-math')?.value;
+      // The native rendering in Fountain's own EPUB is a reader projection.
+      // Reopen the exact source and semantic tree carried by the wrapper.
+      if (attr('data-latex') && ((mathKind === 'inline' && schema.nodes.inline_math) || (mathKind === 'block' && schema.nodes.math_block))
+        && node.childNodes.some(isMathML)) node.childNodes = node.childNodes.filter(child => !isMathML(child));
       filter(node, depth + 1, preserveWhitespace || node.tagName === 'pre');
       return [node];
     });
@@ -271,7 +298,7 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
     const bytes = archive.get(chapter);
     if (!bytes) throw new Error('A linear EPUB chapter is missing from the archive.');
     if (bytes.length > MAX_CHAPTER_BYTES) throw new RangeError('An EPUB chapter exceeds 1 MiB.');
-    const html = prepareChapter(decoder.decode(bytes), sources => {
+    const html = prepareChapter(decoder.decode(bytes), schema, sources => {
       const paths = new Map<string, string>();
       const wanted = new Set<string>();
       for (const source of sources) {

@@ -1,18 +1,23 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { unzipSync } from 'fflate';
-import { chartAlt, firstChapter, imagePath, makeEPUB } from '../fixtures/epub-fixture';
+import { chartAlt, firstChapter, makeEPUB, nativeMath } from '../fixtures/epub-fixture';
+
+async function serveBook(page: Page, prefix: string, parts: Record<string, Uint8Array>) {
+  await page.route(`**${prefix}**`, async route => {
+    const name = decodeURIComponent(new URL(route.request().url()).pathname.slice(prefix.length));
+    const bytes = parts[name];
+    if (!bytes) return route.abort();
+    const contentType = name.endsWith('.png') ? 'image/png' : name.endsWith('.css') ? 'text/css' : 'application/xhtml+xml';
+    await route.fulfill({ body: Buffer.from(bytes), contentType });
+  });
+}
 
 test('reads, edits and exports the chapters and embedded chart of a real EPUB file', async ({ page }, info) => {
   const source = Buffer.from(makeEPUB());
   const parts = unzipSync(source);
   const prefix = '/epub-source-reference/';
-  await page.route(`**${prefix}**`, async route => {
-    const name = decodeURIComponent(new URL(route.request().url()).pathname.slice(prefix.length));
-    const bytes = parts[name];
-    if (!bytes) return route.abort();
-    await route.fulfill({ body: Buffer.from(bytes), contentType: name === imagePath ? 'image/png' : 'application/xhtml+xml' });
-  });
+  await serveBook(page, prefix, parts);
   await page.goto(prefix + firstChapter);
   await expect(page.getByRole('heading', { name: 'Creek discharge observations' })).toBeVisible();
   await expect(page.getByRole('img', { name: chartAlt })).toHaveJSProperty('naturalWidth', 320);
@@ -60,13 +65,7 @@ test('reads, edits and exports the chapters and embedded chart of a real EPUB fi
 
   const output = unzipSync(await readFile(exportPath));
   const exportedPrefix = '/epub-export-reference/';
-  await page.route(`**${exportedPrefix}**`, async route => {
-    const asset = new URL(route.request().url()).pathname.slice(exportedPrefix.length);
-    const bytes = output[asset];
-    if (!bytes) return route.abort();
-    const contentType = asset.endsWith('.png') ? 'image/png' : asset.endsWith('.css') ? 'text/css' : 'application/xhtml+xml';
-    await route.fulfill({ body: Buffer.from(bytes), contentType });
-  });
+  await serveBook(page, exportedPrefix, output);
   await page.goto(exportedPrefix + 'EPUB/nav.xhtml');
   await page.getByRole('link', { name: 'Sampling method', exact: true }).click();
   await expect(page).toHaveURL(/\/book\.xhtml#heading-2$/);
@@ -75,4 +74,43 @@ test('reads, edits and exports the chapters and embedded chart of a real EPUB fi
   await expect(page.getByRole('img', { name: chartAlt })).toHaveJSProperty('naturalWidth', 320);
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: info.outputPath('04-downloaded-epub.png'), fullPage: true });
+});
+
+test('edits source MathML and renders native MathML in the downloaded EPUB', async ({ page }, info) => {
+  const input = Buffer.from(makeEPUB({ extraMarkup: nativeMath }));
+  await serveBook(page, '/math-before/', unzipSync(input));
+  await page.goto('/math-before/' + firstChapter);
+  const sourceMath = page.locator('math[display="block"]');
+  await expect(sourceMath.locator('mfrac > mn')).toHaveText('2');
+  await sourceMath.screenshot({ path: info.outputPath('01-source-math.png') });
+  await writeFile(info.outputPath('math-input.epub'), input);
+
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles({ name: 'depth-formulas.epub', mimeType: 'application/epub+zip', buffer: input });
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: depth-formulas.epub', exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  const block = editor.locator('[data-fountain-math="block"]');
+  await expect(editor.locator('[data-fountain-math="inline"]')).toHaveAttribute('data-latex', String.raw`\sqrt{n}`);
+  await expect(block).toHaveAttribute('data-latex', String.raw`\frac{{d}^{2}}{2}`);
+  await block.locator('.fountain-math__output').click();
+  const edited = String.raw`\frac{{d}^{2}+1}{5}`;
+  const tex = block.getByLabel('Edit math source', { exact: true });
+  await tex.fill(edited);
+  await tex.press('Control+Enter');
+  await expect(block).toHaveAttribute('data-latex', edited);
+  await expect(block.locator('.katex')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('02-edited-math.png') });
+
+  const download = page.waitForEvent('download');
+  await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+  const path = info.outputPath('math-export.epub');
+  await (await download).saveAs(path);
+  const reopened = workspace.getByRole('textbox', { name: 'Reopened export preview', exact: true });
+  await expect(reopened.locator('[data-fountain-math="block"]')).toHaveAttribute('data-latex', edited);
+  await serveBook(page, '/math-after/', unzipSync(await readFile(path)));
+  await page.goto('/math-after/EPUB/book.xhtml');
+  const exportedMath = page.locator('math[display="block"]');
+  await expect(exportedMath.locator('mfrac > :last-child')).toHaveText('5');
+  await expect(exportedMath.locator('annotation[encoding="application/x-tex"]')).toHaveText(edited);
+  await exportedMath.screenshot({ path: info.outputPath('03-exported-math.png') });
 });
