@@ -102,6 +102,9 @@ const limits = Object.freeze({
   // compresses to roughly 31 KiB over the network.
   'dist/emoji-data.js': 340 * kibibyte,
   'dist/emoji-data.cjs': 280 * kibibyte,
+  // Opt-in translation data has its own cap. Package checks enforce bundle isolation.
+  'dist/locales/he.js': 15 * kibibyte,
+  'dist/locales/he.cjs': 15 * kibibyte,
   // The supplied text-style panel adds five validated controls without
   // changing the framework-neutral command surface. The contextual table and
   // highlight panels replace ambiguous icon-only interactions with labelled,
@@ -757,6 +760,8 @@ const entries = await readdir('dist', { withFileTypes: true });
 const runtimeFiles = entries.filter((entry) => entry.isFile() && !entry.name.endsWith('.map'));
 const sizeOf = async (path) => (await stat(path)).size;
 const measured = new Map();
+measured.set('dist/locales/he.js', await sizeOf('dist/locales/he.js'));
+measured.set('dist/locales/he.cjs', await sizeOf('dist/locales/he.cjs'));
 measured.set('dist/html-source.js', await sizeOf('dist/html-source.js'));
 measured.set('dist/html-source.cjs', await sizeOf('dist/html-source.cjs'));
 measured.set('dist/html-inert.js', await sizeOf('dist/html-inert.js'));

@@ -2751,7 +2751,9 @@ const CounterView = createReactNodeView(({ node, selected, updateAttributes }) =
 complete `tableControls: 'expanded'` icon group. `FountainComposer.toolbarProps`
 forwards the same options.
 For localization, pass `translate`, `lang` and `dir` to the toolbar or through
-`toolbarProps`. See [the translation contract](TOOLBAR.md#translate-the-supplied-toolbar).
+`toolbarProps`. The optional `fountainjs-editor/locales/he` entry supplies
+`hebrewToolbar` for the toolbar and clipboard picker.
+See [the translation contract](TOOLBAR.md#translate-the-supplied-toolbar).
 The standalone toolbar primitives can compose product-owned commands without
 mounting the supplied toolbar. See [TOOLBAR.md](TOOLBAR.md) for the complete ID
 registry, render context, keyboard/focus contract, responsive behavior, and

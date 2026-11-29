@@ -38,6 +38,9 @@
       "react": [
         "dist/react/index.d.ts"
       ],
+      "locales/he": [
+        "dist/locales/he.d.ts"
+      ],
       "vue": [
         "dist/vue/index.d.ts"
       ],
@@ -260,6 +263,16 @@
       "require": {
         "types": "./dist/react/index.d.cts",
         "default": "./dist/react.cjs"
+      }
+    },
+    "./locales/he": {
+      "import": {
+        "types": "./dist/locales/he.d.ts",
+        "default": "./dist/locales/he.js"
+      },
+      "require": {
+        "types": "./dist/locales/he.d.cts",
+        "default": "./dist/locales/he.cjs"
       }
     },
     "./vue": {

@@ -9,6 +9,22 @@ Import toolbar APIs from `fountainjs-editor/react`.
 
 ## Translate the supplied toolbar
 
+The optional Hebrew catalog provides the labels, help text and status messages
+for the supplied toolbar and its clipboard picker. Import it only where your
+app offers Hebrew.
+
+```tsx
+import { hebrewToolbar } from 'fountainjs-editor/locales/he'
+import { FountainComposer } from 'fountainjs-editor/react'
+
+<FountainComposer editor={editor} toolbarProps={hebrewToolbar} />
+```
+
+The catalog supplies `lang: 'he'` and `dir: 'rtl'` for the toolbar. It adds no
+runtime dependencies and loads independently of the default editor and React
+entries. The document and any product-owned controls keep their own language
+and direction settings.
+
 Use `FountainToolbar.translate` or `FountainComposer.toolbarProps.translate`
 to supply translations for command and group names, panel labels, form controls,
 hints, errors, upload status and the optional clipboard history picker. The
@@ -41,9 +57,9 @@ the installed build. The group and action IDs remain the stable keys for
 command customization.
 
 The [developer guide example](https://eddolo.github.io/fountainjs/developers.html#localized-toolbar)
-switches the history, search and block controls between English and Hebrew
-without replacing the editor. This API ships with English defaults. Hosts
-provide their catalogs and translate their own additional UI.
+switches the full toolbar between English and Hebrew without replacing the
+editor. Hosts can supply catalogs for other languages and translate additional
+UI. Toolbar labels, command IDs and document content have independent roles.
 
 ## Contextual toolbar keyboard behavior
 

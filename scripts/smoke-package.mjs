@@ -42,6 +42,19 @@ for (const file of runtimeMaps) {
   if (map.sources.some(source => /(?:^|\/)(?:katex|mathjax|mathjax-full|@mathjax)\//u.test(source.replaceAll('\\', '/')))) {
     throw new Error(`Demo/reference math engine code entered a library bundle: ${file}`);
   }
+  if (map.sources.some(source => /(?:^|\/)locales\/he\.ts$/u.test(source.replaceAll('\\', '/')))) {
+    throw new Error(`The optional Hebrew catalog entered a default library chunk: ${file}`);
+  }
+}
+
+function checkHebrewToolbar({ hebrewToolbar }) {
+  if (hebrewToolbar.lang !== 'he' || hebrewToolbar.dir !== 'rtl'
+    || hebrewToolbar.translate('Find text') !== 'טקסט לחיפוש'
+    || hebrewToolbar.translate('{count} matches', { count: 1 }) !== 'נמצאה תוצאה אחת'
+    || hebrewToolbar.translate('untranslated host string') !== undefined
+    || hebrewToolbar.translate('constructor') !== undefined) {
+    throw new Error('The Hebrew locale must preserve RTL metadata, translation and safe fallback.');
+  }
 }
 
 function assertExports(module, names, surface) {
@@ -248,6 +261,7 @@ const esmEmojiData = await import('fountainjs-editor/emoji-data');
 assertExports(esmEmojiData, emojiDataNames, 'ESM Unicode emoji data entry');
 if (esmEmojiData.unicodeEmojis.length < 1_900) throw new Error('ESM Unicode emoji data entry is incomplete.');
 assertExports(await import('fountainjs-editor/react'), reactNames, 'ESM React entry');
+checkHebrewToolbar(await import('fountainjs-editor/locales/he'));
 assertExports(await import('fountainjs-editor/vue'), ['FountainDocumentField', 'FountainEditor', 'useFountain', 'useFountainState'], 'ESM Vue entry');
 assertExports(await import('fountainjs-editor/svelte'), ['createFountain', 'fountainState', 'fountainEditor', 'fountainDocumentField'], 'ESM Svelte entry');
 // Angular's published directive is partial-Ivy. A normal Angular application
@@ -506,6 +520,7 @@ const cjsEmojiData = require('fountainjs-editor/emoji-data');
 assertExports(cjsEmojiData, emojiDataNames, 'CommonJS Unicode emoji data entry');
 if (cjsEmojiData.unicodeEmojis.length < 1_900) throw new Error('CommonJS Unicode emoji data entry is incomplete.');
 assertExports(require('fountainjs-editor/react'), reactNames, 'CommonJS React entry');
+checkHebrewToolbar(require('fountainjs-editor/locales/he'));
 assertExports(require('fountainjs-editor/vue'), ['FountainDocumentField', 'FountainEditor', 'useFountain', 'useFountainState'], 'CommonJS Vue entry');
 assertExports(require('fountainjs-editor/svelte'), ['createFountain', 'fountainState', 'fountainEditor', 'fountainDocumentField'], 'CommonJS Svelte entry');
 assertExports(require('fountainjs-editor/comments'), commentsNames, 'CommonJS comments entry');

@@ -97,6 +97,7 @@ import { tableRowRepeats } from '../core/table-layout';
 import { getNodeAtPath } from '../core/transaction/path';
 import { addTableColumnOnSide, getRenderedTableDirection, observeTableDirectionRoots } from '../view/table-direction';
 import { ClipboardHistoryMenu } from './ClipboardHistoryMenu';
+import type { ToolbarMessage } from '../locales/he';
 import { toolbarMessages, type FountainToolbarTranslate } from './toolbar-messages';
 export type { FountainToolbarTranslate } from './toolbar-messages';
 import {
@@ -147,7 +148,7 @@ const actionPanel: Partial<Record<FountainToolbarActionId, ToolbarPanel>> = {
   'insert-table': 'insert-table', 'table-menu': 'table', 'column-width': 'table',
   'text-style': 'text-style', highlight: 'highlight',
 };
-const panelLabels: Record<ToolbarPanel, string> = {
+const panelLabels: Record<ToolbarPanel, ToolbarMessage> = {
   link: 'Link settings', image: 'Image settings', media: 'Media settings', search: 'Find and replace',
   code: 'Code settings', 'insert-table': 'Insert table', table: 'Table options',
   'text-style': 'Text styles', highlight: 'Highlight settings',
@@ -254,7 +255,7 @@ export function FountainToolbar({
   const [styleColor, setStyleColor] = useState('#171923');
   const [styleBackground, setStyleBackground] = useState('#fff3a3');
   const [highlightColor, setHighlightColor] = useState('#fff3a3');
-  const [textStyleError, setTextStyleError] = useState('');
+  const [textStyleError, setTextStyleError] = useState<ToolbarMessage | ''>('');
   useEffect(() => {
     if (!imageTask) return;
     return imageTask.subscribe(setUploadSnapshot);
@@ -303,7 +304,7 @@ export function FountainToolbar({
     setPanel('text-style');
   };
 
-  const applyTextStyle = (label: string, apply: () => boolean) => {
+  const applyTextStyle = (label: ToolbarMessage, apply: () => boolean) => {
     if (apply()) setTextStyleError('');
     else setTextStyleError(label);
   };
@@ -565,7 +566,7 @@ export function FountainToolbar({
   };
   const tool = (
     actionId: FountainToolbarActionId,
-    defaultLabel: string,
+    defaultLabel: ToolbarMessage,
     onAction: () => void,
     options: { active?: boolean; disabled?: boolean } = {},
   ): ReactNode => {
@@ -589,7 +590,7 @@ export function FountainToolbar({
   };
   const menuTool = (
     actionId: FountainToolbarActionId,
-    defaultLabel: string,
+    defaultLabel: ToolbarMessage,
     onAction: () => void,
     options: { disabled?: boolean; danger?: boolean; active?: boolean } = {},
   ): ReactNode => {
@@ -615,7 +616,7 @@ export function FountainToolbar({
       : <FountainToolbarIcon name="text-color" />}
     <input aria-label={colorLabel} type="color" defaultValue="#171923" onChange={(event) => setMark(editor, 'text_color', { color: event.target.value })} />
   </label>);
-  const defaultGroupLabels: Readonly<Record<FountainToolbarGroupId, string>> = {
+  const defaultGroupLabels: Readonly<Record<FountainToolbarGroupId, ToolbarMessage>> = {
     history: 'History and search',
     'block-types': 'Block types',
     marks: 'Text formatting',

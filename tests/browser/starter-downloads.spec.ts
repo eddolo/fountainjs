@@ -45,6 +45,42 @@ test('switches the toolbar language without replacing the document or its histor
   await expect(editor).toHaveText(original);
 });
 
+test('uses packaged Hebrew table and clipboard controls on a narrow viewport', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('./developers.html#localized-toolbar');
+  const example = page.locator('#localized-toolbar');
+  const editor = example.getByRole('textbox', { name: 'Localization example document' });
+  await expect(editor).toContainText('Review the launch plan');
+  await example.getByRole('combobox', { name: 'Toolbar language' }).selectOption('he');
+
+  await example.getByRole('button', { name: 'הוספת טבלה', exact: true }).click();
+  const insert = example.getByRole('form', { name: 'הוספת טבלה' });
+  await insert.getByRole('spinbutton', { name: 'שורות הטבלה' }).fill('2');
+  await insert.getByRole('spinbutton', { name: 'עמודות הטבלה' }).fill('3');
+  await insert.getByRole('button', { name: 'הוספה', exact: true }).click();
+  const table = editor.locator('table');
+  await expect(table.locator('tr')).toHaveCount(2);
+  await expect(table.locator('tr').first().locator('th')).toHaveCount(3);
+  await table.locator('td').first().click();
+  await example.getByRole('button', { name: 'אפשרויות טבלה', exact: true }).click();
+  const tools = example.getByRole('form', { name: 'אפשרויות טבלה' });
+  await expect(tools.getByRole('group', { name: 'שורות', exact: true })).toBeVisible();
+  await tools.getByRole('button', { name: 'הוספת שורה מעל' }).click();
+  await expect(table.locator('tr')).toHaveCount(3);
+  await tools.screenshot({ path: info.outputPath('hebrew-table-options.png') });
+  await tools.getByRole('button', { name: 'מחיקת הטבלה כולה' }).click();
+  await expect(table).toHaveCount(0);
+  await example.getByRole('button', { name: 'ביטול פעולה', exact: true }).click();
+  await expect(table.locator('tr')).toHaveCount(3);
+
+  await example.getByRole('button', { name: /^היסטוריית הלוח/ }).click();
+  const clipboard = example.getByRole('dialog', { name: 'היסטוריית הלוח' });
+  await expect(clipboard.getByRole('searchbox', { name: 'חיפוש בהיסטוריית הלוח' })).toBeFocused();
+  await expect(clipboard.getByRole('status')).toHaveText('העתקת טקסט בעורך הזה תתחיל את היסטוריית הלוח.');
+  await clipboard.getByRole('button', { name: 'סגירת היסטוריית הלוח' }).click();
+  await expect(clipboard).toHaveCount(0);
+});
+
 test('opens the homepage at the requested section while the embedded editors initialize', async ({ page }) => {
   for (const fragment of ['', '#review', '#collaboration']) {
     await page.goto('about:blank');
