@@ -970,6 +970,8 @@ Enter and boundary deletion can author these decisions in Fountain. The browser 
 Writer deletions across ordinary body paragraphs retain the decisions stored in ODT. Rejecting restores the removed paragraphs and supported styling. Accepting preserves independently typed text. Browser checks cover review and undo in Chromium, Firefox and WebKit. LibreOffice confirms both outcomes after saving and reopening the ODT and DOCX downloads. [Writer review](ODT.md#tracked-text-edits).
 
 Explicit comment font faces, physical sizes and RGB text colors now survive supported DOCX and ODT conversions. The Conversion Lab shows them in the imported comment and both reopened exports. Native readers supply their own implicit defaults. [Word comments](DOCX.md#review-comments) · [Writer comments](ODT.md#review-comments).
+
+The React review panel can edit formatted paragraphs, using an independent undo history. It keeps supported formatting and citations when the author updates a comment, and keeps unsaved typing when a pending save completes or fails. The Conversion Lab demonstrates editing an imported comment and verifies it in both office downloads. [Comment editing](COMMENTS.md#react-panel).
 [Markdown source policy](MARKDOWN_SOURCE.md).
 
 The local `2e10151a` release check passes all 5,226 source tests in 322 files,

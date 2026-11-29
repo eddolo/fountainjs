@@ -22,6 +22,7 @@ import {
 } from '../comments';
 import { groupCommentRuns, nativeCommentHref } from '../comments/native-review';
 import { fontFamilyCSS, normalizeFontFamily, normalizeFontSize, normalizeTextStyleColor } from '../text-style/values';
+import { createRichCommentDraft, editableComment, RichCommentEditor, type RichCommentDraft } from './RichCommentEditor';
 import { useFountainState } from './useFountain';
 import { reviewMessages, type FountainReviewLocalization } from './review-messages';
 import type { ReviewMessage } from '../locales/he/review';
@@ -95,6 +96,8 @@ function actionButton(label: string, onClick: () => void) {
   return <button type="button" onClick={onClick}>{label}</button>;
 }
 
+type CommentDraft = string | RichCommentDraft;
+
 function CommentBody({
   editor,
   thread,
@@ -113,8 +116,8 @@ function CommentBody({
   comment: CommentMessage;
   reactions: readonly string[];
   onError?: (error: unknown) => void;
-  draft?: string;
-  changeDraft: (value?: string, previous?: string) => void;
+  draft?: CommentDraft;
+  changeDraft: (value?: CommentDraft, previous?: CommentDraft) => void;
   pending: boolean;
   showTimestamp: boolean;
   t: ReturnType<typeof reviewMessages>;
@@ -122,16 +125,26 @@ function CommentBody({
 }) {
   const content = contentText(comment.content);
   const timestamp = comment.updatedAt ?? comment.createdAt;
-  const editing = draft !== undefined;
   const rich = typeof comment.content !== 'string';
-  const message = draft?.trim();
+  const canEdit = canComment(editor, 'edit-comment', thread.id, comment.id);
+  const editable = useMemo(() => canEdit ? editableComment(comment.content) : undefined, [canEdit, comment.content]);
+  const richDraft = typeof draft === 'object' ? draft : undefined;
+  const plainDraft = typeof draft === 'string' ? draft : undefined;
+  const editing = draft !== undefined;
+  const editButton = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
+  useEffect(() => {
+    if (wasEditing.current && !editing) editButton.current?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
+  const message = plainDraft?.trim();
   const run = commentRunner(onError);
   const save = async (event: FormEvent) => {
     event.preventDefault();
     if (pending || !message) return;
     await run(async () => {
-      if (!rich || draft !== content) await updateComment(editor, thread.id, comment.id, message);
-      changeDraft(undefined, draft);
+      if (!rich || plainDraft !== content) await updateComment(editor, thread.id, comment.id, message);
+      changeDraft(undefined, plainDraft);
     });
   };
   return <article className="fountain-comment" data-comment-id={comment.id}>
@@ -139,11 +152,15 @@ function CommentBody({
       <strong dir="auto">{comment.author.name}</strong>
       {showTimestamp && <time dateTime={timestamp}>{new Date(timestamp).toLocaleString(lang || undefined)}</time>}
     </header>
-    {editing
+    {richDraft
+      ? <RichCommentEditor draft={richDraft} pending={pending} canSave={canEdit} t={t} onError={onError}
+        save={document => updateComment(editor, thread.id, comment.id, document.toJSON())}
+        close={() => changeDraft(undefined, richDraft)} />
+      : plainDraft !== undefined
       ? <form onSubmit={save}>
         <label>
           <span>{t(rich ? 'Edit comment as plain text' : 'Edit comment')}</span>
-          <textarea dir="auto" value={draft} onChange={(event) => changeDraft(event.currentTarget.value)} />
+          <textarea dir="auto" value={plainDraft} onChange={(event) => changeDraft(event.currentTarget.value)} />
         </label>
         <div className="fountain-comments__actions">
           <button type="submit" disabled={pending || !message}>{t('Save')}</button>
@@ -163,8 +180,10 @@ function CommentBody({
           onClick={() => void run(() => toggleCommentReaction(editor, thread.id, comment.id, emoji))}
         >{emoji}{count ? ` ${count}` : ''}</button>;
       })}
-      {!editing && canComment(editor, 'edit-comment', thread.id, comment.id)
-        ? actionButton(t(rich ? 'Edit as plain text' : 'Edit'), () => changeDraft(content))
+      {!editing && canEdit
+        ? <button type="button" ref={editButton} onClick={() => {
+          changeDraft(editable ? createRichCommentDraft(editable) : content);
+        }}>{t(rich && !editable ? 'Edit as plain text' : 'Edit')}</button>
         : null}
       {canComment(editor, 'delete-comment', thread.id, comment.id)
         ? actionButton(t('Delete'), () => void run(async () => {
@@ -198,7 +217,7 @@ export function FountainComments({
   useEffect(() => {
     if (creating) draftInput.current?.focus();
   }, [creating]);
-  const [drafts, setDrafts] = useState(() => new Map<string, string>());
+  const [drafts, setDrafts] = useState(() => new Map<string, CommentDraft>());
   const state = editor ? getCommentsState(editor) : undefined;
   const threads = useMemo(
     () => (state?.threads ?? []).filter((thread) => showArchived || !thread.archived),
@@ -210,7 +229,7 @@ export function FountainComments({
   const label = title ?? t('Comments');
   const message = draft.trim();
   const run = commentRunner(onError);
-  const changeDraft = (key: string, value?: string, previous?: string) => {
+  const changeDraft = (key: string, value?: CommentDraft, previous?: CommentDraft) => {
     setDrafts(current => {
       if (previous !== undefined && current.get(key) !== previous) return current;
       const next = new Map(current);
@@ -238,7 +257,7 @@ export function FountainComments({
   const submitReply = async (event: FormEvent, thread: CommentThread) => {
     event.preventDefault();
     const reply = drafts.get(thread.id);
-    const content = reply?.trim();
+    const content = typeof reply === 'string' ? reply.trim() : '';
     if (!content) return;
     await run(async () => {
       await addComment(editor, thread.id, { content });
@@ -290,7 +309,8 @@ export function FountainComments({
         const selected = state.selectedThreadId === thread.id;
         const pending = state.pendingThreadIds.includes(thread.id);
         const anchor = anchorLabel(thread, t);
-        const replyDraft = drafts.get(thread.id) ?? '';
+        const reply = drafts.get(thread.id);
+        const replyDraft = typeof reply === 'string' ? reply : '';
         const action = <Args extends unknown[]>(
           permission: CommentAction,
           label: ReviewMessage,

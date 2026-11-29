@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Edit supported formatted comments in place with a separate undo history, preserving their links, formatting, and native Word and Writer export.
 - Preserve explicitly assigned font faces, sizes and text colors in Word and Writer review comments, including when converting between the two formats.
 - Review Writer deletions that span ordinary paragraphs. Rejecting restores the removed text, breaks, and supported styling. Accepting keeps independent edits typed later.
 - Review supported Writer insertions that span text and paragraph breaks as one decision. Keep later typing inside the affected paragraphs independent from the imported insertion.

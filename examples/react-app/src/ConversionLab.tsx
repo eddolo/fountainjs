@@ -139,7 +139,9 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
     const plugins = [...entry.context.kit.plugins, diagramPlugin, bpmnPlugin];
     if (entry.format === 'odt' || entry.format === 'docx') {
       const store = new InMemoryCommentsStore(entry.result?.comments);
-      const review = createCommentsExtension({ adapter: () => store.createAdapter(), user: { id: 'local-reviewer', name: 'Local reviewer' } });
+      const review = createCommentsExtension({ adapter: () => store.createAdapter(), user: { id: 'local-reviewer', name: 'Local reviewer' },
+        // This store owns only the user's local copy of the imported file.
+        permissions: { editComment: () => true } });
       plugins.push(...(review.plugins ?? []));
     }
     return EditorState.create({ schema: entry.context.schema, doc: entry.result!.document, plugins });

@@ -13,7 +13,7 @@ test('a researcher edits the actual Word paper and retains spacing through HTML 
   await docxResearchWorkflowJourney(page, info);
 });
 
-test('shows comment typography and retains it in Word and Writer downloads', async ({ page }, info) => {
+test('edits a formatted comment and retains it in Word and Writer downloads', async ({ page }, info) => {
   await page.goto('/conversion-lab.html');
   const input = 'typography-review.docx';
   await page.getByLabel('Choose documents').setInputFiles(resolve(`tests/fixtures/native-docx/${input}`));
@@ -21,8 +21,8 @@ test('shows comment typography and retains it in Word and Writer downloads', asy
   const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
   const thread = workspace.getByRole('region', { name: 'Thread by Mina Park' });
   const verifyTypography = async (scope: typeof thread) => {
-    const styled = scope.locator('strong u, u strong').filter({ hasText: 'the temperature log' });
-    await expect(styled).toHaveText('the temperature log');
+    await expect(scope.locator('strong u, u strong').filter({ hasText: 'the temperature log' })).toHaveText('the temperature log');
+    const styled = scope.getByText('the temperature log', { exact: true });
     await expect(styled).toHaveCSS('font-family', /^"?Liberation Serif"?$/u);
     await expect(styled).toHaveCSS('font-size', '22px');
     await expect(styled).toHaveCSS('color', 'rgb(50, 83, 106)');
@@ -34,7 +34,42 @@ test('shows comment typography and retains it in Word and Writer downloads', asy
   await page.keyboard.insertText('Draft: ');
   await expect(editor.locator('h1')).toHaveText('Draft: Field review');
   await expect(editor.locator('[data-fountain-comment-thread="docx-comment-1"]')).toHaveText('stayed cold');
-  await thread.screenshot({ path: info.outputPath('comment-typography.png') });
+  const edit = thread.getByRole('button', { name: 'Edit', exact: true });
+  const draft = thread.getByRole('textbox', { name: 'Edit comment', exact: true });
+  await edit.click();
+  await expect(draft).toBeFocused();
+  expect((await draft.boundingBox())!.height).toBeLessThan(170);
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('Discard this draft.');
+  await expect(draft).toContainText('Discard this draft.');
+  await thread.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(edit).toBeFocused();
+  await expect(thread).not.toContainText('Discard this draft.');
+
+  await edit.click();
+  await expect(draft).toBeFocused();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('Verified in the field.');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  const formatActions = thread.getByRole('group', { name: 'Comment formatting' });
+  const bold = formatActions.getByRole('button', { name: 'Bold', exact: true });
+  await bold.click();
+  const newBold = draft.locator('strong').filter({ hasText: 'Verified in the field.' });
+  await expect(newBold).toHaveText('Verified in the field.');
+  await expect(bold).toHaveAttribute('aria-pressed', 'true');
+  await formatActions.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(newBold).toHaveCount(0);
+  await formatActions.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(newBold).toHaveText('Verified in the field.');
+  await verifyTypography(draft);
+  await thread.screenshot({ path: info.outputPath('formatted-comment-edit.png') });
+  await thread.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(draft).toHaveCount(0);
+  await expect(thread.locator('strong').filter({ hasText: 'Verified in the field.' })).toBeVisible();
+  await expect(editor).not.toContainText('Verified in the field.');
   for (const [format, application] of [['docx', 'Word'], ['odt', 'Writer']] as const) {
     await workspace.getByLabel('Export format').selectOption(format);
     const download = page.waitForEvent('download');
@@ -43,6 +78,7 @@ test('shows comment typography and retains it in Word and Writer downloads', asy
     const reopened = workspace.getByRole('list', { name: `Reopened ${application} comments` });
     await expect(reopened.getByText(/Mina Park · “stayed cold”/)).toBeVisible();
     await verifyTypography(reopened);
+    await expect(reopened.locator('strong').filter({ hasText: 'Verified in the field.' })).toBeVisible();
   }
 });
 

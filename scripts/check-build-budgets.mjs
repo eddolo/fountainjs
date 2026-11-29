@@ -125,8 +125,8 @@ const limits = Object.freeze({
   // Opt-in translation data has its own cap. Package checks enforce bundle isolation.
   'dist/locales/he.js': 15 * kibibyte,
   'dist/locales/he.cjs': 15 * kibibyte,
-  'dist/locales/he/review.js': 7.75 * kibibyte,
-  'dist/locales/he/review.cjs': 7.8125 * kibibyte,
+  'dist/locales/he/review.js': 7.9375 * kibibyte,
+  'dist/locales/he/review.cjs': 8 * kibibyte,
   'dist/review-dom.js': 2.5 * kibibyte,
   'dist/review-dom.cjs': 2.5 * kibibyte,
   // The supplied text-style panel adds five validated controls without
@@ -161,8 +161,9 @@ const limits = Object.freeze({
   // discussion panel remain isolated from the root and React entry points.
   'dist/comments.js': 30 * kibibyte,
   'dist/comments.cjs': 25 * kibibyte,
-  'dist/react-comments.js': 11 * kibibyte,
-  'dist/react-comments.cjs': 8 * kibibyte,
+  // The formatted comment editor measures 12,073 / 10,423 bytes.
+  'dist/react-comments.js': 11.9375 * kibibyte,
+  'dist/react-comments.cjs': 10.3125 * kibibyte,
   // Review metadata, deterministic resolution, and the optional React review
   // panel are isolated entry points; applications that do not use suggestions
   // do not download either surface.
@@ -292,7 +293,7 @@ const limits = Object.freeze({
   // Mixed bullet/task and numbered-checkbox presentation adds 336 bytes,
   // including independent nested-item decoration. Measured 91,242 bytes;
   // a 320-byte ceiling increase retains 22 bytes of raw CSS headroom.
-  'dist/styles.css': 89.125 * kibibyte,
+  'dist/styles.css': 89.75 * kibibyte,
   // The aggregate includes every independently loadable surface. The optional
   // slash registry added about 10 KiB and contextual-menu core/React support
   // added about 9.5 KiB. Framework-neutral nested block controls add another
@@ -655,7 +656,8 @@ const limits = Object.freeze({
   // Mixed Writer insertions and independent typing total 1850.2 KiB.
   // Mixed Writer paragraph deletions bring the total to 1851.084 KiB.
   // Explicit comment typography and preview render at 1852.259 KiB.
-  'all ESM runtime code': 1852.4375 * kibibyte,
+  // The formatted comment draft and editor total 1855.580 KiB.
+  'all ESM runtime code': 1855.75 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -831,7 +833,8 @@ const limits = Object.freeze({
   // Mixed Writer insertions and independent typing total 1622.2 KiB.
   // Mixed Writer paragraph deletions bring the total to 1622.944 KiB.
   // Explicit comment typography and preview render at 1624.132 KiB.
-  'all CommonJS runtime code': 1624.3125 * kibibyte,
+  // The formatted comment draft and editor total 1626.982 KiB.
+  'all CommonJS runtime code': 1627.125 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

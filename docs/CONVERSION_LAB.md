@@ -31,6 +31,9 @@ explicit typefaces, sizes, text colors and paragraph structure inside formatted
 comments. Editing the main document and converting between DOCX and ODT
 preserves that formatting. Web and email citations stay clickable.
 Unavailable or unsupported destinations keep their readable labels.
+Use **Edit** on an imported comment to revise your local copy. The comment
+editor has its own undo history. Save the comment before downloading the
+document to include the revised message and its original anchor.
 
 Open a DOCX or ODT with tracked text edits and use **Review suggested edits** to
 accept or reject a change. Keep supported edits pending in DOCX, use ODT for

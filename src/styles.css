@@ -498,6 +498,14 @@
 .fountain-comments__actions { display: flex; flex-wrap: wrap; gap: 5px; }
 .fountain-comments__actions button { padding: 4px 7px; font-size: 10px; }
 .fountain-comments__actions button.has-reactions { color: var(--fountain-accent); background: color-mix(in srgb, var(--fountain-accent) 8%, var(--fountain-surface)); border-color: var(--fountain-accent); }
+.fountain-comments__rich-form { display: grid; gap: 7px; margin-block: 7px 9px; }
+.fountain-comments__rich-form .fountain-comments__rich-input {
+  min-height: 70px; max-height: 240px; overflow: auto; padding: 2px 9px;
+  background: var(--fountain-surface); border: 1px solid var(--fountain-border); border-radius: 7px;
+  font: inherit;
+}
+.fountain-comments__rich-input:focus { outline: 2px solid var(--fountain-accent); outline-offset: 1px; }
+.fountain-comments__rich-form button[aria-pressed="true"] { color: var(--fountain-accent); border-color: currentColor; }
 .fountain-comments__reply { display: grid; gap: 7px; padding: 10px 12px; border-block-end: 1px solid var(--fountain-border); }
 .fountain-comments__reply button { justify-self: start; padding: 5px 9px; }
 .fountain-comment-thread-card > footer { padding: 9px 12px; background: var(--fountain-surface-muted); }

@@ -143,4 +143,81 @@ describe('React comments surface', () => {
       mount.remove();
     }
   });
+
+  it('saves structured edits and preserves typing made while a comment save is pending', async () => {
+    const store = new InMemoryCommentsStore();
+    const adapter = store.createAdapter();
+    let finishSave: (() => void) | undefined;
+    let rejectSave: ((error: Error) => void) | undefined;
+    const onError = vi.fn();
+    const kit = composeExtensions([CoreExtension, createCommentsExtension({
+      user: { id: 'ada', name: 'Ada' },
+      adapter: () => ({
+        ...adapter,
+        async apply(operation) {
+          if (operation.type === 'update-comment' && !finishSave) {
+            await new Promise<void>((resolve, reject) => { finishSave = resolve; rejectSave = reject; });
+          }
+          return adapter.apply(operation);
+        },
+      }),
+    })]);
+    const editor = createEditor({ schema: kit.schema, plugins: kit.plugins });
+    const mainDocument = editor.state.doc;
+    const rich = { type: 'doc', content: [{ type: 'paragraph', content: [
+      { type: 'text', text: 'Context. ' },
+      { type: 'text', text: 'Original citation', marks: [{ type: 'strong' }, { type: 'link', attrs: { href: 'https://example.com' } }] },
+    ] }] };
+    const mount = document.createElement('div');
+    document.body.appendChild(mount);
+    const root = createRoot(mount);
+    const button = (name: string) => [...mount.querySelectorAll('button')].find(item => item.textContent === name);
+    const field = () => mount.querySelector<HTMLElement>('[aria-label="Edit comment"][role="textbox"]');
+    const type = (data: string) => field()?.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'insertText', data }));
+    const submit = () => field()?.closest('form')?.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }));
+    try {
+      await createCommentThread(editor, { type: 'document', content: rich });
+      await act(async () => root.render(<FountainComments editor={editor} onError={onError} />));
+      await act(async () => button('Edit')?.click());
+      expect(field()?.textContent).toContain('Original citation');
+      await act(async () => { submit(); });
+      expect(field()).toBeNull();
+      expect(store.snapshot[0]?.comments[0]?.content).toEqual(rich);
+      expect(finishSave).toBeUndefined();
+
+      await act(async () => button('Edit')?.click());
+      await act(async () => { type('Draft'); });
+      expect(field()?.textContent).toContain('Draft');
+      const originalField = field();
+      await act(async () => root.render(<FountainComments editor={editor} onError={error => onError(error)} />));
+      expect(field()).toBe(originalField);
+      await act(async () => { submit(); });
+      await act(async () => rejectSave?.(new Error('Could not save the formatted comment')));
+      expect(onError).toHaveBeenCalledWith(new Error('Could not save the formatted comment'));
+      expect(field()?.textContent).toContain('Draft');
+      expect(store.snapshot[0]?.comments[0]?.content).toEqual(rich);
+      finishSave = undefined;
+
+      await act(async () => { submit(); });
+      expect(button('Save')?.disabled).toBe(true);
+      await act(async () => { type(' newer'); });
+      await act(async () => root.render(<FountainComments editor={null} onError={onError} />));
+      expect(field()).toBeNull();
+      await act(async () => finishSave?.());
+      await act(async () => root.render(<FountainComments editor={editor} onError={onError} />));
+      expect(field()?.textContent).toContain('Draft newer');
+      expect(button('Undo')?.disabled).toBe(false);
+      expect(JSON.stringify(store.snapshot[0]?.comments[0]?.content)).toContain('Draft');
+      expect(JSON.stringify(store.snapshot[0]?.comments[0]?.content)).not.toContain('newer');
+      await act(async () => { submit(); });
+      expect(field()).toBeNull();
+      expect(mount.textContent).toContain('Draft newer');
+      expect(mount.querySelector('a[href="https://example.com"] strong')?.textContent).toBe('Original citation');
+      expect(editor.state.doc).toBe(mainDocument);
+    } finally {
+      await act(async () => root.unmount());
+      editor.destroy();
+      mount.remove();
+    }
+  });
 });

@@ -98,8 +98,9 @@ globally unique scheme and `now` for a trusted clock.
 application data; it is not inserted into the edited document or interpreted
 as HTML. A custom UI can render it with its own comment schema. The supplied
 React panel renders paragraphs, line breaks, bold, italic, underline, strike,
-subscript, superscript, and safe web and email links. Other rich content has a
-text fallback. A citation split across styled runs has one keyboard stop.
+subscript, superscript, supported font styles and color, and safe web and email
+links. Other rich content has a text fallback. A citation split across styled
+runs has one keyboard stop.
 
 ## Anchors and document changes
 
@@ -285,8 +286,11 @@ Use `FountainCommentContent` from the same React entry to display
 `comment.content` in a custom review panel or read-only export preview. It
 renders the supported formatting without mounting an editor or running
 custom NodeViews. The default panel labels its textarea action **Edit as
-plain text** for formatted comments. Closing an unchanged edit keeps the
-stored formatting intact.
+plain text** for content outside the supported formatting profile. For
+supported formatted comments, **Edit** opens a small editor with bold,
+italic, underline, and an undo history for the comment. Saving an edit keeps
+existing supported formatting and links. Cancel discards changes in the
+current draft. Existing comment permissions govern whether **Edit** appears.
 
 Pass `translate`, `lang` and `dir` for localized comment controls and dates.
 The optional Hebrew catalog also supports tracked changes.
