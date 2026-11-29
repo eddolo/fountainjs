@@ -103,6 +103,7 @@ export default defineConfig({
         docx: fileURLToPath(new URL('./src/docx/index.ts', import.meta.url)),
         react: fileURLToPath(new URL('./src/react/index.ts', import.meta.url)),
         'locales/he': fileURLToPath(new URL('./src/locales/he.ts', import.meta.url)),
+        'locales/he/review': fileURLToPath(new URL('./src/locales/he/review.ts', import.meta.url)),
         vue: fileURLToPath(new URL('./src/vue/index.ts', import.meta.url)),
         svelte: fileURLToPath(new URL('./src/svelte/index.ts', import.meta.url)),
         'document-utilities': fileURLToPath(new URL('./src/document-utilities.ts', import.meta.url)),

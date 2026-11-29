@@ -105,6 +105,8 @@ const limits = Object.freeze({
   // Opt-in translation data has its own cap. Package checks enforce bundle isolation.
   'dist/locales/he.js': 15 * kibibyte,
   'dist/locales/he.cjs': 15 * kibibyte,
+  'dist/locales/he/review.js': 4 * kibibyte,
+  'dist/locales/he/review.cjs': 4 * kibibyte,
   // The supplied text-style panel adds five validated controls without
   // changing the framework-neutral command surface. The contextual table and
   // highlight panels replace ambiguous icon-only interactions with labelled,
@@ -604,7 +606,8 @@ const limits = Object.freeze({
   // Inline isolation authoring and its toolbar measure 1,734,932 bytes.
   // Native DOCX paragraph direction and complex-script font projection measure 1,735,690 bytes.
   // Toolbar and panel localization measure 1,736,602 ESM bytes.
-  'all ESM runtime code': 1696 * kibibyte,
+  // Optional comments and tracked changes panels share a formatter and measure 1,737,645 bytes in the aggregate.
+  'all ESM runtime code': 1697 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -753,7 +756,8 @@ const limits = Object.freeze({
   // Inline isolation authoring measures 1,514,991 CommonJS bytes in total.
   // The same DOCX projection measures 1,515,475 CommonJS bytes. DOCX entry cap already accommodates it.
   // Toolbar and panel localization measure 1,516,199 CommonJS bytes.
-  'all CommonJS runtime code': 1480.75 * kibibyte,
+  // The same review panel changes measure 1,517,334 bytes in the aggregate.
+  'all CommonJS runtime code': 1482 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });
@@ -762,6 +766,8 @@ const sizeOf = async (path) => (await stat(path)).size;
 const measured = new Map();
 measured.set('dist/locales/he.js', await sizeOf('dist/locales/he.js'));
 measured.set('dist/locales/he.cjs', await sizeOf('dist/locales/he.cjs'));
+measured.set('dist/locales/he/review.js', await sizeOf('dist/locales/he/review.js'));
+measured.set('dist/locales/he/review.cjs', await sizeOf('dist/locales/he/review.cjs'));
 measured.set('dist/html-source.js', await sizeOf('dist/html-source.js'));
 measured.set('dist/html-source.cjs', await sizeOf('dist/html-source.cjs'));
 measured.set('dist/html-inert.js', await sizeOf('dist/html-inert.js'));

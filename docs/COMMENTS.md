@@ -277,6 +277,10 @@ errors through `role="alert"`, and the full supported thread lifecycle. It is a
 replaceable surface over the same public APIs; DOM, Web Component, Vue, Svelte,
 and Angular products can subscribe and render their own interface.
 
+Pass `translate`, `lang` and `dir` for localized comment controls and dates.
+The optional Hebrew catalog also supports tracked changes.
+[Review panel localization](TOOLBAR.md#translate-the-review-panels)
+
 An unsuccessful save leaves the comment edit open for retry. If the author
 keeps typing during a save, the newer text stays in the editor when that save
 finishes. For room switching, keep a separate panel instance for each room

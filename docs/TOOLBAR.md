@@ -61,6 +61,29 @@ switches the full toolbar between English and Hebrew without replacing the
 editor. Hosts can supply catalogs for other languages and translate additional
 UI. Toolbar labels, command IDs and document content have independent roles.
 
+## Translate the review panels
+
+`FountainComments` and `FountainTrackedChanges` accept their own `translate`,
+`lang` and `dir` props. Updates apply to the mounted panel and keep reply and
+edit drafts, suggestion filters and the current editor state. The callback
+uses the same English fallback and named values as the toolbar. A supplied
+`title` takes precedence over the default translated title.
+
+```tsx
+import { hebrewReview } from 'fountainjs-editor/locales/he/review'
+import { FountainComments } from 'fountainjs-editor/react/comments'
+import { FountainTrackedChanges } from 'fountainjs-editor/react/tracked-changes'
+
+<FountainComments editor={editor} {...hebrewReview} />
+<FountainTrackedChanges editor={editor} {...hebrewReview} />
+```
+
+The review catalog is a separate import. The panels format dates with
+`lang`; comment bodies, author names, reasons and provider errors come from
+the application or document. Editor decoration labels retain their existing
+language. Open **Review this document** in the developer guide example to
+try posting a comment and accepting a tracked edit in either language.
+
 ## Contextual toolbar keyboard behavior
 
 In `FountainBubbleMenu` and `FountainFloatingMenu`, ArrowLeft and ArrowRight

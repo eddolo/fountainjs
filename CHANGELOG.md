@@ -4,6 +4,7 @@
 
 - Translate the supplied React toolbar, configuration panels, upload messages and clipboard history through the host. Set the toolbar language and direction independently of the editor document.
 - Opt into the Hebrew toolbar and clipboard picker with `fountainjs-editor/locales/he`. The default editor and React bundles do not load the catalog.
+- Translate both React review panels with a host callback or the optional `fountainjs-editor/locales/he/review` catalog. Switching language keeps comment drafts, filters and open suggestions.
 - Round-trip fixed paragraph and heading direction in DOCX with native Word paragraph properties. Preserve logical alignment and write declared font size and family for complex-script text.
 - Preserve editable inline HTML direction isolation with `<bdi>` in the default schema. Nested isolation, formatting, and surrounding automatic direction survive HTML reopening.
 - Set, change, or remove inline direction isolation under **Text styles**. The DOM-free command preserves character order, marks, and mapped text positions.

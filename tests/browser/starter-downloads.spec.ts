@@ -81,6 +81,60 @@ test('uses packaged Hebrew table and clipboard controls on a narrow viewport', a
   await expect(clipboard).toHaveCount(0);
 });
 
+test('keeps an open discussion draft and tracked edit when switching review language', async ({ page }, info) => {
+  await page.goto('./developers.html#localized-toolbar');
+  const example = page.locator('#localized-toolbar');
+  const language = example.getByRole('combobox', { name: 'Toolbar language' });
+  const editor = example.getByRole('textbox', { name: 'Localization example document' });
+  await expect(editor).toContainText('Review the launch plan');
+  await language.selectOption('he');
+  const review = example.locator('#localized-review');
+  await review.locator('summary').click();
+  const comments = review.getByRole('complementary', { name: 'תגובות' });
+  const changes = review.getByRole('region', { name: 'סקירת שינויים' });
+  await expect(comments).toHaveAttribute('dir', 'rtl');
+  await expect(changes).toHaveAttribute('lang', 'he');
+  await expect(comments.getByText('אין דיונים · מחובר')).toBeVisible();
+
+  await editor.click();
+  await editor.press('Home');
+  await editor.press('Shift+End');
+  await comments.getByRole('button', { name: 'תגובה חדשה' }).click();
+  await comments.getByRole('textbox', { name: 'תגובה חדשה' }).fill('Please verify the date.');
+  await comments.getByRole('button', { name: 'פתיחת דיון' }).click();
+  await expect(comments.getByText('Please verify the date.')).toBeVisible();
+  const reply = comments.getByRole('textbox', { name: 'מענה לדיון של Ada' });
+  await reply.fill('The schedule is confirmed.');
+
+  await changes.getByRole('checkbox', { name: 'מעקב אחר העריכות שלי' }).check();
+  await editor.click();
+  await editor.press('End');
+  await page.keyboard.insertText(' Confirmed.');
+  await expect(changes.getByText('הצעה פתוחה אחת')).toBeVisible();
+  await expect(changes.locator('.fountain-tracked-change-card__summary')).toContainText('Confirmed.');
+  await changes.getByRole('combobox', { name: 'סוג השינוי' }).selectOption('insert');
+  await expect(comments.getByRole('heading', { name: 'תגובות' })).toHaveCSS('font-size', '16px');
+  await expect(changes.locator('.fountain-tracked-change-card footer')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await review.screenshot({ path: info.outputPath('hebrew-review.png') });
+
+  await language.selectOption('en');
+  const englishComments = review.getByRole('complementary', { name: 'Comments' });
+  const englishChanges = review.getByRole('region', { name: 'Review changes' });
+  await expect(englishComments.getByRole('textbox', { name: 'Reply to thread by Ada' })).toHaveValue('The schedule is confirmed.');
+  await expect(englishChanges.getByText('1 open suggestion')).toBeVisible();
+  await expect(englishChanges.getByRole('combobox', { name: 'Change type' })).toHaveValue('insert');
+  await englishComments.getByRole('button', { name: 'Reply', exact: true }).click();
+  await expect(englishComments.getByText('The schedule is confirmed.', { exact: true })).toBeVisible();
+
+  await language.selectOption('he');
+  await changes.getByRole('button', { name: 'אישור', exact: true }).click();
+  await expect(changes.getByText('אין הצעות פתוחות')).toBeVisible();
+  await expect(editor).toContainText('Confirmed.');
+  await expect(editor).toHaveCSS('direction', 'ltr');
+  await comments.getByRole('button', { name: 'סימון כנפתר' }).click();
+  await expect(comments.getByText('נפתר', { exact: true })).toBeVisible();
+});
+
 test('opens the homepage at the requested section while the embedded editors initialize', async ({ page }) => {
   for (const fragment of ['', '#review', '#collaboration']) {
     await page.goto('about:blank');

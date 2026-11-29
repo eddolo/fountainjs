@@ -240,6 +240,10 @@ It is one optional renderer. Vue, Svelte, Angular, Lit, Web Components, or a
 server-rendered application can subscribe to `Editor`, read
 `getTrackedChangesState`, and call the framework-neutral functions directly.
 
+Pass `translate`, `lang` and `dir` for localized suggestion controls, summaries
+and dates. The optional Hebrew catalog also supports comments.
+[Review panel localization](TOOLBAR.md#translate-the-review-panels)
+
 ## Events
 
 ```ts

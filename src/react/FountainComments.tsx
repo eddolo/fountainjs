@@ -21,8 +21,10 @@ import {
   type CommentThreadType,
 } from '../comments';
 import { useFountainState } from './useFountain';
+import { reviewMessages, type FountainReviewLocalization } from './review-messages';
+import type { ReviewMessage } from '../locales/he/review';
 
-export interface FountainCommentsProps {
+export interface FountainCommentsProps extends FountainReviewLocalization {
   editor: Editor | null;
   className?: string;
   title?: string;
@@ -37,11 +39,11 @@ function contentText(content: CommentContent): string {
   return collect(content) || JSON.stringify(content);
 }
 
-function anchorLabel(thread: CommentThread): string {
-  if (thread.anchor.status === 'orphaned') return 'Anchor removed — select content to reattach';
-  if (thread.anchor.type === 'document') return 'Whole document';
-  if (thread.anchor.type === 'block') return thread.anchor.quote || thread.anchor.nodeType || 'Block';
-  return thread.anchor.quote || 'Cursor position';
+function anchorLabel(thread: CommentThread, t: ReturnType<typeof reviewMessages>): string {
+  if (thread.anchor.status === 'orphaned') return t('Anchor removed — select content to reattach');
+  if (thread.anchor.type === 'document') return t('Whole document');
+  if (thread.anchor.type === 'block') return thread.anchor.quote || thread.anchor.nodeType || t('Block');
+  return thread.anchor.quote || t('Cursor position');
 }
 
 function commentRunner(onError?: FountainCommentsProps['onError']) {
@@ -64,6 +66,8 @@ function CommentBody({
   draft,
   changeDraft,
   pending,
+  t,
+  lang,
 }: {
   editor: Editor;
   thread: CommentThread;
@@ -73,6 +77,8 @@ function CommentBody({
   draft?: string;
   changeDraft: (value?: string, previous?: string) => void;
   pending: boolean;
+  t: ReturnType<typeof reviewMessages>;
+  lang?: string;
 }) {
   const content = contentText(comment.content);
   const timestamp = comment.updatedAt ?? comment.createdAt;
@@ -89,21 +95,21 @@ function CommentBody({
   };
   return <article className="fountain-comment" data-comment-id={comment.id}>
     <header>
-      <strong>{comment.author.name}</strong>
-      <time dateTime={timestamp}>{new Date(timestamp).toLocaleString()}</time>
+      <strong dir="auto">{comment.author.name}</strong>
+      <time dateTime={timestamp}>{new Date(timestamp).toLocaleString(lang || undefined)}</time>
     </header>
     {editing
       ? <form onSubmit={save}>
         <label>
-          <span>Edit comment</span>
-          <textarea value={draft} onChange={(event) => changeDraft(event.currentTarget.value)} />
+          <span>{t('Edit comment')}</span>
+          <textarea dir="auto" value={draft} onChange={(event) => changeDraft(event.currentTarget.value)} />
         </label>
         <div className="fountain-comments__actions">
-          <button type="submit" disabled={pending || !message}>Save</button>
-          {actionButton('Cancel', () => changeDraft())}
+          <button type="submit" disabled={pending || !message}>{t('Save')}</button>
+          {actionButton(t('Cancel'), () => changeDraft())}
         </div>
       </form>
-      : <p>{content}</p>}
+      : <p dir="auto">{content}</p>}
     <div className="fountain-comments__actions">
       {reactions.map((emoji) => {
         const count = comment.reactions.find((value) => value.emoji === emoji)?.userIds.length;
@@ -112,15 +118,15 @@ function CommentBody({
           type="button"
           className={count ? 'has-reactions' : undefined}
           disabled={!canComment(editor, 'react', thread.id, comment.id)}
-          aria-label={`React ${emoji} to comment by ${comment.author.name}`}
+          aria-label={t('React {emoji} to comment by {author}', { emoji, author: comment.author.name })}
           onClick={() => void run(() => toggleCommentReaction(editor, thread.id, comment.id, emoji))}
         >{emoji}{count ? ` ${count}` : ''}</button>;
       })}
       {!editing && canComment(editor, 'edit-comment', thread.id, comment.id)
-        ? actionButton('Edit', () => changeDraft(content))
+        ? actionButton(t('Edit'), () => changeDraft(content))
         : null}
       {canComment(editor, 'delete-comment', thread.id, comment.id)
-        ? actionButton('Delete', () => void run(async () => {
+        ? actionButton(t('Delete'), () => void run(async () => {
           await removeComment(editor, thread.id, comment.id);
           changeDraft();
         }))
@@ -132,7 +138,10 @@ function CommentBody({
 export function FountainComments({
   editor,
   className,
-  title = 'Comments',
+  title,
+  translate,
+  lang,
+  dir,
   showArchived = false,
   reactions = ['👍', '✅'],
   onError,
@@ -155,6 +164,8 @@ export function FountainComments({
   );
   if (!editor || !state) return null;
 
+  const t = reviewMessages(translate);
+  const label = title ?? t('Comments');
   const message = draft.trim();
   const run = commentRunner(onError);
   const changeDraft = (key: string, value?: string, previous?: string) => {
@@ -195,69 +206,72 @@ export function FountainComments({
 
   return <aside
     className={className ? `fountain-comments ${className}` : 'fountain-comments'}
-    aria-label={title}
+    aria-label={label}
+    lang={lang}
+    dir={dir}
   >
     <header className="fountain-comments__header">
       <div>
-        <h2>{title}</h2>
-        <span>{threads.length} {threads.length === 1 ? 'thread' : 'threads'} · {state.status}</span>
+        <h2>{label}</h2>
+        <span>{t(threads.length === 1 ? '{count} thread · {status}' : '{count} threads · {status}',
+          { count: threads.length, status: t(state.status) })}</span>
       </div>
       <button
         type="button"
         disabled={!canComment(editor, 'create-thread')}
         aria-expanded={creating}
         onClick={() => updateComposer({ open: !creating })}
-      >New comment</button>
+      >{t('New comment')}</button>
     </header>
     {state.error ? <p className="fountain-comments__error" role="alert">{state.error.message}</p> : null}
     {creating ? <form className="fountain-comments__composer" onSubmit={submitThread}>
       <label>
-        <span>Comment target</span>
+        <span>{t('Comment target')}</span>
         <select value={target} onChange={(event) => updateComposer({ target: event.currentTarget.value as CommentThreadType })}>
-          <option value="inline">Current text or cursor</option>
-          <option value="block">Current block</option>
-          <option value="document">Whole document</option>
+          <option value="inline">{t('Current text or cursor')}</option>
+          <option value="block">{t('Current block')}</option>
+          <option value="document">{t('Whole document')}</option>
         </select>
       </label>
       <label>
-        <span>New comment</span>
-        <textarea ref={draftInput} value={draft} onChange={(event) => updateComposer({ text: event.currentTarget.value })} placeholder="Add context or feedback…" />
+        <span>{t('New comment')}</span>
+        <textarea dir="auto" ref={draftInput} value={draft} onChange={(event) => updateComposer({ text: event.currentTarget.value })} placeholder={t('Add context or feedback…')} />
       </label>
       <div className="fountain-comments__actions">
-        <button type="submit" disabled={posting || !message}>{posting ? 'Posting…' : 'Create thread'}</button>
-        {actionButton('Cancel', () => updateComposer({ open: false }))}
+        <button type="submit" disabled={posting || !message}>{t(posting ? 'Posting…' : 'Create thread')}</button>
+        {actionButton(t('Cancel'), () => updateComposer({ open: false }))}
       </div>
     </form> : null}
     <div className="fountain-comments__list" aria-live="polite">
-      {!threads.length ? <p className="fountain-comments__empty">Select text, a block, or the whole document to start a discussion.</p> : null}
+      {!threads.length ? <p className="fountain-comments__empty">{t('Select text, a block, or the whole document to start a discussion.')}</p> : null}
       {threads.map((thread) => {
         const selected = state.selectedThreadId === thread.id;
         const pending = state.pendingThreadIds.includes(thread.id);
-        const anchor = anchorLabel(thread);
+        const anchor = anchorLabel(thread, t);
         const replyDraft = drafts.get(thread.id) ?? '';
         const action = <Args extends unknown[]>(
           permission: CommentAction,
-          label: string,
+          label: ReviewMessage,
           operation: (editor: Editor, threadId: string, ...args: Args) => Promise<unknown>,
           ...args: Args
         ) => canComment(editor, permission, thread.id)
-          ? actionButton(label, () => void run(() => operation(editor, thread.id, ...args)))
+          ? actionButton(t(label), () => void run(() => operation(editor, thread.id, ...args)))
           : null;
         return <section
           key={thread.id}
           className={`fountain-comment-thread-card${selected ? ' is-selected' : ''}${thread.resolved ? ' is-resolved' : ''}${thread.anchor.status === 'orphaned' ? ' is-orphaned' : ''}`}
-          aria-label={`Thread by ${thread.author.name}`}
+          aria-label={t('Thread by {author}', { author: thread.author.name })}
           data-thread-id={thread.id}
           onPointerEnter={() => hoverCommentThreads(editor, [thread.id])}
           onPointerLeave={() => hoverCommentThreads(editor, [])}
         >
           <button className="fountain-comment-thread-card__anchor" type="button" aria-pressed={selected} title={anchor} onClick={() => selectCommentThread(editor, thread.id)}>
-            <span>{thread.anchor.type}</span>
-            <b>{anchor}</b>
+            <span>{t(thread.anchor.type)}</span>
+            <b dir="auto">{anchor}</b>
           </button>
           <div className="fountain-comment-thread-card__meta">
-            <span>{thread.resolved ? 'Resolved' : thread.archived ? 'Archived' : 'Open'}</span>
-            {pending ? <span role="status">Saving…</span> : null}
+            <span>{t(thread.resolved ? 'Resolved' : thread.archived ? 'Archived' : 'Open')}</span>
+            {pending ? <span role="status">{t('Saving…')}</span> : null}
           </div>
           {thread.comments.map((comment) => {
             // IDs exclude spaces, so a reply key cannot overlap a comment edit.
@@ -272,18 +286,21 @@ export function FountainComments({
               draft={drafts.get(key)}
               changeDraft={(value, previous) => changeDraft(key, value, previous)}
               pending={pending}
+              t={t}
+              lang={lang}
             />;
           })}
           {selected && canComment(editor, 'reply', thread.id) ? <form className="fountain-comments__reply" onSubmit={(event) => void submitReply(event, thread)}>
             <label>
-              <span>Reply to thread by {thread.author.name}</span>
+              <span>{t('Reply to thread by {author}', { author: thread.author.name })}</span>
               <textarea
+                dir="auto"
                 value={replyDraft}
                 onChange={(event) => changeDraft(thread.id, event.currentTarget.value)}
-                placeholder="Reply…"
+                placeholder={t('Reply…')}
               />
             </label>
-            <button type="submit" disabled={!replyDraft.trim()}>Reply</button>
+            <button type="submit" disabled={!replyDraft.trim()}>{t('Reply')}</button>
           </form> : null}
           <footer className="fountain-comments__actions">
             {thread.anchor.status === 'orphaned' && action('reattach-thread', 'Reattach to selection', reattachCommentThread)}

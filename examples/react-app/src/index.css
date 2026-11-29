@@ -293,7 +293,7 @@ kbd { padding: 2px 4px; color: #5e43cc; background: #eee9ff; border-radius: 4px;
 .closing a { display: inline-block; padding: 14px 20px; color: #17152a; background: white; border-radius: 10px; font-size: 14px; font-weight: 800; }
 .closing__actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
 .closing__actions a + a { color: white; background: transparent; border: 1px solid rgb(255 255 255 / 45%); }
-footer:where(:not(.fountain-editor footer)) { display: flex; justify-content: space-between; padding: 24px clamp(20px, 5vw, 72px); color: #8c8798; background: #17152a; font: 10px DM Mono, monospace; }
+footer:where(:not(.fountain-editor footer, .fountain-comment-thread-card footer, .fountain-tracked-change-card footer)) { display: flex; justify-content: space-between; padding: 24px clamp(20px, 5vw, 72px); color: #8c8798; background: #17152a; font: 10px DM Mono, monospace; }
 
 @media (max-width: 1200px) {
   .definition { grid-template-columns: 1fr; }
