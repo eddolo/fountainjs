@@ -162,8 +162,9 @@ const limits = Object.freeze({
   'dist/comments.js': 30 * kibibyte,
   'dist/comments.cjs': 25 * kibibyte,
   // The formatted comment editor measures 12,073 / 10,423 bytes.
-  'dist/react-comments.js': 11.9375 * kibibyte,
-  'dist/react-comments.cjs': 10.3125 * kibibyte,
+  // Sharing it with thread and reply composers brings this to 13,157 / 11,464 bytes.
+  'dist/react-comments.js': 12.9375 * kibibyte,
+  'dist/react-comments.cjs': 11.25 * kibibyte,
   // Review metadata, deterministic resolution, and the optional React review
   // panel are isolated entry points; applications that do not use suggestions
   // do not download either surface.
@@ -657,7 +658,8 @@ const limits = Object.freeze({
   // Mixed Writer paragraph deletions bring the total to 1851.084 KiB.
   // Explicit comment typography and preview render at 1852.259 KiB.
   // The formatted comment draft and editor total 1855.580 KiB.
-  'all ESM runtime code': 1855.75 * kibibyte,
+  // Formatted comments and replies total 1856.639 KiB.
+  'all ESM runtime code': 1856.8125 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -834,7 +836,8 @@ const limits = Object.freeze({
   // Mixed Writer paragraph deletions bring the total to 1622.944 KiB.
   // Explicit comment typography and preview render at 1624.132 KiB.
   // The formatted comment draft and editor total 1626.982 KiB.
-  'all CommonJS runtime code': 1627.125 * kibibyte,
+  // Formatted comments and replies total 1627.999 KiB.
+  'all CommonJS runtime code': 1628.125 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

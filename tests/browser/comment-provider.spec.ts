@@ -1,5 +1,74 @@
 import { expect, test } from '@playwright/test';
 
+test('posts formatted threads and replies with isolated drafts and a retry', async ({ page }, info) => {
+  await page.goto('/comment-send-test.html');
+  const panel = page.getByLabel('Shared review');
+  const accept = page.getByRole('button', { name: 'Accept pending comment' });
+  const reject = page.getByRole('button', { name: 'Reject pending comment' });
+  const target = panel.getByLabel('Comment target');
+  const comment = panel.getByRole('textbox', { name: 'New comment', exact: true });
+  const send = panel.getByRole('button', { name: /Create thread|Posting/ });
+
+  await panel.getByRole('button', { name: 'New comment', exact: true }).click();
+  await target.selectOption('document');
+  await comment.fill('First sentence\nSecond sentence');
+  await panel.getByRole('button', { name: 'Format text', exact: true }).click();
+  await expect(comment).toBeFocused();
+  await expect(comment.locator('p')).toHaveText(['First sentence', 'Second sentence']);
+  await comment.press('Control+a');
+  await panel.getByRole('button', { name: 'Bold', exact: true }).click();
+  await expect(comment.locator('strong')).toHaveText(['First sentence', 'Second sentence']);
+  await send.click();
+  await expect(page.getByText('Requests: 1', { exact: true })).toBeVisible();
+
+  await comment.press('Control+End');
+  await page.keyboard.insertText(' with more detail');
+  await target.selectOption('block');
+  await accept.click();
+  const original = panel.getByRole('region', { name: 'Thread by Ada' })
+    .filter({ has: page.getByRole('button', { name: 'document Whole document' }) });
+  await expect(original.locator('article p strong')).toHaveText(['First sentence', 'Second sentence']);
+  await expect(original.getByRole('button', { name: 'document Whole document' })).toBeVisible();
+  await expect(comment.locator('strong').last()).toHaveText('Second sentence with more detail');
+  await expect(target).toHaveValue('block');
+  await send.click();
+  await expect(page.getByText('Requests: 2', { exact: true })).toBeVisible();
+  await accept.click();
+  const newer = panel.getByRole('region', { name: 'Thread by Ada' }).filter({ hasText: 'Second sentence with more detail' });
+  await expect(newer.getByRole('button', { name: /block Review this paragraph/ })).toBeVisible();
+  await expect(comment).toHaveCount(0);
+
+  await original.getByRole('button', { name: 'document Whole document' }).click();
+  const reply = original.getByRole('textbox', { name: 'Reply to thread by Ada' });
+  const sendReply = original.getByRole('button', { name: 'Reply', exact: true });
+  await reply.fill('Source confirmed.');
+  await original.getByRole('button', { name: 'Format text', exact: true }).click();
+  await expect(reply).toBeFocused();
+  await reply.press('Control+a');
+  const italic = original.getByRole('button', { name: 'Italic', exact: true });
+  await italic.click();
+  await expect(italic).toHaveAttribute('aria-pressed', 'true');
+  await reply.hover();
+  await expect(italic).toHaveCSS('border-top-color', await italic.evaluate(element => getComputedStyle(element).color));
+  await expect(reply.locator('em')).toHaveText('Source confirmed.');
+  await sendReply.click();
+  await expect(sendReply).toBeDisabled();
+  await reply.evaluate(element => element.closest('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  await expect(page.getByText('Requests: 3', { exact: true })).toBeVisible();
+  await reject.click();
+  await expect(panel.getByRole('alert')).toContainText('The provider declined this comment.');
+  await expect(reply.locator('em')).toHaveText('Source confirmed.');
+  await original.screenshot({ path: info.outputPath('formatted-reply-after-rejection.png') });
+  await sendReply.click();
+  await expect(page.getByText('Requests: 4', { exact: true })).toBeVisible();
+  await reply.press('Control+End');
+  await page.keyboard.insertText(' Use the latest copy.');
+  await accept.click();
+  await expect(original.locator('article em')).toHaveText('Source confirmed.');
+  await expect(reply.locator('em')).toHaveText('Source confirmed. Use the latest copy.');
+  await expect(sendReply).toBeEnabled();
+});
+
 test('posts only the submitted comment while preserving a newer draft and target', async ({ page }, info) => {
   await page.goto('/comment-send-test.html');
   const panel = page.getByLabel('Shared review');

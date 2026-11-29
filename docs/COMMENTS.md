@@ -292,6 +292,10 @@ italic, underline, and an undo history for the comment. Saving an edit keeps
 existing supported formatting and links. Cancel discards changes in the
 current draft. Existing comment permissions govern whether **Edit** appears.
 
+Choose **Format text** while composing a new comment or reply to keep the
+draft's text and enable bold, italic, underline and undo. The provider receives
+the formatted body as document JSON. Plain submissions continue to use strings.
+
 Pass `translate`, `lang` and `dir` for localized comment controls and dates.
 The optional Hebrew catalog also supports tracked changes.
 [Review panel localization](TOOLBAR.md#translate-the-review-panels)
@@ -302,10 +306,11 @@ finishes. For room switching, keep a separate panel instance for each room
 and pass `editor={null}` while that room is inactive. This keeps its new
 comments, replies, and edits in memory for the current visit.
 
-While a new comment is posting, the author can change the draft or its
-target. The provider receives the submitted text and target. Its response
-clears only that submitted draft, and a failed send can be retried with the
-latest text and target.
+While a new comment is posting, the author can change the draft or its target.
+While a reply is posting, the author can keep editing the reply. The provider
+receives a snapshot taken at submission. Its response clears only the submitted
+draft, and a failed send can be retried with the latest text, formatting and
+target.
 The browser regression verifies acceptance, duplicate submission protection,
 rejection, and retry in Chromium, Firefox, WebKit, and two mobile emulations.
 [Delayed provider browser test](../tests/browser/comment-provider.spec.ts)

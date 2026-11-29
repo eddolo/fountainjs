@@ -8,6 +8,7 @@ const messages = {
   'Cursor position': 'מיקום הסמן',
   'Edit comment': 'עריכת תגובה',
   'Comment formatting': 'עיצוב תגובה',
+  'Format text': 'עיצוב הטקסט',
   Bold: 'מודגש',
   Italic: 'נטוי',
   Underline: 'קו תחתון',

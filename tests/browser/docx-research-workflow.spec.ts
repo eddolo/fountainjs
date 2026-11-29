@@ -13,6 +13,47 @@ test('a researcher edits the actual Word paper and retains spacing through HTML 
   await docxResearchWorkflowJourney(page, info);
 });
 
+test('exports a newly formatted range comment and reply to Word and Writer', async ({ page }, info) => {
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles(resolve('tests/fixtures/native-docx/typography-review.docx'));
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: typography-review.docx', exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  const panel = workspace.getByRole('complementary', { name: 'Word comments' });
+  await editor.locator('h1').click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  await panel.getByRole('button', { name: 'New comment', exact: true }).click();
+  const comment = panel.getByRole('textbox', { name: 'New comment', exact: true });
+  await comment.fill('Check the report title.');
+  await panel.getByRole('button', { name: 'Format text', exact: true }).click();
+  await comment.press('Control+a');
+  await panel.getByRole('button', { name: 'Bold', exact: true }).click();
+  await panel.getByRole('button', { name: 'Create thread', exact: true }).click();
+
+  const thread = panel.getByRole('region', { name: 'Thread by Local reviewer' });
+  await expect(thread.getByRole('button', { name: /inline Field review/ })).toBeVisible();
+  await expect(thread.locator('article p strong')).toHaveText('Check the report title.');
+  const reply = thread.getByRole('textbox', { name: 'Reply to thread by Local reviewer' });
+  await reply.fill('Verified with the lab.');
+  await thread.getByRole('button', { name: 'Format text', exact: true }).click();
+  await reply.press('Control+a');
+  await thread.getByRole('button', { name: 'Italic', exact: true }).click();
+  await thread.getByRole('button', { name: 'Reply', exact: true }).click();
+  await expect(thread.locator('article p em')).toHaveText('Verified with the lab.');
+  await thread.screenshot({ path: info.outputPath('formatted-comment-and-reply.png') });
+
+  for (const [format, application] of [['docx', 'Word'], ['odt', 'Writer']] as const) {
+    await workspace.getByLabel('Export format').selectOption(format);
+    const download = page.waitForEvent('download');
+    await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+    await (await download).saveAs(info.outputPath(`formatted-comment-and-reply.${format}`));
+    const reopened = workspace.getByRole('list', { name: `Reopened ${application} comments` });
+    const conversation = reopened.getByRole('listitem').filter({ hasText: /Local reviewer · “Field review”/ });
+    await expect(conversation.locator('strong').filter({ hasText: 'Check the report title.' })).toHaveText('Check the report title.');
+    await expect(conversation.locator('em')).toHaveText('Verified with the lab.');
+  }
+});
+
 test('edits a formatted comment and retains it in Word and Writer downloads', async ({ page }, info) => {
   await page.goto('/conversion-lab.html');
   const input = 'typography-review.docx';

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, type FormEvent, type ReactNode } from 'react';
 import type { CommentContent } from '../comments';
 import { EditorState, Schema, isMarkActive, toggleMark, type Node } from '../core';
 import { em } from '../extensions/marks/em';
@@ -37,11 +37,45 @@ export interface RichCommentDraft {
   saving: boolean;
 }
 
-export function createRichCommentDraft(document: Node): RichCommentDraft {
+export function createRichCommentDraft(content: Node | string): RichCommentDraft {
+  const document = typeof content === 'string' ? schema.node('doc', {}, content.split(/\r\n?|\n/u)
+    .map(line => schema.node('paragraph', {}, line ? [schema.text(line)] : []))) : content;
   return { state: EditorState.create({ schema, doc: document, plugins: [historyPlugin] }), acknowledged: document, saving: false };
 }
 
 const formatting = [['Bold', 'strong'], ['Italic', 'em'], ['Underline', 'underline']] as const;
+
+export function RichCommentFields({ draft, label, placeholder, onError, t, actions }: {
+  draft: RichCommentDraft;
+  label: string;
+  placeholder?: string;
+  onError?: (error: unknown) => void;
+  t: ReturnType<typeof reviewMessages>;
+  actions: (nonEmpty: boolean) => ReactNode;
+}) {
+  const editor = useFountain({ schema: schema.spec, state: draft.state, onUpdate: state => { draft.state = state; } });
+  const document = useFountainState(editor)!.doc;
+  const view = useRef<FountainEditorHandle>(null);
+  const errorHandler = useRef(onError);
+  const reportError = useCallback((error: unknown) => errorHandler.current?.(error), []);
+  useEffect(() => { errorHandler.current = onError; }, [onError]);
+  useEffect(() => { view.current?.focus(); }, []);
+
+  const withFocus = (command: () => unknown) => {
+    command();
+    view.current?.focus();
+  };
+  return <>
+    <div className="fountain-comments__actions fountain-comments__formatting" role="group" aria-label={t('Comment formatting')} onMouseDown={event => event.preventDefault()}>
+      {formatting.map(([label, mark]) => <button key={mark} type="button" aria-pressed={isMarkActive(editor, mark)}
+        onClick={() => withFocus(() => toggleMark(editor, mark))}>{t(label)}</button>)}
+      <button type="button" disabled={!canUndo(editor)} onClick={() => withFocus(() => undo(editor))}>{t('Undo')}</button>
+      <button type="button" disabled={!canRedo(editor)} onClick={() => withFocus(() => redo(editor))}>{t('Redo')}</button>
+    </div>
+    <FountainEditor editor={editor} ref={view} ariaLabel={label} placeholder={placeholder} className="fountain-comments__rich-input" onError={reportError} />
+    {actions(Boolean(document.textContent.trim()))}
+  </>;
+}
 
 export function RichCommentEditor({ draft, pending, canSave, save, close, onError, t }: {
   draft: RichCommentDraft;
@@ -52,20 +86,10 @@ export function RichCommentEditor({ draft, pending, canSave, save, close, onErro
   onError?: (error: unknown) => void;
   t: ReturnType<typeof reviewMessages>;
 }) {
-  const editor = useFountain({ schema: schema.spec, state: draft.state, onUpdate: state => { draft.state = state; } });
-  const document = useFountainState(editor)!.doc;
-  const view = useRef<FountainEditorHandle>(null);
-  const errorHandler = useRef(onError);
-  const reportError = useCallback((error: unknown) => errorHandler.current?.(error), []);
-  const nonEmpty = Boolean(document.textContent.trim());
-
-  useEffect(() => { errorHandler.current = onError; }, [onError]);
-  useEffect(() => { view.current?.focus(); }, []);
-
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!canSave || pending || draft.saving) return;
-    const submitted = editor.state.doc;
+    const submitted = draft.state.doc;
     if (!submitted.textContent.trim()) return;
     if (submitted.eq(draft.acknowledged)) { close(); return; }
     draft.saving = true;
@@ -73,25 +97,15 @@ export function RichCommentEditor({ draft, pending, canSave, save, close, onErro
       await save(submitted);
       draft.acknowledged = submitted;
       if (draft.state.doc === submitted) close();
-    } catch (error) { reportError(error); }
+    } catch (error) { onError?.(error); }
     finally { draft.saving = false; }
   }
 
-  const withFocus = (command: () => unknown) => {
-    command();
-    view.current?.focus();
-  };
   return <form className="fountain-comments__rich-form" onSubmit={submit}>
-    <div className="fountain-comments__actions" role="group" aria-label={t('Comment formatting')} onMouseDown={event => event.preventDefault()}>
-      {formatting.map(([label, mark]) => <button key={mark} type="button" aria-pressed={isMarkActive(editor, mark)}
-        onClick={() => withFocus(() => toggleMark(editor, mark))}>{t(label)}</button>)}
-      <button type="button" disabled={!canUndo(editor)} onClick={() => withFocus(() => undo(editor))}>{t('Undo')}</button>
-      <button type="button" disabled={!canRedo(editor)} onClick={() => withFocus(() => redo(editor))}>{t('Redo')}</button>
-    </div>
-    <FountainEditor editor={editor} ref={view} ariaLabel={t('Edit comment')} className="fountain-comments__rich-input" onError={reportError} />
-    <div className="fountain-comments__actions">
-      <button type="submit" disabled={pending || !canSave || !nonEmpty}>{t('Save')}</button>
-      <button type="button" onClick={close}>{t('Cancel')}</button>
-    </div>
+    <RichCommentFields draft={draft} label={t('Edit comment')} onError={onError} t={t} actions={nonEmpty =>
+      <div className="fountain-comments__actions">
+        <button type="submit" disabled={pending || !canSave || !nonEmpty}>{t('Save')}</button>
+        <button type="button" onClick={close}>{t('Cancel')}</button>
+      </div>} />
   </form>;
 }

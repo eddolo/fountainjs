@@ -1,4 +1,4 @@
-import { createElement, Fragment, FormEvent, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createElement, Fragment, FormEvent, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import type { Editor, NodeJSON } from '../core';
 import {
   addComment,
@@ -22,7 +22,7 @@ import {
 } from '../comments';
 import { groupCommentRuns, nativeCommentHref } from '../comments/native-review';
 import { fontFamilyCSS, normalizeFontFamily, normalizeFontSize, normalizeTextStyleColor } from '../text-style/values';
-import { createRichCommentDraft, editableComment, RichCommentEditor, type RichCommentDraft } from './RichCommentEditor';
+import { createRichCommentDraft, editableComment, RichCommentEditor, RichCommentFields, type RichCommentDraft } from './RichCommentEditor';
 import { useFountainState } from './useFountain';
 import { reviewMessages, type FountainReviewLocalization } from './review-messages';
 import type { ReviewMessage } from '../locales/he/review';
@@ -97,6 +97,48 @@ function actionButton(label: string, onClick: () => void) {
 }
 
 type CommentDraft = string | RichCommentDraft;
+
+function captureDraft(draft: CommentDraft | undefined) {
+  if (typeof draft === 'string') {
+    const content = draft.trim();
+    return content ? { content, matches: (current: CommentDraft | undefined) => current === draft } : undefined;
+  }
+  const document = draft?.state.doc;
+  if (!draft || !document?.textContent.trim()) return;
+  return { content: document.toJSON(), matches: (current: CommentDraft | undefined) => current === draft && draft.state.doc === document };
+}
+
+function CommentComposer({ draft, fieldLabel, placeholder, submitLabel, pending, inputRef, className, change, submit, cancel, children, onError, t }: {
+  draft: CommentDraft;
+  fieldLabel: string;
+  placeholder: string;
+  submitLabel: string;
+  pending: boolean;
+  inputRef?: Ref<HTMLTextAreaElement>;
+  className: string;
+  change: (value: CommentDraft) => void;
+  submit: () => void;
+  cancel?: () => void;
+  children?: ReactNode;
+  onError?: (error: unknown) => void;
+  t: ReturnType<typeof reviewMessages>;
+}) {
+  const actions = (nonEmpty: boolean) => <div className="fountain-comments__actions">
+    <button type="submit" disabled={pending || !nonEmpty}>{submitLabel}</button>
+    {typeof draft === 'string' && actionButton(t('Format text'), () => change(createRichCommentDraft(draft)))}
+    {cancel && actionButton(t('Cancel'), cancel)}
+  </div>;
+  return <form className={className} onSubmit={event => { event.preventDefault(); submit(); }}>
+    {children}
+    {typeof draft === 'string' ? <>
+      <label>
+        <span>{fieldLabel}</span>
+        <textarea dir="auto" ref={inputRef} value={draft} onChange={event => change(event.currentTarget.value)} placeholder={placeholder} />
+      </label>
+      {actions(Boolean(draft.trim()))}
+    </> : <RichCommentFields draft={draft} label={fieldLabel} placeholder={placeholder} onError={onError} t={t} actions={actions} />}
+  </form>;
+}
 
 function CommentBody({
   editor,
@@ -208,10 +250,13 @@ export function FountainComments({
   onError,
 }: FountainCommentsProps) {
   useFountainState(editor);
-  const [composer, setComposer] = useState({ open: false, target: 'inline' as CommentThreadType, text: '' });
-  const { open: creating, target, text: draft } = composer;
+  const [composer, setComposer] = useState<{ open: boolean; target: CommentThreadType; draft: CommentDraft }>({
+    open: false, target: 'inline', draft: '',
+  });
+  const { open: creating, target, draft } = composer;
   const [posting, setPosting] = useState(false);
   const postingRequest = useRef(false);
+  const postingReplies = useRef(new Set<string>());
   const updateComposer = (change: Partial<typeof composer>) => setComposer(current => ({ ...current, ...change }));
   const draftInput = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -227,7 +272,6 @@ export function FountainComments({
 
   const t = reviewMessages(translate);
   const label = title ?? t('Comments');
-  const message = draft.trim();
   const run = commentRunner(onError);
   const changeDraft = (key: string, value?: CommentDraft, previous?: CommentDraft) => {
     setDrafts(current => {
@@ -238,31 +282,40 @@ export function FountainComments({
       return next;
     });
   };
-  const submitThread = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!message || postingRequest.current) return;
+  const submitThread = async () => {
+    if (postingRequest.current) return;
+    const submission = captureDraft(draft);
+    if (!submission) return;
     postingRequest.current = true;
     setPosting(true);
     try {
       await run(async () => {
-        const thread = await createCommentThread(editor, { content: message, type: target });
+        const thread = await createCommentThread(editor, { content: submission.content, type: target });
         selectCommentThread(editor, thread.id, false);
-        setComposer(current => current === composer ? { open: false, target, text: '' } : current);
+        setComposer(current => current === composer && submission.matches(current.draft) ? { open: false, target, draft: '' } : current);
       });
     } finally {
       postingRequest.current = false;
       setPosting(false);
     }
   };
-  const submitReply = async (event: FormEvent, thread: CommentThread) => {
-    event.preventDefault();
-    const reply = drafts.get(thread.id);
-    const content = typeof reply === 'string' ? reply.trim() : '';
-    if (!content) return;
-    await run(async () => {
-      await addComment(editor, thread.id, { content });
-      changeDraft(thread.id, undefined, reply);
-    });
+  const submitReply = async (thread: CommentThread) => {
+    const id = thread.id;
+    if (postingReplies.current.has(id)) return;
+    const submission = captureDraft(drafts.get(id));
+    if (!submission) return;
+    postingReplies.current.add(id);
+    try {
+      await run(async () => {
+        await addComment(editor, id, { content: submission.content });
+        setDrafts(current => {
+          if (!submission.matches(current.get(id))) return current;
+          const next = new Map(current);
+          next.delete(id);
+          return next;
+        });
+      });
+    } finally { postingReplies.current.delete(id); }
   };
 
   return <aside
@@ -285,7 +338,10 @@ export function FountainComments({
       >{t('New comment')}</button>
     </header>
     {state.error ? <p className="fountain-comments__error" role="alert">{state.error.message}</p> : null}
-    {creating ? <form className="fountain-comments__composer" onSubmit={submitThread}>
+    {creating ? <CommentComposer className="fountain-comments__composer" draft={draft} inputRef={draftInput}
+      fieldLabel={t('New comment')} placeholder={t('Add context or feedback…')} submitLabel={t(posting ? 'Posting…' : 'Create thread')}
+      pending={posting} change={value => updateComposer({ draft: value })} submit={submitThread}
+      cancel={() => updateComposer({ open: false })} onError={onError} t={t}>
       <label>
         <span>{t('Comment target')}</span>
         <select value={target} onChange={(event) => updateComposer({ target: event.currentTarget.value as CommentThreadType })}>
@@ -294,23 +350,13 @@ export function FountainComments({
           <option value="document">{t('Whole document')}</option>
         </select>
       </label>
-      <label>
-        <span>{t('New comment')}</span>
-        <textarea dir="auto" ref={draftInput} value={draft} onChange={(event) => updateComposer({ text: event.currentTarget.value })} placeholder={t('Add context or feedback…')} />
-      </label>
-      <div className="fountain-comments__actions">
-        <button type="submit" disabled={posting || !message}>{t(posting ? 'Posting…' : 'Create thread')}</button>
-        {actionButton(t('Cancel'), () => updateComposer({ open: false }))}
-      </div>
-    </form> : null}
+    </CommentComposer> : null}
     <div className="fountain-comments__list" aria-live="polite">
       {!threads.length ? <p className="fountain-comments__empty">{t('Select text, a block, or the whole document to start a discussion.')}</p> : null}
       {threads.map((thread) => {
         const selected = state.selectedThreadId === thread.id;
         const pending = state.pendingThreadIds.includes(thread.id);
         const anchor = anchorLabel(thread, t);
-        const reply = drafts.get(thread.id);
-        const replyDraft = typeof reply === 'string' ? reply : '';
         const action = <Args extends unknown[]>(
           permission: CommentAction,
           label: ReviewMessage,
@@ -353,18 +399,9 @@ export function FountainComments({
               lang={lang}
             />;
           })}
-          {selected && canComment(editor, 'reply', thread.id) ? <form className="fountain-comments__reply" onSubmit={(event) => void submitReply(event, thread)}>
-            <label>
-              <span>{t('Reply to thread by {author}', { author: thread.author.name })}</span>
-              <textarea
-                dir="auto"
-                value={replyDraft}
-                onChange={(event) => changeDraft(thread.id, event.currentTarget.value)}
-                placeholder={t('Reply…')}
-              />
-            </label>
-            <button type="submit" disabled={!replyDraft.trim()}>{t('Reply')}</button>
-          </form> : null}
+          {selected && canComment(editor, 'reply', thread.id) ? <CommentComposer className="fountain-comments__reply" draft={drafts.get(thread.id) ?? ''}
+            fieldLabel={t('Reply to thread by {author}', { author: thread.author.name })} placeholder={t('Reply…')} submitLabel={t('Reply')}
+            pending={pending} change={value => changeDraft(thread.id, value)} submit={() => void submitReply(thread)} onError={onError} t={t} /> : null}
           <footer className="fountain-comments__actions">
             {thread.anchor.status === 'orphaned' && action('reattach-thread', 'Reattach to selection', reattachCommentThread)}
             {action('resolve-thread', thread.resolved ? 'Reopen' : 'Resolve', setCommentThreadResolved, !thread.resolved)}
