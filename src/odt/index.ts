@@ -1,0 +1,308 @@
+import type { Node, Schema } from '../core/schema';
+import { isTableColumnWidth } from '../core/table-column-width';
+import { isSafeURL } from '../core/url';
+import { xmlEscape } from '../docx/opc';
+import { rasterType } from '../docx/raster-type';
+import type { XMLElement } from '../docx/xml-types';
+import { ServerHTMLImporter } from '../html/server';
+import { attr, children, kind, MIME, openODT, resourcePath, xmlPart } from './package';
+import { points, readStyles, type Appearance } from './styles';
+
+export interface ODTImportIssue {
+  readonly code: string;
+  readonly message: string;
+  readonly sourcePart?: string;
+}
+
+export interface ODTImportResult {
+  readonly document: Node;
+  readonly issues: readonly ODTImportIssue[];
+}
+
+const MAX_HTML = 2 * 1024 * 1024;
+const MAX_PLACED_MEDIA = 24 * 1024 * 1024;
+const raster = /^image\/(?:png|jpeg|gif|webp)$/;
+const xmlText = (value: string) => xmlEscape(value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/gu, '\ufffd'));
+const textOnly = (node: XMLElement | undefined) => node?.children.filter((child): child is string => typeof child === 'string').join('').trim() ?? '';
+const htmlStyle = (rules: readonly string[]) => rules.length ? ` style="${xmlEscape(rules.join(';'))}"` : '';
+const declarations = (properties: Record<string, string | undefined>) => Object.entries(properties)
+  .flatMap(([name, value]) => value ? [`${name}:${value}`] : []);
+
+function boundedJoin(parts: Iterable<string>): string {
+  let result = '';
+  for (const part of parts) {
+    if (result.length + part.length > MAX_HTML) throw new RangeError('ODT editable projection exceeds 2 MiB.');
+    result += part;
+  }
+  return result;
+}
+
+function repeatCount(value: string | undefined, maximum: number): number {
+  if (value === undefined) return 1;
+  if (!/^[1-9]\d{0,8}$/.test(value) || Number(value) > maximum) throw new RangeError('ODT text or table repetition exceeds its supported bounds.');
+  return Number(value);
+}
+
+function repeatMarkup(value: string, count: number): string {
+  if (value.length * count > MAX_HTML) throw new RangeError('ODT editable projection exceeds 2 MiB.');
+  return value.repeat(count);
+}
+
+function dataURL(bytes: Uint8Array, mime: string): string {
+  const chunks: string[] = [];
+  for (let offset = 0; offset < bytes.length; offset += 24_576) {
+    chunks.push(btoa(String.fromCharCode(...bytes.subarray(offset, offset + 24_576))));
+  }
+  return `data:${mime};base64,${chunks.join('')}`;
+}
+
+function formatted(text: string, style: Appearance): string {
+  if (!text) return '';
+  const position = style.position ?? '';
+  const superscript = position === 'super' || /^\+?[1-9]\d*(?:\.\d+)?%$/.test(position);
+  const subscript = position === 'sub' || /^-[1-9]\d*(?:\.\d+)?%$/.test(position);
+  const tags = [style.bold && 'strong', style.italic && 'em', style.underline && 'u', style.strike && 's',
+    superscript && 'sup', subscript && 'sub'].filter(Boolean);
+  for (const tag of tags) text = `<${tag}>${text}</${tag}>`;
+  const css = declarations({ color: style.color, 'background-color': style.background,
+    'font-size': /^\d+(?:\.\d+)?pt$/.test(style.size ?? '') ? style.size : undefined, 'font-family': style.family });
+  return css.length ? `<span${htmlStyle(css)}>${text}</span>` : text;
+}
+
+/** Import packaged ODF text into an existing Fountain schema without a DOM. */
+export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTImportResult {
+  const archive = openODT(input);
+  const manifest = children(xmlPart(archive.get('META-INF/manifest.xml')), 'manifest:manifest')[0];
+  if (!manifest) throw new Error('ODT is missing its package manifest.');
+  const declaredImages = new Map<string, string>();
+  let declaredText = false;
+  for (const entry of children(manifest, 'manifest:file-entry')) {
+    if (children(entry, 'manifest:encryption-data').length) throw new Error('Encrypted ODT cannot be imported.');
+    const path = attr(entry, 'manifest', 'full-path');
+    const media = attr(entry, 'manifest', 'media-type') ?? '';
+    if (path === '/') declaredText = media === MIME;
+    if (path && raster.test(media) && resourcePath(path) === path) declaredImages.set(path, media);
+  }
+  if (!declaredText) throw new Error('ODT manifest does not declare an OpenDocument Text package.');
+  const source = xmlPart(archive.get('content.xml'));
+  const content = children(source, 'office:document-content')[0];
+  const body = content && children(content, 'office:body')[0];
+  const text = body && children(body, 'office:text')[0];
+  if (!text) throw new Error('ODT has no editable text body.');
+  const issues = new Map<string, ODTImportIssue>();
+  const warn = (code: string, message: string, sourcePart = 'content.xml') => {
+    const key = `${code}\0${message}\0${sourcePart}`;
+    if (!issues.has(key)) issues.set(key, Object.freeze({ code, message, sourcePart }));
+  };
+  warn('odt-editable-projection', 'The document uses an editable flow. Original page styling, embedded objects and unsupported features remain in the source archive.');
+  const stylePart = archive.get('styles.xml');
+  const styles = readStyles(stylePart ? [xmlPart(stylePart), source] : [source], warn);
+
+  const wantedImages = new Set<string>();
+  const pending = [text];
+  while (pending.length) {
+    const element = pending.pop()!;
+    if (kind(element) === 'draw:image') {
+      const path = resourcePath(attr(element, 'xlink', 'href') ?? '');
+      if (path && declaredImages.has(path)) wantedImages.add(path);
+    }
+    for (const child of children(element)) pending.push(child);
+  }
+  if (wantedImages.size) archive.read(wantedImages);
+  const byPath = new Map<string, string>();
+  const media = new Map<string, { url: string; size: number }>();
+  for (const path of wantedImages) {
+    const bytes = archive.get(path);
+    const type = bytes && rasterType(bytes);
+    if (!bytes || !type || type !== declaredImages.get(path)) continue;
+    const key = `https://odt.invalid/asset/${media.size}`;
+    byPath.set(path, key);
+    media.set(key, { url: dataURL(bytes, type), size: bytes.length });
+  }
+  if (declaredImages.size > media.size) warn('odt-archive-images-unrepresented', 'Some raster parts in the original archive were unused or could not be recovered.', 'META-INF/manifest.xml');
+
+  function image(frame: XMLElement, standalone: boolean, style?: Appearance): string {
+    const imageNode = children(frame, 'draw:image')[0];
+    const path = imageNode && resourcePath(attr(imageNode, 'xlink', 'href') ?? '');
+    const src = path && byPath.get(path);
+    const title = textOnly(children(frame, 'svg:title')[0]);
+    const description = textOnly(children(frame, 'svg:desc')[0]);
+    const alternate = description || title || attr(frame, 'draw', 'name') || '';
+    if (!src) {
+      warn('odt-media-omitted', 'A drawing, linked image, or embedded object was outside the supported packaged raster profile.');
+      return standalone ? `<p>${xmlText(alternate)}</p>` : xmlText(alternate);
+    }
+    if (children(frame).some(node => !['draw:image', 'svg:title', 'svg:desc'].includes(kind(node)))) {
+      warn('odt-object-preview', 'An embedded object was represented by its packaged raster preview.');
+    }
+    const width = points(attr(frame, 'svg', 'width'));
+    const height = points(attr(frame, 'svg', 'height'));
+    const css = declarations({
+      width: width ? `${Math.round(width * 4 / 3 * 1000) / 1000}px` : undefined,
+      height: height ? `${Math.round(height * 4 / 3 * 1000) / 1000}px` : undefined,
+    });
+    const tag = `<img src="${src}" alt="${xmlText(alternate)}" title="${xmlText(title)}"${htmlStyle(css)}>`;
+    const align = style?.align === 'center' ? 'center'
+      : style?.align === 'right' || style?.align !== 'left' && style?.writingMode === 'rl-tb' ? 'right' : 'left';
+    if (standalone && !['as-char', undefined].includes(attr(frame, 'text', 'anchor-type'))) {
+      warn('odt-floating-image-projected', 'A floating image was placed in the editable flow.');
+    }
+    return standalone ? `<figure data-align="${align}">${tag}</figure>` : tag;
+  }
+
+  function inline(parent: XMLElement, inherited: Appearance): string {
+    return boundedJoin(parent.children.map(child => {
+      if (typeof child === 'string') return formatted(xmlText(child), inherited);
+      const type = kind(child);
+      if (type === 'text:line-break') return '<br>';
+      if (type === 'text:s') return formatted(repeatMarkup(' ', repeatCount(attr(child, 'text', 'c'), 1000)), inherited);
+      if (type === 'text:tab') return formatted('&#9;', inherited);
+      if (type === 'draw:frame') return image(child, false);
+      if (type === 'office:annotation' || type === 'office:annotation-end') {
+        warn('odt-annotation-omitted', 'Comment annotations remain in the source ODT.');
+        return '';
+      }
+      if (type === 'text:note') {
+        warn('odt-note-omitted', 'A note reference was retained as text. The note body remains in the source.');
+        return formatted(xmlText(textOnly(children(child, 'text:note-citation')[0])), inherited);
+      }
+      if (type === 'text:span' || type === 'text:a') {
+        const appearance = { ...inherited, ...styles.resolve('text', attr(child, 'text', 'style-name')) };
+        const label = inline(child, appearance);
+        if (type === 'text:span') return label;
+        const href = attr(child, 'xlink', 'href')?.trim();
+        if (href && /^(?:https?:\/\/|mailto:)/i.test(href) && isSafeURL(href)) return `<a href="${xmlText(href)}">${label}</a>`;
+        warn('odt-link-omitted', 'An XML link was not a supported web or email destination. The label remains.');
+        return label;
+      }
+      warn('odt-inline-feature-projected', 'An unsupported inline feature was reduced to readable text when available.');
+      return formatted(xmlText(textOnly(child)), inherited);
+    }));
+  }
+
+  function paragraph(node: XMLElement, isHeading: boolean): string {
+    const style = styles.resolve('paragraph', attr(node, 'text', 'style-name'));
+    const usable = node.children.filter(child => typeof child !== 'string' || child.trim());
+    const first = usable[0];
+    const priorBreak = style.breakBefore === 'page'
+      ? schema.nodes.page_break ? '<hr data-fountain-page-break="true">' : (warn('odt-page-break-omitted', 'The receiving schema has no manual page break.'), '')
+      : '';
+    if (usable.length === 1 && first && typeof first !== 'string' && kind(first) === 'draw:frame') return priorBreak + image(first, true, style);
+    const level = Math.min(6, Math.max(1, Math.trunc(Number(attr(node, 'text', 'outline-level') || style.outline)) || 1));
+    const tag = isHeading || style.outline && Number(style.outline) > 0 ? `h${level}` : 'p';
+    const dir = style.writingMode === 'rl-tb' ? ' dir="rtl"' : style.writingMode === 'lr-tb' ? ' dir="ltr"' : '';
+    const layout = { spacingBefore: points(style.spaceBefore), spacingAfter: points(style.spaceAfter) };
+    const spacing = layout.spacingBefore !== undefined || layout.spacingAfter !== undefined
+      ? ` data-fountain-paragraph-layout="${xmlEscape(JSON.stringify(layout))}"` : '';
+    return `${priorBreak}<${tag}${dir}${spacing}${htmlStyle(declarations({ 'text-align': style.align }))}>${inline(node, style)}</${tag}>`;
+  }
+
+  let cellCount = 0;
+  function table(node: XMLElement, listDepth: number): string {
+    const tableStyle = styles.resolve('table', attr(node, 'table', 'style-name'));
+    const grid: number[] = [];
+    for (const column of children(node, 'table:table-column')) {
+      const repetitions = repeatCount(attr(column, 'table', 'number-columns-repeated'), 100);
+      if (grid.length + repetitions > 100) {
+        warn('odt-table-grid-omitted', 'Column widths above the supported 100-column grid were omitted.');
+        grid.length = 0;
+        break;
+      }
+      const width = styles.resolve('table-column', attr(column, 'table', 'style-name')).columnWidth;
+      const pixels = width === undefined ? 0 : Math.round(width * 4 / 3 * 1000) / 1000;
+      grid.push(...Array<number>(repetitions).fill(isTableColumnWidth(pixels) ? pixels : 0));
+    }
+    const layout = grid.length > 0 && grid.every(width => width > 0) ? ' data-fountain-table-layout="fixed"' : '';
+    const preference = tableStyle.tableWidth === undefined ? ''
+      : ` data-fountain-table-preferred-width="${xmlEscape(JSON.stringify({ unit: 'pt', value: tableStyle.tableWidth }))}"`;
+    const placement = tableStyle.tableAlign ? ` align="${tableStyle.tableAlign}"` : '';
+    // Native tables do not acquire Fountain's default borders in the absence
+    // of explicit source borders. Cell declarations can add edges and padding.
+    const appearance = tableStyle.tableWidth !== undefined ? ' data-fountain-table-appearance="{&quot;unit&quot;:&quot;pt&quot;}"' : '';
+    const renderRows = (parent: XMLElement, header: boolean): string => boundedJoin(children(parent).map(row => {
+      const type = kind(row);
+      if (type === 'table:table-header-rows') return `<thead>${renderRows(row, true)}</thead>`;
+      if (type === 'table:table-rows' || type === 'table:table-row-group') return renderRows(row, header);
+      if (type !== 'table:table-row') return '';
+      const rows = repeatCount(attr(row, 'table', 'number-rows-repeated'), 100);
+      const tag = header ? 'th' : 'td';
+      let column = 0;
+      const markup = boundedJoin(children(row).map(cell => {
+        const cellType = kind(cell);
+        if (cellType !== 'table:table-cell' && cellType !== 'table:covered-table-cell') return '';
+        const repetitions = repeatCount(attr(cell, 'table', 'number-columns-repeated'), 100);
+        const startingColumn = column;
+        column += repetitions;
+        if (cellType === 'table:covered-table-cell') return '';
+        const columns = repeatCount(attr(cell, 'table', 'number-columns-spanned'), 100);
+        const height = repeatCount(attr(cell, 'table', 'number-rows-spanned'), 100);
+        cellCount += rows * repetitions;
+        if (cellCount > 4000) throw new RangeError('ODT exceeds the 4,000 projected table cell limit.');
+        const appearance = styles.resolve('table-cell', attr(cell, 'table', 'style-name'));
+        const span = `${columns > 1 ? ` colspan="${columns}"` : ''}${height > 1 ? ` rowspan="${height}"` : ''}`;
+        const paint = appearance.cell ? ` data-fountain-table-appearance="${xmlEscape(JSON.stringify(appearance.cell))}"` : '';
+        const nested = blocks(cell, listDepth) || '<p></p>';
+        const css = htmlStyle(declarations({ 'background-color': appearance.background }));
+        return boundedJoin(Array.from({ length: repetitions }, (_, index) => {
+          const widths = grid.slice(startingColumn + index, startingColumn + index + columns);
+          const size = widths.length === columns && widths.some(width => width > 0) ? ` data-colwidth="${widths.join(',')}"` : '';
+          return `<${tag}${span}${paint}${size}${css}>${nested}</${tag}>`;
+        }));
+      }));
+      return repeatMarkup(`<tr>${markup}</tr>`, rows);
+    }));
+    return `<table${layout}${preference}${placement}${appearance}>${renderRows(node, false)}</table>`;
+  }
+
+  function list(node: XMLElement, depth: number, inherited?: string): string {
+    const name = attr(node, 'text', 'style-name') ?? inherited;
+    const definition = name ? styles.lists.get(name) : undefined;
+    const level = definition && children(definition).find(part => Number(attr(part, 'text', 'level') ?? 1) === depth);
+    const ordered = level && kind(level) === 'text:list-level-style-number';
+    if (level && (kind(level) === 'text:list-level-style-image'
+      || ordered && attr(level, 'style', 'num-format') !== '1')) warn('odt-list-marker-normalized', 'Custom list markers were converted to standard bullets or decimal numbering.');
+    if (attr(node, 'text', 'continue-numbering') === 'true' || attr(node, 'text', 'continue-list')) {
+      warn('odt-list-continuation-omitted', 'A continued list was opened as a separate list.');
+    }
+    const items = children(node, 'text:list-item');
+    const start = ordered ? Number((items[0] && attr(items[0], 'text', 'start-value')) ?? attr(level!, 'text', 'start-value') ?? 1) : 1;
+    if (items.slice(1).some(item => attr(item, 'text', 'start-value'))) warn('odt-list-restart-omitted', 'A mid-list numbering restart was omitted.');
+    const tag = ordered ? 'ol' : 'ul';
+    const counter = ordered && Number.isSafeInteger(start) && start >= 0 && start < 1e9 ? ` start="${start}"` : '';
+    return `<${tag}${counter}>${boundedJoin(items.map(item => `<li>${blocks(item, depth, name) || '<p></p>'}</li>`))}</${tag}>`;
+  }
+
+  function blocks(container: XMLElement, depth = 0, inheritedList?: string): string {
+    return boundedJoin(children(container).map(node => {
+      switch (kind(node)) {
+        case 'text:p': return paragraph(node, false);
+        case 'text:h': return paragraph(node, true);
+        case 'text:list': return list(node, depth + 1, inheritedList);
+        case 'table:table': return table(node, depth);
+        case 'draw:frame': return image(node, true);
+        case 'text:section': return blocks(node, depth, inheritedList);
+        case 'text:sequence-decls': return '';
+        default:
+          warn('odt-block-omitted', 'An unsupported block or document field remains in the original ODT.');
+          return '';
+      }
+    }));
+  }
+
+  const result = ServerHTMLImporter.parseWithReport(blocks(text), schema, { maxInputBytes: MAX_HTML });
+  for (const issue of result.issues) warn(issue.code, issue.message);
+  let placed = 0;
+  const restore = (node: Node): Node => {
+    const content = node.content.map(restore);
+    const result = content.some((child, index) => child !== node.content[index]) ? node.copy(content) : node;
+    const item = (node.type.name === 'image_super' || node.type.name === 'inline_image')
+      && typeof node.attrs.src === 'string' && media.get(node.attrs.src);
+    if (!item) return result;
+    placed += item.size;
+    if (placed > MAX_PLACED_MEDIA) throw new RangeError('ODT exceeds the 24 MiB placed raster limit.');
+    return result.withAttrs({ ...result.attrs, src: item.url });
+  };
+  const document = restore(result.document);
+  schema.validate(document);
+  return Object.freeze({ document, issues: Object.freeze([...issues.values()]) });
+}

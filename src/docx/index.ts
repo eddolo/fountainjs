@@ -336,6 +336,13 @@ function runMarks(run: XMLElement, schema: Schema, hyperlink?: string, issues: D
   if (enabled('i')) add(mark(schema, 'em'));
   if (enabled('u')) add(mark(schema, 'underline'));
   if (enabled('strike') || enabled('dstrike')) add(mark(schema, 'strike'));
+  const vertical = attr(child(properties, 'vertAlign'), 'val');
+  if (vertical === 'superscript' || vertical === 'subscript') {
+    const script = mark(schema, vertical);
+    if (script) add(script);
+    else issues.push({ code: 'word-vertical-align-not-imported', severity: 'warning',
+      message: 'The receiving schema cannot represent the Word subscript or superscript. Text remains.', path });
+  }
   const style = attr(child(properties, 'rStyle'), 'val')?.toLowerCase();
   if (style?.includes('code')) add(mark(schema, 'code'));
   const color = attr(child(properties, 'color'), 'val');
@@ -709,7 +716,11 @@ function inlineContent(container: XMLElement, schema: Schema, media: ImportMedia
         else if (itemName === 'footnoteReference' && media.footnotes && expandedName(item) === `${WORD_NS}|footnoteReference`) {
           const id = wordNoteId(wordPageAttribute(item, 'id'));
           if (id !== undefined && media.footnotes.has(id) && !media.sourcePart) {
-            output.push(schema.node('footnote_reference', { id }, [], undefined, marks));
+            // The note renderer already raises its automatic marker. Keep
+            // explicit run formatting without materializing that default.
+            const directPosition = child(child(element, 'rPr'), 'vertAlign');
+            const noteMarks = directPosition ? marks : marks.filter(item => item.type.name !== 'superscript');
+            output.push(schema.node('footnote_reference', { id }, [], undefined, noteMarks));
             const customMark = wordPageAttribute(item, 'customMarkFollows');
             if (customMark && !['0', 'false', 'off'].includes(customMark)) {
               issues.push({ code: 'footnote-custom-mark-normalized', severity: 'warning', message: 'The custom footnote marker was replaced by automatic numbering; following literal text remains.', path });
@@ -2301,6 +2312,7 @@ function runProperties(marks: readonly Mark[], issues: DOCXIssue[] = [], path: r
   if (explicitEmphasis && !marks.some(mark => mark.type.name === 'strong')) properties.push('<w:b w:val="0"/>');
   if (explicitEmphasis && !marks.some(mark => mark.type.name === 'em')) properties.push('<w:i w:val="0"/>');
   let hyperlink: string | undefined;
+  let vertical: 'subscript' | 'superscript' | undefined;
   const unsupported: string[] = [];
   for (const item of marks) {
     switch (item.type.name) {
@@ -2338,6 +2350,13 @@ function runProperties(marks: readonly Mark[], issues: DOCXIssue[] = [], path: r
       case 'em': properties.push('<w:i/>'); break;
       case 'underline': properties.push('<w:u w:val="single"/>'); break;
       case 'strike': properties.push('<w:strike/>'); break;
+      case 'subscript': case 'superscript':
+        if (vertical) unsupported.push(item.type.name);
+        else {
+          vertical = item.type.name;
+          properties.push(`<w:vertAlign w:val="${vertical}"/>`);
+        }
+        break;
       case 'code': properties.push('<w:rStyle w:val="CodeChar"/>'); break;
       case 'text_color': {
         const color = String(item.attrs.color ?? '').replace('#', '');

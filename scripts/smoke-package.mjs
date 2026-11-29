@@ -228,6 +228,15 @@ function checkEPUB(epub, schema) {
   }
 }
 checkEPUB(esmEPUB, markdownSchema);
+const odtFixture = readFileSync(new URL('../tests/fixtures/native-odt/creek-monitoring.odt', import.meta.url));
+function checkODT(odt, schema, label) {
+  assertExports(odt, ['importODT'], label);
+  const { document } = odt.importODT(odtFixture, schema);
+  if (!document.textContent.includes('The readings are ready for review.')) {
+    throw new Error(`${label} could not import a Writer document in pure Node.`);
+  }
+}
+checkODT(await import('fountainjs-editor/odt'), markdownSchema, 'ESM ODT entry');
 const sourcedMarkdown = esmHeadlessCore.MarkdownImporter.parseWithSource(markdownSource, markdownSchema);
 const exactMarkdown = esmHeadlessCore.MarkdownExporter.exportWithSource(sourcedMarkdown.document, sourcedMarkdown.source);
 if (exactMarkdown.markdown !== markdownSource || exactMarkdown.preservation !== 'exact') {
@@ -535,6 +544,7 @@ const cjsDOCXRoundTrip = cjsDOCX.importDOCX(cjsDOCX.exportDOCX(cjsMarkdownSchema
 ])).bytes, cjsMarkdownSchema);
 if (cjsDOCXRoundTrip.document.textContent !== 'CommonJS Word') throw new Error('CommonJS DOCX entry did not round-trip in pure Node.');
 checkEPUB(cjsEPUB, cjsMarkdownSchema);
+checkODT(require('fountainjs-editor/odt'), cjsMarkdownSchema, 'CommonJS ODT entry');
 const cjsSourcedMarkdown = cjsHeadlessCore.MarkdownImporter.parseWithSource(markdownSource, cjsMarkdownSchema);
 checkUnicodeMarkdownReference(cjsHeadlessCore, cjsMarkdownSchema);
 if (cjsHeadlessCore.MarkdownExporter.exportWithSource(cjsSourcedMarkdown.document, cjsSourcedMarkdown.source).markdown !== markdownSource) {

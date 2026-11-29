@@ -458,8 +458,10 @@ Continue fidelity work for current DOCX, Markdown, HTML and Fountain JSON routes
 alongside unfinished CommonMark work. For each new format, define a bounded
 profile and independent corpus before promising support. The local candidate
 can import [linear EPUB chapters and packaged raster images](EPUB.md) and export
-a multi-chapter reflowable book with cross-chapter links and heading navigation. Broader book fidelity, full TeX
-documents and ODT remain open.
+a multi-chapter reflowable book with cross-chapter links and heading navigation.
+[ODT intake](ODT.md) covers editable Writer text, lists, supported tables and
+embedded raster images. Broader book fidelity, full TeX documents, original
+Writer layout and native ODT export remain open.
 
 Distinguish full TeX documents from equation blocks, PDF export from PDF structural
 import, and stored chart images from editable chart objects. Source and destination

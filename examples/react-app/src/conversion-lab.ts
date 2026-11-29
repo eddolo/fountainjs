@@ -8,13 +8,15 @@ import { createHTMLSourceEmptyBodyExtension, createHTMLSourceEOFExtension, creat
 import { createHTMLSourceMarkdownAdapter } from 'fountainjs-editor/html/source';
 import { exportDOCX, importDOCX, type DOCXChartWorkbook, type DOCXPackagePart } from 'fountainjs-editor/docx';
 import { EPUBChapterExtension, exportEPUB, importEPUB, type EPUBExportOptions, type EPUBImportResult } from 'fountainjs-editor/epub';
+import { importODT } from 'fountainjs-editor/odt';
 import { compileTeXForDOCX } from './mathjax-docx';
 import { renderLabHTMLMath } from './conversion-html-math';
 
-export type LabFormat = 'markdown' | 'html' | 'docx' | 'json' | 'bpmn' | 'epub';
-export const isLabArchive = (format: LabFormat) => format === 'docx' || format === 'epub';
+export type LabExportFormat = 'markdown' | 'html' | 'docx' | 'json' | 'bpmn' | 'epub';
+export type LabFormat = LabExportFormat | 'odt';
+export const isLabArchive = (format: LabFormat) => format === 'docx' || format === 'epub' || format === 'odt';
 export const labFileLimit = (format: LabFormat) => (isLabArchive(format) ? 4 : 1) * 1024 * 1024;
-export const labFileLimitMessage = 'Lab limit: 1 MiB per text/JSON file; 4 MiB per DOCX or EPUB archive.';
+export const labFileLimitMessage = 'Lab limit: 1 MiB per text/JSON file; 4 MiB per DOCX, EPUB or ODT archive.';
 export type LabIssue = { code: string; message: string; type?: string; path?: readonly number[]; sourcePart?: string };
 /** Source package paths follow the same explicit opt-in for every report section.
  * Warning messages may still contain source fragments; this is not anonymization.
@@ -85,9 +87,10 @@ export function detectLabFormat(name: string): LabFormat {
   if (extension === 'html' || extension === 'htm') return 'html';
   if (extension === 'docx') return 'docx';
   if (extension === 'epub') return 'epub';
+  if (extension === 'odt') return 'odt';
   if (extension === 'bpmn') return 'bpmn';
   if (extension === 'json') return 'json';
-  throw new Error('Not supported. Choose Markdown, HTML, DOCX, EPUB, BPMN or Fountain document JSON.');
+  throw new Error('Not supported. Choose Markdown, HTML, DOCX, EPUB, ODT, BPMN or Fountain document JSON.');
 }
 function boundedJSON(text: string) {
   const value = JSON.parse(text);
@@ -104,6 +107,10 @@ export function importLab(bytes: Uint8Array, format: LabFormat, context: LabCont
 } {
   const labSchema = context.schema;
   if (bytes.byteLength > labFileLimit(format)) throw new Error(labFileLimitMessage);
+  if (format === 'odt') {
+    const result = importODT(bytes, labSchema);
+    return { document: result.document, issues: [...result.issues] };
+  }
   if (format === 'epub') {
     const result = importEPUB(bytes, labSchema);
     return { document: result.document, issues: [...result.issues], epubMetadata: result.metadata };
@@ -162,7 +169,7 @@ export function importLab(bytes: Uint8Array, format: LabFormat, context: LabCont
 }
 export function exportLab(
   document: Node,
-  format: LabFormat,
+  format: LabExportFormat,
   source?: MarkdownSourceSnapshot,
   context: LabContext = defaultLabContext,
   { omitMarkdownCaretHosts = false, markdownBOM = false, renderHTMLMath = true, epubMetadata }:

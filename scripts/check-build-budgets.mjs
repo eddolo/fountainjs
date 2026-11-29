@@ -91,6 +91,8 @@ const limits = Object.freeze({
   'dist/docx.cjs': 173 * kibibyte,
   'dist/epub.js': 37.25 * kibibyte,
   'dist/epub.cjs': 33.5 * kibibyte,
+  'dist/odt.js': 16.5 * kibibyte,
+  'dist/odt.cjs': 15.5 * kibibyte,
   // Complete strict HTML5 character-reference decoding is shared by Markdown
   // and the already bundled server HTML parser. Track that transitive cost
   // explicitly so entry-file sizes cannot hide it.
@@ -619,7 +621,8 @@ const limits = Object.freeze({
   // EPUB chapter links bring shared and optional ESM output to 1,773,499 bytes.
   // The optional chapter extension and multi-file export total 1,776,665 bytes.
   // The optional authored EPUB contents model and projection total 1,780,788 bytes.
-  'all ESM runtime code': 1739.25 * kibibyte,
+  // Optional ODT intake and native Word script formatting total 1,798,071 bytes.
+  'all ESM runtime code': 1756.25 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -777,7 +780,8 @@ const limits = Object.freeze({
   // EPUB chapter links bring shared and optional CommonJS output to 1,551,072 bytes.
   // The same chapter projection and package output total 1,553,800 bytes.
   // The same authored EPUB contents support brings the total to 1,557,460 bytes.
-  'all CommonJS runtime code': 1521.25 * kibibyte,
+  // Optional ODT intake and native Word script formatting total 1,573,788 bytes.
+  'all CommonJS runtime code': 1537.25 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });
@@ -806,6 +810,8 @@ measured.set('dist/svelte.cjs', await sizeOf('dist/svelte.cjs'));
 measured.set('dist/angular/index.js', await sizeOf('dist/angular/index.js'));
 measured.set('dist/epub.js', await sizeOf('dist/epub.js'));
 measured.set('dist/epub.cjs', await sizeOf('dist/epub.cjs'));
+measured.set('dist/odt.js', await sizeOf('dist/odt.js'));
+measured.set('dist/odt.cjs', await sizeOf('dist/odt.cjs'));
 
 for (const path of ['dist/index.js', 'dist/index.cjs', 'dist/core.js', 'dist/core.cjs', 'dist/ai-document-tools.js', 'dist/ai-document-tools.cjs', 'dist/ai-conversation.js', 'dist/ai-conversation.cjs', 'dist/ai-generated-media.js', 'dist/ai-generated-media.cjs', 'dist/docx.js', 'dist/docx.cjs', 'dist/document-utilities.js', 'dist/document-utilities.cjs', 'dist/emoji-data.js', 'dist/emoji-data.cjs', 'dist/react.js', 'dist/react.cjs', 'dist/yjs.js', 'dist/yjs.cjs', 'dist/comments.js', 'dist/comments.cjs', 'dist/react-comments.js', 'dist/react-comments.cjs', 'dist/tracked-changes.js', 'dist/tracked-changes.cjs', 'dist/react-tracked-changes.js', 'dist/react-tracked-changes.cjs', 'dist/versions.js', 'dist/versions.cjs', 'dist/react-versions.js', 'dist/react-versions.cjs', 'dist/react-integrity.js', 'dist/react-integrity.cjs', 'dist/details.js', 'dist/details.cjs', 'dist/ruby.js', 'dist/ruby.cjs', 'dist/text-style.js', 'dist/text-style.cjs', 'dist/testing.js', 'dist/testing.cjs', 'dist/migrations.js', 'dist/migrations.cjs', 'dist/node-ids.js', 'dist/node-ids.cjs', 'dist/table-of-contents.js', 'dist/table-of-contents.cjs', 'dist/integrity.js', 'dist/integrity.cjs', 'dist/integrity-dom.js', 'dist/integrity-dom.cjs', 'dist/structured-attributes.js', 'dist/structured-attributes.cjs', 'dist/html-server.js', 'dist/html-server.cjs', 'dist/widgets.js', 'dist/widgets.cjs', 'dist/widgets-dom.js', 'dist/widgets-dom.cjs', 'dist/react-widgets.js', 'dist/react-widgets.cjs', 'dist/pages.js', 'dist/pages.cjs', 'dist/pages-dom.js', 'dist/pages-dom.cjs', 'dist/pages-preview.js', 'dist/pages-preview.cjs', 'dist/styles.css']) {
   measured.set(path, await sizeOf(path));

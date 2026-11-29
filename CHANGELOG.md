@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Import ODT locally in the Conversion Lab and pure Node. Keep supported Writer text styling, list numbering, table spans, and embedded raster images in an editable draft.
+- Preserve subscript and superscript on ordinary text through native Word export and reopen.
 - Preserve authored EPUB 3 contents labels, groups and bookmark destinations through editing and EPUB export.
 - Keep EPUB chapters as editable document sections. EPUB export follows the draft's chapter order and rewrites cross-chapter links to the resulting files.
 - Keep supported EPUB chapter links clickable in the Conversion Lab preview and reading export, with warnings for unresolved destinations.

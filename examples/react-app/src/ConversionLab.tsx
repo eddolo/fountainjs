@@ -4,7 +4,7 @@ import type { DOCXPackagePart } from 'fountainjs-editor/docx';
 import { readEPUBContents, type EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { FountainComposer, FountainEditor, useFountain, useFountainState, type FountainEditorHandle } from 'fountainjs-editor/react';
 import { computeFootnoteNumbering, inspectFootnotes, insertFootnote, selectFootnoteDefinition, reconnectFootnote, removeFootnote, inspectPageTemplates, selectPageTemplate, insertPageBreak, setDocumentPageSettings } from 'fountainjs-editor/pages';
-import { createLabContext, detectLabFormat, exportLab, importLab, isLabArchive, labFileLimit, labFileLimitMessage, labImages, labReportIssues, sameLabDocument, type LabContext, type LabFormat, type LabIssue } from './conversion-lab';
+import { createLabContext, detectLabFormat, exportLab, importLab, isLabArchive, labFileLimit, labFileLimitMessage, labImages, labReportIssues, sameLabDocument, type LabContext, type LabExportFormat, type LabFormat, type LabIssue } from './conversion-lab';
 import { BpmnCanvasButton } from './BpmnCanvasButton';
 import { bpmnPlugin } from './bpmn-preview';
 import { diagramPlugin } from './mermaid-preview';
@@ -14,7 +14,7 @@ import packageInfo from '../../../package.json';
 
 type Entry = { id: string; file: File; context: LabContext; format?: LabFormat; result?: ReturnType<typeof importLab>; error?: string; sourceText?: string };
 type RoundTripCheck = {
-  format: LabFormat;
+  format: LabExportFormat;
   revision: Node;
   bytes: number;
   issues: LabIssue[];
@@ -24,7 +24,7 @@ type RoundTripCheck = {
   | { reopened: true; id: string; document: Node; equal: boolean }
   | { reopened: false; reason: string }
 );
-const formats: LabFormat[] = ['json', 'markdown', 'html', 'docx', 'epub', 'bpmn'];
+const formats: LabExportFormat[] = ['json', 'markdown', 'html', 'docx', 'epub', 'bpmn'];
 const pageSettingFields = [
   ['width', 'Page width'], ['height', 'Page height'], ['marginTop', 'Top margin'],
   ['marginRight', 'Right margin'], ['marginBottom', 'Bottom margin'], ['marginLeft', 'Left margin'],
@@ -136,7 +136,7 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
   const surface = useRef<FountainEditorHandle>(null);
   const insertFootnoteButton = useRef<HTMLButtonElement>(null);
   const state = useFountainState(editor)!;
-  const [format, setFormat] = useState<LabFormat>(entry.format!);
+  const [format, setFormat] = useState<LabExportFormat>(entry.format === 'odt' ? 'docx' : entry.format!);
   const [omitCaretHosts, setOmitCaretHosts] = useState(entry.format === 'markdown' && entry.context.options.commonMarkSourceReview);
   const [renderMath, setRenderMath] = useState(true);
   const [check, setCheck] = useState<RoundTripCheck>();
@@ -239,7 +239,7 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
     <div className="lab-notice"><strong>Import report</strong><p>These are reported conversion details—not proof of zero loss. Original-format layout and complete fidelity are unverified.</p>{entry.result!.issues.length ? <IssueList issues={entry.result!.issues} /> : <ul><li>No issues reported by this adapter. Undetected losses remain possible.</li></ul>}</div>
     {packageParts && <details className="lab-package" aria-label="Source package inventory"><summary>Source package: {packageParts.length} entries · Unrepresented media: {unrepresentedMedia}</summary><p>Archive entries are counted before conversion. Adapter input means bytes were read, not that every feature survived. Unrepresented media may be unused or belong to omitted content. Skipped parts remain in the untouched original; they are not embedded in the converted document.</p><ul>{packageParts.map((part, index) => <li key={index}><code>{part.path}</code> — {part.handling} · {part.declaredBytes.toLocaleString()} declared bytes</li>)}</ul></details>}
     <details className="lab-assets" open={images.length > 0}><summary>Images in the imported document: {images.length} ({images.filter(image => image.embedded).length} embedded raster)</summary><p>Embedded raster images can be displayed offline. The inventory lists images retained in the editable document. See the import warnings for unsupported or missing resources the adapter encountered.</p><div>{images.map((image, index) => <RecoveredImage key={index} image={image} index={index} />)}</div></details>
-    <div className="lab-columns"><section><h3>1. Original source</h3>{entry.sourceText !== undefined ? <><p>Inspect the original text below.</p><pre aria-label="Original source">{entry.sourceText.slice(0, 60000)}</pre></> : <p>Download the untouched original to compare it in {entry.format === 'epub' ? 'an EPUB reader' : 'Word or LibreOffice'}.</p>}{(entry.sourceText?.length ?? 0) > 60000 && <p>Preview limited to 60,000 characters. The full original remains downloadable.</p>}
+    <div className="lab-columns"><section><h3>1. Original source</h3>{entry.sourceText !== undefined ? <><p>Inspect the original text below.</p><pre aria-label="Original source">{entry.sourceText.slice(0, 60000)}</pre></> : <p>Download the untouched original to compare it in {entry.format === 'epub' ? 'an EPUB reader' : entry.format === 'odt' ? 'LibreOffice Writer' : 'Word or LibreOffice'}.</p>}{(entry.sourceText?.length ?? 0) > 60000 && <p>Preview limited to 60,000 characters. The full original remains downloadable.</p>}
       {!!entry.result?.chartWorkbooks?.length && <section aria-label="Original chart workbooks">
         <h4>Original chart workbooks</h4>
         <p>The editor shows the plotted values saved in the document. Open the original worksheet to inspect its values and formulas.</p>
@@ -273,7 +273,7 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
         {footnoteReport.issues.length > 0 && <ul>{footnoteReport.issues.map((issue, index) => <li key={index}>{issue.detail}</li>)}</ul>}
       </section></section></div>
     {active && <ConversionPagePreview editor={editor} document={state.doc} surface={surface} />}
-    <section className="lab-export"><h3>3. Export and reopen</h3><div className="lab-actions"><label>Export format<select value={format} onChange={event => setFormat(event.target.value as LabFormat)}>{formats.map(value => <option key={value} value={value}>{value.toUpperCase()}</option>)}</select></label><button onClick={() => convert(false)}>Check round trip</button><button className="lab-primary" onClick={() => convert(true)}>Download export</button></div><p>Compares the current draft with its generated export reimported through Fountain—not with Word or another independent renderer. JSON equality is stricter than visual similarity.</p>
+    <section className="lab-export"><h3>3. Export and reopen</h3><div className="lab-actions"><label>Export format<select value={format} onChange={event => setFormat(event.target.value as LabExportFormat)}>{formats.map(value => <option key={value} value={value}>{value.toUpperCase()}</option>)}</select></label><button onClick={() => convert(false)}>Check round trip</button><button className="lab-primary" onClick={() => convert(true)}>Download export</button></div><p>Compares the current draft with its generated export reimported through Fountain—not with Word or another independent renderer. JSON equality is stricter than visual similarity.</p>
       {format === 'html' && <label className="lab-checkbox"><input type="checkbox" checked={renderMath} onChange={event => setRenderMath(event.target.checked)} /> Render equations in the downloaded HTML (offline; original TeX is retained)</label>}
       {markdownHTML && <label className="lab-checkbox"><input type="checkbox" checked={omitCaretHosts} onChange={event => setOmitCaretHosts(event.target.checked)} /> Omit Markdown’s editor-only caret paragraphs in HTML</label>}
       {check && <div className="lab-check" aria-label="Round-trip result">
@@ -364,7 +364,7 @@ export function ConversionLab() {
   return <main className="conversion-lab">
     <SiteHeader page="Demos" />
     <div className="lab-shell"><nav className="lab-breadcrumb" aria-label="Breadcrumb"><a href="./">Home</a><span> / </span><a href="./demos.html">Demos</a><span> / Conversion lab</span></nav><a href="./demos.html">← Back to demos</a><h1>Try your own documents.</h1><p className="lab-intro">Import, inspect, edit and reopen an export. A working conversion lab—not a guarantee of identical output.</p>
-    <section className="lab-drop" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); void open(Array.from(event.dataTransfer.files)); }} aria-label="Local file import"><label>Drop files here, or choose files<input ref={fileChooser} aria-label="Choose documents" type="file" multiple disabled={busy} onChange={event => { void open(Array.from(event.target.files ?? [])); event.target.value = ''; }} /></label><p>Markdown · HTML · DOCX · EPUB · BPMN · Fountain JSON.</p><div className="lab-actions"><button disabled={busy || entries.length >= 8} onClick={() => void open([new File(['# Conversion check\n\nA paragraph with **bold text**.\n\n- [ ] Verify the export\n- [x] Keep the original\n'], 'sample.md', { type: 'text/markdown' })])}>Try a sample</button><button disabled={busy || !entries.length} onClick={clearSession}>Clear session</button></div></section>
+    <section className="lab-drop" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); void open(Array.from(event.dataTransfer.files)); }} aria-label="Local file import"><label>Drop files here, or choose files<input ref={fileChooser} aria-label="Choose documents" type="file" multiple disabled={busy} onChange={event => { void open(Array.from(event.target.files ?? [])); event.target.value = ''; }} /></label><p>Markdown · HTML · DOCX · EPUB · ODT (import) · BPMN · Fountain JSON.</p><div className="lab-actions"><button disabled={busy || entries.length >= 8} onClick={() => void open([new File(['# Conversion check\n\nA paragraph with **bold text**.\n\n- [ ] Verify the export\n- [x] Keep the original\n'], 'sample.md', { type: 'text/markdown' })])}>Try a sample</button><button disabled={busy || !entries.length} onClick={clearSession}>Clear session</button></div></section>
     <fieldset className="lab-import-options" disabled={busy}>
       <legend>Options for the next files</legend>
       <label className="lab-checkbox"><input type="checkbox" checked={commonMarkSourceReview} onChange={event => setCommonMarkSourceReview(event.target.checked)} /> Use CommonMark source review for Markdown, HTML and Fountain JSON</label>

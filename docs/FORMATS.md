@@ -6,7 +6,8 @@ The optional [Word DOCX boundary](DOCX.md) reads and writes bounded OOXML in
 browsers and servers without a DOM, Word process, or conversion SaaS. It returns
 explicit fidelity reports and never replaces validated Fountain JSON as the
 lossless persistence format. Print-quality PDF uses the separately measured
-[page and print pipeline](PAGINATION.md). ODT and EPUB remain unclaimed.
+[page and print pipeline](PAGINATION.md). Optional adapters cover
+[editable ODT intake](ODT.md) and [reflowable EPUB import and export](EPUB.md).
 
 ## JSON
 
