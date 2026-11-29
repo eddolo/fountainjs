@@ -7,7 +7,7 @@ import { HTMLExporter, MarkdownExporter, NodeSelection, Plugin,
 import { CoreExtension, CoreSchemaSpec, composeExtensions } from '../src/extensions';
 import { ServerHTMLImporter } from '../src/html/server';
 import { createYjsCollaborationExtension } from '../src/yjs';
-import { exportDOCX } from '../src/docx';
+import { exportDOCX, importDOCX } from '../src/docx';
 
 const schema = new Schema(CoreSchemaSpec);
 const raw = '# שלום comment\nvalue = "مرحبا"\nprint(value)';
@@ -98,12 +98,17 @@ describe('portable code-block reading direction', () => {
     expect(() => code('invalid')).toThrow();
   });
 
-  it('retains paragraph direction when converted to code and reports ordinary Markdown/Word loss', () => {
+  it('retains fixed direction when converted to code and reopened from native Word', () => {
     const editor = createEditor({ schema: CoreSchemaSpec, content: schema.node('doc', {}, [schema.node('paragraph', { dir: 'rtl' }, [schema.text(raw)])]).toJSON() });
     expect(setBlockType(editor, 'code_block', { language: 'python' })).toBe(true);
     expect(editor.state.doc.child(0).attrs.dir).toBe('rtl'); expect(editor.state.doc.child(0).textContent).toBe(raw);
     expect(MarkdownExporter.exportWithReport(editor.state.doc).losses).toContainEqual(expect.objectContaining({ kind: 'attribute', type: 'code_block', detail: expect.stringContaining('direction') }));
-    expect(exportDOCX(editor.state.doc).report.issues).toContainEqual(expect.objectContaining({ code: 'text-direction-not-exported', path: [0] }));
+    const word = exportDOCX(editor.state.doc);
+    expect(word.report.issues).not.toContainEqual(expect.objectContaining({ code: 'text-direction-not-exported' }));
+    const reopened = importDOCX(word.bytes, schema).document.child(0);
+    expect(reopened.type.name).toBe('code_block');
+    expect(reopened.attrs.dir).toBe('rtl');
+    expect(reopened.textContent).toBe(raw);
   });
 
   it('synchronizes owned code direction through Yjs in pure Node', () => {

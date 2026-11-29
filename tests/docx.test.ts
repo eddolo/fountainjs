@@ -371,7 +371,7 @@ describe('DOCX interchange', () => {
       captionLayout: { unit: 'pt', fontFamily: 'Courier New', fontSize: 16 } });
     const exported = exportDOCX(schema.node('doc', {}, [image]));
     const xml = strFromU8(unzipSync(exported.bytes)['word/document.xml']!);
-    expect(xml).toContain('<w:r><w:rPr><w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/><w:sz w:val="32"/></w:rPr><w:t>Plain evidence</w:t>');
+    expect(xml).toContain('<w:r><w:rPr><w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr><w:t>Plain evidence</w:t>');
     const reopened = importDOCX(exported.bytes, schema).document.child(0);
     expect(reopened.attrs.captionLayout).toMatchObject({ fontFamily: 'Courier New', fontSize: 16 });
     expect(reopened.child(0).marks.find(mark => mark.type.name === 'font_size')?.attrs.size).toBe('16pt');

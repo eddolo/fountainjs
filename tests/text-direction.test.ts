@@ -1,12 +1,12 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import { strFromU8, unzipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { AllSelection, CellSelection, CoreExtension, CoreSchemaSpec, HTMLExporter, MarkdownExporter,
   NodeSelection, Plugin, Schema, Selection, composeExtensions, createEditor, createHistoryPlugin,
   redo, setBlockType, setTextAlignment, setTextDirection, splitBlock, undo } from '../src';
 import { ServerHTMLImporter } from '../src/html/server';
-import { exportDOCX } from '../src/docx';
+import { exportDOCX, importDOCX } from '../src/docx';
 import { createYjsCollaborationExtension } from '../src/yjs';
 import { readTextAlignment, readTextDirection } from '../src/core/text-direction';
 
@@ -134,14 +134,42 @@ describe('portable block direction', () => {
     expect(ServerHTMLImporter.parse('<p dir="evil">Text</p>', schema).child(0).attrs).not.toHaveProperty('dir');
   });
 
-  it('reports Markdown and DOCX direction loss instead of claiming retained bidi semantics', () => {
-    const source = schema.node('doc', {}, [p('مرحبا', { dir: 'rtl', align: 'start' })]);
+  it.each([
+    ['rtl', 'start', 'start'], ['rtl', 'end', 'end'], ['rtl', 'left', 'right'], ['rtl', 'right', 'left'],
+    ['ltr', 'start', 'start'], ['ltr', 'end', 'end'], ['ltr', 'left', 'left'],
+  ])('round-trips fixed %s with %s alignment using native Word %s', (dir, align, native) => {
+    const source = schema.node('doc', {}, [p('مرحبا API-17. שלום', { dir, align,
+      layout: { unit: 'pt', indentStart: 30, indentEnd: 10 } })]);
     expect(MarkdownExporter.exportWithReport(source).losses).toContainEqual(expect.objectContaining({ kind: 'attribute', detail: expect.stringContaining('direction') }));
     const word = exportDOCX(source);
-    expect(word.report.issues).toContainEqual(expect.objectContaining({ code: 'text-direction-not-exported', path: [0] }));
+    expect(word.report.issues).not.toContainEqual(expect.objectContaining({ code: 'text-direction-not-exported' }));
     const xml = strFromU8(unzipSync(word.bytes)['word/document.xml']!);
-    expect(xml).not.toContain('w:val="start"');
-    expect(xml).toContain('<w:jc w:val="right"/>');
+    expect(xml).toContain(dir === 'rtl' ? '<w:bidi/>' : '<w:bidi w:val="0"/>');
+    expect(xml).toContain(`<w:jc w:val="${native}"/>`);
+    const reopened = importDOCX(word.bytes, schema).document.child(0);
+    expect(reopened.attrs).toMatchObject({ dir, align, layout: { indentStart: 30, indentEnd: 10 } });
+    expect(reopened.textContent).toBe(source.textContent);
+  });
+
+  it('reads fixed direction through Word style inheritance and reports unsupported schema projection', () => {
+    const w = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+    const xml = `<w:document xmlns:w="${w}"><w:body><w:p><w:pPr><w:pStyle w:val="Rtl"/><w:ind w:start="600" w:end="200"/></w:pPr><w:r><w:t>שלום A</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val="Rtl"/><w:bidi w:val="off"/></w:pPr><w:r><w:t>שלום B</w:t></w:r></w:p></w:body></w:document>`;
+    const styles = `<w:styles xmlns:w="${w}"><w:style w:type="paragraph" w:styleId="Rtl"><w:pPr><w:bidi/><w:jc w:val="start"/></w:pPr></w:style></w:styles>`;
+    const bytes = zipSync({ 'word/document.xml': strToU8(xml), 'word/styles.xml': strToU8(styles),
+      'word/_rels/document.xml.rels': strToU8('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>') });
+    const imported = importDOCX(bytes, schema).document;
+    expect(imported.child(0).attrs).toMatchObject({ dir: 'rtl', align: 'start', layout: { indentStart: 30, indentEnd: 10 } });
+    expect(imported.child(1).attrs).toMatchObject({ dir: 'ltr', align: 'start' });
+    const { dir: _, ...attrs } = CoreSchemaSpec.nodes.paragraph!.attrs!;
+    const restricted = new Schema({ ...CoreSchemaSpec, nodes: { ...CoreSchemaSpec.nodes, paragraph: { ...CoreSchemaSpec.nodes.paragraph!, attrs } } });
+    const projection = importDOCX(bytes, restricted);
+    expect(projection.document.child(0).attrs.align).toBe('right');
+    expect(projection.report.issues).toContainEqual(expect.objectContaining({ code: 'paragraph-direction-not-imported', path: [0] }));
+  });
+
+  it('reports automatic paragraph direction loss in Word', () => {
+    const word = exportDOCX(schema.node('doc', {}, [p('مرحبا', { dir: 'auto', align: 'start' })]));
+    expect(word.report.issues).toContainEqual(expect.objectContaining({ code: 'text-direction-not-exported', path: [0] }));
   });
 
   it('synchronizes direction through Yjs without changing the text or needing a DOM', () => {

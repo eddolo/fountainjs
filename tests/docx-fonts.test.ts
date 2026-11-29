@@ -21,8 +21,9 @@ describe('DOCX explicit run typography', () => {
     expect(sizes(imported)).toEqual(expect.arrayContaining([{ type: 'font_family', family: 'Times New Roman' }, { type: 'font_size', size: '12.5pt' }]));
     const exported = exportDOCX(imported.document);
     const xml = strFromU8(unzipSync(exported.bytes)['word/document.xml']);
-    expect(xml).toContain('<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>');
+    expect(xml).toContain('<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/>');
     expect(xml).toContain('<w:sz w:val="25"/>');
+    expect(xml).toContain('<w:szCs w:val="25"/>');
     expect(sizes(importDOCX(exported.bytes, schema))).toEqual(sizes(imported));
   });
   it('keeps bold and italic alongside fonts and does not duplicate sizes', () => {

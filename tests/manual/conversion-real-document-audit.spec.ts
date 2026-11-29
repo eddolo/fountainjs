@@ -965,7 +965,7 @@ test('line-break run formatting survives real Shift+Enter, editing and HTML/DOCX
       const properties = [...xml.matchAll(/<w:r><w:rPr>(.*?)<\/w:rPr><w:br\/>/g)].map(match => match[1]!);
       expect(properties).toHaveLength(3);
       for (const value of properties) {
-        expect(value).toContain('<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/>');
+        expect(value).toContain('<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/>');
         expect(value).toContain('<w:sz w:val="18"/>'); expect(value).toContain('<w:b/>'); expect(value).toContain('<w:i/>');
       }
     }

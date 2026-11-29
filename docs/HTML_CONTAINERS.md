@@ -197,6 +197,21 @@ its readable fallback. Other inline CSS, arbitrary wrapper attributes, and
 the `<bdo>` direction override are outside this support.
 [HTML Standard](https://html.spec.whatwg.org/multipage/text-level-semantics.html#the-bdi-element)
 
+### Fixed paragraph direction in DOCX
+
+The DOCX bridge imports Word's paragraph direction from direct properties and
+its supported style cascade. Export writes native `w:bidi` for fixed LTR and
+RTL. Logical start/end stays logical. Physical alignment compensates for the
+direction-dependent meaning of legacy Word left/right. Declared uniform font
+faces and sizes apply to complex-script runs as well.
+
+The Conversion Lab regression opens, edits, downloads and reopens a mixed
+Hebrew and Latin sample. In LibreOffice 24.2 the aligned horizontal edges of
+the four sample lines moved by at most 0.4 pt. The fixture's heading had
+different vertical spacing after export. Automatic direction, shared
+container direction and inline isolation still require a reported fallback.
+[Word alignment interpretation](https://learn.microsoft.com/bs-latn-ba/openspecs/office_standards/ms-oe376/26ecf09a-0f0b-4574-9907-ebd1ddf3015f)
+
 Baseline split-boundary audit (2026-10-08, before the scope fix): converting or lifting a middle item
 from a list that owns `dir="auto"` splits/removes its shared context. Native
 Chromium, Firefox and WebKit render unchanged English paragraphs differently

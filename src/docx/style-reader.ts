@@ -57,13 +57,14 @@ export function readWordParagraphFormatting(properties: XMLElement | undefined, 
         else issue('invalid-paragraph-property', 'spacing/lineRule');
       }
     } else if (local === 'ind') {
-      const left = take('left'); const right = take('right'); const firstLine = take('firstLine'); const hanging = take('hanging');
-      if (left !== undefined) result.indentLeft = integer(left, 'ind/left', true);
-      if (right !== undefined) result.indentRight = integer(right, 'ind/right', true);
+      const left = take('left'); const right = take('right'); const start = take('start'); const end = take('end');
+      const firstLine = take('firstLine'); const hanging = take('hanging');
+      if (start !== undefined || left !== undefined) result.indentLeft = integer(start ?? left, 'ind/start', true);
+      if (end !== undefined || right !== undefined) result.indentRight = integer(end ?? right, 'ind/end', true);
       if (firstLine !== undefined && hanging !== undefined) issue('invalid-paragraph-property', 'ind/firstLine+hanging');
       else if (firstLine !== undefined) { result.firstLine = integer(firstLine, 'ind/firstLine'); result.hanging = null; }
       else if (hanging !== undefined) { result.hanging = integer(hanging, 'ind/hanging'); result.firstLine = null; }
-    } else if (['keepNext', 'keepLines', 'pageBreakBefore', 'contextualSpacing'].includes(local)) {
+    } else if (['bidi', 'keepNext', 'keepLines', 'pageBreakBefore', 'contextualSpacing'].includes(local)) {
       const raw = take('val'); const value = onOff(raw);
       if (value === undefined) issue('invalid-paragraph-property', local);
       else Object.assign(result, { [local]: value });

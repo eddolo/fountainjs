@@ -813,7 +813,7 @@ function parseParagraph(element: XMLElement, schema: Schema, media: ImportMediaC
   level ??= 0;
   const definition = numId && numId !== '0' ? numbering.get(`${numId}:${level}`) : undefined;
   const isQuote = /^(?:(?:intense)?quote|FountainExplicitQuote)$/i.test(style) && Boolean(schema.nodes.blockquote);
-  const { align, alignExplicit, layout: geometry, outlineLevel, styleId } = projectWordParagraphStyle(properties, media.styles, (code, message) => {
+  const { align, alignExplicit, dir, layout: geometry, outlineLevel, styleId } = projectWordParagraphStyle(properties, media.styles, (code, message) => {
     issues.push({ code, severity: 'warning', message, path });
   }, media.tableText, definition?.properties);
   const content = inlineContent(element, schema, media, issues, path);
@@ -889,11 +889,27 @@ function parseParagraph(element: XMLElement, schema: Schema, media: ImportMediaC
     else if (media.styles) issues.push({ code: 'block-emphasis-not-imported', severity: 'warning', message: 'The schema cannot represent explicit Word block emphasis; host heading/quote defaults may differ.', path });
   }
   if ((type === 'paragraph' || type === 'heading') && alignExplicit) attrs.alignExplicit = true;
+  if (dir) {
+    const rule = schema.nodes[type]?.spec.attrs?.dir;
+    if (rule && (!rule.validate || rule.validate(dir))) attrs.dir = dir;
+    else issues.push({ code: 'paragraph-direction-not-imported', severity: 'warning',
+      message: 'The receiving schema cannot retain fixed Word paragraph direction.', path });
+  }
+  if (attrs.align === 'start' || attrs.align === 'end') {
+    const rule = schema.nodes[type]?.spec.attrs?.align;
+    if (dir && !attrs.dir || rule?.validate && !rule.validate(attrs.align)) {
+      attrs.align = (align === 'start') === (dir !== 'rtl') ? 'left' : 'right';
+      if (attrs.align === 'left') attrs.alignExplicit = true;
+      issues.push({ code: 'logical-alignment-projected', severity: 'warning',
+        message: 'The receiving schema requires a physical alignment for this Word paragraph.', path });
+    }
+  }
   if (isQuote && layout?.contextualSpacing !== undefined) issues.push({
     code: 'paragraph-contextual-spacing-not-imported', severity: 'warning', path,
     message: 'Word quote paragraphs become separate isolated quote containers. Spacing intent is retained, but same-style adjacency across those containers is not projected.',
   });
-  if (type === 'paragraph' && !isQuote && content.length === 1 && content[0]?.type.name === 'inline_image' && !content[0].marks.length && schema.nodes.image_super) {
+  if (type === 'paragraph' && !isQuote && !dir && align !== 'start' && align !== 'end'
+      && content.length === 1 && content[0]?.type.name === 'inline_image' && !content[0].marks.length && schema.nodes.image_super) {
     const retained = schema.nodes.image_super.spec.attrs?.imageLayout && layout;
     if (layout && !retained) {
       issues.push({ code: 'image-paragraph-layout-not-imported', severity: 'warning', path,
@@ -923,7 +939,8 @@ function parseParagraph(element: XMLElement, schema: Schema, media: ImportMediaC
     if (!inline.length) return;
     if (type === 'code_block' && role?.kind === 'code') inline = inline.map(node => node.type.name === 'hard_break' ? schema.text('\n', node.marks) : node);
     if (type === 'code_block' && inline.some(node => !node.isText)) {
-      parts.push(schema.node('paragraph', { align, ...(alignExplicit ? { alignExplicit: true } : {}), ...(layout ? { layout } : {}) }, inline));
+      parts.push(schema.node('paragraph', { align, ...(alignExplicit ? { alignExplicit: true } : {}),
+        ...(attrs.dir && schema.nodes.paragraph?.spec.attrs?.dir ? { dir: attrs.dir } : {}), ...(layout ? { layout } : {}) }, inline));
       issues.push({ code: 'code-style-not-applied', severity: 'warning', message: 'The Word code-styled paragraph contains rich content; it was preserved as a paragraph rather than invalid text-only code.', path });
     } else parts.push(schema.node(type, attrs, inline));
     inline = [];
@@ -2240,17 +2257,26 @@ function imageRun(node: FountainNode, context: ExportContext, path: readonly num
   return `<w:r><w:drawing><wp:inline${distances}><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${drawingId}" name="${xmlEscape(media.fileName)}" descr="${alt}" title="${title}"${click}<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="${xmlEscape(media.fileName)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${media.relationshipId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
 }
 
+function uniformWordFont(family: string): string {
+  const face = xmlEscape(family);
+  return `<w:rFonts w:ascii="${face}" w:hAnsi="${face}" w:cs="${face}"/>`;
+}
+
+function uniformWordSize(halfPoints: number): string {
+  return `<w:sz w:val="${halfPoints}"/><w:szCs w:val="${halfPoints}"/>`;
+}
+
 function paragraphFontProperties(layout: ParagraphLayout | undefined, issues: DOCXIssue[], path: readonly number[]): { family: string; size: string } {
   let family = ''; let size = '';
   if (layout?.fontFamily !== undefined) {
     if (layout.fontFamily.includes(',') || /^(?:serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-serif|ui-sans-serif|ui-monospace|ui-rounded|emoji|math|fangsong)$/i.test(layout.fontFamily)) {
       issues.push({ code: 'paragraph-font-family-not-exported', severity: 'warning', message: 'Word cannot represent a CSS fallback stack or generic family as one paragraph font face.', path });
-    } else family = `<w:rFonts w:ascii="${xmlEscape(layout.fontFamily)}" w:hAnsi="${xmlEscape(layout.fontFamily)}"/>`;
+    } else family = uniformWordFont(layout.fontFamily);
   }
   if (layout?.fontSize !== undefined) {
     const halfPoints = Math.round(layout.fontSize * 2);
     if (Math.abs(halfPoints / 2 - layout.fontSize) > 1e-9) issues.push({ code: 'paragraph-font-size-rounded', severity: 'warning', message: 'The paragraph font size was rounded to Word half-point resolution.', path });
-    size = `<w:sz w:val="${halfPoints}"/>`;
+    size = uniformWordSize(halfPoints);
   }
   return { family, size };
 }
@@ -2283,7 +2309,7 @@ function runProperties(marks: readonly Mark[], issues: DOCXIssue[] = [], path: r
         const family = normalizeFontFamily(item.attrs.family);
         // Word names a face, not a CSS fallback stack or generic family.
         if (!family || family.includes(',') || /^(?:serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-serif|ui-sans-serif|ui-monospace|ui-rounded|emoji|math|fangsong)$/i.test(family)) { unsupported.push('font_family'); break; }
-        properties.push(`<w:rFonts w:ascii="${xmlEscape(family)}" w:hAnsi="${xmlEscape(family)}"/>`);
+        properties.push(uniformWordFont(family));
         break;
       }
       case 'font_size': {
@@ -2295,7 +2321,7 @@ function runProperties(marks: readonly Mark[], issues: DOCXIssue[] = [], path: r
         if (halfPoints < 2 || halfPoints > 768) { unsupported.push('font_size'); break; }
         if (Math.abs(halfPoints / 2 - points) > 1e-9) issues.push({ code: 'font-size-rounded', severity: 'warning', message: 'The font size was rounded to Word half-point resolution.', path });
         if (match[2] === 'px') issues.push({ code: 'font-size-unit-normalized', severity: 'info', message: 'CSS pixels were converted at 96 px per inch; reimport uses physical points.', path });
-        properties.push(`<w:sz w:val="${halfPoints}"/>`);
+        properties.push(uniformWordSize(halfPoints));
         break;
       }
       case 'letter_spacing': {
@@ -2399,7 +2425,7 @@ type ExportList = { numId: number; level: number; continuation?: boolean; textIn
 type DefinitionLayout = { indent: number; term: boolean };
 type QuoteProjection = boolean | 'explicit';
 
-function paragraphProperties(node: Pick<FountainNode, 'type' | 'attrs'>, list?: ExportList, quote: QuoteProjection = false, definition?: DefinitionLayout, nativeStyle?: string): string {
+function paragraphProperties(node: Pick<FountainNode, 'type' | 'attrs'>, list?: ExportList, quote: QuoteProjection = false, definition?: DefinitionLayout, nativeStyle?: string, dir?: 'ltr' | 'rtl'): string {
   const properties: string[] = [];
   if (nativeStyle) properties.push(`<w:pStyle w:val="${nativeStyle}"/>`);
   else if (node.type.name === 'heading') properties.push(`<w:pStyle w:val="Heading${Math.max(1, Math.min(6, Number(node.attrs.level) || 1))}"/>`);
@@ -2422,6 +2448,7 @@ function paragraphProperties(node: Pick<FountainNode, 'type' | 'attrs'>, list?: 
     if (borders.length) properties.push(`<w:pBdr>${borders.join('')}</w:pBdr>`);
   }
   if (layout?.background) properties.push(`<w:shd w:val="clear" w:color="auto" w:fill="${layout.background.slice(1).toUpperCase()}"/>`);
+  if (dir) properties.push(dir === 'rtl' ? '<w:bidi/>' : '<w:bidi w:val="0"/>');
   if (layout && (layout.spacingBefore !== undefined || layout.spacingAfter !== undefined || layout.lineHeight !== undefined)) {
     const values = [
       layout.spacingBefore === undefined ? '' : ` w:before="${Math.round(layout.spacingBefore * 20)}"`,
@@ -2449,10 +2476,10 @@ function paragraphProperties(node: Pick<FountainNode, 'type' | 'attrs'>, list?: 
     properties.push(`<w:ind${left === undefined ? '' : ` w:left="${left}"`}${right === undefined ? '' : ` w:right="${right}"`}${firstLine === undefined ? '' : ` w:firstLine="${firstLine}"`}${hanging === undefined ? '' : ` w:hanging="${hanging}"`}/>`);
   }
   if (nativeStyle && layout?.contextualSpacing !== undefined) properties.push(`<w:contextualSpacing w:val="${layout.contextualSpacing ? '1' : '0'}"/>`);
-  const declaredAlign = String(node.attrs.align ?? 'left');
-  const align = declaredAlign === 'start' ? node.attrs.dir === 'rtl' ? 'right' : 'left'
-    : declaredAlign === 'end' ? node.attrs.dir === 'rtl' ? 'left' : 'right' : declaredAlign;
-  if (align !== 'left' || node.attrs.alignExplicit === true) properties.push(`<w:jc w:val="${align === 'justify' ? 'both' : xmlEscape(align)}"/>`);
+  const declaredAlign = String(node.attrs.align ?? (dir ? 'start' : 'left'));
+  const align = dir === 'rtl' && declaredAlign === 'left' ? 'right'
+    : dir === 'rtl' && declaredAlign === 'right' ? 'left' : declaredAlign;
+  if (align !== 'left' || dir || node.attrs.alignExplicit === true) properties.push(`<w:jc w:val="${align === 'justify' ? 'both' : xmlEscape(align)}"/>`);
   if (nativeStyle && node.type.name === 'heading') properties.push(`<w:outlineLvl w:val="${Math.max(0, Math.min(5, Number(node.attrs.level) - 1))}"/>`);
   // One paragraph-mark rPr group only. Inline runs get the same defaults when
   // unmarked, since Word's pPr/rPr is not a text-run formatting declaration.
@@ -2469,12 +2496,11 @@ function reportDirectionLoss(node: FountainNode, context: ExportContext, path: r
 }
 
 function paragraphXML(node: FountainNode, context: ExportContext, path: readonly number[], list?: ExportList, quote: QuoteProjection = false, definition?: DefinitionLayout): string {
-  reportDirectionLoss(node, context, path);
-  if (['start', 'end'].includes(String(node.attrs.align))) context.issues.push({ code: 'logical-alignment-projected', severity: 'warning',
-    message: 'Logical start/end alignment became physical left/right using an explicit RTL override, otherwise LTR. Auto/inherited direction is not resolved; use Fountain JSON or HTML for exact semantics.', path });
+  const dir = node.attrs.dir === 'rtl' || node.attrs.dir === 'ltr' ? node.attrs.dir : undefined;
+  if (!dir) reportDirectionLoss(node, context, path);
   const nativeStyle = !quote ? context.paragraphBridge.style(isParagraphLayout(node.attrs.layout) ? node.attrs.layout : undefined) : undefined;
   const id = node.type.name === 'code_block' ? context.paragraphBridge.role(context.sourcePart, nativeStyle ?? 'Code', node) : undefined;
-  return `<w:p${id ? ` w14:paraId="${id}"` : ''}>${paragraphProperties(node, list, quote, definition, nativeStyle)}${textRuns(node, context, path, node.attrs.layout, nativeStyle ? paragraphRunDefaults(node, definition) : undefined)}</w:p>`;
+  return `<w:p${id ? ` w14:paraId="${id}"` : ''}>${paragraphProperties(node, list, quote, definition, nativeStyle, dir)}${textRuns(node, context, path, node.attrs.layout, nativeStyle ? paragraphRunDefaults(node, definition) : undefined)}</w:p>`;
 }
 
 function exportTableShading(cell: FountainNode, context: ExportContext, path: readonly number[]): string {
@@ -2617,7 +2643,7 @@ function blockXML(node: FountainNode, context: ExportContext, path: readonly num
     code: 'paragraph-contextual-spacing-not-exported', severity: 'warning', path,
     message: 'This isolated/custom block does not have a verified native paragraph-flow mapping. Declared spacing remains; retain Fountain JSON for the spacing-group relationship.',
   });
-  if (!['paragraph', 'heading'].includes(node.type.name)) reportDirectionLoss(node, context, path);
+  if (!['paragraph', 'heading', 'code_block'].includes(node.type.name)) reportDirectionLoss(node, context, path);
   if (node.type.name === 'math_block') {
     const math = nativeMath(node, context, path);
     if (math) {

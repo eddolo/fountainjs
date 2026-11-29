@@ -12,6 +12,7 @@ const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const O = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const fonts = (family: string, size: number) => `<w:rFonts w:ascii="${family}" w:hAnsi="${family}"/><w:sz w:val="${size * 2}"/>`;
+const outputFonts = (family: string, size: number) => `<w:rFonts w:ascii="${family}" w:hAnsi="${family}" w:cs="${family}"/><w:sz w:val="${size * 2}"/><w:szCs w:val="${size * 2}"/>`;
 const r = (text: string, properties = '') => `<w:r>${properties ? `<w:rPr>${properties}</w:rPr>` : ''}<w:t>${text}</w:t></w:r>`;
 function fixture(body: string, styles = '', defaults = fonts('Arial', 14)) {
   return zipSync({
@@ -34,7 +35,7 @@ describe('DOCX paragraph font context', () => {
     expect(ServerHTMLImporter.parse(HTMLExporter.export(doc, { document: false }), schema).toJSON()).toEqual(doc.toJSON());
     const output = exportDOCX(doc);
     const xml = strFromU8(unzipSync(output.bytes)['word/document.xml']!);
-    expect(xml.match(/<w:rPr><w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"\/><w:sz w:val="18"\/><w:b\/><w:i\/><\/w:rPr><w:br\/>/g)).toHaveLength(2);
+    expect(xml.split(`<w:rPr>${outputFonts('Courier New', 9)}<w:b/><w:i/></w:rPr><w:br/>`)).toHaveLength(3);
     const reopened = importDOCX(output.bytes, schema).document;
     expect(reopened.child(0).toJSON()).toEqual(paragraph.toJSON());
     // This fixture has no native section; export supplies the documented
@@ -100,7 +101,7 @@ describe('DOCX paragraph font context', () => {
     expect(doc.child(0).child(0).marks.find(mark => mark.type.name === 'font_size')?.attrs.size).toBe('14pt');
     expect(paraFont(doc, 1)).toMatchObject({ fontFamily: 'Courier New', fontSize: 32 });
     const exported = exportDOCX(doc), xml = strFromU8(unzipSync(exported.bytes)['word/document.xml']!);
-    expect(xml).toContain(`<w:rPr><w:b w:val="0"/><w:i w:val="0"/>${fonts('Georgia', 24)}</w:rPr></w:pPr><w:r><w:rPr><w:b w:val="0"/><w:i w:val="0"/>${fonts('Arial', 14)}`);
+    expect(xml).toContain(`<w:rPr><w:b w:val="0"/><w:i w:val="0"/>${outputFonts('Georgia', 24)}</w:rPr></w:pPr><w:r><w:rPr><w:b w:val="0"/><w:i w:val="0"/>${outputFonts('Arial', 14)}`);
     const reopened = importDOCX(exported.bytes, schema).document;
     expect(paraFont(reopened)).toEqual(paraFont(doc));
     expect(paraFont(reopened, 1)).toEqual(paraFont(doc, 1));
@@ -155,9 +156,9 @@ describe('DOCX paragraph font context', () => {
     expect(doc.toJSON()).toEqual(original);
     const xml = strFromU8(unzipSync(exported.bytes)['word/document.xml']!);
     expect(xml.match(/<w:rPr>/g)).toHaveLength(5);
-    expect(xml).toContain(`<w:rPr>${fonts('Georgia', 18)}</w:rPr><w:t>Default</w:t>`);
-    expect(xml).toContain(`<w:rPr>${fonts('Georgia', 18)}</w:rPr><w:br/>`);
-    expect(xml).toContain(`<w:rPr>${fonts('Courier New', 9)}</w:rPr><w:t>Override</w:t>`);
+    expect(xml).toContain(`<w:rPr>${outputFonts('Georgia', 18)}</w:rPr><w:t>Default</w:t>`);
+    expect(xml).toContain(`<w:rPr>${outputFonts('Georgia', 18)}</w:rPr><w:br/>`);
+    expect(xml).toContain(`<w:rPr>${outputFonts('Courier New', 9)}</w:rPr><w:t>Override</w:t>`);
     const reopened = importDOCX(exported.bytes, schema).document;
     expect(paraFont(reopened)).toEqual(layout);
     expect(paraFont(reopened, 1)).toEqual(layout);

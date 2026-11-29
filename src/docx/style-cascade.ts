@@ -37,6 +37,7 @@ export interface WordParagraphBorder {
 }
 export interface WordParagraphFormatting {
   readonly align?: string;
+  readonly bidi?: boolean;
   /** Native outline level: 0–8 outline, 9 body text. */
   readonly outlineLevel?: number;
   /** Twentieths of a point, except auto line spacing which is 240ths of a line. */
@@ -143,7 +144,7 @@ function copyFormatting(input: WordRunFormatting = {}): WordRunFormatting {
 }
 
 const PARAGRAPH_VALUE_KEYS = [
-  'align', 'outlineLevel', 'spacingBefore', 'spacingAfter', 'contextualSpacing', 'line', 'lineRule', 'indentLeft', 'indentRight',
+  'align', 'bidi', 'outlineLevel', 'spacingBefore', 'spacingAfter', 'contextualSpacing', 'line', 'lineRule', 'indentLeft', 'indentRight',
   'firstLine', 'hanging', 'keepNext', 'keepLines', 'pageBreakBefore', 'background',
 ] as const;
 
@@ -160,7 +161,7 @@ function copyParagraphFormatting(input: WordParagraphFormatting = {}): WordParag
       if (typeof value !== 'number' || !Number.isSafeInteger(value) || Math.abs(value) > 20_000_000) throw new Error(`Invalid Word paragraph ${key}.`);
     } else if (key === 'firstLine' || key === 'hanging') {
       if (value !== null && (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > 20_000_000)) throw new Error(`Invalid Word paragraph ${key}.`);
-    } else if (['keepNext', 'keepLines', 'pageBreakBefore', 'contextualSpacing'].includes(key)) {
+    } else if (['bidi', 'keepNext', 'keepLines', 'pageBreakBefore', 'contextualSpacing'].includes(key)) {
       if (typeof value !== 'boolean') throw new Error(`Invalid Word paragraph ${key}.`);
     } else if (key === 'lineRule') {
       if (!['auto', 'exact', 'atLeast'].includes(String(value))) throw new Error('Invalid Word paragraph lineRule.');

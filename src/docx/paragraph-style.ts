@@ -6,7 +6,7 @@ import type { Node } from '../core/schema';
 import { wordStyleChild, wordStyleReference } from './style-projection';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const SUPPORTED = new Set(['jc', 'outlineLvl', 'spacing', 'ind', 'keepNext', 'keepLines', 'pageBreakBefore', 'contextualSpacing', 'shd', 'pBdr']);
+const SUPPORTED = new Set(['jc', 'bidi', 'outlineLvl', 'spacing', 'ind', 'keepNext', 'keepLines', 'pageBreakBefore', 'contextualSpacing', 'shd', 'pBdr']);
 const EMPTY_STYLES = createWordRunStyleCascade({ styles: [] });
 
 /** Spacing groups are a rule dependency, not a general Word-style binding.
@@ -59,7 +59,7 @@ function paragraphIssue(issue: WordStyleReadIssue) {
  */
 export function projectWordParagraphStyle(properties: XMLElement | undefined,
   sheet: ReturnType<typeof readWordStyleSheet> | undefined,
-  warn: (code: string, message: string) => void, table?: WordTableTextFormatting, numberingProperties?: XMLElement): { readonly align: 'left' | 'center' | 'right' | 'justify'; readonly alignExplicit?: true; readonly outlineLevel?: number; readonly styleId?: string; readonly layout?: ParagraphLayout } {
+  warn: (code: string, message: string) => void, table?: WordTableTextFormatting, numberingProperties?: XMLElement) {
   const paragraphStyle = wordStyleReference(properties, 'pStyle');
   const filtered = properties && {
     ...properties,
@@ -82,11 +82,16 @@ export function projectWordParagraphStyle(properties: XMLElement | undefined,
     warn(issue.code, `Word ${issue.styleId === undefined ? 'defaults/direct paragraph formatting' : `style ${issue.styleId}`}: ${issue.property} is not fully represented.`);
   }
   const source = resolved.formatting;
-  const alignment = source.align === 'both' ? 'justify' : source.align;
-  const align = ['left', 'center', 'right', 'justify'].includes(alignment ?? '')
-    ? alignment as 'left' | 'center' | 'right' | 'justify'
-    : 'left';
-  if (source.align !== undefined && !['left', 'center', 'right', 'both', 'justify'].includes(source.align)) {
+  const dir = source.bidi === undefined ? undefined : source.bidi ? 'rtl' as const : 'ltr' as const;
+  // Transitional Word left/right follow the paragraph direction.
+  const alignment = source.align === 'both' ? 'justify'
+    : source.bidi && source.align === 'left' ? 'right'
+    : source.bidi && source.align === 'right' ? 'left' : source.align;
+  const supportedAlignments = ['left', 'center', 'right', 'justify', 'start', 'end'] as const;
+  const supported = supportedAlignments.includes(alignment as typeof supportedAlignments[number]);
+  const align = supported ? alignment as typeof supportedAlignments[number]
+    : alignment === undefined && dir ? 'start' : 'left';
+  if (source.align !== undefined && !supported) {
     warn('paragraph-alignment-not-imported', `Word paragraph alignment ${source.align} is not represented; left alignment was used.`);
   }
   // After resolving every supported level of the Word style cascade, omission
@@ -150,6 +155,6 @@ export function projectWordParagraphStyle(properties: XMLElement | undefined,
       ...(border.space === undefined ? {} : { space: border.space }) });
   }
   if (Object.keys(borders).length) layout.borders = Object.freeze(borders);
-  return Object.freeze({ align, outlineLevel: source.outlineLevel, styleId: resolved.paragraphStyle,
-    ...(source.align === 'left' ? { alignExplicit: true as const } : {}), ...(Object.keys(layout).length > 1 ? { layout: Object.freeze(layout) as ParagraphLayout } : {}) });
+  return Object.freeze({ align, dir, outlineLevel: source.outlineLevel, styleId: resolved.paragraphStyle,
+    ...(supported && align === 'left' ? { alignExplicit: true as const } : {}), ...(Object.keys(layout).length > 1 ? { layout: Object.freeze(layout) as ParagraphLayout } : {}) });
 }
