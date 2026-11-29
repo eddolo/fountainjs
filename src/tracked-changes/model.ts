@@ -622,6 +622,7 @@ interface MutableSuggestion {
   attributeChanges: TrackedAttributeChange[];
   paragraphBoundary?: 'split' | 'join';
   paragraphBoundaryCount?: number;
+  insertedParagraph?: Node;
   commentThreadId?: string;
 }
 
@@ -636,7 +637,7 @@ function suggestionType(components: ReadonlySet<TrackedChangeComponent>): Tracke
 
 export function findTrackedSuggestions(document: Node, filter: SuggestionFilter = {}): readonly TrackedSuggestion[] {
   const groups = new Map<string, MutableSuggestion>();
-  const include = (change: TrackedChangeRecord, from: number, to: number, node: Node) => {
+  const include = (change: TrackedChangeRecord, from: number, to: number, node: Node, parent: Node | null) => {
     if (change.component === 'paragraphBoundaryEnd') return;
     const existing = groups.get(change.id);
     if (existing && (existing.user.id !== change.user.id || existing.createdAt !== change.createdAt)) {
@@ -664,6 +665,11 @@ export function findTrackedSuggestions(document: Node, filter: SuggestionFilter 
     value.to = Math.max(value.to, to);
     if (change.updatedAt > value.updatedAt) value.updatedAt = change.updatedAt;
     const text = node.textContent;
+    if (value.paragraphBoundary === 'split' && parent && (change.component === 'insert' || (change.component === 'nodeInsertion' && isLineBreak(node)))) {
+      if (value.insertedParagraph && value.insertedParagraph !== parent) value.text += '\n';
+      value.insertedParagraph = parent;
+      if (isLineBreak(node)) value.text += '\n';
+    }
     if (['insert', 'replacementInsertion', 'markChange'].includes(change.component)) value.text += text;
     if (['delete', 'replacementDeletion'].includes(change.component)) value.replacedText += text;
     if (change.component === 'nodeInsertion') value.insertedNodes.push(node.toJSON());
@@ -677,14 +683,14 @@ export function findTrackedSuggestions(document: Node, filter: SuggestionFilter 
     groups.set(change.id, value);
   };
 
-  document.descendants((node, path) => {
+  document.descendants((node, path, parent) => {
     if (node.isText) {
       const from = textPointToPosition(document, path, 0);
       const to = from + (node.text?.length ?? 0);
-      trackedChangesOnText(node).forEach((change) => include(change, from, to, node));
+      trackedChangesOnText(node).forEach((change) => include(change, from, to, node, parent));
     } else {
       const range = nodeRangeAtPath(document, path);
-      trackedChangesOnNode(node).forEach((change) => include(change, range.from, range.to, node));
+      trackedChangesOnNode(node).forEach((change) => include(change, range.from, range.to, node, parent));
     }
   });
   if (groups.size > MAX_SUGGESTIONS) throw new RangeError('The document contains too many tracked suggestions.');
@@ -723,7 +729,7 @@ export function findTrackedSuggestionById(document: Node, id: string): TrackedSu
 }
 
 export function validateTrackedDocument(document: Node): void {
-  type Endpoint = { parent: Node; index: number; change: TrackedChangeRecord };
+  type Endpoint = { parent: Node; path: number[]; index: number; change: TrackedChangeRecord };
   const seen = new Map<string, { userId: string; createdAt: string; count: number }>();
   const groups = new Map<string, { starts: Endpoint[]; ends: Endpoint[] }>();
   let count = 0;
@@ -749,19 +755,38 @@ export function validateTrackedDocument(document: Node): void {
         let group = groups.get(change.id);
         if (!group) groups.set(change.id, group = { starts: [], ends: [] });
         const endpoints = change.component === 'paragraphBoundaryEnd' ? group.ends : group.starts;
-        endpoints.push({ parent: parent!, index: path.at(-1)!, change });
+        endpoints.push({ parent: parent!, path, index: path.at(-1)!, change });
       }
     });
   });
+  const mixed = new Map<string, { path: number[]; first: number; last: number; remaining: number }>();
   for (const [id, { starts, ends }] of groups) {
     const first = starts[0];
-    if (!first || starts.length !== ends.length || seen.get(id)?.count !== 2 * starts.length
+    const inlineCount = seen.get(id)!.count - 2 * starts.length;
+    if (!first || starts.length !== ends.length || (inlineCount && first.change.component !== 'paragraphSplit')
       || starts.some((start, index) => start.parent !== first.parent || start.index !== first.index + index
         || ends[index]?.parent !== first.parent || ends[index]?.index !== start.index + 1
         || (starts.length > 1 && (start.change.component !== 'paragraphSplit'
           || start.change.retainLeftParagraph !== first.change.retainLeftParagraph)))) {
       throw new Error('Tracked paragraph boundaries must pair adjacent paragraphs. A grouped split requires consecutive boundaries.');
     }
+    if (inlineCount) mixed.set(id, { path: first.path.slice(0, -1), first: first.index, last: ends.at(-1)!.index, remaining: inlineCount });
+  }
+  if (mixed.size) {
+    document.descendants((node, path) => {
+      if (!node.isText && !isLineBreak(node)) return;
+      for (const change of trackedInlineChanges(node)) {
+        const span = mixed.get(change.id);
+        if (!span) continue;
+        const index = path.at(-2)!;
+        if (change.component !== (node.isText ? 'insert' : 'nodeInsertion') || index < span.first || index > span.last
+          || path.length !== span.path.length + 2 || !samePath(span.path, path.slice(0, -2))) {
+          throw new Error('An insertion grouped with paragraph splits must stay within the split paragraphs.');
+        }
+        span.remaining--;
+      }
+    });
+    if ([...mixed.values()].some(span => span.remaining !== 0)) throw new Error('A paragraph split may only group inserted text and line breaks.');
   }
   if (seen.size > MAX_SUGGESTIONS || count > MAX_SUGGESTIONS * MAX_CHANGES_PER_TARGET) {
     throw new RangeError('The document contains too many tracked changes.');

@@ -1,7 +1,7 @@
 import type { Mark, Node, Schema } from '../core/schema';
 import { xmlEscape } from '../docx/opc';
 import type { XMLElement } from '../docx/xml-types';
-import { TRACKED_CHANGE_MARK, trackParagraphBoundary, validateTrackedDocument, type TrackedChangeRecord } from '../tracked-changes/model';
+import { TRACKED_CHANGE_MARK, resolveTrackedSuggestion, trackParagraphBoundary, validateTrackedDocument, type TrackedChangeRecord } from '../tracked-changes/model';
 import { nativeParagraphRevision, nativeReviewLineBreak, nativeRevisionDateMissing, nativeRevisionIsDeletion, nativeTextRevision, renderNativeRevisionRuns, sameParagraphPresentation } from '../tracked-changes/native-text';
 import { attr, children, kind } from './package';
 import { reviewCarrier } from './review-text';
@@ -105,17 +105,20 @@ export function readRevisions(roots: readonly XMLElement[], body: XMLElement, sc
     let splitParagraphs: Revision['splitParagraphs'];
     if (carrier && from?.owner && kind(from.owner) === 'text:p' && positions.has(from.owner) && ordinaryParagraph(from.owner)) {
       if (type === 'text:insertion' && events.length === 2 && from.type === 'text:change-start' && to?.type === 'text:change-end'
-        && to.owner && from.owner.children.at(-1) === from.node && to.owner.children[0] === to.node) {
+        && to.owner && from.barriers === to.barriers) {
         const start = positions.get(from.owner)!;
         const end = positions.get(to.owner) ?? -1;
-        if (end > start && end - start <= limit) {
+        const startMarker = from.owner.children.indexOf(from.node);
+        const endMarker = to.owner.children.indexOf(to.node);
+        if (end > start && end - start <= limit && startMarker >= 0 && endMarker >= 0) {
           const span = blocks.slice(start, end + 1);
           const style = attr(from.owner, 'text', 'style-name');
-          // Text or other content inside this range would itself be an insertion.
-          // Retain only a group whose native effect is strictly paragraph breaks.
-          if (span.every((part, index) => kind(part) === 'text:p' && ordinaryParagraph(part)
-            && attr(part, 'text', 'style-name') === style
-            && (index === 0 || index === span.length - 1 || !part.children.length))) {
+          if (span.every((part, index) => {
+            const content = index === 0 ? part.children.slice(startMarker + 1)
+              : index === span.length - 1 ? part.children.slice(0, endMarker) : part.children;
+            return kind(part) === 'text:p' && ordinaryParagraph(part) && attr(part, 'text', 'style-name') === style
+              && inlineOnly({ ...part, children: content }, allowLineBreak);
+          })) {
             boundary = 'split';
             splitParagraphs = span;
           }
@@ -132,7 +135,7 @@ export function readRevisions(roots: readonly XMLElement[], body: XMLElement, sc
     const number = candidates.length;
     if (!authors.has(author)) authors.set(author, `odt-revision-author-${authors.size + 1}`);
     const reason = children(info!, 'text:p').map(value).join('\n').slice(0, 4000);
-    const record: TrackedChangeRecord = { id: `odt-revision-${number + 1}`, component: insertion ? 'insert' : 'delete',
+    const record: TrackedChangeRecord = { id: `odt-revision-${number + 1}`, component: insertion || boundary === 'split' ? 'insert' : 'delete',
       user: { id: authors.get(author)!, name: author }, createdAt: date, updatedAt: date, ...(reason ? { reason } : {}) };
     const mark = schema.mark(TRACKED_CHANGE_MARK, { changes: [record] });
     candidates.push({ from, to: insertion || boundary === 'split' ? to : undefined, deleted: deleted[0], boundary, splitParagraphs, mark, record, index: number });
@@ -158,6 +161,8 @@ export function readRevisions(roots: readonly XMLElement[], body: XMLElement, sc
     if (revision.boundary) {
       const owner = revision.from.owner!;
       if (revision.splitParagraphs) {
+        starts.set(revision.from.node, revision);
+        ends.add(revision.to!.node);
         for (let i = 1; i < revision.splitParagraphs.length; i++) {
           outgoingSplits.set(revision.splitParagraphs[i - 1]!, revision);
           incomingSplits.set(revision.splitParagraphs[i]!, revision);
@@ -270,7 +275,9 @@ export function readRevisions(roots: readonly XMLElement[], body: XMLElement, sc
         return output;
       }
       let result = rewrite(document)[0]!;
-      if (emitted.size !== starts.size) warn('odt-revision-empty', 'A Writer revision contained no editable text and remains in the original file.');
+      if ([...starts.values()].some(revision => !revision.splitParagraphs && !emitted.has(revision.index))) {
+        warn('odt-revision-empty', 'A Writer revision contained no editable text and remains in the original file.');
+      }
       if (paragraphMarkers.size) {
         const content = [...result.content];
         const matched = new Map<number, number[]>();
@@ -285,19 +292,22 @@ export function readRevisions(roots: readonly XMLElement[], body: XMLElement, sc
           if (indexes) indexes.push(index);
           else matched.set(edge, [index]);
         }
+        const projected: string[] = [];
         for (const [edge, count] of expectedBoundaries) {
           const indexes = matched.get(edge);
+          const revision = candidates[edge]!;
           if (indexes?.length !== count || indexes.some((index, offset) => index !== indexes[0]! + offset)) {
             projectedWarning();
+            if (revision.splitParagraphs && emitted.has(edge)) projected.push(revision.record.id);
             continue;
           }
-          const revision = candidates[edge]!;
           for (const index of indexes) {
             [content[index], content[index + 1]] = trackParagraphBoundary(content[index]!, content[index + 1]!,
               revision.record, revision.boundary === 'join');
           }
         }
         result = result.copy(content);
+        for (const id of projected) result = resolveTrackedSuggestion(result, id, 'accept');
       }
       return result;
     },
@@ -348,14 +358,14 @@ export function writeRevisions(document: Node, warn: Warn) {
     const tag = deleted === undefined ? 'insertion' : 'deletion';
     const reason = record.reason ? record.reason.split(/\r\n?|\n/u).map(line => `<text:p>${escape(line)}</text:p>`).join('') : '';
     definitions.push(`<text:changed-region xml:id="${id}" text:id="${id}"><text:${tag}><office:change-info><dc:creator>${escape(record.user.name)}</dc:creator><dc:date>${escape(record.createdAt)}</dc:date>${reason}</office:change-info>${deleted ?? ''}</text:${tag}></text:changed-region>`);
-    if (emitted.has(record.id) || record.component.startsWith('replacement')) warn('odt-revision-split', 'Writer stores replacement parts, disjoint edited ranges and grouped splits with intervening content as separate review decisions.');
+    if (emitted.has(record.id) || record.component.startsWith('replacement')) warn('odt-revision-split', 'Writer stores replacement parts and disjoint review content as separate decisions to preserve intervening edits.');
     if (record.commentThreadId) warn('odt-revision-discussion-link-omitted', 'A suggestion’s link to a comment is retained only in Fountain JSON.');
     emitted.add(record.id);
     return id;
   };
-  function paragraph(node: Node, render: (inline: Node) => string, wrapDeleted: (content: string) => string): string {
-    if (!expected) return node.content.map(render).join('');
-    return renderNativeRevisionRuns(node.content, inline => {
+  function paragraphRuns(inlines: readonly Node[], render: (inline: Node) => string, wrapDeleted: (content: string) => string): string {
+    if (!expected) return inlines.map(render).join('');
+    return renderNativeRevisionRuns(inlines, inline => {
       const record = found.get(inline);
       if (record) written++;
       return record;
@@ -369,34 +379,57 @@ export function writeRevisions(document: Node, warn: Warn) {
     });
   }
   return {
-    paragraph,
+    paragraph(node: Node, render: (inline: Node) => string, wrapDeleted: (content: string) => string): string {
+      return paragraphRuns(node.content, render, wrapDeleted);
+    },
     boundary(nodes: readonly Node[], index: number, pageBreak: boolean, render: (inline: Node) => string, wrap: (content: string, node: Node) => string) {
       let left = nodes[index]!;
       let record = boundaries.get(left);
       if (!record) return;
       if (pageBreak) throw new Error('Review a paragraph boundary immediately after a page break before exporting to Writer.');
       const rendered = new Map<Node, string>();
-      const paragraphContent = (node: Node) => {
+      const inlineXML = (node: Node) => {
         const prior = rendered.get(node);
         if (prior !== undefined) return prior;
-        const value = paragraph(node, render, content => wrap(content, node));
+        const value = render(node);
         rendered.set(node, value);
         return value;
       };
+      const insertedXML = (nodes: readonly Node[]) => nodes.map(node => {
+        if (found.has(node)) written++;
+        return inlineXML(node);
+      }).join('');
+      function insertionSpan(id: string, first: number, last: number, used: number) {
+        const opening = nodes[first]!.content;
+        const closing = nodes[last]!.content;
+        const belongs = (node: Node) => found.get(node)?.id === id;
+        const canEnclose = (node: Node) => belongs(node)
+          ? !/<office:annotation(?:-end)?[\s/]/u.test(inlineXML(node))
+          : !found.has(node) && node.isText && !node.text && inlineXML(node) === '';
+        let start = opening.length;
+        let end = 0;
+        while (start > used && canEnclose(opening[start - 1]!)) start--;
+        while (end < closing.length && canEnclose(closing[end]!)) end++;
+        if (opening.slice(used, start).some(belongs) || closing.slice(end).some(belongs)
+          || !nodes.slice(first + 1, last).every(node => node.content.every(canEnclose))) return;
+        return { start, end };
+      }
       let xml = '';
-      let line = paragraphContent(left);
+      let line = '';
+      let used = 0;
       let separateThrough = index;
       for (; record; record = boundaries.get(left)) {
         let end = index + 1;
+        let span: ReturnType<typeof insertionSpan>;
         if (record.component === 'paragraphSplit' && index >= separateThrough) {
           let groupEnd = end;
           while (nodes[groupEnd] && boundaries.get(nodes[groupEnd]!)?.id === record.id) groupEnd++;
-          // An ODT insertion covers any content between its markers. Emit
-          // separate edits if regrouping would delete a later interior edit.
-          if (groupEnd > end) {
-            if (nodes.slice(end, groupEnd).every(node => paragraphContent(node) === '')) end = groupEnd;
-            else separateThrough = groupEnd;
-          }
+          if (!nodes[groupEnd]) return unsupported();
+          // Every substantive item inside the native range must belong to
+          // this insertion. Any later, independent content stays outside it.
+          span = insertionSpan(record.id, index, groupEnd, used);
+          if (span) end = groupEnd;
+          else separateThrough = groupEnd;
         }
         const right = nodes[end];
         if (!right) return unsupported();
@@ -404,20 +437,23 @@ export function writeRevisions(document: Node, warn: Warn) {
           if (emittedBoundaries.has(node)) return unsupported();
           emittedBoundaries.add(node);
         }
+        line += paragraphRuns(left.content.slice(used, span?.start), inlineXML, content => wrap(content, left));
+        used = 0;
         if (record.component === 'paragraphJoin') {
           const id = define(record, wrap('', left) + wrap('', right));
           line += `<text:change text:change-id="${id}"/>`;
         } else {
           const id = define(record);
-          xml += wrap(`${line}<text:change-start text:change-id="${id}"/>`, left);
-          for (let interior = index + 1; interior < end; interior++) xml += wrap('', nodes[interior]!);
-          line = `<text:change-end text:change-id="${id}"/>`;
+          const opening = span ? insertedXML(left.content.slice(span.start)) : '';
+          xml += wrap(`${line}<text:change-start text:change-id="${id}"/>${opening}`, left);
+          for (const interior of nodes.slice(index + 1, end)) xml += wrap(insertedXML(interior.content), interior);
+          used = span?.end ?? 0;
+          line = `${insertedXML(right.content.slice(0, used))}<text:change-end text:change-id="${id}"/>`;
         }
-        line += paragraphContent(right);
         index = end;
         left = right;
       }
-      return { xml: xml + wrap(line, left), through: index };
+      return { xml: xml + wrap(line + paragraphRuns(left.content.slice(used), inlineXML, content => wrap(content, left)), left), through: index };
     },
     registry() {
       if (written !== expected || emittedBoundaries.size !== boundaries.size) throw new Error('A Writer revision has no unique place in the exported story. Review it before exporting to ODT.');

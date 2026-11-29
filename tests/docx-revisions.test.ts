@@ -17,6 +17,21 @@ function withBody(content: string) {
 }
 
 describe('native Word tracked text changes', () => {
+  it('writes separate native Word revisions for Writer text and paragraph marks and reports the conversion', () => {
+    const source = readFileSync(new URL('./fixtures/native-odt/mixed-paragraph-insertion.odt', import.meta.url));
+    const { document } = importODT(source, labSchema);
+    const output = exportDOCX(document);
+    expect(output.report.issues.map(issue => issue.code)).toContain('docx-revision-split');
+    const reopened = importDOCX(output.bytes, labSchema).document;
+    const changes = findTrackedSuggestions(reopened);
+    expect(changes.filter(change => change.paragraphBoundary === 'split')).toHaveLength(2);
+    expect(changes).toContainEqual(expect.objectContaining({ type: 'insert', fullText: 'Writer addition.' }));
+    for (const decision of ['accept', 'reject'] as const) {
+      expect(resolveTrackedDocument(reopened, decision).content.map(node => node.textContent))
+        .toEqual(resolveTrackedDocument(document, decision).content.map(node => node.textContent));
+    }
+  });
+
   it('reports how a grouped Writer split becomes separate Word marks and keeps both outcomes', () => {
     const source = readFileSync(new URL('./fixtures/native-odt/grouped-paragraph-revisions.odt', import.meta.url));
     const { document } = importODT(source, labSchema);

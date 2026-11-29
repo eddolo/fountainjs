@@ -252,6 +252,57 @@ test('reviews Writer suggestions in a list and table and reopens both office exp
   }
 });
 
+test('reviews a mixed Writer insertion atomically and keeps text typed inside it independent', async ({ page }, info) => {
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles(resolve('tests/fixtures/native-odt/mixed-paragraph-insertion.odt'));
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: mixed-paragraph-insertion.odt', exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  const review = workspace.getByRole('region', { name: 'Review suggested edits', exact: true });
+  const insertion = review.getByRole('listitem').filter({ hasText: '2 paragraph splits' });
+  const paragraphs = editor.locator('p');
+  await expect(review.getByText('1 open suggestion')).toBeVisible();
+  await expect(insertion).toContainText('Added: Writer addition.');
+  await expect(editor.locator('ins')).toHaveText('Writer addition.');
+  await expect(paragraphs).toHaveText(['Alpha', 'Writer addition.', 'Beta']);
+  await review.screenshot({ path: info.outputPath('writer-mixed-review.png') });
+  const reject = insertion.getByRole('button', { name: 'Reject', exact: true });
+  await reject.click();
+  await expect(paragraphs).toHaveText(['Alpha Beta']);
+  await workspace.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(paragraphs).toHaveText(['Alpha', 'Writer addition.', 'Beta']);
+
+  const format = workspace.getByLabel('Export format');
+  const download = async (file: string) => {
+    const next = page.waitForEvent('download');
+    await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+    await (await next).saveAs(info.outputPath(file));
+  };
+  const preview = workspace.getByRole('textbox', { name: 'Reopened export preview' });
+  await format.selectOption('odt');
+  await download('writer-mixed.odt');
+  await expect(preview.locator('ins')).toHaveText('Writer addition.');
+  await expect(workspace.getByText('odt-revision-split', { exact: true })).toHaveCount(0);
+  await format.selectOption('docx');
+  await download('writer-mixed.docx');
+  await expect(preview.locator('ins')).toHaveText('Writer addition.');
+  await expect(workspace.getByText('docx-revision-split', { exact: true })).toBeVisible();
+
+  await paragraphs.nth(1).click();
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 'Writer '.length; i++) await page.keyboard.press('ArrowRight');
+  await workspace.getByRole('button', { name: 'Bold', exact: true }).click();
+  await page.keyboard.insertText('Saved ');
+  await expect(paragraphs.nth(1)).toHaveText('Writer Saved addition.');
+  await expect(editor.locator('ins')).toHaveText(['Writer', 'addition.']);
+  await expect(insertion).toContainText('Added: Writer addition.');
+  await format.selectOption('odt');
+  await download('writer-mixed-edited.odt');
+  await expect(workspace.getByText('odt-revision-split', { exact: true })).toBeVisible();
+  await reject.click();
+  await expect(paragraphs).toHaveText(['Alpha Saved Beta']);
+  await expect(editor.locator('strong')).toHaveText('Saved');
+});
+
 test('reviews a grouped Writer split as one decision and protects later interior text', async ({ page }, info) => {
   await page.goto('/conversion-lab.html');
   await page.getByLabel('Choose documents').setInputFiles(resolve('tests/fixtures/native-odt/grouped-paragraph-revisions.odt'));

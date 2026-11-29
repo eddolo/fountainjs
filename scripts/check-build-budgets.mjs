@@ -103,8 +103,9 @@ const limits = Object.freeze({
   // Native Writer paragraph-boundary review measures 66,568 / 60,401 bytes.
   // Consecutive boundary review measures 66,872 / 60,661 bytes.
   // Grouped paragraph splits measure 67,684 / 61,336 bytes.
-  'dist/odt.js': 66.1875 * kibibyte,
-  'dist/odt.cjs': 59.9375 * kibibyte,
+  // Mixed text and paragraph insertions measure 68,547 / 62,067 bytes.
+  'dist/odt.js': 67 * kibibyte,
+  'dist/odt.cjs': 60.6875 * kibibyte,
   // Complete strict HTML5 character-reference decoding is shared by Markdown
   // and the already bundled server HTML parser. Track that transitive cost
   // explicitly so entry-file sizes cannot hide it.
@@ -648,7 +649,8 @@ const limits = Object.freeze({
   // Native paragraph boundaries total 1840.7 KiB.
   // Keyboard paragraph review and consecutive boundaries total 1845.2 KiB.
   // Grouped Writer splits total 1846.9 KiB.
-  'all ESM runtime code': 1847.125 * kibibyte,
+  // Mixed Writer insertions and independent typing total 1850.2 KiB.
+  'all ESM runtime code': 1850.375 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -821,7 +823,8 @@ const limits = Object.freeze({
   // Native paragraph boundaries total 1613.2 KiB.
   // Keyboard paragraph review and consecutive boundaries total 1618.1 KiB.
   // Grouped Writer splits total 1619.4 KiB.
-  'all CommonJS runtime code': 1619.625 * kibibyte,
+  // Mixed Writer insertions and independent typing total 1622.2 KiB.
+  'all CommonJS runtime code': 1622.375 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

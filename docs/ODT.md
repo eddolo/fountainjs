@@ -197,12 +197,17 @@ or join. LibreOffice may display consecutive empty splits by the same author
 as one insertion, including edits made in Writer itself. The
 [grouped fixture](../tests/fixtures/native-odt/grouped-paragraph-revisions.odt)
 reopens as one decision covering two breaks and two independent joins.
-Accepting or rejecting the grouped decision applies to both breaks. Fountain
-JSON preserves the grouping. An ODT export also keeps one native region when
-the intervening paragraphs remain empty. If you add text or other content
-between the breaks, ODT export reports separate decisions so rejecting them
-cannot remove that content. A source range containing inserted text as well as
-multiple breaks still opens as an editable projection with a report entry.
+Accepting or rejecting the grouped decision applies to both breaks. The
+[mixed fixture](../tests/fixtures/native-odt/mixed-paragraph-insertion.odt)
+also keeps the inserted text and breaks in one decision. This covers adjacent
+ordinary body paragraphs with compatible styles and supported text, styling,
+and manual line breaks inside the inserted range. Rejecting removes the
+original insertion and reconnects the surrounding text. Fountain JSON
+preserves the decision, and ODT keeps one native region for a contiguous
+insertion. Later typing inside the original insertion stays independent. When
+such edits interrupt the native range, ODT export reports separate decisions
+so rejecting the original insertion still preserves the new text. Ranges
+crossing unsupported content, such as embedded fields, report a projection.
 Resolve boundaries with different styles or attached page breaks before
 exporting to Writer. [OpenDocument 1.3, section 5.5](https://docs.oasis-open.org/office/OpenDocument/v1.3/os/part3-schema/OpenDocument-v1.3-os-part3-schema.html).
 

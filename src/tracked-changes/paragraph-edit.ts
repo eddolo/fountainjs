@@ -7,10 +7,12 @@ import {
   normalizeTrackedChangeList,
   resolveTrackedSuggestion,
   trackParagraphBoundary,
+  TRACKED_CHANGE_MARK,
   TRACKED_NODE_ATTRIBUTE,
   type TrackedChangeBase,
   type TrackedChangeRecord,
   type TrackedChangesUser,
+  type TrackedTextDiffHint,
 } from './model';
 
 function nextSibling(path: readonly number[]): number[] {
@@ -56,6 +58,60 @@ function withChanges(node: Node, records: readonly TrackedChangeRecord[]): Node 
   delete attrs[TRACKED_NODE_ATTRIBUTE];
   if (records.length) attrs[TRACKED_NODE_ATTRIBUTE] = records;
   return node.withAttrs(attrs);
+}
+
+/** A caret inside a mixed native insertion can inherit its marks. Keep newly
+ * typed text independent from the imported review decision. */
+export function separateMixedInsertion(
+  transaction: Transaction, exact?: TrackedTextDiffHint,
+): TrackedTextDiffHint | undefined {
+  const edited = exact ? { hint: exact, path: exact.path, from: exact.from } : markedInsertion(transaction);
+  if (!edited) return;
+  const { hint, path, from } = edited;
+  const { text } = hint;
+  if (!text || path.length < 2) return;
+  const paragraphPath = path.slice(0, -1);
+  const paragraph = getNodeAtPath(transaction.doc, paragraphPath);
+  const boundaries = changes(paragraph);
+  if (!boundaries.length) return;
+  const node = getNodeAtPath(transaction.doc, path);
+  const mark = node.marks.find(candidate => candidate.type.name === TRACKED_CHANGE_MARK);
+  if (!mark) return;
+  const records = normalizeTrackedChangeList(mark.attrs.changes);
+  const remaining = records.filter(change => change.component !== 'insert'
+    || !boundaries.some(edge => edge.id === change.id && isBoundary(edge)));
+  const end = from + text.length;
+  const caret = transaction.selection;
+  if (remaining.length === records.length || node.text?.slice(from, end) !== text || caret.kind !== 'text'
+    || !caret.isCollapsed || comparePaths(caret.path, path) || caret.from !== end) return;
+  transaction.removeMark(path, from, end, mark.type);
+  const insertionPath = [...paragraphPath, path.at(-1)! + Number(from > 0)];
+  if (remaining.length) transaction.addMark(insertionPath, 0, text.length, mark.type.create({ changes: remaining }));
+  transaction.setSelection(Selection.cursor(insertionPath, text.length))
+    .setStoredMarks(getNodeAtPath(transaction.doc, insertionPath).marks);
+  return hint;
+}
+
+/** Typing with explicitly selected formatting splits the original text leaf. */
+function markedInsertion(transaction: Transaction): { hint: TrackedTextDiffHint; path: readonly number[]; from: number } | undefined {
+  const [step] = transaction.steps;
+  const selection = transaction.originalSelection;
+  if (transaction.steps.length !== 1 || !(step instanceof ReplaceNodeStep) || selection.kind !== 'text'
+    || !selection.isCollapsed || comparePaths(selection.path, step.path)) return;
+  const { path, from } = selection;
+  const previous = getNodeAtPath(transaction.originalDoc, path);
+  if (!previous.isText || !previous.marks.some(mark => mark.type.name === TRACKED_CHANGE_MARK)) return;
+  const before = previous.text!.slice(0, from);
+  const after = previous.text!.slice(from);
+  const inserted = step.content[Number(Boolean(before))];
+  if (!inserted?.isText || !inserted.text || step.content.length !== 1 + Number(Boolean(before)) + Number(Boolean(after))
+    || (before && !step.content[0]?.eq(previous.withText(before)))
+    || (after && !step.content.at(-1)?.eq(previous.withText(after)))) return;
+  return {
+    hint: { path, from, to: from, text: inserted.text },
+    path: [...path.slice(0, -1), path.at(-1)! + Number(Boolean(before))],
+    from: 0,
+  };
 }
 
 export function prepareParagraphEdit(

@@ -57,8 +57,13 @@ function nodeSetSummary(label: string, nodes: readonly unknown[] | undefined, t:
 }
 
 function fullSummary(suggestion: TrackedSuggestion, t: ReturnType<typeof reviewMessages>): string {
-  if (suggestion.paragraphBoundaryCount) return t('{count} paragraph splits', { count: suggestion.paragraphBoundaryCount });
-  if (suggestion.paragraphBoundary) return t(suggestion.paragraphBoundary === 'split' ? 'Paragraph split' : 'Paragraph join');
+  if (suggestion.paragraphBoundary) {
+    const boundaries = suggestion.paragraphBoundaryCount
+      ? t('{count} paragraph splits', { count: suggestion.paragraphBoundaryCount })
+      : t(suggestion.paragraphBoundary === 'split' ? 'Paragraph split' : 'Paragraph join');
+    return [boundaries, suggestion.fullText && t('{label}: {content}', { label: t('Added'), content: suggestion.fullText })]
+      .filter(Boolean).join('\n');
+  }
   if (suggestion.type === 'insert') return suggestion.fullText || t('Inserted content');
   if (suggestion.type === 'delete') return suggestion.replacedText || t('Deleted content');
   if (suggestion.type === 'replace') return t('{before} → {after}', {

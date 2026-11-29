@@ -37,7 +37,7 @@ import {
   type TrackedSuggestion,
   type TrackedTextDiffHint,
 } from './model';
-import { paragraphEdit, prepareParagraphEdit, touchesPendingBoundary } from './paragraph-edit';
+import { paragraphEdit, prepareParagraphEdit, separateMixedInsertion, touchesPendingBoundary } from './paragraph-edit';
 
 export * from './model';
 
@@ -47,6 +47,7 @@ export const TRACKED_CHANGES_STATE_META = 'fountain$trackedChangesState';
 export const PRESERVE_HISTORY_GROUP_META = 'fountain$preserveHistoryGroup';
 const COLLABORATION_REMOTE_META = 'fountain$collaborationRemote';
 const PREPARED_CHANGE_META = 'fountain$trackedChangesPrepared';
+const EXACT_TEXT_EDIT_META = 'fountain$trackedChangesExactTextEdit';
 let generatedId = 0;
 
 export interface TrackedChangesState {
@@ -129,7 +130,8 @@ function markPresentation(mark: Mark): [string, Record<string, string>, 0] {
 
 function decorations(document: Node, state: TrackedChangesState | undefined): DecorationSet {
   if (!state) return DecorationSet.empty;
-  const grouped = new Map(state.suggestions.filter(suggestion => suggestion.paragraphBoundaryCount)
+  const grouped = new Map(state.suggestions.filter(suggestion => suggestion.paragraphBoundary === 'split'
+    && (suggestion.paragraphBoundaryCount || suggestion.fullText || suggestion.insertedNodes?.length))
     .map(suggestion => [suggestion.id, [] as Array<{ from: number; to: number }>]));
   if (grouped.size) document.descendants((node, path) => {
     if (node.attrs[TRACKED_NODE_ATTRIBUTE] === undefined) return;
@@ -214,6 +216,8 @@ function createBase(options: TrackedChangesOptions, user: TrackedChangesUser, re
 }
 
 function textDiffHint(transaction: Transaction): TrackedTextDiffHint | undefined {
+  const prepared = transaction.getMeta<TrackedTextDiffHint>(EXACT_TEXT_EDIT_META);
+  if (prepared) return prepared;
   if (transaction.steps.length !== 1) return undefined;
   const step = transaction.steps[0];
   if (step instanceof ReplaceTextStep) return { path: step.path, from: step.from, to: step.to, text: step.text };
@@ -273,7 +277,11 @@ function createTrackedChangesExtensionWithKey(optionsValue: TrackedChangesOption
       const edit = paragraphEdit(transaction);
       const current = key.get(state);
       const reason = transaction.getMeta<unknown>(TRACKED_CHANGES_REASON_META);
-      if (!edit || !current || (reason !== undefined && typeof reason !== 'string')) return;
+      if (!current || (reason !== undefined && typeof reason !== 'string')) return;
+      if (!edit) {
+        const hint = separateMixedInsertion(transaction, textDiffHint(transaction));
+        return hint && transaction.setMeta(EXACT_TEXT_EDIT_META, hint);
+      }
       return prepareParagraphEdit(transaction, state, edit, current.enabled ? current.user : undefined,
         () => createBase(options, current.user, reason))?.setMeta(TRACKED_CHANGES_INTERNAL_META, true);
     },
