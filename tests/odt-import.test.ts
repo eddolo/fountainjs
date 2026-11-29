@@ -16,6 +16,7 @@ const writerThreads = new URL('./fixtures/native-odt/thread-review.odt', import.
 const writerRichComments = new URL('./fixtures/native-odt/rich-review.odt', import.meta.url);
 const writerLinkedComments = new URL('./fixtures/native-odt/linked-review.odt', import.meta.url);
 const writerRevisions = new URL('./fixtures/native-odt/sample-revisions.odt', import.meta.url);
+const nestedWriterRevisions = new URL('./fixtures/native-odt/nested-revisions.odt', import.meta.url);
 const MIME = 'application/vnd.oasis.opendocument.text';
 const namespace = 'urn:oasis:names:tc:opendocument:xmlns:';
 
@@ -39,6 +40,48 @@ function find(node: Node, type: string): Node[] {
 }
 
 describe('ODT body interchange', () => {
+  it('keeps four native Writer text decisions attached to list items and cells through Word and Writer conversion', () => {
+    const { document, issues } = importODT(readFileSync(nestedWriterRevisions), labSchema);
+    const signature = (value: Node) => findTrackedSuggestions(value).map(suggestion => [
+      suggestion.type, suggestion.type === 'insert' ? suggestion.text : suggestion.replacedText, suggestion.user.name,
+    ]);
+    const expected = [
+      ['insert', 'sterile ', 'Mina Park'], ['delete', 'outdated ', 'Mina Park'],
+      ['insert', 'worn ', 'Mina Park'], ['delete', 'old ', 'Mina Park'],
+    ];
+    expect(signature(document)).toEqual(expected);
+    expect(issues).not.toContainEqual(expect.objectContaining({ code: 'odt-revision-projected' }));
+    expect(find(document, 'ordered_list')).toHaveLength(1);
+    expect(find(document, 'table')).toHaveLength(1);
+    const text = (value: Node, types: string[]) => types.map(type => find(value, type).map(node => node.textContent));
+    const types = ['list_item', 'table_cell'];
+    const accepted = [['Inspect sterile bottles.', 'Keep the checklist.'], ['Task', 'Status', 'Replace worn seals.', 'Keep the log.']];
+    const rejected = [['Inspect bottles.', 'Keep the outdated checklist.'], ['Task', 'Status', 'Replace seals.', 'Keep the old log.']];
+    for (const format of ['odt', 'docx'] as const) {
+      const reopened = importLab(exportLab(document, format).bytes, format).document;
+      expect(signature(reopened)).toEqual(expected);
+      expect(text(resolveTrackedDocument(reopened, 'accept'), types)).toEqual(accepted);
+      expect(text(resolveTrackedDocument(reopened, 'reject'), types)).toEqual(rejected);
+      expect(find(reopened, 'text').filter(node => ['sterile ', 'worn '].includes(node.text ?? '')).map(node =>
+        node.marks.some(mark => mark.type.name === 'strong'))).toEqual([true, true]);
+    }
+  });
+
+  it('keeps repeated Writer rows and cells as current text without copying a pending edit into several locations', () => {
+    const info = '<o:change-info><dc:creator>Reviewer</dc:creator><dc:date>2026-11-01T09:00:00Z</dc:date></o:change-info>';
+    const source = testODT(`<t:tracked-changes><t:changed-region t:id="d"><t:deletion>${info}<t:p>Removed.</t:p></t:deletion></t:changed-region>`
+      + `<t:changed-region t:id="i"><t:insertion>${info}</t:insertion></t:changed-region></t:tracked-changes>`
+      + '<table:table><table:table-row table:number-rows-repeated="2"><table:table-cell>'
+      + '<t:p>Keep<t:change t:change-id="d"/> this.</t:p></table:table-cell></table:table-row></table:table>'
+      + '<table:table><table:table-row><table:table-cell table:number-columns-repeated="2">'
+      + '<t:p><t:change-start t:change-id="i"/>Accepted<t:change-end t:change-id="i"/> text.</t:p>'
+      + '</table:table-cell></table:table-row></table:table>');
+    const { document, issues } = importODT(source, labSchema);
+    expect(find(document, 'table_cell').map(cell => cell.textContent)).toEqual(['Keep this.', 'Keep this.', 'Accepted text.', 'Accepted text.']);
+    expect(findTrackedSuggestions(document)).toEqual([]);
+    expect(issues).toContainEqual(expect.objectContaining({ code: 'odt-revision-projected' }));
+  });
+
   it('retains native inserted and deleted text as independent decisions with author, whitespace and styling', () => {
     const source = readFileSync(writerRevisions);
     const imported = importODT(source, labSchema);

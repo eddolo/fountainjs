@@ -141,8 +141,11 @@ load the entire label. The Conversion Lab presents those runs as one link.
 Include `createTrackedChangesExtension({ user, enabled: false })` from
 `fountainjs-editor/tracked-changes` in the receiving schema to reopen pending
 Writer insertions and deletions. The supported profile covers text within a
-single main-story paragraph or heading, including styled text runs. Fountain
-keeps the author, timestamp, and a plain change note when present. It interprets
+single main-story paragraph or heading, including styled text runs in lists
+and table cells. A revision in a repeated Writer row or cell has no unique
+editable occurrence. Fountain reports it and opens the current Writer text in
+those cells. The author, timestamp and a plain change note remain available for
+supported edits. Fountain interprets
 dates without a time zone as UTC. Native region IDs are assigned on export and
 reconstructed on import.
 
@@ -170,6 +173,11 @@ contains one bold insertion and one deletion made in LibreOffice. The browser
 accepts an insertion, undoes that decision, edits the body, and downloads the
 document. LibreOffice opens the download with both changes pending and saves
 the distinct accepted and rejected versions.
+The [list and table fixture](../tests/fixtures/native-odt/nested-revisions.odt)
+contains four independent native edits. The Conversion Lab rejects and undoes
+a table-cell decision and downloads both office formats. LibreOffice can accept
+or reject the four pending changes in either export while keeping the checklist
+and cell placement.
 
 ## Format limits
 

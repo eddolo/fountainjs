@@ -327,7 +327,7 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
     return `<draw:frame draw:name="Image ${++drawings}" text:anchor-type="as-char" svg:width="${pt(width)}" svg:height="${pt(height)}"><draw:image xlink:href="${asset.path}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>${node.attrs.title ? `<svg:title>${xmlEscape(String(node.attrs.title).replace(invalidXMLCharacters, '\ufffd'))}</svg:title>` : ''}${alternate ? `<svg:desc>${xmlEscape(alternate.replace(invalidXMLCharacters, '\ufffd'))}</svg:desc>` : ''}</draw:frame>`;
   }
 
-  function table(node: Node): string {
+  function table(node: Node, mainStory: boolean): string {
     tableCells += node.content.reduce((total, row) => total + row.content.reduce((cells, cell) =>
       cells + Number(cell.attrs.colspan || 1) * Number(cell.attrs.rowspan || 1), 0), 0);
     if (tableCells > 4000 || node.childCount > 4000 || node.content.some(row => row.content.reduce((total, cell) => total + Number(cell.attrs.colspan || 1), 0) > 100)) {
@@ -369,7 +369,7 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
       const name = style('table-cell', property('table-cell', cellProperties));
       const attrs = attributes({ 'table:style-name': name || undefined, 'table:number-columns-spanned': colspan > 1 ? colspan : undefined,
         'table:number-rows-spanned': rowspan > 1 ? rowspan : undefined });
-      return `<table:table-cell${attrs}>${blocks(item.content)}</table:table-cell>`;
+      return `<table:table-cell${attrs}>${blocks(item.content, 0, false, mainStory)}</table:table-cell>`;
     }
 
     let headers = 0;
@@ -419,7 +419,7 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
         continue;
       }
       if (pageBreak) { body += paragraph('', undefined, true); pageBreak = false; }
-      if (type === 'table') body += table(node);
+      if (type === 'table') body += table(node, mainStory);
       else if (type === 'ordered_list' || type === 'bullet_list' || type === 'task_list') {
         const ordered = type === 'ordered_list';
         const start = Number(node.attrs.start ?? 1);
@@ -427,7 +427,7 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
         if (tasks) warn('odt-task-projected', 'Tasks were exported as bullets with visible checked or unchecked labels.');
         body += `<text:list text:style-name="${listStyle(ordered, node.attrs.layout)}">${node.content.map((item, index) => {
           const counter = ordered && index === 0 && Number.isSafeInteger(start) && start >= 0 && start < 1e9 && start !== 1 ? ` text:start-value="${start}"` : '';
-          if (!tasks) return `<text:list-item${counter}>${blocks(item.content) || '<text:p/>'}</text:list-item>`;
+          if (!tasks) return `<text:list-item${counter}>${blocks(item.content, 0, false, mainStory) || '<text:p/>'}</text:list-item>`;
           const first = item.content[0];
           const label = item.attrs.checked ? '☑ ' : '☐ ';
           return `<text:list-item>${first?.type.name === 'paragraph' ? paragraph(text(label) + first.content.map(inline).join(''), first) + blocks(item.content.slice(1)) : paragraph(text(label)) + blocks(item.content)}</text:list-item>`;
@@ -447,7 +447,7 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
 
   const children = isAutomaticTrailingParagraph(document.content.at(-1)) ? document.content.slice(0, -1) : document.content;
   const mainStory = children.filter(node => !['footnote_definition', 'page_header', 'page_footer'].includes(node.type.name));
-  const revisions = writeRevisions(document, mainStory, warn);
+  const revisions = writeRevisions(document, warn);
   const body = blocks(mainStory, 0, false, true) || '<text:p/>';
   if (noteNumbers.size !== noteBodies.size) throw new Error('ODT could not write a footnote anchor in an unsupported block.');
   const namespace = Object.fromEntries(Object.entries(ODF).filter(([prefix]) => prefix !== 'manifest' && (prefix !== 'loext' || annotations.extended))

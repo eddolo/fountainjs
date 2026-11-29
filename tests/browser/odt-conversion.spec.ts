@@ -207,3 +207,47 @@ test('reviews native Writer suggestions and exports both pending edits after und
   await expect(preview.locator('ins')).toHaveText('sealed,');
   await expect(preview.locator('del')).toHaveText('old');
 });
+
+test('reviews Writer suggestions in a list and table and reopens both office exports', async ({ page }, info) => {
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles(resolve('tests/fixtures/native-odt/nested-revisions.odt'));
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: nested-revisions.odt', exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  const review = workspace.getByRole('region', { name: 'Review suggested edits', exact: true });
+  const list = editor.locator('ol');
+  const table = editor.locator('table');
+  await expect(review.getByText('4 open suggestions')).toBeVisible();
+  await expect(list.locator('ins strong, strong ins')).toHaveText('sterile');
+  await expect(list.locator('del')).toHaveText('outdated');
+  await expect(table.locator('ins strong, strong ins')).toHaveText('worn');
+  await expect(table.locator('del')).toHaveText('old');
+  await editor.screenshot({ path: info.outputPath('writer-list-table-revisions.png') });
+
+  const discard = review.getByRole('listitem').filter({ has: page.getByText('old', { exact: true }) });
+  await expect(discard).toHaveCount(1);
+  await discard.getByRole('button', { name: 'Reject', exact: true }).click();
+  await expect(review.getByText('3 open suggestions')).toBeVisible();
+  await expect(table.locator('del')).toHaveCount(0);
+  await expect(table).toContainText('Keep the old log.');
+  await expect(list.locator('del')).toHaveText('outdated');
+  await workspace.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(review.getByText('4 open suggestions')).toBeVisible();
+  await expect(table.locator('del')).toHaveText('old');
+  await editor.locator('h1').click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('Draft: ');
+  await expect(editor.locator('h1')).toHaveText('Draft: Dispatch review');
+
+  for (const format of ['odt', 'docx'] as const) {
+    await workspace.getByLabel('Export format').selectOption(format);
+    const exportFile = page.waitForEvent('download');
+    await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+    await (await exportFile).saveAs(info.outputPath(`nested-revisions.edited.${format}`));
+    const preview = workspace.getByRole('textbox', { name: 'Reopened export preview' });
+    await expect(preview.locator('ol ins')).toHaveText('sterile');
+    await expect(preview.locator('ol del')).toHaveText('outdated');
+    await expect(preview.locator('table ins')).toHaveText('worn');
+    await expect(preview.locator('table del')).toHaveText('old');
+    await preview.screenshot({ path: info.outputPath(`nested-revisions-${format}.png`) });
+  }
+});

@@ -12,6 +12,9 @@ const markers = new Set(['text:change', 'text:change-start', 'text:change-end'])
 const limit = 1000;
 const textBlock = (node: XMLElement) => kind(node) === 'text:p' || kind(node) === 'text:h';
 const inlineContainer = (type: string) => type === 'text:span' || type === 'text:a';
+const textContainers = new Set(['text:section', 'text:list', 'text:list-item', 'table:table', 'table:table-header-rows',
+  'table:table-rows', 'table:table-row-group', 'table:table-row', 'table:table-cell']);
+const exportedContainers = new Set(['ordered_list', 'bullet_list', 'list_item', 'table', 'table_row', 'table_cell', 'table_header']);
 
 function inlineOnly(node: XMLElement): boolean {
   return children(node).every(child => {
@@ -27,7 +30,7 @@ export function readRevisions(roots: readonly XMLElement[], body: XMLElement, sc
   type Revision = { from: Event; to?: Event; deleted?: XMLElement; mark: Mark; index: number };
   const references = new Map<string, Event[]>();
   let index = 0, barriers = 0, orphanMarker = false;
-  function scan(node: XMLElement, owner?: XMLElement) {
+  function scan(node: XMLElement, eligible: boolean, owner?: XMLElement) {
     const type = kind(node);
     if (type === 'text:tracked-changes') return;
     if (markers.has(type)) {
@@ -40,13 +43,24 @@ export function readRevisions(roots: readonly XMLElement[], body: XMLElement, sc
       return;
     }
     if (type === 'text:s' || type === 'text:tab') return;
-    if (owner && node !== owner && !inlineContainer(type)) {
-      barriers++;
-      owner = undefined;
+    if (owner) {
+      if (!inlineContainer(type)) {
+        barriers++;
+        owner = undefined;
+        eligible = false;
+      }
+    } else if (eligible && textBlock(node)) {
+      owner = node;
+    } else {
+      const repeat = type === 'table:table-row' ? attr(node, 'table', 'number-rows-repeated')
+        : type === 'table:table-cell' ? attr(node, 'table', 'number-columns-repeated') : undefined;
+      // The importer expands repeated cells or rows. A single native marker
+      // cannot identify an edit in any one of those projected occurrences.
+      eligible = eligible && textContainers.has(type) && (repeat === undefined || repeat === '1');
     }
-    for (const child of children(node)) scan(child, owner);
+    for (const child of children(node)) scan(child, eligible, owner);
   }
-  for (const child of children(body)) scan(child, textBlock(child) ? child : undefined);
+  for (const child of children(body)) scan(child, true);
 
   const definitions = new Map<string, XMLElement | null>();
   for (const registry of children(body, 'text:tracked-changes')) {
@@ -165,23 +179,36 @@ export function readRevisions(roots: readonly XMLElement[], body: XMLElement, sc
 
 /** Write open text edits to separate native regions, keeping run formatting.
  * Unsupported suggestions must be reviewed before export to avoid exposing deleted text. */
-export function writeRevisions(document: Node, body: readonly Node[], warn: Warn) {
-  const permitted = new Set(body.filter(node => node.type.name === 'paragraph' || node.type.name === 'heading'));
+export function writeRevisions(document: Node, warn: Warn) {
   const found = new Map<Node, TrackedChangeRecord>();
+  let expected = 0;
   const unsupported = (): never => { throw new Error('Review pending formatting, structural, nested or overlapping suggestions before exporting to Writer. Fountain JSON retains them.'); };
-  document.descendants((node, path, parent) => {
+  document.descendants((node, path) => {
     const record = nativeTextRevision(node, unsupported);
     if (!record) return;
-    if (path.length !== 2 || !parent || !permitted.has(parent)) unsupported();
+    let block = document;
+    for (const index of path.slice(0, -2)) {
+      block = block.child(index);
+      if (!exportedContainers.has(block.type.name)) unsupported();
+    }
+    const paragraph = path.length > 1 ? block.child(path[path.length - 2]!) : undefined;
+    if (paragraph?.type.name !== 'paragraph' && paragraph?.type.name !== 'heading') unsupported();
     if (nativeRevisionDateMissing(record.user)) throw new Error('Writer requires a revision date. Review the undated suggestion before exporting to ODT.');
     found.set(node, record);
+    expected++;
   });
   const definitions: string[] = [];
   const emitted = new Set<string>();
+  let written = 0;
   const escape = (value: string) => xmlEscape(value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/gu, '\ufffd'));
   return {
     paragraph(node: Node, render: (inline: Node) => string, wrapDeleted: (content: string) => string): string {
-      return renderNativeRevisionRuns(node.content, inline => found.get(inline), render, (record, content) => {
+      if (!expected) return node.content.map(render).join('');
+      return renderNativeRevisionRuns(node.content, inline => {
+        const record = found.get(inline);
+        if (record) written++;
+        return record;
+      }, render, (record, content) => {
         if (definitions.length >= limit) throw new RangeError('ODT exceeds the supported Writer revision limit.');
         const id = `FountainRevision${definitions.length + 1}`;
         const deletion = nativeRevisionIsDeletion(record);
@@ -198,6 +225,7 @@ export function writeRevisions(document: Node, body: readonly Node[], warn: Warn
       });
     },
     registry() {
+      if (written !== expected) throw new Error('A Writer text revision has no unique place in the exported story. Review it before exporting to ODT.');
       return definitions.length ? `<text:tracked-changes text:track-changes="false">${definitions.join('')}</text:tracked-changes>` : '';
     },
   };
