@@ -69,9 +69,9 @@ rationale and links to discussions stay with the draft. Resolve deletions with
 an attached Word comment before exporting the affected range.
 
 A schema without tracked changes still imports the current text of supported
-inline edits, with warnings. Moves are projected to their destination. Nested
-or complex revisions, changes to paragraph marks and non-body stories remain
-outside native review fidelity.
+inline edits, with warnings. Moves are projected to their destination. Complex
+or nested structural revisions and changes in non-body stories remain outside
+native review fidelity.
 
 The [DOCX revision fixture](../tests/fixtures/native-docx/sample-revisions.docx)
 was saved by LibreOffice with one bold insertion and one deletion. The browser
@@ -82,9 +82,18 @@ and [deletion text](https://learn.microsoft.com/en-us/dotnet/api/documentformat.
 
 The [manual line-break fixture](../tests/fixtures/native-docx/break-revisions.docx)
 keeps a break insertion and deletion reviewable in both DOCX and ODT. This
-profile covers breaks within a paragraph. Page and column breaks and
-paragraph-mark revisions remain outside it.
+profile covers breaks within a paragraph. Page and column break revisions
+remain outside it.
 [Open XML break types](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.breakvalues).
+
+The [paragraph-boundary fixture](../tests/fixtures/native-docx/paragraph-revisions.docx)
+contains one tracked split and one tracked join between ordinary adjacent body
+paragraphs. The panel offers one decision per boundary, and accepting or
+rejecting it keeps text edited later on either side. DOCX writes the decision
+as a native paragraph-mark revision. The same decisions can travel to ODT
+when both paragraphs have compatible layout. Numbering, section changes,
+and consecutive or overlapping boundary decisions require a separate profile.
+[WordprocessingML paragraph-mark deletion](https://learn.microsoft.com/en-us/office/open-xml/word/how-to-accept-all-revisions-in-a-word-processing-document).
 
 ### Formatting decisions
 

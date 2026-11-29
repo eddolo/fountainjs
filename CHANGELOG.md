@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep native tracked paragraph splits and joins reviewable in Word and Writer files. Accept or reject a boundary while keeping subsequent text edits.
 - Record manual line breaks as single suggestions with the caret on the new line. Preserve pending breaks through both DOCX and ODT conversion.
 - Keep Word headings with an explicitly unnumbered outline free of invented bullets.
 - Review Writer text insertions and deletions inside list items and table cells. Keep them pending when converting to DOCX or saving to ODT.

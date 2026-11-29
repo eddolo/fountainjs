@@ -1,8 +1,8 @@
 import type { Mark, Node, Schema } from '../core/schema';
 import { xmlEscape } from '../docx/opc';
 import type { XMLElement } from '../docx/xml-types';
-import { TRACKED_CHANGE_MARK, type TrackedChangeRecord } from '../tracked-changes/model';
-import { nativeReviewLineBreak, nativeRevisionDateMissing, nativeRevisionIsDeletion, nativeTextRevision, renderNativeRevisionRuns } from '../tracked-changes/native-text';
+import { TRACKED_CHANGE_MARK, trackParagraphBoundary, validateTrackedDocument, type TrackedChangeRecord } from '../tracked-changes/model';
+import { nativeParagraphRevision, nativeReviewLineBreak, nativeRevisionDateMissing, nativeRevisionIsDeletion, nativeTextRevision, renderNativeRevisionRuns, sameParagraphPresentation } from '../tracked-changes/native-text';
 import { attr, children, kind } from './package';
 import { reviewCarrier } from './review-text';
 import { reviewDate } from '../comments/native-review';
@@ -26,9 +26,11 @@ function inlineOnly(node: XMLElement, allowLineBreak: boolean): boolean {
 
 /** Resolve each Writer change before projecting any deleted text into the draft.
  * Only singly bound, nonoverlapping edits inside a main-story text block are reviewable. */
-export function readRevisions(roots: readonly XMLElement[], body: XMLElement, schema: Schema, warn: Warn) {
+export function readRevisions(roots: readonly XMLElement[], body: XMLElement, schema: Schema, warn: Warn,
+  ordinaryParagraph: (node: XMLElement) => boolean,
+) {
   type Event = { node: XMLElement; type: string; owner?: XMLElement; index: number; barriers: number };
-  type Revision = { from: Event; to?: Event; deleted?: XMLElement; mark: Mark; record: TrackedChangeRecord; index: number };
+  type Revision = { from: Event; to?: Event; deleted?: XMLElement; boundary?: 'split' | 'join'; mark: Mark; record: TrackedChangeRecord; index: number };
   const references = new Map<string, Event[]>();
   let index = 0, barriers = 0, orphanMarker = false;
   const allowLineBreak = Boolean(schema.nodes.hard_break);
@@ -62,7 +64,9 @@ export function readRevisions(roots: readonly XMLElement[], body: XMLElement, sc
     }
     for (const child of children(node)) scan(child, eligible, owner);
   }
-  for (const child of children(body)) scan(child, true);
+  const blocks = children(body);
+  const positions = new Map(blocks.map((node, index) => [node, index]));
+  for (const child of blocks) scan(child, true);
 
   const definitions = new Map<string, XMLElement | null>();
   for (const registry of children(body, 'text:tracked-changes')) {
@@ -94,17 +98,27 @@ export function readRevisions(roots: readonly XMLElement[], body: XMLElement, sc
       && from.owner === to.owner && from.barriers === to.barriers;
     const deletion = type === 'text:deletion' && events.length === 1 && from?.type === 'text:change' && from.owner
       && deleted.length === 1 && kind(deleted[0]!) === kind(from.owner) && inlineOnly(deleted[0]!, allowLineBreak);
+    let boundary: Revision['boundary'];
+    if (carrier && from?.owner && kind(from.owner) === 'text:p' && positions.has(from.owner) && ordinaryParagraph(from.owner)) {
+      if (type === 'text:insertion' && events.length === 2 && from.type === 'text:change-start' && to?.type === 'text:change-end'
+        && to.owner && kind(to.owner) === 'text:p' && blocks[positions.get(from.owner)! + 1] === to.owner
+        && from.owner.children.at(-1) === from.node && to.owner.children[0] === to.node
+        && attr(from.owner, 'text', 'style-name') === attr(to.owner, 'text', 'style-name')) boundary = 'split';
+      if (type === 'text:deletion' && events.length === 1 && from.type === 'text:change' && from.owner.children.includes(from.node)
+        && deleted.length === 2 && deleted.every(part => kind(part) === 'text:p' && !part.children.length
+          && attr(part, 'text', 'style-name') === attr(from.owner!, 'text', 'style-name'))) boundary = 'join';
+    }
     const info = change && children(change, 'office:change-info')[0];
     const author = info ? value(children(info, 'dc:creator')[0]).replace(/[\u0000-\u001f\u007f]/gu, ' ').trim().slice(0, 200) : '';
     const date = info && reviewDate(value(children(info, 'dc:date')[0]));
-    if (!carrier || !from?.owner || (!insertion && !deletion) || !author || !date) { orphanMarker = true; continue; }
+    if (!carrier || !from?.owner || (!insertion && !deletion && !boundary) || !author || !date) { orphanMarker = true; continue; }
     const number = candidates.length;
     if (!authors.has(author)) authors.set(author, `odt-revision-author-${authors.size + 1}`);
     const reason = children(info!, 'text:p').map(value).join('\n').slice(0, 4000);
     const record: TrackedChangeRecord = { id: `odt-revision-${number + 1}`, component: insertion ? 'insert' : 'delete',
       user: { id: authors.get(author)!, name: author }, createdAt: date, updatedAt: date, ...(reason ? { reason } : {}) };
     const mark = schema.mark(TRACKED_CHANGE_MARK, { changes: [record] });
-    candidates.push({ from, to: insertion ? to : undefined, deleted: deleted[0], mark, record, index: number });
+    candidates.push({ from, to: insertion || boundary === 'split' ? to : undefined, deleted: deleted[0], boundary, mark, record, index: number });
   }
   const ambiguous = new Set<Revision>();
   let furthest: Revision | undefined;
@@ -112,18 +126,45 @@ export function readRevisions(roots: readonly XMLElement[], body: XMLElement, sc
     if (furthest?.to && furthest.to.index > revision.from.index) { ambiguous.add(furthest); ambiguous.add(revision); }
     if (revision.to && (!furthest?.to || revision.to.index > furthest.to.index)) furthest = revision;
   }
-  if (orphanMarker || references.size || ambiguous.size) {
-    warn('odt-revision-projected', 'Some Writer changes could not be reopened for review. The draft shows their current text and the original retains the pending revisions.');
+  const projectedWarning = () => warn('odt-revision-projected', 'Some Writer changes could not be reopened for review. The draft shows their current text and the original retains the pending revisions.');
+  const endpoints = new Map<XMLElement, Revision[]>();
+  for (const revision of candidates) {
+    if (!revision.boundary) continue;
+    for (const owner of [revision.from.owner!, ...(revision.to?.owner ? [revision.to.owner] : [])]) {
+      const list = endpoints.get(owner);
+      if (list) list.push(revision);
+      else endpoints.set(owner, [revision]);
+    }
   }
+  for (const list of endpoints.values()) if (list.length > 1) list.forEach(revision => ambiguous.add(revision));
+  if (orphanMarker || references.size || ambiguous.size) projectedWarning();
   const starts = new Map<XMLElement, Revision>();
   const ends = new Set<XMLElement>();
+  const paragraphSegments = new Map<XMLElement, readonly XMLElement[]>();
+  const paragraphMarkers = new Map<XMLElement, string>();
   for (const revision of candidates) {
     if (ambiguous.has(revision)) continue;
+    if (revision.boundary) {
+      let left = revision.from.owner!;
+      let right = revision.to?.owner!;
+      if (revision.boundary === 'join') {
+        const offset = left.children.indexOf(revision.from.node);
+        right = { ...left, children: left.children.slice(offset + 1) };
+        const first = { ...left, children: left.children.slice(0, offset) };
+        paragraphSegments.set(left, [first, right]);
+        left = first;
+      }
+      paragraphMarkers.set(left, `${carrier}P${revision.index}L${carrier}`);
+      paragraphMarkers.set(right, `${carrier}P${revision.index}R${carrier}`);
+      continue;
+    }
     starts.set(revision.from.node, revision);
     if (revision.to) ends.add(revision.to.node);
   }
   let active: Revision | undefined;
   return {
+    paragraphs: (node: XMLElement): readonly XMLElement[] => paragraphSegments.get(node) ?? [node],
+    paragraphMarker: (node: XMLElement): string => paragraphMarkers.get(node) ?? '',
     isMarker: (type: string) => markers.has(type),
     fragment(value: string): string {
       return active && value ? `${carrier}${active.index}${carrier}${value}${carrier}` : value;
@@ -143,9 +184,10 @@ export function readRevisions(roots: readonly XMLElement[], body: XMLElement, sc
       return rendered;
     },
     finish(document: Node): Node {
-      if (!starts.size) return document;
-      const pattern = new RegExp(`${carrier}(\\d+)${carrier}([^${carrier}]*)${carrier}`, 'gu');
+      if (!starts.size && !paragraphMarkers.size) return document;
+      const pattern = new RegExp(`${carrier}(?:(\\d+)${carrier}([^${carrier}]*)|P(\\d+)([LR]))${carrier}`, 'gu');
       const emitted = new Set<number>();
+      const boundaries = new Map<Node, { id: number; side: string }>();
       function rewrite(node: Node): Node[] {
         if (!node.isText) {
           const rewritten = node.content.flatMap(rewrite);
@@ -160,7 +202,10 @@ export function readRevisions(roots: readonly XMLElement[], body: XMLElement, sc
               content[content.length - 1] = previous.withText((previous.text ?? '') + (child.text ?? ''));
             } else content.push(child);
           }
-          return [node.copy(content)];
+          const rewrittenNode = node.copy(content);
+          const marker = node.content[0]?.isText && boundaries.get(node.content[0]);
+          if (marker && node.type.name === 'paragraph') boundaries.set(rewrittenNode, marker);
+          return [rewrittenNode];
         }
         const raw = node.text ?? '';
         if (!raw.includes(carrier)) return [node];
@@ -168,20 +213,38 @@ export function readRevisions(roots: readonly XMLElement[], body: XMLElement, sc
         let offset = 0;
         for (const match of raw.matchAll(pattern)) {
           if (match.index > offset) output.push(node.withText(raw.slice(offset, match.index)));
-          const id = Number(match[1]);
-          const revision = candidates[id]!;
-          output.push(match[2]
-            ? node.withText(match[2]).withMarks([...node.marks, revision.mark])
-            : nativeReviewLineBreak(schema.node('hard_break'), revision.record));
-          emitted.add(id);
+          if (match[3]) boundaries.set(node, { id: Number(match[3]), side: match[4]! });
+          else {
+            const id = Number(match[1]);
+            const revision = candidates[id]!;
+            output.push(match[2]
+              ? node.withText(match[2]).withMarks([...node.marks, revision.mark])
+              : nativeReviewLineBreak(schema.node('hard_break'), revision.record));
+            emitted.add(id);
+          }
           offset = match.index + match[0].length;
         }
         if (offset < raw.length) output.push(node.withText(raw.slice(offset)));
         if (output.some(child => child.text?.includes(carrier))) throw new Error('ODT could not isolate a Writer revision in the editable text projection.');
         return output;
       }
-      const result = rewrite(document)[0]!;
+      let result = rewrite(document)[0]!;
       if (emitted.size !== starts.size) warn('odt-revision-empty', 'A Writer revision contained no editable text and remains in the original file.');
+      if (paragraphMarkers.size) {
+        const content = [...result.content];
+        let matched = 0;
+        for (const [index, left] of content.entries()) {
+          const a = boundaries.get(left);
+          const right = content[index + 1];
+          const b = right && boundaries.get(right);
+          if (!a || a.side !== 'L' || !right || b?.id !== a.id || b.side !== 'R'
+            || left.type.name !== 'paragraph' || right.type !== left.type || !sameParagraphPresentation(left, right)) continue;
+          [content[index], content[index + 1]] = trackParagraphBoundary(left, right, candidates[a.id]!.record, candidates[a.id]!.boundary === 'join');
+          matched += 2;
+        }
+        if (matched !== paragraphMarkers.size) projectedWarning();
+        result = result.copy(content);
+      }
       return result;
     },
   };
@@ -190,10 +253,23 @@ export function readRevisions(roots: readonly XMLElement[], body: XMLElement, sc
 /** Write open text edits to separate native regions, keeping run formatting.
  * Unsupported suggestions must be reviewed before export to avoid exposing deleted text. */
 export function writeRevisions(document: Node, warn: Warn) {
+  validateTrackedDocument(document);
   const found = new Map<Node, TrackedChangeRecord>();
+  const boundaries = new Map<Node, TrackedChangeRecord>();
   let expected = 0;
   const unsupported = (): never => { throw new Error('Review pending formatting, structural, nested or overlapping suggestions before exporting to Writer. Fountain JSON retains them.'); };
   document.descendants((node, path) => {
+    const boundary = nativeParagraphRevision(node);
+    if (boundary) {
+      if (path.length !== 1) unsupported();
+      if (boundary.component !== 'paragraphBoundaryEnd') {
+        const next = document.child(path[0]! + 1);
+        if (!sameParagraphPresentation(node, next)) throw new Error('Review a paragraph boundary with different paragraph styles or an attached page break before exporting to Writer.');
+        if (nativeRevisionDateMissing(boundary.user)) throw new Error('Writer requires a revision date. Review the undated suggestion before exporting to ODT.');
+        boundaries.set(node, boundary);
+      }
+      return;
+    }
     const record = nativeTextRevision(node, unsupported);
     if (!record) return;
     let block = document;
@@ -209,33 +285,55 @@ export function writeRevisions(document: Node, warn: Warn) {
   });
   const definitions: string[] = [];
   const emitted = new Set<string>();
+  const emittedBoundaries = new Set<Node>();
   let written = 0;
   const escape = (value: string) => xmlEscape(value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/gu, '\ufffd'));
+  const define = (record: TrackedChangeRecord, deleted?: string) => {
+    if (definitions.length >= limit) throw new RangeError('ODT exceeds the supported Writer revision limit.');
+    const id = `FountainRevision${definitions.length + 1}`;
+    const tag = deleted === undefined ? 'insertion' : 'deletion';
+    const reason = record.reason ? record.reason.split(/\r\n?|\n/u).map(line => `<text:p>${escape(line)}</text:p>`).join('') : '';
+    definitions.push(`<text:changed-region xml:id="${id}" text:id="${id}"><text:${tag}><office:change-info><dc:creator>${escape(record.user.name)}</dc:creator><dc:date>${escape(record.createdAt)}</dc:date>${reason}</office:change-info>${deleted ?? ''}</text:${tag}></text:changed-region>`);
+    if (emitted.has(record.id) || record.component.startsWith('replacement')) warn('odt-revision-split', 'Writer stores replacement parts and disjoint edited ranges as separate review decisions.');
+    if (record.commentThreadId) warn('odt-revision-discussion-link-omitted', 'A suggestion’s link to a comment is retained only in Fountain JSON.');
+    emitted.add(record.id);
+    return id;
+  };
+  function paragraph(node: Node, render: (inline: Node) => string, wrapDeleted: (content: string) => string): string {
+    if (!expected) return node.content.map(render).join('');
+    return renderNativeRevisionRuns(node.content, inline => {
+      const record = found.get(inline);
+      if (record) written++;
+      return record;
+    }, render, (record, content) => {
+      const deletion = nativeRevisionIsDeletion(record);
+      if (deletion && /<office:annotation(?:-end)?[\s/]/u.test(content)) {
+        throw new Error('Review the deletion before exporting a Writer comment attached to deleted text.');
+      }
+      const id = define(record, deletion ? wrapDeleted(content) : undefined);
+      return deletion ? `<text:change text:change-id="${id}"/>` : `<text:change-start text:change-id="${id}"/>${content}<text:change-end text:change-id="${id}"/>`;
+    });
+  }
   return {
-    paragraph(node: Node, render: (inline: Node) => string, wrapDeleted: (content: string) => string): string {
-      if (!expected) return node.content.map(render).join('');
-      return renderNativeRevisionRuns(node.content, inline => {
-        const record = found.get(inline);
-        if (record) written++;
-        return record;
-      }, render, (record, content) => {
-        if (definitions.length >= limit) throw new RangeError('ODT exceeds the supported Writer revision limit.');
-        const id = `FountainRevision${definitions.length + 1}`;
-        const deletion = nativeRevisionIsDeletion(record);
-        if (deletion && /<office:annotation(?:-end)?[\s/]/u.test(content)) {
-          throw new Error('Review the deletion before exporting a Writer comment attached to deleted text.');
-        }
-        const tag = deletion ? 'deletion' : 'insertion';
-        const reason = record.reason ? record.reason.split(/\r\n?|\n/u).map(line => `<text:p>${escape(line)}</text:p>`).join('') : '';
-        definitions.push(`<text:changed-region xml:id="${id}" text:id="${id}"><text:${tag}><office:change-info><dc:creator>${escape(record.user.name)}</dc:creator><dc:date>${escape(record.createdAt)}</dc:date>${reason}</office:change-info>${deletion ? wrapDeleted(content) : ''}</text:${tag}></text:changed-region>`);
-        if (emitted.has(record.id) || record.component.startsWith('replacement')) warn('odt-revision-split', 'Writer stores replacement parts and disjoint edited ranges as separate review decisions.');
-        if (record.commentThreadId) warn('odt-revision-discussion-link-omitted', 'A suggestion’s link to a comment is retained only in Fountain JSON.');
-        emitted.add(record.id);
-        return deletion ? `<text:change text:change-id="${id}"/>` : `<text:change-start text:change-id="${id}"/>${content}<text:change-end text:change-id="${id}"/>`;
-      });
+    paragraph,
+    boundary(left: Node, right: Node | undefined, pageBreak: boolean, render: (inline: Node) => string, wrap: (content: string, node: Node) => string) {
+      const record = boundaries.get(left);
+      if (!record) return;
+      if (!right || nativeParagraphRevision(right)?.id !== record.id || emittedBoundaries.has(left)) return unsupported();
+      if (pageBreak) throw new Error('Review a paragraph boundary immediately after a page break before exporting to Writer.');
+      emittedBoundaries.add(left);
+      const before = paragraph(left, render, content => wrap(content, left));
+      const after = paragraph(right, render, content => wrap(content, right));
+      if (record.component === 'paragraphJoin') {
+        const id = define(record, wrap('', left) + wrap('', right));
+        return wrap(`${before}<text:change text:change-id="${id}"/>${after}`, right);
+      }
+      const id = define(record);
+      return wrap(`${before}<text:change-start text:change-id="${id}"/>`, left)
+        + wrap(`<text:change-end text:change-id="${id}"/>${after}`, right);
     },
     registry() {
-      if (written !== expected) throw new Error('A Writer text revision has no unique place in the exported story. Review it before exporting to ODT.');
+      if (written !== expected || emittedBoundaries.size !== boundaries.size) throw new Error('A Writer revision has no unique place in the exported story. Review it before exporting to ODT.');
       return definitions.length ? `<text:tracked-changes text:track-changes="false">${definitions.join('')}</text:tracked-changes>` : '';
     },
   };

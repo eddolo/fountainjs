@@ -119,7 +119,10 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
   const parts = stylePart ? [xmlPart(stylePart), source] : [source];
   const styles = readStyles(parts, warn);
   const annotations = readAnnotations(parts, schema, styles.resolve, warn);
-  const revisions = readRevisions(parts, text, schema, warn);
+  const revisions = readRevisions(parts, text, schema, warn, node => {
+    const style = styles.resolve('paragraph', attr(node, 'text', 'style-name'));
+    return style.breakBefore !== 'page' && !Number(style.outline);
+  });
   const page = readPageLayout(parts, text, styles.resolve, warn);
 
   const wantedImages = new Set<string>();
@@ -330,7 +333,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
     const level = Math.min(6, Math.max(1, Math.trunc(Number(attr(node, 'text', 'outline-level') || style.outline)) || 1));
     const tag = isHeading || style.outline && Number(style.outline) > 0 ? `h${level}` : 'p';
     const dir = style.writingMode === 'rl-tb' ? ' dir="rtl"' : style.writingMode === 'lr-tb' ? ' dir="ltr"' : '';
-    return `${priorBreak}<${tag}${dir}${paragraphLayout(style, inPageTemplate)}${htmlStyle(declarations({ 'text-align': style.align }))}>${inline(node, style)}</${tag}>`;
+    return `${priorBreak}<${tag}${dir}${paragraphLayout(style, inPageTemplate)}${htmlStyle(declarations({ 'text-align': style.align }))}>${revisions.paragraphMarker(node)}${inline(node, style)}</${tag}>`;
   }
 
   let cellCount = 0;
@@ -421,7 +424,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
   function blocks(container: XMLElement, depth = 0, inheritedList?: string): string {
     return boundedJoin(children(container).map(node => {
       switch (kind(node)) {
-        case 'text:p': return paragraph(node, false);
+        case 'text:p': return revisions.paragraphs(node).map(segment => paragraph(segment, false)).join('');
         case 'text:h': return paragraph(node, true);
         case 'text:list': return list(node, depth + 1, inheritedList);
         case 'table:table': return table(node, depth);

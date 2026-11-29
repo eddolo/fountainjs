@@ -39,6 +39,9 @@ Text additions and deletions inside list items and table cells can stay
 pending across both office formats.
 Manual line breaks also stay pending. With **Track my edits** enabled, use
 `Shift+Enter` to suggest a line break and continue typing on the new line.
+Imported splits and joins between ordinary paragraphs appear as separate
+decisions. Accepting or rejecting one keeps text edited later on either side.
+Compatible boundaries stay pending when converted between DOCX and ODT.
 Supported Word run-formatting and table row decisions stay pending in DOCX and
 JSON. Resolve them before exporting to ODT.
 Before choosing another export format, finish reviewing the pending changes.

@@ -391,13 +391,23 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
   function blocks(children: readonly Node[], indent = 0, footnote = false, mainStory = false): string {
     let body = '';
     let pageBreak = false;
-    for (const node of children) {
+    for (let index = 0; index < children.length; index += 1) {
+      const node = children[index]!;
       if (node.type.name === 'page_break') {
         if (pageBreak) body += paragraph('', undefined, true);
         pageBreak = true;
         continue;
       }
       const type = node.type.name;
+      if (mainStory && type === 'paragraph') {
+        const boundary = revisions.boundary(node, children[index + 1], pageBreak, inline,
+          (value, paragraphNode) => paragraph(value, paragraphNode, false, indent));
+        if (boundary !== undefined) {
+          body += boundary;
+          index += 1;
+          continue;
+        }
+      }
       if (type === 'paragraph' || type === 'heading' || type === 'code_block' || type === 'math_block' || type === 'image_super' || type === 'image') {
         if (type === 'code_block') warn('odt-code-projected', 'Code remains editable text with a monospace style. Its language metadata is outside this export.');
         const isImage = type === 'image_super' || type === 'image';

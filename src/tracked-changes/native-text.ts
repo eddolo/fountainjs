@@ -5,6 +5,18 @@ export function nativeRevisionDateMissing(user: TrackedChangesUser): boolean {
   return user.metadata?.nativeRevisionDateMissing === true;
 }
 
+export function nativeParagraphRevision(node: Node): TrackedChangeRecord | undefined {
+  if (node.type.name !== 'paragraph' || node.attrs[TRACKED_NODE_ATTRIBUTE] === undefined) return;
+  const [record] = normalizeTrackedChangeList(node.attrs[TRACKED_NODE_ATTRIBUTE]);
+  if (record && ['paragraphSplit', 'paragraphJoin', 'paragraphBoundaryEnd'].includes(record.component)) return record;
+}
+
+export function sameParagraphPresentation(left: Node, right: Node): boolean {
+  if ((left.attrs.layout as { pageBreakBefore?: boolean } | undefined)?.pageBreakBefore) return false;
+  const presentation = (node: Node) => JSON.stringify([node.attrs.align, node.attrs.dir, node.attrs.layout]);
+  return presentation(left) === presentation(right);
+}
+
 export function nativeTextRevision(node: Node, unsupported: () => never, allowFormatting = false): TrackedChangeRecord | undefined {
   const mark = node.marks.find(mark => mark.type.name === TRACKED_CHANGE_MARK);
   const records = (mark?.attrs.changes ?? []) as readonly TrackedChangeRecord[];

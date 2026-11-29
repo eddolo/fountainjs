@@ -155,9 +155,10 @@ supported edits pending in Writer. Use DOCX for supported Word edits or Fountain
 JSON to keep their Fountain review data. The lab requires a review decision before
 exporting pending edits to other formats. ODT requires a recorded revision date.
 Fountain replacement parts and disjoint ranges become separate
-Writer decisions. Formatting, structural, nested, and overlapping suggestions
-require review before exporting to ODT. A comment attached directly to pending
-deleted text also requires a decision before native export.
+Writer decisions. Formatting and unsupported structural, nested, or
+overlapping suggestions require review before exporting to ODT. A comment
+attached directly to pending deleted text also requires a decision before
+native export.
 
 ODF 1.3 records the range and author of a pending format change. The standard
 format-change element has no field for the earlier formatting. In a native
@@ -183,6 +184,16 @@ The [manual line-break fixture](../tests/fixtures/native-odt/break-revisions.odt
 contains a pending break insertion and a pending break deletion. The panel
 identifies both as line breaks. Accepting or rejecting either decision leaves
 the surrounding text intact. The DOCX export preserves both decisions.
+
+The [paragraph-boundary fixture](../tests/fixtures/native-odt/paragraph-revisions.odt)
+contains a tracked split and a tracked join between ordinary paragraphs of the
+same style. They reopen as two independent decisions in Fountain and survive
+conversion to DOCX. In LibreOffice, both exported files retained the pending
+decisions. Accepting or rejecting them reproduced the paragraph structure of
+the original, and text added in the browser survived both outcomes. The profile
+covers independent boundaries between ordinary body paragraphs with compatible
+layout. Resolve boundaries with different styles or attached page breaks before
+exporting to Writer.
 
 ## Format limits
 

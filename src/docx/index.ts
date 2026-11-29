@@ -36,7 +36,7 @@ import { createWordTableRegions, mergeWordTableProperties, WORD_TABLE_REGIONS } 
 import { rasterType } from './raster-type';
 import { readWordComments, writeWordComments, type WordCommentPoint } from './review-comments';
 import { WORD_COMMENT_THREADS_REL } from './comment-threads';
-import { hasWordStructuralRevisions, readWordTextRevisions, writeWordRevisions, type WordFormattingRevision, type WordTextRevision } from './review-revisions';
+import { readWordTextRevisions, writeWordRevisions, type WordFormattingRevision, type WordTextRevision } from './review-revisions';
 import { nativeReviewLineBreak } from '../tracked-changes/native-text';
 import { TRACKED_CHANGE_MARK, TRACKED_NODE_ATTRIBUTE, type TrackedChangeRecord } from '../tracked-changes/model';
 import type { CommentThread } from '../comments';
@@ -803,7 +803,7 @@ function inlineContent(container: XMLElement, schema: Schema, media: ImportMedia
     }
     elements(element).forEach((item) => visit(item, hyperlink, revision));
   };
-  elements(container).forEach((item) => visit(item));
+  elements(container).filter(item => expandedName(item) !== `${WORD_NS}|pPr`).forEach((item) => visit(item));
   comments?.bind(output, commentPoints);
   return output;
 }
@@ -1155,7 +1155,9 @@ function parseBlocks(container: XMLElement, schema: Schema, media: ImportMediaCo
   const paragraphs: ParsedParagraph[] = [];
   const flush = () => { if (paragraphs.length) blocks.push(...groupLists(paragraphs.splice(0), schema, issues, media.definitionIndent ?? 0)); };
   const visit = (parent: XMLElement, parentPath: readonly number[]) => {
-    for (const [index, item] of elements(parent).entries()) {
+    const siblings = elements(parent);
+    let precedingParagraph: ParsedParagraph | undefined;
+    for (const [index, item] of siblings.entries()) {
       const currentPath = [...parentPath, index];
       const name = localName(item.name);
       if (name === 'p') {
@@ -1174,7 +1176,16 @@ function parseBlocks(container: XMLElement, schema: Schema, media: ImportMediaCo
               issues.push({ code: 'image-caption-rich-content-flattened', severity: 'warning', message: 'The host image schema cannot own rich caption content; the visible caption was retained as plain text.', path: currentPath });
             }
           } else paragraphs.push({ node: parsed.node });
-        } else paragraphs.push(parsed);
+        } else {
+          const previous = paragraphs.at(-1);
+          const boundary = parent === container && !parentPath.length && !media.sourcePart && previous && previous === precedingParagraph
+            && !previous.list && !previous.continuation?.length && !parsed.list && !parsed.continuation?.length
+            ? media.textRevisions?.boundary(siblings[index - 1]!, item, previous.node, parsed.node, [...parentPath, index - 1]) : undefined;
+          if (boundary) paragraphs[paragraphs.length - 1] = { node: boundary[0] };
+          precedingParagraph = boundary ? { node: boundary[1] } : parsed;
+          paragraphs.push(precedingParagraph);
+          continue;
+        }
       } else if (name === 'tbl') {
         flush();
         const table = parseTable(item, schema, media, numbering, issues, currentPath);
@@ -1203,6 +1214,7 @@ function parseBlocks(container: XMLElement, schema: Schema, media: ImportMediaCo
       } else if (!['sectPr', 'tcPr'].includes(name)) {
         issues.push({ code: 'unsupported-block', severity: 'warning', message: `Unsupported Word block ${name} was omitted.`, path: currentPath });
       }
+      precedingParagraph = undefined;
     }
   };
   visit(container, path);
@@ -1969,8 +1981,6 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
     return chart;
   };
   const storyRels = relationshipXML ? descendants(relationshipXML, 'Relationship').filter(item => expandedName(item) === `${REL_NS}|Relationship`) : [];
-  if (hasWordStructuralRevisions(body)) issues.push({ code: 'docx-structural-revisions-not-imported', severity: 'warning', sourcePart: 'word/document.xml',
-    message: 'Word formatting and structural review decisions remain in the original file. The editable projection can differ from Word’s accepted view.' });
   const commentRels = storyRels.filter(item => item.attrs.Type === `${OFFICE_REL_NS}/comments`);
   let comments: ReturnType<typeof readWordComments> | undefined;
   let commentPart: string | undefined;
@@ -2030,6 +2040,8 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
   const media: ImportMediaContext = { readChartPart, readImagePart: readBinaryPart, relationships, options, restoredMath, importedParts, footnotes, themeFonts, styles, paragraphBridge, comments,
     textRevisions: readWordTextRevisions(schema, issues), hiddenFieldContent: hiddenComplexFieldContent(body) };
   const blocks = parseBlocks(body, schema, media, numbering, issues, []);
+  if (media.textRevisions?.hasUnsupportedStructure(body)) issues.push({ code: 'docx-structural-revisions-not-imported', severity: 'warning', sourcePart: 'word/document.xml',
+    message: 'An unsupported Word formatting or structural decision remains in the original file. The editable projection can differ from Word’s accepted view.' });
   const importedStories = new Set<string>();
   const sections = descendants(body, 'sectPr').filter(item => expandedName(item) === `${WORD_NS}|sectPr`);
   const pageSettings = sections.length === 1 ? readWordPageSettings(sections[0]!, issues) : undefined;
@@ -2576,7 +2588,7 @@ type ExportList = { numId: number; level: number; continuation?: boolean; textIn
 type DefinitionLayout = { indent: number; term: boolean };
 type QuoteProjection = boolean | 'explicit';
 
-function paragraphProperties(node: Pick<FountainNode, 'type' | 'attrs'>, list?: ExportList, quote: QuoteProjection = false, definition?: DefinitionLayout, nativeStyle?: string, dir?: 'ltr' | 'rtl'): string {
+function paragraphProperties(node: Pick<FountainNode, 'type' | 'attrs'>, list?: ExportList, quote: QuoteProjection = false, definition?: DefinitionLayout, nativeStyle?: string, dir?: 'ltr' | 'rtl', revision = ''): string {
   const properties: string[] = [];
   if (nativeStyle) properties.push(`<w:pStyle w:val="${nativeStyle}"/>`);
   else if (node.type.name === 'heading') properties.push(`<w:pStyle w:val="Heading${Math.max(1, Math.min(6, Number(node.attrs.level) || 1))}"/>`);
@@ -2637,7 +2649,7 @@ function paragraphProperties(node: Pick<FountainNode, 'type' | 'attrs'>, list?: 
   const font = paragraphFontProperties(layout, [], []);
   const defaults = nativeStyle ? paragraphRunDefaults(node, definition) : undefined;
   const markProperties = `${node.attrs.emphasis === 'explicit' ? '<w:b w:val="0"/><w:i w:val="0"/>' : defaults?.bold ? '<w:b/>' : ''}${font.family || defaults?.family || ''}${font.size || defaults?.size || ''}`;
-  if (markProperties) properties.push(`<w:rPr>${markProperties}</w:rPr>`);
+  if (markProperties || revision) properties.push(`<w:rPr>${markProperties}${revision}</w:rPr>`);
   return properties.length ? `<w:pPr>${properties.join('')}</w:pPr>` : '';
 }
 
@@ -2651,7 +2663,8 @@ function paragraphXML(node: FountainNode, context: ExportContext, path: readonly
   if (!dir) reportDirectionLoss(node, context, path);
   const nativeStyle = !quote ? context.paragraphBridge.style(isParagraphLayout(node.attrs.layout) ? node.attrs.layout : undefined) : undefined;
   const id = node.type.name === 'code_block' ? context.paragraphBridge.role(context.sourcePart, nativeStyle ?? 'Code', node) : undefined;
-  return `<w:p${id ? ` w14:paraId="${id}"` : ''}>${paragraphProperties(node, list, quote, definition, nativeStyle, dir)}${textRuns(node, context, path, node.attrs.layout, nativeStyle ? paragraphRunDefaults(node, definition) : undefined)}</w:p>`;
+  const revision = context.revisions?.paragraphMark(path);
+  return `<w:p${id ? ` w14:paraId="${id}"` : ''}>${paragraphProperties(node, list, quote, definition, nativeStyle, dir, revision)}${textRuns(node, context, path, node.attrs.layout, nativeStyle ? paragraphRunDefaults(node, definition) : undefined)}</w:p>`;
 }
 
 function exportTableShading(cell: FountainNode, context: ExportContext, path: readonly number[]): string {

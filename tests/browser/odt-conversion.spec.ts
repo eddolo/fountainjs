@@ -253,6 +253,48 @@ test('reviews Writer suggestions in a list and table and reopens both office exp
 });
 
 for (const [format, source] of [['odt', 'Writer'], ['docx', 'Word']] as const) {
+  test(`reviews paragraph splits and joins from ${source} after converting to the other format`, async ({ page }, info) => {
+    await page.goto('/conversion-lab.html');
+    await page.getByLabel('Choose documents').setInputFiles(resolve(`tests/fixtures/native-${format}/paragraph-revisions.${format}`));
+    const workspace = page.getByRole('region', { name: `Conversion workspace: paragraph-revisions.${format}`, exact: true });
+    const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+    const review = workspace.getByRole('region', { name: 'Review suggested edits', exact: true });
+    const suggestion = (summary: string) => review.getByRole('listitem').filter({ has: page.getByText(summary, { exact: true }) });
+    const undo = workspace.getByRole('button', { name: 'Undo', exact: true });
+    const paragraphs = editor.locator('p').filter({ hasText: /Inspect labels|samples|Archive the labels|Keep the log/u });
+    const pending = ['Inspect labels:', 'two samples.', 'Archive the labels.', 'Keep the log.'];
+    await expect(paragraphs).toHaveText(pending);
+    await expect(review.getByText('2 open suggestions')).toBeVisible();
+    await review.screenshot({ path: info.outputPath('paragraph-revisions-review.png') });
+
+    await suggestion('Paragraph split').getByRole('button', { name: 'Reject', exact: true }).click();
+    await expect(paragraphs).toHaveText(['Inspect labels: two samples.', 'Archive the labels.', 'Keep the log.']);
+    await expect(suggestion('Paragraph join')).toBeVisible();
+    await undo.click();
+    await expect(paragraphs).toHaveText(pending);
+    await suggestion('Paragraph join').getByRole('button', { name: 'Accept', exact: true }).click();
+    await expect(paragraphs).toHaveText(['Inspect labels:', 'two samples.', 'Archive the labels. Keep the log.']);
+    await expect(suggestion('Paragraph split')).toBeVisible();
+    await undo.click();
+    await expect(paragraphs).toHaveText(pending);
+
+    await paragraphs.last().click();
+    await page.keyboard.press('End');
+    await page.keyboard.insertText(' File the record.');
+    const edited = [...pending.slice(0, 3), 'Keep the log. File the record.'];
+    await expect(paragraphs).toHaveText(edited);
+    await expect(review.getByText('2 open suggestions')).toBeVisible();
+
+    const target = format === 'odt' ? 'docx' : 'odt';
+    await workspace.getByLabel('Export format').selectOption(target);
+    const exportFile = page.waitForEvent('download');
+    await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+    await (await exportFile).saveAs(info.outputPath(`paragraph-revisions.edited.${target}`));
+    const preview = workspace.getByRole('textbox', { name: 'Reopened export preview' });
+    await expect(preview.locator('p').filter({ hasText: /Inspect labels|samples|Archive the labels|Keep the log/u })).toHaveText(edited);
+    await preview.screenshot({ path: info.outputPath('paragraph-revisions-reopened.png') });
+  });
+
   test(`reviews manual line breaks from ${source} after converting to the other format`, async ({ page }, info) => {
     await page.goto('/conversion-lab.html');
     await page.getByLabel('Choose documents').setInputFiles(resolve(`tests/fixtures/native-${format}/break-revisions.${format}`));

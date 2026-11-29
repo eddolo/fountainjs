@@ -39,7 +39,10 @@ export type TrackedChangeComponent =
   | 'markChange'
   | 'attributeChange'
   | 'nodeInsertion'
-  | 'nodeDeletion';
+  | 'nodeDeletion'
+  | 'paragraphSplit'
+  | 'paragraphJoin'
+  | 'paragraphBoundaryEnd';
 
 export interface TrackedChangesUser {
   readonly id: string;
@@ -86,6 +89,7 @@ export interface TrackedSuggestion {
   readonly deletedNodes?: readonly NodeJSON[];
   readonly markChanges?: readonly TrackedMarkChange[];
   readonly attributeChanges?: readonly TrackedAttributeChange[];
+  readonly paragraphBoundary?: 'split' | 'join';
   readonly commentThreadId?: string;
 }
 
@@ -177,6 +181,7 @@ export function normalizeTrackedChange(value: TrackedChangeRecord): TrackedChang
   if (!value || !validId(value.id) || ![
     'insert', 'delete', 'replacementInsertion', 'replacementDeletion',
     'markChange', 'attributeChange', 'nodeInsertion', 'nodeDeletion',
+    'paragraphSplit', 'paragraphJoin', 'paragraphBoundaryEnd',
   ].includes(value.component)) throw new TypeError('Invalid tracked-change record.');
   if (value.reason !== undefined && (typeof value.reason !== 'string' || value.reason.length > MAX_REASON_LENGTH)) {
     throw new TypeError('Tracked-change reasons must be bounded text.');
@@ -233,6 +238,21 @@ function trackedChangesOnText(node: Node): readonly TrackedChangeRecord[] {
 
 function trackedChangesOnNode(node: Node): readonly TrackedChangeRecord[] {
   return safeTrackedChangeList(node.attrs[TRACKED_NODE_ATTRIBUTE]);
+}
+
+function isParagraphBoundary(change: TrackedChangeRecord): boolean {
+  return change.component === 'paragraphSplit' || change.component === 'paragraphJoin' || change.component === 'paragraphBoundaryEnd';
+}
+
+/** A boundary references two real siblings. Their text stays live on both
+ * sides of the decision, including edits made after the original suggestion. */
+export function trackParagraphBoundary(
+  left: Node, right: Node, base: TrackedChangeBase, join: boolean,
+): readonly [Node, Node] {
+  return [
+    withNodeChanges(left, [record(base, join ? 'paragraphJoin' : 'paragraphSplit')]),
+    withNodeChanges(right, [record(base, 'paragraphBoundaryEnd')]),
+  ];
 }
 
 function markJSON(marks: readonly Mark[]): readonly MarkJSON[] {
@@ -539,12 +559,24 @@ function resolveNode(node: Node, suggestionId: string, decision: SuggestionDecis
   const remaining = changes.filter((change) => change.id !== suggestionId);
   const attribute = [...targets].reverse().find((change) => change.component === 'attributeChange')?.attributeChange;
   const attrs = decision === 'reject' && attribute ? { ...attribute.before } : withoutTrackedNodeAttribute(node.attrs);
-  const content = node.content.flatMap((child) => resolveNode(child, suggestionId, decision));
+  const content: Node[] = [];
+  for (let index = 0; index < node.content.length; index += 1) {
+    const child = node.content[index]!;
+    const boundary = child.attrs[TRACKED_NODE_ATTRIBUTE] && trackedChangesOnNode(child).find(change =>
+      change.id === suggestionId && change.component === (decision === 'accept' ? 'paragraphJoin' : 'paragraphSplit'));
+    if (boundary) {
+      const left = resolveNode(child, suggestionId, decision)[0]!;
+      const right = resolveNode(node.content[++index]!, suggestionId, decision)[0]!;
+      const merged = [...left.content, ...right.content].filter(inline => !inline.isText || inline.text);
+      content.push(right.copy(ensureEditableContent(right, merged)));
+    } else content.push(...resolveNode(child, suggestionId, decision));
+  }
   return [withNodeChanges(node.copy(ensureEditableContent(node, content)), remaining, attrs)];
 }
 
 export function resolveTrackedSuggestion(document: Node, suggestionId: string, decision: SuggestionDecision): Node {
   if (!validId(suggestionId)) throw new TypeError('A valid suggestion id is required.');
+  validateTrackedDocument(document);
   const result = resolveNode(document, suggestionId, decision)[0];
   if (!result) throw new Error('The document root cannot be removed by a suggestion.');
   result.type.schema.validate(result);
@@ -573,13 +605,14 @@ interface MutableSuggestion {
   deletedNodes: NodeJSON[];
   markChanges: TrackedMarkChange[];
   attributeChanges: TrackedAttributeChange[];
+  paragraphBoundary?: 'split' | 'join';
   commentThreadId?: string;
 }
 
 function suggestionType(components: ReadonlySet<TrackedChangeComponent>): TrackedSuggestionType {
   if (components.has('markChange')) return 'markChange';
   if (components.has('attributeChange')) return 'attributeChange';
-  if (components.has('nodeInsertion') || components.has('nodeDeletion')) return 'structure';
+  if (components.has('nodeInsertion') || components.has('nodeDeletion') || components.has('paragraphSplit') || components.has('paragraphJoin')) return 'structure';
   if (components.has('replacementInsertion') || components.has('replacementDeletion')) return 'replace';
   if (components.has('insert')) return 'insert';
   return 'delete';
@@ -588,6 +621,7 @@ function suggestionType(components: ReadonlySet<TrackedChangeComponent>): Tracke
 export function findTrackedSuggestions(document: Node, filter: SuggestionFilter = {}): readonly TrackedSuggestion[] {
   const groups = new Map<string, MutableSuggestion>();
   const include = (change: TrackedChangeRecord, from: number, to: number, node: Node) => {
+    if (change.component === 'paragraphBoundaryEnd') return;
     const existing = groups.get(change.id);
     if (existing && (existing.user.id !== change.user.id || existing.createdAt !== change.createdAt)) {
       throw new Error(`Tracked suggestion ${change.id} has inconsistent authorship metadata.`);
@@ -618,6 +652,9 @@ export function findTrackedSuggestions(document: Node, filter: SuggestionFilter 
     if (['delete', 'replacementDeletion'].includes(change.component)) value.replacedText += text;
     if (change.component === 'nodeInsertion') value.insertedNodes.push(node.toJSON());
     if (change.component === 'nodeDeletion') value.deletedNodes.push(node.toJSON());
+    if (change.component === 'paragraphSplit' || change.component === 'paragraphJoin') {
+      value.paragraphBoundary = change.component === 'paragraphSplit' ? 'split' : 'join';
+    }
     if (change.markChange) value.markChanges.push(change.markChange);
     if (change.attributeChange) value.attributeChanges.push(change.attributeChange);
     groups.set(change.id, value);
@@ -651,6 +688,7 @@ export function findTrackedSuggestions(document: Node, filter: SuggestionFilter 
     ...(value.deletedNodes.length ? { deletedNodes: Object.freeze(value.deletedNodes) } : {}),
     ...(value.markChanges.length ? { markChanges: Object.freeze(value.markChanges) } : {}),
     ...(value.attributeChanges.length ? { attributeChanges: Object.freeze(value.attributeChanges) } : {}),
+    ...(value.paragraphBoundary ? { paragraphBoundary: value.paragraphBoundary } : {}),
     ...(value.commentThreadId ? { commentThreadId: value.commentThreadId } : {}),
   }));
   return Object.freeze(suggestions
@@ -667,9 +705,11 @@ export function findTrackedSuggestionById(document: Node, id: string): TrackedSu
 }
 
 export function validateTrackedDocument(document: Node): void {
-  const seen = new Map<string, { userId: string; createdAt: string }>();
+  const seen = new Map<string, { userId: string; createdAt: string; count: number }>();
+  const starts = new Map<string, { parent: Node; index: number }>();
+  const ends = new Map<string, { parent: Node; index: number }>();
   let count = 0;
-  document.descendants((node) => {
+  document.descendants((node, path, parent) => {
     const changes = node.isText
       ? node.marks.filter((mark) => mark.type.name === TRACKED_CHANGE_MARK).flatMap((mark) => normalizeTrackedChangeList(mark.attrs.changes))
       : node.attrs[TRACKED_NODE_ATTRIBUTE] === undefined ? [] : normalizeTrackedChangeList(node.attrs[TRACKED_NODE_ATTRIBUTE]);
@@ -679,9 +719,20 @@ export function validateTrackedDocument(document: Node): void {
       if (previous && (previous.userId !== change.user.id || previous.createdAt !== change.createdAt)) {
         throw new Error(`Tracked suggestion ${change.id} has inconsistent authorship metadata.`);
       }
-      seen.set(change.id, { userId: change.user.id, createdAt: change.createdAt });
+      seen.set(change.id, { userId: change.user.id, createdAt: change.createdAt, count: (previous?.count ?? 0) + 1 });
+      if (isParagraphBoundary(change)) {
+        const endpoints = change.component === 'paragraphBoundaryEnd' ? ends : starts;
+        if (!parent || node.type.name !== 'paragraph' || changes.length !== 1 || endpoints.has(change.id)) {
+          throw new Error(`Invalid paragraph boundary for tracked suggestion ${change.id}.`);
+        }
+        endpoints.set(change.id, { parent, index: path.at(-1)! });
+      }
     });
   });
+  if (starts.size !== ends.size || [...starts].some(([id, start]) => {
+    const end = ends.get(id);
+    return !end || end.parent !== start.parent || end.index !== start.index + 1 || seen.get(id)?.count !== 2;
+  })) throw new Error('Tracked paragraph boundaries must pair adjacent paragraphs.');
   if (seen.size > MAX_SUGGESTIONS || count > MAX_SUGGESTIONS * MAX_CHANGES_PER_TARGET) {
     throw new RangeError('The document contains too many tracked changes.');
   }

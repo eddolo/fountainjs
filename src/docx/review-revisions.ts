@@ -1,7 +1,7 @@
 import { reviewDate } from '../comments/native-review';
 import type { Mark, Node, Schema } from '../core/schema';
-import { normalizeTrackedChangeList, TRACKED_CHANGE_MARK, TRACKED_NODE_ATTRIBUTE, type TrackedChangeBase, type TrackedChangeRecord, type TrackedChangesUser } from '../tracked-changes/model';
-import { nativeRevisionDateMissing, nativeRevisionIsDeletion, nativeTextRevision, renderNativeRevisionRuns } from '../tracked-changes/native-text';
+import { normalizeTrackedChangeList, TRACKED_CHANGE_MARK, TRACKED_NODE_ATTRIBUTE, trackParagraphBoundary, validateTrackedDocument, type TrackedChangeBase, type TrackedChangeRecord, type TrackedChangesUser } from '../tracked-changes/model';
+import { nativeParagraphRevision, nativeRevisionDateMissing, nativeRevisionIsDeletion, nativeTextRevision, renderNativeRevisionRuns } from '../tracked-changes/native-text';
 import type { DOCXIssue } from './index';
 import { xmlEscape } from './opc';
 import { expandedXMLName, qualifiedWordAttribute as wordAttr } from './xml-names';
@@ -52,11 +52,19 @@ function isTextRevision(element: XMLElement, deleted: boolean, singleRun = false
 const formatChanges = new Set(['pPrChange', 'sectPrChange', 'tblPrChange', 'tblGridChange', 'trPrChange', 'tcPrChange',
   'cellIns', 'cellDel', 'cellMerge', 'numberingChange']);
 
-export function hasWordStructuralRevisions(element: XMLElement, parent = '', grandparent = ''): boolean {
+const paragraphMarkChanges = ['ins', 'del', 'moveFrom', 'moveTo'];
+
+function hasWordStructuralRevisions(element: XMLElement, covered: WeakSet<XMLElement>, parent = '', grandparent = ''): boolean {
   const kind = word(element);
-  return formatChanges.has(kind) || (kind === 'ins' || kind === 'del') && parent === 'rPr'
+  return formatChanges.has(kind) || parent === 'rPr' && paragraphMarkChanges.includes(kind) && !covered.has(element)
     || kind === 'rPrChange' && grandparent !== 'r'
-    || children(element).some(child => hasWordStructuralRevisions(child, kind, parent));
+    || children(element).some(child => hasWordStructuralRevisions(child, covered, kind, parent));
+}
+
+function paragraphMarkRevisions(element: XMLElement): XMLElement[] {
+  return children(element).filter(property => word(property) === 'pPr').flatMap(children)
+    .filter(property => word(property) === 'rPr').flatMap(children)
+    .filter(property => paragraphMarkChanges.includes(word(property)));
 }
 
 function sourceRowProperties(row: XMLElement): XMLElement[] {
@@ -155,6 +163,7 @@ function supportsFormattingDelta(before: XMLElement, current: XMLElement, schema
 
 export function readWordTextRevisions(schema: Schema, issues: DOCXIssue[]) {
   const authors = new Map<string, string>();
+  const covered = new WeakSet<XMLElement>();
   let count = 0;
   const base = (element: XMLElement, path: readonly number[]): TrackedChangeBase | undefined => {
     const id = wordAttr(element, 'id');
@@ -170,6 +179,19 @@ export function readWordTextRevisions(schema: Schema, issues: DOCXIssue[]) {
     return { id: `docx-revision-${count}`, user, createdAt: date || unknownDate, updatedAt: date || unknownDate };
   };
   return {
+    hasUnsupportedStructure(body: XMLElement) { return hasWordStructuralRevisions(body, covered); },
+    boundary(previous: XMLElement, next: XMLElement, left: Node, right: Node, path: readonly number[]): readonly [Node, Node] | undefined {
+      if (!schema.marks[TRACKED_CHANGE_MARK] || word(previous) !== 'p' || word(next) !== 'p' || left.type.name !== 'paragraph'
+        || left.type !== right.type || left.attrs[TRACKED_NODE_ATTRIBUTE] || right.attrs[TRACKED_NODE_ATTRIBUTE]) return;
+      const [marker, extra] = paragraphMarkRevisions(previous);
+      if (!marker || extra || !['ins', 'del'].includes(word(marker)) || children(marker).length || paragraphMarkRevisions(next).length
+        || [previous, next].some(paragraph => children(paragraph).some(properties => word(properties) === 'pPr'
+          && children(properties).some(property => ['sectPr', 'pPrChange', 'numPr'].includes(word(property)))))) return;
+      const metadata = base(marker, path);
+      if (!metadata) return;
+      covered.add(marker);
+      return trackParagraphBoundary(left, right, metadata, word(marker) === 'del');
+    },
     rows(rows: readonly XMLElement[], path: readonly number[], sourcePart?: string): WordReviewRow[] {
       const markers = rows.map(row => sourceRowProperties(row).filter(property => word(property) === 'ins' || word(property) === 'del'));
       const canReview = !sourcePart && schema.marks[TRACKED_CHANGE_MARK] && markers.some(mark => mark.length)
@@ -216,12 +238,20 @@ export function readWordTextRevisions(schema: Schema, issues: DOCXIssue[]) {
 }
 
 export function writeWordRevisions(document: Node, issues: DOCXIssue[]) {
+  validateTrackedDocument(document);
   const records = new Map<string, TrackedChangeRecord>();
   const rowRecords = new Map<string, TrackedChangeRecord>();
+  const paragraphRecords = new Map<number, TrackedChangeRecord>();
   const tables = new WeakMap<Node, boolean>();
-  const unsupported = (): never => { throw new Error('Review unsupported structural or overlapping suggestions before exporting to Word. Native review covers supported body text edits and independent table rows.'); };
+  const unsupported = (): never => { throw new Error('Review unsupported structural or overlapping suggestions before exporting to Word. Native review covers supported body text edits, paragraph boundaries and independent table rows.'); };
   document.descendants((node, path, parent) => {
     const inBody = !['page_header', 'page_footer', 'footnote_definition'].includes(document.content[path[0]!]?.type.name ?? '');
+    const boundary = nativeParagraphRevision(node);
+    if (boundary) {
+      if (path.length !== 1) unsupported();
+      if (boundary.component !== 'paragraphBoundaryEnd') paragraphRecords.set(path[0]!, boundary);
+      return;
+    }
     const rowChanges = node.type.name === 'table_row' ? node.attrs[TRACKED_NODE_ATTRIBUTE] : undefined;
     if (rowChanges !== undefined) {
       const [record, extra] = normalizeTrackedChangeList(rowChanges);
@@ -237,9 +267,10 @@ export function writeWordRevisions(document: Node, issues: DOCXIssue[]) {
     if ((!node.text && node.type.name !== 'hard_break') || !parent || (parent.type.name !== 'paragraph' && parent.type.name !== 'heading') || !inBody) unsupported();
     records.set(path.join('.'), record);
   });
-  if (!records.size && !rowRecords.size) return;
+  if (!records.size && !rowRecords.size && !paragraphRecords.size) return;
   const emittedPaths = new Set<string>();
   const emittedRows = new Set<string>();
+  const emittedParagraphs = new Set<number>();
   const emittedIds = new Set<string>();
   let next = 0;
   const warn = (code: string, message: string) => {
@@ -255,6 +286,14 @@ export function writeWordRevisions(document: Node, issues: DOCXIssue[]) {
     return ` w:id="${next++}" w:author="${escaped(record.user.name)}"${date ? ` w:date="${date}"` : ''}`;
   };
   return {
+    paragraphMark(path: readonly number[]) {
+      const index = path[0]!;
+      const record = path.length === 1 ? paragraphRecords.get(index) : undefined;
+      if (!record) return '';
+      if (emittedParagraphs.has(index)) unsupported();
+      emittedParagraphs.add(index);
+      return `<w:${record.component === 'paragraphJoin' ? 'del' : 'ins'}${revisionAttrs(record)}/>`;
+    },
     row(path: readonly number[]) {
       const key = path.join('.');
       const record = rowRecords.get(key);
@@ -285,7 +324,7 @@ export function writeWordRevisions(document: Node, issues: DOCXIssue[]) {
       });
     },
     verify() {
-      if (emittedPaths.size !== records.size || emittedRows.size !== rowRecords.size) unsupported();
+      if (emittedPaths.size !== records.size || emittedRows.size !== rowRecords.size || emittedParagraphs.size !== paragraphRecords.size) unsupported();
     },
   };
 }

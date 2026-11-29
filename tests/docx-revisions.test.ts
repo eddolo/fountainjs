@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { Schema, StarterKit } from 'fountainjs-editor';
 import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { exportODT, importODT } from 'fountainjs-editor/odt';
-import { findTrackedSuggestions, resolveTrackedDocument } from 'fountainjs-editor/tracked-changes';
+import { findTrackedSuggestions, resolveTrackedDocument, resolveTrackedSuggestion } from 'fountainjs-editor/tracked-changes';
 import { labSchema } from '../examples/react-app/src/conversion-lab';
 
 const source = () => readFileSync(new URL('./fixtures/native-docx/sample-revisions.docx', import.meta.url));
@@ -17,6 +17,37 @@ function withBody(content: string) {
 }
 
 describe('native Word tracked text changes', () => {
+  it.each(['docx', 'odt'] as const)('round trips the two native paragraph boundaries from %s as independent decisions', format => {
+    const bytes = readFileSync(new URL(`./fixtures/native-${format}/paragraph-revisions.${format}`, import.meta.url));
+    const result = format === 'docx' ? importDOCX(bytes, labSchema) : importODT(bytes, labSchema);
+    const issues = 'report' in result ? result.report.issues : result.issues;
+    expect(issues.map(issue => issue.code)).not.toContain(format === 'docx' ? 'docx-structural-revisions-not-imported' : 'odt-revision-projected');
+    const { document } = result;
+    const paged = document.copy([document.child(0), labSchema.node('page_break'), ...document.content.slice(1)]);
+    expect(() => exportODT(paged)).toThrow(/paragraph boundary immediately after a page break/);
+    const paragraphs = (draft: typeof document) => draft.content.map(node => node.textContent);
+    for (const copy of [
+      document,
+      importDOCX(exportDOCX(document).bytes, labSchema).document,
+      importODT(exportODT(document).bytes, labSchema).document,
+    ]) {
+      const [split, join] = findTrackedSuggestions(copy);
+      expect(findTrackedSuggestions(copy)).toHaveLength(2);
+      expect(split).toMatchObject({ type: 'structure', paragraphBoundary: 'split', user: { name: 'Mina Park' } });
+      expect(join).toMatchObject({ type: 'structure', paragraphBoundary: 'join', user: { name: 'Mina Park' } });
+      expect(paragraphs(resolveTrackedDocument(copy, 'accept'))).toEqual(['Dispatch review', 'Inspect labels: ', 'two samples.', 'Archive the labels. Keep the log.']);
+      expect(paragraphs(resolveTrackedDocument(copy, 'reject'))).toEqual(['Dispatch review', 'Inspect labels: two samples.', 'Archive the labels. ', 'Keep the log.']);
+      const children = [...copy.content];
+      children[2] = children[2]!.copy([labSchema.text('three samples.')]);
+      const edited = copy.copy(children);
+      const rejected = resolveTrackedSuggestion(edited, split!.id, 'reject');
+      expect(paragraphs(rejected)).toEqual(['Dispatch review', 'Inspect labels: three samples.', 'Archive the labels. ', 'Keep the log.']);
+      expect(findTrackedSuggestions(rejected)).toMatchObject([{ paragraphBoundary: 'join' }]);
+      children.splice(2, 0, labSchema.node('paragraph', {}, [labSchema.text('Unrelated paragraph.')]));
+      expect(() => resolveTrackedSuggestion(copy.copy(children), split!.id, 'reject')).toThrow(/pair adjacent paragraphs/);
+    }
+  });
+
   it('keeps a manual break and adjacent edited text as one decision without promoting page breaks', () => {
     const date = 'w:author="Ada" w:date="2026-11-01T10:10:00Z"';
     const source = withBody(`<w:p><w:r><w:t>Before </w:t></w:r><w:del w:id="1" ${date}><w:r>`

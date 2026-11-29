@@ -91,15 +91,17 @@ const limits = Object.freeze({
   // Native formatted Word comments measure 177,660 CommonJS bytes.
   // Comment-local citation relationships bring CommonJS to 178,545 bytes.
   // Native Word line-break review and inherited outline handling measure 178,836 bytes.
-  'dist/docx.cjs': 174.6875 * kibibyte,
+  // Native Word paragraph-boundary review measures 180,057 bytes.
+  'dist/docx.cjs': 175.875 * kibibyte,
   'dist/epub.js': 37.25 * kibibyte,
   'dist/epub.cjs': 33.5 * kibibyte,
   // Formatted Writer annotations measure 61,830 ESM and 56,840 CommonJS bytes.
   // Writer-compatible citation fields measure 62,310 / 57,132 bytes.
   // Native list-item and table-cell revisions measure 63,123 / 57,664 bytes.
   // Native Writer line-break review measures 63,373 / 57,826 bytes.
-  'dist/odt.js': 62 * kibibyte,
-  'dist/odt.cjs': 56.625 * kibibyte,
+  // Native Writer paragraph-boundary review measures 66,568 / 60,401 bytes.
+  'dist/odt.js': 65.0625 * kibibyte,
+  'dist/odt.cjs': 59.0625 * kibibyte,
   // Complete strict HTML5 character-reference decoding is shared by Markdown
   // and the already bundled server HTML parser. Track that transitive cost
   // explicitly so entry-file sizes cannot hide it.
@@ -116,8 +118,8 @@ const limits = Object.freeze({
   // Opt-in translation data has its own cap. Package checks enforce bundle isolation.
   'dist/locales/he.js': 15 * kibibyte,
   'dist/locales/he.cjs': 15 * kibibyte,
-  'dist/locales/he/review.js': 7.5 * kibibyte,
-  'dist/locales/he/review.cjs': 7.5625 * kibibyte,
+  'dist/locales/he/review.js': 7.625 * kibibyte,
+  'dist/locales/he/review.cjs': 7.6875 * kibibyte,
   'dist/review-dom.js': 2.5 * kibibyte,
   'dist/review-dom.cjs': 2.5 * kibibyte,
   // The supplied text-style panel adds five validated controls without
@@ -640,7 +642,8 @@ const limits = Object.freeze({
   // Comment citations and their keyboard-accessible renderer total 1831.8 KiB.
   // Native list-item and table-cell revisions total 1832.6 KiB.
   // Native and authored tracked line breaks total 1834.2 KiB.
-  'all ESM runtime code': 1834.375 * kibibyte,
+  // Native paragraph boundaries total 1840.7 KiB.
+  'all ESM runtime code': 1840.875 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -810,7 +813,8 @@ const limits = Object.freeze({
   // Comment citations and their keyboard-accessible renderer total 1606.1 KiB.
   // Native list-item and table-cell revisions total 1606.6 KiB.
   // Native and authored tracked line breaks total 1608.0 KiB.
-  'all CommonJS runtime code': 1608.125 * kibibyte,
+  // Native paragraph boundaries total 1613.2 KiB.
+  'all CommonJS runtime code': 1613.375 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });
