@@ -6,13 +6,10 @@ import { parseDOCXXML } from '../docx/xml-parser';
 import type { XMLElement } from '../docx/xml-types';
 import { rasterType } from '../docx/raster-type';
 import { ServerHTMLImporter } from '../html/server';
+import { CONTAINER, DC, MAX_ARCHIVE_BYTES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MIME, OPF } from './profile';
 
-const MIME = 'application/epub+zip';
-const CONTAINER = 'urn:oasis:names:tc:opendocument:xmlns:container';
-const OPF = 'http://www.idpf.org/2007/opf';
-const DC = 'http://purl.org/dc/elements/1.1/';
-const MAX_CHAPTER_BYTES = 1_048_576;
-const MAX_IMAGE_BYTES = 4 * MAX_CHAPTER_BYTES;
+export { exportEPUB, type EPUBExportOptions, type EPUBExportResult } from './export';
+
 const excluded = new Set(['audio', 'video', 'iframe', 'embed', 'object', 'script', 'style', 'svg', 'link', 'source', 'base', 'template']);
 const decoder = new TextDecoder('utf-8', { fatal: true });
 
@@ -24,7 +21,7 @@ export interface EPUBImportIssue {
 
 export interface EPUBImportResult {
   readonly document: Node;
-  readonly metadata: Readonly<{ title?: string; language?: string }>;
+  readonly metadata: Readonly<{ title?: string; language?: string; identifier?: string }>;
   readonly chapters: readonly string[];
   readonly issues: readonly EPUBImportIssue[];
 }
@@ -58,7 +55,7 @@ function assertMimetypeHeader(bytes: Uint8Array): void {
 
 function openArchive(input: ArrayBuffer | Uint8Array) {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
-  if (bytes.length > 8 * MAX_CHAPTER_BYTES) throw new RangeError('EPUB exceeds the 8 MiB archive limit.');
+  if (bytes.length > MAX_ARCHIVE_BYTES) throw new RangeError('EPUB exceeds the 8 MiB archive limit.');
   assertMimetypeHeader(bytes);
   const entries = new Set<string>();
   const cached = new Map<string, Uint8Array>();
@@ -76,7 +73,7 @@ function openArchive(input: ArrayBuffer | Uint8Array) {
       }
       if (!wanted.has(file.name) || cached.has(file.name)) return false;
       expanded += file.originalSize;
-      if (file.originalSize > MAX_IMAGE_BYTES || expanded > 24 * MAX_CHAPTER_BYTES) {
+      if (file.originalSize > MAX_IMAGE_BYTES || expanded > MAX_EXPANDED_BYTES) {
         throw new RangeError('EPUB exceeds the selected expanded-content limit.');
       }
       return true;
@@ -210,8 +207,9 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
   const spine = packageNode && children(packageNode, OPF, 'spine')[0];
   if (!packageNode || !manifest || !spine) throw new Error('EPUB package must have a manifest and spine.');
   const metadata = children(packageNode, OPF, 'metadata')[0];
-  const meta = (name: string) => metadata && children(metadata, DC, name)[0]?.children
-    .filter((part): part is string => typeof part === 'string').join('').trim() || undefined;
+  const meta = (name: string, id?: string) => metadata && children(metadata, DC, name)
+    .find(element => !id || element.attrs.id === id)?.children.filter((part): part is string => typeof part === 'string')
+    .join('').trim() || undefined;
   if (metadata && children(metadata, OPF, 'meta').some(element =>
     element.attrs.property === 'rendition:layout'
       && element.children.some(value => typeof value === 'string' && value.trim() === 'pre-paginated'))) {
@@ -265,7 +263,7 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
       && typeof node.attrs.src === 'string' && assets.get(node.attrs.src);
     if (!asset) return result;
     projectedImageBytes += asset.byteLength;
-    if (projectedImageBytes > 24 * MAX_CHAPTER_BYTES) throw new RangeError('EPUB exceeds the 24 MiB placed-image limit.');
+    if (projectedImageBytes > MAX_EXPANDED_BYTES) throw new RangeError('EPUB exceeds the 24 MiB placed-image limit.');
     return result.withAttrs({ ...result.attrs, src: asset.source });
   };
   const blocks: Node[] = [];
@@ -306,7 +304,7 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
   const document = schema.topNodeType.create({}, blocks.length ? blocks : [schema.node('paragraph', {}, [schema.text('')])]);
   schema.validate(document);
   return Object.freeze({
-    document, metadata: Object.freeze({ title: meta('title'), language: meta('language') }),
+    document, metadata: Object.freeze({ title: meta('title'), language: meta('language'), identifier: meta('identifier', packageNode.attrs['unique-identifier']) }),
     chapters: Object.freeze(chapters), issues: Object.freeze(issues),
   });
 }

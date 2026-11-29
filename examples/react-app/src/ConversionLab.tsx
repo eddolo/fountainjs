@@ -3,7 +3,7 @@ import { createImageNode, EditorState, imageFileToDataURL, NodeSelection, readDo
 import type { DOCXPackagePart } from 'fountainjs-editor/docx';
 import { FountainComposer, FountainEditor, useFountain, useFountainState, type FountainEditorHandle } from 'fountainjs-editor/react';
 import { computeFootnoteNumbering, inspectFootnotes, insertFootnote, selectFootnoteDefinition, reconnectFootnote, removeFootnote, inspectPageTemplates, selectPageTemplate, insertPageBreak, setDocumentPageSettings } from 'fountainjs-editor/pages';
-import { createLabContext, detectLabFormat, exportLab, importLab, isLabArchive, labFileLimit, labFileLimitMessage, labImages, labReportIssues, sameLabDocument, type LabContext, type LabExportFormat, type LabFormat, type LabIssue } from './conversion-lab';
+import { createLabContext, detectLabFormat, exportLab, importLab, isLabArchive, labFileLimit, labFileLimitMessage, labImages, labReportIssues, sameLabDocument, type LabContext, type LabFormat, type LabIssue } from './conversion-lab';
 import { BpmnCanvasButton } from './BpmnCanvasButton';
 import { bpmnPlugin } from './bpmn-preview';
 import { diagramPlugin } from './mermaid-preview';
@@ -13,7 +13,7 @@ import packageInfo from '../../../package.json';
 
 type Entry = { id: string; file: File; context: LabContext; format?: LabFormat; result?: ReturnType<typeof importLab>; error?: string; sourceText?: string };
 type RoundTripCheck = {
-  format: LabExportFormat;
+  format: LabFormat;
   revision: Node;
   bytes: number;
   issues: LabIssue[];
@@ -23,7 +23,7 @@ type RoundTripCheck = {
   | { reopened: true; id: string; document: Node; equal: boolean }
   | { reopened: false; reason: string }
 );
-const formats: LabExportFormat[] = ['json', 'markdown', 'html', 'docx', 'bpmn'];
+const formats: LabFormat[] = ['json', 'markdown', 'html', 'docx', 'epub', 'bpmn'];
 const pageSettingFields = [
   ['width', 'Page width'], ['height', 'Page height'], ['marginTop', 'Top margin'],
   ['marginRight', 'Right margin'], ['marginBottom', 'Bottom margin'], ['marginLeft', 'Left margin'],
@@ -112,7 +112,7 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
   const surface = useRef<FountainEditorHandle>(null);
   const insertFootnoteButton = useRef<HTMLButtonElement>(null);
   const state = useFountainState(editor)!;
-  const [format, setFormat] = useState<LabExportFormat>(entry.format === 'epub' ? 'html' : entry.format!);
+  const [format, setFormat] = useState<LabFormat>(entry.format!);
   const [omitCaretHosts, setOmitCaretHosts] = useState(entry.format === 'markdown' && entry.context.options.commonMarkSourceReview);
   const [renderMath, setRenderMath] = useState(true);
   const [check, setCheck] = useState<RoundTripCheck>();
@@ -168,7 +168,7 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
     let output: ReturnType<typeof exportLab>;
     try {
       output = exportLab(state.doc, format, entry.result?.source, entry.context, {
-        omitMarkdownCaretHosts, renderHTMLMath, markdownBOM: entry.result?.markdownBOM,
+        omitMarkdownCaretHosts, renderHTMLMath, markdownBOM: entry.result?.markdownBOM, epubMetadata: entry.result?.epubMetadata,
       });
       if (save) download(new Uint8Array(output.bytes), `${entry.file.name}.converted.${output.extension}`, output.mime);
     } catch (cause) {
@@ -249,7 +249,7 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
         {footnoteReport.issues.length > 0 && <ul>{footnoteReport.issues.map((issue, index) => <li key={index}>{issue.detail}</li>)}</ul>}
       </section></section></div>
     {active && <ConversionPagePreview editor={editor} document={state.doc} surface={surface} />}
-    <section className="lab-export"><h3>3. Export and reopen</h3><div className="lab-actions"><label>Export format<select value={format} onChange={event => setFormat(event.target.value as LabExportFormat)}>{formats.map(value => <option key={value} value={value}>{value.toUpperCase()}</option>)}</select></label><button onClick={() => convert(false)}>Check round trip</button><button className="lab-primary" onClick={() => convert(true)}>Download export</button></div><p>Compares the current draft with its generated export reimported through Fountain—not with Word or another independent renderer. JSON equality is stricter than visual similarity.</p>
+    <section className="lab-export"><h3>3. Export and reopen</h3><div className="lab-actions"><label>Export format<select value={format} onChange={event => setFormat(event.target.value as LabFormat)}>{formats.map(value => <option key={value} value={value}>{value.toUpperCase()}</option>)}</select></label><button onClick={() => convert(false)}>Check round trip</button><button className="lab-primary" onClick={() => convert(true)}>Download export</button></div><p>Compares the current draft with its generated export reimported through Fountain—not with Word or another independent renderer. JSON equality is stricter than visual similarity.</p>
       {format === 'html' && <label className="lab-checkbox"><input type="checkbox" checked={renderMath} onChange={event => setRenderMath(event.target.checked)} /> Render equations in the downloaded HTML (offline; original TeX is retained)</label>}
       {markdownHTML && <label className="lab-checkbox"><input type="checkbox" checked={omitCaretHosts} onChange={event => setOmitCaretHosts(event.target.checked)} /> Omit Markdown’s editor-only caret paragraphs in HTML</label>}
       {check && <div className="lab-check" aria-label="Round-trip result">
@@ -338,7 +338,7 @@ export function ConversionLab() {
   return <main className="conversion-lab">
     <SiteHeader page="Demos" />
     <div className="lab-shell"><nav className="lab-breadcrumb" aria-label="Breadcrumb"><a href="./">Home</a><span> / </span><a href="./demos.html">Demos</a><span> / Conversion lab</span></nav><a href="./demos.html">← Back to demos</a><h1>Try your own documents.</h1><p className="lab-intro">Import, inspect, edit and reopen an export. A working conversion lab—not a guarantee of identical output.</p>
-    <section className="lab-drop" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); void open(Array.from(event.dataTransfer.files)); }} aria-label="Local file import"><label>Drop files here, or choose files<input ref={fileChooser} aria-label="Choose documents" type="file" multiple disabled={busy} onChange={event => { void open(Array.from(event.target.files ?? [])); event.target.value = ''; }} /></label><p>Markdown · HTML · DOCX · EPUB (import) · BPMN · Fountain JSON.</p><div className="lab-actions"><button disabled={busy || entries.length >= 8} onClick={() => void open([new File(['# Conversion check\n\nA paragraph with **bold text**.\n\n- [ ] Verify the export\n- [x] Keep the original\n'], 'sample.md', { type: 'text/markdown' })])}>Try a sample</button><button disabled={busy || !entries.length} onClick={clearSession}>Clear session</button></div></section>
+    <section className="lab-drop" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); void open(Array.from(event.dataTransfer.files)); }} aria-label="Local file import"><label>Drop files here, or choose files<input ref={fileChooser} aria-label="Choose documents" type="file" multiple disabled={busy} onChange={event => { void open(Array.from(event.target.files ?? [])); event.target.value = ''; }} /></label><p>Markdown · HTML · DOCX · EPUB · BPMN · Fountain JSON.</p><div className="lab-actions"><button disabled={busy || entries.length >= 8} onClick={() => void open([new File(['# Conversion check\n\nA paragraph with **bold text**.\n\n- [ ] Verify the export\n- [x] Keep the original\n'], 'sample.md', { type: 'text/markdown' })])}>Try a sample</button><button disabled={busy || !entries.length} onClick={clearSession}>Clear session</button></div></section>
     <fieldset className="lab-import-options" disabled={busy}>
       <legend>Options for the next files</legend>
       <label className="lab-checkbox"><input type="checkbox" checked={commonMarkSourceReview} onChange={event => setCommonMarkSourceReview(event.target.checked)} /> Use CommonMark source review for Markdown, HTML and Fountain JSON</label>

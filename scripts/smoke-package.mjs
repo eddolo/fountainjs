@@ -165,7 +165,8 @@ const esmAIGeneratedMedia = await import('fountainjs-editor/ai/generated-media')
 assertExports(esmAIGeneratedMedia, aiGeneratedMediaNames, 'ESM AI generated media entry');
 const esmDOCX = await import('fountainjs-editor/docx');
 assertExports(esmDOCX, docxNames, 'ESM DOCX entry');
-assertExports(await import('fountainjs-editor/epub'), ['importEPUB'], 'ESM EPUB entry');
+const esmEPUB = await import('fountainjs-editor/epub');
+assertExports(esmEPUB, ['importEPUB', 'exportEPUB'], 'ESM EPUB entry');
 const markdownSource = '\uFEFF---\r\ntitle: Packed source\r\n---\r\n# Exact\r\n';
 const markdownSchema = new esmHeadlessCore.Schema(esmCore.CoreSchemaSpec);
 function checkAutomaticCaretSource(engine, kit, label) {
@@ -218,6 +219,15 @@ function checkDOCXThemeLanguage(core, docx, label) {
   }
 }
 checkDOCXThemeLanguage(esmCore, esmDOCX, 'ESM DOCX');
+function checkEPUB(epub, schema) {
+  const document = schema.node('doc', {}, [schema.node('paragraph', {}, [schema.text('Pure Node EPUB')])]);
+  const { bytes } = epub.exportEPUB(document, { identifier: 'urn:example:node-epub', language: 'en' });
+  const reopened = epub.importEPUB(bytes, schema);
+  if (reopened.document.textContent !== 'Pure Node EPUB' || reopened.metadata.identifier !== 'urn:example:node-epub') {
+    throw new Error('The EPUB package entry could not write and reopen a document in pure Node.');
+  }
+}
+checkEPUB(esmEPUB, markdownSchema);
 const sourcedMarkdown = esmHeadlessCore.MarkdownImporter.parseWithSource(markdownSource, markdownSchema);
 const exactMarkdown = esmHeadlessCore.MarkdownExporter.exportWithSource(sourcedMarkdown.document, sourcedMarkdown.source);
 if (exactMarkdown.markdown !== markdownSource || exactMarkdown.preservation !== 'exact') {
@@ -514,7 +524,8 @@ assertExports(require('fountainjs-editor/ai/conversation'), aiConversationNames,
 assertExports(require('fountainjs-editor/ai/generated-media'), aiGeneratedMediaNames, 'CommonJS AI generated media entry');
 const cjsDOCX = require('fountainjs-editor/docx');
 assertExports(cjsDOCX, docxNames, 'CommonJS DOCX entry');
-assertExports(require('fountainjs-editor/epub'), ['importEPUB'], 'CommonJS EPUB entry');
+const cjsEPUB = require('fountainjs-editor/epub');
+assertExports(cjsEPUB, ['importEPUB', 'exportEPUB'], 'CommonJS EPUB entry');
 checkDOCXThemeLanguage(cjsCore, cjsDOCX, 'CommonJS DOCX');
 const cjsMarkdownSchema = new cjsHeadlessCore.Schema(cjsCore.CoreSchemaSpec);
 checkAutomaticCaretSource(cjsCore, cjsCore.StarterKit, 'CJS root');
@@ -523,6 +534,7 @@ const cjsDOCXRoundTrip = cjsDOCX.importDOCX(cjsDOCX.exportDOCX(cjsMarkdownSchema
   cjsMarkdownSchema.node('paragraph', {}, [cjsMarkdownSchema.text('CommonJS Word')]),
 ])).bytes, cjsMarkdownSchema);
 if (cjsDOCXRoundTrip.document.textContent !== 'CommonJS Word') throw new Error('CommonJS DOCX entry did not round-trip in pure Node.');
+checkEPUB(cjsEPUB, cjsMarkdownSchema);
 const cjsSourcedMarkdown = cjsHeadlessCore.MarkdownImporter.parseWithSource(markdownSource, cjsMarkdownSchema);
 checkUnicodeMarkdownReference(cjsHeadlessCore, cjsMarkdownSchema);
 if (cjsHeadlessCore.MarkdownExporter.exportWithSource(cjsSourcedMarkdown.document, cjsSourcedMarkdown.source).markdown !== markdownSource) {

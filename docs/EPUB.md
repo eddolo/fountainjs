@@ -1,22 +1,29 @@
-# Reflowable EPUB import
+# Reflowable EPUB import and export
 
-Use the [Conversion Lab](https://eddolo.github.io/fountainjs/conversion-lab.html) when the deployed build lists EPUB in its file picker. Open a book, review the import issues, and edit the chapters. Download the untouched original to compare with an EPUB reader. The local development build supports EPUB import and offers HTML, Fountain JSON and the other lab export targets.
+Use the [Conversion Lab](https://eddolo.github.io/fountainjs/conversion-lab.html) when the deployed build lists EPUB in its file picker. Open a book, review the import issues, and edit the chapters. Choose EPUB under **Export and reopen** to produce a new reading copy. Download the untouched original to compare with an EPUB reader.
 
 Applications can use the optional `fountainjs-editor/epub` entry in Node.js or in the browser. Pass your editor's schema so the imported document uses the same node and mark rules as the rest of your application.
 
 ```ts
-import { readFile } from 'node:fs/promises';
-import { importEPUB } from 'fountainjs-editor/epub';
+import { readFile, writeFile } from 'node:fs/promises';
+import { exportEPUB, importEPUB } from 'fountainjs-editor/epub';
 
-const { document, metadata, chapters, issues } =
+const { document, metadata, issues: importIssues } =
   importEPUB(await readFile('field-report.epub'), editorSchema);
+
+const { bytes, issues: exportIssues } = exportEPUB(document, metadata);
+await writeFile('field-report-edited.epub', bytes);
 ```
 
-- The importer assembles supported linear XHTML chapters in their reading order. It exposes the title, language, and imported chapter paths separately from the editable document. [EPUB 3.3 specification](https://www.w3.org/TR/epub-33/)
+- The importer assembles supported linear XHTML chapters in their reading order. It exposes the title, language, publication identifier, and imported chapter paths separately from the editable document. [EPUB 3.3 specification](https://www.w3.org/TR/epub-33/)
 - Referenced PNG, JPEG, GIF and WebP files are embedded when the archive contains them and their signatures match the declared media type. Unavailable image sources fall back to their alternative text where supplied.
 - The editable projection omits book navigation, stylesheets, scripts and unsupported media. Internal link labels remain as text. MathML retains readable expression text with a loss report. Use a dedicated reader to view the original EPUB.
 - Encrypted and fixed-layout books are rejected. The API limits compressed input to 8 MiB, selected expanded content and placed raster bytes to 24 MiB each, and the spine to 128 entries. The lab accepts EPUB files up to 4 MiB and applies each destination's limits when reopening an export.
 
-EPUB export is outside this development profile.
+The exporter writes EPUB 3 metadata, one reflowable content file, and a contents list that jumps to the document headings. It packages supported embedded PNG, JPEG, GIF and WebP images and retains their captions. External images and audio/video playback fall back to text or captions and appear in the export report. Equations remain visible as TeX source. The lab reuses the imported title, language and publication identifier when available. Exports from other formats use the first heading as the title when present and use `und` for unspecified language.
 
-The [browser check](../tests/browser/epub-conversion.spec.ts) opens the source chapter XHTML, imports the EPUB, edits its second chapter, and opens the downloaded HTML on a standalone page. It checks the chart, caption, chapter order, and edit in Chromium, Firefox, and WebKit.
+The export creates a new reading layout. Original chapter files, book-specific navigation, stylesheet fidelity, and fixed pagination stay with the original file.
+
+The [browser check](../tests/browser/epub-conversion.spec.ts) opens the source chapter XHTML, imports and edits the EPUB, then downloads and reopens the generated book. It follows a contents link through the archived XHTML in Chromium, Firefox, and WebKit.
+
+[EPUBCheck 5.3.0](https://github.com/w3c/epubcheck/releases/tag/v5.3.0) reported zero errors and warnings for the browser download and a separate technical sample with a task list, table, code block, equation source and footnote.

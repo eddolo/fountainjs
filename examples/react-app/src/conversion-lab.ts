@@ -7,12 +7,11 @@ import { ServerHTMLImporter } from 'fountainjs-editor/html/server';
 import { createHTMLSourceEmptyBodyExtension, createHTMLSourceEOFExtension, createInertHTMLAnchorExtension, createInertHTMLRawTextExtension } from 'fountainjs-editor/html/inert';
 import { createHTMLSourceMarkdownAdapter } from 'fountainjs-editor/html/source';
 import { exportDOCX, importDOCX, type DOCXChartWorkbook, type DOCXPackagePart } from 'fountainjs-editor/docx';
-import { importEPUB } from 'fountainjs-editor/epub';
+import { exportEPUB, importEPUB, type EPUBExportOptions, type EPUBImportResult } from 'fountainjs-editor/epub';
 import { compileTeXForDOCX } from './mathjax-docx';
 import { renderLabHTMLMath } from './conversion-html-math';
 
-export type LabExportFormat = 'markdown' | 'html' | 'docx' | 'json' | 'bpmn';
-export type LabFormat = LabExportFormat | 'epub';
+export type LabFormat = 'markdown' | 'html' | 'docx' | 'json' | 'bpmn' | 'epub';
 export const isLabArchive = (format: LabFormat) => format === 'docx' || format === 'epub';
 export const labFileLimit = (format: LabFormat) => (isLabArchive(format) ? 4 : 1) * 1024 * 1024;
 export const labFileLimitMessage = 'Lab limit: 1 MiB per text/JSON file; 4 MiB per DOCX or EPUB archive.';
@@ -96,13 +95,13 @@ function boundedJSON(text: string) {
   return value;
 }
 export function importLab(bytes: Uint8Array, format: LabFormat, context: LabContext = defaultLabContext): {
-  document: Node; issues: LabIssue[]; source?: MarkdownSourceSnapshot; markdownBOM?: boolean; packageParts?: readonly DOCXPackagePart[]; chartWorkbooks?: readonly DOCXChartWorkbook[];
+  document: Node; issues: LabIssue[]; source?: MarkdownSourceSnapshot; markdownBOM?: boolean; packageParts?: readonly DOCXPackagePart[]; chartWorkbooks?: readonly DOCXChartWorkbook[]; epubMetadata?: EPUBImportResult['metadata'];
 } {
   const labSchema = context.schema;
   if (bytes.byteLength > labFileLimit(format)) throw new Error(labFileLimitMessage);
   if (format === 'epub') {
     const result = importEPUB(bytes, labSchema);
-    return { document: result.document, issues: [...result.issues] };
+    return { document: result.document, issues: [...result.issues], epubMetadata: result.metadata };
   }
   if (format === 'docx') {
     const result = importDOCX(bytes, labSchema, { includeChartWorkbooks: true, maxArchiveBytes: 4 * 1024 * 1024, maxExpandedBytes: 24 * 1024 * 1024 });
@@ -158,10 +157,11 @@ export function importLab(bytes: Uint8Array, format: LabFormat, context: LabCont
 }
 export function exportLab(
   document: Node,
-  format: LabExportFormat,
+  format: LabFormat,
   source?: MarkdownSourceSnapshot,
   context: LabContext = defaultLabContext,
-  { omitMarkdownCaretHosts = false, markdownBOM = false, renderHTMLMath = true } = {},
+  { omitMarkdownCaretHosts = false, markdownBOM = false, renderHTMLMath = true, epubMetadata }:
+    { omitMarkdownCaretHosts?: boolean; markdownBOM?: boolean; renderHTMLMath?: boolean; epubMetadata?: EPUBExportOptions } = {},
 ): {
   bytes: Uint8Array; extension: string; mime: string; issues: LabIssue[];
 } {
@@ -170,6 +170,10 @@ export function exportLab(
   // Explicit foreign-schema callers still need normal portable reconstruction.
   if (format === 'bpmn') return { bytes: new TextEncoder().encode(exportBpmnSource(document)), extension: 'bpmn', mime: 'application/xml', issues: [] };
   if (document.type.schema !== context.schema) document = context.schema.nodeFromJSON(document.toJSON());
+  if (format === 'epub') {
+    const result = exportEPUB(document, epubMetadata);
+    return { bytes: result.bytes, extension: 'epub', mime: 'application/epub+zip', issues: [...result.issues] };
+  }
   if (format === 'docx') {
     const result = exportDOCX(document, {
       omitTrailingCaret: true,

@@ -45,11 +45,10 @@ test('reads, edits and exports the chapters and embedded chart of a real EPUB fi
   await writeFile(info.outputPath('creek-discharge.epub'), source);
 
   const selector = workspace.getByRole('combobox', { name: 'Export format', exact: true });
-  await expect(selector).toHaveValue('html');
-  await expect(selector.locator('option[value="epub"]')).toHaveCount(0);
+  await expect(selector).toHaveValue('epub');
   const download = page.waitForEvent('download');
   await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
-  const exportPath = info.outputPath('creek-discharge.converted.html');
+  const exportPath = info.outputPath('creek-discharge.converted.epub');
   await (await download).saveAs(exportPath);
   const preview = workspace.getByRole('textbox', { name: 'Reopened export preview', exact: true });
   await expect(preview.locator('h1,h2')).toHaveText(['Creek discharge observations', 'Sampling method']);
@@ -59,11 +58,21 @@ test('reads, edits and exports the chapters and embedded chart of a real EPUB fi
   await expect(preview).toContainText('Checked by Mina.');
   await preview.screenshot({ path: info.outputPath('03-reopened-export.png') });
 
-  await page.route('**/downloaded-epub-export.html', async route => {
-    await route.fulfill({ body: await readFile(exportPath), contentType: 'text/html; charset=utf-8' });
+  const output = unzipSync(await readFile(exportPath));
+  const exportedPrefix = '/epub-export-reference/';
+  await page.route(`**${exportedPrefix}**`, async route => {
+    const asset = new URL(route.request().url()).pathname.slice(exportedPrefix.length);
+    const bytes = output[asset];
+    if (!bytes) return route.abort();
+    const contentType = asset.endsWith('.png') ? 'image/png' : asset.endsWith('.css') ? 'text/css' : 'application/xhtml+xml';
+    await route.fulfill({ body: Buffer.from(bytes), contentType });
   });
-  await page.goto('/downloaded-epub-export.html');
+  await page.goto(exportedPrefix + 'EPUB/nav.xhtml');
+  await page.getByRole('link', { name: 'Sampling method', exact: true }).click();
+  await expect(page).toHaveURL(/\/book\.xhtml#heading-2$/);
+  await expect(page.locator(':target')).toHaveText('Sampling method');
   await expect(page.getByText('The readings are ready for review. Checked by Mina.')).toBeVisible();
   await expect(page.getByRole('img', { name: chartAlt })).toHaveJSProperty('naturalWidth', 320);
-  await page.screenshot({ path: info.outputPath('04-downloaded-html.png') });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: info.outputPath('04-downloaded-epub.png'), fullPage: true });
 });
