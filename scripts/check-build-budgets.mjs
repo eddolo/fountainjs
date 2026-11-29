@@ -600,7 +600,8 @@ const limits = Object.freeze({
   // Entry/latency/heap caps stay unchanged; the reviewed CSS cost is above.
   // Inline isolation authoring and its toolbar measure 1,734,932 bytes.
   // Native DOCX paragraph direction and complex-script font projection measure 1,735,690 bytes.
-  'all ESM runtime code': 1695.25 * kibibyte,
+  // Toolbar and panel localization measure 1,736,602 ESM bytes.
+  'all ESM runtime code': 1696 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -748,7 +749,8 @@ const limits = Object.freeze({
   // Diagram image exports measure 1463.0 KiB. Allow about 1% headroom for diagram work.
   // Inline isolation authoring measures 1,514,991 CommonJS bytes in total.
   // The same DOCX projection measures 1,515,475 CommonJS bytes. DOCX entry cap already accommodates it.
-  'all CommonJS runtime code': 1480.25 * kibibyte,
+  // Toolbar and panel localization measure 1,516,199 CommonJS bytes.
+  'all CommonJS runtime code': 1480.75 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

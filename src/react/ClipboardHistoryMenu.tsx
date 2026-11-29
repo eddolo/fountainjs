@@ -8,10 +8,13 @@ import {
   removeClipboardHistoryEntry,
 } from '../extensions/clipboard-history';
 import { useFountainState } from './useFountain';
+import { toolbarMessages, type FountainToolbarTranslate } from './toolbar-messages';
 
 export interface ClipboardHistoryMenuProps {
   editor: Editor | null;
   className?: string;
+  translate?: FountainToolbarTranslate;
+  lang?: string;
 }
 
 function preview(text: string): string {
@@ -20,7 +23,7 @@ function preview(text: string): string {
 }
 
 /** Searchable React picker for the optional ClipboardHistoryExtension. */
-export function ClipboardHistoryMenu({ editor, className }: ClipboardHistoryMenuProps) {
+export function ClipboardHistoryMenu({ editor, className, translate, lang }: ClipboardHistoryMenuProps) {
   useFountainState(editor);
   const search = useRef<HTMLInputElement>(null);
   const returnTarget = useRef<HTMLElement | null>(null);
@@ -36,11 +39,14 @@ export function ClipboardHistoryMenu({ editor, className }: ClipboardHistoryMenu
   }, [history?.open]);
 
   if (!editor || !history?.open) return null;
+  const t = toolbarMessages(translate);
   const normalized = query.trim().toLocaleLowerCase();
   const entries = normalized ? history.entries.filter((entry) => entry.text.toLocaleLowerCase().includes(normalized)) : history.entries;
   const status = entries.length
-    ? `${entries.length} ${normalized ? 'matching' : 'saved'} ${entries.length === 1 ? 'copy' : 'copies'}`
-    : history.entries.length ? 'No matching copied text.' : 'Copy text in this editor to start a history.';
+    ? t(normalized
+      ? entries.length === 1 ? '{count} matching copy' : '{count} matching copies'
+      : entries.length === 1 ? '{count} saved copy' : '{count} saved copies', { count: entries.length })
+    : t(history.entries.length ? 'No matching copied text.' : 'Copy text in this editor to start a history.');
   const returnFocus = () => {
     const target = returnTarget.current;
     returnTarget.current = null;
@@ -62,7 +68,8 @@ export function ClipboardHistoryMenu({ editor, className }: ClipboardHistoryMenu
       className={['fountain-clipboard-history', className].filter(Boolean).join(' ')}
       role="dialog"
       aria-modal="false"
-      aria-label="Clipboard history"
+      lang={lang}
+      aria-label={t('Clipboard history')}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return;
         if (event.key === 'Escape') {
@@ -76,16 +83,16 @@ export function ClipboardHistoryMenu({ editor, className }: ClipboardHistoryMenu
     >
       <header>
         <div>
-          <strong>Clipboard history</strong>
-          <small>Copied in this editor · stored in memory</small>
+          <strong>{t('Clipboard history')}</strong>
+          <small>{t('Copied in this editor · stored in memory')}</small>
         </div>
-        <button type="button" aria-label="Close clipboard history" onClick={close}>×</button>
+        <button type="button" aria-label={t('Close clipboard history')} onClick={close}>×</button>
       </header>
       <input
         ref={search}
         type="search"
-        aria-label="Search clipboard history"
-        placeholder="Search copied text"
+        aria-label={t('Search clipboard history')}
+        placeholder={t('Search copied text')}
         value={query}
         onChange={(event) => setQuery(event.target.value)}
       />
@@ -96,15 +103,15 @@ export function ClipboardHistoryMenu({ editor, className }: ClipboardHistoryMenu
             <pre>{entry.text}</pre>
           </details>
           <div className="fountain-clipboard-history__actions">
-            <time dateTime={new Date(entry.copiedAt).toISOString()}>{new Date(entry.copiedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
-            <button type="button" aria-label={`Paste ${preview(entry.text)}`} onMouseDown={keepFocus} onClick={() => paste(entry.id)}>Paste</button>
-            <button type="button" onMouseDown={keepFocus} onClick={() => refocusSearch(removeClipboardHistoryEntry(editor, entry.id))} aria-label={`Remove ${preview(entry.text)}`}>Remove</button>
+            <time dateTime={new Date(entry.copiedAt).toISOString()}>{new Date(entry.copiedAt).toLocaleTimeString(lang || undefined, { hour: '2-digit', minute: '2-digit' })}</time>
+            <button type="button" aria-label={t('Paste {preview}', { preview: preview(entry.text) })} onMouseDown={keepFocus} onClick={() => paste(entry.id)}>{t('Paste')}</button>
+            <button type="button" onMouseDown={keepFocus} onClick={() => refocusSearch(removeClipboardHistoryEntry(editor, entry.id))} aria-label={t('Remove {preview}', { preview: preview(entry.text) })}>{t('Remove')}</button>
           </div>
         </article>)}
       </div>
       <div className="fountain-clipboard-history__status">
         <span role="status">{status}</span>
-        {history.entries.length > 0 && <button type="button" onClick={() => refocusSearch(clearClipboardHistory(editor))}>Clear all</button>}
+        {history.entries.length > 0 && <button type="button" onClick={() => refocusSearch(clearClipboardHistory(editor))}>{t('Clear all')}</button>}
       </div>
     </section>
   );

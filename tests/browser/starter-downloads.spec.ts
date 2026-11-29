@@ -2,6 +2,49 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
 
+test('switches the toolbar language without replacing the document or its history', async ({ page }, info) => {
+  await page.goto('./developers.html#localized-toolbar');
+  const example = page.locator('#localized-toolbar');
+  const editor = example.getByRole('textbox', { name: 'Localization example document' });
+  const original = 'Review the launch plan before confirming the launch date.';
+  const edited = original.replaceAll('launch', 'release');
+  await expect(editor).toHaveText(original);
+  const start = await editor.elementHandle();
+  await example.getByRole('button', { name: 'Find and replace', exact: true }).click();
+  await example.getByRole('textbox', { name: 'Find text' }).fill('launch');
+  await expect(example.getByText('2 matches', { exact: true })).toBeVisible();
+
+  const language = example.getByRole('combobox', { name: 'Toolbar language' });
+  await language.selectOption('he');
+  const toolbar = example.getByRole('toolbar', { name: 'עיצוב ותוכן' });
+  const search = example.getByRole('form', { name: 'חיפוש והחלפה' });
+  await expect(toolbar).toHaveCSS('direction', 'rtl');
+  await expect(toolbar.locator('xpath=..')).toHaveAttribute('lang', 'he');
+  await expect(editor).toHaveCSS('direction', 'ltr');
+  const paragraph = toolbar.getByRole('button', { name: 'פסקה' });
+  await paragraph.focus();
+  await paragraph.press('ArrowLeft');
+  await expect(toolbar.getByRole('button', { name: 'כותרת 1' })).toBeFocused();
+  await expect(search.getByRole('textbox', { name: 'טקסט לחיפוש' })).toHaveValue('launch');
+  await expect(search.getByText('נמצאו 2 תוצאות', { exact: true })).toBeVisible();
+  const query = search.getByRole('textbox', { name: 'טקסט לחיפוש' });
+  await query.fill('review');
+  await expect(search.getByText('נמצאה תוצאה אחת', { exact: true })).toBeVisible();
+  await query.fill('launch');
+  await search.getByRole('textbox', { name: 'טקסט חלופי' }).fill('release');
+  await search.getByRole('button', { name: 'החלפת כל התוצאות' }).click();
+  await expect(editor).toHaveText(edited);
+  await example.screenshot({ path: info.outputPath('hebrew-toolbar.png') });
+
+  await language.selectOption('en');
+  await expect(example.getByRole('form', { name: 'Find and replace' })
+    .getByRole('textbox', { name: 'Replacement text' })).toHaveValue('release');
+  expect(await editor.evaluate((element, before) => element === before, start)).toBe(true);
+  await example.getByRole('button', { name: 'Close', exact: true }).click();
+  await example.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(editor).toHaveText(original);
+});
+
 test('opens the homepage at the requested section while the embedded editors initialize', async ({ page }) => {
   for (const fragment of ['', '#review', '#collaboration']) {
     await page.goto('about:blank');

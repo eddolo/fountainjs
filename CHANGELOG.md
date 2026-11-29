@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Translate the supplied React toolbar, configuration panels, upload messages and clipboard history through the host. Set the toolbar language and direction independently of the editor document.
 - Round-trip fixed paragraph and heading direction in DOCX with native Word paragraph properties. Preserve logical alignment and write declared font size and family for complex-script text.
 - Preserve editable inline HTML direction isolation with `<bdi>` in the default schema. Nested isolation, formatting, and surrounding automatic direction survive HTML reopening.
 - Set, change, or remove inline direction isolation under **Text styles**. The DOM-free command preserves character order, marks, and mapped text positions.

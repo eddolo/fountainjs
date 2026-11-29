@@ -2750,6 +2750,8 @@ const CounterView = createReactNodeView(({ node, selected, updateAttributes }) =
 `renderAction`; choose the default contextual `tableControls: 'menu'` or the
 complete `tableControls: 'expanded'` icon group. `FountainComposer.toolbarProps`
 forwards the same options.
+For localization, pass `translate`, `lang` and `dir` to the toolbar or through
+`toolbarProps`. See [the translation contract](TOOLBAR.md#translate-the-supplied-toolbar).
 The standalone toolbar primitives can compose product-owned commands without
 mounting the supplied toolbar. See [TOOLBAR.md](TOOLBAR.md) for the complete ID
 registry, render context, keyboard/focus contract, responsive behavior, and

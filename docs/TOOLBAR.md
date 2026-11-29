@@ -7,6 +7,44 @@ or replace the UI completely while using the same editor and commands.
 
 Import toolbar APIs from `fountainjs-editor/react`.
 
+## Translate the supplied toolbar
+
+Use `FountainToolbar.translate` or `FountainComposer.toolbarProps.translate`
+to supply translations for command and group names, panel labels, form controls,
+hints, errors, upload status and the optional clipboard history picker. The
+callback receives the English source message and any named values. Return
+`undefined` to use English. The toolbar substitutes named placeholders such as
+`{count}` after translation. The callback can also format values or choose a
+plural form itself.
+
+```tsx
+import { FountainComposer, type FountainToolbarTranslate } from 'fountainjs-editor/react'
+
+const french: Readonly<Record<string, string>> = {
+  'Find and replace': 'Rechercher et remplacer',
+  'Find text': 'Texte à rechercher',
+  '{count} matches': '{count} résultats',
+}
+
+const translate: FountainToolbarTranslate = (source, values) =>
+  source === '{count} matches' && values?.count === 1 ? 'Un résultat'
+    : Object.hasOwn(french, source) ? french[source] : undefined
+
+<FountainComposer editor={editor} toolbarProps={{ translate, lang: 'fr', dir: 'ltr' }} />
+```
+
+Use a locale tag accepted by `Intl` for `lang`. Set `dir` for the toolbar's
+layout and keyboard order independently of the document's reading direction.
+An explicit `toolbarLabel`, `groupLabels` or `actionLabels` entry takes
+precedence over translation. The English messages are translation keys for
+the installed build. The group and action IDs remain the stable keys for
+command customization.
+
+The [developer guide example](https://eddolo.github.io/fountainjs/developers.html#localized-toolbar)
+switches the history, search and block controls between English and Hebrew
+without replacing the editor. This API ships with English defaults. Hosts
+provide their catalogs and translate their own additional UI.
+
 ## Contextual toolbar keyboard behavior
 
 In `FountainBubbleMenu` and `FountainFloatingMenu`, ArrowLeft and ArrowRight

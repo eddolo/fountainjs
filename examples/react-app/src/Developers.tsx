@@ -1,6 +1,7 @@
 import bpmnLicenseURL from 'bpmn-js/LICENSE?url&no-inline';
 import { SiteHeader } from './SiteHeader';
 import { StarterDownload } from './StarterDownload';
+import { LocalizedToolbarExample } from './LocalizedToolbarExample';
 import publishedStarter from '../../starters/published-version.json';
 
 const composeExample = `import {
@@ -960,6 +961,11 @@ insertChart(editor, {
             <p>Pass <code>blockHandles</code> to <code>EditorView</code>, <code>FountainEditor</code>, <code>FountainComposer</code>, or <code>registerFountainElement</code>. The supplied contextual toolbar adds full-block target/grab feedback, a native handle, a separate schema-valid before/after indicator, and full-name move buttons with 44px coarse-pointer targets and keyboard traversal. Candidate and label functions are product-owned. A Vue, Svelte, Angular, Web Component, or plain-DOM product can also render entirely different controls around <code>canMoveNode</code> / <code>moveNode</code>. Try the <a href="./block-reordering.html">dedicated bilingual block-reordering lab</a> or the <a href="./#playground">live homepage editor</a>, then read the <a href="https://github.com/eddolo/fountainjs/blob/master/docs/BLOCK_REORDERING.md">complete reordering contract</a>.</p>
           </section>
 
+          <section className="dev-section" id="localized-toolbar">
+            <h2>Translate the editor toolbar</h2>
+            <p>Switch the toolbar to Hebrew while editing the same English document. Try finding “launch”, replacing it, and undoing the change.</p>
+            <LocalizedToolbarExample />
+          </section>
           <section className="dev-section" id="formats-media">
             <p className="dev-label">09 · FORMATS & MEDIA</p>
             <h2>Storage and uploads stay outside the core.</h2>

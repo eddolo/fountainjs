@@ -97,6 +97,8 @@ import { tableRowRepeats } from '../core/table-layout';
 import { getNodeAtPath } from '../core/transaction/path';
 import { addTableColumnOnSide, getRenderedTableDirection, observeTableDirectionRoots } from '../view/table-direction';
 import { ClipboardHistoryMenu } from './ClipboardHistoryMenu';
+import { toolbarMessages, type FountainToolbarTranslate } from './toolbar-messages';
+export type { FountainToolbarTranslate } from './toolbar-messages';
 import {
   FountainToolbarButton,
   FountainToolbarGroup,
@@ -122,6 +124,11 @@ export interface FountainToolbarProps {
   assetUpload?: AssetUploadHandler;
   onError?: (error: unknown) => void;
   toolbarLabel?: string;
+  /** Translate the supplied English text and optionally use its named interpolation values. */
+  translate?: FountainToolbarTranslate;
+  /** Language and direction of the toolbar UI. Document reading direction is independent. */
+  lang?: string;
+  dir?: 'ltr' | 'rtl';
   groups?: readonly FountainToolbarGroupId[];
   /** Uses one contextual, labelled menu by default; choose expanded for the complete icon row. */
   tableControls?: 'menu' | 'expanded';
@@ -153,7 +160,10 @@ export function FountainToolbar({
   imageUpload,
   assetUpload,
   onError,
-  toolbarLabel = 'Formatting and rich content',
+  toolbarLabel,
+  translate,
+  lang,
+  dir,
   groups = defaultFountainToolbarGroups,
   tableControls = 'menu',
   actionOrder = {},
@@ -174,7 +184,16 @@ export function FountainToolbar({
   const [panel, setPanel] = useState<ToolbarPanel | null>(null);
   const [, refreshTableViews] = useState(0);
   useEffect(() => editor && panel === 'table' ? observeTableDirectionRoots(editor, () => refreshTableViews(value => value + 1)) : undefined, [editor, panel]);
-  const panelProps = (name: ToolbarPanel) => ({ id: `${panelId}-${name}`, 'aria-label': panelLabels[name] });
+  const t = toolbarMessages(translate);
+  const uploadMessage = ({ status, fileName, progress, error }: ImageUploadSnapshot) => {
+    switch (status) {
+      case 'uploading': return t('Uploading {fileName}: {percent}%', { fileName, percent: Math.round(progress * 100) });
+      case 'succeeded': return t('{fileName} inserted', { fileName });
+      case 'cancelled': return t('{fileName} cancelled', { fileName });
+      case 'failed': return t('Upload failed: {error}', { error: error instanceof Error ? error.message : t('Unknown error') });
+    }
+  };
+  const panelProps = (name: ToolbarPanel) => ({ id: `${panelId}-${name}`, 'aria-label': t(panelLabels[name]) });
   const closePanel = () => {
     setPanel(null);
     const trigger = panelTrigger.current;
@@ -286,7 +305,7 @@ export function FountainToolbar({
 
   const applyTextStyle = (label: string, apply: () => boolean) => {
     if (apply()) setTextStyleError('');
-    else setTextStyleError(`${label} is invalid for this selection.`);
+    else setTextStyleError(label);
   };
 
   const toggleLinkPanel = () => {
@@ -540,9 +559,8 @@ export function FountainToolbar({
   };
 
   const hidden = new Set(hiddenActions);
-  const customize = (actionId: FountainToolbarActionId, defaultLabel: string, defaultControl: ReactNode): ReactNode => {
+  const customize = (actionId: FountainToolbarActionId, label: string, defaultControl: ReactNode): ReactNode => {
     if (hidden.has(actionId)) return null;
-    const label = actionLabels[actionId] ?? defaultLabel;
     return renderAction ? renderAction({ actionId, label, defaultControl, editor }) : defaultControl;
   };
   const tool = (
@@ -551,11 +569,11 @@ export function FountainToolbar({
     onAction: () => void,
     options: { active?: boolean; disabled?: boolean } = {},
   ): ReactNode => {
-    const label = actionLabels[actionId] ?? defaultLabel;
+    const label = actionLabels[actionId] ?? t(defaultLabel);
     const icon = Object.prototype.hasOwnProperty.call(actionIcons, actionId)
       ? actionIcons[actionId]
       : <FountainToolbarIcon name={actionId} />;
-    return customize(actionId, defaultLabel, <FountainToolbarButton
+    return customize(actionId, label, <FountainToolbarButton
       actionId={actionId}
       label={label}
       icon={icon}
@@ -575,8 +593,8 @@ export function FountainToolbar({
     onAction: () => void,
     options: { disabled?: boolean; danger?: boolean; active?: boolean } = {},
   ): ReactNode => {
-    const label = actionLabels[actionId] ?? defaultLabel;
-    return customize(actionId, defaultLabel, <FountainToolbarButton
+    const label = actionLabels[actionId] ?? t(defaultLabel);
+    return customize(actionId, label, <FountainToolbarButton
       actionId={actionId}
       label={label}
       icon={<span>{label}</span>}
@@ -586,8 +604,8 @@ export function FountainToolbar({
       onAction={onAction}
     />);
   };
-  const colorLabel = actionLabels['text-color'] ?? 'Text color';
-  const colorControl = customize('text-color', 'Text color', <label
+  const colorLabel = actionLabels['text-color'] ?? t('Text color');
+  const colorControl = customize('text-color', colorLabel, <label
     className="fountain-toolbar__color"
     title={colorLabel}
     data-fountain-toolbar-action="text-color"
@@ -613,7 +631,7 @@ export function FountainToolbar({
     const orderedIds = [...new Set([...requested, ...entries.map(([actionId]) => actionId)])];
     return <FountainToolbarGroup
       key={groupId}
-      label={groupLabels[groupId] ?? defaultGroupLabels[groupId]}
+      label={groupLabels[groupId] ?? t(defaultGroupLabels[groupId])}
       data-fountain-toolbar-group={groupId}
     >
       {orderedIds.map((actionId) => byId.has(actionId)
@@ -708,7 +726,7 @@ export function FountainToolbar({
   const visibleGroups = [...new Set(groups)].filter((group): group is FountainToolbarGroupId => group in groupRenderers);
 
   return (
-    <div ref={wrapper} className="fountain-toolbar-wrap" onKeyDown={event => {
+    <div ref={wrapper} className="fountain-toolbar-wrap" lang={lang} dir={dir} onKeyDown={event => {
       if (event.defaultPrevented || event.nativeEvent.isComposing) return;
       if (panel) {
         if (event.key !== 'Escape') return;
@@ -719,325 +737,313 @@ export function FountainToolbar({
         || !historyPlugin.spec.props!.handleKeyDown!(editor, event.nativeEvent)) return;
       event.preventDefault(); event.stopPropagation();
     }}>
-      <FountainToolbarRoot className={className} label={toolbarLabel}>
+      <FountainToolbarRoot className={className} label={toolbarLabel ?? t('Formatting and rich content')}>
         {visibleGroups.map((group) => groupRenderers[group]())}
         {extraActions}
         <input ref={fileInput} className="fountain-toolbar__file" type="file" accept="image/*" tabIndex={-1} aria-hidden="true" onChange={(event) => void chooseImage(event.target.files?.[0])} />
         <input ref={assetInput} className="fountain-toolbar__file" type="file" accept="audio/*,video/*,application/pdf,text/*,.zip" tabIndex={-1} aria-hidden="true" onChange={(event) => chooseAsset(event.target.files?.[0])} />
       </FountainToolbarRoot>
       {panel === 'link' && <form {...panelProps('link')} className="fountain-toolbar__popover is-link" onSubmit={submitLink}>
-        <strong>{activeLink ? 'Edit link' : 'Add link'}</strong>
-        <input aria-label="Link URL" required inputMode="url" placeholder="https://example.com, /page, or mail@example.com" value={url} onChange={(event) => setURL(event.target.value)} />
-        {!activeLink && editor.state.selection.isCollapsed && <input aria-label="Link text" required placeholder="Visible link text" value={linkText} onChange={(event) => setLinkText(event.target.value)} />}
-        <input aria-label="Link title" placeholder="Title (optional)" value={linkTitle} onChange={(event) => setLinkTitle(event.target.value)} />
-        <select aria-label="Link destination" value={linkTarget} onChange={(event) => setLinkTarget(event.target.value as '_blank' | '_self')}>
-          <option value="_blank">Open in a new tab</option>
-          <option value="_self">Open in this tab</option>
+        <strong>{t(activeLink ? 'Edit link' : 'Add link')}</strong>
+        <input aria-label={t('Link URL')} required inputMode="url" placeholder={t('https://example.com, /page, or mail@example.com')} value={url} onChange={(event) => setURL(event.target.value)} />
+        {!activeLink && editor.state.selection.isCollapsed && <input aria-label={t('Link text')} required placeholder={t('Visible link text')} value={linkText} onChange={(event) => setLinkText(event.target.value)} />}
+        <input aria-label={t('Link title')} placeholder={t('Title (optional)')} value={linkTitle} onChange={(event) => setLinkTitle(event.target.value)} />
+        <select aria-label={t('Link destination')} value={linkTarget} onChange={(event) => setLinkTarget(event.target.value as '_blank' | '_self')}>
+          <option value="_blank">{t('Open in a new tab')}</option>
+          <option value="_self">{t('Open in this tab')}</option>
         </select>
-        {activeLink && <a className="fountain-toolbar__link-preview" href={activeLink.href} target={activeLink.target} rel={activeLink.target === '_blank' ? 'noopener noreferrer' : undefined}>Open current link</a>}
-        <button type="submit">{activeLink ? 'Save link' : 'Apply link'}</button>
-        {activeLink && <button type="button" onClick={() => { removeLink(editor); closePanel(); }}>Remove link</button>}
-        <button type="button" onClick={closePanel}>Cancel</button>
+        {activeLink && <a className="fountain-toolbar__link-preview" href={activeLink.href} target={activeLink.target} rel={activeLink.target === '_blank' ? 'noopener noreferrer' : undefined}>{t('Open current link')}</a>}
+        <button type="submit">{t(activeLink ? 'Save link' : 'Apply link')}</button>
+        {activeLink && <button type="button" onClick={() => { removeLink(editor); closePanel(); }}>{t('Remove link')}</button>}
+        <button type="button" onClick={closePanel}>{t('Cancel')}</button>
       </form>}
       {panel === 'text-style' && <form {...panelProps('text-style')} className="fountain-toolbar__popover is-text-style" onSubmit={(event) => event.preventDefault()}>
-        <strong>Text styles</strong>
-        <p className="fountain-toolbar__hint">Apply one property at a time. Blank values mean unset or mixed text.</p>
-        {editor.state.schema.nodes.inline_direction && <label>Selected text direction
-          <select value={String(getActiveInlineDirection(editor)?.node.attrs.dir ?? '')} disabled={!editor.editable}
+        <strong>{t('Text styles')}</strong>
+        <p className="fountain-toolbar__hint">{t('Apply one property at a time. Blank values mean unset or mixed text.')}</p>
+        {editor.state.schema.nodes.inline_direction && <label>{t('Selected text direction')}
+          <select aria-label={t('Selected text direction')} value={String(getActiveInlineDirection(editor)?.node.attrs.dir ?? '')} disabled={!editor.editable}
             onChange={event => {
               const value = event.currentTarget.value as '' | 'auto' | 'ltr' | 'rtl';
               applyTextStyle('Selected text direction', () => setInlineDirection(editor, value || undefined));
             }}>
-            <option value="">No isolation</option><option value="auto">Automatic isolation</option>
-            <option value="ltr">Left to right</option><option value="rtl">Right to left</option>
+            <option value="">{t('No isolation')}</option><option value="auto">{t('Automatic isolation')}</option>
+            <option value="ltr">{t('Left to right')}</option><option value="rtl">{t('Right to left')}</option>
           </select>
         </label>}
         <fieldset className="fountain-toolbar__style-field">
-          <label>Font family
+          <label>{t('Font family')}
             <input
-              aria-label="Font family"
+              aria-label={t('Font family')}
               list={fontFamilyListId}
               maxLength={320}
-              placeholder={activeTextStyle.mixed.includes('fontFamily') ? 'Mixed fonts' : 'For example Inter, sans-serif'}
+              placeholder={t(activeTextStyle.mixed.includes('fontFamily') ? 'Mixed fonts' : 'For example Inter, sans-serif')}
               value={fontFamilyValue}
               onChange={(event) => setFontFamilyValue(event.target.value)}
             />
           </label>
           <div className="fountain-toolbar__style-actions">
-            <button type="button" disabled={!fontFamilyValue.trim()} onClick={() => applyTextStyle('Font family', () => setFontFamily(editor, fontFamilyValue))}>Apply font</button>
-            <button type="button" onClick={() => { unsetFontFamily(editor); setFontFamilyValue(''); setTextStyleError(''); }}>Remove font</button>
+            <button type="button" disabled={!fontFamilyValue.trim()} onClick={() => applyTextStyle('Font family', () => setFontFamily(editor, fontFamilyValue))}>{t('Apply font')}</button>
+            <button type="button" onClick={() => { unsetFontFamily(editor); setFontFamilyValue(''); setTextStyleError(''); }}>{t('Remove font')}</button>
           </div>
         </fieldset>
         <datalist id={fontFamilyListId}>
           {['system-ui', 'Inter, sans-serif', 'Arial, sans-serif', 'Georgia, serif', 'Courier New, monospace', 'Noto Sans JP, sans-serif'].map((family) => <option key={family} value={family} />)}
         </datalist>
         <fieldset className="fountain-toolbar__style-field">
-          <label>Font size
-            <input aria-label="Font size" placeholder={activeTextStyle.mixed.includes('fontSize') ? 'Mixed sizes' : '16px, 12pt, 1rem, or 100%'} value={fontSizeValue} onChange={(event) => setFontSizeValue(event.target.value)} />
+          <label>{t('Font size')}
+            <input aria-label={t('Font size')} placeholder={t(activeTextStyle.mixed.includes('fontSize') ? 'Mixed sizes' : '16px, 12pt, 1rem, or 100%')} value={fontSizeValue} onChange={(event) => setFontSizeValue(event.target.value)} />
           </label>
           <div className="fountain-toolbar__style-actions">
-            <button type="button" disabled={!fontSizeValue.trim()} onClick={() => applyTextStyle('Font size', () => setFontSize(editor, fontSizeValue))}>Apply size</button>
-            <button type="button" onClick={() => { unsetFontSize(editor); setFontSizeValue(''); setTextStyleError(''); }}>Remove size</button>
+            <button type="button" disabled={!fontSizeValue.trim()} onClick={() => applyTextStyle('Font size', () => setFontSize(editor, fontSizeValue))}>{t('Apply size')}</button>
+            <button type="button" onClick={() => { unsetFontSize(editor); setFontSizeValue(''); setTextStyleError(''); }}>{t('Remove size')}</button>
           </div>
         </fieldset>
         <fieldset className="fountain-toolbar__style-field">
-          <label>Character spacing
-            <input aria-label="Character spacing" placeholder={activeTextStyle.mixed.includes('letterSpacing') ? 'Mixed spacing' : '0pt, 1.5pt, or -0.5pt'} value={letterSpacingValue} onChange={event => setLetterSpacingValue(event.target.value)} />
+          <label>{t('Character spacing')}
+            <input aria-label={t('Character spacing')} placeholder={t(activeTextStyle.mixed.includes('letterSpacing') ? 'Mixed spacing' : '0pt, 1.5pt, or -0.5pt')} value={letterSpacingValue} onChange={event => setLetterSpacingValue(event.target.value)} />
           </label>
           <div className="fountain-toolbar__style-actions">
-            <button type="button" disabled={!letterSpacingValue.trim()} onClick={() => applyTextStyle('Character spacing', () => setLetterSpacing(editor, letterSpacingValue))}>Apply spacing</button>
-            <button type="button" onClick={() => { unsetLetterSpacing(editor); setLetterSpacingValue(''); setTextStyleError(''); }}>Remove spacing</button>
+            <button type="button" disabled={!letterSpacingValue.trim()} onClick={() => applyTextStyle('Character spacing', () => setLetterSpacing(editor, letterSpacingValue))}>{t('Apply spacing')}</button>
+            <button type="button" onClick={() => { unsetLetterSpacing(editor); setLetterSpacingValue(''); setTextStyleError(''); }}>{t('Remove spacing')}</button>
           </div>
         </fieldset>
         <fieldset className="fountain-toolbar__style-field">
-          <label>Line height
-            <input aria-label="Line height" placeholder={activeTextStyle.mixed.includes('lineHeight') ? 'Mixed line heights' : '1.5, 24px, or 150%'} value={lineHeightValue} onChange={(event) => setLineHeightValue(event.target.value)} />
+          <label>{t('Line height')}
+            <input aria-label={t('Line height')} placeholder={t(activeTextStyle.mixed.includes('lineHeight') ? 'Mixed line heights' : '1.5, 24px, or 150%')} value={lineHeightValue} onChange={(event) => setLineHeightValue(event.target.value)} />
           </label>
           <div className="fountain-toolbar__style-actions">
-            <button type="button" disabled={!lineHeightValue.trim()} onClick={() => applyTextStyle('Line height', () => setLineHeight(editor, lineHeightValue))}>Apply line height</button>
-            <button type="button" onClick={() => { unsetLineHeight(editor); setLineHeightValue(''); setTextStyleError(''); }}>Remove line height</button>
+            <button type="button" disabled={!lineHeightValue.trim()} onClick={() => applyTextStyle('Line height', () => setLineHeight(editor, lineHeightValue))}>{t('Apply line height')}</button>
+            <button type="button" onClick={() => { unsetLineHeight(editor); setLineHeightValue(''); setTextStyleError(''); }}>{t('Remove line height')}</button>
           </div>
         </fieldset>
         <fieldset className="fountain-toolbar__style-field">
-          <label>Text colour <input aria-label="Text colour" type="color" value={styleColor} onChange={(event) => setStyleColor(event.target.value)} /></label>
+          <label>{t('Text colour')} <input aria-label={t('Text colour')} type="color" value={styleColor} onChange={(event) => setStyleColor(event.target.value)} /></label>
           <div className="fountain-toolbar__style-actions">
-            <button type="button" onClick={() => applyTextStyle('Text colour', () => setTextColor(editor, styleColor))}>Apply colour</button>
-            <button type="button" onClick={() => { unsetMark(editor, 'text_color'); setTextStyleError(''); }}>Remove colour</button>
+            <button type="button" onClick={() => applyTextStyle('Text colour', () => setTextColor(editor, styleColor))}>{t('Apply colour')}</button>
+            <button type="button" onClick={() => { unsetMark(editor, 'text_color'); setTextStyleError(''); }}>{t('Remove colour')}</button>
           </div>
         </fieldset>
         <fieldset className="fountain-toolbar__style-field">
-          <label>Background colour <input aria-label="Background colour" type="color" value={styleBackground} onChange={(event) => setStyleBackground(event.target.value)} /></label>
+          <label>{t('Background colour')} <input aria-label={t('Background colour')} type="color" value={styleBackground} onChange={(event) => setStyleBackground(event.target.value)} /></label>
           <div className="fountain-toolbar__style-actions">
-            <button type="button" onClick={() => applyTextStyle('Background colour', () => setBackgroundColor(editor, styleBackground))}>Apply background</button>
-            <button type="button" onClick={() => { unsetBackgroundColor(editor); setTextStyleError(''); }}>Remove background</button>
+            <button type="button" onClick={() => applyTextStyle('Background colour', () => setBackgroundColor(editor, styleBackground))}>{t('Apply background')}</button>
+            <button type="button" onClick={() => { unsetBackgroundColor(editor); setTextStyleError(''); }}>{t('Remove background')}</button>
           </div>
         </fieldset>
-        {textStyleError && <p className="fountain-toolbar__error" role="alert">{textStyleError}</p>}
-        <button type="button" onClick={closePanel}>Close</button>
+        {textStyleError && <p className="fountain-toolbar__error" role="alert">{t('{label} is invalid for this selection.', { label: t(textStyleError) })}</p>}
+        <button type="button" onClick={closePanel}>{t('Close')}</button>
       </form>}
       {panel === 'highlight' && <form {...panelProps('highlight')} className="fountain-toolbar__popover is-highlight" onSubmit={(event) => {
         event.preventDefault();
         if (setMark(editor, 'highlight', { color: highlightColor })) closePanel();
       }}>
-        <strong>Highlight text</strong>
-        <label>Colour <input aria-label="Highlight colour" type="color" value={highlightColor} onChange={(event) => setHighlightColor(event.target.value)} /></label>
-        <button type="submit">Apply highlight</button>
-        <button type="button" disabled={!isMarkActive(editor, 'highlight')} onClick={() => { unsetMark(editor, 'highlight'); closePanel(); }}>Remove highlight</button>
-        <button type="button" onClick={closePanel}>Cancel</button>
+        <strong>{t('Highlight text')}</strong>
+        <label>{t('Colour')} <input aria-label={t('Highlight colour')} type="color" value={highlightColor} onChange={(event) => setHighlightColor(event.target.value)} /></label>
+        <button type="submit">{t('Apply highlight')}</button>
+        <button type="button" disabled={!isMarkActive(editor, 'highlight')} onClick={() => { unsetMark(editor, 'highlight'); closePanel(); }}>{t('Remove highlight')}</button>
+        <button type="button" onClick={closePanel}>{t('Cancel')}</button>
       </form>}
       {panel === 'image' && <form {...panelProps('image')} className="fountain-toolbar__popover is-image" onSubmit={submitImage}>
-        <strong>{activeImage ? 'Edit image' : 'Add image'}</strong>
-        {!activeImage && <select aria-label="Image placement" value={imagePlacement} onChange={(event) => {
+        <strong>{t(activeImage ? 'Edit image' : 'Add image')}</strong>
+        {!activeImage && <select aria-label={t('Image placement')} value={imagePlacement} onChange={(event) => {
           const placement = event.target.value as 'block' | 'inline';
           setImagePlacement(placement);
           setImageWidth(placement === 'inline' ? 'auto' : '100%');
           setImageHeight(placement === 'inline' ? '1em' : 'auto');
         }}>
-          <option value="block">Block image</option>
-          <option value="inline">Inline with text</option>
+          <option value="block">{t('Block image')}</option>
+          <option value="inline">{t('Inline with text')}</option>
         </select>}
-        <label>Image URL <input aria-label="Image URL" required inputMode="url" placeholder="https://example.com/image.jpg" value={url} onChange={(event) => setURL(event.target.value)} /></label>
-        <label>Alternative text <input aria-label="Alternative text" placeholder="Describe the image" value={alt} onChange={(event) => setAlt(event.target.value)} /></label>
-        <label>Title (optional) <input aria-label="Image title" placeholder="Title (optional)" value={imageTitle} onChange={(event) => setImageTitle(event.target.value)} /></label>
-        {!activeImage?.inline && imagePlacement === 'block' && <label>Caption (optional) <textarea aria-label="Image caption" placeholder="Caption (optional)" value={caption} onChange={(event) => setCaption(event.target.value)} /></label>}
-        <label>Width <input aria-label="Image width" required placeholder="100% or 640px" value={imageWidth} onChange={(event) => setImageWidth(event.target.value)} /></label>
-        <label>Height <input aria-label="Image height" required placeholder="auto" value={imageHeight} onChange={(event) => setImageHeight(event.target.value)} /></label>
-        {!activeImage?.inline && imagePlacement === 'block' && <select aria-label="Image alignment" value={imageAlign} onChange={(event) => setImageAlign(event.target.value as 'left' | 'center' | 'right')}>
-          <option value="left">Align left</option>
-          <option value="center">Align center</option>
-          <option value="right">Align right</option>
+        <label>{t('Image URL')} <input aria-label={t('Image URL')} required inputMode="url" placeholder={t('https://example.com/image.jpg')} value={url} onChange={(event) => setURL(event.target.value)} /></label>
+        <label>{t('Alternative text')} <input aria-label={t('Alternative text')} placeholder={t('Describe the image')} value={alt} onChange={(event) => setAlt(event.target.value)} /></label>
+        <label>{t('Title (optional)')} <input aria-label={t('Image title')} placeholder={t('Title (optional)')} value={imageTitle} onChange={(event) => setImageTitle(event.target.value)} /></label>
+        {!activeImage?.inline && imagePlacement === 'block' && <label>{t('Caption (optional)')} <textarea aria-label={t('Image caption')} placeholder={t('Caption (optional)')} value={caption} onChange={(event) => setCaption(event.target.value)} /></label>}
+        <label>{t('Width')} <input aria-label={t('Image width')} required placeholder={t('100% or 640px')} value={imageWidth} onChange={(event) => setImageWidth(event.target.value)} /></label>
+        <label>{t('Height')} <input aria-label={t('Image height')} required placeholder={t('auto')} value={imageHeight} onChange={(event) => setImageHeight(event.target.value)} /></label>
+        {!activeImage?.inline && imagePlacement === 'block' && <select aria-label={t('Image alignment')} value={imageAlign} onChange={(event) => setImageAlign(event.target.value as 'left' | 'center' | 'right')}>
+          <option value="left">{t('Align left')}</option>
+          <option value="center">{t('Align center')}</option>
+          <option value="right">{t('Align right')}</option>
         </select>}
         <details>
-          <summary>Responsive sources</summary>
-          <label>Source set <input aria-label="Image source set" placeholder="small.jpg 480w, large.jpg 1200w" value={imageSrcset} onChange={(event) => setImageSrcset(event.target.value)} /></label>
-          <label>Responsive sizes <input aria-label="Image sizes" placeholder="(max-width: 600px) 100vw, 600px" value={imageSizes} onChange={(event) => setImageSizes(event.target.value)} /></label>
+          <summary>{t('Responsive sources')}</summary>
+          <label>{t('Source set')} <input aria-label={t('Image source set')} placeholder={t('small.jpg 480w, large.jpg 1200w')} value={imageSrcset} onChange={(event) => setImageSrcset(event.target.value)} /></label>
+          <label>{t('Responsive sizes')} <input aria-label={t('Image sizes')} placeholder={t('(max-width: 600px) 100vw, 600px')} value={imageSizes} onChange={(event) => setImageSizes(event.target.value)} /></label>
         </details>
         <div className="fountain-toolbar__image-actions">
-          <button type="submit">{activeImage ? 'Save image' : 'Insert URL'}</button>
-          <button type="button" onClick={() => fileInput.current?.click()}>{activeImage ? 'Replace file' : 'Choose file'}</button>
-          {activeImage && <button type="button" onClick={() => { deleteImage(editor); closePanel(); }}>Delete image</button>}
-          <button type="button" onClick={closePanel}>Close</button>
+          <button type="submit">{t(activeImage ? 'Save image' : 'Insert URL')}</button>
+          <button type="button" onClick={() => fileInput.current?.click()}>{t(activeImage ? 'Replace file' : 'Choose file')}</button>
+          {activeImage && <button type="button" onClick={() => { deleteImage(editor); closePanel(); }}>{t('Delete image')}</button>}
+          <button type="button" onClick={closePanel}>{t('Close')}</button>
         </div>
         {uploadSnapshot && <div className="fountain-image-upload" role="status" aria-live="polite">
-          <span>{uploadSnapshot.status === 'uploading'
-            ? `Uploading ${uploadSnapshot.fileName}: ${Math.round(uploadSnapshot.progress * 100)}%`
-            : uploadSnapshot.status === 'succeeded'
-              ? `${uploadSnapshot.fileName} inserted`
-              : uploadSnapshot.status === 'cancelled'
-                ? `${uploadSnapshot.fileName} cancelled`
-                : `Upload failed: ${uploadSnapshot.error instanceof Error ? uploadSnapshot.error.message : 'Unknown error'}`}</span>
+          <span>{uploadMessage(uploadSnapshot)}</span>
           {uploadSnapshot.status === 'uploading' && <>
             <progress max="1" value={uploadSnapshot.progress} />
-            <button type="button" onClick={() => imageTask?.cancel()}>Cancel upload</button>
+            <button type="button" onClick={() => imageTask?.cancel()}>{t('Cancel upload')}</button>
           </>}
-          {uploadSnapshot.status === 'failed' && <button type="button" onClick={() => void imageTask?.retry().catch((error) => onError?.(error))}>Retry upload</button>}
+          {uploadSnapshot.status === 'failed' && <button type="button" onClick={() => void imageTask?.retry().catch((error) => onError?.(error))}>{t('Retry upload')}</button>}
         </div>}
       </form>}
       {panel === 'media' && <form {...panelProps('media')} className="fountain-toolbar__popover is-media" onSubmit={submitMedia}>
-        <strong>{activeMedia ? 'Edit media' : 'Add media'}</strong>
-        <select aria-label="Media type" value={mediaKind} disabled={Boolean(activeMedia)} onChange={(event) => {
+        <strong>{t(activeMedia ? 'Edit media' : 'Add media')}</strong>
+        <select aria-label={t('Media type')} value={mediaKind} disabled={Boolean(activeMedia)} onChange={(event) => {
           const kind = event.target.value as AssetUploadKind | 'embed';
           setMediaKind(kind);
           setMediaHeight(kind === 'embed' ? '360px' : 'auto');
         }}>
-          <option value="audio">Audio</option>
-          <option value="video">Video</option>
-          <option value="file">Downloadable file</option>
-          <option value="embed">Approved embed</option>
+          <option value="audio">{t('Audio')}</option>
+          <option value="video">{t('Video')}</option>
+          <option value="file">{t('Downloadable file')}</option>
+          <option value="embed">{t('Approved embed')}</option>
         </select>
-        <input aria-label="Media URL" required inputMode="url" placeholder={mediaKind === 'embed' ? 'YouTube or Vimeo URL' : 'https://cdn.example.com/file'} value={mediaURL} onChange={(event) => setMediaURL(event.target.value)} />
+        <input aria-label={t('Media URL')} required inputMode="url" placeholder={t(mediaKind === 'embed' ? 'YouTube or Vimeo URL' : 'https://cdn.example.com/file')} value={mediaURL} onChange={(event) => setMediaURL(event.target.value)} />
         {mediaKind === 'file' ? <>
-          <input aria-label="File name" required placeholder="Visible file name" value={mediaFileName} onChange={(event) => setMediaFileName(event.target.value)} />
-          <input aria-label="File MIME type" placeholder="application/pdf" value={mediaMimeType} onChange={(event) => setMediaMimeType(event.target.value)} />
-          <input aria-label="Download file name" placeholder="Optional downloaded filename" value={mediaDownloadName} onChange={(event) => setMediaDownloadName(event.target.value)} />
-          <textarea aria-label="File description" placeholder="Description (optional)" value={mediaCaption} onChange={(event) => setMediaCaption(event.target.value)} />
+          <input aria-label={t('File name')} required placeholder={t('Visible file name')} value={mediaFileName} onChange={(event) => setMediaFileName(event.target.value)} />
+          <input aria-label={t('File MIME type')} placeholder={t('application/pdf')} value={mediaMimeType} onChange={(event) => setMediaMimeType(event.target.value)} />
+          <input aria-label={t('Download file name')} placeholder={t('Optional downloaded filename')} value={mediaDownloadName} onChange={(event) => setMediaDownloadName(event.target.value)} />
+          <textarea aria-label={t('File description')} placeholder={t('Description (optional)')} value={mediaCaption} onChange={(event) => setMediaCaption(event.target.value)} />
         </> : <>
-          <input aria-label="Media title" required={mediaKind === 'embed'} placeholder={mediaKind === 'embed' ? 'Accessible embed title' : 'Title (optional)'} value={mediaTitle} onChange={(event) => setMediaTitle(event.target.value)} />
-          <textarea aria-label="Media caption" placeholder="Caption (optional)" value={mediaCaption} onChange={(event) => setMediaCaption(event.target.value)} />
+          <input aria-label={t('Media title')} required={mediaKind === 'embed'} placeholder={t(mediaKind === 'embed' ? 'Accessible embed title' : 'Title (optional)')} value={mediaTitle} onChange={(event) => setMediaTitle(event.target.value)} />
+          <textarea aria-label={t('Media caption')} placeholder={t('Caption (optional)')} value={mediaCaption} onChange={(event) => setMediaCaption(event.target.value)} />
         </>}
-        {mediaKind === 'video' && <input aria-label="Video poster URL" inputMode="url" placeholder="Poster image URL (optional)" value={mediaPoster} onChange={(event) => setMediaPoster(event.target.value)} />}
+        {mediaKind === 'video' && <input aria-label={t('Video poster URL')} inputMode="url" placeholder={t('Poster image URL (optional)')} value={mediaPoster} onChange={(event) => setMediaPoster(event.target.value)} />}
         {(mediaKind === 'video' || mediaKind === 'embed') && <>
-          <label>Width <input aria-label="Media width" required placeholder="100% or 640px" value={mediaWidth} onChange={(event) => setMediaWidth(event.target.value)} /></label>
-          <label>Height <input aria-label="Media height" required placeholder="auto or 360px" value={mediaHeight} onChange={(event) => setMediaHeight(event.target.value)} /></label>
-          <select aria-label="Media alignment" value={mediaAlign} onChange={(event) => setMediaAlign(event.target.value as MediaAlignment)}>
-            <option value="left">Align left</option>
-            <option value="center">Align center</option>
-            <option value="right">Align right</option>
+          <label>{t('Width')} <input aria-label={t('Media width')} required placeholder={t('100% or 640px')} value={mediaWidth} onChange={(event) => setMediaWidth(event.target.value)} /></label>
+          <label>{t('Height')} <input aria-label={t('Media height')} required placeholder={t('auto or 360px')} value={mediaHeight} onChange={(event) => setMediaHeight(event.target.value)} /></label>
+          <select aria-label={t('Media alignment')} value={mediaAlign} onChange={(event) => setMediaAlign(event.target.value as MediaAlignment)}>
+            <option value="left">{t('Align left')}</option>
+            <option value="center">{t('Align center')}</option>
+            <option value="right">{t('Align right')}</option>
           </select>
         </>}
         {(mediaKind === 'audio' || mediaKind === 'video') && <details>
-          <summary>Playback and accessibility</summary>
-          <select aria-label="Media preload" value={mediaPreload} onChange={(event) => setMediaPreload(event.target.value as MediaPreload)}>
-            <option value="none">Do not preload</option>
-            <option value="metadata">Preload metadata</option>
-            <option value="auto">Allow preload</option>
+          <summary>{t('Playback and accessibility')}</summary>
+          <select aria-label={t('Media preload')} value={mediaPreload} onChange={(event) => setMediaPreload(event.target.value as MediaPreload)}>
+            <option value="none">{t('Do not preload')}</option>
+            <option value="metadata">{t('Preload metadata')}</option>
+            <option value="auto">{t('Allow preload')}</option>
           </select>
-          <label className="fountain-toolbar__check"><input type="checkbox" checked={mediaControls} onChange={(event) => setMediaControls(event.target.checked)} /> Show controls</label>
-          <label className="fountain-toolbar__check"><input type="checkbox" checked={mediaAutoplay} onChange={(event) => setMediaAutoplay(event.target.checked)} /> Autoplay</label>
-          <label className="fountain-toolbar__check"><input type="checkbox" checked={mediaLoop} onChange={(event) => setMediaLoop(event.target.checked)} /> Loop</label>
-          <label className="fountain-toolbar__check"><input type="checkbox" checked={mediaMuted} onChange={(event) => setMediaMuted(event.target.checked)} /> Muted</label>
-          {mediaKind === 'video' && <label className="fountain-toolbar__check"><input type="checkbox" checked={mediaPlaysInline} onChange={(event) => setMediaPlaysInline(event.target.checked)} /> Play inline on mobile</label>}
-          <p>Caption tracks are available through the typed <code>tracks</code> attribute.</p>
+          <label className="fountain-toolbar__check"><input type="checkbox" checked={mediaControls} onChange={(event) => setMediaControls(event.target.checked)} /> {t('Show controls')}</label>
+          <label className="fountain-toolbar__check"><input type="checkbox" checked={mediaAutoplay} onChange={(event) => setMediaAutoplay(event.target.checked)} /> {t('Autoplay')}</label>
+          <label className="fountain-toolbar__check"><input type="checkbox" checked={mediaLoop} onChange={(event) => setMediaLoop(event.target.checked)} /> {t('Loop')}</label>
+          <label className="fountain-toolbar__check"><input type="checkbox" checked={mediaMuted} onChange={(event) => setMediaMuted(event.target.checked)} /> {t('Muted')}</label>
+          {mediaKind === 'video' && <label className="fountain-toolbar__check"><input type="checkbox" checked={mediaPlaysInline} onChange={(event) => setMediaPlaysInline(event.target.checked)} /> {t('Play inline on mobile')}</label>}
+          <p>{t('Use the tracks attribute to add caption tracks.')}</p>
         </details>}
-        {mediaKind === 'embed' && <p className="fountain-toolbar__hint">The default policy accepts YouTube and Vimeo and renders privacy-enhanced, sandboxed iframes. Hosts can replace the provider allowlist.</p>}
+        {mediaKind === 'embed' && <p className="fountain-toolbar__hint">{t('The default policy accepts YouTube and Vimeo and renders privacy-enhanced, sandboxed iframes. Hosts can replace the provider allowlist.')}</p>}
         <div className="fountain-toolbar__image-actions">
-          <button type="submit">{activeMedia ? 'Save media' : 'Insert URL'}</button>
-          {assetUpload && mediaKind !== 'embed' && <button type="button" onClick={() => assetInput.current?.click()}>{activeMedia ? 'Replace file' : 'Choose file'}</button>}
-          {activeMedia && <button type="button" onClick={() => { deleteMedia(editor); closePanel(); }}>Delete media</button>}
-          <button type="button" onClick={closePanel}>Close</button>
+          <button type="submit">{t(activeMedia ? 'Save media' : 'Insert URL')}</button>
+          {assetUpload && mediaKind !== 'embed' && <button type="button" onClick={() => assetInput.current?.click()}>{t(activeMedia ? 'Replace file' : 'Choose file')}</button>}
+          {activeMedia && <button type="button" onClick={() => { deleteMedia(editor); closePanel(); }}>{t('Delete media')}</button>}
+          <button type="button" onClick={closePanel}>{t('Close')}</button>
         </div>
         {assetSnapshot && <div className="fountain-image-upload" role="status" aria-live="polite">
-          <span>{assetSnapshot.status === 'uploading'
-            ? `Uploading ${assetSnapshot.fileName}: ${Math.round(assetSnapshot.progress * 100)}%`
-            : assetSnapshot.status === 'succeeded'
-              ? `${assetSnapshot.fileName} inserted`
-              : assetSnapshot.status === 'cancelled'
-                ? `${assetSnapshot.fileName} cancelled`
-                : `Upload failed: ${assetSnapshot.error instanceof Error ? assetSnapshot.error.message : 'Unknown error'}`}</span>
+          <span>{uploadMessage(assetSnapshot)}</span>
           {assetSnapshot.status === 'uploading' && <>
             <progress max="1" value={assetSnapshot.progress} />
-            <button type="button" onClick={() => assetTask?.cancel()}>Cancel upload</button>
+            <button type="button" onClick={() => assetTask?.cancel()}>{t('Cancel upload')}</button>
           </>}
-          {assetSnapshot.status === 'failed' && <button type="button" onClick={() => void assetTask?.retry().catch((error) => onError?.(error))}>Retry upload</button>}
+          {assetSnapshot.status === 'failed' && <button type="button" onClick={() => void assetTask?.retry().catch((error) => onError?.(error))}>{t('Retry upload')}</button>}
         </div>}
       </form>}
       {panel === 'code' && <form {...panelProps('code')} className="fountain-toolbar__popover is-code" onSubmit={submitCodeLanguage}>
-        <strong>Code block</strong>
+        <strong>{t('Code block')}</strong>
         <input
-          aria-label="Code language"
+          aria-label={t('Code language')}
           required
           list={languageListId}
           maxLength={50}
           pattern="[A-Za-z0-9_.+#-]+"
-          placeholder="Language, for example typescript"
+          placeholder={t('Language, for example typescript')}
           value={codeLanguage}
           onChange={(event) => setCodeLanguage(event.target.value)}
         />
         <datalist id={languageListId}>
           {CODE_BLOCK_LANGUAGES.map((language) => <option key={language} value={language} />)}
         </datalist>
-        {activeCodeNode?.type.spec.attrs?.dir && <label>Reading direction
-          <select aria-label="Code reading direction" value={String(activeCodeNode.attrs.dir ?? '')} disabled={!editor.editable}
+        {activeCodeNode?.type.spec.attrs?.dir && <label>{t('Reading direction')}
+          <select aria-label={t('Code reading direction')} value={String(activeCodeNode.attrs.dir ?? '')} disabled={!editor.editable}
             onChange={(event) => activeCodeBlock && setNodeAttributes(editor, activeCodeBlock.path, { dir: event.target.value || undefined })}>
-            <option value="">Inherit from document</option><option value="ltr">Left to right</option>
-            <option value="rtl">Right to left</option><option value="auto">Automatic</option>
+            <option value="">{t('Inherit from document')}</option><option value="ltr">{t('Left to right')}</option>
+            <option value="rtl">{t('Right to left')}</option><option value="auto">{t('Automatic')}</option>
           </select>
-          <span className="fountain-toolbar__hint">Presentation only; source characters are unchanged. Ordinary Markdown fences do not store reading direction.</span>
+          <span className="fountain-toolbar__hint">{t('Presentation only; source characters are unchanged. Ordinary Markdown fences do not store reading direction.')}</span>
         </label>}
         <label className="fountain-toolbar__check">
           <input
-            aria-label="Show code line numbers"
+            aria-label={t('Show code line numbers')}
             type="checkbox"
             checked={activeCodeBlock?.lineNumbers ?? true}
             onChange={(event) => toggleCodeBlockLineNumbers(editor, event.target.checked)}
           />
-          Line numbers
+          {t('Line numbers')}
         </label>
-        <button type="submit">Apply</button>
-        <button type="button" onClick={closePanel}>Cancel</button>
+        <button type="submit">{t('Apply')}</button>
+        <button type="button" onClick={closePanel}>{t('Cancel')}</button>
       </form>}
       {panel === 'table' && tableSelected && <form {...panelProps('table')} className="fountain-toolbar__popover is-table-tools" onSubmit={(event) => event.preventDefault()}>
         <div className="fountain-toolbar__table-heading">
-          <strong>Table options</strong>
-          <p className="fountain-toolbar__hint">Changes apply to the cell containing the cursor. Select adjacent cells with Shift-click before merging.</p>
+          <strong>{t('Table options')}</strong>
+          <p className="fountain-toolbar__hint">{t('Changes apply to the cell containing the cursor. Select adjacent cells with Shift-click before merging.')}</p>
         </div>
-        {activeTable?.table.type.spec.attrs?.dir && <fieldset><legend>Reading direction</legend>
-          <label>Table reading direction <select aria-label="Table reading direction" value={String(activeTable.table.attrs.dir ?? '')} disabled={!editor.editable}
+        {activeTable?.table.type.spec.attrs?.dir && <fieldset><legend>{t('Reading direction')}</legend>
+          <label>{t('Table reading direction')} <select aria-label={t('Table reading direction')} value={String(activeTable.table.attrs.dir ?? '')} disabled={!editor.editable}
             onChange={(event) => setNodeAttributes(editor, activeTable.tablePath, { dir: event.target.value || undefined })}>
-            <option value="">Inherit</option><option value="ltr">Left to right</option><option value="rtl">Right to left</option><option value="auto">Automatic</option>
+            <option value="">{t('Inherit')}</option><option value="ltr">{t('Left to right')}</option><option value="rtl">{t('Right to left')}</option><option value="auto">{t('Automatic')}</option>
           </select></label>
-          <p className="fountain-toolbar__hint">Changes column layout and inherited text direction. Explicit cell and paragraph overrides remain unchanged.</p>
+          <p className="fountain-toolbar__hint">{t('Changes column layout and inherited text direction. Explicit cell and paragraph overrides remain unchanged.')}</p>
         </fieldset>}
-        <fieldset><legend>Selection</legend>
+        <fieldset><legend>{t('Selection')}</legend>
           {menuTool('select-row', 'Select row', () => selectTableRow(editor), { disabled: !activeTable })}
           {menuTool('select-column', 'Select column', () => selectTableColumn(editor), { disabled: !activeTable })}
           {menuTool('merge-cells', 'Merge selected cells', () => mergeTableCells(editor), { disabled: !(editor.state.selection instanceof CellSelection) || editor.state.selection.cellPaths.length < 2 })}
           {menuTool('split-cell', 'Split merged cell', () => splitTableCell(editor), { disabled: !activeTable || (activeTable.cell.colspan === 1 && activeTable.cell.rowspan === 1) })}
         </fieldset>
-        <fieldset><legend>Rows</legend>
+        <fieldset><legend>{t('Rows')}</legend>
           {menuTool('add-table-row-above', 'Add row above', () => addTableRow(editor, 'before'), { disabled: !activeTable })}
           {menuTool('add-table-row-below', 'Add row below', () => addTableRow(editor, 'after'), { disabled: !activeTable })}
           {menuTool('delete-table-row', 'Delete current row', () => deleteTableRow(editor), { disabled: !activeTable })}
           {menuTool('toggle-header-row', 'Make/unmake header row', () => toggleTableHeaderRow(editor), { disabled: !activeTable })}
           {menuTool('toggle-row-repeat-header', 'Repeat row on pages', toggleRowRepetition, { disabled: !activeRow?.type.spec.attrs?.repeatHeader, active: rowRepeats })}
-          <p className="fountain-toolbar__hint">Only consecutive repeating rows at the top can repeat. A rowspan crossing into body rows prevents safe repeated copies. This does not change cell colour or header roles.</p>
+          <p className="fountain-toolbar__hint">{t('Only consecutive repeating rows at the top can repeat. A rowspan crossing into body rows prevents safe repeated copies. This does not change cell colour or header roles.')}</p>
         </fieldset>
-        <fieldset><legend>Columns</legend>
+        <fieldset><legend>{t('Columns')}</legend>
           {menuTool('add-table-column-left', 'Add column left', () => addTableColumnOnSide(editor, 'left'), { disabled: !activeTable || !tableDirection })}
           {menuTool('add-table-column-right', 'Add column right', () => addTableColumnOnSide(editor, 'right'), { disabled: !activeTable || !tableDirection })}
-          {!tableDirection && <p className="fountain-toolbar__hint">Left/right insertion needs a mounted editor table. If multiple views have different layouts, focus the intended editor first.</p>}
+          {!tableDirection && <p className="fountain-toolbar__hint">{t('Left/right insertion needs a mounted editor table. If multiple views have different layouts, focus the intended editor first.')}</p>}
           {menuTool('delete-table-column', 'Delete current column', () => deleteTableColumn(editor), { disabled: !activeTable })}
           {menuTool('toggle-header-column', 'Make/unmake header column', () => toggleTableHeaderColumn(editor), { disabled: !activeTable })}
         </fieldset>
-        <fieldset><legend>Cell</legend>
+        <fieldset><legend>{t('Cell')}</legend>
           {menuTool('toggle-header-cell', 'Make/unmake this cell a header', () => toggleTableHeaderCell(editor), { disabled: !activeTable })}
-          <label>Column width <input aria-label="Table column width" required type="number" min="40" max="2000" step="1" value={tableWidth} onChange={(event) => setTableWidth(event.target.value)} /></label>
+          <label>{t('Column width')} <input aria-label={t('Table column width')} required type="number" min="40" max="2000" step="1" value={tableWidth} onChange={(event) => setTableWidth(event.target.value)} /></label>
           {menuTool('column-width', 'Apply width', () => resizeTableColumn(editor, Number(tableWidth)), { disabled: !activeTable })}
         </fieldset>
         <div className="fountain-toolbar__table-footer">
           {menuTool('delete-table', 'Delete entire table', () => { deleteTable(editor); closePanel(); }, { danger: true })}
-          <button type="button" onClick={closePanel}>Close</button>
+          <button type="button" onClick={closePanel}>{t('Close')}</button>
         </div>
       </form>}
       {panel === 'insert-table' && <form {...panelProps('insert-table')} className="fountain-toolbar__popover is-table" onSubmit={(event) => {
         event.preventDefault();
         if (insertTable(editor, { rows: Number(tableRows), columns: Number(tableColumns), headerRow: true })) closePanel();
       }}>
-        <strong>Insert table</strong>
-        <label>Rows <input aria-label="Table rows" required type="number" min="1" max="50" step="1" value={tableRows} onChange={(event) => setTableRows(event.target.value)} /></label>
-        <label>Columns <input aria-label="Table columns" required type="number" min="1" max="20" step="1" value={tableColumns} onChange={(event) => setTableColumns(event.target.value)} /></label>
-        <button type="submit">Insert</button>
-        <button type="button" onClick={closePanel}>Cancel</button>
+        <strong>{t('Insert table')}</strong>
+        <label>{t('Rows')} <input aria-label={t('Table rows')} required type="number" min="1" max="50" step="1" value={tableRows} onChange={(event) => setTableRows(event.target.value)} /></label>
+        <label>{t('Columns')} <input aria-label={t('Table columns')} required type="number" min="1" max="20" step="1" value={tableColumns} onChange={(event) => setTableColumns(event.target.value)} /></label>
+        <button type="submit">{t('Insert')}</button>
+        <button type="button" onClick={closePanel}>{t('Cancel')}</button>
       </form>}
       {panel === 'search' && <form {...panelProps('search')} className="fountain-toolbar__popover is-search" onSubmit={(event) => { event.preventDefault(); selectNextMatch(editor, query); }}>
-        <strong>{query ? `${findText(state?.doc ?? editor.state.doc, query).length} matches` : 'Find in document'}</strong>
-        <input aria-label="Find text" required placeholder="Find" value={query} onChange={(event) => setQuery(event.target.value)} />
-        <input aria-label="Replacement text" placeholder="Replace with" value={replacement} onChange={(event) => setReplacement(event.target.value)} />
-        <button type="submit">Find next</button>
-        <button type="button" onClick={() => replaceAllText(editor, query, replacement)}>Replace all</button>
-        <button type="button" onClick={closePanel}>Close</button>
+        <strong>{query ? t('{count} matches', { count: findText(state?.doc ?? editor.state.doc, query).length }) : t('Find in document')}</strong>
+        <input aria-label={t('Find text')} required placeholder={t('Find')} value={query} onChange={(event) => setQuery(event.target.value)} />
+        <input aria-label={t('Replacement text')} placeholder={t('Replace with')} value={replacement} onChange={(event) => setReplacement(event.target.value)} />
+        <button type="submit">{t('Find next')}</button>
+        <button type="button" onClick={() => replaceAllText(editor, query, replacement)}>{t('Replace all')}</button>
+        <button type="button" onClick={closePanel}>{t('Close')}</button>
       </form>}
-      <ClipboardHistoryMenu editor={editor} />
+      <ClipboardHistoryMenu editor={editor} translate={translate} lang={lang} />
     </div>
   );
 }
