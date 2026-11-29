@@ -22,6 +22,17 @@ Open the local address printed in the terminal. The server binds to `127.0.0.1`.
 
 The template and final document have different file structures. The template envelope contains ordered protected prose, field definitions and references. The final document uses ordinary Fountain heading, paragraph and text nodes. Text fields allow one line up to 4,000 characters. Rich fields allow 128 paragraphs and 16,000 characters with bold and italic marks. The server validates submitted content before publication.
 
+## Edit an answer in more than one place
+
+In a **Repeated answer** block, choose its source field and enable **Allow
+editing at this location**. Either location updates the same answer, including
+any read-only repetitions and inline previews. Rich-text locations share one
+Fountain editor and undo history. Single-line locations use native text inputs.
+
+Older repeats open as read-only previews. The editing option is saved with the
+template and copied to future invitations. Drafts store one value per field,
+and the completed document shows that value at each placement.
+
 ## Compare answers before submission
 
 Under **Answer rules**, choose **Add answer rule**. Select two single-line fields and a comparison. For example, compare **Study end** with **Study start** using **Date on or after**. Respondents see the required date format beside each field. When a submission fails, the workspace focuses the answer that needs correction.

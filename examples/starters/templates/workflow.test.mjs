@@ -195,7 +195,10 @@ test('published revisions, protected prose, private rich drafts, bindings and du
   try {
     await start();
     const template = initialTemplate();
-    template.blocks.push({ type: 'reference', key: 'findings' });
+    template.blocks.push({ type: 'reference', key: 'findings', editable: true });
+    const invalid = structuredClone(template);
+    invalid.blocks.at(-1).editable = 'yes';
+    await send('templates', 'POST', null, invalid, 422);
     const author = await send('templates', 'POST', null, template),
       path = 'templates/' + author.id;
     const invite = () => send(path + '/invite', 'POST', author.key, { revision: 1 });
@@ -207,13 +210,15 @@ test('published revisions, protected prose, private rich drafts, bindings and du
     await send(response, 'GET', other.key, undefined, 404);
     await send(response, 'GET', second.key, undefined, 404);
     await send(response, 'GET', author.key, undefined, 404);
-    const revised = { ...template, title: 'Revised protocol' };
+    const revised = structuredClone(template);
+    revised.title = 'Revised protocol';
+    revised.blocks.at(-1).editable = false;
     await send(path, 'PUT', author.key, { revision: 1, template: revised });
     await send(path, 'PUT', author.key, { revision: 1, template }, 409);
     await send(path + '/invite', 'POST', author.key, { revision: 1 }, 409);
     await send(path + '/invite', 'POST', author.key, { revision: 2, label: 'x'.repeat(121) }, 422);
     const newer = await send(path + '/invite', 'POST', author.key, { revision: 2, label: 'North lab' });
-    assert.equal((await send('responses/' + newer.id, 'GET', newer.key)).template.title, revised.title);
+    assert.deepEqual((await send('responses/' + newer.id, 'GET', newer.key)).template, revised);
     const invitation = 'responses/' + newer.id;
     await send(invitation, 'PUT', newer.key, { revision: 1, answers: { study: 'Private draft' } });
     const issued = await send(path, 'GET', author.key);
@@ -256,7 +261,7 @@ test('published revisions, protected prose, private rich drafts, bindings and du
     await start();
     let saved = await send(response, 'GET', first.key);
     assert.deepEqual(saved.answers, draft);
-    assert.equal(saved.template.title, template.title);
+    assert.deepEqual(saved.template, template);
     await send(response + '/submit', 'POST', first.key, { revision: 2, answers: draft });
     await send(response, 'PUT', first.key, { revision: 3, answers: {} }, 409);
     await stop();

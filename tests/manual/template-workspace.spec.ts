@@ -124,6 +124,77 @@ test('an author issues a template and reads a separate respondent’s completed 
   }
 });
 
+test('edits a shared answer at either location and submits it once', async ({ page, browser }, info) => {
+  await page.goto('http://127.0.0.1:4203/');
+  await page.getByRole('button', { name: 'Create template', exact: true }).click();
+  const repeat = page.getByRole('button', { name: 'Repeat an answer', exact: true });
+  const repeated = page.getByRole('heading', { name: 'Repeated answer', exact: true }).locator('..');
+  await repeat.click();
+  await repeated.nth(0).getByRole('checkbox', { name: 'Allow editing at this location' }).check();
+  await repeat.click();
+  const richRepeat = repeated.nth(1);
+  await richRepeat.getByRole('combobox', { name: 'Repeat field' }).selectOption('findings');
+  await richRepeat.getByRole('checkbox', { name: 'Allow editing at this location' }).check();
+  await richRepeat.getByRole('button', { name: 'Move up' }).click();
+  await repeated.nth(0).getByRole('button', { name: 'Move up' }).click();
+  await page.getByRole('button', { name: 'Save template', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Template saved.');
+  await page.getByRole('button', { name: 'Create respondent link' }).click();
+  const address = await page.getByRole('link', { name: 'Open response' }).getAttribute('href');
+  expect(address).toBeTruthy();
+
+  const respondent = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const other = await respondent.newPage();
+    await other.goto(address!);
+    const title = other.getByRole('textbox', { name: 'Study title (required)', exact: true });
+    const titlePeer = other.getByRole('textbox', { name: 'Study title (repeated answer)', exact: true });
+    const findings = other.getByRole('textbox', { name: 'Findings (required)', exact: true });
+    const findingsPeer = other.getByRole('textbox', { name: 'Findings (repeated answer)', exact: true });
+    await expect(title).toHaveValue('');
+    await expect(titlePeer).toHaveValue('');
+    await titlePeer.fill('Run 21');
+    await expect(title).toHaveValue('Run 21');
+    await title.fill('Run 22');
+    await expect(titlePeer).toHaveValue('Run 22');
+    await findingsPeer.click();
+    await other.keyboard.type('Stable result');
+    await expect(findings).toHaveText('Stable result');
+    await findings.click();
+    await findings.press('End');
+    for (let i = 0; i < 6; i++) await findings.press('Shift+ArrowLeft');
+    const primary = other.locator('section.card').filter({ has: findings });
+    const peer = other.locator('section.card').filter({ has: findingsPeer });
+    await primary.getByRole('button', { name: 'Bold', exact: true }).click();
+    await expect(findingsPeer.locator('strong')).toHaveText('result');
+    await peer.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(findings.locator('strong')).toHaveCount(0);
+    await expect(findingsPeer.locator('strong')).toHaveCount(0);
+    await peer.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(findingsPeer.locator('strong')).toHaveText('result');
+    await expect(findings.locator('strong')).toHaveText('result');
+    await other.getByRole('button', { name: 'Save draft', exact: true }).click();
+    await expect(other.getByRole('status')).toHaveText('Draft saved.');
+    await other.reload();
+    await expect(titlePeer).toHaveValue('Run 22');
+    await expect(findingsPeer.locator('strong')).toHaveText('result');
+    await expect(findings.locator('strong')).toHaveText('result');
+    await other.screenshot({ path: info.outputPath('editable-repeated-answers.png'), fullPage: true });
+    await other.getByRole('button', { name: 'Submit response' }).click();
+    await expect(other.getByRole('status')).toHaveText('Response submitted.');
+    const completed = other.getByRole('textbox', { name: 'Completed document' });
+    await expect(completed).not.toBeEditable();
+    await expect(completed.locator('strong')).toHaveText(['result', 'result']);
+    await page.getByRole('button', { name: 'Refresh submissions' }).click();
+    await page.getByRole('button', { name: /Read submission 1/ }).click();
+    const review = page.getByRole('textbox', { name: 'Completed document' });
+    await expect(review.getByText('Run 22', { exact: true })).toHaveCount(2);
+    await expect(review.locator('strong')).toHaveText(['result', 'result']);
+  } finally {
+    await respondent.close();
+  }
+});
+
 test('revoking an open draft blocks further writes while a separate invitation still works', async ({
   page,
   browser,

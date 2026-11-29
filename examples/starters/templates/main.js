@@ -74,11 +74,11 @@ function input(parent, label, value, set, choices) {
   parent.append(l);
   return c;
 }
-function rich(parent, label, content, onUpdate, fields) {
+function rich(parent, label, content, onUpdate, { fields, sharedEditor } = {}) {
   const card = el('div', undefined, onUpdate ? 'rich' : 'reader'),
     mount = el('div');
   parent.append(card);
-  const editor = createEditor({
+  const editor = sharedEditor ?? createEditor({
     schema: schemaSpec,
     content,
     editable: !!onUpdate,
@@ -137,7 +137,7 @@ function rich(parent, label, content, onUpdate, fields) {
   const view = new EditorView(mount, editor, { ariaLabel: label });
   views.push(() => {
     view.destroy();
-    editor.destroy();
+    if (!sharedEditor) editor.destroy();
   });
   return editor;
 }
@@ -369,7 +369,7 @@ function author() {
       b.type === 'field' ? 'Response field' : b.type === 'prose' ? 'Fixed instructions' : 'Repeated answer',
     );
     if (b.type === 'prose')
-      rich(card, 'Instructions ' + (i + 1), b.document, (v) => (b.document = v), fields);
+      rich(card, 'Instructions ' + (i + 1), b.document, (v) => (b.document = v), { fields });
     if (b.type === 'field') {
       const r = row(card);
       input(r, 'Field label', b.label, (v) => (b.label = v)).addEventListener('change', ruleEditor.refreshFields);
@@ -446,6 +446,16 @@ function author() {
         fields().map((f) => [f.key, f.label]),
       );
       select.dataset.reference = '';
+      const label = el('label', undefined, 'check'),
+        editable = el('input');
+      editable.type = 'checkbox';
+      editable.checked = b.editable === true;
+      editable.addEventListener('change', () => {
+        b.editable = editable.checked;
+        markDirty();
+      });
+      label.append(editable, ' Allow editing at this location');
+      card.append(label);
     }
     const controls = row(card, 'row actions');
     for (const [name, delta] of [
@@ -626,8 +636,11 @@ function respondent() {
     return;
   }
   root.append(el('h1', template.title));
+  const fields = new Map(template.blocks.filter((b) => b.type === 'field').map((b) => [b.key, b]));
   const mirrors = new Map(),
-    inlinePreviews = new Map();
+    inlinePreviews = new Map(),
+    textControls = new Map(),
+    answerEditors = new Map();
   function refresh(key) {
     for (const invalid of root.querySelectorAll('[aria-invalid="true"]')) {
       const invalidKey = invalid.id.slice('answer-'.length);
@@ -637,11 +650,14 @@ function respondent() {
         document.getElementById('error-' + invalidKey).textContent = '';
       }
     }
+    const value = answers[key] ?? '';
+    for (const control of textControls.get(key) ?? []) {
+      if (control.value !== value) control.value = value;
+    }
     for (const update of inlinePreviews.get(key) ?? []) update();
     for (const target of mirrors.get(key) ?? []) {
-      const val = answers[key];
       target.replaceChildren();
-      const paragraphs = typeof val === 'string' ? [{ content: [{ text: val }] }] : (val?.content ?? []);
+      const paragraphs = typeof value === 'string' ? [{ content: [{ text: value }] }] : (value?.content ?? []);
       for (const p of paragraphs) {
         const block = el('p');
         for (const run of p.content ?? []) {
@@ -657,6 +673,23 @@ function respondent() {
       }
       if (!target.textContent) target.textContent = 'Awaiting answer';
     }
+  }
+  function answer(card, field, label) {
+    const { key, kind } = field;
+    const set = (value) => {
+      answers[key] = value;
+      refresh(key);
+    };
+    if (kind === 'rich') {
+      const sharedEditor = answerEditors.get(key);
+      const editor = rich(card, label, answers[key] ?? documentOf(), set, { sharedEditor });
+      answerEditors.set(key, editor);
+      return;
+    }
+    const control = input(card, label, answers[key] ?? '', set);
+    if (!textControls.has(key)) textControls.set(key, []);
+    textControls.get(key).push(control);
+    return control;
   }
   for (const b of template.blocks) {
     if (b.type === 'prose') {
@@ -680,10 +713,12 @@ function respondent() {
       continue;
     }
     if (b.type === 'reference') {
-      const target = box(
-        root,
-        'Repeated answer · ' + template.blocks.find((f) => f.type === 'field' && f.key === b.key).label,
-      );
+      const field = fields.get(b.key);
+      const target = box(root, 'Repeated answer · ' + field.label);
+      if (b.editable) {
+        answer(target, field, field.label + ' (repeated answer)');
+        continue;
+      }
       const output = row(target, 'reader');
       if (!mirrors.has(b.key)) mirrors.set(b.key, []);
       mirrors.get(b.key).push(output);
@@ -692,21 +727,17 @@ function respondent() {
     }
     const card = box(root),
       label = b.label + (b.required ? ' (required)' : '');
-    const set = (v) => {
-      answers[b.key] = v;
-      refresh(b.key);
-    };
     if (b.kind === 'rich') {
       card.append(el('h2', label));
-      rich(card, label, answers[b.key] ?? documentOf(), set);
+      answer(card, b, label);
     } else {
-      const control = input(card, label, answers[b.key] ?? '', set);
+      const control = answer(card, b, label);
       control.id = 'answer-' + b.key;
       const notes = el('div');
       notes.id = 'hint-' + b.key;
       for (const rule of template.rules ?? []) {
         if (rule.field === b.key) {
-          const other = template.blocks.find((block) => block.type === 'field' && block.key === rule.other);
+          const other = fields.get(rule.other);
           const hint = comparisonLabels[rule.operator] + ' “' + other.label + '”.';
           notes.append(el('p', hint, 'small'));
         }
