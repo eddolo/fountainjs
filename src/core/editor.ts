@@ -96,6 +96,7 @@ export class Editor {
       return true;
     }
     const oldState = this.currentState;
+    for (const plugin of oldState.plugins) transaction = plugin.spec.prepareTransaction?.(transaction, oldState) ?? transaction;
     if (oldState.plugins.some((plugin) => plugin.spec.filterTransaction?.(transaction, oldState) === false)) return false;
     this.currentState = this.currentState.apply(transaction);
     const applied: Transaction[] = [transaction];

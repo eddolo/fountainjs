@@ -91,8 +91,11 @@ contains one tracked split and one tracked join between ordinary adjacent body
 paragraphs. The panel offers one decision per boundary, and accepting or
 rejecting it keeps text edited later on either side. DOCX writes the decision
 as a native paragraph-mark revision. The same decisions can travel to ODT
-when both paragraphs have compatible layout. Numbering, section changes,
-and consecutive or overlapping boundary decisions require a separate profile.
+when both paragraphs have compatible layout. Consecutive ordinary boundaries
+are written with distinct revision IDs. Fountain keyboard joins and rejected
+splits retain the left paragraph’s styling. Resolve differently styled
+authored boundaries before exporting them to DOCX. Numbered item boundaries,
+section changes and overlapping structural decisions require a separate profile.
 [WordprocessingML paragraph-mark deletion](https://learn.microsoft.com/en-us/office/open-xml/word/how-to-accept-all-revisions-in-a-word-processing-document).
 
 ### Formatting decisions

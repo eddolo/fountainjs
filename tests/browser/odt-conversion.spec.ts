@@ -252,6 +252,53 @@ test('reviews Writer suggestions in a list and table and reopens both office exp
   }
 });
 
+test('authors and exports adjacent paragraph review decisions from the keyboard', async ({ page }, info) => {
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles(resolve('tests/fixtures/native-odt/paragraph-review-draft.odt'));
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: paragraph-review-draft.odt', exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  const review = workspace.getByRole('region', { name: 'Review suggested edits', exact: true });
+  const paragraphs = editor.locator('p');
+  await review.getByRole('checkbox', { name: 'Track my edits' }).check();
+  await editor.getByText('Alpha Beta', { exact: true }).click();
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 6; i += 1) await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await expect(review.getByText('Paragraph split', { exact: true })).toHaveCount(2);
+  await page.keyboard.insertText('Reviewed ');
+  await expect(paragraphs.nth(2)).toHaveText('Reviewed Beta');
+  await expect(paragraphs.nth(1)).toHaveText('');
+  await review.getByRole('listitem').filter({ hasText: 'Reviewed' }).getByRole('button', { name: 'Accept', exact: true }).click();
+
+  for (const line of ['Keep the log.', 'Close the record.']) {
+    await editor.getByText(line, { exact: true }).click();
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Backspace');
+  }
+  await expect(review.getByText('4 open suggestions')).toBeVisible();
+  await expect(review.getByText('Paragraph join', { exact: true })).toHaveCount(2);
+  const pending = ['Alpha', '', 'Reviewed Beta', 'Archive the labels.', 'Keep the log.', 'Close the record.'];
+  await expect(paragraphs).toHaveText(pending);
+  await review.getByRole('listitem').filter({ hasText: 'Paragraph join' }).first().getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect(paragraphs).toHaveText(['Alpha', '', 'Reviewed Beta', 'Archive the labels. Keep the log.', 'Close the record.']);
+  await expect(review.getByText('3 open suggestions')).toBeVisible();
+  await workspace.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(paragraphs).toHaveText(pending);
+  await expect(review.getByText('4 open suggestions')).toBeVisible();
+  await review.screenshot({ path: info.outputPath('authored-boundaries-review.png') });
+
+  for (const format of ['docx', 'odt']) {
+    await workspace.getByLabel('Export format').selectOption(format);
+    const download = page.waitForEvent('download');
+    await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+    await (await download).saveAs(info.outputPath(`authored-boundaries.${format}`));
+    const preview = workspace.getByRole('textbox', { name: 'Reopened export preview' });
+    await expect(preview.locator('p')).toHaveText(pending);
+    await preview.screenshot({ path: info.outputPath(`authored-boundaries-${format}.png`) });
+  }
+});
+
 for (const [format, source] of [['odt', 'Writer'], ['docx', 'Word']] as const) {
   test(`reviews paragraph splits and joins from ${source} after converting to the other format`, async ({ page }, info) => {
     await page.goto('/conversion-lab.html');

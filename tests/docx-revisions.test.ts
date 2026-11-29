@@ -2,11 +2,11 @@
 import { readFileSync } from 'node:fs';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
-import { Schema, StarterKit } from 'fountainjs-editor';
+import { Schema, StarterKit, createEditor, deleteBackward, selectText, splitBlock } from 'fountainjs-editor';
 import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { exportODT, importODT } from 'fountainjs-editor/odt';
-import { findTrackedSuggestions, resolveTrackedDocument, resolveTrackedSuggestion } from 'fountainjs-editor/tracked-changes';
-import { labSchema } from '../examples/react-app/src/conversion-lab';
+import { findTrackedSuggestions, resolveTrackedDocument, resolveTrackedSuggestion, toggleTrackedChanges } from 'fountainjs-editor/tracked-changes';
+import { labKit, labSchema } from '../examples/react-app/src/conversion-lab';
 
 const source = () => readFileSync(new URL('./fixtures/native-docx/sample-revisions.docx', import.meta.url));
 const formattingSource = () => readFileSync(new URL('./fixtures/native-docx/format-review.docx', import.meta.url));
@@ -17,6 +17,33 @@ function withBody(content: string) {
 }
 
 describe('native Word tracked text changes', () => {
+  it('exports adjacent keyboard-authored splits and joins as distinct native decisions', () => {
+    const lines = ['Alpha Beta', 'Archive the labels. ', 'Keep the log. ', 'Close the record.'];
+    const editor = createEditor({ schema: labKit.schema, plugins: labKit.plugins, content: {
+      type: 'doc', content: lines.map(text => ({ type: 'paragraph', content: [{ type: 'text', text }] })),
+    } });
+    toggleTrackedChanges(editor, true);
+    selectText(editor, [0, 0], 6);
+    expect(splitBlock(editor)).toBe(true);
+    expect(splitBlock(editor)).toBe(true);
+    selectText(editor, [4, 0], 0);
+    expect(deleteBackward(editor)).toBe(true);
+    selectText(editor, [5, 0], 0);
+    expect(deleteBackward(editor)).toBe(true);
+    const document = editor.state.doc;
+    for (const copy of [document, importDOCX(exportDOCX(document).bytes, labSchema).document,
+      importODT(exportODT(document).bytes, labSchema).document]) {
+      const boundaries = findTrackedSuggestions(copy);
+      expect(boundaries.map(change => change.paragraphBoundary)).toEqual(['split', 'split', 'join', 'join']);
+      expect(resolveTrackedDocument(copy, 'accept').content.map(node => node.textContent))
+        .toEqual(['Alpha ', '', 'Beta', 'Archive the labels. Keep the log. Close the record.']);
+      expect(resolveTrackedDocument(copy, 'reject').content.map(node => node.textContent)).toEqual(lines);
+      const partiallyReviewed = resolveTrackedSuggestion(copy, boundaries[2]!.id, 'accept');
+      expect(findTrackedSuggestions(partiallyReviewed).map(change => change.paragraphBoundary)).toEqual(['split', 'split', 'join']);
+    }
+    editor.destroy();
+  });
+
   it.each(['docx', 'odt'] as const)('round trips the two native paragraph boundaries from %s as independent decisions', format => {
     const bytes = readFileSync(new URL(`./fixtures/native-${format}/paragraph-revisions.${format}`, import.meta.url));
     const result = format === 'docx' ? importDOCX(bytes, labSchema) : importODT(bytes, labSchema);

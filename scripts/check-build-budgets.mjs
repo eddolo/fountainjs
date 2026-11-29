@@ -92,7 +92,8 @@ const limits = Object.freeze({
   // Comment-local citation relationships bring CommonJS to 178,545 bytes.
   // Native Word line-break review and inherited outline handling measure 178,836 bytes.
   // Native Word paragraph-boundary review measures 180,057 bytes.
-  'dist/docx.cjs': 175.875 * kibibyte,
+  // Consecutive boundary review measures 180,197 bytes.
+  'dist/docx.cjs': 176.0625 * kibibyte,
   'dist/epub.js': 37.25 * kibibyte,
   'dist/epub.cjs': 33.5 * kibibyte,
   // Formatted Writer annotations measure 61,830 ESM and 56,840 CommonJS bytes.
@@ -100,8 +101,9 @@ const limits = Object.freeze({
   // Native list-item and table-cell revisions measure 63,123 / 57,664 bytes.
   // Native Writer line-break review measures 63,373 / 57,826 bytes.
   // Native Writer paragraph-boundary review measures 66,568 / 60,401 bytes.
-  'dist/odt.js': 65.0625 * kibibyte,
-  'dist/odt.cjs': 59.0625 * kibibyte,
+  // Consecutive boundary review measures 66,872 / 60,661 bytes.
+  'dist/odt.js': 65.375 * kibibyte,
+  'dist/odt.cjs': 59.3125 * kibibyte,
   // Complete strict HTML5 character-reference decoding is shared by Markdown
   // and the already bundled server HTML parser. Track that transitive cost
   // explicitly so entry-file sizes cannot hide it.
@@ -643,7 +645,8 @@ const limits = Object.freeze({
   // Native list-item and table-cell revisions total 1832.6 KiB.
   // Native and authored tracked line breaks total 1834.2 KiB.
   // Native paragraph boundaries total 1840.7 KiB.
-  'all ESM runtime code': 1840.875 * kibibyte,
+  // Keyboard paragraph review and consecutive boundaries total 1845.2 KiB.
+  'all ESM runtime code': 1845.375 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -814,7 +817,8 @@ const limits = Object.freeze({
   // Native list-item and table-cell revisions total 1606.6 KiB.
   // Native and authored tracked line breaks total 1608.0 KiB.
   // Native paragraph boundaries total 1613.2 KiB.
-  'all CommonJS runtime code': 1613.375 * kibibyte,
+  // Keyboard paragraph review and consecutive boundaries total 1618.1 KiB.
+  'all CommonJS runtime code': 1618.375 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

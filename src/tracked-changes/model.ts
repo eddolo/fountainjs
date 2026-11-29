@@ -12,6 +12,7 @@ import {
   type NodeJSON,
 } from '../core';
 import { nodeRangeAtPath, textPointToPosition } from '../core/transaction/mapping';
+import { joinTextBlockContent } from '../core/transaction/text-block-boundary';
 
 export const TRACKED_CHANGE_MARK = 'tracked_change';
 export const TRACKED_NODE_ATTRIBUTE = 'fountainTrackedChanges';
@@ -70,6 +71,7 @@ export interface TrackedChangeRecord {
   readonly reason?: string;
   readonly markChange?: TrackedMarkChange;
   readonly attributeChange?: TrackedAttributeChange;
+  readonly retainLeftParagraph?: true;
   readonly commentThreadId?: string;
 }
 
@@ -191,6 +193,8 @@ export function normalizeTrackedChange(value: TrackedChangeRecord): TrackedChang
   }
   if (value.component === 'markChange' && !value.markChange) throw new TypeError('Mark changes require before and after marks.');
   if (value.component === 'attributeChange' && !value.attributeChange) throw new TypeError('Attribute changes require before and after attributes.');
+  if (value.retainLeftParagraph !== undefined && (value.retainLeftParagraph !== true
+    || (value.component !== 'paragraphSplit' && value.component !== 'paragraphJoin'))) throw new TypeError('Invalid paragraph boundary ownership.');
   return Object.freeze({
     id: value.id,
     component: value.component,
@@ -198,6 +202,7 @@ export function normalizeTrackedChange(value: TrackedChangeRecord): TrackedChang
     createdAt: normalizeTimestamp(value.createdAt, 'creation'),
     updatedAt: normalizeTimestamp(value.updatedAt, 'update'),
     ...(value.reason ? { reason: value.reason } : {}),
+    ...(value.retainLeftParagraph ? { retainLeftParagraph: true } : {}),
     ...(value.markChange ? { markChange: Object.freeze({
       before: normalizeMarks(value.markChange.before, 'Tracked before-marks'),
       after: normalizeMarks(value.markChange.after, 'Tracked after-marks'),
@@ -247,11 +252,15 @@ function isParagraphBoundary(change: TrackedChangeRecord): boolean {
 /** A boundary references two real siblings. Their text stays live on both
  * sides of the decision, including edits made after the original suggestion. */
 export function trackParagraphBoundary(
-  left: Node, right: Node, base: TrackedChangeBase, join: boolean,
+  left: Node, right: Node, base: TrackedChangeBase, join: boolean, retainLeftParagraph?: true,
 ): readonly [Node, Node] {
   return [
-    withNodeChanges(left, [record(base, join ? 'paragraphJoin' : 'paragraphSplit')]),
-    withNodeChanges(right, [record(base, 'paragraphBoundaryEnd')]),
+    withNodeChanges(left.copy(ensureEditableContent(left, left.content)), [
+      ...trackedChangesOnNode(left), record(base, join ? 'paragraphJoin' : 'paragraphSplit', { retainLeftParagraph }),
+    ]),
+    withNodeChanges(right.copy(ensureEditableContent(right, right.content)), [
+      ...trackedChangesOnNode(right), record(base, 'paragraphBoundaryEnd'),
+    ]),
   ];
 }
 
@@ -562,13 +571,14 @@ function resolveNode(node: Node, suggestionId: string, decision: SuggestionDecis
   const content: Node[] = [];
   for (let index = 0; index < node.content.length; index += 1) {
     const child = node.content[index]!;
-    const boundary = child.attrs[TRACKED_NODE_ATTRIBUTE] && trackedChangesOnNode(child).find(change =>
+    const boundary = child.attrs[TRACKED_NODE_ATTRIBUTE] === undefined ? undefined : trackedChangesOnNode(child).find(change =>
       change.id === suggestionId && change.component === (decision === 'accept' ? 'paragraphJoin' : 'paragraphSplit'));
     if (boundary) {
       const left = resolveNode(child, suggestionId, decision)[0]!;
       const right = resolveNode(node.content[++index]!, suggestionId, decision)[0]!;
-      const merged = [...left.content, ...right.content].filter(inline => !inline.isText || inline.text);
-      content.push(right.copy(ensureEditableContent(right, merged)));
+      const owner = boundary.retainLeftParagraph ? left : right;
+      const { content: merged } = joinTextBlockContent(left, right);
+      content.push(withNodeChanges(owner.copy(merged), [...trackedChangesOnNode(left), ...trackedChangesOnNode(right)]));
     } else content.push(...resolveNode(child, suggestionId, decision));
   }
   return [withNodeChanges(node.copy(ensureEditableContent(node, content)), remaining, attrs)];
@@ -713,6 +723,13 @@ export function validateTrackedDocument(document: Node): void {
     const changes = node.isText
       ? node.marks.filter((mark) => mark.type.name === TRACKED_CHANGE_MARK).flatMap((mark) => normalizeTrackedChangeList(mark.attrs.changes))
       : node.attrs[TRACKED_NODE_ATTRIBUTE] === undefined ? [] : normalizeTrackedChangeList(node.attrs[TRACKED_NODE_ATTRIBUTE]);
+    const boundaries = changes.filter(isParagraphBoundary);
+    if (boundaries.length) {
+      const endsHere = boundaries.filter(change => change.component === 'paragraphBoundaryEnd').length;
+      if (!parent || node.type.name !== 'paragraph' || changes.length !== boundaries.length || endsHere > 1 || boundaries.length - endsHere > 1) {
+        throw new Error('A paragraph can carry one boundary on each edge.');
+      }
+    }
     changes.forEach((change) => {
       count += 1;
       const previous = seen.get(change.id);
@@ -722,10 +739,10 @@ export function validateTrackedDocument(document: Node): void {
       seen.set(change.id, { userId: change.user.id, createdAt: change.createdAt, count: (previous?.count ?? 0) + 1 });
       if (isParagraphBoundary(change)) {
         const endpoints = change.component === 'paragraphBoundaryEnd' ? ends : starts;
-        if (!parent || node.type.name !== 'paragraph' || changes.length !== 1 || endpoints.has(change.id)) {
+        if (endpoints.has(change.id)) {
           throw new Error(`Invalid paragraph boundary for tracked suggestion ${change.id}.`);
         }
-        endpoints.set(change.id, { parent, index: path.at(-1)! });
+        endpoints.set(change.id, { parent: parent!, index: path.at(-1)! });
       }
     });
   });

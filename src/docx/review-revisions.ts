@@ -1,7 +1,7 @@
 import { reviewDate } from '../comments/native-review';
 import type { Mark, Node, Schema } from '../core/schema';
 import { normalizeTrackedChangeList, TRACKED_CHANGE_MARK, TRACKED_NODE_ATTRIBUTE, trackParagraphBoundary, validateTrackedDocument, type TrackedChangeBase, type TrackedChangeRecord, type TrackedChangesUser } from '../tracked-changes/model';
-import { nativeParagraphRevision, nativeRevisionDateMissing, nativeRevisionIsDeletion, nativeTextRevision, renderNativeRevisionRuns } from '../tracked-changes/native-text';
+import { nativeParagraphRevision, nativeRevisionDateMissing, nativeRevisionIsDeletion, nativeTextRevision, renderNativeRevisionRuns, sameParagraphPresentation } from '../tracked-changes/native-text';
 import type { DOCXIssue } from './index';
 import { xmlEscape } from './opc';
 import { expandedXMLName, qualifiedWordAttribute as wordAttr } from './xml-names';
@@ -182,9 +182,9 @@ export function readWordTextRevisions(schema: Schema, issues: DOCXIssue[]) {
     hasUnsupportedStructure(body: XMLElement) { return hasWordStructuralRevisions(body, covered); },
     boundary(previous: XMLElement, next: XMLElement, left: Node, right: Node, path: readonly number[]): readonly [Node, Node] | undefined {
       if (!schema.marks[TRACKED_CHANGE_MARK] || word(previous) !== 'p' || word(next) !== 'p' || left.type.name !== 'paragraph'
-        || left.type !== right.type || left.attrs[TRACKED_NODE_ATTRIBUTE] || right.attrs[TRACKED_NODE_ATTRIBUTE]) return;
+        || left.type !== right.type || right.attrs[TRACKED_NODE_ATTRIBUTE]) return;
       const [marker, extra] = paragraphMarkRevisions(previous);
-      if (!marker || extra || !['ins', 'del'].includes(word(marker)) || children(marker).length || paragraphMarkRevisions(next).length
+      if (!marker || extra || !['ins', 'del'].includes(word(marker)) || children(marker).length
         || [previous, next].some(paragraph => children(paragraph).some(properties => word(properties) === 'pPr'
           && children(properties).some(property => ['sectPr', 'pPrChange', 'numPr'].includes(word(property)))))) return;
       const metadata = base(marker, path);
@@ -249,7 +249,12 @@ export function writeWordRevisions(document: Node, issues: DOCXIssue[]) {
     const boundary = nativeParagraphRevision(node);
     if (boundary) {
       if (path.length !== 1) unsupported();
-      if (boundary.component !== 'paragraphBoundaryEnd') paragraphRecords.set(path[0]!, boundary);
+      if (boundary.component !== 'paragraphBoundaryEnd') {
+        if (boundary.retainLeftParagraph && !sameParagraphPresentation(node, document.child(path[0]! + 1))) {
+          throw new Error('Review a paragraph boundary with different paragraph styles or an attached page break before exporting to Word.');
+        }
+        paragraphRecords.set(path[0]!, boundary);
+      }
       return;
     }
     const rowChanges = node.type.name === 'table_row' ? node.attrs[TRACKED_NODE_ATTRIBUTE] : undefined;

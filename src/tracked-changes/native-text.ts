@@ -7,8 +7,9 @@ export function nativeRevisionDateMissing(user: TrackedChangesUser): boolean {
 
 export function nativeParagraphRevision(node: Node): TrackedChangeRecord | undefined {
   if (node.type.name !== 'paragraph' || node.attrs[TRACKED_NODE_ATTRIBUTE] === undefined) return;
-  const [record] = normalizeTrackedChangeList(node.attrs[TRACKED_NODE_ATTRIBUTE]);
-  if (record && ['paragraphSplit', 'paragraphJoin', 'paragraphBoundaryEnd'].includes(record.component)) return record;
+  const records = normalizeTrackedChangeList(node.attrs[TRACKED_NODE_ATTRIBUTE]);
+  return records.find(record => record.component === 'paragraphSplit' || record.component === 'paragraphJoin')
+    ?? records.find(record => record.component === 'paragraphBoundaryEnd');
 }
 
 export function sameParagraphPresentation(left: Node, right: Node): boolean {

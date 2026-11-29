@@ -192,7 +192,12 @@ conversion to DOCX. In LibreOffice, both exported files retained the pending
 decisions. Accepting or rejecting them reproduced the paragraph structure of
 the original, and text added in the browser survived both outcomes. The profile
 covers independent boundaries between ordinary body paragraphs with compatible
-layout. Resolve boundaries with different styles or attached page breaks before
+layout. Fountain writes a separate revision for each keyboard-authored split
+or join. LibreOffice may display consecutive empty splits by the same author
+as one insertion, including edits made in Writer itself. Both review outcomes
+preserve the paragraph structure. Importing an already grouped ODT insertion
+that spans multiple paragraph boundaries currently reports a projection.
+Resolve boundaries with different styles or attached page breaks before
 exporting to Writer.
 
 ## Format limits

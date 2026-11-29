@@ -10,9 +10,11 @@ import {
   composeExtensions,
   createEditor,
   deleteBackward,
+  deleteForward,
   insertHardBreak,
   insertText,
   selectText,
+  splitBlock,
   toggleMark,
   undo,
   type Editor,
@@ -59,6 +61,69 @@ function trackedEditor(content: readonly NodeJSON[] = [paragraph('Alpha')], idPr
 }
 
 describe('provider-independent tracked changes', () => {
+  it.each([0, 5, 10])('tracks one paragraph split at offset %i and lands in the new paragraph', offset => {
+    const original = 'Alpha Beta';
+    const editor = trackedEditor([paragraph(original)]);
+    selectText(editor, [0, 0], offset);
+    expect(splitBlock(editor)).toBe(true);
+    expect(editor.state.selection).toMatchObject({ path: [1, 0], from: 0, to: 0 });
+    const [split] = findTrackedSuggestions(editor.state.doc);
+    expect([split]).toMatchObject([{ type: 'structure', paragraphBoundary: 'split', fullText: '' }]);
+    expect(findTrackedSuggestions(editor.state.doc)).toHaveLength(1);
+    expect(split?.replacedText).toBeUndefined();
+
+    disableTrackedChanges(editor);
+    expect(insertText(editor, '!')).toBe(true);
+    expect(editor.getText()).toBe(original.slice(0, offset) + '\n!' + original.slice(offset));
+    expect(rejectTrackedSuggestion(editor, split!.id)).toBe(true);
+    expect(editor.getText()).toBe(original.slice(0, offset) + '!' + original.slice(offset));
+    editor.destroy();
+  });
+
+  it('keeps adjacent splits independent and withdraws your own boundary with Backspace', () => {
+    const editor = trackedEditor([paragraph('Alpha')]);
+    selectText(editor, [0, 0], 5);
+    expect(splitBlock(editor)).toBe(true);
+    expect(splitBlock(editor)).toBe(true);
+    expect(editor.state.selection).toMatchObject({ path: [2, 0], from: 0, to: 0 });
+    expect(editor.getText()).toBe('Alpha\n\n');
+    const [first, second] = findTrackedSuggestions(editor.state.doc);
+    expect(first?.paragraphBoundary).toBe('split');
+    expect(second?.paragraphBoundary).toBe('split');
+
+    expect(deleteBackward(editor)).toBe(true);
+    expect(findTrackedSuggestions(editor.state.doc).map(change => change.id)).toEqual([first!.id]);
+    expect(editor.state.selection).toMatchObject({ path: [1, 0], from: 0, to: 0 });
+    expect(splitBlock(editor)).toBe(true);
+    expect(rejectTrackedSuggestion(editor, first!.id)).toBe(true);
+    expect(editor.getText()).toBe('Alpha\n');
+    expect(findTrackedSuggestions(editor.state.doc)).toMatchObject([{ paragraphBoundary: 'split' }]);
+    expect(acceptAllTrackedSuggestions(editor)).toBe(true);
+    expect(editor.getText()).toBe('Alpha\n');
+    editor.destroy();
+  });
+
+  it.each(['backward', 'forward'] as const)('tracks a %s join at the shared edge and keeps the left paragraph attributes', direction => {
+    const editor = trackedEditor([paragraph('Alpha ', { align: 'center' }), paragraph('Beta')]);
+    if (direction === 'backward') {
+      selectText(editor, [1, 0], 0);
+      expect(deleteBackward(editor)).toBe(true);
+    } else {
+      selectText(editor, [0, 0], 6);
+      expect(deleteForward(editor)).toBe(true);
+    }
+    expect(editor.getText()).toBe('Alpha \nBeta');
+    expect(editor.state.selection).toMatchObject({ path: [0, 0], from: 6, to: 6 });
+    const [join] = findTrackedSuggestions(editor.state.doc);
+    expect(findTrackedSuggestions(editor.state.doc)).toHaveLength(1);
+    expect(join).toMatchObject({ type: 'structure', paragraphBoundary: 'join', fullText: '' });
+    expect(acceptTrackedSuggestion(editor, join!.id)).toBe(true);
+    expect(editor.getText()).toBe('Alpha Beta');
+    expect(editor.state.doc.child(0).attrs.align).toBe('center');
+    expect(findTrackedSuggestions(editor.state.doc)).toHaveLength(0);
+    editor.destroy();
+  });
+
   it.each([5, 10])('tracks just a manual break at offset %i and leaves the caret on the new line', offset => {
     const editor = trackedEditor([paragraph('Alpha Beta')]);
     selectText(editor, [0, 0], offset);
@@ -290,5 +355,20 @@ describe('provider-independent tracked changes', () => {
     expect(getTrackedChangesState(right)!.suggestions).toHaveLength(1);
     expect(getTrackedChangesState(right)!.suggestions[0]?.user.id).toBe('ada');
     expect(rightId).toBe(0);
+
+    selectText(left, [0, 0], 2);
+    expect(splitBlock(left)).toBe(true);
+    expect(splitBlock(left)).toBe(true);
+    expect(right.getJSON()).toEqual(left.getJSON());
+    const splits = getTrackedChangesState(right)!.suggestions.filter(change => change.paragraphBoundary === 'split');
+    expect(splits).toHaveLength(2);
+    expect(rejectTrackedSuggestion(right, splits[1]!.id)).toBe(true);
+    expect(left.getText()).toBe('Al\npha!');
+    expect(right.getJSON()).toEqual(left.getJSON());
+    expect(getTrackedChangesState(left)!.suggestions.filter(change => change.paragraphBoundary === 'split')).toHaveLength(1);
+    expect(rightId).toBe(0);
+    left.destroy();
+    right.destroy();
+    ydoc.destroy();
   });
 });

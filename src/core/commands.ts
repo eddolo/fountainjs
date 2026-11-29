@@ -21,6 +21,7 @@ import { ReplaceRangeStep } from './transaction/replace-range-step';
 import { SetBlockTypeStep } from './transaction/set-block-type-step';
 import { RestructureChildrenStep } from './transaction/restructure-children-step';
 import { SplitNodeStep } from './transaction/split-node-step';
+import { joinTextBlockContent, TEXT_BLOCK_JOIN_META } from './transaction/text-block-boundary';
 import { blockSelectionRange, selectedBlockPaths } from './block-range';
 import { nodeRangeAtPath, textPointToPosition } from './transaction/mapping';
 import { comparePaths, getNodeAtPath, getTextLeaves, getTextRangeSegments } from './transaction/path';
@@ -121,52 +122,6 @@ function deleteInlineSibling(editor: Editor, path: readonly number[], index: num
   const sibling = getNodeAtPath(editor.state.doc, parentPath).content[index];
   return Boolean(sibling?.type.isInline && !sibling.isText
     && replaceNodeSelection(editor, new NodeSelection(editor.state.doc, [...parentPath, index])));
-}
-
-interface JoinedTextBlockContent {
-  readonly content: readonly Node[];
-  readonly caretIndex: number;
-  readonly caretOffset: number;
-}
-
-/**
- * Joins two text blocks without retaining their empty caret sentinels as
- * additional visual lines. A single empty text node is kept at the exact
- * boundary only when neither adjacent inline node can own the caret.
- */
-function joinTextBlockContent(left: Node, right: Node): JoinedTextBlockContent {
-  const leftContent = [...left.content];
-  const rightContent = [...right.content];
-  let emptyBoundary: Node | undefined;
-  while (leftContent.at(-1)?.isText && (leftContent.at(-1)?.text?.length ?? 0) === 0) {
-    const removed = leftContent.pop();
-    emptyBoundary ??= removed;
-  }
-  while (rightContent[0]?.isText && (rightContent[0]?.text?.length ?? 0) === 0) {
-    const removed = rightContent.shift();
-    emptyBoundary ??= removed;
-  }
-
-  const boundaryIndex = leftContent.length;
-  const before = leftContent.at(-1);
-  const after = rightContent[0];
-  if (before?.isText) {
-    return {
-      content: [...leftContent, ...rightContent],
-      caretIndex: boundaryIndex - 1,
-      caretOffset: before.text?.length ?? 0,
-    };
-  }
-  if (after?.isText) {
-    return { content: [...leftContent, ...rightContent], caretIndex: boundaryIndex, caretOffset: 0 };
-  }
-
-  const caret = emptyBoundary ?? left.type.schema.text('');
-  return {
-    content: [...leftContent, caret, ...rightContent],
-    caretIndex: boundaryIndex,
-    caretOffset: 0,
-  };
 }
 
 function replaceCellSelection(editor: Editor, selection: CellSelection, text?: string): boolean {
@@ -1410,12 +1365,12 @@ export function joinBackward(editor: Editor): boolean {
   const transaction = state.createTransaction()
     .replaceNode(previousPath, [merged])
     .replaceNode(currentPath, [])
+    .setMeta(TEXT_BLOCK_JOIN_META, previousPath)
     .setSelection(Selection.cursor([
       ...previousPath,
       joined.caretIndex,
     ], joined.caretOffset));
-  editor.dispatch(transaction);
-  return true;
+  return editor.dispatch(transaction);
 }
 
 /** Joins the text block or list item after a collapsed cursor into its current block. */
@@ -1442,9 +1397,9 @@ export function joinForward(editor: Editor): boolean {
     const transaction = state.createTransaction()
       .replaceNode(blockPath, [block.copy(joined.content)])
       .replaceNode([...parentPath, blockIndex + 1], [])
+      .setMeta(TEXT_BLOCK_JOIN_META, blockPath)
       .setSelection(Selection.cursor([...blockPath, joined.caretIndex], joined.caretOffset));
-    editor.dispatch(transaction);
-    return true;
+    return editor.dispatch(transaction);
   }
 
   const itemPath = parentPath;

@@ -36,6 +36,7 @@ import {
   type TrackedSuggestion,
   type TrackedTextDiffHint,
 } from './model';
+import { paragraphEdit, prepareParagraphEdit, touchesPendingBoundary } from './paragraph-edit';
 
 export * from './model';
 
@@ -247,10 +248,23 @@ function createTrackedChangesExtensionWithKey(optionsValue: TrackedChangesOption
         user: options.user,
         hoveredSuggestionIds: [],
       }),
-      apply: (transaction, value, _oldState, newState) => {
+      apply: (transaction, value, oldState, newState) => {
         const patch = transaction.getMeta<StatePatch>(TRACKED_CHANGES_STATE_META);
+        // Temporary command-batch states can contain an unprepared split or join.
+        if (!patch && transaction.getMeta(TRACKED_CHANGES_INTERNAL_META) !== true
+          && touchesPendingBoundary(transaction, oldState.doc)) return value;
         return patch ? changeState(value, patch, newState.doc) : snapshot(newState.doc, value);
       },
+    },
+    prepareTransaction: (transaction, state) => {
+      if (transaction.getMeta(TRACKED_CHANGES_INTERNAL_META) === true || transaction.getMeta(COLLABORATION_REMOTE_META) === true
+        || transaction.getMeta('addToHistory') === false) return;
+      const edit = paragraphEdit(transaction);
+      const current = key.get(state);
+      const reason = transaction.getMeta<unknown>(TRACKED_CHANGES_REASON_META);
+      if (!edit || !current || (reason !== undefined && typeof reason !== 'string')) return;
+      return prepareParagraphEdit(transaction, state, edit, current.enabled ? current.user : undefined,
+        () => createBase(options, current.user, reason))?.setMeta(TRACKED_CHANGES_INTERNAL_META, true);
     },
     filterTransaction: (transaction, state) => {
       if (!transaction.docChanged) return true;

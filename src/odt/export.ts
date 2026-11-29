@@ -400,11 +400,11 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
       }
       const type = node.type.name;
       if (mainStory && type === 'paragraph') {
-        const boundary = revisions.boundary(node, children[index + 1], pageBreak, inline,
+        const boundary = revisions.boundary(children, index, pageBreak, inline,
           (value, paragraphNode) => paragraph(value, paragraphNode, false, indent));
         if (boundary !== undefined) {
-          body += boundary;
-          index += 1;
+          body += boundary.xml;
+          index = boundary.through;
           continue;
         }
       }

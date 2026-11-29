@@ -127,39 +127,58 @@ export function readRevisions(roots: readonly XMLElement[], body: XMLElement, sc
     if (revision.to && (!furthest?.to || revision.to.index > furthest.to.index)) furthest = revision;
   }
   const projectedWarning = () => warn('odt-revision-projected', 'Some Writer changes could not be reopened for review. The draft shows their current text and the original retains the pending revisions.');
-  const endpoints = new Map<XMLElement, Revision[]>();
-  for (const revision of candidates) {
-    if (!revision.boundary) continue;
-    for (const owner of [revision.from.owner!, ...(revision.to?.owner ? [revision.to.owner] : [])]) {
-      const list = endpoints.get(owner);
-      if (list) list.push(revision);
-      else endpoints.set(owner, [revision]);
-    }
-  }
-  for (const list of endpoints.values()) if (list.length > 1) list.forEach(revision => ambiguous.add(revision));
   if (orphanMarker || references.size || ambiguous.size) projectedWarning();
   const starts = new Map<XMLElement, Revision>();
   const ends = new Set<XMLElement>();
   const paragraphSegments = new Map<XMLElement, readonly XMLElement[]>();
   const paragraphMarkers = new Map<XMLElement, string>();
+  const outgoingSplits = new Map<XMLElement, Revision>();
+  const incomingSplits = new Map<XMLElement, Revision>();
+  const joins = new Map<XMLElement, Map<XMLElement, Revision>>();
+  let expectedBoundaries = 0;
   for (const revision of candidates) {
     if (ambiguous.has(revision)) continue;
     if (revision.boundary) {
-      let left = revision.from.owner!;
-      let right = revision.to?.owner!;
-      if (revision.boundary === 'join') {
-        const offset = left.children.indexOf(revision.from.node);
-        right = { ...left, children: left.children.slice(offset + 1) };
-        const first = { ...left, children: left.children.slice(0, offset) };
-        paragraphSegments.set(left, [first, right]);
-        left = first;
+      const owner = revision.from.owner!;
+      if (revision.boundary === 'split') {
+        outgoingSplits.set(owner, revision);
+        incomingSplits.set(revision.to!.owner!, revision);
+      } else {
+        let points = joins.get(owner);
+        if (!points) joins.set(owner, points = new Map());
+        points.set(revision.from.node, revision);
       }
-      paragraphMarkers.set(left, `${carrier}P${revision.index}L${carrier}`);
-      paragraphMarkers.set(right, `${carrier}P${revision.index}R${carrier}`);
+      expectedBoundaries++;
       continue;
     }
     starts.set(revision.from.node, revision);
     if (revision.to) ends.add(revision.to.node);
+  }
+  const marker = (revision: Revision | undefined, side: 'L' | 'R') => revision ? `${carrier}P${revision.index}${side}${carrier}` : '';
+  for (const paragraph of blocks) {
+    const incoming = incomingSplits.get(paragraph);
+    const outgoing = outgoingSplits.get(paragraph);
+    const points = joins.get(paragraph);
+    if (!points) {
+      if (incoming || outgoing) paragraphMarkers.set(paragraph, marker(incoming, 'R') + marker(outgoing, 'L'));
+      continue;
+    }
+    const segments: XMLElement[] = [];
+    let from = 0;
+    let previous = incoming;
+    for (const [index, child] of paragraph.children.entries()) {
+      const boundary = typeof child === 'string' ? undefined : points.get(child);
+      if (!boundary) continue;
+      const segment = { ...paragraph, children: paragraph.children.slice(from, index) };
+      segments.push(segment);
+      paragraphMarkers.set(segment, marker(previous, 'R') + marker(boundary, 'L'));
+      previous = boundary;
+      from = index + 1;
+    }
+    const last = { ...paragraph, children: paragraph.children.slice(from) };
+    segments.push(last);
+    paragraphMarkers.set(last, marker(previous, 'R') + marker(outgoing, 'L'));
+    paragraphSegments.set(paragraph, segments);
   }
   let active: Revision | undefined;
   return {
@@ -187,7 +206,7 @@ export function readRevisions(roots: readonly XMLElement[], body: XMLElement, sc
       if (!starts.size && !paragraphMarkers.size) return document;
       const pattern = new RegExp(`${carrier}(?:(\\d+)${carrier}([^${carrier}]*)|P(\\d+)([LR]))${carrier}`, 'gu');
       const emitted = new Set<number>();
-      const boundaries = new Map<Node, { id: number; side: string }>();
+      const boundaries = new Map<Node, { L?: number; R?: number }>();
       function rewrite(node: Node): Node[] {
         if (!node.isText) {
           const rewritten = node.content.flatMap(rewrite);
@@ -213,8 +232,11 @@ export function readRevisions(roots: readonly XMLElement[], body: XMLElement, sc
         let offset = 0;
         for (const match of raw.matchAll(pattern)) {
           if (match.index > offset) output.push(node.withText(raw.slice(offset, match.index)));
-          if (match[3]) boundaries.set(node, { id: Number(match[3]), side: match[4]! });
-          else {
+          if (match[3]) {
+            const sides = boundaries.get(node) ?? {};
+            sides[match[4] === 'L' ? 'L' : 'R'] = Number(match[3]);
+            boundaries.set(node, sides);
+          } else {
             const id = Number(match[1]);
             const revision = candidates[id]!;
             output.push(match[2]
@@ -233,16 +255,18 @@ export function readRevisions(roots: readonly XMLElement[], body: XMLElement, sc
       if (paragraphMarkers.size) {
         const content = [...result.content];
         let matched = 0;
-        for (const [index, left] of content.entries()) {
-          const a = boundaries.get(left);
+        for (const [index, original] of result.content.entries()) {
+          const edge = boundaries.get(original)?.L;
+          const left = content[index]!;
           const right = content[index + 1];
-          const b = right && boundaries.get(right);
-          if (!a || a.side !== 'L' || !right || b?.id !== a.id || b.side !== 'R'
+          const nextOriginal = result.content[index + 1];
+          if (edge === undefined || !right || !nextOriginal || boundaries.get(nextOriginal)?.R !== edge
             || left.type.name !== 'paragraph' || right.type !== left.type || !sameParagraphPresentation(left, right)) continue;
-          [content[index], content[index + 1]] = trackParagraphBoundary(left, right, candidates[a.id]!.record, candidates[a.id]!.boundary === 'join');
-          matched += 2;
+          const revision = candidates[edge]!;
+          [content[index], content[index + 1]] = trackParagraphBoundary(left, right, revision.record, revision.boundary === 'join');
+          matched++;
         }
-        if (matched !== paragraphMarkers.size) projectedWarning();
+        if (matched !== expectedBoundaries) projectedWarning();
         result = result.copy(content);
       }
       return result;
@@ -316,21 +340,29 @@ export function writeRevisions(document: Node, warn: Warn) {
   }
   return {
     paragraph,
-    boundary(left: Node, right: Node | undefined, pageBreak: boolean, render: (inline: Node) => string, wrap: (content: string, node: Node) => string) {
-      const record = boundaries.get(left);
+    boundary(nodes: readonly Node[], index: number, pageBreak: boolean, render: (inline: Node) => string, wrap: (content: string, node: Node) => string) {
+      let left = nodes[index]!;
+      let record = boundaries.get(left);
       if (!record) return;
-      if (!right || nativeParagraphRevision(right)?.id !== record.id || emittedBoundaries.has(left)) return unsupported();
       if (pageBreak) throw new Error('Review a paragraph boundary immediately after a page break before exporting to Writer.');
-      emittedBoundaries.add(left);
-      const before = paragraph(left, render, content => wrap(content, left));
-      const after = paragraph(right, render, content => wrap(content, right));
-      if (record.component === 'paragraphJoin') {
-        const id = define(record, wrap('', left) + wrap('', right));
-        return wrap(`${before}<text:change text:change-id="${id}"/>${after}`, right);
+      let xml = '';
+      let line = paragraph(left, render, content => wrap(content, left));
+      for (; record; record = boundaries.get(left)) {
+        const right = nodes[++index];
+        if (!right || emittedBoundaries.has(left)) return unsupported();
+        emittedBoundaries.add(left);
+        if (record.component === 'paragraphJoin') {
+          const id = define(record, wrap('', left) + wrap('', right));
+          line += `<text:change text:change-id="${id}"/>`;
+        } else {
+          const id = define(record);
+          xml += wrap(`${line}<text:change-start text:change-id="${id}"/>`, left);
+          line = `<text:change-end text:change-id="${id}"/>`;
+        }
+        line += paragraph(right, render, content => wrap(content, right));
+        left = right;
       }
-      const id = define(record);
-      return wrap(`${before}<text:change-start text:change-id="${id}"/>`, left)
-        + wrap(`<text:change-end text:change-id="${id}"/>${after}`, right);
+      return { xml: xml + wrap(line, left), through: index };
     },
     registry() {
       if (written !== expected || emittedBoundaries.size !== boundaries.size) throw new Error('A Writer revision has no unique place in the exported story. Review it before exporting to ODT.');
