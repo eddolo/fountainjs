@@ -17,6 +17,29 @@ function withBody(content: string) {
 }
 
 describe('native Word tracked text changes', () => {
+  it('keeps a manual break and adjacent edited text as one decision without promoting page breaks', () => {
+    const date = 'w:author="Ada" w:date="2026-11-01T10:10:00Z"';
+    const source = withBody(`<w:p><w:r><w:t>Before </w:t></w:r><w:del w:id="1" ${date}><w:r>`
+      + '<w:delText>first</w:delText><w:br/><w:delText>second </w:delText></w:r></w:del><w:r><w:t>after.</w:t></w:r></w:p>'
+      + `<w:p><w:ins w:id="2" ${date}><w:r><w:br w:type="page"/></w:r></w:ins></w:p>`);
+    const { document, report } = importDOCX(source, labSchema);
+    expect(report.issues.map(issue => issue.code)).toContain('accepted-insertion');
+    const input = document.copy([document.child(0)]);
+    for (const copy of [
+      input,
+      importDOCX(exportDOCX(input).bytes, labSchema).document,
+      importODT(exportODT(input).bytes, labSchema).document,
+    ]) {
+      expect(findTrackedSuggestions(copy)).toMatchObject([{
+        replacedText: 'firstsecond ', deletedNodes: [{ type: 'hard_break' }],
+      }]);
+      expect(resolveTrackedDocument(copy, 'accept').child(0).textContent).toBe('Before after.');
+      const rejected = resolveTrackedDocument(copy, 'reject').child(0);
+      expect(rejected.textContent).toBe('Before firstsecond after.');
+      expect(rejected.content.filter(node => node.type.name === 'hard_break')).toHaveLength(1);
+    }
+  });
+
   it('round trips a native formatting decision and restores its complete previous marks on reject', () => {
     const lookup = (document: ReturnType<typeof importDOCX>['document']) => {
       let result: string[] = [];

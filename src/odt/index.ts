@@ -281,7 +281,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
     return boundedJoin(parent.children.map(child => {
       if (typeof child === 'string') return formatted(revisions.fragment(xmlText(child)), inherited);
       const type = kind(child);
-      if (type === 'text:line-break') return '<br>';
+      if (type === 'text:line-break') return revisions.lineBreak();
       if (type === 'text:s') return formatted(revisions.fragment(repeatMarkup(' ', repeatCount(attr(child, 'text', 'c'), 1000))), inherited);
       if (type === 'text:tab') return formatted(revisions.fragment('&#9;'), inherited);
       if (revisions.isMarker(type)) return revisions.project(child, deleted => inline(deleted, inherited));

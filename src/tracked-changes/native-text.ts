@@ -1,5 +1,5 @@
 import type { Node } from '../core/schema';
-import { TRACKED_CHANGE_MARK, TRACKED_NODE_ATTRIBUTE, type TrackedChangeRecord, type TrackedChangesUser } from './model';
+import { normalizeTrackedChangeList, TRACKED_CHANGE_MARK, TRACKED_NODE_ATTRIBUTE, type TrackedChangeRecord, type TrackedChangesUser } from './model';
 
 export function nativeRevisionDateMissing(user: TrackedChangesUser): boolean {
   return user.metadata?.nativeRevisionDateMissing === true;
@@ -8,11 +8,25 @@ export function nativeRevisionDateMissing(user: TrackedChangesUser): boolean {
 export function nativeTextRevision(node: Node, unsupported: () => never, allowFormatting = false): TrackedChangeRecord | undefined {
   const mark = node.marks.find(mark => mark.type.name === TRACKED_CHANGE_MARK);
   const records = (mark?.attrs.changes ?? []) as readonly TrackedChangeRecord[];
+  const nodeChanges = node.attrs[TRACKED_NODE_ATTRIBUTE];
+  if (node.type.name === 'hard_break' && nodeChanges !== undefined) {
+    const [record, extra] = normalizeTrackedChangeList(nodeChanges);
+    if (record) {
+      if (extra || records.length || (record.component !== 'nodeInsertion' && record.component !== 'nodeDeletion')) return unsupported();
+      return { ...record, component: record.component === 'nodeDeletion' ? 'delete' : 'insert' };
+    }
+  }
   if ((node.attrs[TRACKED_NODE_ATTRIBUTE] as readonly unknown[] | undefined)?.length || records.length > 1) unsupported();
   const record = records[0];
   if (record && (!node.isText || !['insert', 'delete', 'replacementInsertion', 'replacementDeletion'].includes(record.component)
     && !(allowFormatting && record.component === 'markChange'))) unsupported();
   return record;
+}
+
+export function nativeReviewLineBreak(node: Node, record: TrackedChangeRecord): Node {
+  return node.withAttrs({ ...node.attrs, [TRACKED_NODE_ATTRIBUTE]: [{
+    ...record, component: nativeRevisionIsDeletion(record) ? 'nodeDeletion' : 'nodeInsertion',
+  }] });
 }
 
 export function nativeRevisionIsDeletion(record: TrackedChangeRecord | undefined): boolean {

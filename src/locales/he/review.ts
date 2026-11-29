@@ -55,6 +55,7 @@ const messages = {
   'Structure': 'מבנה',
   '[image: {description}]': '[תמונה: {description}]',
   '[image]': '[תמונה]',
+  'Line break': 'מעבר שורה',
   '{label}: {content}': '{label}: {content}',
   '{count} document block': 'בלוק אחד במסמך',
   '{count} document blocks': '{count} בלוקים במסמך',

@@ -16,13 +16,13 @@ const word = (element: XMLElement) => {
   return expanded.startsWith(`${WORD}|`) ? expanded.slice(WORD.length + 1) : '';
 };
 
-export interface WordTextRevision { readonly mark: Mark; readonly deleted: boolean }
+export interface WordTextRevision { readonly mark: Mark; readonly record: TrackedChangeRecord; readonly deleted: boolean }
 export interface WordFormattingRevision { readonly record: TrackedChangeRecord; readonly xml: (previous: string) => string }
 interface WordReviewRow { readonly element: XMLElement; readonly revision?: TrackedChangeRecord }
 
 /** Only text runs and independently anchored comments can participate in a
  * single decision. Preflight the entire range before importing deleted text. */
-function isTextRevision(element: XMLElement, deleted: boolean, singleRun = false): boolean {
+function isTextRevision(element: XMLElement, deleted: boolean, singleRun = false, allowLineBreak = false): boolean {
   let hasText = false;
   const textTag = deleted ? 'delText' : 't';
   function supported(node: XMLElement): boolean {
@@ -36,6 +36,11 @@ function isTextRevision(element: XMLElement, deleted: boolean, singleRun = false
           return true;
         }
         if (name === 'tab' || name === 'softHyphen' || name === 'noBreakHyphen') { hasText = true; return true; }
+        if (allowLineBreak && (name === 'br' || name === 'cr') && !part.children.length
+          && (wordAttr(part, 'type') ?? 'textWrapping') === 'textWrapping' && (wordAttr(part, 'clear') ?? 'none') === 'none') {
+          hasText = true;
+          return true;
+        }
         return name === 'rPr' || name === 'commentReference';
       });
       default: return false;
@@ -183,9 +188,11 @@ export function readWordTextRevisions(schema: Schema, issues: DOCXIssue[]) {
     },
     text(element: XMLElement, path: readonly number[]): WordTextRevision | undefined {
       const deleted = word(element) === 'del';
-      if (!schema.marks[TRACKED_CHANGE_MARK] || !isTextRevision(element, deleted)) return;
+      if (!schema.marks[TRACKED_CHANGE_MARK] || !isTextRevision(element, deleted, false, Boolean(schema.nodes.hard_break))) return;
       const metadata = base(element, path);
-      return metadata && { mark: schema.mark(TRACKED_CHANGE_MARK, { changes: [{ ...metadata, component: deleted ? 'delete' : 'insert' }] }), deleted };
+      if (!metadata) return;
+      const record: TrackedChangeRecord = { ...metadata, component: deleted ? 'delete' : 'insert' };
+      return { mark: schema.mark(TRACKED_CHANGE_MARK, { changes: [record] }), record, deleted };
     },
     formatting(run: XMLElement, path: readonly number[], current: readonly Mark[], beforeMarks: (run: XMLElement) => readonly Mark[], blocked: boolean): Mark | undefined {
       const properties = children(run).filter(child => word(child) === 'rPr');
@@ -227,7 +234,7 @@ export function writeWordRevisions(document: Node, issues: DOCXIssue[]) {
     }
     const record = nativeTextRevision(node, unsupported, true);
     if (!record) return;
-    if (!node.text || !parent || (parent.type.name !== 'paragraph' && parent.type.name !== 'heading') || !inBody) unsupported();
+    if ((!node.text && node.type.name !== 'hard_break') || !parent || (parent.type.name !== 'paragraph' && parent.type.name !== 'heading') || !inBody) unsupported();
     records.set(path.join('.'), record);
   });
   if (!records.size && !rowRecords.size) return;

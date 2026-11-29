@@ -37,6 +37,7 @@ import { rasterType } from './raster-type';
 import { readWordComments, writeWordComments, type WordCommentPoint } from './review-comments';
 import { WORD_COMMENT_THREADS_REL } from './comment-threads';
 import { hasWordStructuralRevisions, readWordTextRevisions, writeWordRevisions, type WordFormattingRevision, type WordTextRevision } from './review-revisions';
+import { nativeReviewLineBreak } from '../tracked-changes/native-text';
 import { TRACKED_CHANGE_MARK, TRACKED_NODE_ATTRIBUTE, type TrackedChangeRecord } from '../tracked-changes/model';
 import type { CommentThread } from '../comments';
 import type { PageFieldKind } from '../pages/templates';
@@ -767,8 +768,10 @@ function inlineContent(container: XMLElement, schema: Schema, media: ImportMedia
           } else {
             if (breakType !== 'textWrapping') issues.push({ code: 'unsupported-break-type', severity: 'warning', message: `Word ${breakType} break was represented only as a line break; its column/layout behaviour is not supported.`, path });
             if (attr(item, 'clear') && attr(item, 'clear') !== 'none') issues.push({ code: 'break-clear-not-imported', severity: 'warning', message: 'The line break remains, but its rule for clearing floating objects is not represented.', path });
-            if (schema.nodes.hard_break) output.push(schema.node('hard_break', {}, [], undefined, marks));
-            else appendText('\n', marks);
+            if (schema.nodes.hard_break) {
+              const lineBreak = schema.node('hard_break', {}, [], undefined, baseMarks);
+              output.push(revision ? nativeReviewLineBreak(lineBreak, revision.record) : lineBreak);
+            } else appendText('\n', marks);
           }
         } else if (itemName === 'drawing' || itemName === 'pict' || itemName === 'object') {
           const description = descendants(item, 'docPr')[0];
@@ -857,6 +860,13 @@ function parseParagraph(element: XMLElement, schema: Schema, media: ImportMediaC
   const { align, alignExplicit, dir, layout: geometry, outlineLevel, styleId } = projectWordParagraphStyle(properties, media.styles, (code, message) => {
     issues.push({ code, severity: 'warning', message, path });
   }, media.tableText, definition?.properties);
+  const heading = /^heading([1-6])$/i.exec(style);
+  const headingLevel = outlineLevel === undefined ? heading && Number(heading[1]) : outlineLevel < 6 ? outlineLevel + 1 : undefined;
+  // Word can attach an invisible outline level to a heading style. Explicit
+  // paragraph numbering still represents an authored list, even without markers.
+  const unnumberedOutline = !directNumbering && definition?.format === 'none'
+    && (headingLevel || (outlineLevel !== undefined && outlineLevel < 9));
+  const numberedList = unnumberedOutline ? undefined : definition;
   const content = inlineContent(element, schema, media, issues, path);
   const fontContext: { fontFamily?: string; fontSize?: number } = {};
   const markProperties = wordStyleChild(properties, 'rPr');
@@ -894,17 +904,17 @@ function parseParagraph(element: XMLElement, schema: Schema, media: ImportMediaC
     message: 'The paragraph role has an ambiguous identity or changed native style/outline. Native content and formatting remain authoritative; the stale role was ignored.',
   }));
   let listLayout: ListLayout | undefined;
-  if (definition && layout && !isQuote) {
-    const listType = definition.ordered ? 'ordered_list' : 'bullet_list';
+  if (numberedList && layout && !isQuote) {
+    const listType = numberedList.ordered ? 'ordered_list' : 'bullet_list';
     if (schema.nodes[listType]?.spec.attrs?.layout && schema.nodes.list_item?.spec.attrs?.layout) {
       const markerFont: { fontFamily?: string; fontSize?: number } = {};
-      if (definition.markerProperties) {
-        const font = runTypography({ name: 'w:r', attrs: {}, namespaces: { w: WORD_NS }, children: [definition.markerProperties] }, issues, path, media.themeFonts);
+      if (numberedList.markerProperties) {
+        const font = runTypography({ name: 'w:r', attrs: {}, namespaces: { w: WORD_NS }, children: [numberedList.markerProperties] }, issues, path, media.themeFonts);
         if (font.family) markerFont.fontFamily = font.family;
         if (font.size) markerFont.fontSize = Number(font.size.slice(0, -2));
-        if (elements(definition.markerProperties).some(item => !['rFonts', 'sz', 'szCs'].includes(localName(item.name)))) issues.push({ code: 'list-marker-formatting-not-imported', severity: 'warning', message: 'Word marker run effects beyond supported font family/size are not retained.', path });
+        if (elements(numberedList.markerProperties).some(item => !['rFonts', 'sz', 'szCs'].includes(localName(item.name)))) issues.push({ code: 'list-marker-formatting-not-imported', severity: 'warning', message: 'Word marker run effects beyond supported font family/size are not retained.', path });
       }
-      listLayout = readWordListLayout(definition, layout, properties, level, (code, message) => issues.push({ code, severity: 'warning', message, path }), markerFont);
+      listLayout = readWordListLayout(numberedList, layout, properties, level, (code, message) => issues.push({ code, severity: 'warning', message, path }), markerFont);
       if (listLayout) {
         const { indentStart, indentEnd, firstLineIndent, hangingIndent, ...textLayout } = layout;
         layout = Object.freeze(textLayout);
@@ -913,8 +923,6 @@ function parseParagraph(element: XMLElement, schema: Schema, media: ImportMediaC
   }
   let type = 'paragraph';
   let attrs: Record<string, unknown> = { align, ...(layout ? { layout } : {}) };
-  const heading = /^heading([1-6])$/i.exec(style);
-  const headingLevel = outlineLevel === undefined ? heading && Number(heading[1]) : outlineLevel < 6 ? outlineLevel + 1 : undefined;
   if (outlineLevel !== undefined && outlineLevel >= 6 && outlineLevel < 9) issues.push({ code: 'paragraph-outline-level-not-imported', severity: 'warning', path,
     message: 'Word outline levels 7–9 have no supplied six-level Fountain heading equivalent; content remains a paragraph.' });
   if (headingLevel && schema.nodes.heading) {
@@ -978,7 +986,8 @@ function parseParagraph(element: XMLElement, schema: Schema, media: ImportMediaC
   let inline: FountainNode[] = [];
   const flush = () => {
     if (!inline.length) return;
-    if (type === 'code_block' && role?.kind === 'code') inline = inline.map(node => node.type.name === 'hard_break' ? schema.text('\n', node.marks) : node);
+    if (type === 'code_block' && role?.kind === 'code') inline = inline.map(node => node.type.name === 'hard_break' && !node.attrs[TRACKED_NODE_ATTRIBUTE]
+      ? schema.text('\n', node.marks) : node);
     if (type === 'code_block' && inline.some(node => !node.isText)) {
       parts.push(schema.node('paragraph', { align, ...(alignExplicit ? { alignExplicit: true } : {}),
         ...(attrs.dir && schema.nodes.paragraph?.spec.attrs?.dir ? { dir: attrs.dir } : {}), ...(layout ? { layout } : {}) }, inline));
@@ -1011,8 +1020,8 @@ function parseParagraph(element: XMLElement, schema: Schema, media: ImportMediaC
   }
   const paragraph = parts[0]!;
   const continuation = parts.slice(1);
-  if (definition) return { node: paragraph, continuation, list: { level, ordered: definition.ordered, start: definition.start, id: numId, ...(listLayout ? { layout: listLayout } : {}) } };
-  if (numId !== '0' && (numId !== undefined || directNumbering)) issues.push({ code: 'numbering-reference-not-resolved', severity: 'warning',
+  if (numberedList) return { node: paragraph, continuation, list: { level, ordered: numberedList.ordered, start: numberedList.start, id: numId, ...(listLayout ? { layout: listLayout } : {}) } };
+  if (!definition && numId !== '0' && (numId !== undefined || directNumbering)) issues.push({ code: 'numbering-reference-not-resolved', severity: 'warning',
     message: 'The Word numbering instance/level could not be resolved; paragraph text remains without invented list formatting.', path });
   const listStyle = !media.styles && numId === undefined && !directNumbering ? /^list(bullet|number)(\d+)?$/i.exec(style) : null;
   if (listStyle) return {

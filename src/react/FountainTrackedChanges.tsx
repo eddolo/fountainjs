@@ -37,6 +37,7 @@ const typeLabels: Readonly<Record<TrackedSuggestionType, ReviewMessage>> = Objec
 function nodeSummary(value: unknown, t: ReturnType<typeof reviewMessages>): string {
   if (!value || typeof value !== 'object') return '';
   const node = value as Record<string, unknown>;
+  if (node.type === 'hard_break') return t('Line break');
   const text = typeof node.text === 'string' ? node.text : '';
   const children = Array.isArray(node.content) ? node.content.map(child => nodeSummary(child, t)).filter(Boolean).join('\n') : '';
   if (text || children) return [text, children].filter(Boolean).join('\n');
@@ -69,6 +70,8 @@ function fullSummary(suggestion: TrackedSuggestion, t: ReturnType<typeof reviewM
     }) : t('Node attributes changed');
   }
   return [
+    suggestion.text && t('{label}: {content}', { label: t('Added'), content: suggestion.text }),
+    suggestion.replacedText && t('{label}: {content}', { label: t('Removed'), content: suggestion.replacedText }),
     nodeSetSummary(t('Added'), suggestion.insertedNodes, t),
     nodeSetSummary(t('Removed'), suggestion.deletedNodes, t),
   ].filter(Boolean).join('\n') || t('Document structure changed');

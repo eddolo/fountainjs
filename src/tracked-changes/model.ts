@@ -301,11 +301,33 @@ interface CharacterCell {
   readonly node: Node;
 }
 
+function isLineBreak(node: Node): boolean {
+  return node.type.name === 'hard_break';
+}
+
+function inlineLength(node: Node): number {
+  return isLineBreak(node) ? 1 : node.text?.length ?? 0;
+}
+
 function characters(nodes: readonly Node[]): readonly CharacterCell[] {
   // Fountain positions use JavaScript string offsets (UTF-16 code units). Using
   // Array.from would collapse surrogate pairs and make selections drift around
   // emoji or other astral characters.
-  return nodes.flatMap((node) => (node.text ?? '').split('').map((value) => ({ value, node })));
+  return nodes.flatMap(node => isLineBreak(node) ? [{ value: '\n', node }]
+    : (node.text ?? '').split('').map(value => ({ value, node })));
+}
+
+function sameCharacter(left: CharacterCell, right: CharacterCell): boolean {
+  return left.value === right.value && left.node.type === right.node.type;
+}
+
+function trackedInlineChanges(node: Node): readonly TrackedChangeRecord[] {
+  return node.isText ? trackedChangesOnText(node) : trackedChangesOnNode(node);
+}
+
+function annotateInlineChange(node: Node, base: TrackedChangeBase, component: 'delete' | 'insert' | 'replacementDeletion' | 'replacementInsertion'): Node {
+  return node.isText ? addTextRecord(node, record(base, component))
+    : addNodeRecord(node, record(base, component === 'delete' || component === 'replacementDeletion' ? 'nodeDeletion' : 'nodeInsertion'));
 }
 
 function sameRegularMarks(left: Node, right: Node): boolean {
@@ -315,9 +337,11 @@ function sameRegularMarks(left: Node, right: Node): boolean {
 function textFromCells(cells: readonly CharacterCell[], transform: (node: Node) => Node): readonly Node[] {
   const result: Node[] = [];
   cells.forEach((cell) => {
-    const next = transform(cell.node).withText(cell.value);
+    const node = transform(cell.node);
+    if (!node.isText) { result.push(node); return; }
+    const next = node.withText(cell.value);
     const previous = result.at(-1);
-    if (previous && sameJSON(previous.attrs, next.attrs) && sameJSON(previous.marks.map((mark) => mark.toJSON()), next.marks.map((mark) => mark.toJSON()))) {
+    if (previous?.isText && sameJSON(previous.attrs, next.attrs) && sameJSON(previous.marks.map((mark) => mark.toJSON()), next.marks.map((mark) => mark.toJSON()))) {
       result[result.length - 1] = previous.withText((previous.text ?? '') + cell.value);
     } else result.push(next);
   });
@@ -339,23 +363,24 @@ function diffTextChildren(
   const newCells = characters(after);
   if (oldCells.length + newCells.length > MAX_INLINE_DIFF) {
     return [
-      ...before.filter((node) => !hasInsertion(trackedChangesOnText(node))).map((node) => addTextRecord(node, record(base, 'delete'))),
-      ...after.map((node) => addTextRecord(node, record(base, 'insert'))),
+      ...before.filter(node => !hasInsertion(trackedInlineChanges(node))).map(node => annotateInlineChange(node, base, 'delete')),
+      ...after.map(node => annotateInlineChange(node, base, 'insert')),
     ];
   }
   const hintedChild = hint && samePath(parentPath, hint.path.slice(0, -1)) ? hint.path.at(-1) : undefined;
   const exactHint = hintedChild !== undefined && hintedChild >= 0 && hintedChild < before.length
+    && before[hintedChild]?.isText
     && hint!.from >= 0 && hint!.to >= hint!.from && hint!.to <= (before[hintedChild]?.text?.length ?? 0);
   let prefix = exactHint
-    ? before.slice(0, hintedChild).reduce((length, node) => length + (node.text?.length ?? 0), 0) + hint!.from
+    ? before.slice(0, hintedChild).reduce((length, node) => length + inlineLength(node), 0) + hint!.from
     : 0;
   if (!exactHint) {
-    while (prefix < oldCells.length && prefix < newCells.length && oldCells[prefix]?.value === newCells[prefix]?.value) prefix += 1;
+    while (prefix < oldCells.length && prefix < newCells.length && sameCharacter(oldCells[prefix]!, newCells[prefix]!)) prefix += 1;
   }
   let suffix = exactHint ? oldCells.length - (prefix + hint!.to - hint!.from) : 0;
   if (!exactHint) {
     while (suffix < oldCells.length - prefix && suffix < newCells.length - prefix
-      && oldCells[oldCells.length - suffix - 1]?.value === newCells[newCells.length - suffix - 1]?.value) suffix += 1;
+      && sameCharacter(oldCells[oldCells.length - suffix - 1]!, newCells[newCells.length - suffix - 1]!)) suffix += 1;
   }
 
   const output: Node[] = [];
@@ -363,7 +388,7 @@ function diffTextChildren(
   for (let index = 0; index < prefix; index += 1) {
     const oldCell = oldCells[index] as CharacterCell;
     const newCell = newCells[index] as CharacterCell;
-    const node = sameRegularMarks(oldCell.node, newCell.node)
+    const node = !newCell.node.isText || sameRegularMarks(oldCell.node, newCell.node)
       ? newCell.node
       : addTextRecord(newCell.node, record(base, 'markChange', {
         markChange: { before: markJSON(regularMarks(oldCell.node)), after: markJSON(regularMarks(newCell.node)) },
@@ -375,18 +400,15 @@ function diffTextChildren(
   const inserted = newCells.slice(prefix, newCells.length - suffix);
   const replacement = removed.length > 0 && inserted.length > 0;
   output.push(...textFromCells(
-    removed.filter((cell) => !hasInsertion(trackedChangesOnText(cell.node))),
-    (node) => addTextRecord(node, record(base, replacement ? 'replacementDeletion' : 'delete')),
+    removed.filter(cell => !hasInsertion(trackedInlineChanges(cell.node))),
+    node => annotateInlineChange(node, base, replacement ? 'replacementDeletion' : 'delete'),
   ));
-  output.push(...textFromCells(inserted, (node) => addTextRecord(
-    node,
-    record(base, replacement ? 'replacementInsertion' : 'insert'),
-  )));
+  output.push(...textFromCells(inserted, node => annotateInlineChange(node, base, replacement ? 'replacementInsertion' : 'insert')));
 
   for (let index = 0; index < suffix; index += 1) {
     const oldCell = oldCells[oldCells.length - suffix + index] as CharacterCell;
     const newCell = newCells[newCells.length - suffix + index] as CharacterCell;
-    const node = sameRegularMarks(oldCell.node, newCell.node)
+    const node = !newCell.node.isText || sameRegularMarks(oldCell.node, newCell.node)
       ? newCell.node
       : addTextRecord(newCell.node, record(base, 'markChange', {
         markChange: { before: markJSON(regularMarks(oldCell.node)), after: markJSON(regularMarks(newCell.node)) },
@@ -395,7 +417,8 @@ function diffTextChildren(
   }
 
   // Coalesce character runs generated above.
-  return textFromCells(characters(output), (node) => node);
+  return textFromCells(characters(output), node => node).flatMap((node, index, runs) =>
+    isLineBreak(node) && !runs[index + 1]?.isText ? [node, node.type.schema.text('')] : [node]);
 }
 
 function annotateDeletedNode(node: Node, base: TrackedChangeBase): readonly Node[] {
@@ -420,7 +443,8 @@ function diffChildren(
   path: readonly number[],
   hint?: TrackedTextDiffHint,
 ): readonly Node[] {
-  if (before.every((node) => node.isText) && after.every((node) => node.isText)) {
+  const inlineText = (node: Node) => node.isText || isLineBreak(node);
+  if (before.every(inlineText) && after.every(inlineText)) {
     return diffTextChildren(before, after, base, path, hint);
   }
   let prefix = 0;
@@ -689,7 +713,12 @@ function textPointOffset(document: Node, path: readonly number[], offset: number
   let total = 0;
   let found = false;
   document.descendants((node, candidatePath) => {
-    if (!node.isText || found) return;
+    if (found) return;
+    if (isLineBreak(node)) {
+      if (!isDeletion(node)) total++;
+      return;
+    }
+    if (!node.isText) return;
     if (sameJSON(candidatePath, path)) {
       total += Math.max(0, Math.min(offset, node.text?.length ?? 0));
       found = true;
@@ -711,6 +740,10 @@ function visibleTextPoint(document: Node, target: number): { path: readonly numb
   const visit = (node: Node, path: readonly number[], hidden: boolean): void => {
     if (result) return;
     const nextHidden = hidden || isDeletion(node);
+    if (isLineBreak(node)) {
+      if (!nextHidden) total++;
+      return;
+    }
     if (node.isText) {
       if (nextHidden) return;
       const length = node.text?.length ?? 0;

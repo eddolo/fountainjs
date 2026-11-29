@@ -141,8 +141,8 @@ load the entire label. The Conversion Lab presents those runs as one link.
 Include `createTrackedChangesExtension({ user, enabled: false })` from
 `fountainjs-editor/tracked-changes` in the receiving schema to reopen pending
 Writer insertions and deletions. The supported profile covers text within a
-single main-story paragraph or heading, including styled text runs in lists
-and table cells. A revision in a repeated Writer row or cell has no unique
+single main-story paragraph or heading, including manual line breaks and styled
+text runs in lists and table cells. A revision in a repeated Writer row or cell has no unique
 editable occurrence. Fountain reports it and opens the current Writer text in
 those cells. The author, timestamp and a plain change note remain available for
 supported edits. Fountain interprets
@@ -178,6 +178,11 @@ contains four independent native edits. The Conversion Lab rejects and undoes
 a table-cell decision and downloads both office formats. LibreOffice can accept
 or reject the four pending changes in either export while keeping the checklist
 and cell placement.
+
+The [manual line-break fixture](../tests/fixtures/native-odt/break-revisions.odt)
+contains a pending break insertion and a pending break deletion. The panel
+identifies both as line breaks. Accepting or rejecting either decision leaves
+the surrounding text intact. The DOCX export preserves both decisions.
 
 ## Format limits
 

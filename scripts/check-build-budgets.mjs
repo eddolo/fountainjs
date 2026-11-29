@@ -90,14 +90,16 @@ const limits = Object.freeze({
   'dist/docx.js': 210.75 * kibibyte,
   // Native formatted Word comments measure 177,660 CommonJS bytes.
   // Comment-local citation relationships bring CommonJS to 178,545 bytes.
-  'dist/docx.cjs': 174.5 * kibibyte,
+  // Native Word line-break review and inherited outline handling measure 178,836 bytes.
+  'dist/docx.cjs': 174.6875 * kibibyte,
   'dist/epub.js': 37.25 * kibibyte,
   'dist/epub.cjs': 33.5 * kibibyte,
   // Formatted Writer annotations measure 61,830 ESM and 56,840 CommonJS bytes.
   // Writer-compatible citation fields measure 62,310 / 57,132 bytes.
   // Native list-item and table-cell revisions measure 63,123 / 57,664 bytes.
-  'dist/odt.js': 61.75 * kibibyte,
-  'dist/odt.cjs': 56.375 * kibibyte,
+  // Native Writer line-break review measures 63,373 / 57,826 bytes.
+  'dist/odt.js': 62 * kibibyte,
+  'dist/odt.cjs': 56.625 * kibibyte,
   // Complete strict HTML5 character-reference decoding is shared by Markdown
   // and the already bundled server HTML parser. Track that transitive cost
   // explicitly so entry-file sizes cannot hide it.
@@ -637,7 +639,8 @@ const limits = Object.freeze({
   // Writer comment formatting and the shared native profile total 1828.9 KiB.
   // Comment citations and their keyboard-accessible renderer total 1831.8 KiB.
   // Native list-item and table-cell revisions total 1832.6 KiB.
-  'all ESM runtime code': 1832.75 * kibibyte,
+  // Native and authored tracked line breaks total 1834.2 KiB.
+  'all ESM runtime code': 1834.375 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -806,7 +809,8 @@ const limits = Object.freeze({
   // Writer comment formatting and the shared native profile total 1603.4 KiB.
   // Comment citations and their keyboard-accessible renderer total 1606.1 KiB.
   // Native list-item and table-cell revisions total 1606.6 KiB.
-  'all CommonJS runtime code': 1606.875 * kibibyte,
+  // Native and authored tracked line breaks total 1608.0 KiB.
+  'all CommonJS runtime code': 1608.125 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

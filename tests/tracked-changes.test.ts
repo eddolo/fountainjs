@@ -9,6 +9,8 @@ import {
   Selection,
   composeExtensions,
   createEditor,
+  deleteBackward,
+  insertHardBreak,
   insertText,
   selectText,
   toggleMark,
@@ -57,6 +59,31 @@ function trackedEditor(content: readonly NodeJSON[] = [paragraph('Alpha')], idPr
 }
 
 describe('provider-independent tracked changes', () => {
+  it.each([5, 10])('tracks just a manual break at offset %i and leaves the caret on the new line', offset => {
+    const editor = trackedEditor([paragraph('Alpha Beta')]);
+    selectText(editor, [0, 0], offset);
+    expect(insertHardBreak(editor)).toBe(true);
+    expect(findTrackedSuggestions(editor.state.doc)).toMatchObject([{
+      type: 'structure', text: '', insertedNodes: [{ type: 'hard_break' }],
+    }]);
+    expect(findTrackedSuggestions(editor.state.doc)[0]?.replacedText).toBeUndefined();
+    expect(editor.state.selection).toMatchObject({ path: [0, 2], from: 0, to: 0 });
+    expect(insertText(editor, '!')).toBe(true);
+    expect(editor.state.doc.child(0).content[0]?.text).toBe('Alpha Beta'.slice(0, offset));
+    expect(editor.state.doc.child(0).content.slice(2).map(node => node.textContent).join('')).toBe('!' + 'Alpha Beta'.slice(offset));
+    editor.destroy();
+  });
+
+  it('removes a pending manual break without touching the text on either side', () => {
+    const editor = trackedEditor([paragraph('Alpha Beta')]);
+    selectText(editor, [0, 0], 5);
+    insertHardBreak(editor);
+    expect(deleteBackward(editor)).toBe(true);
+    expect(findTrackedSuggestions(editor.state.doc)).toHaveLength(0);
+    expect(editor.state.doc.child(0).content.map(node => [node.type.name, node.text])).toEqual([['text', 'Alpha Beta']]);
+    editor.destroy();
+  });
+
   it('tracks insertions and retains portable authorship metadata until review', () => {
     const editor = trackedEditor();
     selectText(editor, [0, 0], 5);

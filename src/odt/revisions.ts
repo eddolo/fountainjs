@@ -2,7 +2,7 @@ import type { Mark, Node, Schema } from '../core/schema';
 import { xmlEscape } from '../docx/opc';
 import type { XMLElement } from '../docx/xml-types';
 import { TRACKED_CHANGE_MARK, type TrackedChangeRecord } from '../tracked-changes/model';
-import { nativeRevisionDateMissing, nativeRevisionIsDeletion, nativeTextRevision, renderNativeRevisionRuns } from '../tracked-changes/native-text';
+import { nativeReviewLineBreak, nativeRevisionDateMissing, nativeRevisionIsDeletion, nativeTextRevision, renderNativeRevisionRuns } from '../tracked-changes/native-text';
 import { attr, children, kind } from './package';
 import { reviewCarrier } from './review-text';
 import { reviewDate } from '../comments/native-review';
@@ -16,10 +16,11 @@ const textContainers = new Set(['text:section', 'text:list', 'text:list-item', '
   'table:table-rows', 'table:table-row-group', 'table:table-row', 'table:table-cell']);
 const exportedContainers = new Set(['ordered_list', 'bullet_list', 'list_item', 'table', 'table_row', 'table_cell', 'table_header']);
 
-function inlineOnly(node: XMLElement): boolean {
+function inlineOnly(node: XMLElement, allowLineBreak: boolean): boolean {
   return children(node).every(child => {
     const type = kind(child);
-    return type === 'text:s' || type === 'text:tab' || inlineContainer(type) && inlineOnly(child);
+    return type === 'text:s' || type === 'text:tab' || allowLineBreak && type === 'text:line-break' && !child.children.length
+      || inlineContainer(type) && inlineOnly(child, allowLineBreak);
   });
 }
 
@@ -27,9 +28,10 @@ function inlineOnly(node: XMLElement): boolean {
  * Only singly bound, nonoverlapping edits inside a main-story text block are reviewable. */
 export function readRevisions(roots: readonly XMLElement[], body: XMLElement, schema: Schema, warn: Warn) {
   type Event = { node: XMLElement; type: string; owner?: XMLElement; index: number; barriers: number };
-  type Revision = { from: Event; to?: Event; deleted?: XMLElement; mark: Mark; index: number };
+  type Revision = { from: Event; to?: Event; deleted?: XMLElement; mark: Mark; record: TrackedChangeRecord; index: number };
   const references = new Map<string, Event[]>();
   let index = 0, barriers = 0, orphanMarker = false;
+  const allowLineBreak = Boolean(schema.nodes.hard_break);
   function scan(node: XMLElement, eligible: boolean, owner?: XMLElement) {
     const type = kind(node);
     if (type === 'text:tracked-changes') return;
@@ -42,7 +44,7 @@ export function readRevisions(roots: readonly XMLElement[], body: XMLElement, sc
       else references.set(id, [event]);
       return;
     }
-    if (type === 'text:s' || type === 'text:tab') return;
+    if (type === 'text:s' || type === 'text:tab' || allowLineBreak && type === 'text:line-break' && !node.children.length) return;
     if (owner) {
       if (!inlineContainer(type)) {
         barriers++;
@@ -91,7 +93,7 @@ export function readRevisions(roots: readonly XMLElement[], body: XMLElement, sc
     const insertion = type === 'text:insertion' && events.length === 2 && from?.type === 'text:change-start' && to?.type === 'text:change-end'
       && from.owner === to.owner && from.barriers === to.barriers;
     const deletion = type === 'text:deletion' && events.length === 1 && from?.type === 'text:change' && from.owner
-      && deleted.length === 1 && kind(deleted[0]!) === kind(from.owner) && inlineOnly(deleted[0]!);
+      && deleted.length === 1 && kind(deleted[0]!) === kind(from.owner) && inlineOnly(deleted[0]!, allowLineBreak);
     const info = change && children(change, 'office:change-info')[0];
     const author = info ? value(children(info, 'dc:creator')[0]).replace(/[\u0000-\u001f\u007f]/gu, ' ').trim().slice(0, 200) : '';
     const date = info && reviewDate(value(children(info, 'dc:date')[0]));
@@ -102,7 +104,7 @@ export function readRevisions(roots: readonly XMLElement[], body: XMLElement, sc
     const record: TrackedChangeRecord = { id: `odt-revision-${number + 1}`, component: insertion ? 'insert' : 'delete',
       user: { id: authors.get(author)!, name: author }, createdAt: date, updatedAt: date, ...(reason ? { reason } : {}) };
     const mark = schema.mark(TRACKED_CHANGE_MARK, { changes: [record] });
-    candidates.push({ from, to: insertion ? to : undefined, deleted: deleted[0], mark, index: number });
+    candidates.push({ from, to: insertion ? to : undefined, deleted: deleted[0], mark, record, index: number });
   }
   const ambiguous = new Set<Revision>();
   let furthest: Revision | undefined;
@@ -125,6 +127,10 @@ export function readRevisions(roots: readonly XMLElement[], body: XMLElement, sc
     isMarker: (type: string) => markers.has(type),
     fragment(value: string): string {
       return active && value ? `${carrier}${active.index}${carrier}${value}${carrier}` : value;
+    },
+    lineBreak(): string {
+      // An empty marked region carries a manual break through the HTML parser.
+      return active && allowLineBreak ? `${carrier}${active.index}${carrier}${carrier}` : '<br>';
     },
     project(node: XMLElement, renderDeleted: (paragraph: XMLElement) => string): string {
       if (ends.has(node)) { active = undefined; return ''; }
@@ -163,7 +169,11 @@ export function readRevisions(roots: readonly XMLElement[], body: XMLElement, sc
         for (const match of raw.matchAll(pattern)) {
           if (match.index > offset) output.push(node.withText(raw.slice(offset, match.index)));
           const id = Number(match[1]);
-          if (match[2]) { output.push(node.withText(match[2]).withMarks([...node.marks, candidates[id]!.mark])); emitted.add(id); }
+          const revision = candidates[id]!;
+          output.push(match[2]
+            ? node.withText(match[2]).withMarks([...node.marks, revision.mark])
+            : nativeReviewLineBreak(schema.node('hard_break'), revision.record));
+          emitted.add(id);
           offset = match.index + match[0].length;
         }
         if (offset < raw.length) output.push(node.withText(raw.slice(offset)));

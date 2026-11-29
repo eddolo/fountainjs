@@ -37,6 +37,8 @@ accept or reject a change. Keep supported edits pending in DOCX, use ODT for
 supported dated edits, or save the Fountain review data in JSON.
 Text additions and deletions inside list items and table cells can stay
 pending across both office formats.
+Manual line breaks also stay pending. With **Track my edits** enabled, use
+`Shift+Enter` to suggest a line break and continue typing on the new line.
 Supported Word run-formatting and table row decisions stay pending in DOCX and
 JSON. Resolve them before exporting to ODT.
 Before choosing another export format, finish reviewing the pending changes.

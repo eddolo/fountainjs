@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Record manual line breaks as single suggestions with the caret on the new line. Preserve pending breaks through both DOCX and ODT conversion.
+- Keep Word headings with an explicitly unnumbered outline free of invented bullets.
 - Review Writer text insertions and deletions inside list items and table cells. Keep them pending when converting to DOCX or saving to ODT.
 - Keep web and email citations clickable in Word and Writer comments while preserving the label across differently styled runs.
 - Keep supported comment formatting and paragraph breaks when converting in either direction between Word DOCX and Writer ODT.

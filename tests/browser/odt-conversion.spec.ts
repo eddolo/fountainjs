@@ -251,3 +251,56 @@ test('reviews Writer suggestions in a list and table and reopens both office exp
     await preview.screenshot({ path: info.outputPath(`nested-revisions-${format}.png`) });
   }
 });
+
+for (const [format, source] of [['odt', 'Writer'], ['docx', 'Word']] as const) {
+  test(`reviews manual line breaks from ${source} after converting to the other format`, async ({ page }, info) => {
+    await page.goto('/conversion-lab.html');
+    await page.getByLabel('Choose documents').setInputFiles(resolve(`tests/fixtures/native-${format}/break-revisions.${format}`));
+    const workspace = page.getByRole('region', { name: `Conversion workspace: break-revisions.${format}`, exact: true });
+    const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+    const review = workspace.getByRole('region', { name: 'Review suggested edits', exact: true });
+    const added = editor.locator('p').filter({ hasText: 'Inspect labels:' });
+    const removed = editor.locator('p').filter({ hasText: 'Archive the labels.' });
+    const suggestion = (summary: string) => review.getByRole('listitem').filter({ has: page.getByText(summary, { exact: true }) });
+    await expect(review.getByText('2 open suggestions')).toBeVisible();
+    await expect(added.locator('br')).toHaveCount(1);
+    await expect(removed.locator('br')).toHaveCount(1);
+    await review.screenshot({ path: info.outputPath('break-revisions-review.png') });
+
+    await suggestion('Added: Line break').getByRole('button', { name: 'Reject', exact: true }).click();
+    await expect(added.locator('br')).toHaveCount(0);
+    await expect(removed.locator('br')).toHaveCount(1);
+    await workspace.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(added.locator('br')).toHaveCount(1);
+    await suggestion('Removed: Line break').getByRole('button', { name: 'Accept', exact: true }).click();
+    await expect(added.locator('br')).toHaveCount(1);
+    await expect(removed.locator('br')).toHaveCount(0);
+    await workspace.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(review.getByText('2 open suggestions')).toBeVisible();
+    await editor.locator('h1').click();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.insertText('Draft: ');
+    await expect(editor.locator('h1')).toHaveText('Draft: Dispatch review');
+
+    const target = format === 'odt' ? 'docx' : 'odt';
+    await workspace.getByLabel('Export format').selectOption(target);
+    const exportFile = page.waitForEvent('download');
+    await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+    await (await exportFile).saveAs(info.outputPath(`break-revisions.edited.${target}`));
+    const preview = workspace.getByRole('textbox', { name: 'Reopened export preview' });
+    await expect(preview.locator('p').filter({ hasText: 'Inspect labels:' }).locator('br')).toHaveCount(1);
+    await expect(preview.locator('p').filter({ hasText: 'Archive the labels.' }).locator('br')).toHaveCount(1);
+    await expect(preview.locator('li h1')).toHaveCount(0);
+    await preview.screenshot({ path: info.outputPath('break-revisions-reopened.png') });
+
+    await review.getByRole('checkbox', { name: 'Track my edits' }).check();
+    const heading = editor.locator('h1');
+    await heading.click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Shift+Enter');
+    await expect(review.getByText('3 open suggestions')).toBeVisible();
+    await expect(review.getByText('Added: Line break', { exact: true })).toHaveCount(2);
+    await page.keyboard.insertText('Note');
+    await expect.poll(() => heading.innerText()).toBe('Draft: Dispatch review\nNote');
+  });
+}

@@ -53,7 +53,8 @@ export formats.
 Include `createTrackedChangesExtension({ user, enabled: false })` from
 `fountainjs-editor/tracked-changes` in the receiving schema to open pending Word
 insertions and deletions. The supported profile covers runs inside one body
-paragraph or heading, including paragraphs in lists and tables. Adjacent runs
+paragraph or heading, including manual line breaks and paragraphs in lists and
+tables. Adjacent runs
 with different text styling can remain one review decision. Fountain keeps the
 author and available date. It reads dates without a time zone as UTC and omits
 unavailable dates when writing Word revisions.
@@ -78,6 +79,12 @@ rejects a deletion, undoes that decision, changes body text and reopens both
 office exports. LibreOffice reopens the DOCX and saves distinct accepted and
 rejected versions. [WordprocessingML insertion](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.insertedrun)
 and [deletion text](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.deletedtext).
+
+The [manual line-break fixture](../tests/fixtures/native-docx/break-revisions.docx)
+keeps a break insertion and deletion reviewable in both DOCX and ODT. This
+profile covers breaks within a paragraph. Page and column breaks and
+paragraph-mark revisions remain outside it.
+[Open XML break types](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.breakvalues).
 
 ### Formatting decisions
 
@@ -835,6 +842,10 @@ table-format preservation. See the [fidelity checkpoint](DOCX_FIDELITY_CHECKPOIN
 for independent source-file, editor and export evidence.
 
 ## List numbering and restarts
+
+An unnumbered outline inherited from a heading style keeps the heading free of
+list markers. Explicit markerless lists keep their list structure.
+[Open XML numbering formats](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.numberformatvalues).
 
 Each exported list receives an independent numbering instance and base level
 definition. The base start and `w:startOverride` agree, so a reader that supports

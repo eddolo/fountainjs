@@ -40,6 +40,35 @@ function find(node: Node, type: string): Node[] {
 }
 
 describe('ODT body interchange', () => {
+  it('keeps native manual line-break decisions portable between Word and Writer', () => {
+    const changes = (document: Node) => findTrackedSuggestions(document).map(change => [
+      change.user.name, change.insertedNodes?.[0]?.type, change.deletedNodes?.[0]?.type,
+    ]);
+    const breaks = (document: Node) => [document.child(1), document.child(2)]
+      .map(paragraph => paragraph.content.filter(node => node.type.name === 'hard_break').length);
+    const expected = [['Mina Park', 'hard_break', undefined], ['Mina Park', undefined, 'hard_break']];
+    for (const input of ['docx', 'odt'] as const) {
+      const source = readFileSync(new URL(`./fixtures/native-${input}/break-revisions.${input}`, import.meta.url));
+      const { document } = importLab(source, input);
+      expect(document.child(0).type.name).toBe('heading');
+      expect(changes(document)).toEqual(expected);
+      expect(breaks(document)).toEqual([1, 1]);
+      for (const output of ['odt', 'docx'] as const) {
+        const reopened = importLab(exportLab(document, output).bytes, output).document;
+        expect(reopened.child(0).type.name).toBe('heading');
+        const accepted = resolveTrackedDocument(reopened, 'accept');
+        const rejected = resolveTrackedDocument(reopened, 'reject');
+        expect(changes(reopened)).toEqual(expected);
+        expect(breaks(accepted)).toEqual([1, 0]);
+        expect(breaks(rejected)).toEqual([0, 1]);
+        for (const result of [accepted, rejected]) {
+          expect(result.child(1).textContent).toBe('Inspect labels: two samples.');
+          expect(result.child(2).textContent).toBe('Archive the labels. Keep the log.');
+        }
+      }
+    }
+  });
+
   it('keeps four native Writer text decisions attached to list items and cells through Word and Writer conversion', () => {
     const { document, issues } = importODT(readFileSync(nestedWriterRevisions), labSchema);
     const signature = (value: Node) => findTrackedSuggestions(value).map(suggestion => [
