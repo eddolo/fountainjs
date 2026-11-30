@@ -188,6 +188,13 @@ assertExports(esmHeadlessCore, headlessCoreNames, 'ESM headless core entry');
 checkTemplateFields(esmHeadlessCore, esmCore.CoreSchemaSpec, await import('fountainjs-editor/template-fields'));
 assertExports(await import('fountainjs-editor/whiteboard'), ['createSharedWhiteboardSchema', 'createWhiteboard', 'createWhiteboardCardEditor', 'exportWhiteboardJSON', 'exportWhiteboardSelection', 'moveWhiteboardItems', 'parseWhiteboard', 'pasteWhiteboard', 'prepareWhiteboardImage', 'saveWhiteboardCardDraft', 'updateWhiteboardCustomShape', 'updateWhiteboardDocumentFrame', 'updateWhiteboardImage'], 'ESM whiteboard model');
 assertExports(await import('fountainjs-editor/whiteboard/dom'), ['mountWhiteboard', 'WHITEBOARD_CLIPBOARD_MIME'], 'ESM whiteboard DOM');
+for (const [specifier, selector] of [['fountainjs-editor/styles.css', '.fountain-editor'],
+  ['fountainjs-editor/whiteboard/styles.css', '.fountain-board']]) {
+  const asset = fileURLToPath(import.meta.resolve(specifier));
+  if (require.resolve(specifier) !== asset || !readFileSync(asset, 'utf8').includes(selector)) {
+    throw new Error(`Cannot resolve the expected CSS asset for ${specifier}.`);
+  }
+}
 const esmAIDocumentTools = await import('fountainjs-editor/ai/document-tools');
 assertExports(esmAIDocumentTools, aiDocumentToolNames, 'ESM AI document tools entry');
 const esmAIConversation = await import('fountainjs-editor/ai/conversation');

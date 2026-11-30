@@ -14,20 +14,28 @@ test('identifies every built public page before JavaScript runs and keeps the la
   expect(metadata.channel).toBe('development-preview');
   const pages = readdirSync('examples/react-app/dist', { recursive: true }).filter(path => typeof path === 'string' && path.endsWith('.html')) as string[];
   expect(pages.length).toBeGreaterThanOrEqual(20);
-  const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  // Keep browser instrumentation available in WebKit while prohibiting page scripts.
+  const scriptPolicy = "script-src 'none'";
+  await context.route('**/*.html', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': scriptPolicy } });
+  });
   const page = await context.newPage();
   try {
     for (const file of pages) {
-      await page.goto(new URL(file.replaceAll('\\', '/'), baseURL).href);
+      const navigation = await page.goto(new URL(file.replaceAll('\\', '/'), baseURL).href);
+      expect(navigation?.ok(), file).toBe(true);
+      expect(navigation?.headers()['content-security-policy'], file).toBe(scriptPolicy);
       const banner = page.getByRole('complementary', { name: 'Website build information' });
-      await expect(banner).toBeVisible();
+      await expect(banner, file).toBeVisible();
       await expect(banner).toContainText('Development preview');
       await expect(banner).toContainText(metadata.packageVersion);
       await expect(banner).toContainText(metadata.sourceCommit!.slice(0, 12));
       await expect(banner).toContainText('Examples use this source build.');
       if (metadata.publishedVersion) await expect(banner).toContainText(`npm ${metadata.publishedVersion}`);
       else await expect(banner).toContainText('Check published npm version');
-      // JavaScript is disabled for this context. Prerendered marketing content
+      // Page scripts are blocked for this navigation. Prerendered marketing content
       // is welcome; availability of the build label must not require React.
       const bounds = await banner.boundingBox();
       expect(bounds!.x).toBeGreaterThanOrEqual(0);
