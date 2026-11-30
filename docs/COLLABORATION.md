@@ -19,6 +19,10 @@ Joining adjacent paragraphs with Backspace or Delete in a retained room
 preserves the original text on both sides of the boundary. Offline
 typing in either paragraph can merge into the joined block. The joining
 author can undo the boundary change while retaining the peer's text.
+When a third peer splits the leading paragraph while the join is offline,
+the joined text follows the fragment containing the end of that paragraph.
+The retained room records the placement with the same transaction as the
+join. Use the same FountainJS build for all peers when qualifying this behavior.
 
 For adapter authors, normal remote updates are not sent back as local updates.
 When an extension explicitly requests rebroadcast of an appended maintenance

@@ -1,10 +1,10 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { getCollaborationState } from '../src/headless';
+import { getCollaborationState, insertText, Selection, splitBlock, toggleMark } from '../src/headless';
 import { YjsCollaborationAdapter } from '../src/yjs';
-import { addWhiteboardItem, createWhiteboard, exportWhiteboardJSON, moveWhiteboardItems, openWhiteboard, parseWhiteboard,
-  redoWhiteboard, removeWhiteboardItems, undoWhiteboard, updateWhiteboardCard, whiteboardItems,
+import { addWhiteboardItem, createWhiteboard, createWhiteboardCardEditor, exportWhiteboardJSON, moveWhiteboardItems, openWhiteboard, parseWhiteboard,
+  redoWhiteboard, removeWhiteboardItems, saveWhiteboardCardDraft, undoWhiteboard, updateWhiteboardCard, whiteboardItems,
   type WhiteboardCard, type WhiteboardItem } from '../src/whiteboard';
 import type { NodeJSON } from '../src/core';
 
@@ -225,4 +225,79 @@ it('joins after an empty marked paragraph while retaining the later paragraph’
     expect(undoWhiteboard(room.left)).toBe(true);
     expect(room.sync()[0]).toMatchObject({ body: { type: 'doc', content: [empty, edited] } });
   } finally { room.destroy(); }
+});
+
+it.each([false, true])('merges a single draft save containing typing, a split, and formatting (reverse %s)', reverse => {
+  const room = peers(undefined, reverse);
+  const draft = createWhiteboardCardEditor(a.body!);
+  try {
+    draft.dispatch(draft.createTransaction().setSelection(Selection.cursor([0, 0], 5)));
+    expect(splitBlock(draft)).toBe(true);
+    draft.dispatch(draft.createTransaction().setSelection(Selection.cursor([0, 0], 0)));
+    expect(insertText(draft, 'Please ')).toBe(true);
+    draft.dispatch(draft.createTransaction().setSelection(new Selection([1, 0], 5, 10)));
+    expect(toggleMark(draft, 'strong')).toBe(true);
+    expect(saveWhiteboardCardDraft(room.left, a.id, draft)).toBe(true);
+
+    expect(updateWhiteboardCard(room.right, a.id, { body: body('Check all the dates.') })).toBe(true);
+    const merged = room.sync()[0] as WhiteboardCard;
+    expect(merged.text).toBe('Please Check\n all the dates.');
+    expect(merged.body?.content?.[1].content?.filter(run => run.marks?.some(mark => mark.type === 'strong')))
+      .toMatchObject([{ text: 'dates' }]);
+    expect(undoWhiteboard(room.left)).toBe(true);
+    expect(room.sync()[0]).toMatchObject({ text: 'Check all the dates.' });
+    expect(redoWhiteboard(room.left)).toBe(true);
+    expect(room.sync()[0]).toMatchObject({ text: 'Please Check\n all the dates.' });
+  } finally { draft.destroy(); room.destroy(); }
+});
+
+it('keeps a stale draft and the board intact when a peer saves first', () => {
+  const room = peers();
+  const draft = createWhiteboardCardEditor(a.body!);
+  try {
+    draft.dispatch(draft.createTransaction().setSelection(Selection.cursor([0, 0], 0)));
+    expect(insertText(draft, 'Please ')).toBe(true);
+    expect(updateWhiteboardCard(room.right, a.id, { body: body('Check all the dates.') })).toBe(true);
+    const shared = room.sync();
+    expect(saveWhiteboardCardDraft(room.left, a.id, draft)).toBe(false);
+    expect(draft.getText()).toBe('Please Check the dates.');
+    expect(room.sync()).toEqual(shared);
+    expect(undoWhiteboard(room.left)).toBe(false);
+  } finally { draft.destroy(); room.destroy(); }
+});
+
+it('saves only the active draft history branch through an unrelated card move', () => {
+  const room = peers();
+  const draft = createWhiteboardCardEditor(a.body!);
+  try {
+    draft.dispatch(draft.createTransaction().setSelection(Selection.cursor([0, 0], 5)));
+    expect(splitBlock(draft)).toBe(true);
+    expect(undoWhiteboard(draft)).toBe(true);
+    expect(redoWhiteboard(draft)).toBe(true);
+    expect(undoWhiteboard(draft)).toBe(true);
+    expect(insertText(draft, ' all')).toBe(true);
+    expect(moveWhiteboardItems(room.right, new Set([a.id]), 60, 10)).toBe(true);
+    room.sync();
+    expect(saveWhiteboardCardDraft(room.left, a.id, draft)).toBe(true);
+    expect(room.sync()[0]).toMatchObject({ x: 60, y: 10, text: 'Check all the dates.' });
+    expect(undoWhiteboard(room.left)).toBe(true);
+    expect(room.sync()[0]).toMatchObject({ x: 60, y: 10, text: a.text });
+  } finally { draft.destroy(); room.destroy(); }
+});
+
+it('merges typing after turning on bold with a peer’s edit in the same text run', () => {
+  const room = peers();
+  const draft = createWhiteboardCardEditor(a.body!);
+  try {
+    draft.dispatch(draft.createTransaction().setSelection(Selection.cursor([0, 0], 6)));
+    expect(toggleMark(draft, 'strong')).toBe(true);
+    expect(insertText(draft, 'all ')).toBe(true);
+    expect(saveWhiteboardCardDraft(room.left, a.id, draft)).toBe(true);
+    expect(updateWhiteboardCard(room.right, a.id, { body: body('Check the launch dates.') })).toBe(true);
+    const merged = room.sync()[0] as WhiteboardCard;
+    expect(merged.text).toBe('Check all the launch dates.');
+    expect(merged.body?.content?.[0].content?.filter(run => run.marks?.length)).toMatchObject([{ text: 'all ', marks: [{ type: 'strong' }] }]);
+    expect(undoWhiteboard(room.left)).toBe(true);
+    expect(room.sync()[0]).toMatchObject({ text: 'Check the launch dates.' });
+  } finally { draft.destroy(); room.destroy(); }
 });

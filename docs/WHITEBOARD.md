@@ -65,9 +65,11 @@ Readers can open a formatted card's full text even when it exceeds the space
 on the canvas.
 
 Hosts can call `createWhiteboardCardEditor(card.body ?? card.text)` to create
-the draft, mount it with `EditorView`, and pass its JSON to
-`updateWhiteboardCard(board, card.id, { body: draft.getJSON() })` when they
-save. Destroy the draft when the edit ends. Canvas connections still reference
+the draft and mount it with `EditorView`. For an existing formatted card,
+call `saveWhiteboardCardDraft(board, card.id, draft)` to commit its editing
+operations as one board undo entry. Use `updateWhiteboardCard` with the draft's
+JSON when first converting a plain card or supplying a snapshot. Destroy the
+draft when the edit ends. Canvas connections still reference
 the card's ID. For formatted cards, `whiteboardItems` returns a structured
 `body` and a derived plain `text` label. Use `body` to update that content.
 
@@ -127,11 +129,14 @@ and make the connector visible again.
 Use a card's structured `body` for concurrent text edits. The verified merge
 preserves separate text edits, a formatting change alongside another
 author's typing, and a single paragraph split or join alongside another
-author's typing. Save text, formatting, and paragraph boundary changes
-as separate edits to preserve their granular operations. Plain labels
-use a single attribute. Multiple structural edits in one snapshot,
-duplicate IDs supplied by a host, and merges that exceed board quotas
-require separate qualification.
+author's typing. The shared demo also saves typing, formatting and a
+paragraph break together using `saveWhiteboardCardDraft`. Its operation
+history survives draft undo and redo. If the shared card has changed since
+opening the draft, the save returns `false` and the draft remains available.
+For continuing to edit a saved card, open a fresh draft from the current
+board. Plain labels use a single attribute. Combined structural edits sent
+only as a replacement JSON snapshot, duplicate IDs supplied by a host,
+and merges that exceed board quotas require separate qualification.
 
 ## Drawing
 

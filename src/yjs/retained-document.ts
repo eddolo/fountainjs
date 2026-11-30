@@ -9,7 +9,7 @@ import type { Step } from '../core/transaction/step';
 import type { Transaction } from '../core/transaction/transaction';
 import { ReplaceStep } from '../core/transaction/replace-step';
 import { ReplaceTextStep } from '../core/transaction/replace-text-step';
-import { getNodeAtPath, replaceNodeAtPath } from '../core/transaction/path';
+import { getNodeAtPath, getTextLeaves, replaceNodeAtPath } from '../core/transaction/path';
 import { RetainedNodeStore, retainedNameKey as nameKey, retainedKeyName as keyName, validateRetainedMetadata, type RetainedNodeProjection, type RetainedNodeSeed } from './retained-nodes';
 import { LEAF, ORDER, RetainedTextStore, validateRetainedTextFormat, type RetainedTextRun, type RetainedTextPartition } from './retained-text';
 import { planRetainedNodeStarts, planRetainedText, type RetainedTextPlan } from './retained-mapping';
@@ -109,6 +109,8 @@ function plainPartition(partition: RetainedTextPartition, leaf: string): string 
   if (partition.runs.length === 1 && run.text.length && attrs?.[LEAF] === leaf && plainFields(attrs)) return run.text;
 }
 interface SplitPlacement { root: string; rootToken: string; token: string; partition: string }
+interface JoinedTail { root: string; rootToken: string; anchor: unknown; children: readonly (readonly [string, string])[] }
+type JoinStep = Step & { getRetainedJoin?: () => readonly number[] };
 // Partition/leaf identities cannot contain NUL; separate tuple fields without
 // allocating an array and JSON serialization for every normalized text leaf.
 const bindingKey = (bindings: readonly Binding[], leaf: string): string => `${bindings[0]?.id}\0${bindings[0]?.from}\0${leaf}`;
@@ -353,6 +355,51 @@ export class RetainedDocumentStore {
     return result;
   }
 
+  private placeJoinedTails(tree: RetainedNodeProjection, placements: ReadonlyMap<string, SplitPlacement>): RetainedNodeProjection {
+    if (!placements.size) return tree;
+    const splitRoots = new Set([...placements.values()].map(split => split.root));
+    type ChildPlace = { node: RetainedNodeProjection; parent: RetainedNodeProjection; index: number };
+    const locations = new Map<string, ChildPlace>();
+    const tails = new Map<string, ChildPlace[]>();
+    const moving = new Set<string>();
+    const visit = (node: RetainedNodeProjection) => {
+      node.content.forEach((child, index) => {
+        locations.set(child.id, { node: child, parent: node, index });
+        visit(child);
+      });
+    };
+    for (const [key, raw] of this.splits) {
+      if (!key.startsWith('joined:')) continue;
+      const tail = raw as JoinedTail;
+      if (!tail || typeof tail.root !== 'string' || !leafIdentity.test(tail.root)
+        || typeof tail.rootToken !== 'string' || !leafIdentity.test(tail.rootToken)
+        || !Array.isArray(tail.children) || tail.children.length > 100_000) throw new Error('Invalid retained join placement.');
+      if (!splitRoots.has(tail.root) || tail.rootToken !== this.nodes.placementIdentity(tail.root)) continue;
+      if (!locations.size) visit(tree);
+      const anchor = this.text.resolve(tail.anchor);
+      const target = anchor && locations.get(anchor.id)?.parent;
+      if (!target || placements.get(target.id)?.root !== tail.root
+        || locations.get(target.id)?.parent !== locations.get(tail.root)?.parent) continue;
+      for (const entry of tail.children) {
+        if (!Array.isArray(entry) || entry.length !== 2 || entry.some(id => typeof id !== 'string' || !leafIdentity.test(id))) {
+          throw new Error('Invalid retained join child.');
+        }
+        const [id, token] = entry;
+        const source = locations.get(id);
+        if (!source || source.parent.id !== tail.root || this.nodes.placementIdentity(id) !== token || moving.has(id)
+          || !this.schema.nodes[source.node.type]?.isInline) continue;
+        const appended = tails.get(target.id) ?? [];
+        appended.push(source); tails.set(target.id, appended); moving.add(id);
+      }
+    }
+    const place = (node: RetainedNodeProjection): RetainedNodeProjection => {
+      const appended = tails.get(node.id)?.sort((a, b) => a.index - b.index).map(entry => entry.node) ?? [];
+      const content = [...node.content.filter(child => !moving.has(child.id)).map(place), ...appended];
+      return content.length === node.content.length && content.every((child, index) => child === node.content[index]) ? node : { ...node, content };
+    };
+    return moving.size ? place(tree) : tree;
+  }
+
   private validate(document: Node): void {
     validateRetainedDocument(document, this.schema);
   }
@@ -466,7 +513,7 @@ export class RetainedDocumentStore {
       }
       return children ? { ...node, content: children } : node;
     };
-    const root = collect(projection.root)!;
+    const root = this.placeJoinedTails(collect(projection.root)!, placements);
     const partitions = this.text.projectMany([...fields]);
     const visibleStreams = new Map<string, number>();
     for (const { streamId } of partitions.values()) visibleStreams.set(streamId, (visibleStreams.get(streamId) ?? 0) + 1);
@@ -901,6 +948,7 @@ export class RetainedDocumentStore {
       // boundary split adds at most two empty pieces. Every piece is an upper
       // bound for one new partition; unchanged groups may use none of them.
       pieces += split ? 2 : 0; cuts += split ? 1 : 0;
+      if ((change.step as JoinStep).getRetainedJoin) cuts++;
       if (split) for (const id of targets.keys()) partitionBounds.set(id, (partitionBounds.get(id) ?? 1) + 2);
       const created = structural + groups + pieces;
       const moved = created || retainedNodes.some(entry => pathKey(entry.before) !== pathKey(entry.after))
@@ -988,6 +1036,11 @@ export class RetainedDocumentStore {
 
   private change(before: Node, after: Node, mapping: Mapping, step: Step, checked?: RetainedTextPlan, shared?: Y.Transaction): Node {
     const plan = checked ?? planRetainedText(before, after, mapping, step instanceof ReplaceStep), oldNodes = this.nodePaths, oldBindings = this.textPaths;
+    const join = (step as JoinStep).getRetainedJoin?.();
+    const right = join && oldNodes.get(pathKey([...join.slice(0, -1), join.at(-1)! + 1]));
+    const last = join && getTextLeaves(getNodeAtPath(before, join)).findLast(({ node }) => node.nodeSize > 0);
+    const edge = last && oldBindings.get(pathKey([...join!, ...last.path]))?.at(-1);
+    const joinAnchor = edge && this.text.relative(edge.id, edge.from + edge.length, -1);
     const intent = (step as Step & { getRetainedSplit?: () => { textPath: readonly number[]; rightTextPath: readonly number[]; offset: number } }).getRetainedSplit?.();
     const splitTargets = intent ? new Set([pathKey(intent.textPath), pathKey(intent.rightTextPath)]) : undefined;
     const nextNodes = new Map<string, string>([['', 'root']]), values = new Map<string, RetainedNodeProjection>();
@@ -1218,6 +1271,16 @@ export class RetainedDocumentStore {
       const leaf = leaves.get(pathKey(intent.rightTextPath))!, group = groupFor.get(leaf)!;
       const previous = this.splitPlacement(leftId), root = previous?.root ?? leftId;
       this.splits.set(rightId, { root, rootToken: this.nodes.placementIdentity(root)!, token: this.nodes.placementIdentity(rightId)!, partition: group.ids[0] } satisfies SplitPlacement);
+    }
+    if (join && right && joinAnchor) {
+      const root = nextNodes.get(pathKey(join))!;
+      const children = values.get(right)!.content.flatMap(({ id }) => {
+        const token = this.nodes.placementIdentity(id);
+        return token && (assigned.has(id) || usedNodes.has(id)) ? [[id, token] as const] : [];
+      });
+      if (children.length) this.splits.set(`joined:${right}`, {
+        root, rootToken: this.nodes.placementIdentity(root)!, anchor: joinAnchor, children,
+      } satisfies JoinedTail);
     }
     return this.finishChange(after, shared);
   }

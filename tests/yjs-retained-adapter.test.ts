@@ -190,12 +190,17 @@ it.each([false, true])('preserves an offline paragraph join, split, and insertio
     third.dispatch(third.createTransaction().setSelection(Selection.cursor([0, 0], 3)));
     expect(insertText(third, 'X')).toBe(true);
     sync(['Al', 'pXhaBeta', 'Tail']);
+    const moved = third.state.doc.child(1);
+    const tail = moved.childCount - 1;
+    third.dispatch(third.createTransaction().setSelection(Selection.cursor([1, tail], moved.child(tail).nodeSize)));
+    expect(insertText(third, '!')).toBe(true);
+    sync(['Al', 'pXhaBeta!', 'Tail']);
     expect(undoCollaboration(left)).toBe(true);
-    sync(['Al', 'pXha', 'Beta', 'Tail']);
+    sync(['Al', 'pXha', 'Beta!', 'Tail']);
     expect(redoCollaboration(left)).toBe(true);
-    sync(['Al', 'pXhaBeta', 'Tail']);
+    sync(['Al', 'pXhaBeta!', 'Tail']);
     expect(undoCollaboration(right)).toBe(true);
-    sync(['AlpXhaBeta', 'Tail']);
+    sync(['AlpXhaBeta!', 'Tail']);
   } finally { destroy(); }
 });
 

@@ -463,3 +463,9 @@ Identity-preserving paragraph joins in the core editor and whiteboard add
 allowances increase by 1.5 KiB and 1.3125 KiB. Standard editor startup
 measures 176,532 B gzip, up 170 B. With all six optional entries registered
 on demand, startup measures 182,522 B gzip.
+
+Exact shared card draft saves, marked insertions, and retained join routing
+add 4,169 B ESM and 3,536 B CommonJS to the aggregate build. The aggregate
+allowances increase by 4.125 KiB and 3.5 KiB. Standard editor startup measures
+176,607 B gzip, up 75 B. With all six optional entries registered on demand,
+startup measures 183,475 B gzip.

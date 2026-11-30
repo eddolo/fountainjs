@@ -34,9 +34,13 @@ test('moves a shared card and merges two offline edits with separate undo histor
   await page.getByRole('button', { name: 'Pause sync' }).click();
   await card(ada).press('F2');
   await expect(note(ada)).toBeFocused();
-  await replaceNote(page, note(ada), 'Please check the dates.');
+  await note(ada).press('Home');
+  await note(ada).press('Shift+ArrowRight');
+  await page.keyboard.insertText('Please c');
   await save(ada).click();
-  await replaceNote(page, note(grace), 'Check the launch dates.');
+  await note(grace).press('Home');
+  for (let letter = 0; letter < 10; letter++) await note(grace).press('ArrowRight');
+  await page.keyboard.insertText('launch ');
   await save(grace).click();
   await expect(card(ada)).toHaveText('Please check the dates.');
   await expect(card(grace)).toHaveText('Check the launch dates.');
@@ -198,4 +202,49 @@ test('joins paragraphs without losing another author’s edits on either side', 
   await expect(paragraphs(grace)).toHaveText(['Check all the launch dates.']);
   await grace.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(paragraphs(ada)).toHaveText(['Check the dates.']);
+});
+
+test('merges a split, typing, and formatting saved as one card draft', async ({ page }, info) => {
+  await page.goto('/whiteboard-collaboration.html');
+  const ada = page.getByRole('region', { name: 'Ada', exact: true });
+  const grace = page.getByRole('region', { name: 'Grace', exact: true });
+  const adaDraft = ada.getByRole('textbox', { name: 'Launch note' });
+  const graceDraft = grace.getByRole('textbox', { name: 'Launch note' });
+  const card = (peer: Locator) => peer.locator('[data-board-id="launch-note"]');
+  const paragraphs = (peer: Locator) => card(peer).locator('[data-board-text="paragraph"]');
+
+  await page.getByRole('button', { name: 'Pause sync' }).click();
+  await adaDraft.press('Home');
+  for (let letter = 0; letter < 5; letter++) await adaDraft.press('ArrowRight');
+  await adaDraft.press('Enter');
+  await adaDraft.locator('p').first().click();
+  await adaDraft.press('Home');
+  await page.keyboard.insertText('Please ');
+  await adaDraft.locator('p').last().click();
+  await adaDraft.press('End');
+  await adaDraft.press('ArrowLeft');
+  for (let letter = 0; letter < 5; letter++) await adaDraft.press('Shift+ArrowLeft');
+  await ada.getByRole('button', { name: 'Bold', exact: true }).click();
+  await expect(adaDraft.locator('strong')).toHaveText('dates');
+  await expect(paragraphs(ada)).toHaveText(['Check the dates.']);
+  await ada.getByRole('button', { name: 'Save note' }).click();
+  await expect(paragraphs(ada)).toHaveText(['Please Check', 'the dates.']);
+
+  await graceDraft.press('Home');
+  for (let letter = 0; letter < 6; letter++) await graceDraft.press('ArrowRight');
+  await page.keyboard.insertText('all ');
+  await grace.getByRole('button', { name: 'Save note' }).click();
+  await page.getByRole('button', { name: 'Resume sync' }).click();
+  for (const peer of [ada, grace]) {
+    await expect(paragraphs(peer)).toHaveText(['Please Check', 'all the dates.']);
+    await expect(card(peer).locator('strong')).toHaveText('dates');
+  }
+  await page.screenshot({ path: info.outputPath('merged-card-draft.png'), fullPage: true });
+
+  await ada.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(paragraphs(grace)).toHaveText(['Check all the dates.']);
+  await expect(card(grace).locator('strong')).toHaveCount(0);
+  await ada.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(paragraphs(grace)).toHaveText(['Please Check', 'all the dates.']);
+  await expect(card(grace).locator('strong')).toHaveText('dates');
 });

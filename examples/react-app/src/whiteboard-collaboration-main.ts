@@ -2,7 +2,7 @@ import { EditorView, isMarkActive, toggleMark } from 'fountainjs-editor';
 import { selectionAtPosition, type Editor, type Node, type NodeJSON } from 'fountainjs-editor/core';
 import {
   canRedoWhiteboard, canUndoWhiteboard, createWhiteboard, createWhiteboardCardEditor, redoWhiteboard,
-  undoWhiteboard, updateWhiteboardCard, whiteboardItems, type WhiteboardItem,
+  saveWhiteboardCardDraft, undoWhiteboard, whiteboardItems, type WhiteboardItem,
 } from 'fountainjs-editor/whiteboard';
 import { mountWhiteboard } from 'fountainjs-editor/whiteboard/dom';
 import { YjsCollaborationAdapter } from 'fountainjs-editor/yjs';
@@ -136,7 +136,7 @@ function mountPeer(editor: Editor, user: (typeof users)[number]) {
     if (!current) return;
     if (!current.eq(baseline)) {
       message.textContent = 'The shared note changed while you were editing. Your draft is still here.';
-    } else if (draft.state.doc.eq(baseline) || updateWhiteboardCard(editor, noteId, { body: draft.getJSON() })) {
+    } else if (draft.state.doc.eq(baseline) || saveWhiteboardCardDraft(editor, noteId, draft)) {
       load(sharedNote()!);
       message.textContent = 'Note saved.';
     } else message.textContent = 'The note could not be saved.';

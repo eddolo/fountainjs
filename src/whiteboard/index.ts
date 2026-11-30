@@ -1,7 +1,7 @@
 import { createEditor, freezeAttributes, type Editor, type Node, type NodeJSON, type Plugin, type SchemaSpec, type Transaction } from '../core';
 import { canRedo, canUndo, historyPlugin, redo, undo } from '../extensions/plugins/history';
 import { createCoreCollaborationExtension, type CollaborationExtensionOptions } from '../extensions/collaboration-core';
-import { cardBodyMarks, cardBodyNodes, patchCardBody, plainCardText, readCardBody } from './body';
+import { cardBodyMarks, cardBodyNodes, patchCardBody, patchCardDraft, plainCardText, readCardBody } from './body';
 import { isWhiteboardImageAsset, WHITEBOARD_FILE_CHARACTER_LIMIT, withinWhiteboardImageLimits, type WhiteboardImageAsset } from './image';
 export { createWhiteboardCardEditor } from './body';
 export { prepareWhiteboardImage, WHITEBOARD_FILE_CHARACTER_LIMIT, WHITEBOARD_IMAGE_BYTE_LIMIT, type WhiteboardImageAsset } from './image';
@@ -287,6 +287,16 @@ export function updateWhiteboardCard(editor: Editor, id: string, changes: Partia
         transaction.replaceNode([index], [previous.copy(content).withAttrs(geometry)]);
       }
     } else transaction.setNodeAttrs([index], next);
+  });
+}
+
+/** Saves a formatted card draft as one undoable edit. A stale draft stays open. */
+export function saveWhiteboardCardDraft(editor: Editor, id: string, draft: Editor): boolean {
+  return edit(editor, transaction => {
+    const index = transaction.doc.content.findIndex(node => node.type.name === 'board_card' && node.attrs.id === id);
+    if (index < 0 || !patchCardDraft(transaction, draft, transaction.doc.child(index), index)) {
+      throw new TypeError('The card draft no longer matches its source.');
+    }
   });
 }
 

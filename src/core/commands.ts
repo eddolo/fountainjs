@@ -18,12 +18,13 @@ import { createImageNode, getActiveImage, type ImageAttributes } from './image';
 import { outdentListItem } from './structure-commands';
 import { mapMarkRangeSelection } from './transaction/mark-range-step';
 import { ReplaceRangeStep } from './transaction/replace-range-step';
+import { ReplaceNodeStep } from './transaction/replace-node-step';
 import { SetBlockTypeStep } from './transaction/set-block-type-step';
 import { RestructureChildrenStep } from './transaction/restructure-children-step';
 import { SplitNodeStep } from './transaction/split-node-step';
 import { JoinTextBlocksStep, joinTextBlockContent, TEXT_BLOCK_JOIN_META } from './transaction/text-block-boundary';
 import { blockSelectionRange, selectedBlockPaths } from './block-range';
-import { nodeRangeAtPath, textPointToPosition } from './transaction/mapping';
+import { nodeRangeAtPath, StepMap, textPointToPosition } from './transaction/mapping';
 import { comparePaths, getNodeAtPath, getTextLeaves, getTextRangeSegments } from './transaction/path';
 import { matchesContentExpression } from './schema/content-expression';
 import { textAlignmentAttribute, textDirectionAttribute } from './text-direction';
@@ -342,6 +343,17 @@ function preserveTextSelectionAfterMark(
   }
 }
 
+class MarkedInsertionStep extends ReplaceNodeStep {
+  constructor(path: readonly number[], content: readonly Node[], private readonly offset: number, private readonly length: number) {
+    super(path, content);
+  }
+
+  override getMap(doc: Node): StepMap {
+    // Starting a new mark splits the text run without replacing its characters.
+    return new StepMap([textPointToPosition(doc, this.path, this.offset), 0, this.length]);
+  }
+}
+
 export function insertText(editor: Editor, text: string): boolean {
   if (!editor.editable) return false;
   const { state } = editor;
@@ -357,11 +369,11 @@ export function insertText(editor: Editor, text: string): boolean {
     const index = path.at(-1) as number;
     const insertedPath = [...path.slice(0, -1), index + (from > 0 ? 1 : 0)];
     transaction
-      .replaceNode(path, [
+      .step(new MarkedInsertionStep(path, [
         ...(from ? [target.withText(value.slice(0, from))] : []),
         state.schema.text(text, state.storedMarks),
         ...(from < value.length ? [target.withText(value.slice(from))] : []),
-      ])
+      ], from, text.length))
       .setStoredMarks(state.storedMarks);
     return dispatchTextSelection(editor, transaction, insertedPath, text.length, text.length);
   }

@@ -72,4 +72,6 @@ export class JoinTextBlocksStep extends Step {
   override getMap(doc: Node): StepMap {
     return new StepMap([nodeRangeAtPath(doc, this.path).to - 1, 2, 0]);
   }
+
+  getRetainedJoin(): readonly number[] { return this.path; }
 }

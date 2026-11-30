@@ -1,5 +1,6 @@
-import { createEditor, EditorState, resolveDocumentPoint, Schema, selectionAtPosition, type Editor, type Mark, type MarkSpec, type Node, type NodeJSON, type SchemaSpec, type Transaction } from '../core';
+import { createEditor, EditorState, ReplaceDocumentStep, ReplaceTextStep, resolveDocumentPoint, Schema, selectionAtPosition, Step, StepMap, type Editor, type Mark, type MarkSpec, type Node, type NodeJSON, type SchemaSpec, type Transaction } from '../core';
 import { childOffset } from '../core/schema/child-offset';
+import { comparePaths, replaceNodeAtPath } from '../core/transaction/path';
 import { SplitNodeStep } from '../core/transaction/split-node-step';
 import { JoinTextBlocksStep } from '../core/transaction/text-block-boundary';
 import { em } from '../extensions/marks/em';
@@ -79,13 +80,106 @@ function textBody(value: string): NodeJSON {
   })) };
 }
 
-/** Creates an isolated editing draft. Save its JSON with updateWhiteboardCard. */
+interface DraftEdit { transaction: Transaction; previous: DraftEdit | null }
+interface DraftLog { base: Node; edits: WeakMap<Node, DraftEdit | null> }
+const drafts = new WeakMap<Editor, DraftLog>();
+
+/** Creates an isolated editing draft whose operations can be saved together. */
 export function createWhiteboardCardEditor(content: string | NodeJSON): Editor {
   const source = typeof content === 'string' ? textBody(content) : content;
   const doc = readCardBody(source);
   const selection = doc.child(0).type.spec.paragraphFlow === 'text' && !doc.child(0).childCount
     ? selectionAtPosition(doc, 1) : undefined;
-  return createEditor({ schema: spec, state: EditorState.create({ schema: bodySchema, doc, selection, plugins: [historyPlugin] }) });
+  const editor = createEditor({ schema: spec, state: EditorState.create({ schema: bodySchema, doc, selection, plugins: [historyPlugin] }) });
+  const log: DraftLog = { base: doc, edits: new WeakMap([[doc, null]]) };
+  drafts.set(editor, log);
+  editor.subscribe((state, transaction) => {
+    if (transaction.getMeta('history$reset') === true) {
+      log.base = state.doc;
+      log.edits = new WeakMap([[state.doc, null]]);
+    } else if (transaction.docChanged && !log.edits.has(state.doc)) {
+      // Undo and redo revisit known snapshots. Keep the plan for that branch.
+      const previous = log.edits.get(transaction.originalDoc);
+      if (previous !== undefined) log.edits.set(state.doc, { transaction, previous });
+    }
+  });
+  return editor;
+}
+
+class CardDraftStep extends Step {
+  readonly getRetainedSplit?: SplitNodeStep['getRetainedSplit'];
+  readonly getRetainedJoin?: JoinTextBlocksStep['getRetainedJoin'];
+
+  constructor(
+    private readonly index: number,
+    private readonly content: readonly Node[],
+    private readonly maps: readonly StepMap[],
+    split?: ReturnType<SplitNodeStep['getRetainedSplit']>,
+    join?: readonly number[],
+  ) {
+    super();
+    if (split) this.getRetainedSplit = () => ({
+      textPath: [index, ...split.textPath],
+      rightTextPath: [index, ...split.rightTextPath],
+      offset: split.offset,
+    });
+    if (join) this.getRetainedJoin = () => [index, ...join];
+  }
+
+  apply(doc: Node): Node {
+    return replaceNodeAtPath(doc, [this.index], doc.child(this.index).copy(this.content));
+  }
+
+  override getMap(): StepMap { return this.maps[0] ?? StepMap.empty; }
+  override getMaps(): readonly StepMap[] { return this.maps; }
+}
+
+/** Converts an exact draft plan into operations scoped to one formatted card. */
+export function patchCardDraft(transaction: Transaction, draft: Editor, card: Node, index: number): boolean {
+  const log = drafts.get(draft);
+  const tail = log?.edits.get(draft.state.doc);
+  if (!log || !tail || draft.isDestroyed || !card.childCount) return false;
+  const baseline = bodySchema.node('doc', {}, card.content.map(node => bodySchema.nodeFromJSON(node.toJSON())));
+  if (!baseline.eq(log.base)) return false;
+  readCardBody(draft.getJSON());
+  const changes: Transaction[] = [];
+  for (let entry: DraftEdit | null = tail; entry; entry = entry.previous) changes.push(entry.transaction);
+
+  const offset = childOffset(transaction.doc, index) + 1;
+  const projected = new WeakMap<Node, Node>(log.base.content.map((node, child) => [node, card.child(child)]));
+  const project = (node: Node): Node => {
+    let converted = projected.get(node);
+    if (!converted) {
+      converted = card.type.schema.node(node.type.name, node.attrs, node.content.map(project), node.text,
+        node.marks.map(mark => card.type.schema.marks[mark.type.name].create(mark.attrs)));
+      projected.set(node, converted);
+    }
+    return converted;
+  };
+
+  // Adjacent keystrokes in one run need one retained write at publication.
+  const steps: Step[] = [];
+  for (const change of changes.reverse()) {
+    for (const step of change.steps) {
+      if (step instanceof ReplaceDocumentStep) return false;
+      const previous = steps.at(-1);
+      if (previous instanceof ReplaceTextStep && step instanceof ReplaceTextStep
+        && previous.from === previous.to && step.from === step.to && previous.from + previous.text.length === step.from
+        && comparePaths(previous.path, step.path) === 0) {
+        steps[steps.length - 1] = new ReplaceTextStep(previous.path, previous.from, previous.to, previous.text + step.text);
+      } else steps.push(step);
+    }
+  }
+  let before = log.base;
+  for (const step of steps) {
+    const relative = step.getMaps?.(before) ?? [step.getMap(before)];
+    const maps = relative.map(map => new StepMap(map.ranges.map((value, part) => part % 3 === 0 ? value + offset : value)));
+    before = step.apply(before);
+    transaction.step(new CardDraftStep(index, before.content.map(project), maps,
+      step instanceof SplitNodeStep ? step.getRetainedSplit() : undefined,
+      step instanceof JoinTextBlocksStep ? step.getRetainedJoin() : undefined));
+  }
+  return before.eq(draft.state.doc);
 }
 
 /** Renders a stable text equivalent with block boundaries and line breaks. */

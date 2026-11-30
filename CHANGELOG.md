@@ -11,6 +11,7 @@
 - Preserve a peer's typing when formatting the same shared whiteboard card, with independent undo for text and formatting.
 - Preserve offline typing when a peer splits a paragraph on the same shared whiteboard card. Undoing the split keeps the other author's text.
 - Keep offline edits on both sides of an adjacent paragraph join in the collaborative editor and shared whiteboard, including when the joining author undoes the change.
+- Save a shared whiteboard card draft as one undoable change while retaining its typing, formatting and paragraph operations. Keep offline joined text with the correct fragment when another author splits the paragraph.
 
 - Preserve exact text, formatting and split positions when mirroring edits across bound slots so retained Yjs can merge those edits and keep author-local undo.
 - Preserve formatting on empty text runs created by retained Yjs paragraph splits at marked boundaries.
