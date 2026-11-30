@@ -2334,6 +2334,16 @@ axe-core bundle, `chromium,firefox,webkit` and
 `comment-new,comment-reply,comment-edit`. The audit opens the existing Word
 typography fixture through the Conversion Lab.
 
+A follow-up on source `f7923d2038fd` passed all 18 comment states again. The
+same source passed 12 browser workflows for creating, editing and replying to
+formatted Word and Writer comments before export and reopen. A shared
+Conversion Lab session also preserved the three drafts and their undo histories,
+the Word comment anchor, Writer's pending deletions and the EPUB chapter and
+chart content. Run the [mixed-format browser test](../tests/browser/conversion-mixed-formats.spec.ts)
+on Chromium, Firefox and WebKit to reproduce the joint workflow. The scoped
+browser evidence leaves physical devices, screen readers and full release
+qualification open.
+
 Current audit status: the recorded 585-case desktop matrix finished with 568
 passes, 15 explicit capability skips and two failures: Firefox's comment-reader
 capture and WebKit's initial JSON-pane read before editor initialization (not

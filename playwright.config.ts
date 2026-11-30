@@ -39,6 +39,7 @@ const desktopTests = [
   '**/inline-image-loading.spec.ts',
   '**/markdown-table-alignment.spec.ts',
   '**/starter-downloads.spec.ts', '**/docx-research-workflow.spec.ts', '**/epub-conversion.spec.ts', '**/odt-conversion.spec.ts',
+  '**/conversion-mixed-formats.spec.ts',
   '**/html-math-export.spec.ts',
   '**/site-copy-contrast.spec.ts',
   '**/homepage-export.spec.ts',

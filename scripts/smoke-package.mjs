@@ -13,6 +13,7 @@ import { mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import { build } from 'vite';
 import { checkMarkdownBlockAtoms } from './fixtures/markdown-block-atoms-check.mjs';
 import { checkRetainedYjs } from './fixtures/yjs-retained-check.mjs';
@@ -673,6 +674,49 @@ try {
   if (!chunks.some(chunk => chunk.exports.includes('setMark'))
     || chunks.some(chunk => chunk.code.includes('Node split source content changed.'))) {
     throw new Error('The ESM mark-command consumer failed to tree-shake unrelated split transactions.');
+  }
+
+  const formats = ['docx', 'odt', 'epub'];
+  const editorEntry = join(smokeDirectory, 'editor.mjs');
+  const editorSource = `import { createEditor, EditorView, StarterKit } from 'fountainjs-editor';
+const editor = createEditor({ schema: StarterKit.schema, plugins: StarterKit.plugins });
+globalThis.editor = new EditorView(document.body.appendChild(document.createElement('main')), editor);
+`;
+  const imports = formats.map(format => `${format}: () => import('fountainjs-editor/${format}')`);
+  const aliases = [...formats.map(format => `fountainjs-editor/${format}`), 'fountainjs-editor']
+    .map(specifier => ({ find: specifier, replacement: fileURLToPath(import.meta.resolve(specifier)) }));
+  for (const lazyFormats of [false, true]) {
+    writeFileSync(editorEntry, editorSource + (lazyFormats ? `globalThis.loadFormat = { ${imports.join(', ')} };\n` : ''));
+    const result = await build({
+      configFile: false,
+      logLevel: 'silent',
+      resolve: { alias: aliases },
+      build: { write: false, sourcemap: true, target: 'es2022', rollupOptions: { input: editorEntry } },
+    });
+    const output = Array.isArray(result) ? result.flatMap(bundle => bundle.output) : result.output;
+    const chunks = output.filter(file => file.type === 'chunk');
+    const byName = new Map(chunks.map(chunk => [chunk.fileName, chunk]));
+    const initial = new Set(chunks.filter(chunk => chunk.isEntry));
+    for (const chunk of initial) {
+      for (const dependency of chunk.imports) {
+        const imported = byName.get(dependency);
+        if (imported) initial.add(imported);
+      }
+    }
+    for (const format of formats) {
+      const sourceDirectory = new RegExp(`(?:^|/)src/${format}/`);
+      const adapterEntry = fileURLToPath(import.meta.resolve(`fountainjs-editor/${format}`)).replaceAll('\\', '/');
+      const containsAdapter = chunk => chunk.moduleIds.some(id => id.replaceAll('\\', '/') === adapterEntry)
+        || chunk.map.sources.some(source => sourceDirectory.test(source.replaceAll('\\', '/')));
+      if ([...initial].some(containsAdapter)) {
+        throw new Error(`The initial browser editor bundle includes the optional ${format} adapter.`);
+      }
+      if (chunks.some(containsAdapter) !== lazyFormats) {
+        throw new Error(`The browser editor build emitted an unexpected set of chunks for the ${format} adapter.`);
+      }
+    }
+    const gzipBytes = [...initial].reduce((total, chunk) => total + gzipSync(chunk.code).length, 0);
+    console.log(`StarterKit + EditorView with ${lazyFormats ? 'lazy' : 'no'} format adapters: ${gzipBytes} initial JS bytes gzip.`);
   }
 
   const validConfig = join(smokeDirectory, 'valid.mjs');

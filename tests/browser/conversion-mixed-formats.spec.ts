@@ -1,0 +1,64 @@
+import { expect, test } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { chartAlt, makeEPUB } from '../fixtures/epub-fixture';
+
+test('Word, Writer and EPUB drafts stay independent in one Conversion Lab session', async ({ page }, info) => {
+  test.setTimeout(90_000);
+  const docs = [
+    { format: 'docx', name: 'comment-paragraph-style.docx', body: /stayed cold/, edit: 'Word review checked.',
+      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      buffer: await readFile('tests/fixtures/native-docx/comment-paragraph-style.docx') },
+    { format: 'odt', name: 'mixed-paragraph-deletion.odt', body: /^Closing note\.$/, edit: 'Writer edits checked.',
+      mimeType: 'application/vnd.oasis.opendocument.text',
+      buffer: await readFile('tests/fixtures/native-odt/mixed-paragraph-deletion.odt') },
+    { format: 'epub', name: 'creek-discharge.epub', body: /^The readings are ready for review\.$/, edit: 'EPUB chart checked.',
+      mimeType: 'application/epub+zip', buffer: Buffer.from(makeEPUB({})) },
+  ];
+  const workspace = (name: string) => page.getByRole('region', { name: `Conversion workspace: ${name}`, exact: true });
+  const editor = (name: string) => workspace(name).getByRole('textbox', { name: 'Imported document editor', exact: true });
+  const selectFile = (name: string) => page.getByRole('navigation', { name: 'Imported files' }).getByRole('button', { name, exact: true });
+
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles(docs.map(({ name, mimeType, buffer }) => ({ name, mimeType, buffer })));
+
+  for (const doc of docs) {
+    await selectFile(doc.name).click();
+    await expect(selectFile(doc.name)).toHaveAttribute('aria-pressed', 'true');
+    await editor(doc.name).locator('p').filter({ hasText: doc.body }).first().click();
+    await page.keyboard.press('End');
+    await page.keyboard.insertText(` ${doc.edit}`);
+    await expect(editor(doc.name)).toContainText(doc.edit);
+  }
+
+  for (const doc of [...docs].reverse()) {
+    await selectFile(doc.name).click();
+    const surface = workspace(doc.name);
+    const draft = editor(doc.name);
+    await expect(draft).toContainText(doc.edit);
+    for (const other of docs.filter(other => other !== doc)) {
+      await expect(draft).not.toContainText(other.edit);
+    }
+    await surface.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(draft).not.toContainText(doc.edit);
+    await surface.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(draft).toContainText(doc.edit);
+
+    await surface.getByLabel('Export format').selectOption(doc.format);
+    const download = page.waitForEvent('download');
+    await surface.getByRole('button', { name: 'Download export', exact: true }).click();
+    await (await download).saveAs(info.outputPath(`mixed-session.${doc.format}`));
+    const preview = surface.getByRole('textbox', { name: 'Reopened export preview', exact: true });
+    await expect(preview).toContainText(doc.edit);
+    if (doc.format === 'docx') {
+      await expect(surface.getByRole('list', { name: 'Reopened Word comments' }).getByText(/Mina Park · “stayed cold”/)).toBeVisible();
+    } else if (doc.format === 'odt') {
+      await expect(preview.locator('del')).toHaveCount(3);
+    } else {
+      await expect(preview.locator('section[data-fountain-epub-chapter]')).toHaveCount(2);
+      const chart = preview.getByRole('img', { name: chartAlt });
+      await chart.scrollIntoViewIfNeeded();
+      await expect(chart).toHaveJSProperty('naturalWidth', 320);
+    }
+    await preview.screenshot({ path: info.outputPath(`reopened-${doc.format}.png`) });
+  }
+});

@@ -330,3 +330,24 @@ Build source `9e578e4` shares repeated ESM string literals and improves the exis
 | CommonJS | 1,515,426 B | 1,506,176 B | 1,513,472 B |
 
 The existing aggregate, individual entry and CSS checks pass. The package smoke test passes in ESM and CommonJS, including consumer tree shaking. The Node declarations-only boundary check, local workerd smoke test and eight compactor tests also pass. The table measures emitted bytes.
+
+## Optional publishing adapters in a browser application
+
+The package smoke check builds a browser application with `StarterKit` and
+`EditorView` twice. It checks for DOCX, ODT and EPUB code in the entry and its
+static dependencies, then verifies that all three adapters appear in emitted
+chunks when the host registers dynamic imports. Run `pnpm build` followed by
+`pnpm test:package` to reproduce the check and see the initial JavaScript size.
+
+A separate Vite measurement with the same toolchain, ES2022 target and CSS
+import compared published beta.5 to source `f7923d2038fd`.
+
+| Measurement | Published beta.5 | Local candidate | Change |
+| --- | ---: | ---: | ---: |
+| Editor-only initial JavaScript, gzip | 172,209 B | 176,260 B | +2.35% |
+| Installed ESM runtime code | 1,728,749 B | 1,904,957 B | +10.19% |
+
+The candidate with all three adapters configured for on-demand loading measured
+178,277 B gzip of initial JavaScript, including the loader and shared chunks.
+The format-specific code loaded only through the dynamic imports. The candidate
+passed individual, aggregate and CSS size budgets with the existing limits.
