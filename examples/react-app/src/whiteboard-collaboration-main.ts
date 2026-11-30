@@ -5,8 +5,9 @@ import {
   canRedoWhiteboard, canUndoWhiteboard, createWhiteboard, createWhiteboardCardEditor, redoWhiteboard,
   saveWhiteboardCardDraft, undoWhiteboard, whiteboardItems, type WhiteboardItem,
 } from 'fountainjs-editor/whiteboard';
-import { boardUsers as users, launchBoard, launchNote, launchNoteId as noteId, type BoardUser } from '../../backends/whiteboard-room-sample';
-import { mountWhiteboard } from 'fountainjs-editor/whiteboard/dom';
+import { boardUsers as users, checklistFrame, launchBoard, launchNote, launchNoteId as noteId, type BoardUser } from '../../backends/whiteboard-room-sample';
+import { mountWhiteboard, type WhiteboardDocumentView } from 'fountainjs-editor/whiteboard/dom';
+import type { WhiteboardDocumentFrame } from 'fountainjs-editor/whiteboard';
 import { YjsCollaborationAdapter } from 'fountainjs-editor/yjs';
 import * as Y from 'yjs';
 import 'fountainjs-editor/whiteboard/styles.css';
@@ -56,12 +57,15 @@ function startLocal() {
 
 const panels = document.querySelector('#board-peers')!;
 const template = document.querySelector<HTMLTemplateElement>('#board-peer')!;
-function mountPeer(editor: Editor, user: BoardUser) {
+function mountPeer(editor: Editor, user: BoardUser, documents?: {
+  mount(frame: WhiteboardDocumentFrame, host: HTMLElement, editable: boolean, close: () => void): WhiteboardDocumentView;
+}) {
   const pane = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
   const heading = pane.querySelector('h2')!;
   const stage = pane.querySelector<HTMLElement>('.board-peer-stage')!;
   const undo = pane.querySelector<HTMLButtonElement>('[data-peer-undo]')!;
   const redo = pane.querySelector<HTMLButtonElement>('[data-peer-redo]')!;
+  const openChecklist = pane.querySelector<HTMLButtonElement>('[data-peer-open-checklist]')!;
   const form = pane.querySelector('form')!;
   const save = form.querySelector<HTMLButtonElement>('[type="submit"]')!;
   const reset = form.querySelector<HTMLButtonElement>('[type="reset"]')!;
@@ -77,6 +81,7 @@ function mountPeer(editor: Editor, user: BoardUser) {
   heading.textContent = user.name;
   pane.setAttribute('aria-labelledby', heading.id);
   stage.setAttribute('aria-label', `${user.name}'s canvas`);
+  if (documents) stage.dataset.hostedBoard = '';
   panels.append(pane);
 
   const noteView = new EditorView(form.querySelector<HTMLElement>('[data-note-editor]')!, draft, {
@@ -84,7 +89,9 @@ function mountPeer(editor: Editor, user: BoardUser) {
   });
   const view = mountWhiteboard(stage, editor, {
     onEditCard(id) { if (id === noteId) noteView.focus(); },
+    mountDocument: documents && ((frame, host, editable) => documents.mount(frame, host, editable, () => view.closeDocument(true))),
   });
+  openChecklist.onclick = () => view.openDocument(checklistFrame.id);
   pane.querySelector('[data-peer-fit]')!.addEventListener('click', () => view.fit());
   undo.addEventListener('click', () => undoWhiteboard(editor));
   redo.addEventListener('click', () => redoWhiteboard(editor));
@@ -105,6 +112,7 @@ function mountPeer(editor: Editor, user: BoardUser) {
   function refresh() {
     undo.disabled = !canUndoWhiteboard(editor);
     redo.disabled = !canRedoWhiteboard(editor);
+    openChecklist.hidden = !documents || !whiteboardItems(editor.state.doc).some(item => item.id === checklistFrame.id);
     const current = sharedNote();
     const canEdit = Boolean(current) && editor.editable;
     save.disabled = !canEdit;
@@ -116,8 +124,8 @@ function mountPeer(editor: Editor, user: BoardUser) {
       button.setAttribute('aria-pressed', String(isMarkActive(draft, button.dataset.noteMark!)));
     }
   }
-  editor.subscribe(refresh);
-  draft.subscribe(refresh);
+  const releaseBoard = editor.subscribe(refresh);
+  const releaseDraft = draft.subscribe(refresh);
   form.addEventListener('reset', event => {
     event.preventDefault();
     const current = sharedNote();
@@ -141,7 +149,9 @@ function mountPeer(editor: Editor, user: BoardUser) {
   const current = sharedNote();
   if (current && !current.eq(baseline)) load(current);
   refresh();
-  return view;
+  return { fit: view.fit, destroy() {
+    releaseBoard(); releaseDraft(); view.destroy(); noteView.destroy(); draft.destroy(); pane.remove();
+  } };
 }
 
 const roomPort = import.meta.env.DEV && location.hostname === '127.0.0.1'
@@ -150,10 +160,10 @@ if (import.meta.env.DEV && Number.isInteger(roomPort) && roomPort > 0 && roomPor
   sync.hidden = true;
   status.textContent = 'Opening the local room…';
   document.querySelector('.board-intro > p')!.textContent =
-    'This board is shared across browser sessions. Changes reach the local room server when connected.';
+    'Move cards together, or open the launch checklist to edit the shared document directly on the canvas.';
   const recovery = document.querySelector('#board-recovery-status')!;
   const recoveryDownload = document.querySelector<HTMLAnchorElement>('#board-recovery-download')!;
-  void import('./whiteboard-room-client').then(async ({ openWhiteboardRoom }) => {
+  void Promise.all([import('./whiteboard-room-client'), import('./whiteboard-hosted-documents')]).then(async ([{ openWhiteboardRoom }, { createHostedBoardDocuments }]) => {
     const token = sessionStorage.getItem('fountain-whiteboard-room-token');
     if (!token) throw new Error('This browser has no room access.');
     const { editor, user, preserved, dispose } = await openWhiteboardRoom(roomPort, token, (state, snapshot) => {
@@ -165,12 +175,16 @@ if (import.meta.env.DEV && Number.isInteger(roomPort) && roomPort > 0 && roomPor
       recoveryDownload.href = url;
       recoveryDownload.hidden = false;
     }
-    mountPeer(editor, user).fit();
+    const documents = createHostedBoardDocuments(roomPort, token);
+    const peer = mountPeer(editor, user, documents);
+    peer.fit();
     if (!editor.editable) document.querySelector('#shared-board-help')!.textContent =
       'You can read the shared note and use Fit board to adjust the canvas.';
     window.addEventListener('pagehide', event => {
       if (event.persisted) return;
       if (url) URL.revokeObjectURL(url);
+      peer.destroy();
+      documents.destroy();
       dispose();
     });
   }).catch((error: unknown) => { status.textContent = (error as Error).message; });

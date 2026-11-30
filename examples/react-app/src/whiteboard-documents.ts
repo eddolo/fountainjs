@@ -1,19 +1,39 @@
 import { createEditor, EditorView, insertTable, StarterKit, toggleMark } from 'fountainjs-editor';
 import { Schema, type Editor, type NodeJSON } from 'fountainjs-editor/core';
 import { WHITEBOARD_FILE_CHARACTER_LIMIT, type WhiteboardDocumentFrame, type WhiteboardItem } from 'fountainjs-editor/whiteboard';
+import { launchChecklist } from '../../backends/whiteboard-room-sample';
 
 const schema = new Schema(StarterKit.schema);
-const paragraph = (text: string): NodeJSON => ({ type: 'paragraph', content: [{ type: 'text', text }] });
-const launchChecklist: NodeJSON = {
-  type: 'doc', content: [
-    { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Launch checklist' }] },
-    paragraph('Review the release criteria before publishing.'),
-    { type: 'table', content: [['Milestone', 'Owner'], ['Release notes', 'Mina'], ['Support handoff', 'Ada']].map((row, index) => ({
-      type: 'table_row', content: row.map(value => ({ type: index ? 'table_cell' : 'table_header', content: [paragraph(value)] })),
-    })) },
-    paragraph('Add review notes here.'),
-  ],
-};
+
+export function createDocumentFrameControls(host: HTMLElement, close: () => void) {
+  const tools = host.ownerDocument.createElement('div');
+  tools.className = 'board-document-tools';
+  tools.setAttribute('role', 'group');
+  tools.setAttribute('aria-label', 'Document controls');
+  host.append(tools);
+  function action(label: string, run: () => void) {
+    const button = host.ownerDocument.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.onclick = run;
+    tools.append(button);
+    return button;
+  }
+  const done = action('Close document', close);
+  tools.onmousedown = event => { if (event.target !== done) event.preventDefault(); };
+  return { action, done };
+}
+
+export function mountDocumentFrameEditor(frame: WhiteboardDocumentFrame, host: HTMLElement, model: Editor,
+  editable: boolean, controls: ReturnType<typeof createDocumentFrameControls>) {
+  model.setEditable(editable);
+  const view = new EditorView(host, model, { ariaLabel: frame.title || 'Attached document', dropCursor: false });
+  if (editable) {
+    controls.action('Bold', () => { toggleMark(model, 'strong'); view.focus(); });
+    controls.action('Add table', () => { insertTable(model, { rows: 2, columns: 2 }); view.focus(); });
+  }
+  return { focus: () => view.focus(), destroy: () => view.destroy() };
+}
 
 function readDocument(body: unknown): NodeJSON {
   const remaining: [unknown, number][] = [[body, 0]];
@@ -44,40 +64,19 @@ export function createBoardDocuments() {
     seed(id: string) { sources.set(id, launchChecklist); },
     mount(frame: WhiteboardDocumentFrame, host: HTMLElement, editable: boolean, close: () => void) {
       const body = get(frame.documentId);
-      const tools = host.ownerDocument.createElement('div');
-      tools.className = 'board-document-tools';
-      tools.setAttribute('role', 'group');
-      tools.setAttribute('aria-label', 'Document controls');
-      host.append(tools);
-      const action = (label: string, run: () => void) => {
-        const button = host.ownerDocument.createElement('button');
-        button.type = 'button';
-        button.textContent = label;
-        button.onclick = run;
-        tools.append(button);
-        return button;
-      };
-      const done = action('Close document', close);
+      const controls = createDocumentFrameControls(host, close);
       if (!body) {
         const message = host.ownerDocument.createElement('p');
         message.textContent = 'The attached document is unavailable.';
         host.append(message);
-        return { focus: () => done.focus(), destroy() {} };
+        return { focus: () => controls.done.focus(), destroy() {} };
       }
       let editor = editors.get(frame.documentId);
       if (!editor) {
         editor = createEditor({ schema: StarterKit.schema, plugins: StarterKit.plugins, content: body });
         editors.set(frame.documentId, editor);
       }
-      const model = editor;
-      model.setEditable(editable);
-      const view = new EditorView(host, model, { ariaLabel: frame.title || 'Attached document', dropCursor: false });
-      if (editable) {
-        action('Bold', () => { toggleMark(model, 'strong'); view.focus(); });
-        action('Add table', () => { insertTable(model, { rows: 2, columns: 2 }); view.focus(); });
-        tools.onmousedown = event => { if (event.target !== done) event.preventDefault(); };
-      }
-      return { focus: () => view.focus(), destroy: () => view.destroy() };
+      return mountDocumentFrameEditor(frame, host, editor, editable, controls);
     },
     serialize(board: NodeJSON, items: readonly WhiteboardItem[]) {
       const documents = [...referencedDocuments(items)].flatMap(id => {

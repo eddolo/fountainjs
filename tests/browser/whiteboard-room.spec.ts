@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { expect, test as base } from '@playwright/test';
 import type { BrowserContext, Page } from '@playwright/test';
 import { startWhiteboardRoomServer } from '../../examples/backends/whiteboard-room-server';
-import { boardUsers, launchNote } from '../../examples/backends/whiteboard-room-sample';
+import { boardRoomKey, boardUsers, checklistFrame, checklistRoomKey, launchNote } from '../../examples/backends/whiteboard-room-sample';
 import { parseWhiteboard } from '../../src/whiteboard';
 
 const reader = { id: 'reader', name: 'Reader', color: '#4f5b6c' };
@@ -16,18 +16,20 @@ const recovery = (page: Page) => page.locator('#board-recovery-status');
 
 async function createRoomFixture(origin: string, filename: string) {
   await mkdir(dirname(filename), { recursive: true });
-  const adaToken = randomUUID(), graceToken = randomUUID(), readerToken = randomUUID();
+  const adaToken = randomUUID(), graceToken = randomUUID(), readerToken = randomUUID(), boardOnlyToken = randomUUID();
+  const documentAccess = (permission: 'read' | 'write') => new Map([[checklistFrame.documentId, permission]]);
   const access = new Map([
-    [adaToken, { user: boardUsers[0], editable: true }],
-    [graceToken, { user: boardUsers[1], editable: true }],
-    [readerToken, { user: reader, editable: false }],
+    [adaToken, { user: boardUsers[0], editable: true, documents: documentAccess('write') }],
+    [graceToken, { user: boardUsers[1], editable: true, documents: documentAccess('write') }],
+    [readerToken, { user: reader, editable: false, documents: documentAccess('read') }],
+    [boardOnlyToken, { user: reader, editable: true }],
   ]);
   let server: Awaited<ReturnType<typeof startWhiteboardRoomServer>> | undefined =
     await startWhiteboardRoomServer({ filename, origin, access });
   const port = server.port;
   const authority = `http://127.0.0.1:${port}`;
   const url = `${origin}/whiteboard-collaboration.html?roomPort=${port}`;
-  return { adaToken, graceToken, readerToken, authority, url,
+  return { adaToken, graceToken, readerToken, boardOnlyToken, authority, url,
     async restart(next = filename) {
       await server?.close();
       server = undefined;
@@ -59,6 +61,116 @@ const test = base.extend<{
       });
     } finally { await Promise.all(contexts.map(context => context.close())); }
   },
+});
+
+test('shares a document frame independently of the board through an outage and server restart', async ({ room, openBoard, request }, info) => {
+  test.setTimeout(85_000);
+  const ada = await openBoard(room.adaToken);
+  const grace = await openBoard(room.graceToken);
+  const surface = (page: Page) => page.getByRole('region', { name: checklistFrame.title, exact: true });
+  const document = (page: Page) => surface(page).getByRole('textbox', { name: checklistFrame.title });
+  const owner = (page: Page, name: string) => document(page).locator('td').getByText(name, { exact: true });
+  const documentStatus = (page: Page) => surface(page).getByRole('status');
+  const child = `${room.authority}/documents/${checklistFrame.documentId}`;
+
+  async function openChecklist(page: Page) {
+    await page.getByRole('button', { name: 'Open launch checklist' }).click();
+    await expect(document(page)).toBeFocused();
+  }
+  async function appendToOwner(page: Page, name: string, suffix: string) {
+    await owner(page, name).click();
+    await page.keyboard.press('End');
+    await page.keyboard.insertText(suffix);
+    await expect(owner(page, name + suffix)).toBeVisible();
+  }
+  const openRoom = (endpoint: string, token: string) => request.post(`${endpoint}/open`, {
+    headers: { Authorization: `Bearer ${token}` }, data: { protocols: ['retained'] },
+  });
+
+  await openChecklist(ada);
+  await expect(documentStatus(ada)).toHaveText('Document connected.');
+  await openChecklist(grace);
+  await expect(documentStatus(grace)).toHaveText('Document connected.');
+  const boardLease = (await (await openRoom(room.authority, room.adaToken)).json()).admission;
+  expect(boardLease.key).toBe(boardRoomKey);
+  const documentLease = (await (await openRoom(child, room.adaToken)).json()).admission;
+  expect(documentLease.key).toBe(checklistRoomKey);
+  expect(documentLease.epoch).not.toBe(boardLease.epoch);
+  expect((await openRoom(room.authority, room.boardOnlyToken)).ok()).toBe(true);
+  expect((await openRoom(child, room.boardOnlyToken)).status()).toBe(403);
+  const wrongLease = await request.post(`${child}/poll`, {
+    headers: { Authorization: `Bearer ${room.adaToken}` }, data: { lease: boardLease },
+  });
+  expect(wrongLease.ok()).toBe(false);
+
+  await ada.route(`${child}/**`, route => route.abort());
+  await expect(documentStatus(ada)).toContainText('Document reconnecting');
+  await appendToOwner(ada, 'Mina', ' Patel');
+  await ada.keyboard.press('Escape');
+  await expect(surface(ada)).toHaveCount(0);
+  const x = Number.parseFloat(await card(ada).evaluate(button => button.style.left));
+  await card(ada).press('Enter');
+  await card(ada).press('ArrowRight');
+  await expect(card(grace)).toHaveCSS('left', `${x + 8}px`);
+  await expect(status(grace)).toHaveAttribute('data-revision', '1');
+  await appendToOwner(grace, 'Ada', ' Chen');
+  await expect.poll(async () => (await (await openRoom(child, room.graceToken)).json()).admission?.revision).toBe(1);
+
+  // The author can reopen the same document while its transport is still offline.
+  await openChecklist(ada);
+  await expect(owner(ada, 'Mina Patel')).toBeVisible();
+  await expect(owner(ada, 'Ada')).toBeVisible();
+  await expect(owner(grace, 'Mina')).toBeVisible();
+  await room.restart();
+  await ada.unroute(`${child}/**`);
+  for (const page of [ada, grace]) {
+    await expect(owner(page, 'Mina Patel')).toBeVisible({ timeout: 12_000 });
+    await expect(owner(page, 'Ada Chen')).toBeVisible({ timeout: 12_000 });
+    await expect(status(page)).toHaveAttribute('data-revision', '1');
+  }
+  await ada.screenshot({ path: info.outputPath('shared-document-frame.png'), fullPage: true });
+
+  await document(ada).press('ControlOrMeta+z');
+  await expect(owner(grace, 'Mina')).toBeVisible();
+  await expect(owner(grace, 'Ada Chen')).toBeVisible();
+  await ada.keyboard.press('Escape');
+  await ada.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(card(grace)).toHaveCSS('left', `${x}px`);
+  await expect(owner(grace, 'Ada Chen')).toBeVisible();
+
+  const read = await openBoard(room.readerToken);
+  await openChecklist(read);
+  await expect(document(read)).toHaveAttribute('contenteditable', 'false');
+  await expect(owner(read, 'Ada Chen')).toBeVisible();
+  const readerLease = (await (await openRoom(child, room.readerToken)).json()).admission;
+  expect(readerLease.epoch).toBe(documentLease.epoch);
+  const rejected = await request.post(`${child}/write`, {
+    headers: { Authorization: `Bearer ${room.readerToken}` }, data: { lease: readerLease, update: 'AA==' },
+  });
+  expect(rejected.status()).toBe(403);
+
+  // A browser reload must recover the child, independently of the board's slot.
+  await openChecklist(ada);
+  let childBlocked = true;
+  let reopening = false;
+  await ada.route(`${child}/**`, route => {
+    if (reopening && route.request().url() === `${child}/open`) childBlocked = false;
+    return childBlocked ? route.abort() : route.continue();
+  });
+  await expect(documentStatus(ada)).toContainText('Document reconnecting');
+  await appendToOwner(ada, 'Mina', ' Rao');
+  await expect(documentStatus(ada)).toContainText('Pending document changes saved in this browser.');
+  await expect(owner(grace, 'Mina')).toBeVisible();
+  reopening = true;
+  await ada.reload();
+  await expect(status(ada)).toContainText('Connected to the local room.');
+  await openChecklist(ada);
+  await expect(documentStatus(ada)).toContainText('Document changes saved to the room.');
+  for (const page of [ada, grace, read]) {
+    await expect(owner(page, 'Mina Rao')).toBeVisible();
+    await expect(owner(page, 'Ada Chen')).toBeVisible();
+    await expect(status(page)).toHaveAttribute('data-revision', '2');
+  }
 });
 
 async function addLaunch(page: Page) {

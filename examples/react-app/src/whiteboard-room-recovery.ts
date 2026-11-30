@@ -1,34 +1,43 @@
 import type { Editor, NodeJSON, Schema } from 'fountainjs-editor/core';
 import { captureRetainedCheckpoint, type BoundYjsRoom, type DocumentRoomSnapshot } from 'fountainjs-editor/yjs/room';
-import { exportWhiteboardJSON } from 'fountainjs-editor/whiteboard';
 import type * as Y from 'yjs';
 import { isSameDraftSession, openBrowserDrafts, scheduleBrowserDraftAutosave } from '../../backends/retained-browser-drafts';
-import { boardSchemaVersion } from '../../backends/whiteboard-room-sample';
 
 const tabKey = 'fountain-whiteboard-recovery-tab';
+let tabId: string | undefined;
 
-export async function openBoardRecovery(options: {
-  room: BoundYjsRoom;
-  schema: Schema;
-  admitted: DocumentRoomSnapshot;
-  authority: string;
-  author: string;
-  onStatus: (message: string) => void;
-}) {
-  const { room, schema, admitted, authority, author, onStatus } = options;
-  const { lease, document } = room;
-  if (lease.protocol !== 'retained') throw new Error('Board recovery requires a retained room.');
-  const sourceLease = { ...lease, protocol: 'retained' } as const;
+function recoveryTab() {
+  if (tabId) return tabId;
   const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
   // A normal navigation gets its own slot even if the browser copied opener storage.
   const tab = (navigation?.type === 'reload' && sessionStorage.getItem(tabKey)) || crypto.randomUUID();
   sessionStorage.setItem(tabKey, tab);
-  const storage = await openBrowserDrafts('fountain-whiteboard-recovery', JSON.stringify([authority, lease.key, author, tab]));
+  return tabId = tab;
+}
+
+export async function openRoomRecovery(options: {
+  room: BoundYjsRoom;
+  schema: Schema;
+  schemaVersion: string;
+  admitted: DocumentRoomSnapshot;
+  authority: string;
+  author: string;
+  label: 'Board' | 'Document';
+  exportModel: (editor: Editor) => NodeJSON;
+  onStatus: (message: string) => void;
+  signal?: AbortSignal;
+}) {
+  const { room, schema, schemaVersion, admitted, authority, author, label, exportModel, onStatus, signal } = options;
+  const { lease, document } = room;
+  if (lease.protocol !== 'retained') throw new Error('Browser recovery requires a retained room.');
+  const sourceLease = { ...lease, protocol: 'retained' } as const;
+  const storage = await openBrowserDrafts('fountain-whiteboard-recovery', JSON.stringify([authority, lease.key, author, recoveryTab()]), signal);
   const slot = JSON.stringify([lease.epoch, lease.identity]);
   const autosave = storage.createAutosaveSlot(slot);
 
   try {
     const copies = await storage.list();
+    signal?.throwIfAborted();
     const current = copies.find(copy => copy.id === slot);
     let retained = false;
     let preserved: NodeJSON | undefined = copies.find(copy => copy.id !== slot)?.model;
@@ -37,9 +46,10 @@ export async function openBoardRecovery(options: {
         preserved = current.model;
       } else {
         try {
-          await room.mergeRetainedCheckpoint(current.source!.checkpoint);
+          await room.mergeRetainedCheckpoint(current.source!.checkpoint, signal);
           retained = true;
         } catch {
+          signal?.throwIfAborted();
           preserved = current.model;
         }
       }
@@ -51,6 +61,8 @@ export async function openBoardRecovery(options: {
     }
 
     function attach(editor: Editor) {
+      const savedToRoom = `${label} changes saved to the room.`;
+      const kind = label.toLowerCase();
       let pending = retained;
       let hasCopy = retained;
       let durable = true;
@@ -60,16 +72,16 @@ export async function openBoardRecovery(options: {
           hasCopy = false;
           return;
         }
-        const model = exportWhiteboardJSON(editor.state.doc);
-        const checkpoint = await captureRetainedCheckpoint(document, schema, boardSchemaVersion, lease.room);
-        await autosave({ schemaVersion: boardSchemaVersion, model, source: { lease: sourceLease, checkpoint } });
+        const model = exportModel(editor);
+        const checkpoint = await captureRetainedCheckpoint(document, schema, schemaVersion, lease.room);
+        await autosave({ schemaVersion, model, source: { lease: sourceLease, checkpoint } });
         hasCopy = true;
       }, state => {
         if (state === 'pending') {
           if (!durable) onStatus('Saving a recovery copy in this browser…');
         } else if (state === 'saved') {
           durable = true;
-          onStatus(pending ? 'Pending board changes saved in this browser.' : 'Board changes saved to the room.');
+          onStatus(pending ? `Pending ${kind} changes saved in this browser.` : savedToRoom);
         } else if (!durable) {
           onStatus('This browser could not save a recovery copy. Keep the tab open until the room saves your changes.');
         }
@@ -87,7 +99,7 @@ export async function openBoardRecovery(options: {
       function flushHidden() {
         if (window.document.visibilityState === 'hidden' && !durable) void save.flush().catch(() => undefined);
       }
-      if (retained) onStatus('Recovered pending board changes from this browser.');
+      if (retained) onStatus(`Recovered pending ${kind} changes from this browser.`);
       document.on('update', updated);
       window.addEventListener('beforeunload', warn);
       window.document.addEventListener('visibilitychange', flushHidden);
@@ -97,7 +109,7 @@ export async function openBoardRecovery(options: {
           if (!pending) return;
           pending = false;
           durable = true;
-          onStatus('Board changes saved to the room.');
+          onStatus(savedToRoom);
           save.changed();
         },
         close() {

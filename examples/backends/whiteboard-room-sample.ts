@@ -1,7 +1,14 @@
-import type { WhiteboardItem } from 'fountainjs-editor/whiteboard';
+import type { NodeJSON } from 'fountainjs-editor/core';
+import type { WhiteboardDocumentFrame, WhiteboardItem } from 'fountainjs-editor/whiteboard';
 
 export const boardRoomKey = 'whiteboard:launch';
 export const boardSchemaVersion = 'shared-whiteboard-v2';
+export const checklistSchemaVersion = 'launch-checklist-v1';
+export const checklistFrame: WhiteboardDocumentFrame = {
+  kind: 'document-frame', id: 'checklist-frame', documentId: 'launch-checklist', title: 'Launch checklist',
+  x: 18, y: 169, width: 465, height: 340,
+};
+export const checklistRoomKey = `${boardRoomKey}:document:${checklistFrame.documentId}`;
 export const launchNoteId = 'launch-note';
 export const launchNote = 'Check the dates.';
 export interface BoardUser { id: string; name: string; color: string }
@@ -17,3 +24,15 @@ export const launchBoard: readonly WhiteboardItem[] = [
   { kind: 'rectangle', id: 'review', x: 248, y: 90, width: 158, height: 87, color: 'mint', text: 'Review before launch' },
   { kind: 'connector', id: 'handoff', from: launchNoteId, to: 'review' },
 ];
+
+const paragraph = (text: string): NodeJSON => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+export const launchChecklist: NodeJSON = {
+  type: 'doc', content: [
+    { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: checklistFrame.title }] },
+    paragraph('Review the release criteria before publishing.'),
+    { type: 'table', content: [['Milestone', 'Owner'], ['Release notes', 'Mina'], ['Support handoff', 'Ada']].map((row, index) => ({
+      type: 'table_row', content: row.map(value => ({ type: index ? 'table_cell' : 'table_header', content: [paragraph(value)] })),
+    })) },
+    paragraph('Add review notes here.'),
+  ],
+};

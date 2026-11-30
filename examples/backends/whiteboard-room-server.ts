@@ -2,14 +2,21 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import * as Y from 'yjs';
+import { createEditor, Schema, type Editor } from '../../src/core';
+import { StarterKit } from '../../src/extensions';
+import { createCoreCollaborationExtension } from '../../src/extensions/collaboration-core';
 import { createSharedWhiteboardSchema, createWhiteboard } from '../../src/whiteboard';
 import { YjsCollaborationAdapter } from '../../src/yjs';
 import { captureRetainedCheckpoint, type DocumentRoomAdmission, type DocumentRoomSnapshot } from '../../src/yjs/room';
 import { CoordinatedDocumentRoom } from '../../src/yjs/document-room';
 import { SQLiteRetainedRoomRepository } from './retained-sqlite';
-import { boardRoomKey, boardSchemaVersion, boardUsers, launchBoard } from './whiteboard-room-sample';
+import { boardRoomKey, boardSchemaVersion, boardUsers, checklistFrame, checklistRoomKey, checklistSchemaVersion, launchBoard, launchChecklist } from './whiteboard-room-sample';
 
-interface Access { user: (typeof boardUsers)[number]; editable: boolean }
+interface Access {
+  user: (typeof boardUsers)[number];
+  editable: boolean;
+  documents?: ReadonlyMap<string, 'read' | 'write'>;
+}
 const maxBody = 8 * 1024 * 1024;
 
 function json(response: ServerResponse, status: number, payload: unknown) {
@@ -42,20 +49,26 @@ export async function startWhiteboardRoomServer(options: {
   access: ReadonlyMap<string, Access>;
   port?: number;
 }) {
-  const schema = createSharedWhiteboardSchema();
   const repository = new SQLiteRetainedRoomRepository(options.filename);
-  const room = new CoordinatedDocumentRoom(repository, boardRoomKey, schema, boardSchemaVersion);
-  let initial: ReturnType<typeof captureRetainedCheckpoint> | undefined;
-  function loadCheckpoint() {
-    return initial ??= (async () => {
+  function seed(schemaVersion: string, makeEditor: (adapter: YjsCollaborationAdapter) => Editor) {
+    let initial: ReturnType<typeof captureRetainedCheckpoint> | undefined;
+    return () => initial ??= (async () => {
       const document = new Y.Doc();
-      const editor = createWhiteboard({ items: launchBoard, collaboration: {
-        adapter: () => new YjsCollaborationAdapter({ document, user: boardUsers[0] }),
-      } });
-      try { return await captureRetainedCheckpoint(document, editor.state.schema, boardSchemaVersion); }
-      finally { editor.destroy(); document.destroy(); }
+      let editor: Editor | undefined;
+      try {
+        editor = makeEditor(new YjsCollaborationAdapter({ document, user: boardUsers[0] }));
+        return await captureRetainedCheckpoint(document, editor.state.schema, schemaVersion);
+      } finally { editor?.destroy(); document.destroy(); }
     })();
   }
+  const boardRoom = new CoordinatedDocumentRoom(repository, boardRoomKey, createSharedWhiteboardSchema(), boardSchemaVersion);
+  const checklistRoom = new CoordinatedDocumentRoom(repository, checklistRoomKey, new Schema(StarterKit.schema), checklistSchemaVersion);
+  const loadBoard = seed(boardSchemaVersion, adapter => createWhiteboard({ items: [...launchBoard, checklistFrame],
+    collaboration: { adapter: () => adapter },
+  }));
+  const loadChecklist = seed(checklistSchemaVersion, adapter => createEditor({ schema: StarterKit.schema, content: launchChecklist,
+    plugins: createCoreCollaborationExtension({ adapter: () => adapter }).plugins,
+  }));
   const server = createServer(async (request, response) => {
     response.setHeader('Cache-Control', 'no-store');
     if (request.headers.origin && request.headers.origin !== options.origin) {
@@ -71,31 +84,40 @@ export async function startWhiteboardRoomServer(options: {
     }
     const authorization = request.headers.authorization;
     const access = authorization?.startsWith('Bearer ') ? options.access.get(authorization.slice(7)) : undefined;
-    if (!access || request.method !== 'POST' || request.url === '/write' && !access.editable) {
+    const match = /^(?:\/documents\/([\w-]{1,80}))?\/(open|admit|poll|write)$/u.exec(request.url ?? '');
+    const documentId = match?.[1], operation = match?.[2];
+    const permission = documentId ? access?.documents?.get(documentId) : access && (access.editable ? 'write' : 'read');
+    if (!access || !permission || request.method !== 'POST' || operation === 'write' && permission !== 'write') {
       json(response, 403, { code: 'forbidden', message: 'This session cannot perform that room operation.' });
       return;
     }
+    if (!operation || documentId && documentId !== checklistFrame.documentId) {
+      json(response, 404, { code: 'route', message: 'Unknown whiteboard room route.' });
+      return;
+    }
+    const room = documentId ? checklistRoom : boardRoom;
+    const loadCheckpoint = documentId ? loadChecklist : loadBoard;
     try {
       const input = await body(request);
-      if (request.url === '/open') {
+      if (operation === 'open') {
         if (!Array.isArray(input.protocols) || input.protocols.length !== 1 || input.protocols[0] !== 'retained') {
           throw new TypeError('This example uses retained rooms.');
         }
         const { admission } = await room.openForEditing({ protocols: ['retained'], loadCheckpoint });
-        json(response, 200, { admission, ...access });
+        json(response, 200, { admission, user: access.user, editable: permission === 'write' });
         return;
       }
       const lease = input.lease as DocumentRoomAdmission;
-      if (request.url === '/admit') json(response, 200, snapshotWire(await room.admit(lease)));
-      else if (request.url === '/poll') {
+      if (operation === 'admit') json(response, 200, snapshotWire(await room.admit(lease)));
+      else if (operation === 'poll') {
         const snapshot = await room.pollRetained(lease);
         json(response, 200, snapshot ? snapshotWire(snapshot) : null);
-      } else if (request.url === '/write') {
+      } else {
         await room.fenceRetainedPresence(lease);
         if (typeof input.update !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/u.test(input.update)) throw new TypeError('Expected a base64 update.');
         const snapshot = await room.write({ epoch: lease.epoch, protocol: lease.protocol, update: Buffer.from(input.update, 'base64') });
         json(response, 200, snapshotWire(snapshot));
-      } else json(response, 404, { code: 'route', message: 'Unknown whiteboard room route.' });
+      }
     } catch (error) {
       const code = (error as { code?: string }).code ?? 'invalid-request';
       if (!response.destroyed) json(response, code === 'invalid-request' ? 400 : 409, {

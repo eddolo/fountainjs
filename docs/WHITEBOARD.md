@@ -116,9 +116,26 @@ validates it before opening either. If a bundled document differs from an
 existing document with the same ID, the import gets a new ID. Earlier board
 history can still open the previous document. A placement without its document
 shows an unavailable state. SVG and PNG show the frame tile and title.
-The canvas editor uses the frame's chosen height. Published host storage,
-live collaboration within embedded documents, and automatic frame sizing
-remain open. [Demo host code](../examples/react-app/src/whiteboard-documents.ts)
+The canvas editor uses the frame's chosen height. Automatic frame sizing
+remains open. [Local demo host code](../examples/react-app/src/whiteboard-documents.ts)
+
+### Share a document frame
+
+The local HTTP and SQLite example opens the checklist in its own retained Yjs
+room. Authors can edit different table cells at the same time. The checklist
+and its board have separate server versions and separate author undo. Closing
+the frame keeps its document session alive while the board stays open. A
+committed document edit also survives same-tab reload once the document is
+reopened and the server is reachable.
+
+The host checks membership on each request for the document. Board membership
+alone grants access to the frame's placement and title. The document has its
+own read and write permissions. The browser workflow verifies cross-room
+lease refusal, a document-only outage, a SQLite restart, browser recovery,
+and write refusal for a reader. This example runs locally with a fixed
+checklist and a local membership fixture. Hosted deployment remains open.
+[Server example](../examples/backends/whiteboard-room-server.ts) ·
+[Browser journey](../tests/browser/whiteboard-room.spec.ts)
 
 ## Share a board
 
@@ -179,7 +196,8 @@ author's saved work. The page distinguishes a browser recovery copy from an
 acknowledged room save. When a room is replaced, the old work is downloadable
 as editable board JSON and stays out of the replacement room.
 
-Reproduce both with `pnpm exec playwright test --workers=1 whiteboard-room.spec.ts`.
+Reproduce these and the shared checklist with
+`pnpm exec playwright test --workers=1 whiteboard-room.spec.ts`.
 The test fixture supplies membership and SQLite. Recovery covers changes
 already committed to the board with **Save note** or a canvas action. Unsaved
 text in the note form and undo history are scoped to the current page session.
