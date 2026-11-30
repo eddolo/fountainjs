@@ -22,7 +22,7 @@ The [plain JavaScript starter](examples/starters/plain-dom) mounts an editor, ad
 
 ## Beta status and upgrading
 
-`0.5.0-beta.6` is an early beta. Read the [versioned release notes](docs/RELEASE_0_5_0_BETA_6.md)
+`0.5.0-beta.7` is an early beta. Read the [versioned release notes](docs/RELEASE_0_5_0_BETA_7.md)
 for upgrade requirements, verification scope and known limitations. The
 [npm versions](https://www.npmjs.com/package/fountainjs-editor?activeTab=versions)
 and [GitHub releases](https://github.com/eddolo/fountainjs/releases) report actual

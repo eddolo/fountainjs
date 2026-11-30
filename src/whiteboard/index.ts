@@ -372,7 +372,10 @@ export interface WhiteboardPasteResult {
 
 /** Paste a portable selection as one transaction. Document references are forked even on the same board. */
 export function pasteWhiteboard(editor: Editor, source: string, options: { at?: BoardPoint; createId?: () => string } = {}): WhiteboardPasteResult | null {
-  const { at, createId = () => `board-${globalThis.crypto.getRandomValues(new Uint32Array(4)).join('-')}` } = options;
+  const { at, createId = () => {
+    const { crypto } = globalThis as unknown as { crypto: { getRandomValues(values: Uint32Array): Uint32Array } };
+    return `board-${crypto.getRandomValues(new Uint32Array(4)).join('-')}`;
+  } } = options;
   const ids: string[] = [];
   const documents = new Map<string, string>();
   const pasted = edit(editor, transaction => {

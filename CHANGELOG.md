@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.5.0-beta.7 — 2026-11-30
+
+- Allow the whiteboard package to type-check in TypeScript applications that omit the DOM library. This beta also includes the GitLab, Directus and Outline integration showcases from beta.6.
+
 ## 0.5.0-beta.6 — 2026-11-30
 
 - Showcase three real application integrations with reproducible local evidence. GitLab covers issue and merge request editing plus two-node rollback, Directus covers the Data Studio HTML field, and Outline covers shared document editing and rollback to the stock editor.
