@@ -117,7 +117,7 @@ describe('toolbar configuration panel keyboard ownership', () => {
 
   it.each([
     ['link', 'link', 'Link URL'], ['search', 'search', 'Find text'],
-    ['highlight', 'highlight', 'Highlight colour'], ['text-style', 'text-style', 'Selected text direction'],
+    ['highlight', 'highlight', 'Highlight colour'], ['text-style', 'text-style', 'Font family'],
     ['image', 'image', 'Image placement'], ['insert-table', 'insert-table', 'Table rows'],
     ['media', 'media', 'Media type'], ['code-block', 'code', 'Code language'], ['table-menu', 'table-tools', 'Table reading direction'],
   ])('opens %s with owned focus and cancels without changing the document', async (action, panel, field) => {
