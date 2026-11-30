@@ -86,6 +86,11 @@ export async function openBrowserDrafts<Draft extends object = BrowserDraft>(
       await committed(transaction);
       return (request.result as SavedBrowserDraft<Draft>[]).sort((a, b) => b.savedAt - a.savedAt);
     },
+    async remove(id: string): Promise<void> {
+      const transaction = database.transaction('drafts', 'readwrite', { durability: 'strict' });
+      transaction.objectStore('drafts').delete([scope, id]);
+      await committed(transaction);
+    },
     close(): void { database.close(); },
   };
 }

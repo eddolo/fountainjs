@@ -3,6 +3,7 @@ import { openYjsRoom, type DocumentRoomAdmission, type DocumentRoomSnapshot, typ
 import { decodeBase64, encodeBase64 } from '../../../src/core/base64';
 import { createRetainedHttpProvider } from '../../backends/retained-http-provider';
 import { boardRoomKey, boardSchemaVersion, type BoardUser } from '../../backends/whiteboard-room-sample';
+import { openBoardRecovery } from './whiteboard-room-recovery';
 
 interface Access { admission: DocumentRoomAdmission; user: BoardUser; editable: boolean }
 type SnapshotWire = Omit<DocumentRoomSnapshot, 'checkpoint'> & {
@@ -16,7 +17,8 @@ function decodeSnapshot({ checkpoint, ...snapshot }: SnapshotWire): DocumentRoom
 }
 
 export async function openWhiteboardRoom(port: number, token: string,
-  onStatus: (message: string, snapshot?: DocumentRoomSnapshot) => void) {
+  onStatus: (message: string, snapshot?: DocumentRoomSnapshot) => void,
+  onRecoveryStatus: (message: string) => void) {
   const origin = `http://127.0.0.1:${port}`;
   async function request<T>(route: string, payload: object, signal?: AbortSignal): Promise<T> {
     let response: Response;
@@ -58,6 +60,13 @@ export async function openWhiteboardRoom(port: number, token: string,
     throw new Error('The board requires a retained room.');
   }
   let snapshot = admitted;
+  let recovery: ReturnType<Awaited<ReturnType<typeof openBoardRecovery>>['attach']> | undefined;
+  const stored = access.editable ? await openBoardRecovery({ room, schema, admitted, authority: origin,
+    author: access.user.id, onStatus: onRecoveryStatus,
+  }).catch(() => {
+    onRecoveryStatus('Local recovery storage is unavailable. Keep this tab open until the room saves your changes.');
+    return undefined;
+  }) : undefined;
   const provider = createRetainedHttpProvider({
     document: room.document,
     bound: () => ({ lease: { ...lease, protocol: 'retained' }, snapshot: admitted, admittedSnapshot: admitted }),
@@ -70,6 +79,7 @@ export async function openWhiteboardRoom(port: number, token: string,
     },
     merge: room.mergeRetainedCheckpoint,
     onSnapshot: value => { snapshot = value; },
+    onSynchronized: () => recovery?.acknowledge(),
     onStatus(state, error) {
       if (state === 'connected') onStatus(access.editable ? 'Connected to the local room.' : 'Connected to the local room. View only.', snapshot);
       else if (state === 'reconnecting') onStatus('Reconnecting. Local edits remain available.');
@@ -82,8 +92,12 @@ export async function openWhiteboardRoom(port: number, token: string,
       document: room.baseDocument, editable: access.editable,
       collaboration: { adapter: () => room.createAdapter({ user: access.user, provider, captureTimeout: 0 }) },
     });
-    return { editor, user: access.user, dispose() { editor.destroy(); room.document.destroy(); } };
+    recovery = stored?.attach(editor);
+    return { editor, user: access.user, preserved: stored?.preserved,
+      dispose() { recovery?.close(); editor.destroy(); room.document.destroy(); },
+    };
   } catch (error) {
+    stored?.close();
     room.document.destroy();
     throw error;
   }

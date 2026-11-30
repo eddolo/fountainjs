@@ -134,10 +134,18 @@ uses HTTP and SQLite. Its [browser journey](../tests/browser/whiteboard-room.spe
 opens separate author and reader sessions, interrupts one author's connection,
 reopens the room server on the same database, and checks that pending and saved
 edits merge. It also verifies author-local undo and server-side write refusal
-for the reader. Reproduce with `pnpm exec playwright test --workers=1 whiteboard-room.spec.ts`.
-This uses the development site's shared-board page. Its token-based membership
-and database are supplied by the test fixture. Hosted deployment and offline
-edits across a browser reload remain unverified.
+for the reader. A second journey saves a pending edit in the browser, reloads
+after the authority becomes reachable, and merges the edit with another
+author's saved work. The page distinguishes a browser recovery copy from an
+acknowledged room save. When a room is replaced, the old work is downloadable
+as editable board JSON and stays out of the replacement room.
+
+Reproduce both with `pnpm exec playwright test --workers=1 whiteboard-room.spec.ts`.
+The test fixture supplies membership and SQLite. Recovery covers changes
+already committed to the board with **Save note** or a canvas action. Unsaved
+text in the note form and undo history are scoped to the current page session.
+Opening the page still requires reaching the authority. Hosted deployment
+remains open.
 
 Use a card's structured `body` for concurrent text edits. The verified merge
 preserves separate text edits, a formatting change alongside another

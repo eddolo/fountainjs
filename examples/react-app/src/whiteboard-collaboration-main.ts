@@ -151,16 +151,27 @@ if (import.meta.env.DEV && Number.isInteger(roomPort) && roomPort > 0 && roomPor
   status.textContent = 'Opening the local room…';
   document.querySelector('.board-intro > p')!.textContent =
     'This board is shared across browser sessions. Changes reach the local room server when connected.';
+  const recovery = document.querySelector('#board-recovery-status')!;
+  const recoveryDownload = document.querySelector<HTMLAnchorElement>('#board-recovery-download')!;
   void import('./whiteboard-room-client').then(async ({ openWhiteboardRoom }) => {
     const token = sessionStorage.getItem('fountain-whiteboard-room-token');
     if (!token) throw new Error('This browser has no room access.');
-    const { editor, user, dispose } = await openWhiteboardRoom(roomPort, token, (state, snapshot) => {
+    const { editor, user, preserved, dispose } = await openWhiteboardRoom(roomPort, token, (state, snapshot) => {
       if (status.textContent !== state) status.textContent = state;
       if (snapshot) status.setAttribute('data-revision', String(snapshot.revision));
-    });
+    }, message => { if (recovery.textContent !== message) recovery.textContent = message; });
+    const url = preserved ? URL.createObjectURL(new Blob([JSON.stringify(preserved, null, 2)], { type: 'application/json' })) : undefined;
+    if (url) {
+      recoveryDownload.href = url;
+      recoveryDownload.hidden = false;
+    }
     mountPeer(editor, user).fit();
     if (!editor.editable) document.querySelector('#shared-board-help')!.textContent =
       'You can read the shared note and use Fit board to adjust the canvas.';
-    window.addEventListener('pagehide', event => { if (!event.persisted) dispose(); });
+    window.addEventListener('pagehide', event => {
+      if (event.persisted) return;
+      if (url) URL.revokeObjectURL(url);
+      dispose();
+    });
   }).catch((error: unknown) => { status.textContent = (error as Error).message; });
 } else startLocal();

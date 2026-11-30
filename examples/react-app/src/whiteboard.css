@@ -16,6 +16,9 @@ button:disabled { opacity: .46; cursor: default; }
 .board-intro a { color: #402a9d; }
 .board-sync { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
 .board-sync p, #shared-board-help { margin: 0; color: #514a62; }
+#board-recovery-status { margin: 0; color: #514a62; }
+#board-recovery-status:not(:empty), #board-recovery-download:not([hidden]) { display: block; margin-bottom: 12px; }
+#board-recovery-download { color: #402a9d; }
 .board-peers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 16px; }
 .board-peer h2 { margin: 0; padding: 12px 16px; font-size: 1.13rem; }
 .board-peer .fountain-board.board-peer-stage { height: 290px; border-radius: 0; border-block: 1px solid #d4cddd; }

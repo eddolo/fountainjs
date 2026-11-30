@@ -19,15 +19,17 @@ it.each([false, true])('reuses a verified admission only when its installed byte
   const merge = vi.fn(async () => {});
   const onStatus = vi.fn();
   const onSnapshot = vi.fn();
+  const onSynchronized = vi.fn();
   const provider = createRetainedHttpProvider({
     document, bound: () => ({ lease, snapshot, admittedSnapshot: snapshot }),
-    poll: async () => null, write: async () => snapshot, merge, onStatus, onSnapshot,
+    poll: async () => null, write: async () => snapshot, merge, onStatus, onSnapshot, onSynchronized,
   });
   try {
     if (diverged) editor.dispatch(editor.createTransaction().insertText([0, 0], 0, 'Pending note'));
     await provider.connect();
     expect(merge).toHaveBeenCalledTimes(diverged ? 1 : 0);
     expect(onSnapshot).toHaveBeenCalledWith(snapshot);
+    expect(onSynchronized).toHaveBeenCalledTimes(diverged ? 0 : 1);
     expect(onStatus).toHaveBeenLastCalledWith('connected');
     if (diverged) expect(editor.getText()).toBe('Pending note');
   } finally {
@@ -106,17 +108,20 @@ it('refuses a write receipt that changes the checkpoint under the same revision'
   const write = vi.fn<() => Promise<typeof snapshot>>();
   const merge = vi.fn(async () => {});
   const onStatus = vi.fn();
+  const onSynchronized = vi.fn();
   const provider = createRetainedHttpProvider({
-    document, bound: () => ({ lease, snapshot }), poll: async () => null, write, merge, onStatus,
+    document, bound: () => ({ lease, snapshot }), poll: async () => null, write, merge, onStatus, onSynchronized,
   });
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
     await provider.connect();
+    onSynchronized.mockClear();
     editor.dispatch(editor.createTransaction().insertText([0, 0], 0, 'Pending brief'));
     write.mockResolvedValue({ ...snapshot, checkpoint: await captureRetainedCheckpoint(document, editor.state.schema, 'transport-test') });
     await vi.advanceTimersByTimeAsync(75);
     expect(write).toHaveBeenCalledOnce();
     expect(merge).toHaveBeenCalledOnce();
+    expect(onSynchronized).not.toHaveBeenCalled();
     expect(onStatus).toHaveBeenLastCalledWith('disconnected', expect.objectContaining({ message: expect.stringContaining('without advancing its revision') }));
     expect(editor.getText()).toBe('Pending brief');
   } finally {

@@ -27,6 +27,8 @@ interface RetainedHttpOptions {
   readonly merge: (checkpoint: RetainedCheckpoint, signal: AbortSignal) => Promise<void>;
   readonly onStatus: (status: 'connected' | 'reconnecting' | 'disconnected', error?: unknown) => void;
   readonly onSnapshot?: (snapshot: DocumentRoomSnapshot) => void;
+  /** The admitted server state covers every local edit known to this transport. */
+  readonly onSynchronized?: () => void;
 }
 
 function assertReceiptScope(snapshot: Omit<DocumentRoomSnapshot, 'checkpoint'>, lease: RetainedAdmissionLease): void {
@@ -225,6 +227,7 @@ export function createRetainedHttpProvider(options: RetainedHttpOptions) {
         waitingForUnfreeze = false;
         retryCount = 0;
         options.onStatus('connected');
+        if (edited === acknowledged) options.onSynchronized?.();
         exchangePresence();
       } catch (error) {
         if (signal.aborted) return;
@@ -261,6 +264,7 @@ export function createRetainedHttpProvider(options: RetainedHttpOptions) {
       };
       document.on('update', onUpdate);
       options.onStatus('connected');
+      if (edited === acknowledged) options.onSynchronized?.();
       exchangePresence();
       schedule(edited > acknowledged ? 75 : 400);
     } catch (error) {
