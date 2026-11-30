@@ -509,3 +509,10 @@ optional whiteboard DOM entry and the aggregate build. Its entry limits are
 1,688.25 KiB, respectively. The standard editor still measures 176,607 B
 gzip at startup, or 183,478 B when the six optional entries are registered
 for on-demand loading.
+
+Whiteboard keyboard and touch focus add 1,311 B ESM and 1,058 B CommonJS
+to the optional whiteboard DOM entry and the aggregate build. Its entry
+limits are 26.75 and 23.375 KiB. Aggregate limits are 1,924.25 and
+1,689.25 KiB. The standard editor still measures 176,607 B gzip at
+startup. Registering the six optional entries on demand measures
+183,485 B gzip.

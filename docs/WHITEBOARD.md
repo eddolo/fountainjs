@@ -81,6 +81,8 @@ opens a separate editor for the text, so typing and undo stay in the draft.
 **Save text** writes one board history entry and **Cancel** discards the draft.
 Readers can open a formatted card's full text even when it exceeds the space
 on the canvas.
+Escape or Cancel returns focus to the control that opened the editor. Escape
+also discards the draft.
 
 Hosts can call `createWhiteboardCardEditor(card.body ?? card.text)` to create
 the draft and mount it with `EditorView`. For an existing formatted card,
@@ -101,8 +103,9 @@ Assistive-technology qualification remains open.
 ## Custom shapes
 
 The launch board's **+ Approval card** inserts an application component. Select
-its tile and press F2 to focus the approval button. Escape returns to the
-tile, where board shortcuts move it, delete it, or undo a change. Drag the
+its tile and press F2 to focus the approval button, or choose **Open shape
+controls** in Object details. The canvas zooms in when necessary. Escape
+restores the focus and camera from before the control opened. Drag the
 card's background to move it with a pointer. The approval action becomes
 disabled in read-only mode.
 
@@ -121,6 +124,10 @@ handle F2 and component cleanup. Native controls receive pointer and keyboard
 input directly. A host can mark other interactive elements with
 `data-board-interactive`. Use the supplied editability flag to disable
 mutating controls. [Approval renderer](../examples/react-app/src/whiteboard-approval.ts)
+
+Call `view.openCustomShape(id, opener?)` to open the component from a host
+control. Provide `opener` to send keyboard focus back to that control on
+Escape. The host can scroll the canvas into view if the control sits outside it.
 
 The JSON file preserves data even when a viewer lacks the renderer. The
 plain label remains available for selection and drawing connections.
@@ -175,6 +182,9 @@ The board stores frame IDs, document IDs and geometry. The application owns
 document storage, permission checks and any separate collaboration session.
 For shared boards, use a schema version that includes document frames on the
 authority and every client.
+The mounted frame exposes `--fountain-board-document-zoom`. The launch demo
+uses this value to keep its document toolbar targets at least 44 CSS pixels
+on coarse pointers while the canvas zooms the frame to fit.
 
 The launch demo bundles authorized document JSON with the board file and
 validates it before opening either. If a bundled document differs from an

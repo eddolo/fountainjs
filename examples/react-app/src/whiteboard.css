@@ -24,6 +24,7 @@ button:disabled { opacity: .46; cursor: default; }
 .fountain-board__document-body > p { padding: 0 14px; }
 .board-document-status { margin: 6px 0 0; color: #514a62; font-size: .82rem; }
 .fountain-board__document-editor .fountain-editor { padding: 12px 16px; font: 400 16px/1.4 system-ui, sans-serif; outline: none; }
+.fountain-board__document-editor .fountain-editor:focus-visible { outline: 2px solid #5940d1; outline-offset: -3px; }
 .fountain-board__document-editor .fountain-editor > :first-child { margin-top: 0; }
 .fountain-board__document-editor .fountain-editor h2 { font-size: 1.3em; }
 .fountain-board__document-editor .fountain-editor table { border-collapse: collapse; width: 100%; }
@@ -71,7 +72,7 @@ button:disabled { opacity: .46; cursor: default; }
 .board-sidebar label { display: grid; gap: 4px; font-size: .88rem; font-weight: 600; }
 .board-sidebar [hidden] { display: none; }
 .board-sidebar .frame-fit-label { display: flex; align-items: center; }
-#format-card { margin-block-end: 9px; }
+#format-card, #open-shape-controls { margin-block-end: 9px; }
 .board-sidebar textarea, .board-sidebar select, .board-sidebar input:is([type="text"], [type="number"]) { box-sizing: border-box; width: 100%; border: 1px solid #b9b4c7; border-radius: 6px; padding: 6px 8px; color: inherit; background: #fff; font: inherit; }
 .board-sidebar textarea { resize: vertical; }
 .board-dimensions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -111,4 +112,8 @@ button:disabled { opacity: .46; cursor: default; }
 @media (pointer: coarse) {
   button, select, input[type="file"], .board-view label, .rich-card-tools button { min-height: 44px; }
   button { min-width: 44px; }
+  .board-document-tools button {
+    min-height: calc(44px / var(--fountain-board-document-zoom, 1));
+    min-width: calc(44px / var(--fountain-board-document-zoom, 1));
+  }
 }

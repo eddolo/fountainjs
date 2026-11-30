@@ -124,8 +124,8 @@ const limits = Object.freeze({
   'dist/template-fields.cjs': 8.125 * kibibyte,
   'dist/whiteboard.js': 4.25 * kibibyte,
   'dist/whiteboard.cjs': 4 * kibibyte,
-  'dist/whiteboard-dom.js': 25.5 * kibibyte,
-  'dist/whiteboard-dom.cjs': 22.25 * kibibyte,
+  'dist/whiteboard-dom.js': 26.75 * kibibyte,
+  'dist/whiteboard-dom.cjs': 23.375 * kibibyte,
   'dist/whiteboard.css': 4.5 * kibibyte,
   // The complete Unicode catalogue is isolated from every runtime entry and
   // compresses to roughly 31 KiB over the network.
@@ -686,7 +686,8 @@ const limits = Object.freeze({
   // Portable custom shapes and interactive DOM views total 1,961,496 ESM bytes.
   // Optional board clipboard transfer totals 1,965,590 ESM bytes.
   // Optional custom artwork export totals 1,968,705 ESM bytes.
-  'all ESM runtime code': 1923 * kibibyte,
+  // Custom control and document focus total 1,970,016 ESM bytes.
+  'all ESM runtime code': 1924.25 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -880,7 +881,8 @@ const limits = Object.freeze({
   // The custom-shape build totals 1,721,904 CommonJS bytes.
   // Optional board clipboard transfer totals 1,725,519 CommonJS bytes.
   // Optional custom artwork export totals 1,728,353 CommonJS bytes.
-  'all CommonJS runtime code': 1688.25 * kibibyte,
+  // Custom control and document focus total 1,729,411 CommonJS bytes.
+  'all CommonJS runtime code': 1689.25 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

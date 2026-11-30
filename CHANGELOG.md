@@ -19,6 +19,7 @@
 - Add portable custom whiteboard shapes with application-owned controls, board history, connectors, and a text fallback for unregistered renderers and graphics export.
 - Copy and cut whiteboard selections across boards with their internal connectors, embedded assets, and authorized document snapshots. Paste creates independent copies and supports group undo.
 - Export custom whiteboard artwork as standalone SVG or PNG through a host renderer, with portable labels for unavailable artwork.
+- Restore focus after closing a whiteboard card editor, make focus visible in inline documents, and keep approval and document controls usable on narrow touch layouts.
 
 - Preserve exact text, formatting and split positions when mirroring edits across bound slots so retained Yjs can merge those edits and keep author-local undo.
 - Preserve formatting on empty text runs created by retained Yjs paragraph splits at marked boundaries.

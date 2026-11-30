@@ -29,6 +29,7 @@ const imageDescription = imageForm.elements.namedItem('description') as HTMLText
 const imageWidth = imageForm.elements.namedItem('width') as HTMLInputElement;
 const imageHeight = imageForm.elements.namedItem('height') as HTMLInputElement;
 const customForm = byId<HTMLFormElement>('custom-shape-form');
+const openShapeControls = byId<HTMLButtonElement>('open-shape-controls');
 const customWidth = customForm.elements.namedItem('width') as HTMLInputElement;
 const customHeight = customForm.elements.namedItem('height') as HTMLInputElement;
 const frameForm = byId<HTMLFormElement>('document-frame-form');
@@ -52,7 +53,8 @@ let inspectedImage: WhiteboardImage | undefined;
 let inspectedFrame: WhiteboardDocumentFrame | undefined;
 let inspectedCustom: WhiteboardCustomShape | undefined;
 let latestFile = 0;
-let draft: { card: WhiteboardCard; view: EditorView; baseline: EditorView['editor']['state']['doc']; release: () => void } | undefined;
+let draft: { card: WhiteboardCard; view: EditorView; baseline: EditorView['editor']['state']['doc']; release: () => void;
+  opener: HTMLElement | null } | undefined;
 
 const board = mountWhiteboard(stage, editor, {
   onSelectionChange(ids) {
@@ -73,15 +75,15 @@ const board = mountWhiteboard(stage, editor, {
   },
 });
 
-function focusCardDetails() {
+function focusCardDetails(opener?: HTMLElement) {
   if (inspectedFrame) board.openDocument(inspectedFrame.id);
   else if (inspectedCustom) customWidth.focus();
   else if (inspectedImage) imageDescription.focus();
-  else if (inspected?.body) showRichCard();
+  else if (inspected?.body) showRichCard(opener);
   else field<HTMLTextAreaElement>('text').focus();
 }
 
-function showRichCard() {
+function showRichCard(opener = document.activeElement instanceof HTMLElement ? document.activeElement : null) {
   const editable = editor.editable;
   if (!inspected || (!editable && !inspected.body) || draft) return;
   const card = inspected;
@@ -97,7 +99,7 @@ function showRichCard() {
   const updateFormatting = () => {
     for (const button of formatControls) button.setAttribute('aria-pressed', String(isMarkActive(text, button.dataset.cardMark!)));
   };
-  draft = { card, view, baseline: text.state.doc, release: text.subscribe(updateFormatting) };
+  draft = { card, view, baseline: text.state.doc, release: text.subscribe(updateFormatting), opener };
   richError.textContent = '';
   updateFormatting();
   byId('rich-card-title').textContent = editable ? 'Edit card text' : 'Read card text';
@@ -110,16 +112,18 @@ function showRichCard() {
 
 function closeRichCard() {
   if (!draft) return;
-  const { card, view, release } = draft;
+  const { card, view, release, opener } = draft;
   draft = undefined;
   release();
   view.destroy();
   view.editor.destroy();
   dialog.close();
-  board.focus(card.id);
+  if (opener?.isConnected && opener.checkVisibility() && !opener.matches(':disabled')) opener.focus();
+  else board.focus(card.id);
 }
 
-byId('format-card').onclick = showRichCard;
+const formatCard = byId('format-card');
+formatCard.onclick = () => showRichCard(formatCard);
 byId('rich-card-cancel').onclick = closeRichCard;
 dialog.oncancel = event => {
   event.preventDefault();
@@ -204,6 +208,7 @@ function refresh() {
   imageForm.hidden = !image;
   frameForm.hidden = !frame;
   customForm.hidden = !custom;
+  openShapeControls.hidden = !editor.editable || custom?.shapeType !== approvalType || typeof custom.data.approved !== 'boolean';
   customForm.querySelector('fieldset')!.disabled = !editor.editable;
   frameForm.querySelector('fieldset')!.disabled = !editor.editable;
   imageForm.querySelector('fieldset')!.disabled = !editor.editable;
@@ -402,7 +407,11 @@ byId('connect').onclick = () => {
     board.focus(to);
   }
 };
-byId('inspect').onclick = focusCardDetails;
+const inspectButton = byId('inspect');
+inspectButton.onclick = () => focusCardDetails(inspectButton);
+openShapeControls.onclick = () => {
+  if (inspectedCustom && board.openCustomShape(inspectedCustom.id, openShapeControls)) stage.scrollIntoView({ block: 'nearest' });
+};
 byId('delete').onclick = () => {
   if (removeWhiteboardItems(editor, new Set(selected))) {
     message.textContent = 'Selected objects removed.';

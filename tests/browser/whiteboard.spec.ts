@@ -512,8 +512,9 @@ test('formats a note and a document card with independent draft and board histor
   await page.goto('/whiteboard.html');
   const stage = page.getByRole('region', { name: 'Launch plan canvas' });
   const note = stage.getByRole('button', { name: /Launch brief/ });
+  const formatText = page.getByRole('button', { name: 'Format text', exact: true });
   await note.press('Enter');
-  await page.getByRole('button', { name: 'Format text', exact: true }).click();
+  await formatText.click();
   const dialog = page.getByRole('dialog', { name: 'Edit card text' });
   const draft = dialog.getByRole('textbox', { name: 'Formatted card text' });
   await expect(draft).toBeFocused();
@@ -522,10 +523,10 @@ test('formats a note and a document card with independent draft and board histor
   await expect(draft.locator('strong').first()).toHaveText('Launch brief');
   await draft.press('Escape');
   await expect(dialog).toHaveCount(0);
-  await expect(note).toBeFocused();
+  await expect(formatText).toBeFocused();
   await expect(note.locator('strong')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Format text', exact: true }).click();
+  await formatText.click();
   await draft.press('Control+a');
   await dialog.getByRole('button', { name: 'Bold', exact: true }).click();
   await dialog.getByRole('button', { name: 'Save text', exact: true }).click();
@@ -581,15 +582,17 @@ test('formats a note and a document card with independent draft and board histor
   await expect(draft.locator('li')).toHaveText(['Export the changelog', 'Send the release notice']);
   await expect(draft.locator('li').first().locator('strong')).toHaveText('Export the changelog');
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(card).toBeFocused();
   await page.screenshot({ path: info.outputPath('reopened-rich-card.png'), fullPage: true });
   await page.getByRole('checkbox', { name: 'Read-only view' }).check();
-  await page.getByRole('button', { name: 'Read text', exact: true }).click();
+  const readText = page.getByRole('button', { name: 'Read text', exact: true });
+  await readText.click();
   const reader = page.getByRole('dialog', { name: 'Read card text' });
   await expect(reader.getByRole('textbox')).toHaveAttribute('aria-readonly', 'true');
   await expect(reader.getByRole('listitem')).toHaveText(['Export the changelog', 'Send the release notice']);
   await expect(reader.getByRole('button', { name: 'Save text' })).toHaveCount(0);
   await reader.getByRole('button', { name: 'Close' }).click();
-  await expect(card).toBeFocused();
+  await expect(readText).toBeFocused();
 });
 
 test('draws and erases ink with pointer and keyboard, then reopens the strokes', async ({ page }, info) => {

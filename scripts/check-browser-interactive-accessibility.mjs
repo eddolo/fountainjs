@@ -200,6 +200,93 @@ for (const mode of ['new', 'reply', 'edit']) {
     },
   });
 }
+scenarios.push({ name: 'board-rich-card', route: '/whiteboard.html', ready: '#stage [data-board-id]', touch: true, async open(page, failures) {
+  const tile = page.getByRole('region', { name: 'Launch plan canvas' }).getByRole('button', { name: /Launch brief/ });
+  await tile.press('Enter');
+  const trigger = page.getByRole('button', { name: 'Format text', exact: true });
+  await trigger.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Edit card text', exact: true });
+  const editor = dialog.getByRole('textbox', { name: 'Formatted card text' });
+  await expect(editor).toBeFocused();
+  const original = await tile.getAttribute('aria-label');
+  await page.keyboard.insertText('Unsaved draft');
+  return { surface: page, capture: dialog, axeScope: '#rich-card-dialog', async close() {
+    await editor.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    if (!await trigger.evaluate(element => element === document.activeElement)) failures.push('Escape does not restore focus to Format text');
+    await trigger.press('Enter');
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).press('Enter');
+    await expect(dialog).toHaveCount(0);
+    if (!await trigger.evaluate(element => element === document.activeElement)) failures.push('Cancel does not restore focus to Format text');
+    await expect(tile).toHaveAttribute('aria-label', original);
+  } };
+} });
+scenarios.push({ name: 'board-custom-control', route: '/whiteboard.html', ready: '#stage [data-board-id]', touch: true, async open(page, failures) {
+  const stage = page.getByRole('region', { name: 'Launch plan canvas' });
+  await page.getByRole('button', { name: '+ Approval card', exact: true }).press('Enter');
+  const tile = stage.getByRole('button', { name: 'Release approval · Pending review', exact: true });
+  const camera = () => stage.locator('.fountain-board__canvas').evaluate(element => element.style.transform);
+  const overview = await camera();
+  await tile.press('F2');
+  const approve = stage.getByRole('button', { name: 'Approve release' });
+  await expect(approve).toBeFocused();
+  const geometry = await approve.evaluate(button => {
+    const { width, height } = button.getBoundingClientRect();
+    return { width, height, coarse: matchMedia('(pointer: coarse)').matches };
+  });
+  const minimum = geometry.coarse ? 44 : 24;
+  if (Math.min(geometry.width, geometry.height) < minimum - 0.5) failures.push(`Focused approval control measures ${geometry.width}×${geometry.height} CSS pixels, below ${minimum}`);
+  const component = stage.locator('[data-custom-shape]');
+  return { surface: page, capture: component, axeScope: '#stage', geometry, async close() {
+    await approve.press('Enter');
+    await expect(component.getByRole('status')).toHaveText('Approved');
+    const reopen = component.getByRole('button', { name: 'Reopen review' });
+    await expect(reopen).toBeFocused();
+    await reopen.press('Escape');
+    await expect(stage.getByRole('button', { name: 'Release approval · Approved', exact: true })).toBeFocused();
+    await expect.poll(camera).toBe(overview);
+    if (geometry.coarse) {
+      const trigger = page.getByRole('button', { name: 'Open shape controls', exact: true });
+      const bounds = await trigger.boundingBox();
+      assert.ok(bounds && Math.min(bounds.width, bounds.height) >= 44, 'Shape controls need a 44 CSS pixel touch target outside the canvas');
+      await trigger.tap();
+      await expect(reopen).toBeFocused();
+      await expect(reopen).toBeInViewport({ ratio: 1 });
+      await reopen.tap();
+      await expect(component.getByRole('status')).toHaveText('Pending review');
+      await expect(component.getByRole('button', { name: 'Approve release' })).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(trigger).toBeFocused();
+      await expect.poll(camera).toBe(overview);
+    }
+  } };
+} });
+scenarios.push({ name: 'board-document', route: '/whiteboard.html', ready: '#stage [data-board-id]', touch: true, async open(page, failures) {
+  const stage = page.getByRole('region', { name: 'Launch plan canvas' });
+  await page.getByRole('button', { name: '+ Document frame', exact: true }).press('Enter');
+  const frame = stage.getByRole('region', { name: 'Launch checklist', exact: true });
+  const editor = frame.getByRole('textbox', { name: 'Launch checklist', exact: true });
+  await expect(editor).toBeFocused();
+  const outline = await editor.evaluate(element => getComputedStyle(element).outlineStyle);
+  if (outline === 'none') failures.push('The focused document editor has no visible outline');
+  const geometry = await frame.getByRole('group', { name: 'Document controls' }).evaluate(element => ({
+    coarse: matchMedia('(pointer: coarse)').matches,
+    targets: [...element.querySelectorAll('button')].map(button => {
+      const { width, height } = button.getBoundingClientRect();
+      return { label: button.textContent, width, height };
+    }),
+  }));
+  if (geometry.coarse && geometry.targets.some(({ width, height }) => Math.min(width, height) < 43.95)) {
+    failures.push(`A document toolbar target is smaller than 44 CSS pixels: ${JSON.stringify(geometry.targets)}`);
+  }
+  return { surface: page, capture: frame, axeScope: '#stage', geometry, async close() {
+    await editor.dispatchEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true, cancelable: true });
+    await expect(editor).toBeFocused();
+    await editor.press('Escape');
+    await expect(frame).toHaveCount(0);
+    await expect(stage.getByRole('button', { name: 'Launch checklist', exact: true })).toBeFocused();
+  } };
+} });
 scenarios.push({ name: 'comment-saved-reader', route: '/demos/node-markdown.html', async open(page) {
   const workshop = page.getByRole('region', { name: 'HTML comment authoring workshop' });
   await workshop.getByRole('button', { name: 'Save comment Markdown and preview', exact: true }).click();
@@ -229,7 +316,7 @@ for (const engine of requested) {
       const name = `${engine}-${scenario.name}-${width}`;
       const directory = path.join(output, name); await mkdir(directory, { recursive: true });
       const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 720 },
-        hasTouch: width === 390 && scenario.importsDocument === true, recordVideo: { dir: directory } });
+        hasTouch: width === 390 && (scenario.importsDocument === true || scenario.touch === true), recordVideo: { dir: directory } });
       await context.tracing.start({ screenshots: true, snapshots: true });
       const page = await context.newPage(); page.setDefaultTimeout(10000);
       const errors = []; const behaviorFailures = []; let result; let failure; let geometry;
@@ -240,7 +327,7 @@ for (const engine of requested) {
       });
       try {
         await page.goto(new URL(scenario.route, origin).href, { waitUntil: 'domcontentloaded' });
-        if (!scenario.importsDocument) await page.locator('[contenteditable="true"]').first().waitFor();
+        if (!scenario.importsDocument) await page.locator(scenario.ready ?? '[contenteditable="true"]').first().waitFor();
         const opened = await scenario.open(page, behaviorFailures);
         const { surface, capture, close, sandbox, axeScope } = opened;
         geometry = opened.geometry;

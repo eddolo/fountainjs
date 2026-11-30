@@ -130,6 +130,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   let drawing: { mode: 'pen'; pen: WhiteboardPen; pointer?: number; points: WhiteboardPoint[]; spacing: number }
     | { mode: 'eraser'; pointer: number; removed: Set<string> } | undefined;
   let camera = { x: 0, y: 0, zoom: 1 };
+  let customControl: { id: string; overview?: typeof camera; opener?: HTMLElement; touching?: boolean } | undefined;
   interface OpenDocument {
     frame: WhiteboardDocumentFrame; host: HTMLElement; body: HTMLElement; view: WhiteboardDocumentView;
     editable: boolean; overview: typeof camera; observer?: ResizeObserver;
@@ -215,6 +216,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   function layoutDocument() {
     if (!documentView) return;
     const { frame, host, body } = documentView;
+    host.style.setProperty('--fountain-board-document-zoom', String(camera.zoom));
     if (frame.heightMode !== 'auto') { placeShape(host, frame); return; }
     const height = Math.min(MAX_DOCUMENT_HEIGHT, body.offsetHeight + host.offsetHeight - host.clientHeight);
     const previous = documentHeights.get(frame.id);
@@ -315,6 +317,34 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
 
   function customShapeAt(target: EventTarget | null) {
     return (target as Element | null)?.closest?.<HTMLElement>('[data-custom-shape]')?.dataset.customShape;
+  }
+
+  function revealCustomControl(id: string, target: Element) {
+    if (documentView) return;
+    const box = target.getBoundingClientRect(), viewport = stage.getBoundingClientRect();
+    if (!box.width || !box.height || !viewport.width || !viewport.height) return;
+    if (camera.zoom >= 1 && box.left >= viewport.left && box.right <= viewport.right
+      && box.top >= viewport.top && box.bottom <= viewport.bottom) return;
+    const zoom = Math.max(1, camera.zoom), ratio = zoom / camera.zoom;
+    (customControl ??= { id }).overview ??= camera;
+    camera = { zoom,
+      x: stage.clientWidth / 2 - ((box.left + box.right) / 2 - viewport.left - camera.x) * ratio,
+      y: stage.clientHeight / 2 - ((box.top + box.bottom) / 2 - viewport.top - camera.y) * ratio };
+    paintCamera();
+  }
+
+  function openCustomShape(id: string, opener?: HTMLElement): boolean {
+    const mounted = customViews.get(id);
+    if (!mounted?.view?.focus) return false;
+    setTool('select');
+    select([id]);
+    mounted.view.focus();
+    const focused = document.activeElement;
+    if (focused && mounted.element?.contains(focused)) {
+      revealCustomControl(id, focused);
+      (customControl ??= { id }).opener = opener;
+    }
+    return true;
   }
 
   function draw() {
@@ -527,7 +557,9 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
 
   stage.addEventListener('pointerdown', event => {
     if (!event.isPrimary || event.button !== 0 || gesture || drawing) return;
-    if (documentView?.host.contains(event.target as Node) || customShapeAt(event.target)) return;
+    const custom = customShapeAt(event.target);
+    if (customControl) customControl.touching = customControl.id === custom && event.pointerType === 'touch';
+    if (documentView?.host.contains(event.target as Node) || custom) return;
     closeDocument();
     if (tool !== 'select' && editor.editable) {
       stage.focus({ preventScroll: true });
@@ -603,20 +635,44 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
     paintSelection();
   }
   stage.addEventListener('pointerup', finish, { signal });
-  stage.addEventListener('pointercancel', finish, { signal });
+  stage.addEventListener('pointercancel', event => {
+    if (customControl) customControl.touching = false;
+    finish(event);
+  }, { signal });
   stage.addEventListener('lostpointercapture', finish, { signal });
   stage.addEventListener('click', event => {
+    if (customControl && customShapeAt(event.target) === customControl.id && document.activeElement === stage) {
+      customViews.get(customControl.id)?.view?.focus?.();
+    }
     const id = cardAt(event.target)?.dataset.boardId;
     if (id && event.detail === 0) choose(id, event.shiftKey || multiSelect);
   }, { signal });
   stage.addEventListener('focusin', event => {
-    const button = cardAt(event.target) ?? buttons.get(customShapeAt(event.target) ?? '');
+    const custom = customShapeAt(event.target), target = event.target as Element;
+    if (custom && target.matches(':focus-visible')) {
+      revealCustomControl(custom, target);
+      return;
+    }
+    const button = cardAt(event.target) ?? buttons.get(custom ?? '');
     if (!button) return;
     const box = button.getBoundingClientRect(), view = stage.getBoundingClientRect();
     if (box.right <= view.left || box.left >= view.right || box.bottom <= view.top || box.top >= view.bottom) {
       panBy((view.left + view.right - box.left - box.right) / 2, (view.top + view.bottom - box.top - box.bottom) / 2);
     }
   }, { signal });
+  function dismissCustomControl(event: Event) {
+    if (!customControl) return;
+    if (event.type === 'focusin' && event.target === stage && customControl.touching) return;
+    if (event.type === 'click') customControl.touching = false;
+    if (customShapeAt(event.target) === customControl.id) return;
+    const { overview } = customControl;
+    customControl = undefined;
+    if (overview) { camera = overview; paintCamera(); }
+  }
+  // WebKit may focus the canvas between touchend and the button's click.
+  // Keep the button in place until the tap has delivered its click.
+  document.addEventListener('focusin', dismissCustomControl, { capture: true, signal });
+  document.addEventListener('click', dismissCustomControl, { capture: true, signal });
 
   function boardClipboardEvent(event: ClipboardEvent, target = event.target): event is ClipboardEvent & { clipboardData: DataTransfer } {
     return !!event.clipboardData && !event.defaultPrevented && !documentView?.host.contains(target as Node)
@@ -675,7 +731,9 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
     if (custom) {
       if (key === 'escape') {
         select([custom]);
-        buttons.get(custom)?.focus({ preventScroll: true });
+        const opener = customControl?.opener;
+        if (opener?.isConnected && opener.checkVisibility() && !opener.matches(':disabled')) opener.focus();
+        else buttons.get(custom)?.focus({ preventScroll: true });
         event.preventDefault();
       }
       return;
@@ -705,9 +763,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
       }
     } else if (key === 'escape') select([]);
     else if (key === 'f2' && id) {
-      const customView = customViews.get(id)?.view;
-      if (customView?.focus) { select([id]); customView.focus(); }
-      else if (!openDocument(id) && editor.editable && options.onEditCard) {
+      if (!openCustomShape(id) && !openDocument(id) && editor.editable && options.onEditCard) {
         select([id]);
         options.onEditCard(id);
       }
@@ -732,7 +788,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   setTool('select');
   draw();
   return {
-    select, fit, panBy, zoomTo, centre, setTool, openDocument, closeDocument,
+    select, fit, panBy, zoomTo, centre, setTool, openDocument, closeDocument, openCustomShape,
     pointAt: (clientX: number, clientY: number) => pointAt(clientX, clientY),
     exportSVG: (title?: string) => serializeWhiteboardSnapshot(snapshot(title)),
     exportPNG: (options: { title?: string; scale?: number } = {}) =>
