@@ -58,7 +58,15 @@ export async function blockDirectionPointerJourney(page: Page, info: TestInfo, d
     });
     expect(direction === 'rtl' ? geometry.right : geometry.left).toBe('-4px');
     expect(direction === 'rtl' ? geometry.controlsRight <= geometry.editorRight : geometry.controlsLeft >= geometry.editorLeft).toBe(true);
-    await snapshot(page, info, `${direction}-drag`);
+    // A locator screenshot can scroll the editor while the native pointer is held.
+    await page.screenshot({ path: info.outputPath(`block-direction-${direction}-drag.png`) });
+    // Re-enter the destination after the capture because native drag auto-scroll
+    // can move it even during a viewport screenshot.
+    const dropPoint = { x: end.width / 2, y: 4 };
+    await target.hover({ position: dropPoint });
+    await target.hover({ position: dropPoint });
+    await expect(indicator).toHaveAttribute('data-fountain-drop-path', '3.0');
+    await expect(indicator).toHaveAttribute('data-fountain-drop-position', 'before');
     await writeFile(info.outputPath('block-direction-drag-observations.json'), JSON.stringify({ direction, geometry }, null, 2));
   } finally { await page.mouse.up(); }
   const moved = editor.locator('[data-fountain-path="3.0"]');
