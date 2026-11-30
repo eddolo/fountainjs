@@ -1,0 +1,115 @@
+import { expect, test } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+
+test('rearranges a launch plan, edits and connects cards, then downloads and reopens it', async ({ page }, info) => {
+  await page.goto('/whiteboard.html');
+  const stage = page.getByRole('region', { name: 'Launch plan canvas' });
+  const canvas = stage.locator('.fountain-board__canvas');
+  const brief = stage.getByRole('button', { name: /Launch brief/ });
+  const editorial = stage.getByRole('button', { name: /Editorial review/ });
+  const existingArrow = stage.locator('[data-board-connector="brief-review"]');
+  const originalArrow = await existingArrow.getAttribute('d');
+  const start = await brief.boundingBox();
+  if (!start) throw new Error('Launch brief is not rendered.');
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(start.x + start.width / 2 + 28, start.y + start.height / 2 + 72, { steps: 7 });
+  await expect(existingArrow).not.toHaveAttribute('d', originalArrow!);
+  await page.mouse.up();
+  await expect(brief).toHaveAttribute('aria-pressed', 'true');
+  await expect(brief).toHaveCSS('left', '60px');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(existingArrow).toHaveAttribute('d', originalArrow!);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(brief).toHaveCSS('left', '60px');
+
+  await brief.press('Enter');
+  await editorial.press('Shift+Enter');
+  await expect(editorial).toHaveAttribute('aria-pressed', 'true');
+  await editorial.press('ArrowDown');
+  await expect(brief).toHaveCSS('top', '122px');
+  await expect(editorial).toHaveCSS('top', '56px');
+
+  await page.getByRole('button', { name: '+ Sticky note', exact: true }).click();
+  const content = page.getByRole('textbox', { name: 'Card text' });
+  await expect(content).toBeFocused();
+  await content.fill('Confirm partner assets.\nSend the signed release.');
+  await page.getByRole('combobox', { name: 'Color', exact: true }).selectOption('mint');
+  await page.getByLabel('Width', { exact: true }).fill('215');
+  await page.getByRole('button', { name: 'Apply changes', exact: true }).click();
+  const partner = stage.getByRole('button', { name: /Confirm partner assets/ });
+  await expect(partner).toBeFocused();
+  await expect(partner).toHaveCSS('width', '215px');
+  await partner.press('F2');
+  await expect(content).toBeFocused();
+  await content.press('Escape');
+  await expect(partner).toBeFocused();
+  await partner.press('Shift+ArrowLeft');
+  await stage.getByRole('button', { name: 'Release ready', exact: true }).press('Shift+Enter');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const link = page.getByRole('listitem').filter({ hasText: 'Confirm partner assets. → Release ready' });
+  await expect(link).toBeVisible();
+  await stage.locator('[data-board-connector]').last().waitFor({ state: 'attached' });
+  await expect(stage.locator('[data-board-connector]')).toHaveCount(4);
+  await page.screenshot({ path: info.outputPath('launch-board.png'), fullPage: true });
+
+  const pendingDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download board' }).click();
+  const output = info.outputPath('launch-plan.fountain-board.json');
+  await (await pendingDownload).saveAs(output);
+  expect(JSON.parse(await readFile(output, 'utf8')).content).toHaveLength(9);
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(partner).toHaveCount(0);
+  await expect(link).toHaveCount(0);
+  const file = page.getByLabel('Open a Fountain board');
+  await file.setInputFiles(output);
+  await expect(partner).toBeVisible();
+  await expect(link).toBeVisible();
+  await expect(page.getByRole('status')).toHaveText('Board opened.');
+  await file.setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('{"type":"doc"}') });
+  await expect(page.getByRole('status')).toContainText('The current plan was kept.');
+  await expect(partner).toBeVisible();
+  await expect(stage.locator('[data-board-connector]')).toHaveCount(4);
+
+  const fitted = await canvas.evaluate(node => node.style.transform);
+  const viewport = await stage.boundingBox();
+  if (!viewport) throw new Error('Canvas is not rendered.');
+  await page.mouse.move(viewport.x + 12, viewport.y + 18);
+  await page.mouse.down();
+  await page.mouse.move(viewport.x + 90, viewport.y + 47, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(() => canvas.evaluate(node => node.style.transform)).not.toBe(fitted);
+  await page.getByRole('button', { name: 'Fit to board' }).click();
+  await expect.poll(() => canvas.evaluate(node => node.style.transform)).toBe(fitted);
+});
+
+test.describe('narrow touch viewport', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('uses touch selection and camera controls while read-only preserves the plan', async ({ page }, info) => {
+    await page.goto('/whiteboard.html');
+    const stage = page.getByRole('region', { name: 'Launch plan canvas' });
+    const brief = stage.getByRole('button', { name: /Launch brief/ });
+    const canvas = stage.locator('.fountain-board__canvas');
+    const original = await canvas.evaluate(node => node.style.transform);
+    await brief.tap();
+    await expect(brief).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: 'Select multiple', exact: true }).tap();
+    await stage.getByRole('button', { name: 'Release ready', exact: true }).tap();
+    await page.getByRole('button', { name: 'Connect', exact: true }).tap();
+    await expect(stage.locator('[data-board-connector]')).toHaveCount(4);
+    await page.getByRole('button', { name: 'Select multiple', exact: true }).tap();
+    await stage.getByRole('button', { name: /Support handoff/ }).tap();
+    await page.getByRole('button', { name: 'Zoom in' }).tap();
+    await expect.poll(() => canvas.evaluate(node => node.style.transform)).not.toBe(original);
+    await page.getByRole('button', { name: 'Fit to board' }).tap();
+    await expect.poll(() => canvas.evaluate(node => node.style.transform)).toBe(original);
+    await page.getByRole('checkbox', { name: 'Read-only view' }).check();
+    await expect(page.getByRole('button', { name: '+ Sticky note', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Apply changes', exact: true })).toBeDisabled();
+    await brief.press('Delete');
+    await expect(brief).toBeVisible();
+    expect(await page.locator('body').evaluate(node => node.scrollWidth)).toBe(390);
+    await page.screenshot({ path: info.outputPath('narrow-board.png'), fullPage: true });
+  });
+});

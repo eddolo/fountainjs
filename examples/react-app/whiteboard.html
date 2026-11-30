@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Arrange a launch plan with connected cards on a FountainJS whiteboard.">
+  <title>Launch planning board · FountainJS</title>
+</head>
+<body>
+  <header class="board-header"><a href="./demos.html">← All demos</a><a href="./">FountainJS</a></header>
+  <main class="board-workspace">
+    <header class="board-intro">
+      <div><p class="board-kicker">Whiteboard</p><h1>Launch planning board</h1></div>
+      <p>Map the handoffs from draft to launch. Drag cards to rearrange the plan. Select two cards to connect them.</p>
+    </header>
+    <div class="board-tools" role="group" aria-label="Board tools">
+      <button type="button" data-add="note">+ Sticky note</button>
+      <button type="button" data-add="rectangle">+ Step</button>
+      <button type="button" data-add="ellipse">+ Milestone</button>
+      <button type="button" id="multi" aria-pressed="false">Select multiple</button>
+      <button type="button" id="connect" disabled>Connect</button>
+      <button type="button" id="undo" disabled>Undo</button>
+      <button type="button" id="redo" disabled>Redo</button>
+      <button type="button" id="inspect" disabled>Card details</button>
+      <button type="button" id="delete" disabled>Delete</button>
+    </div>
+    <div class="board-layout">
+      <section class="board-paper" aria-label="Plan">
+        <div id="stage" role="region" aria-label="Launch plan canvas" aria-describedby="board-help"></div>
+        <div class="board-view" role="group" aria-label="Canvas view">
+          <button type="button" id="smaller" aria-label="Zoom out">−</button>
+          <button type="button" id="bigger" aria-label="Zoom in">+</button>
+          <button type="button" id="fit">Fit to board</button>
+          <label><input type="checkbox" id="read-only"> Read-only view</label>
+        </div>
+      </section>
+      <aside class="board-sidebar" aria-label="Board details">
+        <section>
+          <h2>Card details</h2>
+          <p id="selection">Select a card to edit its details.</p>
+          <form id="card-form" hidden>
+            <fieldset>
+              <label>Card text<textarea name="text" maxlength="600" rows="3"></textarea></label>
+              <label>Color<select name="color"><option value="plain">Paper</option><option value="sun">Yellow</option><option value="mint">Mint</option><option value="lilac">Lilac</option></select></label>
+              <div class="board-dimensions">
+                <label>Width<input name="width" type="number" min="48" max="2000" required></label>
+                <label>Height<input name="height" type="number" min="48" max="2000" required></label>
+              </div>
+              <button class="board-primary" type="submit">Apply changes</button>
+            </fieldset>
+          </form>
+        </section>
+        <section>
+          <h2>Connections</h2>
+          <ul id="connections"></ul>
+        </section>
+        <section class="board-files">
+          <h2>Board file</h2>
+          <button type="button" id="download">Download board</button>
+          <label for="open">Open a Fountain board</label>
+          <input type="file" id="open" accept=".json,application/json">
+        </section>
+      </aside>
+    </div>
+    <p id="board-help">Tab to a card. Press Enter to select, Shift+Enter to add one to the selection, arrow keys to move, or F2 to edit. On touch screens, use Select multiple. Drag the background to pan.</p>
+    <p id="board-status" role="status"></p>
+  </main>
+  <script type="module" src="./src/whiteboard-main.ts"></script>
+</body>
+</html>

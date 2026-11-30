@@ -41,6 +41,12 @@
       "template-fields": [
         "dist/template-fields/index.d.ts"
       ],
+      "whiteboard": [
+        "dist/whiteboard/index.d.ts"
+      ],
+      "whiteboard/dom": [
+        "dist/whiteboard/dom.d.ts"
+      ],
       "emoji-data": [
         "dist/emoji-data.d.ts"
       ],
@@ -270,6 +276,27 @@
         "default": "./dist/odt.cjs"
       }
     },
+    "./whiteboard": {
+      "import": {
+        "types": "./dist/whiteboard/index.d.ts",
+        "default": "./dist/whiteboard.js"
+      },
+      "require": {
+        "types": "./dist/whiteboard/index.d.cts",
+        "default": "./dist/whiteboard.cjs"
+      }
+    },
+    "./whiteboard/dom": {
+      "import": {
+        "types": "./dist/whiteboard/dom.d.ts",
+        "default": "./dist/whiteboard-dom.js"
+      },
+      "require": {
+        "types": "./dist/whiteboard/dom.d.cts",
+        "default": "./dist/whiteboard-dom.cjs"
+      }
+    },
+    "./whiteboard/styles.css": "./dist/whiteboard.css",
     "./template-fields": {
       "import": {
         "types": "./dist/template-fields/index.d.ts",

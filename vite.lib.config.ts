@@ -111,6 +111,8 @@ export default defineConfig({
         svelte: fileURLToPath(new URL('./src/svelte/index.ts', import.meta.url)),
         'document-utilities': fileURLToPath(new URL('./src/document-utilities.ts', import.meta.url)),
         'template-fields': fileURLToPath(new URL('./src/template-fields/index.ts', import.meta.url)),
+        whiteboard: fileURLToPath(new URL('./src/whiteboard/index.ts', import.meta.url)),
+        'whiteboard-dom': fileURLToPath(new URL('./src/whiteboard/dom.ts', import.meta.url)),
         'emoji-data': fileURLToPath(new URL('./src/emoji-data.ts', import.meta.url)),
         yjs: fileURLToPath(new URL('./src/yjs/index.ts', import.meta.url)),
         'yjs-legacy': fileURLToPath(new URL('./src/yjs/legacy.ts', import.meta.url)),

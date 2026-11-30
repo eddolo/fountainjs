@@ -1,0 +1,52 @@
+.fountain-board {
+  position: relative;
+  overflow: clip;
+  min-block-size: 260px;
+  touch-action: none;
+  isolation: isolate;
+  background: radial-gradient(circle, var(--fountain-board-dot, #d7d5e1) 1px, transparent 1.25px) 0 0 / 20px 20px,
+    var(--fountain-board-surface, #f9f8fc);
+  cursor: grab;
+}
+.fountain-board__canvas {
+  position: absolute;
+  inset: 0 auto auto 0;
+  transform-origin: 0 0;
+}
+.fountain-board__arrows {
+  position: absolute;
+  overflow: visible;
+  inline-size: 1px;
+  block-size: 1px;
+  pointer-events: none;
+  stroke: var(--fountain-board-connection, #615c77);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+.fountain-board__card {
+  position: absolute;
+  box-sizing: border-box;
+  overflow: auto;
+  appearance: none;
+  color: #242239;
+  background: #fff;
+  border: 1px solid #706980;
+  border-radius: 12px;
+  padding: 12px;
+  box-shadow: 0 4px 9px #3827591c;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: center;
+  font: 550 15px/1.4 system-ui, sans-serif;
+  cursor: grab;
+  user-select: none;
+}
+.fountain-board__card[data-kind="note"] { text-align: start; border-radius: 4px; }
+.fountain-board__card[data-kind="ellipse"] { border-radius: 50%; padding-inline: 20px; }
+.fountain-board__card[data-color="sun"] { background: #fff0ad; }
+.fountain-board__card[data-color="mint"] { background: #c9efde; }
+.fountain-board__card[data-color="lilac"] { background: #e9e0ff; }
+.fountain-board__card[aria-pressed="true"] { border-color: #5940d1; outline: 2px solid #5940d1; }
+.fountain-board:focus-visible, .fountain-board__card:focus-visible { outline: 3px solid #38258a; outline-offset: 3px; }

@@ -46,4 +46,5 @@ async function prepareDeclarations(directory) {
 
 await mkdir(distDirectory, { recursive: true });
 await copyFile(new URL('../src/styles.css', import.meta.url), new URL('styles.css', distDirectory));
+await copyFile(new URL('../src/whiteboard/styles.css', import.meta.url), new URL('whiteboard.css', distDirectory));
 await prepareDeclarations(distDirectory);

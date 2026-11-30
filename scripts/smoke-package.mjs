@@ -186,6 +186,8 @@ assertExports(esmCore, coreNames, 'ESM package root');
 const esmHeadlessCore = await import('fountainjs-editor/core');
 assertExports(esmHeadlessCore, headlessCoreNames, 'ESM headless core entry');
 checkTemplateFields(esmHeadlessCore, esmCore.CoreSchemaSpec, await import('fountainjs-editor/template-fields'));
+assertExports(await import('fountainjs-editor/whiteboard'), ['createWhiteboard', 'parseWhiteboard'], 'ESM whiteboard model');
+assertExports(await import('fountainjs-editor/whiteboard/dom'), ['mountWhiteboard'], 'ESM whiteboard DOM');
 const esmAIDocumentTools = await import('fountainjs-editor/ai/document-tools');
 assertExports(esmAIDocumentTools, aiDocumentToolNames, 'ESM AI document tools entry');
 const esmAIConversation = await import('fountainjs-editor/ai/conversation');
@@ -559,6 +561,8 @@ assertExports(cjsCore, coreNames, 'CommonJS package root');
 const cjsHeadlessCore = require('fountainjs-editor/core');
 assertExports(cjsHeadlessCore, headlessCoreNames, 'CommonJS headless core entry');
 checkTemplateFields(cjsHeadlessCore, cjsCore.CoreSchemaSpec, require('fountainjs-editor/template-fields'));
+assertExports(require('fountainjs-editor/whiteboard'), ['createWhiteboard', 'parseWhiteboard'], 'CommonJS whiteboard model');
+assertExports(require('fountainjs-editor/whiteboard/dom'), ['mountWhiteboard'], 'CommonJS whiteboard DOM');
 assertExports(require('fountainjs-editor/ai/document-tools'), aiDocumentToolNames, 'CommonJS AI document tools entry');
 assertExports(require('fountainjs-editor/ai/conversation'), aiConversationNames, 'CommonJS AI conversation entry');
 assertExports(require('fountainjs-editor/ai/generated-media'), aiGeneratedMediaNames, 'CommonJS AI generated media entry');
@@ -705,7 +709,7 @@ try {
     throw new Error('The ESM mark-command consumer failed to tree-shake unrelated split transactions.');
   }
 
-  const optionalEntries = ['docx', 'odt', 'epub', 'template-fields'];
+  const optionalEntries = ['docx', 'odt', 'epub', 'template-fields', 'whiteboard/dom', 'whiteboard'];
   const editorEntry = join(smokeDirectory, 'editor.mjs');
   const editorSource = `import { createEditor, EditorView, StarterKit } from 'fountainjs-editor';
 const editor = createEditor({ schema: StarterKit.schema, plugins: StarterKit.plugins });

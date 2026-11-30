@@ -41,6 +41,7 @@ function DemoGallery() {
       </section>
 
       <section className="boundary-section" id="boundaries">
+        <p><a href="./whiteboard.html">Launch planning board →</a> Arrange cards, connect handoffs, and download an editable board you can reopen later.</p>
         <p><a href="./block-reordering.html">Block reordering lab →</a> — organize a bilingual runbook with whole-block hover/grab feedback, separate drop markers, keyboard/touch controls, undo, stable identities and a reader preview. Fixed-direction moves and shared automatic-scope limits are labelled explicitly.</p>
         <p><a href="./gitlab.html">FountainJS inside GitLab →</a> Edit with the GitLab adapter, compare both editors’ saved results, and run the pinned application locally.</p>
         <p><a href="./math-renderer.html">Math renderer lab →</a> — edit typeset formulas, import a real paper’s table, and inspect equation failures and table-layout losses. This capability lab is separate from the ten environment demos.</p>

@@ -24,7 +24,7 @@ export default defineConfig({
   plugins: [gitlabVue2BridgePlugin(), angularLinker(), react(), svelte({ configFile: false }), siteBuildInfoPlugin([
     '/', '/index.html', '/developers.html', '/demos.html', '/conversion-lab.html',
     '/workflows.html', '/gitlab.html', '/outline.html', '/task-workflow.html', '/issue-editor.html',
-    '/math-renderer.html', '/math-references.html', '/block-reordering.html', '/prosemirror-alternative.html',
+    '/math-renderer.html', '/math-references.html', '/block-reordering.html', '/prosemirror-alternative.html', '/whiteboard.html',
     ...demoSlugs.map(slug => `/demos/${slug}.html`),
   ])],
   // The optional Vue demo uses render functions, not the template compiler.
@@ -67,6 +67,7 @@ export default defineConfig({
         mathRenderer: fileURLToPath(new URL('./examples/react-app/math-renderer.html', import.meta.url)),
         mathReferences: fileURLToPath(new URL('./examples/react-app/math-references.html', import.meta.url)),
         blockReordering: fileURLToPath(new URL('./examples/react-app/block-reordering.html', import.meta.url)),
+        whiteboard: fileURLToPath(new URL('./examples/react-app/whiteboard.html', import.meta.url)),
         ...Object.fromEntries(demoSlugs.map((slug) => [
           `demo-${slug}`,
           fileURLToPath(new URL(`./examples/react-app/demos/${slug}.html`, import.meta.url)),

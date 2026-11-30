@@ -15,7 +15,8 @@ const limits = Object.freeze({
   // Two additive bookmark exports: facade measured 8,329 bytes (+9 over the
   // prior ceiling). This 64-byte capacity adjustment adds no dependency.
   // Public inline isolation commands add 33 bytes beyond the 8.75 KiB cap.
-  'dist/core.cjs': 8.8125 * kibibyte,
+  // Shared chunk aliases shift the existing facade to 9,049 bytes with the board entries.
+  'dist/core.cjs': 8.875 * kibibyte,
   // Provider-neutral document tools are an isolated, DOM-free entry. Their
   // bounded reads, complete portable function schemas, strict structural
   // validation, and reviewed schema-valid mutations are all opt-in.
@@ -121,6 +122,11 @@ const limits = Object.freeze({
   'dist/document-utilities.cjs': 30 * kibibyte,
   'dist/template-fields.js': 8.625 * kibibyte,
   'dist/template-fields.cjs': 8.125 * kibibyte,
+  'dist/whiteboard.js': 4.25 * kibibyte,
+  'dist/whiteboard.cjs': 4 * kibibyte,
+  'dist/whiteboard-dom.js': 6.25 * kibibyte,
+  'dist/whiteboard-dom.cjs': 5.75 * kibibyte,
+  'dist/whiteboard.css': 2 * kibibyte,
   // The complete Unicode catalogue is isolated from every runtime entry and
   // compresses to roughly 31 KiB over the network.
   'dist/emoji-data.js': 340 * kibibyte,
@@ -673,7 +679,7 @@ const limits = Object.freeze({
   // Bound slot synchronization and validation add 2,690 bytes to the optional entry.
   // Exact mirrored text, mark, and split edits add 1,235 bytes to that entry.
   // Retained formatting metadata for empty split runs adds another 151 bytes.
-  'all ESM runtime code': 1870.125 * kibibyte,
+  'all ESM runtime code': 1880.125 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -860,7 +866,7 @@ const limits = Object.freeze({
   // Bound slot synchronization and validation add 2,370 bytes to the optional entry.
   // Exact mirrored text, mark, and split edits add 1,173 bytes to that entry.
   // Retained formatting metadata for empty split runs adds another 131 bytes.
-  'all CommonJS runtime code': 1640.1875 * kibibyte,
+  'all CommonJS runtime code': 1649.6875 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });
@@ -893,6 +899,9 @@ measured.set('dist/odt.js', await sizeOf('dist/odt.js'));
 measured.set('dist/odt.cjs', await sizeOf('dist/odt.cjs'));
 measured.set('dist/template-fields.js', await sizeOf('dist/template-fields.js'));
 measured.set('dist/template-fields.cjs', await sizeOf('dist/template-fields.cjs'));
+for (const file of ['whiteboard.js', 'whiteboard.cjs', 'whiteboard-dom.js', 'whiteboard-dom.cjs', 'whiteboard.css']) {
+  measured.set(`dist/${file}`, await sizeOf(`dist/${file}`));
+}
 
 for (const path of ['dist/index.js', 'dist/index.cjs', 'dist/core.js', 'dist/core.cjs', 'dist/ai-document-tools.js', 'dist/ai-document-tools.cjs', 'dist/ai-conversation.js', 'dist/ai-conversation.cjs', 'dist/ai-generated-media.js', 'dist/ai-generated-media.cjs', 'dist/docx.js', 'dist/docx.cjs', 'dist/document-utilities.js', 'dist/document-utilities.cjs', 'dist/emoji-data.js', 'dist/emoji-data.cjs', 'dist/react.js', 'dist/react.cjs', 'dist/yjs.js', 'dist/yjs.cjs', 'dist/comments.js', 'dist/comments.cjs', 'dist/react-comments.js', 'dist/react-comments.cjs', 'dist/tracked-changes.js', 'dist/tracked-changes.cjs', 'dist/react-tracked-changes.js', 'dist/react-tracked-changes.cjs', 'dist/versions.js', 'dist/versions.cjs', 'dist/react-versions.js', 'dist/react-versions.cjs', 'dist/react-integrity.js', 'dist/react-integrity.cjs', 'dist/details.js', 'dist/details.cjs', 'dist/ruby.js', 'dist/ruby.cjs', 'dist/text-style.js', 'dist/text-style.cjs', 'dist/testing.js', 'dist/testing.cjs', 'dist/migrations.js', 'dist/migrations.cjs', 'dist/node-ids.js', 'dist/node-ids.cjs', 'dist/table-of-contents.js', 'dist/table-of-contents.cjs', 'dist/integrity.js', 'dist/integrity.cjs', 'dist/integrity-dom.js', 'dist/integrity-dom.cjs', 'dist/structured-attributes.js', 'dist/structured-attributes.cjs', 'dist/html-server.js', 'dist/html-server.cjs', 'dist/widgets.js', 'dist/widgets.cjs', 'dist/widgets-dom.js', 'dist/widgets-dom.cjs', 'dist/react-widgets.js', 'dist/react-widgets.cjs', 'dist/pages.js', 'dist/pages.cjs', 'dist/pages-dom.js', 'dist/pages-dom.cjs', 'dist/pages-preview.js', 'dist/pages-preview.cjs', 'dist/styles.css']) {
   measured.set(path, await sizeOf(path));

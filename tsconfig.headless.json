@@ -8,6 +8,7 @@
   },
   "include": [
     "src/headless/index.ts",
+    "src/whiteboard/index.ts",
     "tests/types/headless-consumer.ts"
   ]
 }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add an optional whiteboard model and DOM surface for arranging and connecting cards, with keyboard and touch controls, transaction history, and editable JSON board files.
+
 - Preserve exact text, formatting and split positions when mirroring edits across bound slots so retained Yjs can merge those edits and keep author-local undo.
 - Preserve formatting on empty text runs created by retained Yjs paragraph splits at marked boundaries.
 - Bind multiple block slots to one editable answer. Mirroring and undo happen in a single transaction, and the issued-template validator rejects divergent responses.

@@ -387,3 +387,17 @@ code grew 10.75% over the recorded beta.5 baseline, to 1,914,647 B.
 The editor-only startup measurement grew 2.39% over that baseline. The
 package check still verifies that none of the four optional publishing
 entries is in the editor's static dependency graph.
+
+## Optional whiteboard
+
+The whiteboard adds 10,103 B ESM and 9,637 B CommonJS to the emitted runtime
+inventory. Its optional stylesheet is 1,673 B. The aggregate limits increase
+by 10 and 9.5 KiB, respectively. The CommonJS core facade has a 64 B allowance
+for changed shared chunk aliases. Board model, DOM and stylesheet budgets
+are tracked individually.
+
+A fresh consumer build measures 176,333 B gzip of initial JavaScript for the
+editor alone, up 8 B. With publishing, template fields, and both board entries
+registered as dynamic imports, it measures 180,728 B gzip of initial
+JavaScript. Each listed optional entry is verified outside the static import
+graph, including the board model and DOM view.

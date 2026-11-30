@@ -1596,6 +1596,7 @@ FountainJS is open about integration boundaries: host applications choose their 
 - [Platform-portability audit](docs/PORTABILITY_AUDIT.md)
 - [Native renderer feasibility and host-boundary design](docs/NATIVE_RENDERER_FEASIBILITY.md)
 - [Optional AI and MCP](docs/MCP.md)
+- [Optional whiteboard](docs/WHITEBOARD.md)
 - [Schema-aware AI document tools](docs/AI_DOCUMENT_TOOLS.md)
 - [Host-owned AI conversations and prompts](docs/AI_CONVERSATIONS.md)
 - [Generated media review and upload](docs/AI_GENERATED_MEDIA.md)
