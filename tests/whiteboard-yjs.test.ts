@@ -1,0 +1,105 @@
+// @vitest-environment node
+import { expect, it } from 'vitest';
+import * as Y from 'yjs';
+import { getCollaborationState } from '../src/headless';
+import { YjsCollaborationAdapter } from '../src/yjs';
+import { addWhiteboardItem, createWhiteboard, exportWhiteboardJSON, moveWhiteboardItems, openWhiteboard, parseWhiteboard,
+  redoWhiteboard, removeWhiteboardItems, undoWhiteboard, updateWhiteboardCard, whiteboardItems,
+  type WhiteboardCard, type WhiteboardItem } from '../src/whiteboard';
+import type { NodeJSON } from '../src/core';
+
+const body = (text: string): NodeJSON => ({ type: 'doc', content: [
+  { type: 'paragraph', content: [{ type: 'text', text }] },
+] });
+const a: WhiteboardCard = { kind: 'note', id: 'brief', text: 'Check the dates.', x: 0, y: 0,
+  width: 190, height: 120, color: 'sun', body: body('Check the dates.') };
+const b: WhiteboardCard = { kind: 'rectangle', id: 'review', text: 'Review', x: 280, y: 30,
+  width: 180, height: 100, color: 'mint' };
+const link = { kind: 'connector', id: 'handoff', from: a.id, to: b.id } as const;
+
+function peers(items: readonly WhiteboardItem[] = [a, b, link], reverse = false) {
+  const first = new Y.Doc(), second = new Y.Doc();
+  const left = createWhiteboard({ items, collaboration: { adapter: () => new YjsCollaborationAdapter({
+    document: first, captureTimeout: 0, user: { id: 'left', name: 'Ada', color: '#6342cf' },
+  }) } });
+  Y.applyUpdate(second, Y.encodeStateAsUpdate(first));
+  const right = createWhiteboard({ collaboration: { adapter: () => new YjsCollaborationAdapter({
+    document: second, captureTimeout: 0, user: { id: 'right', name: 'Grace', color: '#007668' },
+  }) } });
+  return {
+    left, right,
+    sync() {
+      const across = () => Y.applyUpdate(second, Y.encodeStateAsUpdate(first, Y.encodeStateVector(second)), 'peer');
+      const back = () => Y.applyUpdate(first, Y.encodeStateAsUpdate(second, Y.encodeStateVector(first)), 'peer');
+      if (reverse) { back(); across(); } else { across(); back(); }
+      for (const editor of [left, right]) {
+        expect(getCollaborationState(editor)?.status, getCollaborationState(editor)?.error?.message).toBe('connected');
+      }
+      expect(exportWhiteboardJSON(left.state.doc)).toEqual(exportWhiteboardJSON(right.state.doc));
+      return whiteboardItems(left.state.doc);
+    },
+    destroy() { left.destroy(); right.destroy(); first.destroy(); second.destroy(); },
+  };
+}
+
+it.each([false, true])('merges a shared card move and text edit with only the mover’s undo (reverse %s)', reverse => {
+  const room = peers(undefined, reverse);
+  const { left, right } = room;
+  try {
+    expect(moveWhiteboardItems(left, new Set([a.id]), 60, 18)).toBe(true);
+    expect(updateWhiteboardCard(right, a.id, { body: body('Check the launch dates.') })).toBe(true);
+    const ink = { kind: 'stroke', id: 'ink', width: 4, color: 'teal', points: [[10, 40], [21, 53]] } as const;
+    expect(addWhiteboardItem(right, ink)).toBe(true);
+    expect(room.sync()).toEqual([{ ...a, x: 60, y: 18, text: 'Check the launch dates.', body: body('Check the launch dates.') }, b, link, ink]);
+    expect(undoWhiteboard(left)).toBe(true);
+    expect(room.sync()).toEqual([{ ...a, text: 'Check the launch dates.', body: body('Check the launch dates.') }, b, link, ink]);
+    expect(redoWhiteboard(left)).toBe(true);
+    expect(room.sync()[0]).toMatchObject({ x: 60, y: 18, text: 'Check the launch dates.' });
+  } finally { room.destroy(); }
+});
+
+it.each([false, true])('hides a concurrent link with a deleted endpoint and restores it after undo (reverse %s)', reverse => {
+  const room = peers([link, a, b], reverse);
+  const { left, right } = room;
+  const newLink = { ...link, id: 'feedback', from: b.id, to: a.id };
+  try {
+    expect(removeWhiteboardItems(left, new Set([a.id]))).toBe(true);
+    expect(addWhiteboardItem(right, newLink)).toBe(true);
+    expect(room.sync()).toEqual([b]);
+    expect(addWhiteboardItem(left, { ...newLink, id: 'bad' })).toBe(false);
+    const snapshot = JSON.stringify(exportWhiteboardJSON(left.state.doc));
+    expect(parseWhiteboard(snapshot)).toEqual([b]);
+    expect(openWhiteboard(left, snapshot)).toBe(false);
+    expect(undoWhiteboard(left)).toBe(true);
+    expect(room.sync()).toEqual([link, a, b, newLink]);
+  } finally { room.destroy(); }
+});
+
+it.each([false, true])('merges text edits at separate positions in the same card (reverse %s)', reverse => {
+  const room = peers(undefined, reverse);
+  try {
+    expect(updateWhiteboardCard(room.left, a.id, { body: body('Please check the dates.') })).toBe(true);
+    expect(updateWhiteboardCard(room.right, a.id, { body: body('Check the launch dates.') })).toBe(true);
+    expect(room.sync()[0]).toMatchObject({ text: 'Please check the launch dates.' });
+    expect(undoWhiteboard(room.left)).toBe(true);
+    expect(room.sync()[0]).toMatchObject({ text: 'Check the launch dates.' });
+    expect(redoWhiteboard(room.left)).toBe(true);
+    expect(room.sync()[0]).toMatchObject({ text: 'Please check the launch dates.' });
+  } finally { room.destroy(); }
+});
+
+it('keeps a peer’s card placement when formatting the same card', () => {
+  const room = peers();
+  try {
+    const formatted: NodeJSON = { type: 'doc', content: [{ type: 'paragraph', content: [
+      { type: 'text', text: 'Check the ' },
+      { type: 'text', text: 'dates', marks: [{ type: 'strong' }] },
+      { type: 'text', text: '.' },
+    ] }] };
+    expect(moveWhiteboardItems(room.left, new Set([a.id]), 60, 18)).toBe(true);
+    expect(updateWhiteboardCard(room.right, a.id, { body: formatted })).toBe(true);
+    expect(room.sync()[0]).toMatchObject({ x: 60, y: 18, body: formatted });
+    expect(undoWhiteboard(room.right)).toBe(true);
+    expect(room.sync()[0]).toEqual({ ...a, x: 60, y: 18 });
+  } finally { room.destroy(); }
+});

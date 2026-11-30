@@ -1,0 +1,75 @@
+import { expect, test } from '@playwright/test';
+
+test('moves a shared card and merges two offline edits with separate undo histories', async ({ page }, info) => {
+  await page.goto('/whiteboard.html');
+  await page.getByRole('link', { name: 'Try the shared board' }).click();
+  const ada = page.getByRole('region', { name: 'Ada', exact: true });
+  const grace = page.getByRole('region', { name: 'Grace', exact: true });
+  const card = (peer: typeof ada) => peer.locator('button[data-board-id="launch-note"]');
+  const note = (peer: typeof ada) => peer.getByRole('textbox', { name: 'Launch note' });
+  const save = (peer: typeof ada) => peer.getByRole('button', { name: 'Save note' });
+  for (const peer of [ada, grace]) {
+    const fullyVisible = await peer.locator('.board-peer-stage').evaluate(stage => {
+      const viewport = stage.getBoundingClientRect();
+      return [...stage.querySelectorAll('button[data-board-id]')].every(button => {
+        const box = button.getBoundingClientRect();
+        return box.left >= viewport.left && box.right <= viewport.right
+          && box.top >= viewport.top && box.bottom <= viewport.bottom;
+      });
+    });
+    expect(fullyVisible).toBe(true);
+  }
+
+  await expect(card(ada)).toHaveCSS('left', '18px');
+  await card(ada).press('Enter');
+  await card(ada).press('ArrowRight');
+  await expect(card(grace)).toHaveCSS('left', '26px');
+  await page.getByRole('button', { name: 'Pause sync' }).click();
+  await card(ada).press('F2');
+  await expect(note(ada)).toBeFocused();
+  await note(ada).fill('Please check the dates.');
+  await note(ada).press('Enter');
+  await note(grace).fill('Check the launch dates.');
+  await save(grace).click();
+  await expect(card(ada)).toHaveText('Please check the dates.');
+  await expect(card(grace)).toHaveText('Check the launch dates.');
+  await page.screenshot({ path: info.outputPath('offline-drafts.png'), fullPage: true });
+
+  await page.getByRole('button', { name: 'Resume sync' }).click();
+  for (const peer of [ada, grace]) {
+    await expect(card(peer)).toHaveText('Please check the launch dates.');
+    await expect(note(peer)).toHaveValue('Please check the launch dates.');
+  }
+  await ada.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(card(grace)).toHaveText('Check the launch dates.');
+  await expect(card(grace)).toHaveCSS('left', '26px');
+  await grace.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(card(ada)).toHaveText('Check the dates.');
+  await grace.getByRole('button', { name: 'Redo', exact: true }).click();
+  await ada.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(card(ada)).toHaveText('Please check the launch dates.');
+  await expect(card(grace)).toHaveText('Please check the launch dates.');
+  await page.screenshot({ path: info.outputPath('merged-board.png'), fullPage: true });
+});
+
+test('retains a pending note draft after a peer changes the board', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/whiteboard-collaboration.html');
+  const ada = page.getByRole('region', { name: 'Ada', exact: true });
+  const grace = page.getByRole('region', { name: 'Grace', exact: true });
+  const localDraft = ada.getByRole('textbox', { name: 'Launch note' });
+  await localDraft.fill('Please check the dates.');
+  await grace.getByRole('textbox', { name: 'Launch note' }).fill('Check the launch dates.');
+  await grace.getByRole('button', { name: 'Save note' }).click();
+  await ada.getByRole('button', { name: 'Save note' }).click();
+  await expect(ada.getByRole('status')).toHaveText(/Your draft is still here/);
+  await expect(localDraft).toHaveValue('Please check the dates.');
+  for (const peer of [ada, grace]) {
+    await expect(peer.locator('button[data-board-id="launch-note"]')).toHaveText('Check the launch dates.');
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.screenshot({ path: info.outputPath('retained-draft-narrow.png'), fullPage: true });
+  await ada.getByRole('button', { name: 'Load shared text' }).click();
+  await expect(localDraft).toHaveValue('Check the launch dates.');
+  await expect(localDraft).toBeFocused();
+});

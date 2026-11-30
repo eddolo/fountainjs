@@ -7,6 +7,7 @@
 - Draw, select, move, and erase whiteboard strokes. Each stroke and erase gesture is undoable, and the board file preserves stroke geometry and ink.
 - Add embedded PNG, JPEG, and WebP images to the whiteboard from a file picker, drop, or clipboard. Images can be described, resized, moved and connected, and their original bytes travel with the saved board.
 - Download the entire whiteboard as SVG or PNG, including cards, formatted labels, connectors, ink, and embedded images outside the current viewport.
+- Add optional Yjs collaboration for whiteboards, with author-specific undo, offline edits to separate text ranges, and portable snapshots of the visible board.
 
 - Preserve exact text, formatting and split positions when mirroring edits across bound slots so retained Yjs can merge those edits and keep author-local undo.
 - Preserve formatting on empty text runs created by retained Yjs paragraph splits at marked boundaries.

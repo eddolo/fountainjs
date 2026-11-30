@@ -1,6 +1,7 @@
 import { createEditor, freezeAttributes, type Editor, type Node, type NodeJSON, type Plugin, type SchemaSpec, type Transaction } from '../core';
 import { canRedo, canUndo, historyPlugin, redo, undo } from '../extensions/plugins/history';
-import { cardBodyMarks, cardBodyNodes, plainCardText, readCardBody } from './body';
+import { createCoreCollaborationExtension, type CollaborationExtensionOptions } from '../extensions/collaboration-core';
+import { cardBodyMarks, cardBodyNodes, patchCardText, plainCardText, readCardBody } from './body';
 import { isWhiteboardImageAsset, WHITEBOARD_FILE_CHARACTER_LIMIT, withinWhiteboardImageLimits, type WhiteboardImageAsset } from './image';
 export { createWhiteboardCardEditor } from './body';
 export { prepareWhiteboardImage, WHITEBOARD_FILE_CHARACTER_LIMIT, WHITEBOARD_IMAGE_BYTE_LIMIT, type WhiteboardImageAsset } from './image';
@@ -60,18 +61,34 @@ const id = { validate: isId };
 const box = { id, x: coordinate, y: coordinate, width: dimension, height: dimension };
 const isEndpoint = (type: unknown) => type === 'board_card' || type === 'board_image';
 
+function endpointTypes(doc: Node) {
+  return new Map(doc.content.map(node => [node.attrs.id, node.type.name]));
+}
+
+function liveConnector(node: Node, endpoints: ReadonlyMap<unknown, string>) {
+  return isEndpoint(endpoints.get(node.attrs.from)) && isEndpoint(endpoints.get(node.attrs.to));
+}
+
+function validateBoard(doc: Node, shared = false) {
+  if (doc.childCount > MAX_ITEMS || !withinWhiteboardImageLimits(doc)) return false;
+  const endpoints = endpointTypes(doc);
+  return endpoints.size === doc.childCount && doc.content.every(node => {
+    if (node.type.name !== 'board_connector') return true;
+    const { from, to } = node.attrs;
+    if (from === to) return false;
+    // A collaborative link can arrive concurrently with removal of either
+    // end. Keep its identity for undo, without exposing it as a live arrow.
+    return shared ? [from, to].every(id => !endpoints.has(id) || isEndpoint(endpoints.get(id))) : liveConnector(node, endpoints);
+  });
+}
+
 const schema: SchemaSpec = {
   topNode: 'whiteboard',
   nodes: {
     whiteboard: {
       attrs: { version: { default: 2, validate: value => value === 2 } },
       content: 'board_item*',
-      validate(doc) {
-        if (doc.childCount > MAX_ITEMS) return false;
-        const items = new Map(doc.content.map(node => [node.attrs.id, node.type.name]));
-        return items.size === doc.childCount && withinWhiteboardImageLimits(doc) && doc.content.every(node => node.type.name !== 'board_connector' ||
-          (node.attrs.from !== node.attrs.to && isEndpoint(items.get(node.attrs.from)) && isEndpoint(items.get(node.attrs.to))));
-      },
+      validate: validateBoard,
     },
     board_card: {
       group: 'board_item', content: 'block*',
@@ -117,6 +134,8 @@ const schema: SchemaSpec = {
   },
   marks: cardBodyMarks,
 };
+const sharedRoot = { ...schema.nodes.whiteboard, validate: (doc: Node) => validateBoard(doc, true) };
+const sharedSchema: SchemaSpec = { ...schema, nodes: { ...schema.nodes, whiteboard: sharedRoot } };
 
 function validPointCoordinate(value: unknown): boolean {
   return Number.isInteger(value) && coordinate.validate(value);
@@ -145,7 +164,7 @@ const shapeProjection = new WeakMap<Node, WhiteboardShape>();
 
 /** Lists objects in stacking order. The returned values cannot mutate the document. */
 export function whiteboardItems(doc: Node): readonly WhiteboardItem[] {
-  return doc.content.map(node => {
+  return visibleBoardNodes(doc).map(node => {
     if (node.type.name === 'board_connector') return { ...node.attrs, kind: 'connector' } as unknown as WhiteboardConnector;
     if (node.type.name === 'board_stroke') return { ...node.attrs, kind: 'stroke' } as unknown as WhiteboardStroke;
     if (!node.childCount) return node.attrs as unknown as WhiteboardCard;
@@ -160,6 +179,17 @@ export function whiteboardItems(doc: Node): readonly WhiteboardItem[] {
     }
     return shape;
   });
+}
+
+function visibleBoardNodes(doc: Node): readonly Node[] {
+  if (doc.type.spec !== sharedRoot) return doc.content;
+  const endpoints = endpointTypes(doc);
+  return doc.content.filter(node => node.type.name !== 'board_connector' || liveConnector(node, endpoints));
+}
+
+/** Saves the visible board, with only the links that have both endpoints. */
+export function exportWhiteboardJSON(doc: Node): NodeJSON {
+  return (doc.type.spec === sharedRoot ? doc.copy(visibleBoardNodes(doc)) : doc).toJSON();
 }
 
 /** Parses a bounded board file without interpreting its text as markup. */
@@ -207,9 +237,17 @@ export function createWhiteboard(options: {
   items?: readonly WhiteboardItem[];
   editable?: boolean;
   plugins?: readonly Plugin[];
+  collaboration?: CollaborationExtensionOptions;
 } = {}): Editor {
-  return createEditor({ schema, content: boardJSON(options.items ?? []), editable: options.editable,
-    plugins: [historyPlugin, ...(options.plugins ?? [])] });
+  const { items = [], editable, plugins = [], collaboration } = options;
+  const content = boardJSON(items);
+  if (!collaboration) return createEditor({ schema, content, editable, plugins: [historyPlugin, ...plugins] });
+  const endpoints = new Set(items.filter(item => item.kind !== 'stroke' && item.kind !== 'connector').map(item => item.id));
+  if (items.some(item => item.kind === 'connector' && (!endpoints.has(item.from) || !endpoints.has(item.to)))) {
+    throw new TypeError('A seed connector requires both endpoints.');
+  }
+  return createEditor({ schema: sharedSchema, content, editable,
+    plugins: [...plugins, ...(createCoreCollaborationExtension(collaboration).plugins ?? [])] });
 }
 
 function edit(editor: Editor, apply: (transaction: Transaction) => void): boolean {
@@ -225,6 +263,9 @@ function edit(editor: Editor, apply: (transaction: Transaction) => void): boolea
 export function addWhiteboardItem(editor: Editor, item: WhiteboardItem): boolean {
   return edit(editor, transaction => {
     const node = editor.state.schema.nodeFromJSON(boardJSON([item]).content![0]);
+    if (item.kind === 'connector' && !liveConnector(node, endpointTypes(transaction.doc))) {
+      throw new TypeError('A new connector requires both endpoints.');
+    }
     transaction.replace(transaction.doc.childCount, transaction.doc.childCount, [node]);
   });
 }
@@ -240,7 +281,8 @@ export function updateWhiteboardCard(editor: Editor, id: string, changes: Partia
     if (body) {
       const content = readCardBody(body).toJSON().content!.map(child => previous.type.schema.nodeFromJSON(child));
       const { text: _text, ...geometry } = next;
-      transaction.replaceNode([index], [previous.copy(content).withAttrs(geometry)]);
+      if (patchCardText(transaction, previous, content, [index])) transaction.setNodeAttrs([index], geometry);
+      else transaction.replaceNode([index], [previous.copy(content).withAttrs(geometry)]);
     } else transaction.setNodeAttrs([index], next);
   });
 }
@@ -288,15 +330,20 @@ export function removeWhiteboardItems(editor: Editor, ids: ReadonlySet<string>):
     for (let index = transaction.doc.childCount - 1; index >= 0; index -= 1) {
       const node = transaction.doc.child(index);
       const { id, from, to } = node.attrs;
-      if (ids.has(id as string) || (node.type.name === 'board_connector' && (ids.has(from as string) || ids.has(to as string)))) {
+      if (node.type.name === 'board_connector' && [id, from, to].some(value => ids.has(value as string))) {
         transaction.replaceNode([index]);
       }
+    }
+    // Retained writes check individual steps as well as the final root.
+    for (let index = transaction.doc.childCount - 1; index >= 0; index -= 1) {
+      if (ids.has(transaction.doc.child(index).attrs.id as string)) transaction.replaceNode([index]);
     }
   });
 }
 
 /** Opening a file is one undoable change. Invalid input leaves the current board intact. */
 export function openWhiteboard(editor: Editor, source: string): boolean {
+  if (editor.state.doc.type.spec === sharedRoot) return false;
   let unchanged = false;
   const changed = edit(editor, transaction => {
     const incoming = editor.state.schema.nodeFromJSON(boardJSON(parseWhiteboard(source)));

@@ -39,7 +39,7 @@ enable multiple selection on touch screens.
 
 ## Save and edit
 
-- `editor.getJSON()` returns the editable board. Store this JSON with your
+- `exportWhiteboardJSON(editor.state.doc)` returns the editable board. Store this JSON with your
   application's own identity and revision policy. Camera and selection belong
   to the view and stay out of the saved file.
 - `parseWhiteboard(source)` validates JSON boards on a server or in a
@@ -76,9 +76,49 @@ line breaks, bold, italic, underline, and strikethrough. It bounds each body
 to 2,400 text characters, 110 nodes and marks, and 5,200 serialized characters.
 Board files with unsupported constructs fail validation without replacing the
 current board. Clipboard verification covers a supported HTML fragment.
-Embedded full editor documents, custom shapes, real-time
-board collaboration, and assistive-technology qualification
+Embedded full editor documents, custom shapes, and assistive-technology qualification
 remain open.
+
+## Share a board
+
+The [shared launch board](../examples/react-app/whiteboard-collaboration.html)
+uses two independent Yjs documents. Pause sync, save changes to different
+parts of the same note in each session, then resume. Both edits appear in each
+board. Undo in one session removes that user's edit. The demo exchanges Yjs
+updates in the browser and offers controls for inspecting a pending local draft
+when the other session changes the shared text.
+
+```ts
+import { createWhiteboard, exportWhiteboardJSON, parseWhiteboard } from 'fountainjs-editor/whiteboard';
+import { YjsCollaborationAdapter } from 'fountainjs-editor/yjs';
+import * as Y from 'yjs';
+
+// Create a new room from a previously saved board.
+const document = new Y.Doc();
+const board = createWhiteboard({
+  items: parseWhiteboard(savedBoardJSON),
+  collaboration: {
+    adapter: () => new YjsCollaborationAdapter({ document, user: currentUser, captureTimeout: 0 }),
+  },
+});
+const saved = JSON.stringify(exportWhiteboardJSON(board.state.doc));
+```
+
+Seed the room once. For a joining session, load the native Yjs state before
+creating its editor. Use the same board schema in every session. Your
+application provides transport, membership permissions and persistence.
+Use the room admission contract when attaching a provider. The editable
+JSON snapshot is suitable for a new room, and `openWhiteboard` refuses to
+replace the state of an active shared board. A connector that lost an endpoint
+during a merge is omitted from the view and file. Undo can restore the endpoint
+and make the connector visible again.
+[Provider contract](COLLABORATION.md#attach-a-network-provider)
+
+Use a card's structured `body` for concurrent text edits. The verified merge
+preserves changes in separate text ranges while paragraph structure and marks
+stay the same. Plain labels use a single attribute. Concurrent edits to the
+same card structure, duplicate IDs supplied by a host, and merges that exceed
+board quotas require separate qualification.
 
 ## Drawing
 

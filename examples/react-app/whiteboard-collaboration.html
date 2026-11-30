@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Edit a shared FountainJS whiteboard, pause sync, and merge changes from two independent Yjs documents.">
+  <title>Shared launch board · FountainJS</title>
+</head>
+<body>
+  <header class="board-header"><a href="./whiteboard.html">← Launch planning board</a><a href="./">FountainJS</a></header>
+  <main class="board-workspace">
+    <header class="board-intro">
+      <div><p class="board-kicker">Whiteboard</p><h1>Shared launch board</h1></div>
+      <p>Move a card in one board and watch its position update in the other. Pause sync, edit different parts of the launch note, then resume to see both changes merge.</p>
+    </header>
+    <div class="board-sync">
+      <button type="button" id="board-sync" class="board-primary">Pause sync</button>
+      <p id="sync-state" role="status">Syncing between two local sessions.</p>
+    </div>
+    <div id="board-peers" class="board-peers"></div>
+    <p id="shared-board-help">Drag a card to move it. With the keyboard, press Enter on a card to select it, then use the arrow keys. Press F2 on the launch note to edit its text.</p>
+    <template id="board-peer">
+      <section class="board-paper board-peer">
+        <h2></h2>
+        <div class="board-peer-stage" role="region" aria-describedby="shared-board-help"></div>
+        <div class="board-view">
+          <button type="button" data-peer-undo>Undo</button>
+          <button type="button" data-peer-redo>Redo</button>
+          <button type="button" data-peer-fit>Fit board</button>
+        </div>
+        <form class="board-peer-note">
+          <label>Launch note<input type="text" name="note" maxlength="240" required></label>
+          <button type="submit">Save note</button>
+          <button type="reset" hidden>Load shared text</button>
+        </form>
+        <p class="board-peer-message" role="status"></p>
+      </section>
+    </template>
+  </main>
+  <script type="module" src="./src/whiteboard-collaboration-main.ts"></script>
+</body>
+</html>

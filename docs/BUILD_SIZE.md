@@ -440,3 +440,9 @@ rules. DOCX, ODT, EPUB, template fields, and both whiteboard entries stay
 outside the standard editor's static dependency graph. Existing aggregate
 limits passed with 1,016 B of ESM headroom and 1,087 B of CommonJS headroom.
 The main stylesheet had 133 B of headroom.
+
+Optional whiteboard collaboration adds 1,895 B ESM and 1,663 B CommonJS to
+the aggregate build. The aggregate allowances increase by 1 KiB and
+0.6875 KiB. The package smoke test still measures 176,362 B gzip for the
+standard editor. With all six optional entries registered on demand, its
+initial JavaScript measures 183,152 B gzip.

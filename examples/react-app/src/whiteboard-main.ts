@@ -1,5 +1,5 @@
 import { EditorView, isMarkActive, setBlockType, toggleList, toggleMark } from 'fountainjs-editor';
-import { addWhiteboardItem, canRedoWhiteboard, canUndoWhiteboard, createWhiteboard, createWhiteboardCardEditor, openWhiteboard, parseWhiteboard,
+import { addWhiteboardItem, canRedoWhiteboard, canUndoWhiteboard, createWhiteboard, createWhiteboardCardEditor, exportWhiteboardJSON, openWhiteboard, parseWhiteboard,
   prepareWhiteboardImage, redoWhiteboard, removeWhiteboardItems, undoWhiteboard, updateWhiteboardCard, updateWhiteboardImage, whiteboardItems,
   WHITEBOARD_FILE_CHARACTER_LIMIT, WHITEBOARD_IMAGE_BYTE_LIMIT, type WhiteboardCard, type WhiteboardImage, type WhiteboardPen } from 'fountainjs-editor/whiteboard';
 import { mountWhiteboard, type WhiteboardTool } from 'fountainjs-editor/whiteboard/dom';
@@ -438,7 +438,7 @@ function downloadFile(data: Blob, filename: string) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-byId('download').onclick = () => downloadFile(new Blob([JSON.stringify(editor.getJSON())], { type: 'application/json' }), 'launch-plan.fountain-board.json');
+byId('download').onclick = () => downloadFile(new Blob([JSON.stringify(exportWhiteboardJSON(editor.state.doc))], { type: 'application/json' }), 'launch-plan.fountain-board.json');
 for (const format of ['svg', 'png'] as const) {
   const button = byId<HTMLButtonElement>(`export-${format}`);
   button.onclick = async () => {

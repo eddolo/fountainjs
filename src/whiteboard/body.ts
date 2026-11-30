@@ -1,4 +1,4 @@
-import { createEditor, EditorState, Schema, selectionAtPosition, type Editor, type MarkSpec, type Node, type NodeJSON, type SchemaSpec } from '../core';
+import { createEditor, EditorState, Schema, selectionAtPosition, type Editor, type MarkSpec, type Node, type NodeJSON, type SchemaSpec, type Transaction } from '../core';
 import { em } from '../extensions/marks/em';
 import { strike } from '../extensions/marks/strike';
 import { strong } from '../extensions/marks/strong';
@@ -91,4 +91,29 @@ export function plainCardText(node: Node): string {
   if (node.type.name === 'hard_break') return '\n';
   const inline = node.type.name === 'paragraph' || node.type.name === 'heading';
   return node.content.map(plainCardText).join(inline ? '' : '\n');
+}
+
+/** Preserve the exact text ranges for edits that keep the existing structure and marks. */
+export function patchCardText(transaction: Transaction, before: Node, content: readonly Node[], path: readonly number[]): boolean {
+  const edits: Array<{ path: readonly number[]; from: number; to: number; text: string }> = [];
+  function compare(previous: Node, current: Node, path: readonly number[]): boolean {
+    if (previous.eq(current)) return true;
+    if (previous.type !== current.type || previous.childCount !== current.childCount
+      || JSON.stringify(previous.attrs) !== JSON.stringify(current.attrs) || previous.marks.length !== current.marks.length
+      || previous.marks.some((mark, index) => !mark.eq(current.marks[index]))) return false;
+    if (previous.isText) {
+      const left = Array.from(previous.text!), right = Array.from(current.text!);
+      let start = 0, leftEnd = left.length, rightEnd = right.length;
+      while (start < leftEnd && start < rightEnd && left[start] === right[start]) start++;
+      while (leftEnd > start && rightEnd > start && left[leftEnd - 1] === right[rightEnd - 1]) { leftEnd--; rightEnd--; }
+      const from = left.slice(0, start).join('').length;
+      const to = from + left.slice(start, leftEnd).join('').length;
+      edits.push({ path, from, to, text: right.slice(start, rightEnd).join('') });
+      return true;
+    }
+    return previous.content.every((child, index) => compare(child, current.child(index), [...path, index]));
+  }
+  if (before.childCount !== content.length || !before.content.every((node, index) => compare(node, content[index], [...path, index]))) return false;
+  for (const edit of edits.reverse()) transaction.replaceText(edit.path, edit.from, edit.to, edit.text);
+  return true;
 }
