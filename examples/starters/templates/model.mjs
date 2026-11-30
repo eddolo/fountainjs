@@ -25,6 +25,17 @@ export const paragraph = (text = '') =>
   text ? { type: 'paragraph', content: [{ type: 'text', text }] } : { type: 'paragraph' };
 export const documentOf = (text = '') => ({ type: 'doc', content: [paragraph(text)] });
 
+export const answerKinds = Object.freeze({
+  text: 'Single line', rich: 'Rich text', number: 'Number', date: 'Date', boolean: 'Yes or no',
+});
+
+export function answerText(value) {
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (typeof value === 'number') return String(value);
+  if (typeof value === 'string') return value;
+  return undefined;
+}
+
 export class InputError extends Error {}
 function check(condition, message) {
   if (!condition) throw new InputError(message);
@@ -94,7 +105,7 @@ export function validateTemplate(template) {
   );
   const keys = new Set(),
     inline = [];
-  const textKeys = new Set();
+  const kinds = new Map();
   const computed = new Map();
   for (const block of template.blocks) {
     if (block?.type === 'prose') {
@@ -135,22 +146,23 @@ export function validateTemplate(template) {
     shape(block, ['type', 'key', 'label', 'kind', 'required', 'validator']);
     label(block.label, 'field label');
     check(
-      ['text', 'rich'].includes(block.kind) && typeof block.required === 'boolean',
+      typeof block.kind === 'string' && Object.hasOwn(answerKinds, block.kind) && typeof block.required === 'boolean',
       'Invalid field settings.',
     );
     check(!keys.has(block.key), 'Each field needs a unique key.');
     check(!Object.hasOwn(block, 'validator') || validFieldKey(block.validator), 'Choose a named application check.');
     keys.add(block.key);
-    if (block.kind === 'text') textKeys.add(block.key);
+    kinds.set(block.key, block.kind);
   }
+  const inlineSource = (key) => computed.has(key) || (kinds.has(key) && kinds.get(key) !== 'rich');
   check(
-    inline.every((key) => textKeys.has(key) || computed.has(key)),
+    inline.every(inlineSource),
     'Inline fields require an existing single-line answer or computed value.',
   );
   for (const [key, block] of computed) {
     check(!keys.has(key), 'Computed values and answer fields need different keys.');
     for (const part of block.parts) {
-      check(part.type === 'text' || textKeys.has(part.key) || computed.has(part.key),
+      check(part.type === 'text' || inlineSource(part.key),
         'Computed value “' + block.label + '” needs an existing single-line answer or computed value.');
     }
   }
@@ -164,10 +176,10 @@ export function validateTemplate(template) {
     check(Array.isArray(template.rules) && template.rules.length <= 64, 'Use up to 64 answer rules.');
     for (const rule of template.rules) {
       shape(rule, ['field', 'other', 'operator']);
-      check(textKeys.has(rule.field) && textKeys.has(rule.other) && rule.field !== rule.other,
-        'Choose two different single-line fields for each answer rule.');
       check(typeof rule.operator === 'string' && Object.hasOwn(comparisonLabels, rule.operator),
         'Choose a supported answer comparison.');
+      check(rule.field !== rule.other && supportsComparison(rule.operator, kinds.get(rule.field), kinds.get(rule.other)),
+        'Choose two different answer fields with types that support this comparison.');
     }
   }
   return template;
@@ -197,7 +209,7 @@ function* computation(template, answers) {
     let text = '', pending = false, tooLong = false, dependsOnDeferred = false;
     for (const part of block.parts) {
       const value = part.type === 'text' ? part.text
-        : computed.has(part.key) ? values.get(part.key) : answers[part.key];
+        : computed.has(part.key) ? values.get(part.key) : answerText(answers[part.key]);
       if (part.type === 'value' && overflow.has(part.key)) {
         tooLong = true;
         continue;
@@ -244,10 +256,18 @@ export const comparisonLabels = Object.freeze({
   matches: 'Must match',
   differs: 'Must differ from',
   onOrAfter: 'Date on or after',
+  atLeast: 'Number greater than or equal to',
 });
 
+export function supportsComparison(operator, left, right) {
+  const bothTextual = (left === 'text' || left === 'date') && (right === 'text' || right === 'date');
+  if (operator === 'onOrAfter') return bothTextual;
+  if (operator === 'atLeast') return left === 'number' && right === 'number';
+  return bothTextual || (left === right && (left === 'number' || left === 'boolean'));
+}
+
 function validDate(value) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return false;
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return false;
   const timestamp = Date.parse(value + 'T00:00:00Z');
   return Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === value;
 }
@@ -270,6 +290,8 @@ function compareAnswers(template, answers, fields) {
         if (!validDate(answers[key])) answerError(key, 'Enter a valid date in YYYY-MM-DD format for “' + labels.get(key) + '”.');
       }
       if (value < reference) answerError(field, '“' + name + '” must be on or after “' + otherName + '”.');
+    } else if (operator === 'atLeast' && value < reference) {
+      answerError(field, '“' + name + '” must be greater than or equal to “' + otherName + '”.');
     } else if (operator === 'matches' && value !== reference) {
       answerError(field, '“' + name + '” must exactly match “' + otherName + '”.');
     } else if (operator === 'differs' && value === reference) {
@@ -294,9 +316,18 @@ export function validateAnswers(template, answers, submitting) {
           field.label + ' needs a single line of up to 4,000 characters.',
         );
         text = value;
-      } else {
+      } else if (field.kind === 'rich') {
         const doc = rich(value);
         text = doc.content.flatMap((p) => (p.content ?? []).map((t) => t.text)).join('');
+      } else {
+        const valid = field.kind === 'number' ? Number.isFinite(value)
+          : field.kind === 'date' ? validDate(value) : typeof value === 'boolean';
+        if (!valid) {
+          const hint = field.kind === 'number' ? 'a finite number'
+            : field.kind === 'date' ? 'a valid date from year 0001 through 9999' : 'Yes or No';
+          answerError(field.key, 'Enter ' + hint + ' for “' + field.label + '”.');
+        }
+        text = answerText(value);
       }
     }
     if (submitting && field.required && !text.trim()) {
@@ -320,7 +351,7 @@ export function renderResponse(template, answers, computed) {
   let size = 0;
   for (const block of template.blocks) {
     if (block.type === 'prose') {
-      const resolved = resolveTemplateFields(block.document, (key) => values.get(key) ?? answers[key] ?? '');
+      const resolved = resolveTemplateFields(block.document, (key) => values.get(key) ?? answerText(answers[key]) ?? '');
       size += JSON.stringify(resolved.content).length;
       check(size <= 1_000_000, 'Completed document exceeds the output limit.');
       content.push(...resolved.content);
@@ -328,8 +359,7 @@ export function renderResponse(template, answers, computed) {
     }
     if (block.type !== 'reference') content.push(heading(block.label, 2));
     const value = values.get(block.key) ?? answers[block.key];
-    const paragraphs =
-      typeof value === 'string' ? documentOf(value).content : (value?.content ?? [paragraph()]);
+    const paragraphs = value?.content ?? documentOf(answerText(value)).content;
     size += JSON.stringify(paragraphs).length;
     check(size <= 1_000_000, 'Repeated answers exceed the completed document limit.');
     content.push(...paragraphs);

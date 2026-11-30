@@ -1,5 +1,6 @@
 import { createEditor, EditorView, toggleMark, createHistoryPlugin, undo, redo } from 'fountainjs-editor';
-import { schemaSpec, initialTemplate, documentOf, validateTemplate, comparisonLabels, evaluateComputedValues } from './model.mjs';
+import { schemaSpec, initialTemplate, documentOf, validateTemplate, answerKinds, answerText, comparisonLabels,
+  supportsComparison, evaluateComputedValues } from './model.mjs';
 import { insertTemplateField, resolveTemplateFields, validFieldKey } from './inline-fields.mjs';
 import './style.css';
 
@@ -272,7 +273,12 @@ function redraw() {
 function answerRulesEditor(template, fields) {
   const panel = el('section', undefined, 'card');
   const rows = el('div');
-  const choices = () => fields().filter((field) => field.kind === 'text');
+  const partners = (fields, first, operator) => fields.filter((field) =>
+    field.key !== first.key && supportsComparison(operator, first.kind, field.kind));
+  const choices = () => {
+    const candidates = fields();
+    return candidates.filter((field) => partners(candidates, field, 'matches').length);
+  };
   let refreshers = [];
   function fillSelect(select, candidates, value) {
     select.replaceChildren(...candidates.map((field) => {
@@ -292,12 +298,24 @@ function answerRulesEditor(template, fields) {
         rule.field = key;
         refresh();
       }, []);
-      input(controls, 'Comparison', rule.operator, (value) => { rule.operator = value; }, Object.entries(comparisonLabels));
+      const comparison = input(controls, 'Comparison', rule.operator, (value) => {
+        rule.operator = value;
+        refresh();
+      }, []);
       const other = input(controls, 'Compare with', rule.other, (key) => { rule.other = key; }, []);
       function refresh() {
         const candidates = choices();
         fillSelect(field, candidates, rule.field);
-        fillSelect(other, candidates.filter((candidate) => candidate.key !== rule.field), rule.other);
+        const first = candidates.find((candidate) => candidate.key === rule.field);
+        const operators = Object.entries(comparisonLabels).filter(([operator]) =>
+          first && partners(candidates, first, operator).length);
+        if (operators.length && !operators.some(([operator]) => operator === rule.operator)) {
+          rule.operator = operators[0][0];
+        }
+        fillSelect(comparison, operators.map(([key, label]) => ({ key, label })), rule.operator);
+        const others = first ? partners(candidates, first, rule.operator) : [];
+        if (others.length && !others.some((candidate) => candidate.key === rule.other)) rule.other = others[0].key;
+        fillSelect(other, others, rule.other);
       }
       refreshers.push(refresh);
       refresh();
@@ -311,9 +329,11 @@ function answerRulesEditor(template, fields) {
   }
   const add = button('Add answer rule', () => {
     const candidates = choices();
-    if (candidates.length < 2) throw Error('Add two single-line fields to compare answers.');
+    if (candidates.length < 2) throw Error('Add two fields with comparable answer types.');
     if ((template.rules?.length ?? 0) >= 64) throw Error('Use up to 64 answer rules.');
-    (template.rules ??= []).push({ field: candidates[1].key, other: candidates[0].key, operator: 'matches' });
+    const field = candidates[1];
+    const other = partners(candidates, field, 'matches')[0];
+    (template.rules ??= []).push({ field: field.key, other: other.key, operator: 'matches' });
     markDirty();
     renderRows();
     rows.lastElementChild.querySelector('select').focus();
@@ -421,7 +441,7 @@ function author() {
   input(root, 'Template title', template.title, (v) => (template.title = v));
   const validators = workspace.validators ?? [];
   const fields = () => template.blocks.filter((b) => b.type === 'field');
-  const sources = () => template.blocks.filter((b) => b.type === 'computed' || b.kind === 'text');
+  const sources = () => template.blocks.filter((b) => b.type === 'computed' || (b.type === 'field' && b.kind !== 'rich'));
   const ruleEditor = answerRulesEditor(template, fields);
   const usesRule = (key) => template.rules?.some((rule) => rule.field === key || rule.other === key);
   const usesInline = (key) =>
@@ -485,12 +505,14 @@ function author() {
         'Answer type',
         b.kind,
         (v) => {
-          if (v !== 'text' && (usesInline(b.key) || usesComputed(b.key))) {
+          if (v === 'rich' && (usesInline(b.key) || usesComputed(b.key))) {
             kind.value = b.kind;
             status.textContent = 'Remove inline and computed uses before changing this answer type.';
             return false;
           }
-          if (v !== 'text' && usesRule(b.key)) {
+          const kindOf = (key) => key === b.key ? v : fields().find((field) => field.key === key)?.kind;
+          if (template.rules?.some((rule) => (rule.field === b.key || rule.other === b.key) &&
+              !supportsComparison(rule.operator, kindOf(rule.field), kindOf(rule.other)))) {
             kind.value = b.kind;
             status.textContent = 'Remove its answer rules before changing this answer type.';
             return false;
@@ -498,10 +520,7 @@ function author() {
           b.kind = v;
           ruleEditor.refreshFields();
         },
-        [
-          ['text', 'Single line'],
-          ['rich', 'Rich text'],
-        ],
+        Object.entries(answerKinds),
       );
       const l = el('label', undefined, 'check'),
         c = el('input');
@@ -733,7 +752,7 @@ function respondent() {
   const fields = new Map(template.blocks.filter((b) => b.type === 'field').map((b) => [b.key, b]));
   const mirrors = new Map(),
     inlinePreviews = new Map(),
-    textControls = new Map(),
+    scalarControls = new Map(),
     answerEditors = new Map(),
     computedPreviews = new Map();
   let computed = evaluateComputedValues(template, answers);
@@ -756,7 +775,7 @@ function respondent() {
     }
     for (const update of updates) update();
   }
-  function refresh(key) {
+  function refresh(key, source) {
     for (const invalid of root.querySelectorAll('[aria-invalid="true"]')) {
       const invalidKey = invalid.id.slice('answer-'.length);
       if (invalidKey === key || template.rules?.some((rule) =>
@@ -765,16 +784,19 @@ function respondent() {
         document.getElementById('error-' + invalidKey).textContent = '';
       }
     }
-    const value = answers[key] ?? '';
-    for (const control of textControls.get(key) ?? []) {
-      if (control.value !== value) control.value = value;
+    const value = answers[key];
+    for (const control of scalarControls.get(key) ?? []) {
+      if (control !== source) {
+        const shown = String(value ?? '');
+        if (control.value !== shown || !control.validity.valid) control.value = shown;
+      }
     }
     const updates = new Set(inlinePreviews.get(key));
-    const next = fields.get(key).kind === 'text' ? evaluateComputedValues(template, answers) : computed;
+    const next = fields.get(key).kind === 'rich' ? computed : evaluateComputedValues(template, answers);
     updateComputed(next, updates);
     for (const target of mirrors.get(key) ?? []) {
       target.replaceChildren();
-      const paragraphs = typeof value === 'string' ? [{ content: [{ text: value }] }] : (value?.content ?? []);
+      const paragraphs = value?.content ?? documentOf(answerText(value)).content;
       for (const p of paragraphs) {
         const block = el('p');
         for (const run of p.content ?? []) {
@@ -793,9 +815,10 @@ function respondent() {
   }
   function answer(card, field, label, attributes = {}) {
     const { key, kind } = field;
-    const set = (value) => {
-      answers[key] = value;
-      refresh(key);
+    const set = (value, source) => {
+      if (value === undefined) delete answers[key];
+      else answers[key] = value;
+      refresh(key, source);
     };
     if (kind === 'rich') {
       const sharedEditor = answerEditors.get(key);
@@ -803,10 +826,24 @@ function respondent() {
       answerEditors.set(key, editor);
       return;
     }
-    const control = input(card, label, answers[key] ?? '', set);
+    const choices = kind === 'boolean' ? [['', 'Choose an answer'], ['true', 'Yes'], ['false', 'No']] : undefined;
+    const control = input(card, label, '', (value) => {
+      const typed = kind === 'text' ? value : !value ? undefined
+        : kind === 'boolean' ? value === 'true' : kind === 'number' ? control.valueAsNumber : value;
+      set(control.validity.valid ? typed : undefined, control);
+    }, choices);
+    if (kind === 'number') {
+      control.type = 'number';
+      control.step = 'any';
+    } else if (kind === 'date') {
+      control.type = 'date';
+      control.min = '0001-01-01';
+      control.max = '9999-12-31';
+    }
+    control.value = String(answers[key] ?? '');
     for (const [name, value] of Object.entries(attributes)) control.setAttribute(name, value);
-    if (!textControls.has(key)) textControls.set(key, []);
-    textControls.get(key).push(control);
+    if (!scalarControls.has(key)) scalarControls.set(key, []);
+    scalarControls.get(key).push(control);
   }
   for (const b of template.blocks) {
     if (b.type === 'computed') {
@@ -821,7 +858,7 @@ function respondent() {
       const project = () =>
         resolveTemplateFields(b.document, (key) => {
           keys.add(key);
-          return computed.values.get(key) ?? (answers[key] || '{{' + key + '}}');
+          return computed.values.get(key) ?? (answerText(answers[key]) || '{{' + key + '}}');
         });
       const editor = rich(box(root), 'Fixed instructions', project());
       const update = () => editor.dispatch(
@@ -859,7 +896,7 @@ function respondent() {
         notes.append(el('p', hint, 'small'));
       }
     }
-    if (template.rules?.some((rule) => rule.operator === 'onOrAfter' && (rule.field === b.key || rule.other === b.key)))
+    if (b.kind === 'text' && template.rules?.some((rule) => rule.operator === 'onOrAfter' && (rule.field === b.key || rule.other === b.key)))
       notes.append(el('p', 'Use YYYY-MM-DD.', 'small'));
     const error = el('p', undefined, 'field-error');
     error.id = 'error-' + b.key;
@@ -871,8 +908,10 @@ function respondent() {
     card.append(notes, error);
   }
   const commands = row(root, 'row actions');
+  const checkControls = () => [...scalarControls.values()].flat().every((control) => control.reportValidity());
   if (hasResolver) {
     const preview = button('Preview computed values', async () => {
+      if (!checkControls()) return;
       await action(async () => {
         const result = await request(path() + '/preview', 'POST', { revision, answers });
         updateComputed({ values: new Map(result.values), overflow: new Set(result.overflow), deferred: new Set() });
@@ -886,8 +925,9 @@ function respondent() {
     commands.append(
       button(
         submitting ? 'Submit response' : 'Save draft',
-        () =>
-          action(async () => {
+        () => {
+          if (!checkControls()) return;
+          return action(async () => {
             const data = await request(path() + (submitting ? '/submit' : ''), submitting ? 'POST' : 'PUT', {
               revision,
               answers,
@@ -897,7 +937,8 @@ function respondent() {
             if (submitting) documentState = await request(path());
             redraw();
             status.textContent = submitting ? 'Response submitted.' : 'Draft saved.';
-          }),
+          });
+        },
         submitting,
       ),
     );

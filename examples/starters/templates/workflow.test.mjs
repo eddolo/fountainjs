@@ -624,3 +624,59 @@ test('answer rules retain incomplete drafts and validate exact text and calendar
   for (const bad of [null, {}, Array(65).fill(rule)])
     assert.throws(() => validateTemplate({ ...template, rules: bad }), InputError);
 });
+
+test('typed answers persist as JSON values and project consistently into repeated and computed text', async () => {
+  const server = createWorkspace(':memory:', '.');
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const origin = 'http://127.0.0.1:' + server.address().port + '/api/';
+  async function send(path, method, key, data, status = 200) {
+    const res = await fetch(origin + path, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: 'Bearer ' + key } : {}) },
+      body: JSON.stringify(data),
+    });
+    const result = await res.json();
+    assert.equal(res.status, status, result.error);
+    return result;
+  }
+  try {
+    const template = initialTemplate();
+    template.blocks[0].document.content[0].content.push({ type: 'text', text: ' Reading confirmed: ' },
+      { type: 'template_field', attrs: { key: 'confirmed' } });
+    template.blocks.push(
+      { type: 'field', key: 'minimum', label: 'Minimum', kind: 'number', required: true },
+      { type: 'field', key: 'observed', label: 'Observed', kind: 'number', required: true },
+      { type: 'field', key: 'confirmed', label: 'Confirmed', kind: 'boolean', required: true },
+      { type: 'field', key: 'recorded', label: 'Recorded', kind: 'date', required: true },
+      { type: 'computed', key: 'summary', label: 'Summary', parts: [
+        { type: 'value', key: 'observed' }, { type: 'text', text: ' / ' }, { type: 'value', key: 'confirmed' },
+      ] },
+      { type: 'reference', key: 'observed', editable: true },
+    );
+    template.rules = [{ field: 'observed', other: 'minimum', operator: 'atLeast' }];
+    const wrongTypes = { ...template, rules: [{ ...template.rules[0], other: 'recorded' }] };
+    await send('templates', 'POST', undefined, wrongTypes, 422);
+    const owner = await send('templates', 'POST', undefined, template);
+    const invitation = await send('templates/' + owner.id + '/invite', 'POST', owner.key, { revision: 1 });
+    const path = 'responses/' + invitation.id;
+    const answers = { study: 'Sensor calibration', findings: documentOf('Reading held.'),
+      minimum: -1.25, observed: 0, confirmed: false, recorded: '2024-02-29' };
+    for (const [key, value] of [['observed', '0'], ['confirmed', 'false'], ['recorded', '2023-02-29'], ['observed', null]]) {
+      const result = await send(path, 'PUT', invitation.key, { revision: 1, answers: { ...answers, [key]: value } }, 422);
+      assert.equal(result.field, key);
+    }
+    assert.throws(() => validateAnswers(template, { ...answers, observed: Infinity }, false), /finite number/);
+    assert.equal((await send(path, 'GET', invitation.key)).revision, 1);
+    await send(path, 'PUT', invitation.key, { revision: 1, answers: { ...answers, observed: -2 } });
+    const result = await send(path + '/submit', 'POST', invitation.key, { revision: 2, answers: { ...answers, observed: -2 } }, 422);
+    assert.equal(result.field, 'observed');
+    await send(path + '/submit', 'POST', invitation.key, { revision: 2, answers });
+    const saved = await send(path, 'GET', owner.key);
+    assert.deepEqual(saved.answers, answers);
+    assert.match(JSON.stringify(saved.document), /Reading confirmed: .*No/);
+    assert.ok(saved.document.content.some((block) => block.content?.[0]?.text === '0 / No'));
+    assert.deepEqual(saved.document.content.at(-1).content, [{ type: 'text', text: '0' }]);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

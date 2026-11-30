@@ -480,3 +480,70 @@ test('a researcher saves an inconsistent draft, corrects its dates and submits u
     await context.close();
   }
 });
+
+test('authors typed fields and saves, corrects and submits a lab reading', async ({ page, browser }, info) => {
+  await page.goto('http://127.0.0.1:4203/');
+  await page.getByRole('button', { name: 'Create template', exact: true }).click();
+  const cards = page.getByRole('heading', { name: 'Response field', exact: true }).locator('..');
+  for (const [key, label, kind] of [
+    ['minimum', 'Minimum reading', 'number'], ['reading', 'Measured reading', 'number'],
+    ['verified', 'Verified externally', 'boolean'], ['recorded', 'Date recorded', 'date'],
+  ]) {
+    await page.getByRole('button', { name: 'Add field', exact: true }).click();
+    const card = cards.last();
+    await card.getByLabel('Field label').fill(label);
+    await card.getByLabel('Field key').fill(key);
+    await card.getByRole('combobox', { name: 'Answer type' }).selectOption(kind);
+    await card.getByRole('checkbox', { name: 'Required' }).check();
+  }
+  await page.getByRole('button', { name: 'Add answer rule' }).click();
+  const rules = page.getByRole('heading', { name: 'Answer rules' }).locator('..');
+  await rules.getByRole('combobox', { name: 'Answer to check' }).selectOption('reading');
+  await rules.getByRole('combobox', { name: 'Comparison' }).selectOption('atLeast');
+  await expect(rules.getByRole('combobox', { name: 'Compare with' })).toHaveValue('minimum');
+  await page.getByRole('button', { name: 'Repeat an answer', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Repeat field' }).selectOption('reading');
+  await page.getByRole('checkbox', { name: 'Allow editing at this location' }).check();
+  await page.getByRole('button', { name: 'Save template', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Template saved.');
+  await page.getByRole('button', { name: 'Create respondent link' }).click();
+  const address = await page.getByRole('link', { name: 'Open response' }).getAttribute('href');
+  expect(address).toBeTruthy();
+
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, recordVideo: { dir: info.outputPath('respondent-video') } });
+  try {
+    const respondent = await context.newPage();
+    await respondent.goto(address!);
+    const reading = respondent.getByRole('spinbutton', { name: 'Measured reading (required)', exact: true });
+    const repeated = respondent.getByRole('spinbutton', { name: 'Measured reading (repeated answer)', exact: true });
+    const verified = respondent.getByRole('combobox', { name: 'Verified externally (required)' });
+    const date = respondent.getByLabel('Date recorded (required)');
+    await respondent.getByRole('textbox', { name: 'Study title (required)' }).fill('Sensor calibration');
+    await respondent.getByRole('textbox', { name: 'Findings (required)' }).fill('Reading held.');
+    await respondent.getByRole('spinbutton', { name: 'Minimum reading (required)' }).fill('-1.25');
+    await reading.fill('-2');
+    await expect(repeated).toHaveValue('-2');
+    await verified.selectOption('false');
+    await date.fill('2024-02-29');
+    await respondent.getByRole('button', { name: 'Save draft' }).click();
+    await expect(respondent.getByRole('status')).toHaveText('Draft saved.');
+    await respondent.reload();
+    await expect(verified).toHaveValue('false');
+    await expect(date).toHaveValue('2024-02-29');
+    await respondent.getByRole('button', { name: 'Submit response' }).click();
+    await expect(reading).toBeFocused();
+    await expect(reading).toHaveAccessibleDescription(/must be greater than or equal to.*Minimum reading/);
+    await repeated.fill('0');
+    await expect(reading).toHaveValue('0');
+    await expect(reading).not.toHaveAttribute('aria-invalid');
+    await verified.locator('xpath=../..').screenshot({ path: info.outputPath('boolean-field.png') });
+    await respondent.getByRole('button', { name: 'Submit response' }).click();
+    const completed = respondent.getByRole('textbox', { name: 'Completed document' });
+    await expect(completed.locator('p').filter({ hasText: /^0$/ })).toHaveCount(2);
+    await expect(completed.getByText('No', { exact: true })).toBeVisible();
+    await expect(completed.getByText('2024-02-29', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Refresh submissions' }).click();
+    await page.getByRole('button', { name: /Read submission 1/ }).click();
+    await expect(page.getByRole('textbox', { name: 'Completed document' }).getByText('No', { exact: true })).toBeVisible();
+  } finally { await context.close(); }
+});

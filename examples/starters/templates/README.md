@@ -35,9 +35,22 @@ and the completed document shows that value at each placement.
 
 ## Compare answers before submission
 
-Under **Answer rules**, choose **Add answer rule**. Select two single-line fields and a comparison. For example, compare **Study end** with **Study start** using **Date on or after**. Respondents see the required date format beside each field. When a submission fails, the workspace focuses the answer that needs correction.
+Under **Answer rules**, choose **Add answer rule**. Select two compatible fields and a comparison. For example, compare **Study end** with **Study start** using **Date on or after**. Date fields use the browser's date control. Earlier templates can still compare dates entered in single-line text fields. When a submission fails, the workspace focuses the answer that needs correction.
 
-**Must match** and **Must differ from** compare the exact text, including case and spaces. **Date on or after** accepts real calendar dates in YYYY-MM-DD format, including equal dates. An empty optional answer skips its own rule. Filling it in requires its comparison field. Respondents can save incomplete or inconsistent drafts and correct them later.
+**Must match** and **Must differ from** compare exact values, including case and spaces for text. **Date on or after** accepts real calendar dates in YYYY-MM-DD format, including equal dates. **Number greater than or equal to** compares numeric values. An empty optional answer skips its own rule. Filling it in requires its comparison field. Respondents can save incomplete drafts or drafts that fail a comparison and correct them later.
+
+## Collect numbers, dates and Yes/No answers
+
+Choose **Number**, **Date**, or **Yes or no** under **Answer type**. Number
+fields accept finite numbers, including negative and decimal values. Dates
+store YYYY-MM-DD strings without a time zone. Yes and No store `true` and
+`false`. Zero and No both satisfy a required field. Clearing a typed control
+removes the answer from the draft.
+
+Typed answers can be repeated, inserted into instructions as inline fields,
+and used as parts of a computed value. The completed document shows their
+text representations. The server preserves the original answer types for
+application checks and submitted responses.
 
 Rules travel in the template JSON. The server checks them against the template revision captured by each invitation. Changing the author’s template applies the new rules to future invitations.
 
