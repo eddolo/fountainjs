@@ -1,8 +1,9 @@
 import { EditorView, isMarkActive, setBlockType, toggleList, toggleMark } from 'fountainjs-editor';
 import { addWhiteboardItem, canRedoWhiteboard, canUndoWhiteboard, createWhiteboard, createWhiteboardCardEditor, exportWhiteboardJSON, openWhiteboard, parseWhiteboard,
-  prepareWhiteboardImage, redoWhiteboard, removeWhiteboardItems, undoWhiteboard, updateWhiteboardCard, updateWhiteboardImage, whiteboardItems,
-  WHITEBOARD_FILE_CHARACTER_LIMIT, WHITEBOARD_IMAGE_BYTE_LIMIT, type WhiteboardCard, type WhiteboardImage, type WhiteboardPen } from 'fountainjs-editor/whiteboard';
+  prepareWhiteboardImage, redoWhiteboard, removeWhiteboardItems, undoWhiteboard, updateWhiteboardCard, updateWhiteboardDocumentFrame, updateWhiteboardImage, whiteboardItems,
+  WHITEBOARD_FILE_CHARACTER_LIMIT, WHITEBOARD_IMAGE_BYTE_LIMIT, type WhiteboardCard, type WhiteboardDocumentFrame, type WhiteboardImage, type WhiteboardPen } from 'fountainjs-editor/whiteboard';
 import { mountWhiteboard, type WhiteboardTool } from 'fountainjs-editor/whiteboard/dom';
+import { createBoardDocuments } from './whiteboard-documents';
 import 'fountainjs-editor/whiteboard/styles.css';
 import './whiteboard.css';
 
@@ -26,6 +27,11 @@ const imageChooser = byId<HTMLInputElement>('board-image-input');
 const imageDescription = imageForm.elements.namedItem('description') as HTMLTextAreaElement;
 const imageWidth = imageForm.elements.namedItem('width') as HTMLInputElement;
 const imageHeight = imageForm.elements.namedItem('height') as HTMLInputElement;
+const frameForm = byId<HTMLFormElement>('document-frame-form');
+const frameTitle = frameForm.elements.namedItem('title') as HTMLInputElement;
+const frameWidth = frameForm.elements.namedItem('width') as HTMLInputElement;
+const frameHeight = frameForm.elements.namedItem('height') as HTMLInputElement;
+const documents = createBoardDocuments();
 const dialog = byId<HTMLDialogElement>('rich-card-dialog');
 const richError = byId('rich-card-error');
 const richTools = dialog.querySelector<HTMLElement>('.rich-card-tools')!;
@@ -36,6 +42,7 @@ const inkWidth = byId<HTMLSelectElement>('ink-width');
 let selected: readonly string[] = [];
 let inspected: WhiteboardCard | undefined;
 let inspectedImage: WhiteboardImage | undefined;
+let inspectedFrame: WhiteboardDocumentFrame | undefined;
 let latestFile = 0;
 let draft: { card: WhiteboardCard; view: EditorView; baseline: EditorView['editor']['state']['doc']; release: () => void } | undefined;
 
@@ -45,10 +52,12 @@ const board = mountWhiteboard(stage, editor, {
     refresh();
   },
   onEditCard() { focusCardDetails(); },
+  mountDocument(frame, container, editable) { return documents.mount(frame, container, editable, () => board.closeDocument(true)); },
 });
 
 function focusCardDetails() {
-  if (inspectedImage) imageDescription.focus();
+  if (inspectedFrame) board.openDocument(inspectedFrame.id);
+  else if (inspectedImage) imageDescription.focus();
   else if (inspected?.body) showRichCard();
   else field<HTMLTextAreaElement>('text').focus();
 }
@@ -137,7 +146,8 @@ function refresh() {
   const shapes = new Map(items.flatMap(item => item.kind === 'connector' || item.kind === 'stroke' ? [] : [[item.id, item]]));
   const shape = selected.length === 1 ? shapes.get(selected[0]) : undefined;
   const image = shape?.kind === 'image' ? shape : undefined;
-  const card = shape?.kind === 'image' ? undefined : shape;
+  const frame = shape?.kind === 'document-frame' ? shape : undefined;
+  const card = shape?.kind === 'image' || shape?.kind === 'document-frame' ? undefined : shape;
   if (card !== inspected) {
     inspected = card;
     if (card) {
@@ -156,26 +166,37 @@ function refresh() {
       byId('board-image-meta').textContent = `${image.name || 'Image'} · ${image.asset.pixelWidth} × ${image.asset.pixelHeight}`;
     }
   }
+  if (frame && (!inspectedFrame || inspectedFrame.id !== frame.id || inspectedFrame.title !== frame.title
+    || inspectedFrame.width !== frame.width || inspectedFrame.height !== frame.height)) {
+    frameTitle.value = frame.title;
+    frameWidth.value = String(frame.width);
+    frameHeight.value = String(frame.height);
+  }
+  inspectedFrame = frame;
   form.hidden = !card;
   imageForm.hidden = !image;
+  frameForm.hidden = !frame;
+  frameForm.querySelector('fieldset')!.disabled = !editor.editable;
   imageForm.querySelector('fieldset')!.disabled = !editor.editable;
   byId('plain-card-text').hidden = !!card?.body;
   byId('format-card').hidden = !editor.editable && !card?.body;
   byId('format-card').textContent = card?.body ? (editor.editable ? 'Edit text' : 'Read text') : 'Format text';
   form.querySelector('fieldset')!.disabled = !editor.editable;
   byId('selection').textContent = image ? (editor.editable ? 'Edit the image description or its size on the canvas.' : 'Viewing an image.')
+    : frame ? 'Open the attached document directly on the canvas.'
     : card ? (editor.editable ? 'Edit and apply changes to this card.' : 'Viewing a card.')
     : selected.length ? `${selected.length} objects selected` : 'Select a card or image to edit its details.';
   byId<HTMLButtonElement>('connect').disabled = !editor.editable || selected.length !== 2 || !selected.every(id => shapes.has(id));
   const inspect = byId<HTMLButtonElement>('inspect');
-  inspect.disabled = editor.editable ? !shape : !card?.body;
-  inspect.textContent = editor.editable ? (image ? 'Image details' : 'Card details') : 'Read card';
+  inspect.disabled = editor.editable ? !shape : !frame && !card?.body;
+  inspect.textContent = frame ? 'Open document' : editor.editable ? (image ? 'Image details' : 'Card details') : 'Read card';
   byId<HTMLButtonElement>('delete').disabled = !editor.editable || !selected.length;
   byId<HTMLButtonElement>('undo').disabled = !canUndoWhiteboard(editor);
   byId<HTMLButtonElement>('redo').disabled = !canRedoWhiteboard(editor);
   byId<HTMLInputElement>('open').disabled = !editor.editable;
   byId<HTMLButtonElement>('add-image').disabled = !editor.editable;
   document.querySelectorAll<HTMLButtonElement>('[data-add]').forEach(button => { button.disabled = !editor.editable; });
+  byId<HTMLButtonElement>('add-document-frame').disabled = !editor.editable;
   for (const button of drawingTools) {
     button.disabled = !editor.editable && button.dataset.tool !== 'select';
     button.setAttribute('aria-pressed', String(button.dataset.tool === board.tool));
@@ -206,6 +227,7 @@ function refresh() {
     const label = (id: string) => {
       const target = shapes.get(id);
       return target?.kind === 'image' ? target.alt || target.name || 'Image'
+        : target?.kind === 'document-frame' ? target.title || 'Document frame'
         : target?.text.trim().split('\n')[0] || 'Untitled card';
     };
     const name = `${label(item.from)} to ${label(item.to)}`;
@@ -300,6 +322,25 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-add]'))
     }
   };
 }
+
+byId('add-document-frame').onclick = () => {
+  const id = crypto.randomUUID(), documentId = crypto.randomUUID();
+  const width = 465, height = 340;
+  if (addWhiteboardItem(editor, { kind: 'document-frame', id, documentId, title: 'Launch checklist',
+    ...newObjectPosition(width, height), width, height })) {
+    documents.seed(documentId);
+    board.fit();
+    board.openDocument(id);
+    message.textContent = 'Document frame added.';
+  }
+};
+
+frameForm.onsubmit = event => {
+  event.preventDefault();
+  if (inspectedFrame && updateWhiteboardDocumentFrame(editor, inspectedFrame.id, {
+    title: frameTitle.value, width: frameWidth.valueAsNumber, height: frameHeight.valueAsNumber,
+  })) message.textContent = 'Document frame updated.';
+};
 
 byId('connect').onclick = () => {
   if (selected.length !== 2) return;
@@ -412,18 +453,20 @@ imageChooser.onchange = () => {
   void addImages(files);
 };
 stage.ondragover = event => {
-  if (event.dataTransfer?.types.includes('Files')) {
+  if (!(event.target as Element).closest('.fountain-board__document-editor') && event.dataTransfer?.types.includes('Files')) {
     event.preventDefault();
     event.dataTransfer.dropEffect = editor.editable ? 'copy' : 'none';
   }
 };
 stage.ondrop = event => {
+  if (event.defaultPrevented || (event.target as Element).closest('.fountain-board__document-editor')) return;
   const files = Array.from(event.dataTransfer?.files ?? []);
   if (!files.length) return;
   event.preventDefault();
   void addImages(files, board.pointAt(event.clientX, event.clientY));
 };
 stage.onpaste = event => {
+  if (event.defaultPrevented || (event.target as Element).closest('.fountain-board__document-editor')) return;
   const files = Array.from(event.clipboardData?.files ?? []);
   if (!files.length) return;
   event.preventDefault();
@@ -438,7 +481,13 @@ function downloadFile(data: Blob, filename: string) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-byId('download').onclick = () => downloadFile(new Blob([JSON.stringify(exportWhiteboardJSON(editor.state.doc))], { type: 'application/json' }), 'launch-plan.fountain-board.json');
+byId('download').onclick = () => {
+  try {
+    const doc = editor.state.doc;
+    const source = documents.serialize(exportWhiteboardJSON(doc), whiteboardItems(doc));
+    downloadFile(new Blob([source], { type: 'application/json' }), 'launch-plan.fountain-board.json');
+  } catch (error) { message.textContent = (error as Error).message; }
+};
 for (const format of ['svg', 'png'] as const) {
   const button = byId<HTMLButtonElement>(`export-${format}`);
   button.onclick = async () => {
@@ -462,15 +511,18 @@ input.onchange = async () => {
   try {
     if (file.size > WHITEBOARD_FILE_CHARACTER_LIMIT * 3) throw new Error('This file exceeds the board size limit.');
     const source = await file.text();
-    for (const item of parseWhiteboard(source)) {
+    const items = parseWhiteboard(source);
+    for (const item of items) {
       if (request !== latestFile || !editor.editable) return;
       if (item.kind === 'image') {
         try { await decodeBoardImage(item.asset.src); }
         catch { throw new Error(`Could not display ${item.name || 'an embedded image'}.`); }
       }
     }
-    if (request !== latestFile) return;
-    if (!openWhiteboard(editor, source)) throw new Error('The board could not be opened.');
+    if (request !== latestFile || !editor.editable) return;
+    const imported = documents.prepareImport(source, items);
+    if (!openWhiteboard(editor, imported.source)) throw new Error('The board could not be opened.');
+    imported.commit();
     board.select([]);
     board.fit();
     message.textContent = 'Board opened.';

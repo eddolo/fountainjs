@@ -20,6 +20,15 @@ button:disabled { opacity: .46; cursor: default; }
 #board-recovery-status:not(:empty), #board-recovery-download:not([hidden]) { display: block; margin-bottom: 12px; }
 #board-recovery-download { color: #402a9d; }
 .board-peers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 16px; }
+.board-document-tools { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; border-bottom: 1px solid #d7d3e4; background: #f8f6fc; }
+.fountain-board__document-editor > p { padding: 0 14px; }
+.fountain-board__document-editor .fountain-editor { padding: 12px 16px; font: 400 16px/1.4 system-ui, sans-serif; flex: 1; outline: none; }
+.fountain-board__document-editor .fountain-editor > :first-child { margin-top: 0; }
+.fountain-board__document-editor .fountain-editor h2 { font-size: 1.3em; }
+.fountain-board__document-editor .fountain-editor table { border-collapse: collapse; width: 100%; }
+.fountain-board__document-editor .fountain-editor :is(th, td) { border: 1px solid #b9b4c7; padding: 4px 7px; text-align: start; }
+.fountain-board__document-editor .fountain-editor :is(th, td) p { margin: 0; }
+.fountain-board__document-editor .fountain-editor th { background: #ebe6f9; }
 .board-peer h2 { margin: 0; padding: 12px 16px; font-size: 1.13rem; }
 .board-peer .fountain-board.board-peer-stage { height: 290px; border-radius: 0; border-block: 1px solid #d4cddd; }
 .board-peer .board-view { border-top: 0; }
@@ -55,7 +64,7 @@ button:disabled { opacity: .46; cursor: default; }
 .board-sidebar label { display: grid; gap: 4px; font-size: .88rem; font-weight: 600; }
 .board-sidebar [hidden] { display: none; }
 #format-card { margin-block-end: 9px; }
-.board-sidebar textarea, .board-sidebar select, .board-dimensions input { box-sizing: border-box; width: 100%; border: 1px solid #b9b4c7; border-radius: 6px; padding: 6px 8px; color: inherit; background: #fff; }
+.board-sidebar textarea, .board-sidebar select, .board-sidebar input:is([type="text"], [type="number"]) { box-sizing: border-box; width: 100%; border: 1px solid #b9b4c7; border-radius: 6px; padding: 6px 8px; color: inherit; background: #fff; font: inherit; }
 .board-sidebar textarea { resize: vertical; }
 .board-dimensions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .board-primary { color: #fff; background: #4b33bf; border-color: #4b33bf; }

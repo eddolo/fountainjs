@@ -49,7 +49,19 @@ export interface WhiteboardImage {
   asset: WhiteboardImageAsset;
 }
 
-export type WhiteboardShape = WhiteboardCard | WhiteboardImage;
+/** A board placement for a document stored and authorized by the application. */
+export interface WhiteboardDocumentFrame {
+  kind: 'document-frame';
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  documentId: string;
+  title: string;
+}
+
+export type WhiteboardShape = WhiteboardCard | WhiteboardImage | WhiteboardDocumentFrame;
 export type WhiteboardItem = WhiteboardShape | WhiteboardConnector | WhiteboardStroke;
 
 const MAX_ITEMS = 300;
@@ -59,7 +71,7 @@ const coordinate = { validate: (value: unknown) => typeof value === 'number' && 
 const dimension = { validate: (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 48 && value <= 2_000 };
 const id = { validate: isId };
 const box = { id, x: coordinate, y: coordinate, width: dimension, height: dimension };
-const isEndpoint = (type: unknown) => type === 'board_card' || type === 'board_image';
+const isEndpoint = (type: unknown) => type === 'board_card' || type === 'board_image' || type === 'board_document_frame';
 
 function endpointTypes(doc: Node) {
   return new Map(doc.content.map(node => [node.attrs.id, node.type.name]));
@@ -102,6 +114,10 @@ const schema: SchemaSpec = {
         : typeof node.attrs.text === 'string' && node.attrs.kind !== 'document',
     },
     board_connector: { group: 'board_item', atom: true, attrs: { id, from: id, to: id } },
+    board_document_frame: {
+      group: 'board_item', atom: true,
+      attrs: { ...box, documentId: id, title: { validate: value => typeof value === 'string' && value.length <= 200 } },
+    },
     board_image: {
       group: 'board_item', content: 'board_image_asset',
       attrs: {
@@ -153,6 +169,10 @@ function boardJSON(items: readonly WhiteboardItem[]): NodeJSON {
     content: items.map(item => {
       if (item.kind === 'connector') return { type: 'board_connector', attrs: { id: item.id, from: item.from, to: item.to } };
       if (item.kind === 'stroke') return { type: 'board_stroke', attrs: { id: item.id, color: item.color, width: item.width, points: item.points } };
+      if (item.kind === 'document-frame') {
+        const { id, x, y, width, height, documentId, title } = item;
+        return { type: 'board_document_frame', attrs: { id, x, y, width, height, documentId, title } };
+      }
       if (item.kind === 'image') {
         const { id, x, y, width, height, name, alt, asset: { src, pixelWidth, pixelHeight } } = item;
         return { type: 'board_image', attrs: { id, x, y, width, height, name, alt },
@@ -172,6 +192,7 @@ export function whiteboardItems(doc: Node): readonly WhiteboardItem[] {
   return visibleBoardNodes(doc).map(node => {
     if (node.type.name === 'board_connector') return { ...node.attrs, kind: 'connector' } as unknown as WhiteboardConnector;
     if (node.type.name === 'board_stroke') return { ...node.attrs, kind: 'stroke' } as unknown as WhiteboardStroke;
+    if (node.type.name === 'board_document_frame') return asDocumentFrame(node);
     if (!node.childCount) return node.attrs as unknown as WhiteboardCard;
     let shape = shapeProjection.get(node);
     if (!shape) {
@@ -184,6 +205,10 @@ export function whiteboardItems(doc: Node): readonly WhiteboardItem[] {
     }
     return shape;
   });
+}
+
+function asDocumentFrame(node: Pick<Node, 'attrs'>): WhiteboardDocumentFrame {
+  return Object.freeze({ ...node.attrs, kind: 'document-frame' }) as unknown as WhiteboardDocumentFrame;
 }
 
 function visibleBoardNodes(doc: Node): readonly Node[] {
@@ -208,7 +233,7 @@ export function parseWhiteboard(source: string): readonly WhiteboardItem[] {
   }
   const items = (value.content ?? []).map((node: NodeJSON): WhiteboardItem => {
     if (node?.type !== 'board_card' && node?.type !== 'board_connector'
-      && (version !== 2 || (node?.type !== 'board_stroke' && node?.type !== 'board_image'))) {
+      && (version !== 2 || (node?.type !== 'board_stroke' && node?.type !== 'board_image' && node?.type !== 'board_document_frame'))) {
       throw new TypeError('Unknown board object.');
     }
     const attrs = schema.nodes[node.type].attrs!;
@@ -222,6 +247,7 @@ export function parseWhiteboard(source: string): readonly WhiteboardItem[] {
     }
     if (node.type === 'board_connector') return { ...node.attrs, kind: 'connector' } as unknown as WhiteboardConnector;
     if (node.type === 'board_stroke') return { ...node.attrs, kind: 'stroke' } as unknown as WhiteboardStroke;
+    if (node.type === 'board_document_frame') return asDocumentFrame({ attrs: node.attrs });
     if (node.type === 'board_image') {
       const asset = node.content?.[0];
       if (node.content?.length !== 1 || asset?.type !== 'board_image_asset' || !asset.attrs
@@ -325,6 +351,18 @@ export function updateWhiteboardImage(editor: Editor, id: string, changes: Parti
   });
 }
 
+/** Changes a frame's placement and label while retaining its document ID. */
+export function updateWhiteboardDocumentFrame(editor: Editor, id: string,
+  changes: Partial<Pick<WhiteboardDocumentFrame, 'x' | 'y' | 'width' | 'height' | 'title'>>): boolean {
+  return edit(editor, transaction => {
+    const index = transaction.doc.content.findIndex(node => node.type.name === 'board_document_frame' && node.attrs.id === id);
+    if (index < 0) return;
+    const attrs = transaction.doc.child(index).attrs;
+    const { x = attrs.x, y = attrs.y, width = attrs.width, height = attrs.height, title = attrs.title } = changes;
+    transaction.setNodeAttrs([index], { ...attrs, x, y, width, height, title });
+  });
+}
+
 /** Moves selected cards as one transaction. Connectors resolve against card IDs. */
 export function moveWhiteboardCards(editor: Editor, ids: ReadonlySet<string>, dx: number, dy: number): boolean {
   return moveBoardObjects(editor, ids, dx, dy, false);
@@ -340,7 +378,7 @@ function moveBoardObjects(editor: Editor, ids: ReadonlySet<string>, dx: number, 
   return edit(editor, transaction => {
     transaction.doc.content.forEach((node, index) => {
       if (!ids.has(node.attrs.id as string)) return;
-      if (node.type.name === 'board_card' || (includeStrokes && node.type.name === 'board_image')) {
+      if (node.type.name === 'board_card' || (includeStrokes && isEndpoint(node.type.name))) {
         const { x, y } = node.attrs;
         transaction.setNodeAttrs([index], { ...node.attrs, x: (x as number) + dx, y: (y as number) + dy });
       } else if (includeStrokes && node.type.name === 'board_stroke') {

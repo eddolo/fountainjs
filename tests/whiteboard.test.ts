@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { addWhiteboardItem, createWhiteboard, createWhiteboardCardEditor, moveWhiteboardCards, moveWhiteboardItems, openWhiteboard, parseWhiteboard,
-  prepareWhiteboardImage, redoWhiteboard, removeWhiteboardItems, undoWhiteboard, updateWhiteboardCard, updateWhiteboardImage, whiteboardItems,
-  WHITEBOARD_IMAGE_BYTE_LIMIT, WHITEBOARD_STROKE_POINT_LIMIT, type WhiteboardCard, type WhiteboardImage, type WhiteboardStroke } from '../src/whiteboard';
+  prepareWhiteboardImage, redoWhiteboard, removeWhiteboardItems, undoWhiteboard, updateWhiteboardCard, updateWhiteboardDocumentFrame, updateWhiteboardImage, whiteboardItems,
+  WHITEBOARD_IMAGE_BYTE_LIMIT, WHITEBOARD_STROKE_POINT_LIMIT, type WhiteboardCard, type WhiteboardDocumentFrame, type WhiteboardImage, type WhiteboardStroke } from '../src/whiteboard';
 
 const a: WhiteboardCard = { kind: 'note', id: 'a', x: 0, y: 0, width: 140, height: 100, color: 'sun', text: 'Draft' };
 const b: WhiteboardCard = { ...a, kind: 'ellipse', id: 'b', x: 250, text: 'Publish' };
@@ -63,6 +63,26 @@ it('keeps read-only sessions out of mutation and history', () => {
   expect(openWhiteboard(board, JSON.stringify(board.getJSON()))).toBe(false);
   expect(undoWhiteboard(board)).toBe(false);
   expect(board.state).toBe(initial);
+  board.destroy();
+});
+
+it('round-trips document frames by reference and keeps connectors through frame geometry and undo', () => {
+  const frame: WhiteboardDocumentFrame = { kind: 'document-frame', id: 'frame', documentId: 'work-plan',
+    title: 'Launch checklist', x: 320, y: -24, width: 420, height: 300 };
+  const link = { ...connector, to: frame.id };
+  const board = createWhiteboard({ items: [a, frame, link] });
+  expect(parseWhiteboard(JSON.stringify(board.getJSON()))).toEqual([a, frame, link]);
+  expect(addWhiteboardItem(board, { ...frame, id: 'other', documentId: '../other-room' })).toBe(false);
+  expect(updateWhiteboardDocumentFrame(board, frame.id, { width: 1 })).toBe(false);
+  expect(updateWhiteboardDocumentFrame(board, frame.id, { width: 490, title: 'QA checklist' })).toBe(true);
+  expect(moveWhiteboardItems(board, new Set([frame.id]), 8, 0)).toBe(true);
+  expect(whiteboardItems(board.state.doc)).toEqual([a, { ...frame, width: 490, title: 'QA checklist', x: 328 }, link]);
+  expect(removeWhiteboardItems(board, new Set([frame.id]))).toBe(true);
+  expect(whiteboardItems(board.state.doc)).toEqual([a]);
+  expect(undoWhiteboard(board)).toBe(true);
+  expect(whiteboardItems(board.state.doc)[2]).toEqual(link);
+  board.setEditable(false);
+  expect(updateWhiteboardDocumentFrame(board, frame.id, { title: 'Readonly bypass' })).toBe(false);
   board.destroy();
 });
 

@@ -13,6 +13,7 @@
 - Keep offline edits on both sides of an adjacent paragraph join in the collaborative editor and shared whiteboard, including when the joining author undoes the change.
 - Save a shared whiteboard card draft as one undoable change while retaining its typing, formatting and paragraph operations. Keep offline joined text with the correct fragment when another author splits the paragraph.
 - Open a shared whiteboard from an admitted room and merge validated checkpoints while retaining pending edits. The local SQLite example demonstrates restart recovery across separate browser sessions.
+- Place an independently stored Fountain document on a whiteboard with a document frame. The launch demo supports in-canvas editing, separate document history, read-only viewing, and board files that carry the attached document.
 
 - Preserve exact text, formatting and split positions when mirroring edits across bound slots so retained Yjs can merge those edits and keep author-local undo.
 - Preserve formatting on empty text runs created by retained Yjs paragraph splits at marked boundaries.

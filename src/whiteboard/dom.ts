@@ -1,6 +1,6 @@
 import type { Editor, NodeJSON } from '../core';
 import { addWhiteboardItem, moveWhiteboardItems, redoWhiteboard, removeWhiteboardItems, undoWhiteboard, whiteboardItems,
-  WHITEBOARD_STROKE_POINT_LIMIT, type WhiteboardConnector, type WhiteboardPen, type WhiteboardPoint, type WhiteboardShape, type WhiteboardStroke } from './index';
+  WHITEBOARD_STROKE_POINT_LIMIT, type WhiteboardConnector, type WhiteboardDocumentFrame, type WhiteboardPen, type WhiteboardPoint, type WhiteboardShape, type WhiteboardStroke } from './index';
 import { boardBounds, connectorPath, strokePath, type BoardPoint as Point } from './geometry';
 import { makeWhiteboardSnapshot, rasterizeWhiteboardSnapshot, serializeWhiteboardSnapshot } from './export';
 
@@ -11,6 +11,18 @@ const arrowsByKey: Record<string, Point> = { arrowleft: { x: -1, y: 0 }, arrowri
 const MIN_ZOOM = 0.001;
 
 export type WhiteboardTool = 'select' | 'pen' | 'eraser';
+
+export interface WhiteboardDocumentView {
+  focus(): void;
+  destroy(): void;
+}
+
+function placeShape(element: HTMLElement, shape: WhiteboardShape) {
+  element.style.left = `${shape.x}px`;
+  element.style.top = `${shape.y}px`;
+  element.style.width = `${shape.width}px`;
+  element.style.height = `${shape.height}px`;
+}
 
 function svgPen(path: SVGPathElement, pen: WhiteboardPen) {
   path.dataset.inkColor = pen.color;
@@ -56,6 +68,8 @@ function renderCardText(document: Document, node: NodeJSON, marker?: string): gl
 export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   onSelectionChange?: (ids: readonly string[]) => void;
   onEditCard?: (id: string) => void;
+  /** Mount one independently owned document editor. The board supplies its mode and canvas bounds. */
+  mountDocument?: (frame: WhiteboardDocumentFrame, container: HTMLElement, editable: boolean) => WhiteboardDocumentView | undefined;
   createStrokeId?: () => string;
 } = {}) {
   const document = stage.ownerDocument;
@@ -90,7 +104,55 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   let drawing: { mode: 'pen'; pen: WhiteboardPen; pointer?: number; points: WhiteboardPoint[]; spacing: number }
     | { mode: 'eraser'; pointer: number; removed: Set<string> } | undefined;
   let camera = { x: 0, y: 0, zoom: 1 };
+  let documentView: { frame: WhiteboardDocumentFrame; host: HTMLElement; view: WhiteboardDocumentView;
+    editable: boolean; overview: typeof camera } | undefined;
   let gesture: { pointer: number; start: Point; origin: Point; pan: boolean; collapseTo?: string; delta: Point; moved: boolean } | undefined;
+
+  function closeDocument(restoreFocus = false) {
+    const opened = documentView;
+    if (!opened) return;
+    documentView = undefined;
+    delete stage.dataset.boardDocumentOpen;
+    const button = buttons.get(opened.frame.id);
+    if (button) { button.inert = false; button.removeAttribute('aria-hidden'); }
+    camera = opened.overview;
+    paintCamera();
+    try { opened.view.destroy(); }
+    finally {
+      opened.host.remove();
+      if (restoreFocus) (button ?? stage).focus({ preventScroll: true });
+    }
+  }
+
+  function openDocument(id: string): boolean {
+    const frame = shapes.get(id);
+    if (frame?.kind !== 'document-frame' || !options.mountDocument) return false;
+    if (documentView?.frame.id === id) { documentView.view.focus(); return true; }
+    closeDocument();
+    setTool('select');
+    select([id]);
+    buttons.get(id)!.focus({ preventScroll: true });
+    const host = document.createElement('section');
+    host.className = 'fountain-board__document-editor';
+    host.setAttribute('aria-label', frame.title.trim() || 'Document frame');
+    placeShape(host, frame);
+    canvas.append(host);
+    let view: WhiteboardDocumentView | undefined;
+    try { view = options.mountDocument(frame, host, editor.editable); }
+    catch (error) { host.remove(); throw error; }
+    if (!view) { host.remove(); return false; }
+    documentView = { frame, host, view, editable: editor.editable, overview: camera };
+    const zoom = Math.max(MIN_ZOOM, Math.min(1, (stage.clientWidth - 40) / frame.width, (stage.clientHeight - 40) / frame.height));
+    camera = { zoom, x: (stage.clientWidth - frame.width * zoom) / 2 - frame.x * zoom,
+      y: (stage.clientHeight - frame.height * zoom) / 2 - frame.y * zoom };
+    paintCamera();
+    stage.dataset.boardDocumentOpen = '';
+    view.focus();
+    const button = buttons.get(id)!;
+    button.inert = true;
+    button.setAttribute('aria-hidden', 'true');
+    return true;
+  }
 
   function paintCamera() {
     canvas.style.transform = `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`;
@@ -127,6 +189,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
 
   function select(ids: readonly string[]) {
     selection = new Set(ids.filter(id => shapes.has(id) || strokes.has(id)));
+    if (documentView && (selection.size !== 1 || !selection.has(documentView.frame.id))) closeDocument();
     paintSelection();
     options.onSelectionChange?.([...selection]);
   }
@@ -189,6 +252,12 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
         image.alt = shape.alt;
         button.setAttribute('aria-label', shape.alt.trim() || shape.name.trim() || 'Image');
         delete button.dataset.color;
+      } else if (shape.kind === 'document-frame') {
+        preview.delete(button);
+        const title = shape.title.trim() || 'Untitled document';
+        if (button.textContent !== title) button.textContent = title;
+        button.setAttribute('aria-label', title);
+        delete button.dataset.color;
       } else {
         if (shape.body) {
           if (preview.get(button) !== shape.body) {
@@ -200,10 +269,14 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
         button.dataset.color = shape.color;
       }
       button.dataset.kind = shape.kind;
-      button.style.left = `${shape.x}px`;
-      button.style.top = `${shape.y}px`;
-      button.style.width = `${shape.width}px`;
-      button.style.height = `${shape.height}px`;
+      placeShape(button, shape);
+    }
+    if (documentView) {
+      const current = shapes.get(documentView.frame.id);
+      if (current?.kind !== 'document-frame' || current.documentId !== documentView.frame.documentId
+        || editor.editable !== documentView.editable) {
+        closeDocument(documentView.host.contains(document.activeElement));
+      } else placeShape(documentView.host, current);
     }
     if (!editor.editable) setTool('select');
     if ([...selection].some(id => !shapes.has(id) && !strokes.has(id))) select([...selection]);
@@ -306,6 +379,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
 
   function setTool(value: WhiteboardTool) {
     const next = editor.editable ? value : 'select';
+    if (next !== 'select') closeDocument();
     if (tool !== next) finishDrawing(false);
     tool = next;
     stage.dataset.boardTool = tool;
@@ -313,6 +387,8 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
 
   stage.addEventListener('pointerdown', event => {
     if (!event.isPrimary || event.button !== 0 || gesture || drawing) return;
+    if (documentView?.host.contains(event.target as Node)) return;
+    closeDocument();
     if (tool !== 'select' && editor.editable) {
       stage.focus({ preventScroll: true });
       stage.setPointerCapture(event.pointerId);
@@ -403,8 +479,12 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   }, { signal });
 
   stage.addEventListener('keydown', event => {
-    if (event.isComposing || event.altKey) return;
+    if (event.isComposing || event.altKey || event.defaultPrevented) return;
     const key = event.key.toLowerCase();
+    if (documentView?.host.contains(event.target as Node)) {
+      if (key === 'escape') { closeDocument(true); event.preventDefault(); }
+      return;
+    }
     const id = cardAt(event.target)?.dataset.boardId;
     const modifier = event.ctrlKey || event.metaKey;
     const direction = arrowsByKey[key];
@@ -425,11 +505,15 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
       if (key === 'y' || event.shiftKey) redoWhiteboard(editor);
       else undoWhiteboard(editor);
     } else if (id && (key === 'enter' || key === ' ')) {
-      if (!event.repeat) choose(id, event.shiftKey || multiSelect);
+      if (!event.repeat && !(key === 'enter' && selection.has(id) && !event.shiftKey && !multiSelect && openDocument(id))) {
+        choose(id, event.shiftKey || multiSelect);
+      }
     } else if (key === 'escape') select([]);
-    else if (key === 'f2' && id && editor.editable && options.onEditCard) {
-      select([id]);
-      options.onEditCard(id);
+    else if (key === 'f2' && id) {
+      if (!openDocument(id) && editor.editable && options.onEditCard) {
+        select([id]);
+        options.onEditCard(id);
+      }
     } else if ((key === 'delete' || key === 'backspace') && selection.size && editor.editable) {
       removeWhiteboardItems(editor, selection);
     } else {
@@ -449,7 +533,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   }
   draw();
   return {
-    select, fit, panBy, zoomTo, centre, setTool,
+    select, fit, panBy, zoomTo, centre, setTool, openDocument, closeDocument,
     pointAt: (clientX: number, clientY: number) => pointAt(clientX, clientY),
     exportSVG: (title?: string) => serializeWhiteboardSnapshot(snapshot(title)),
     exportPNG: (options: { title?: string; scale?: number } = {}) =>
@@ -459,6 +543,6 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
     setMultiSelect(value: boolean) { multiSelect = value; },
     get zoom() { return camera.zoom; },
     focus(id?: string) { (id ? buttons.get(id) ?? stage : stage).focus({ preventScroll: true }); },
-    destroy() { events.abort(); release(); canvas.remove(); },
+    destroy() { events.abort(); release(); try { closeDocument(); } finally { canvas.remove(); } },
   };
 }

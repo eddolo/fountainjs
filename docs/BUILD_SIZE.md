@@ -475,3 +475,10 @@ and 655 B CommonJS to the aggregate build. Both aggregate limits rise by
 0.75 KiB. The standard editor still measures 176,607 B of initial JavaScript
 gzip. The consumer loading six optional entries on demand measures 183,476 B
 gzip, up 1 B. All six entries still stay outside its static import graph.
+
+Document frames add 2,672 B ESM and 2,156 B CommonJS to the aggregate build.
+The aggregate limits rise by 2.75 and 2.25 KiB. The whiteboard DOM entry and
+its optional stylesheet also receive measured capacity increases. Standard
+editor startup still measures 176,607 B gzip. The consumer loading six
+optional entries on demand measures 183,471 B gzip, with those entries
+outside the initial import graph.

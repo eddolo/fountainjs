@@ -57,7 +57,21 @@
 }
 .fountain-board__card[data-kind="note"] { text-align: start; border-radius: 4px; }
 .fountain-board__card[data-kind="ellipse"] { border-radius: 50%; padding-inline: 20px; }
-.fountain-board__card[data-kind="document"] { display: flex; text-align: start; background: white; border-block-start: 4px solid #6150a3; }
+.fountain-board__card:is([data-kind="document"], [data-kind="document-frame"]) { display: flex; text-align: start; background: white; border-block-start: 4px solid #6150a3; }
+.fountain-board[data-board-document-open] { touch-action: auto; }
+.fountain-board__document-editor {
+  position: absolute;
+  box-sizing: border-box;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: white;
+  border: 2px solid #5940d1;
+  border-radius: 12px;
+  cursor: auto;
+}
 .fountain-board__card[data-kind="image"] { display: block; padding: 0; overflow: hidden; background: #fff; }
 .fountain-board__card[data-kind="image"] img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .fountain-board__card [data-board-text] { display: block; }

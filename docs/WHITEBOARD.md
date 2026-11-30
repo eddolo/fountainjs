@@ -78,8 +78,47 @@ line breaks, bold, italic, underline, and strikethrough. It bounds each body
 to 2,400 text characters, 110 nodes and marks, and 5,200 serialized characters.
 Board files with unsupported constructs fail validation without replacing the
 current board. Clipboard verification covers a supported HTML fragment.
-Embedded full editor documents, custom shapes, and assistive-technology qualification
-remain open.
+Custom shapes and assistive-technology qualification remain open.
+
+## Document frames
+
+Choose **+ Document frame** to edit a launch checklist with a regular Fountain
+editor and a table directly on the canvas. Press Escape or **Close document**
+to return to the board. Use F2 or **Open document** to reopen the selected
+frame. The editor keeps document undo separate from board actions. The board's
+read-only mode opens the attached document for reading.
+
+Create an item with `kind: 'document-frame'`, its own `id`, a `documentId`, a
+`title` and its canvas geometry. Frames use the same move, selection,
+connector and removal commands as other shapes. `updateWhiteboardDocumentFrame`
+can change the title and geometry. The host can mount an editor with the
+schema and extensions it needs.
+
+```ts
+const view = mountWhiteboard(stage, board, {
+  mountDocument(frame, element, boardEditable) {
+    const document = store.getAuthorizedDocument(frame.documentId);
+    if (!document) return;
+    const editor = document.openEditor({ editable: boardEditable && document.canEdit });
+    const view = new EditorView(element, editor, { ariaLabel: frame.title });
+    return { focus: () => view.focus(), destroy: () => { view.destroy(); editor.destroy(); } };
+  },
+});
+```
+
+The board stores frame IDs, document IDs and geometry. The application owns
+document storage, permission checks and any separate collaboration session.
+For shared boards, use a schema version that includes document frames on the
+authority and every client.
+
+The launch demo bundles authorized document JSON with the board file and
+validates it before opening either. If a bundled document differs from an
+existing document with the same ID, the import gets a new ID. Earlier board
+history can still open the previous document. A placement without its document
+shows an unavailable state. SVG and PNG show the frame tile and title.
+The canvas editor uses the frame's chosen height. Published host storage,
+live collaboration within embedded documents, and automatic frame sizing
+remain open. [Demo host code](../examples/react-app/src/whiteboard-documents.ts)
 
 ## Share a board
 

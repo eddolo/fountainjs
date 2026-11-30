@@ -18,6 +18,7 @@
       <button type="button" data-add="rectangle">+ Step</button>
       <button type="button" data-add="ellipse">+ Milestone</button>
       <button type="button" data-add="document">+ Document card</button>
+      <button type="button" id="add-document-frame">+ Document frame</button>
       <button type="button" id="add-image">+ Image</button>
       <input type="file" id="board-image-input" aria-label="Choose board images" accept="image/png,image/jpeg,image/webp" multiple hidden>
       <button type="button" id="multi" aria-pressed="false">Select multiple</button>
@@ -58,6 +59,16 @@
                 <label>Height<input name="height" type="number" min="48" max="2000" required></label>
               </div>
               <button class="board-primary" type="submit">Apply changes</button>
+            </fieldset>
+          </form>
+          <form id="document-frame-form" hidden>
+            <fieldset>
+              <label>Document frame title<input type="text" name="title" maxlength="200"></label>
+              <div class="board-dimensions">
+                <label>Frame width<input name="width" type="number" min="48" max="2000" required></label>
+                <label>Frame height<input name="height" type="number" min="48" max="2000" required></label>
+              </div>
+              <button class="board-primary" type="submit">Apply frame details</button>
             </fieldset>
           </form>
           <form id="board-image-form" hidden>

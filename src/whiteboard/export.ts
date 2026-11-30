@@ -167,7 +167,7 @@ export function makeWhiteboardSnapshot(stage: HTMLElement, shapes: ReadonlyMap<s
           href: shape.asset.src, preserveAspectRatio: 'xMidYMid meet' });
       } else paintText(content, clone, shape, context);
       outline(group, shape, radius, { stroke: style.borderLeftColor, fill: 'none' });
-      if (shape.kind === 'document') {
+      if (shape.kind === 'document' || shape.kind === 'document-frame') {
         svgElement(content, 'rect', { x: shape.x, y: shape.y, width: shape.width, height: 4, fill: style.borderTopColor });
       }
     }

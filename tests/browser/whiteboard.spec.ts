@@ -1,6 +1,85 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
+test('edits a separate document in the canvas and reopens its table from a board file', async ({ page }, info) => {
+  test.setTimeout(60_000);
+  await page.goto('/whiteboard.html');
+  const stage = page.getByRole('region', { name: 'Launch plan canvas' });
+  await page.getByRole('button', { name: '+ Document frame' }).click();
+  const surface = stage.getByRole('region', { name: 'Launch checklist' });
+  const doc = surface.getByRole('textbox', { name: 'Launch checklist' });
+  const mina = doc.locator('td').getByText('Mina', { exact: true });
+  const tile = stage.getByRole('button', { name: 'Launch checklist', exact: true });
+  await expect(doc).toBeFocused();
+  await expect(doc.getByRole('columnheader', { name: 'Owner' })).toBeVisible();
+  await mina.click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Patel');
+  await expect(doc.locator('td').getByText('Mina Patel', { exact: true })).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(mina).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(doc.locator('td').getByText('Mina Patel', { exact: true })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('document-frame-edit.png'), fullPage: true });
+
+  await page.keyboard.press('Escape');
+  await expect(tile).toBeFocused();
+  const initialX = Number.parseFloat(await tile.evaluate(button => button.style.left));
+  await tile.press('ArrowRight');
+  await expect(tile).toHaveCSS('left', `${initialX + 8}px`);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(tile).toHaveCSS('left', `${initialX}px`);
+  await tile.press('F2');
+  await expect(doc.locator('td').getByText('Mina Patel', { exact: true })).toBeVisible();
+  await page.getByRole('checkbox', { name: 'Read-only view' }).check();
+  await expect(surface).toHaveCount(0);
+  await tile.press('F2');
+  await expect(doc).toHaveAttribute('contenteditable', 'false');
+  await expect(surface.getByRole('button', { name: 'Add table' })).toHaveCount(0);
+  await surface.getByRole('button', { name: 'Close document' }).click();
+
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download board' }).click();
+  const download = await downloaded;
+  const saved = info.outputPath('launch-frame.fountain-board.json');
+  await download.saveAs(saved);
+  const file = JSON.parse(await readFile(saved, 'utf8'));
+  const frame = file.content.find((node: { type: string }) => node.type === 'board_document_frame');
+  expect(file.documents).toHaveLength(1);
+  expect(file.documents[0].id).toBe(frame.attrs.documentId);
+  expect(frame.content).toBeUndefined();
+  const imageDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download SVG' }).click();
+  const snapshot = info.outputPath('launch-frame.svg');
+  await (await imageDownload).saveAs(snapshot);
+  const svg = await readFile(snapshot, 'utf8');
+  expect(svg).toContain('data-kind="document-frame"');
+  expect(svg).toContain('Launch checklist');
+
+  await page.reload();
+  await expect(tile).toHaveCount(0);
+  await page.getByLabel('Open a Fountain board').setInputFiles(saved);
+  await expect(page.getByRole('status')).toHaveText('Board opened.');
+  await tile.press('F2');
+  const reopenedOwner = doc.locator('td').getByText('Mina Patel', { exact: true });
+  await expect(reopenedOwner).toBeVisible();
+  await expect(doc.getByRole('columnheader', { name: 'Owner' })).toBeVisible();
+  await reopenedOwner.click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText('-Hall');
+  await expect(doc.locator('td').getByText('Mina Patel-Hall', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  // Reimporting a snapshot never overwrites a document still referenced by board history.
+  await page.getByLabel('Open a Fountain board').setInputFiles(saved);
+  await expect(page.getByRole('status')).toHaveText('Board opened.');
+  await tile.press('F2');
+  await expect(reopenedOwner).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await tile.press('F2');
+  await expect(doc.locator('td').getByText('Mina Patel-Hall', { exact: true })).toBeVisible();
+});
+
 test('rearranges a launch plan, edits and connects cards, then downloads and reopens it', async ({ page }, info) => {
   await page.goto('/whiteboard.html');
   const stage = page.getByRole('region', { name: 'Launch plan canvas' });
