@@ -31,6 +31,9 @@ const frameForm = byId<HTMLFormElement>('document-frame-form');
 const frameTitle = frameForm.elements.namedItem('title') as HTMLInputElement;
 const frameWidth = frameForm.elements.namedItem('width') as HTMLInputElement;
 const frameHeight = frameForm.elements.namedItem('height') as HTMLInputElement;
+const frameAutoHeight = frameForm.elements.namedItem('autoHeight') as HTMLInputElement;
+const updateFrameHeightLabel = () => { byId('frame-height-label').textContent = frameAutoHeight.checked ? 'Minimum height' : 'Frame height'; };
+frameAutoHeight.onchange = updateFrameHeightLabel;
 const documents = createBoardDocuments();
 const dialog = byId<HTMLDialogElement>('rich-card-dialog');
 const richError = byId('rich-card-error');
@@ -167,10 +170,12 @@ function refresh() {
     }
   }
   if (frame && (!inspectedFrame || inspectedFrame.id !== frame.id || inspectedFrame.title !== frame.title
-    || inspectedFrame.width !== frame.width || inspectedFrame.height !== frame.height)) {
+    || inspectedFrame.width !== frame.width || inspectedFrame.height !== frame.height || inspectedFrame.heightMode !== frame.heightMode)) {
     frameTitle.value = frame.title;
     frameWidth.value = String(frame.width);
     frameHeight.value = String(frame.height);
+    frameAutoHeight.checked = frame.heightMode === 'auto';
+    updateFrameHeightLabel();
   }
   inspectedFrame = frame;
   form.hidden = !card;
@@ -325,8 +330,8 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-add]'))
 
 byId('add-document-frame').onclick = () => {
   const id = crypto.randomUUID(), documentId = crypto.randomUUID();
-  const width = 465, height = 340;
-  if (addWhiteboardItem(editor, { kind: 'document-frame', id, documentId, title: 'Launch checklist',
+  const width = 465, height = 260;
+  if (addWhiteboardItem(editor, { kind: 'document-frame', id, documentId, title: 'Launch checklist', heightMode: 'auto',
     ...newObjectPosition(width, height), width, height })) {
     documents.seed(documentId);
     board.fit();
@@ -339,6 +344,7 @@ frameForm.onsubmit = event => {
   event.preventDefault();
   if (inspectedFrame && updateWhiteboardDocumentFrame(editor, inspectedFrame.id, {
     title: frameTitle.value, width: frameWidth.valueAsNumber, height: frameHeight.valueAsNumber,
+    heightMode: frameAutoHeight.checked ? 'auto' : 'fixed',
   })) message.textContent = 'Document frame updated.';
 };
 

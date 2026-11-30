@@ -57,6 +57,8 @@ export interface WhiteboardDocumentFrame {
   y: number;
   width: number;
   height: number;
+  /** In auto mode, height is the minimum board size before measuring the document. */
+  heightMode?: 'auto' | 'fixed';
   documentId: string;
   title: string;
 }
@@ -116,7 +118,9 @@ const schema: SchemaSpec = {
     board_connector: { group: 'board_item', atom: true, attrs: { id, from: id, to: id } },
     board_document_frame: {
       group: 'board_item', atom: true,
-      attrs: { ...box, documentId: id, title: { validate: value => typeof value === 'string' && value.length <= 200 } },
+      attrs: { ...box, documentId: id, title: { validate: value => typeof value === 'string' && value.length <= 200 },
+        heightMode: { default: undefined, validate: value => value === undefined || value === 'auto' || value === 'fixed' },
+      },
     },
     board_image: {
       group: 'board_item', content: 'board_image_asset',
@@ -170,8 +174,8 @@ function boardJSON(items: readonly WhiteboardItem[]): NodeJSON {
       if (item.kind === 'connector') return { type: 'board_connector', attrs: { id: item.id, from: item.from, to: item.to } };
       if (item.kind === 'stroke') return { type: 'board_stroke', attrs: { id: item.id, color: item.color, width: item.width, points: item.points } };
       if (item.kind === 'document-frame') {
-        const { id, x, y, width, height, documentId, title } = item;
-        return { type: 'board_document_frame', attrs: { id, x, y, width, height, documentId, title } };
+        const { id, x, y, width, height, documentId, title, heightMode } = item;
+        return { type: 'board_document_frame', attrs: { id, x, y, width, height, documentId, title, heightMode } };
       }
       if (item.kind === 'image') {
         const { id, x, y, width, height, name, alt, asset: { src, pixelWidth, pixelHeight } } = item;
@@ -239,7 +243,7 @@ export function parseWhiteboard(source: string): readonly WhiteboardItem[] {
     const attrs = schema.nodes[node.type].attrs!;
     const rich = node.content !== undefined;
     if (!node.attrs || Object.keys(node.attrs).some(key => !Object.hasOwn(attrs, key))
-      || !Object.keys(attrs).every(key => (key === 'text' && rich) || Object.hasOwn(node.attrs!, key))
+      || !Object.keys(attrs).every(key => key === 'heightMode' || (key === 'text' && rich) || Object.hasOwn(node.attrs!, key))
       || node.marks !== undefined || node.text !== undefined
       || (rich && (version !== 2 || (node.type !== 'board_card' && node.type !== 'board_image')
         || Object.hasOwn(node.attrs, 'text') || !Array.isArray(node.content)))) {
@@ -353,13 +357,13 @@ export function updateWhiteboardImage(editor: Editor, id: string, changes: Parti
 
 /** Changes a frame's placement and label while retaining its document ID. */
 export function updateWhiteboardDocumentFrame(editor: Editor, id: string,
-  changes: Partial<Pick<WhiteboardDocumentFrame, 'x' | 'y' | 'width' | 'height' | 'title'>>): boolean {
+  changes: Partial<Pick<WhiteboardDocumentFrame, 'x' | 'y' | 'width' | 'height' | 'heightMode' | 'title'>>): boolean {
   return edit(editor, transaction => {
     const index = transaction.doc.content.findIndex(node => node.type.name === 'board_document_frame' && node.attrs.id === id);
     if (index < 0) return;
     const attrs = transaction.doc.child(index).attrs;
-    const { x = attrs.x, y = attrs.y, width = attrs.width, height = attrs.height, title = attrs.title } = changes;
-    transaction.setNodeAttrs([index], { ...attrs, x, y, width, height, title });
+    const { x = attrs.x, y = attrs.y, width = attrs.width, height = attrs.height, heightMode = attrs.heightMode, title = attrs.title } = changes;
+    transaction.setNodeAttrs([index], { ...attrs, x, y, width, height, heightMode, title });
   });
 }
 

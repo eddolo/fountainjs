@@ -66,8 +66,9 @@
               <label>Document frame title<input type="text" name="title" maxlength="200"></label>
               <div class="board-dimensions">
                 <label>Frame width<input name="width" type="number" min="48" max="2000" required></label>
-                <label>Frame height<input name="height" type="number" min="48" max="2000" required></label>
+                <label><span id="frame-height-label">Frame height</span><input name="height" type="number" min="48" max="2000" required></label>
               </div>
+              <label class="frame-fit-label"><input name="autoHeight" type="checkbox"> Fit document contents</label>
               <button class="board-primary" type="submit">Apply frame details</button>
             </fieldset>
           </form>

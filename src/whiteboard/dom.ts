@@ -9,6 +9,8 @@ const CARD = 'button[data-board-id]';
 const arrowsByKey: Record<string, Point> = { arrowleft: { x: -1, y: 0 }, arrowright: { x: 1, y: 0 },
   arrowup: { x: 0, y: -1 }, arrowdown: { x: 0, y: 1 } };
 const MIN_ZOOM = 0.001;
+const DOCUMENT_MARGIN = 20;
+const MAX_DOCUMENT_HEIGHT = 2000;
 
 export type WhiteboardTool = 'select' | 'pen' | 'eraser';
 
@@ -94,6 +96,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   let shapes = new Map<string, WhiteboardShape>();
   const buttons = new Map<string, HTMLButtonElement>();
   const preview = new WeakMap<HTMLButtonElement, NodeJSON>();
+  const documentHeights = new Map<string, { documentId: string; width: number; height: number }>();
   let connectors: WhiteboardConnector[] = [];
   let strokes = new Map<string, WhiteboardStroke>();
   const strokeElements = new Map<string, SVGGElement>();
@@ -104,14 +107,18 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   let drawing: { mode: 'pen'; pen: WhiteboardPen; pointer?: number; points: WhiteboardPoint[]; spacing: number }
     | { mode: 'eraser'; pointer: number; removed: Set<string> } | undefined;
   let camera = { x: 0, y: 0, zoom: 1 };
-  let documentView: { frame: WhiteboardDocumentFrame; host: HTMLElement; view: WhiteboardDocumentView;
-    editable: boolean; overview: typeof camera } | undefined;
+  interface OpenDocument {
+    frame: WhiteboardDocumentFrame; host: HTMLElement; body: HTMLElement; view: WhiteboardDocumentView;
+    editable: boolean; overview: typeof camera; observer?: ResizeObserver;
+  }
+  let documentView: OpenDocument | undefined;
   let gesture: { pointer: number; start: Point; origin: Point; pan: boolean; collapseTo?: string; delta: Point; moved: boolean } | undefined;
 
   function closeDocument(restoreFocus = false) {
     const opened = documentView;
     if (!opened) return;
     documentView = undefined;
+    opened.observer?.disconnect();
     delete stage.dataset.boardDocumentOpen;
     const button = buttons.get(opened.frame.id);
     if (button) { button.inert = false; button.removeAttribute('aria-hidden'); }
@@ -133,25 +140,68 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
     select([id]);
     buttons.get(id)!.focus({ preventScroll: true });
     const host = document.createElement('section');
+    const body = document.createElement('div');
     host.className = 'fountain-board__document-editor';
     host.setAttribute('aria-label', frame.title.trim() || 'Document frame');
+    body.className = 'fountain-board__document-body';
+    host.append(body);
     placeShape(host, frame);
     canvas.append(host);
     let view: WhiteboardDocumentView | undefined;
-    try { view = options.mountDocument(frame, host, editor.editable); }
+    try { view = options.mountDocument(frame, body, editor.editable); }
     catch (error) { host.remove(); throw error; }
     if (!view) { host.remove(); return false; }
-    documentView = { frame, host, view, editable: editor.editable, overview: camera };
-    const zoom = Math.max(MIN_ZOOM, Math.min(1, (stage.clientWidth - 40) / frame.width, (stage.clientHeight - 40) / frame.height));
-    camera = { zoom, x: (stage.clientWidth - frame.width * zoom) / 2 - frame.x * zoom,
-      y: (stage.clientHeight - frame.height * zoom) / 2 - frame.y * zoom };
-    paintCamera();
+    const opened: OpenDocument = { frame, host, body, view, editable: editor.editable, overview: camera };
+    documentView = opened;
+    const Resize = document.defaultView?.ResizeObserver;
+    if (Resize) {
+      opened.observer = new Resize(entries => {
+        if (documentView !== opened) return;
+        if (entries.some(entry => entry.target === stage)) focusDocumentCamera(opened.frame);
+        layoutDocument();
+      });
+      opened.observer.observe(body);
+      opened.observer.observe(stage);
+    }
+    focusDocumentCamera(frame);
+    layoutDocument();
     stage.dataset.boardDocumentOpen = '';
     view.focus();
     const button = buttons.get(id)!;
     button.inert = true;
     button.setAttribute('aria-hidden', 'true');
     return true;
+  }
+
+  function displayShape(shape: WhiteboardShape): WhiteboardShape {
+    if (shape.kind !== 'document-frame' || shape.heightMode !== 'auto') return shape;
+    const measurement = documentHeights.get(shape.id);
+    return measurement?.documentId === shape.documentId && measurement.width === shape.width && measurement.height > shape.height
+      ? { ...shape, height: measurement.height } : shape;
+  }
+
+  function focusDocumentCamera(frame: WhiteboardDocumentFrame) {
+    const innerWidth = stage.clientWidth - 2 * DOCUMENT_MARGIN, innerHeight = stage.clientHeight - 2 * DOCUMENT_MARGIN;
+    const automatic = frame.heightMode === 'auto';
+    const zoom = Math.max(MIN_ZOOM, Math.min(1, innerWidth / frame.width, automatic ? 1 : innerHeight / frame.height));
+    camera = { zoom, x: (stage.clientWidth - frame.width * zoom) / 2 - frame.x * zoom,
+      y: (automatic ? DOCUMENT_MARGIN : (stage.clientHeight - frame.height * zoom) / 2) - frame.y * zoom };
+    paintCamera();
+  }
+
+  function layoutDocument() {
+    if (!documentView) return;
+    const { frame, host, body } = documentView;
+    if (frame.heightMode !== 'auto') { placeShape(host, frame); return; }
+    const height = Math.min(MAX_DOCUMENT_HEIGHT, body.offsetHeight + host.offsetHeight - host.clientHeight);
+    const previous = documentHeights.get(frame.id);
+    if (height > 0 && (height !== previous?.height || frame.width !== previous.width || frame.documentId !== previous.documentId)) {
+      documentHeights.set(frame.id, { documentId: frame.documentId, width: frame.width, height });
+      placeShape(buttons.get(frame.id)!, displayShape(frame));
+      paintArrows();
+    }
+    const available = Math.max(48, (stage.clientHeight - 2 * DOCUMENT_MARGIN) / camera.zoom);
+    placeShape(host, { ...frame, height: Math.min(available, displayShape(frame).height) });
   }
 
   function paintCamera() {
@@ -165,7 +215,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
       const a = shapes.get(connector.from), b = shapes.get(connector.to);
       if (!a || !b) continue;
       const path = document.createElementNS(SVG, 'path');
-      path.setAttribute('d', connectorPath(a, b, shift(a.id), shift(b.id)));
+      path.setAttribute('d', connectorPath(displayShape(a), displayShape(b), shift(a.id), shift(b.id)));
       path.dataset.boardConnector = connector.id;
       fragment.append(path);
     }
@@ -228,6 +278,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
       if (document.activeElement === button) stage.focus({ preventScroll: true });
       button.remove();
       buttons.delete(id);
+      documentHeights.delete(id);
     }
     for (const [id, shape] of shapes) {
       let button = buttons.get(id);
@@ -269,14 +320,23 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
         button.dataset.color = shape.color;
       }
       button.dataset.kind = shape.kind;
-      placeShape(button, shape);
+      placeShape(button, displayShape(shape));
     }
     if (documentView) {
       const current = shapes.get(documentView.frame.id);
       if (current?.kind !== 'document-frame' || current.documentId !== documentView.frame.documentId
         || editor.editable !== documentView.editable) {
         closeDocument(documentView.host.contains(document.activeElement));
-      } else placeShape(documentView.host, current);
+      } else {
+        const previous = documentView.frame;
+        documentView.frame = current;
+        if (previous.x !== current.x || previous.y !== current.y || previous.width !== current.width
+          || previous.height !== current.height || previous.heightMode !== current.heightMode) {
+          placeShape(documentView.host, current);
+          focusDocumentCamera(current);
+        }
+        layoutDocument();
+      }
     }
     if (!editor.editable) setTool('select');
     if ([...selection].some(id => !shapes.has(id) && !strokes.has(id))) select([...selection]);
@@ -294,10 +354,11 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
     const zoom = Math.min(2, Math.max(MIN_ZOOM, value)), ratio = zoom / camera.zoom;
     camera = { zoom, x: centre.x - (centre.x - camera.x) * ratio, y: centre.y - (centre.y - camera.y) * ratio };
     paintCamera();
+    layoutDocument();
   }
 
   function fit() {
-    const bounds = boardBounds(shapes.values(), strokes.values());
+    const bounds = boardBounds(Array.from(shapes.values(), displayShape), strokes.values());
     if (!bounds) camera = { x: 0, y: 0, zoom: 1 };
     else {
       const { left, top, width, height } = bounds;
@@ -306,6 +367,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
         y: (stage.clientHeight - height * zoom) / 2 - top * zoom };
     }
     paintCamera();
+    layoutDocument();
   }
 
   function cardAt(target: EventTarget | null): HTMLButtonElement | undefined {
@@ -529,7 +591,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   const release = editor.subscribe(draw);
   function centre(): Point { return { x: (stage.clientWidth / 2 - camera.x) / camera.zoom, y: (stage.clientHeight / 2 - camera.y) / camera.zoom }; }
   function snapshot(title = stage.getAttribute('aria-label') || 'Whiteboard') {
-    return makeWhiteboardSnapshot(stage, shapes, connectors, strokes, buttons, title);
+    return makeWhiteboardSnapshot(stage, new Map([...shapes].map(([id, shape]) => [id, displayShape(shape)])), connectors, strokes, buttons, title);
   }
   draw();
   return {

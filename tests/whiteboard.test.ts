@@ -74,9 +74,12 @@ it('round-trips document frames by reference and keeps connectors through frame 
   expect(parseWhiteboard(JSON.stringify(board.getJSON()))).toEqual([a, frame, link]);
   expect(addWhiteboardItem(board, { ...frame, id: 'other', documentId: '../other-room' })).toBe(false);
   expect(updateWhiteboardDocumentFrame(board, frame.id, { width: 1 })).toBe(false);
-  expect(updateWhiteboardDocumentFrame(board, frame.id, { width: 490, title: 'QA checklist' })).toBe(true);
+  expect(() => parseWhiteboard(JSON.stringify(board.getJSON()).replace('"title":"Launch checklist"', '"title":"Launch checklist","heightMode":"large"'))).toThrow();
+  expect(updateWhiteboardDocumentFrame(board, frame.id, { width: 490, title: 'QA checklist', heightMode: 'auto' })).toBe(true);
   expect(moveWhiteboardItems(board, new Set([frame.id]), 8, 0)).toBe(true);
-  expect(whiteboardItems(board.state.doc)).toEqual([a, { ...frame, width: 490, title: 'QA checklist', x: 328 }, link]);
+  const moved = [a, { ...frame, width: 490, title: 'QA checklist', x: 328, heightMode: 'auto' }, link];
+  expect(whiteboardItems(board.state.doc)).toEqual(moved);
+  expect(parseWhiteboard(JSON.stringify(board.getJSON()))).toEqual(moved);
   expect(removeWhiteboardItems(board, new Set([frame.id]))).toBe(true);
   expect(whiteboardItems(board.state.doc)).toEqual([a]);
   expect(undoWhiteboard(board)).toBe(true);

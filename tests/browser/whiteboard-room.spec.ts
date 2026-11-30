@@ -171,6 +171,18 @@ test('shares a document frame independently of the board through an outage and s
     await expect(owner(page, 'Ada Chen')).toBeVisible();
     await expect(status(page)).toHaveAttribute('data-revision', '2');
   }
+
+  const graceHeight = () => surface(grace).evaluate(element => element.getBoundingClientRect().height);
+  const beforeGrowth = await graceHeight();
+  await document(ada).getByText('Add review notes here.', { exact: true }).click();
+  await ada.keyboard.press('End');
+  for (let line = 1; line <= 3; line++) {
+    await ada.keyboard.press('Enter');
+    await ada.keyboard.insertText(`Shared review note ${line}`);
+  }
+  await expect(document(grace).getByText('Shared review note 3', { exact: true })).toBeVisible();
+  await expect.poll(graceHeight).toBeGreaterThan(beforeGrowth + 10);
+  await expect(status(grace)).toHaveAttribute('data-revision', '2');
 });
 
 async function addLaunch(page: Page) {

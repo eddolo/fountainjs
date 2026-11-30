@@ -6,7 +6,7 @@ export const boardSchemaVersion = 'shared-whiteboard-v2';
 export const checklistSchemaVersion = 'launch-checklist-v1';
 export const checklistFrame: WhiteboardDocumentFrame = {
   kind: 'document-frame', id: 'checklist-frame', documentId: 'launch-checklist', title: 'Launch checklist',
-  x: 18, y: 169, width: 465, height: 340,
+  x: 18, y: 169, width: 465, height: 260, heightMode: 'auto',
 };
 export const checklistRoomKey = `${boardRoomKey}:document:${checklistFrame.documentId}`;
 export const launchNoteId = 'launch-note';

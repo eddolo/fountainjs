@@ -1,5 +1,93 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import type { Locator } from '@playwright/test';
+
+const frameHeight = (locator: Locator) => locator.evaluate(element => Number.parseFloat(element.style.height));
+
+test('fits a document frame to edited contents, bounds scrolling, and preserves manual sizing', async ({ page }, info) => {
+  test.setTimeout(60_000);
+  await page.goto('/whiteboard.html');
+  const stage = page.getByRole('region', { name: 'Launch plan canvas' });
+  const title = 'Launch checklist';
+  const tile = stage.getByRole('button', { name: title, exact: true });
+  const frame = stage.getByRole('region', { name: title, exact: true });
+  const doc = frame.getByRole('textbox', { name: title });
+  await page.getByRole('button', { name: '+ Document frame' }).click();
+  await expect(doc).toBeFocused();
+  await expect(page.getByLabel('Minimum height')).toHaveValue('260');
+  const original = await frameHeight(frame);
+  await doc.getByText('Add review notes here.', { exact: true }).click();
+  await page.keyboard.press('End');
+  await frame.getByRole('button', { name: 'Add table' }).click();
+  await expect(doc.locator('table')).toHaveCount(2);
+  await expect.poll(() => frameHeight(frame)).toBeGreaterThan(original + 40);
+
+  await doc.press('ControlOrMeta+z');
+  await expect(doc.locator('table')).toHaveCount(1);
+  await expect.poll(() => frameHeight(frame)).toBe(original);
+  await doc.getByText('Add review notes here.', { exact: true }).click();
+  await page.keyboard.press('End');
+  for (let index = 1; index <= 9; index++) {
+    await page.keyboard.press('Enter');
+    await page.keyboard.insertText(`Review note ${index}`);
+  }
+  await expect(doc.getByText('Review note 9', { exact: true })).toBeVisible();
+  await expect.poll(() => frame.evaluate(element => element.scrollHeight > element.clientHeight + 40)).toBe(true);
+  const viewport = await stage.boundingBox(), grown = await frame.boundingBox();
+  expect(grown!.y).toBeGreaterThan(viewport!.y);
+  expect(grown!.y + grown!.height).toBeLessThan(viewport!.y + viewport!.height);
+  await frame.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  await expect(doc.getByText('Review note 9', { exact: true })).toBeInViewport();
+  const controls = await frame.getByRole('group', { name: 'Document controls' }).boundingBox();
+  expect(controls!.y).toBeGreaterThanOrEqual(grown!.y);
+  expect(controls!.y).toBeLessThan(grown!.y + 10);
+  await expect(stage.locator('button[data-kind="document-frame"]')).toHaveCSS('opacity', '0');
+  await page.screenshot({ path: info.outputPath('document-frame-auto-height.png'), fullPage: true });
+  const measured = await frameHeight(stage.locator('button[data-kind="document-frame"]'));
+  const svgDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download SVG' }).click();
+  const image = info.outputPath('auto-height-board.svg');
+  await (await svgDownload).saveAs(image);
+  const exportedHeight = await page.evaluate(svg => new DOMParser().parseFromString(svg, 'image/svg+xml')
+    .querySelector('g[data-kind="document-frame"] > rect')?.getAttribute('height'), await readFile(image, 'utf8'));
+  expect(Number(exportedHeight)).toBe(measured);
+
+  await doc.press('Escape');
+  await expect(tile).toBeFocused();
+  const footprint = await frameHeight(tile);
+  expect(footprint).toBeGreaterThan(await stage.evaluate(element => element.clientHeight));
+  const auto = page.getByLabel('Fit document contents');
+  await auto.uncheck();
+  await page.getByLabel('Frame height').fill('210');
+  await page.getByRole('button', { name: 'Apply frame details' }).click();
+  await expect(tile).toHaveCSS('height', '210px');
+  await tile.press('F2');
+  await expect(frame).toHaveCSS('height', '210px');
+  await doc.press('Escape');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect.poll(() => frameHeight(tile)).toBe(footprint);
+  await expect(auto).toBeChecked();
+
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download board' }).click();
+  const file = info.outputPath('auto-height-board.fountain-board.json');
+  await (await download).saveAs(file);
+  const saved = JSON.parse(await readFile(file, 'utf8'));
+  expect(saved.content.find((node: { type: string }) => node.type === 'board_document_frame').attrs)
+    .toMatchObject({ height: 260, heightMode: 'auto' });
+  await page.reload();
+  await page.getByLabel('Open a Fountain board').setInputFiles(file);
+  await expect(page.getByRole('status')).toHaveText('Board opened.');
+  await tile.press('F2');
+  await expect(doc.getByText('Review note 9', { exact: true })).toBeVisible();
+  await expect.poll(() => frameHeight(frame)).toBeGreaterThan(original + 80);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(async () => {
+    const canvas = await stage.boundingBox(), opened = await frame.boundingBox();
+    return !!canvas && !!opened && opened.x >= canvas.x && opened.x + opened.width <= canvas.x + canvas.width
+      && opened.y >= canvas.y && opened.y + opened.height <= canvas.y + canvas.height;
+  }).toBe(true);
+});
 
 test('edits a separate document in the canvas and reopens its table from a board file', async ({ page }, info) => {
   test.setTimeout(60_000);

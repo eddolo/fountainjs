@@ -482,3 +482,10 @@ its optional stylesheet also receive measured capacity increases. Standard
 editor startup still measures 176,607 B gzip. The consumer loading six
 optional entries on demand measures 183,471 B gzip, with those entries
 outside the initial import graph.
+
+Automatic document-frame sizing adds 1,392 B ESM and 1,172 B CommonJS to the
+aggregate build. The DOM entry limits rise to 20 KiB ESM and 17.5 KiB CommonJS.
+The aggregate limits increase by 1.25 and 1 KiB, respectively, and the optional
+stylesheet fits its allowance. Editor-only startup remains 176,607 B gzip.
+The consumer registering all six optional entries on demand measures
+183,479 B gzip, with those entries outside the static import graph.

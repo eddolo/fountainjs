@@ -116,8 +116,23 @@ validates it before opening either. If a bundled document differs from an
 existing document with the same ID, the import gets a new ID. Earlier board
 history can still open the previous document. A placement without its document
 shows an unavailable state. SVG and PNG show the frame tile and title.
-The canvas editor uses the frame's chosen height. Automatic frame sizing
-remains open. [Local demo host code](../examples/react-app/src/whiteboard-documents.ts)
+[Local demo host code](../examples/react-app/src/whiteboard-documents.ts)
+
+### Fit the document height
+
+Use **Fit document contents** in the frame details to grow and shrink with the
+document. The height field becomes the minimum. Long documents scroll within
+the active frame so the text remains readable. The latest measurement in that
+board view also controls the closed tile, its connector endpoints, and image
+export bounds. If the frame has yet to open in a view, it uses the saved height.
+
+Hosts can set `heightMode: 'auto'` when creating or updating a frame. The board
+measures the normal-flow content in the container passed to `mountDocument`.
+The board file stores the sizing mode and the authored minimum. View measurements stay
+local, so local or remote document edits can resize a mounted frame without
+adding board undo steps, changing its revision, or publishing font-dependent
+geometry to peers. Use `heightMode: 'fixed'` for an exact authored size. Older
+frames without a sizing mode use fixed height.
 
 ### Share a document frame
 
