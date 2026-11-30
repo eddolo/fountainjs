@@ -12,6 +12,7 @@ import {
 import { FountainComposer, useFountain, useFountainState } from 'fountainjs-editor/react';
 import { FountainComments } from 'fountainjs-editor/react/comments';
 import { createStableNodeIdsExtension } from 'fountainjs-editor/node-ids';
+import { createTemplateSlotBindings, TemplateFieldExtension } from 'fountainjs-editor/template-fields';
 import { defineStructuredAttribute, insertStructuredAttributeItems, setStructuredAttribute } from 'fountainjs-editor/structured-attributes';
 import { downloadDocumentFile } from './math-document-files';
 
@@ -108,6 +109,18 @@ const roomName = (room: DemoRoom) => room === 'launch' ? 'Launch' : 'Planning';
 const ada = { id: 'ada', name: 'Ada', color: '#6d4aff' };
 const grace = { id: 'grace', name: 'Grace', color: '#d23877' };
 
+const sharedPlanningNotes = [
+  { type: 'heading', attrs: { level: 3 }, content: [{ type: 'text', text: 'Handoff note' }] },
+  { type: 'template_slot', attrs: { key: 'planning_handoff', binding: 'release_note' }, content: [
+    { type: 'paragraph', content: [{ type: 'text', text: 'Deploy after review.' }] },
+  ] },
+  { type: 'heading', attrs: { level: 3 }, content: [{ type: 'text', text: 'Release summary' }] },
+  { type: 'template_slot', attrs: { key: 'planning_summary', binding: 'release_note' }, content: [
+    { type: 'paragraph', content: [{ type: 'text', text: 'Deploy after review.' }] },
+  ] },
+] as const;
+const planningSlots = defineExtension({ name: 'planning-slot-bindings', plugins: [createTemplateSlotBindings()] });
+
 function roomContent(room: DemoRoom) {
   return {
     type: 'doc',
@@ -127,6 +140,7 @@ function roomContent(room: DemoRoom) {
           config: { ...collaborationSettingsNode.attrs.config, title: 'Shared planning settings' },
         },
       },
+      ...(room === 'planning' ? sharedPlanningNotes : []),
     ],
   } as const;
 }
@@ -136,7 +150,7 @@ function createSession(room: DemoRoom) {
   const rightDocument = new Y.Doc();
   const awareness = new DemoAwarenessHub();
   const content = roomContent(room);
-  const seed = composeExtensions([CoreExtension, collaborationSettingsExtension, createYjsCollaborationExtension({
+  const seed = composeExtensions([CoreExtension, TemplateFieldExtension, collaborationSettingsExtension, createYjsCollaborationExtension({
     document: leftDocument, user: ada, structuredAttributes: collaborationStructuredAttributes,
   })]);
   const editor = createEditor({ schema: seed.schema, plugins: seed.plugins, content });
@@ -206,6 +220,8 @@ export default function CollaborationDemo() {
     const sessions = { launch: createSession('launch'), planning: createSession('planning') };
     const kit = (author: typeof ada | typeof grace) => composeExtensions([
       CoreExtension,
+      TemplateFieldExtension,
+      planningSlots,
       collaborationSettingsExtension,
       collaborationSettingsIds,
       createYjsCollaborationExtension(authorOptions(sessions.launch, author)),
@@ -340,7 +356,9 @@ export default function CollaborationDemo() {
           <button onClick={() => downloadDocumentFile(document, 'fountain-grace-draft.json', JSON.stringify(right.getJSON(), null, 2), 'application/json')}>Download Grace’s copy</button>
         </div> : <small aria-live="polite">{paused
           ? 'Document sync and peer cursors are paused. You can edit either copy. Resume to merge before switching rooms.'
-          : 'Try an offline merge. Pause sync, type inside a paragraph as Ada, then format or split the same paragraph as Grace. Resume to see both changes.'}</small>}
+          : activeRoom === 'planning'
+            ? 'The handoff note and release summary share one answer. Pause sync and edit either copy on each side, then resume.'
+            : 'Try an offline merge. Pause sync, type inside a paragraph as Ada, then format or split the same paragraph as Grace. Resume to see both changes.'}</small>}
       </div>
       <div className="collaboration-demo__editors">
         <article data-collaboration-editor="ada">

@@ -1098,7 +1098,9 @@ export class RetainedDocumentStore {
       const result: Segment[] = []; let current: Segment = { original, id: original, from: 0, to: length, group: pieces[0].group };
       for (const piece of pieces) {
         if (piece.group !== current.group) {
-          const cut = piece.from, id = this.nodes.create({ ...values.get(original)!, textLayout: undefined }, piece.group.parent);
+          const cut = piece.from, empty = piece.group.empty ? piece.leaf.node : undefined;
+          const id = this.nodes.create({ ...values.get(original)!, textLayout: undefined,
+            ...(empty ? { attrs: { ...empty.attrs }, marks: serializeMarks(empty) } : {}) }, piece.group.parent);
           this.text.split(current.id, id, cut - current.from); current.to = cut; result.push(current);
           current = { original, id, from: cut, to: length, group: piece.group };
         }
@@ -1151,7 +1153,12 @@ export class RetainedDocumentStore {
       if (group.preserved) continue;
       group.pieces.sort((a, b) => a.at - b.at);
       group.ids = [...new Set([...group.pieces.map(piece => piece.id!), ...group.ids])];
-      for (const id of group.ids) this.nodes.setTextLayout(id, { field: group.field, empty: group.empty });
+      for (const id of group.ids) {
+        // Empty runs have no character data to carry their formatting.
+        const previous = group.empty ? values.get(id) : undefined;
+        if (previous) this.metadataFor(id, previous, group.leaves[0].node);
+        this.nodes.setTextLayout(id, { field: group.field, empty: group.empty });
+      }
       for (const piece of group.pieces) {
         if (piece.from === piece.to) continue;
         const start = this.text.resolve(piece.start), end = this.text.resolve(piece.end);

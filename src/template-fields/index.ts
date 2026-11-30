@@ -1,7 +1,9 @@
-import { Plugin, Selection, insertNode, resolveDocumentPoint, textPointToPosition, type Editor, type Node, type HTMLParseElement } from '../core';
+import { AddMarkRangeStep, AddMarkStep, Plugin, RemoveMarkRangeStep, RemoveMarkStep, ReplaceTextRangeStep, ReplaceTextStep, Selection, Transform, insertNode, resolveDocumentPoint,
+  textPointToPosition, type Editor, type Node, type HTMLParseElement, type Step } from '../core';
 import { defineExtension } from '../extensions/extension';
 import { insertInlineAtom } from '../extensions/inline-atom';
-import { getNodeAtPath } from '../core/transaction/path';
+import { comparePaths, getNodeAtPath } from '../core/transaction/path';
+import { SplitNodeStep } from '../core/transaction/split-node-step';
 import { COLLABORATION_REMOTE_META } from '../extensions/collaboration-core';
 
 const FIELD = 'template_field';
@@ -256,6 +258,57 @@ function bindingsMatch(document: Node, identity: string): boolean {
     peers.every(({ node }) => boundBodyEquals(first.node, node, identity)));
 }
 
+const slotEditTypes = [ReplaceTextStep, ReplaceTextRangeStep, SplitNodeStep, AddMarkStep, RemoveMarkStep,
+  AddMarkRangeStep, RemoveMarkRangeStep] as const;
+type SlotEditStep = InstanceType<typeof slotEditTypes[number]>;
+
+function slotEditStep(step: Step): step is SlotEditStep {
+  return slotEditTypes.some((Type) => step instanceof Type && step.apply === Type.prototype.apply
+    && step.getMap === Type.prototype.getMap && step.getMaps === Type.prototype.getMaps);
+}
+
+function moveSlotEdit(
+  step: SlotEditStep, doc: Node, source: readonly number[], target: readonly number[], identity: string,
+): SlotEditStep | undefined {
+  const translate = (path: readonly number[]) => comparePaths(path.slice(0, source.length), source) === 0
+    ? [...target, ...path.slice(source.length)] : undefined;
+  if ('startPath' in step) {
+    const start = translate(step.startPath), end = translate(step.endPath);
+    if (!start || !end) return;
+    if (step instanceof AddMarkRangeStep) return new AddMarkRangeStep(start, step.from, end, step.to, step.mark);
+    if (step instanceof RemoveMarkRangeStep) return new RemoveMarkRangeStep(start, step.from, end, step.to, step.markType);
+    return new ReplaceTextRangeStep(start, step.from, end, step.to, step.text);
+  }
+  const path = translate(step.path);
+  if (!path) return;
+  if (step instanceof ReplaceTextStep) return new ReplaceTextStep(path, step.from, step.to, step.text);
+  if (step instanceof AddMarkStep) return new AddMarkStep(path, step.from, step.to, step.mark);
+  if (step instanceof RemoveMarkStep) return new RemoveMarkStep(path, step.from, step.to, step.markType);
+  return new SplitNodeStep(path, getNodeAtPath(doc, path), step.splitPath, step.offset,
+    step.rightShapes.map((shape) => shape.withAttrs(boundAttributes(shape, identity))));
+}
+
+function replaySlotEdits(
+  steps: readonly Step[], previous: TemplateSlot | undefined, source: TemplateSlot, target: TemplateSlot, identity: string,
+): readonly SlotEditStep[] | undefined {
+  // Preserve the source offsets and split boundaries when a peer can replay
+  // the original steps. A body replacement would erase that provenance.
+  if (!previous || comparePaths(previous.path, source.path) !== 0 || !boundBodyEquals(previous.node, target.node, identity)
+    || !steps.every(slotEditStep)) return;
+  const peer = new Transform(target.node);
+  const mirrored: SlotEditStep[] = [];
+  const root = source.path;
+  try {
+    for (const step of steps) {
+      const local = moveSlotEdit(step, peer.doc, root, [], identity);
+      if (!local) continue;
+      peer.step(local);
+      mirrored.push(local);
+    }
+  } catch { return; }
+  if (mirrored.length && boundBodyEquals(peer.doc, source.node, identity)) return mirrored;
+}
+
 /** Mirrors a changed value before filtering or adding the transaction to history. */
 export function createTemplateSlotBindings(options?: TemplateSlotBindingOptions): Plugin {
   const identityAttribute = slotIdentityAttribute(options);
@@ -264,7 +317,7 @@ export function createTemplateSlotBindings(options?: TemplateSlotBindingOptions)
       if (!transaction.docChanged || transaction.getMeta(COLLABORATION_REMOTE_META) === true) return;
       try {
         const previous = indexSlots(state.doc);
-        const updates: { path: readonly number[]; node: Node }[] = [];
+        const updates: { path: readonly number[]; node: Node; edits?: readonly SlotEditStep[] }[] = [];
         for (const group of slotGroups(transaction.doc)) {
           if (group.every(({ node }) => boundBodyEquals(group[0].node, node, identityAttribute))) continue;
           const retained = group.filter(({ key, binding }) => previous.get(key)?.binding === binding);
@@ -273,12 +326,16 @@ export function createTemplateSlotBindings(options?: TemplateSlotBindingOptions)
           if (!source || changed.some(({ node }) => !boundBodyEquals(source.node, node, identityAttribute))) return;
           for (const target of group) {
             if (boundBodyEquals(source.node, target.node, identityAttribute)) continue;
-            const previousSource = previous.get(source.key)?.node;
-            const mirrored = mirrorSlotBody(source.node, previousSource, target.node, identityAttribute);
-            updates.push({ path: target.path, node: target.node.copy(mirrored) });
+            const previousSource = previous.get(source.key);
+            const edits = replaySlotEdits(transaction.steps, previousSource, source, target, identityAttribute);
+            const node = edits ? target.node : target.node.copy(mirrorSlotBody(source.node, previousSource?.node, target.node, identityAttribute));
+            updates.push({ path: target.path, node, edits });
           }
         }
-        for (const { path, node } of updates) transaction.replaceNode(path, [node]);
+        for (const { path, node, edits } of updates) {
+          if (!edits) transaction.replaceNode(path, [node]);
+          else for (const edit of edits) transaction.step(moveSlotEdit(edit, transaction.doc, [], path, identityAttribute)!);
+        }
         return transaction;
       } catch { return; }
     },

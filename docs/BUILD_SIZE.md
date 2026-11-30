@@ -366,3 +366,11 @@ stays out of that initial load.
 Bound slot synchronization and validation add 2,690 B ESM and 2,370 B
 CommonJS to the optional entry. The editor without optional entries still
 measures 176,325 B initial JavaScript gzip.
+
+Replaying exact text, mark, and split edits in bound peers adds 1,235 B ESM and
+1,173 B CommonJS to the optional template entry. The retained Yjs repair for
+formatted empty runs adds 151 B ESM and 131 B CommonJS. Both additions are
+covered by the aggregate size budgets. The editor without optional entries
+still measures 176,325 B initial JavaScript gzip. The smoke consumer that
+configures all four optional entries for on-demand loading measured 182,300 B
+initial JavaScript gzip, up 3,756 B from the preceding build of that consumer.

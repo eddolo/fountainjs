@@ -298,6 +298,58 @@ test('merges two offline settings copies without reassigning the original card',
   await demo.screenshot({ path: info.outputPath('merged-settings-copies.png') });
 });
 
+test('merges edits to repeated Planning notes from both disconnected editors', async ({ page }, info) => {
+  await page.goto('/');
+  const demo = page.locator('#collaboration');
+  const ada = demo.getByRole('textbox', { name: 'Ada collaborative editor' });
+  const grace = demo.getByRole('textbox', { name: 'Grace collaborative editor' });
+  await demo.getByRole('button', { name: 'Switch both editors to Planning room' }).click();
+  await expect(ada).toContainText('Shared planning agenda');
+  await expect(grace).toContainText('Shared planning agenda');
+  const notes = (editor: Locator) => editor.locator('[data-template-binding="release_note"]');
+  await expect(notes(ada)).toHaveCount(2);
+  await demo.getByRole('button', { name: 'Pause document sync' }).click();
+
+  await notes(ada).first().locator('p').click();
+  await page.keyboard.press('Home');
+  for (let offset = 0; offset < 'Deploy'.length; offset++) await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('ControlOrMeta+b');
+  for (const block of await notes(ada).all()) await expect(block.locator('strong')).toHaveText('Deploy');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  for (const block of await notes(ada).all()) await expect(block.locator('p')).toHaveCount(2);
+  await notes(grace).last().locator('p').click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Approved by Grace.');
+  for (const block of await notes(grace).all()) await expect(block).toContainText('Deploy after review. Approved by Grace.');
+
+  await demo.getByRole('button', { name: 'Resume document sync' }).click();
+  for (const editor of [ada, grace]) {
+    for (const block of await notes(editor).all()) {
+      await expect(block.locator('p')).toHaveCount(2);
+      await expect(block.locator('p').first().locator('strong')).toHaveText('Deploy');
+      await expect(block.locator('p').last()).toContainText('after review. Approved by Grace.');
+    }
+  }
+  await expect(demo.getByRole('alert')).toHaveCount(0);
+  await demo.getByRole('button', { name: 'Undo Ada' }).click();
+  for (const editor of [ada, grace]) {
+    for (const block of await notes(editor).all()) {
+      await expect(block.locator('p')).toHaveCount(1);
+      await expect(block).toContainText('Deploy after review. Approved by Grace.');
+    }
+  }
+  await demo.locator('[data-collaboration-editor="ada"]').getByRole('button', { name: 'Redo' }).click();
+  for (const editor of [ada, grace]) {
+    for (const block of await notes(editor).all()) {
+      await expect(block.locator('p')).toHaveCount(2);
+      await expect(block.locator('p').first().locator('strong')).toHaveText('Deploy');
+      await expect(block.locator('p').last()).toContainText('after review. Approved by Grace.');
+    }
+  }
+  await demo.locator('.collaboration-demo__editors').screenshot({ path: info.outputPath('bound-planning-notes.png') });
+});
+
 test('copies a settings card through the real Chromium clipboard before its original', async ({ page, browserName }, info) => {
   test.skip(browserName !== 'chromium', 'This exercises Chromium’s operating-system clipboard bridge.');
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);

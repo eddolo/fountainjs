@@ -108,5 +108,12 @@ The issued-template validator checks that all peers agree when a host opens
 or saves a response. It compares content and formatting while keeping
 per-occurrence stable IDs separate. If the host uses a different identity
 attribute, pass `{ identityAttribute }` to its binding plugin, respondent
-protection, and server validator. Synchronization of concurrent writes from
-different collaborators requires its own integration qualification.
+protection, and server validator.
+
+The retained Yjs adapter has local two-peer coverage for simultaneous typing,
+scoped formatting, and paragraph splitting in different occurrences of one
+binding. The slot plugin replays those edits at their original offsets in
+each peer occurrence. Author undo keeps the other author's edits. The Planning
+room in the [collaboration demo](https://eddolo.github.io/fountainjs/#collaboration)
+shows the handoff note and release summary sharing a value across both editors.
+Other adapters and concurrent arbitrary structural replacements remain open.
