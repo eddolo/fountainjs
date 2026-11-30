@@ -7,6 +7,7 @@ import {
   EditorView,
   Selection,
   composeExtensions,
+  connectCollaboration,
   createEditor,
   deleteSelection,
   insertText,
@@ -37,6 +38,7 @@ import {
   unselectCommentThread,
   updateComment,
   type CommentAdapterResult,
+  type CommentAnchorUpgrade,
   type CommentAuthor,
   type CommentThread,
   type CommentsAdapter,
@@ -74,6 +76,68 @@ function createCommentsEditor(
 }
 
 describe('provider-independent threaded comments', () => {
+  it('upgrades an older saved range when collaboration connects and keeps unmatched ranges portable', async () => {
+    const source = new InMemoryCommentsStore();
+    const author = { id: 'ada', name: 'Ada', color: '#6553bb' };
+    const original = createCommentsEditor(source, author, 'legacy');
+    const document = new Y.Doc();
+    let opened: Editor | undefined;
+    try {
+      selectText(original, [0, 0], 0, 5);
+      const old = await createCommentThread(original, { content: 'Review Alpha.' });
+      selectText(original, [0, 0], 6, 10);
+      const stale = await createCommentThread(original, { content: 'Review Beta.' });
+      const changed = { ...stale, anchor: { ...stale.anchor, prefix: 'Other ' } };
+      const comments = new InMemoryCommentsStore([old, changed]);
+      const kit = composeExtensions([
+        CoreExtension,
+        createCommentsExtension({ adapter: () => comments.createAdapter(), user: author }),
+        createYjsCollaborationExtension({ document, user: author, autoConnect: false }),
+      ]);
+      opened = createEditor({ schema: kit.schema, plugins: kit.plugins, content: original.getJSON() });
+      expect(comments.snapshot.every(thread => !thread.anchor.relativeRange)).toBe(true);
+      expect(connectCollaboration(opened)).toBe(true);
+      const upgraded = comments.snapshot.find(thread => thread.id === old.id)!;
+      expect(upgraded.anchor.relativeRange).toBeTruthy();
+      expect(upgraded).toMatchObject({ revision: old.revision + 1, updatedAt: old.updatedAt });
+      expect(comments.snapshot.find(thread => thread.id === stale.id)).toEqual(changed);
+
+      const olderWrite = reduceCommentOperation(comments.snapshot, {
+        type: 'update-anchor', reason: 'mapped', threadId: old.id,
+        operationId: 'old-client-mapping', actor: author, at: old.updatedAt, anchor: { ...old.anchor, from: 2, to: 7 },
+      });
+      expect(olderWrite.thread).toEqual(upgraded);
+    } finally { opened?.destroy(); original.destroy(); document.destroy(); }
+  });
+
+  it('leaves a newer explicit reattachment intact when an earlier upgrade arrives', async () => {
+    const comments = new InMemoryCommentsStore();
+    const author = { id: 'ada', name: 'Ada', color: '#6553bb' };
+    const original = createCommentsEditor(comments, author, 'older');
+    const document = new Y.Doc();
+    let opened: Editor | undefined;
+    const adapter = comments.createAdapter();
+    let proposals: readonly CommentAnchorUpgrade[] = [];
+    try {
+      selectText(original, [0, 0], 0, 5);
+      const old = await createCommentThread(original, { content: 'Review this phrase.' });
+      const kit = composeExtensions([
+        CoreExtension,
+        createYjsCollaborationExtension({ document, user: author }),
+        createCommentsExtension({
+          adapter: () => ({ ...adapter, upgradeInlineAnchors: upgrades => { proposals = upgrades; } }),
+          user: author,
+        }),
+      ]);
+      opened = createEditor({ schema: kit.schema, plugins: kit.plugins, content: original.getJSON() });
+      expect(proposals).toHaveLength(1);
+      const reattached = await reattachCommentThread(original, old.id, Selection.range([0, 0], 6, [0, 0], 10));
+      expect(reattached.anchor.quote).toBe('Beta');
+      await adapter.upgradeInlineAnchors!(proposals);
+      expect(comments.snapshot[0]).toEqual(reattached);
+    } finally { opened?.destroy(); original.destroy(); document.destroy(); }
+  });
+
   it('reopens a saved shared range as orphaned after deletion and restores it on peer undo', async () => {
     const comments = new InMemoryCommentsStore();
     const document = new Y.Doc(), peer = new Y.Doc();

@@ -134,9 +134,21 @@ New inline threads in retained Yjs rooms also carry an opaque, room-scoped
 resolves it against its own copy of the room, so one author's offline split
 can merge with another author's edit inside the same comment. Older threads
 and other collaboration adapters can use the portable range and quote
-fields. Reattaching an older thread in a retained room adds the shared range.
+fields. When both connections are ready, the in-memory reference adapter
+upgrades saved inline ranges whose positions, quote, and surrounding text
+still match. Uncertain matches and point comments keep their existing
+anchors. Deliberate reattachment can give them a shared range.
 A missing range can recover its quote at the same position with
 matching surrounding text, for example after undo restores a deletion.
+
+Storage adapters can opt in with `upgradeInlineAnchors`. Deliver the
+initial thread snapshot before completing `connect`. Authorize each
+proposal and compare the saved anchor with `expected` atomically. If it
+still matches, add `relativeRange` and advance the thread revision. Keep
+the thread's content, author, and activity timestamp. Publish the
+resulting snapshot and skip any thread that changed or was removed.
+The shared reducer ignores older numeric-only mapped writes once a
+thread has a shared range. Explicit reattachment still updates the anchor.
 
 Mapped changes to portable numeric ranges are sent as `update-anchor` operations.
 When disconnected they are queued and flushed after reconnection. Transactions

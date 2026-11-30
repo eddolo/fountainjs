@@ -18,7 +18,7 @@ import {
   type Transaction,
 } from '../core';
 import { getNodeAtPath, getTextLeaves } from '../core/transaction/path';
-import { getCollaborationAdapter, type CollaborationAdapter } from '../extensions/collaboration-core';
+import { getCollaborationAdapter, getCollaborationState, type CollaborationAdapter } from '../extensions/collaboration-core';
 import { defineExtension, type FountainExtension } from '../extensions/extension';
 
 const STATE_META = 'fountain$commentsState';
@@ -140,10 +140,18 @@ export interface CommentsAdapterContext {
   setStatus(status: CommentsStatus, error?: CommentsError | string): void;
 }
 
+export interface CommentAnchorUpgrade {
+  readonly threadId: string;
+  readonly expected: CommentAnchor;
+  readonly relativeRange: string;
+}
+
 /** Storage/synchronization boundary. The backing service must enforce permissions. */
 export interface CommentsAdapter {
   connect(context: CommentsAdapterContext): void | Promise<void>;
   apply(operation: CommentOperation): CommentAdapterResult | Promise<CommentAdapterResult>;
+  /** Enrich a saved inline anchor only if it still matches expected. Publish the resulting snapshot. */
+  upgradeInlineAnchors?(upgrades: readonly CommentAnchorUpgrade[]): void | Promise<void>;
   disconnect?(): void | Promise<void>;
   destroy?(): void;
 }
@@ -461,8 +469,7 @@ function positionAtProjectionOffset(projection: FlatText, offset: number, associ
   return projection.spans.find((span) => span.flatFrom >= offset)?.from;
 }
 
-function contextForRange(document: Node, from: number, to: number): Pick<CommentAnchor, 'quote' | 'prefix' | 'suffix'> {
-  const projection = textProjection(document);
+function contextForRange(projection: FlatText, from: number, to: number): Pick<CommentAnchor, 'quote' | 'prefix' | 'suffix'> {
   const start = projectionOffset(projection, from, 1);
   const end = projectionOffset(projection, to, -1);
   return {
@@ -487,7 +494,7 @@ function nodePathForRange(document: Node, from: number, to: number, nodeType?: s
 }
 
 function attachedRangeAnchor(document: Node, type: 'inline' | 'block', from: number, to: number, path?: readonly number[]): CommentAnchor {
-  const context = contextForRange(document, from, to);
+  const context = contextForRange(textProjection(document), from, to);
   if (type === 'block' && path) {
     const node = getNodeAtPath(document, path);
     const fingerprint = JSON.stringify(node.toJSON());
@@ -521,7 +528,11 @@ export function createCommentAnchor(editor: Editor, type: CommentThreadType, sel
   const from = textPointToPosition(document, selection.path, selection.from);
   const to = textPointToPosition(document, selection.endPath, selection.to);
   const anchor = attachedRangeAnchor(document, 'inline', from, to);
-  const relativeRange = getCollaborationAdapter(editor)?.captureRelativeRange?.(document, from, to);
+  return withRelativeRange(anchor, document, getCollaborationAdapter(editor));
+}
+
+function withRelativeRange(anchor: CommentAnchor, document: Node, adapter?: CollaborationAdapter): CommentAnchor {
+  const relativeRange = adapter?.captureRelativeRange?.(document, anchor.from!, anchor.to!);
   return relativeRange && relativeRange.length <= MAX_RELATIVE_RANGE ? Object.freeze({ ...anchor, relativeRange }) : anchor;
 }
 
@@ -1077,6 +1088,24 @@ function sendMappedAnchor(runtime: CommentsRuntime, threadId: string, anchor: Co
   });
 }
 
+function upgradeSavedAnchors(runtime: CommentsRuntime): void {
+  const { adapter, editor } = runtime;
+  if (!adapter.upgradeInlineAnchors || getCollaborationState(editor)?.status !== 'connected') return;
+  const collaboration = getCollaborationAdapter(editor);
+  if (!collaboration?.captureRelativeRange) return;
+  const { doc } = editor.state, upgrades: CommentAnchorUpgrade[] = [];
+  let projection: FlatText | undefined;
+  for (const { id, anchor } of currentSnapshot(editor.state).threads) {
+    if (anchor.type !== 'inline' || anchor.status !== 'attached' || anchor.relativeRange
+      || !anchor.quote || anchor.quote.length === MAX_ANCHOR_QUOTE) continue;
+    const context = contextForRange(projection ??= textProjection(doc), anchor.from!, anchor.to!);
+    if (!sameAnchor(anchor, { ...anchor, ...context })) continue;
+    const { relativeRange } = withRelativeRange(anchor, doc, collaboration);
+    if (relativeRange) upgrades.push({ threadId: id, expected: anchor, relativeRange });
+  }
+  if (upgrades.length) contain(runtime, () => adapter.upgradeInlineAnchors!(upgrades));
+}
+
 function start(runtime: CommentsRuntime, reconnecting = false): boolean {
   if (runtime.destroyed || runtime.connected) return false;
   runtime.connected = true;
@@ -1108,6 +1137,7 @@ function start(runtime: CommentsRuntime, reconnecting = false): boolean {
         const thread = findThread(getCommentsState(runtime.editor), threadId);
         if (thread) sendMappedAnchor(runtime, threadId, anchor);
       }
+      if (current()) upgradeSavedAnchors(runtime);
     };
     if (result && typeof result.then === 'function') void result.then(finish).catch(failed);
     else finish();
@@ -1256,8 +1286,15 @@ export function createCommentsExtension(options: CommentsExtensionOptions): Foun
           connected: false,
           destroyed: false,
         };
+        let collaborationReady = getCollaborationState(editor)?.status === 'connected';
         runtime.unsubscribe = editor.subscribe((state, transaction) => {
           mappedAnchorChanges(runtime, currentSnapshot(state), transaction);
+          if (transaction.getMeta('fountain$collaborationState')) {
+            const ready = getCollaborationState(editor)?.status === 'connected';
+            const joined = ready && !collaborationReady;
+            collaborationReady = ready;
+            if (joined && runtime.connected && getCommentsState(editor)?.status === 'connected') upgradeSavedAnchors(runtime);
+          }
         });
         runtimes.set(editor, runtime);
         if (options.autoConnect !== false) start(runtime);
@@ -1327,7 +1364,10 @@ export function reduceCommentOperation(threads: readonly CommentThread[], operat
     resolvedAt: operation.resolved ? operation.at : undefined,
   }) };
   if (operation.type === 'set-archived') return { thread: bumped(thread, operation.at, { archived: operation.archived }) };
-  if (operation.type === 'update-anchor') return { thread: bumped(thread, operation.at, { anchor: operation.anchor }) };
+  if (operation.type === 'update-anchor') {
+    if (operation.reason === 'mapped' && thread.anchor.relativeRange && !operation.anchor.relativeRange) return { thread };
+    return { thread: bumped(thread, operation.at, { anchor: operation.anchor }) };
+  }
   const comment = currentComment(thread, operation.commentId);
   const existing = comment.reactions.find((reaction) => reaction.emoji === operation.emoji);
   const includes = existing?.userIds.includes(operation.actor.id) ?? false;
@@ -1363,6 +1403,10 @@ export class InMemoryCommentsStore {
     return Object.freeze([...this.threads.values()].sort((left, right) => left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id)));
   }
 
+  private publish(): void {
+    for (const listener of this.contexts) listener.replaceThreads(this.snapshot);
+  }
+
   createAdapter(): CommentsAdapter {
     let context: CommentsAdapterContext | undefined;
     return {
@@ -1375,6 +1419,20 @@ export class InMemoryCommentsStore {
         if (context) this.contexts.delete(context);
         context = undefined;
       },
+      upgradeInlineAnchors: (upgrades) => {
+        if (!context) return;
+        let changed = false;
+        for (const { threadId, expected, relativeRange } of upgrades) {
+          const thread = this.threads.get(threadId);
+          if (!thread || thread.anchor.type !== 'inline' || thread.anchor.status !== 'attached'
+            || thread.anchor.relativeRange || !sameAnchor(thread.anchor, expected)) continue;
+          const anchor = normalizeAnchor({ ...thread.anchor, relativeRange });
+          if (!anchor.relativeRange) continue;
+          this.threads.set(threadId, Object.freeze({ ...thread, anchor, revision: thread.revision + 1 }));
+          changed = true;
+        }
+        if (changed) this.publish();
+      },
       apply: (operation) => {
         const previous = this.results.get(operation.operationId);
         if (previous) return previous;
@@ -1384,7 +1442,7 @@ export class InMemoryCommentsStore {
         const immutable = Object.freeze({ ...result });
         this.results.set(operation.operationId, immutable);
         if (this.results.size > 10_000) this.results.delete(this.results.keys().next().value as string);
-        this.contexts.forEach((listener) => listener.replaceThreads(this.snapshot));
+        this.publish();
         return immutable;
       },
     };

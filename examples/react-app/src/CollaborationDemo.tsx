@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as Y from 'yjs';
 import {
-  COLLABORATION_REMOTE_META, CoreExtension, canRedoCollaboration, canUndoCollaboration, composeExtensions, createEditor,
+  COLLABORATION_REMOTE_META, CoreExtension, Selection, canRedoCollaboration, canUndoCollaboration, composeExtensions, createEditor,
   defineExtension, getCollaborationState, replaceCollaborationAdapter, selectText, toggleList, toggleMark, toggleQuote,
   type EditorState,
 } from 'fountainjs-editor';
-import { InMemoryCommentsStore, connectComments, createCommentThread, createCommentsExtension, disconnectComments, getCommentsState, replaceCommentsAdapter } from 'fountainjs-editor/comments';
+import { InMemoryCommentsStore, connectComments, createCommentAnchor, createCommentsExtension, disconnectComments, getCommentsState, replaceCommentsAdapter } from 'fountainjs-editor/comments';
 import {
   createYjsCollaborationExtension, YjsCollaborationAdapter, type YjsAwareness,
 } from 'fountainjs-editor/yjs';
@@ -140,8 +140,24 @@ function createSession(room: DemoRoom) {
     document: leftDocument, user: ada, structuredAttributes: collaborationStructuredAttributes,
   })]);
   const editor = createEditor({ schema: seed.schema, plugins: seed.plugins, content });
+  let comments: InMemoryCommentsStore;
   try {
     Y.applyUpdate(rightDocument, Y.encodeStateAsUpdate(leftDocument));
+    const createdAt = new Date().toISOString();
+    // Open a saved thread with the absolute coordinates used by older clients.
+    comments = new InMemoryCommentsStore(room === 'launch' ? [{
+      id: 'demo-thread-review',
+      anchor: { ...createCommentAnchor(editor, 'inline', Selection.range([1, 0], 0, [1, 0], 16)), relativeRange: undefined },
+      author: grace,
+      createdAt,
+      updatedAt: createdAt,
+      revision: 1,
+      resolved: false,
+      archived: false,
+      comments: [{
+        id: 'demo-comment-grace', author: grace, content: 'Could we make the provider boundary even clearer?', createdAt, reactions: [],
+      }],
+    }] : []);
   } finally {
     editor.destroy();
   }
@@ -177,7 +193,7 @@ function createSession(room: DemoRoom) {
   };
 
   return { leftDocument, rightDocument, awareness, content, settingsId: content.content[2].attrs.nodeId,
-    comments: new InMemoryCommentsStore(), connectTransport, disconnectTransport, resume };
+    comments, connectTransport, disconnectTransport, resume };
 }
 
 function authorOptions(session: ReturnType<typeof createSession>, user: typeof ada | typeof grace) {
@@ -275,18 +291,10 @@ export default function CollaborationDemo() {
     setPaused(!paused);
   };
 
-  const seededComment = useRef(false);
   const [selectionReady, setSelectionReady] = useState(false);
   useEffect(() => {
-    if (seededComment.current) return;
-    seededComment.current = true;
     selectText(right, [1, 0], 0, 16);
     setSelectionReady(true);
-    void createCommentThread(right, {
-      threadId: 'demo-thread-review',
-      commentId: 'demo-comment-grace',
-      content: 'Could we make the provider boundary even clearer?',
-    });
   }, [right]);
 
   const leftComments = getCommentsState(left);

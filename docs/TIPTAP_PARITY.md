@@ -14,9 +14,10 @@ open under PROD-04.
 [Localized toolbar and review panels](TOOLBAR.md#translate-the-supplied-toolbar).
 
 New inline threads in retained Yjs rooms keep a shared range independent
-of each editor's numeric positions. The public collaboration demo checks
-that concurrent offline typing and a paragraph split preserve the same
-highlight on both sides, through undo, redo and a room switch.
+of each editor's numeric positions. The public collaboration demo opens
+an older saved thread and upgrades its exact anchor before checking
+concurrent offline typing and a paragraph split. Both editors keep the
+same highlight through undo, redo and a room switch.
 [Shared comment anchors](COMMENTS.md#anchors-and-document-changes).
 
 ## Current programme status — 2026-11-18
