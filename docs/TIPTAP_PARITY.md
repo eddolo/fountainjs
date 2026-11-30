@@ -2374,6 +2374,14 @@ all 18 comment states passed again in the local development build based on
 formatted reply, Escape and Cancel, focus restoration, live-region markup,
 and touch target size. The 100-case publishing result belongs to `12bd48b2f6c5`.
 
+The local `80737138a891` build passed all 18 comment states again with no
+automated violations. The 390-pixel screenshots show a visible focus ring
+and italic text on the first typed reply. Emoji reaction labels still require
+manual assistive-technology verification. The same build passed the mixed
+DOCX, ODT and EPUB journey in all three engines. Each draft kept its undo
+history, and reopening the exports verified the Word comment anchor, Writer
+deletions, and EPUB chapters and chart. [Cumulative package size](BUILD_SIZE.md#cumulative-package-size-at-80737138a891).
+
 ### Whiteboard keyboard and touch controls — 2026-11-30
 
 The launch board returns focus to the rich-card dialog opener after Escape

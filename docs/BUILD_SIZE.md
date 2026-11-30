@@ -523,3 +523,22 @@ CommonJS to the aggregate build. The DOCX CommonJS entry measures
 KiB. The standard editor still measures 176,607 B gzip at startup, with
 the charts and DOCX entries outside the static graph. The consumer with
 six optional entries registered for on-demand loading measures 183,476 B gzip.
+
+## Cumulative package size at `80737138a891`
+
+The comparison uses the published `0.5.0-beta.5` package and the local build.
+Installed JavaScript follows the aggregate budget's counting rules and excludes
+the full emoji data entry. Both startup measurements use the same minified
+Vite build of `StarterKit` and `EditorView` with the main stylesheet.
+
+| Measurement | Published beta.5 | `80737138a891` | Growth |
+| --- | ---: | ---: | ---: |
+| Installed ESM runtime | 1,728,749 B | 1,975,220 B | 14.26% |
+| Installed CommonJS runtime | 1,510,936 B | 1,734,400 B | 14.79% |
+| Initial editor JavaScript, gzip | 172,209 B | 176,635 B | 2.57% |
+
+The existing budgets passed. The package smoke test verifies that DOCX, ODT,
+EPUB, template fields, charts and both whiteboard entries stay outside the
+standard editor's static import graph. A separate build that registers DOCX,
+ODT and EPUB as lazy imports starts at 178,637 B gzip and emits all three
+adapters in chunks loaded on demand. [Package smoke test](../scripts/smoke-package.mjs).
