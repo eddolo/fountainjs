@@ -1,5 +1,6 @@
 import { createEditor, EditorState, resolveDocumentPoint, Schema, selectionAtPosition, type Editor, type Mark, type MarkSpec, type Node, type NodeJSON, type SchemaSpec, type Transaction } from '../core';
 import { childOffset } from '../core/schema/child-offset';
+import { SplitNodeStep } from '../core/transaction/split-node-step';
 import { em } from '../extensions/marks/em';
 import { strike } from '../extensions/marks/strike';
 import { strong } from '../extensions/marks/strong';
@@ -174,7 +175,43 @@ function patchCardMarks(transaction: Transaction, before: Node, content: readonl
   return true;
 }
 
+function sameSplitBlock(actual: Node, expected: Node): boolean {
+  // A saved snapshot may omit an unmarked empty text node at a caret.
+  return actual.eq(expected) || actual.copy(actual.content.filter(child => !child.isText || child.nodeSize || child.marks.length)).eq(expected);
+}
+
+function patchCardSplit(transaction: Transaction, before: Node, content: readonly Node[], index: number): boolean {
+  if (content.length !== before.childCount + 1) return false;
+  let prefix = 0;
+  while (prefix < before.childCount && before.child(prefix).eq(content[prefix])) prefix++;
+  // At the end of a paragraph the left half may already match the source.
+  for (const block of [prefix, prefix - 1]) {
+    const source = before.content[block], left = content[block], right = content[block + 1];
+    if (!source || source.type.spec.paragraphFlow !== 'text' || left.type !== source.type
+      || right.type.spec.paragraphFlow !== 'text'
+      || !before.content.slice(block + 1).every((node, offset) => node.eq(content[block + offset + 2]))) continue;
+
+    const leftSize = left.nodeSize - 2;
+    let position = 0;
+    for (const [childIndex, leaf] of source.content.entries()) {
+      const offset = leftSize - position;
+      if (leaf.isText && offset >= 0 && offset <= leaf.nodeSize) {
+        const rightFirst = right.content[0];
+        const step = new SplitNodeStep([index, block], source, [childIndex], offset,
+          [right, rightFirst?.isText ? rightFirst : leaf]);
+        const updated = step.apply(transaction.doc).child(index);
+        if (sameSplitBlock(updated.child(block), left) && sameSplitBlock(updated.child(block + 1), right)) {
+          transaction.step(step);
+          return true;
+        }
+      }
+      position += leaf.nodeSize;
+    }
+  }
+  return false;
+}
+
 export function patchCardBody(transaction: Transaction, before: Node, content: readonly Node[], index: number, shared: boolean): boolean {
   return patchCardText(transaction, before, content, [index])
-    || (shared && patchCardMarks(transaction, before, content, index));
+    || (shared && (patchCardSplit(transaction, before, content, index) || patchCardMarks(transaction, before, content, index)));
 }

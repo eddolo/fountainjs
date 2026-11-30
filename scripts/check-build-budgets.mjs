@@ -679,8 +679,8 @@ const limits = Object.freeze({
   // Bound slot synchronization and validation add 2,690 bytes to the optional entry.
   // Exact mirrored text, mark, and split edits add 1,235 bytes to that entry.
   // Retained formatting metadata for empty split runs adds another 151 bytes.
-  // Shared whiteboard formatting raises the measured ESM total to 1,947,404 bytes.
-  'all ESM runtime code': 1901.875 * kibibyte,
+  // Shared whiteboard paragraph splits bring the measured ESM total to 1,948,170 bytes.
+  'all ESM runtime code': 1902.625 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -867,8 +867,8 @@ const limits = Object.freeze({
   // Bound slot synchronization and validation add 2,370 bytes to the optional entry.
   // Exact mirrored text, mark, and split edits add 1,173 bytes to that entry.
   // Retained formatting metadata for empty split runs adds another 131 bytes.
-  // Shared whiteboard formatting raises the measured CommonJS total to 1,710,033 bytes.
-  'all CommonJS runtime code': 1670.0625 * kibibyte,
+  // Shared whiteboard paragraph splits bring the measured CommonJS total to 1,710,670 bytes.
+  'all CommonJS runtime code': 1670.6875 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

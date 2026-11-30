@@ -88,6 +88,11 @@ Both edits appear in each board. Undo in one session removes that user's
 edit. The demo exchanges Yjs updates in the browser and keeps an unsaved draft
 available when the other session changes the shared note.
 
+To check paragraph splitting, pause sync and press Enter after “Check” in
+Ada's note. Add “launch” before “dates” in Grace's note. Save both and resume.
+The new text appears in the second paragraph. Ada can undo the break while
+keeping Grace's text.
+
 ```ts
 import { createWhiteboard, exportWhiteboardJSON, parseWhiteboard } from 'fountainjs-editor/whiteboard';
 import { YjsCollaborationAdapter } from 'fountainjs-editor/yjs';
@@ -115,11 +120,13 @@ and make the connector visible again.
 [Provider contract](COLLABORATION.md#attach-a-network-provider)
 
 Use a card's structured `body` for concurrent text edits. The verified merge
-preserves separate text edits and changes to formatting when the card's
-block structure stays the same. Apply formatting and typing in separate saves
-to preserve their granular operations. Plain labels use a single attribute.
-Concurrent edits to the same card structure, duplicate IDs supplied by a
-host, and merges that exceed board quotas require separate qualification.
+preserves separate text edits, a formatting change alongside another
+author's typing, and a single paragraph split alongside another author's
+typing. Save text, formatting, and paragraph splits as separate edits to
+preserve their granular operations. Plain labels use a single attribute.
+Concurrent joins, combined structural edits in one save, duplicate IDs
+supplied by a host, and merges that exceed board quotas require separate
+qualification.
 
 ## Drawing
 

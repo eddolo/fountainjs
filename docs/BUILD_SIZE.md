@@ -452,3 +452,8 @@ CommonJS to the aggregate build. The aggregate allowances increase by
 1 KiB and 0.9375 KiB. Standard editor startup remains 176,362 B gzip, and
 the setup with all six optional entries registered on demand measures
 183,155 B gzip.
+
+Paragraph splits on shared whiteboards add 766 B ESM and 637 B CommonJS
+to the aggregate build. The aggregate allowances increase by 0.75 KiB and
+0.625 KiB. Standard editor startup remains 176,362 B gzip. With all six
+optional entries registered on demand, startup measures 183,139 B gzip.

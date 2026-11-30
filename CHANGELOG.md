@@ -9,6 +9,7 @@
 - Download the entire whiteboard as SVG or PNG, including cards, formatted labels, connectors, ink, and embedded images outside the current viewport.
 - Add optional Yjs collaboration for whiteboards, with author-specific undo, offline edits to separate text ranges, and portable snapshots of the visible board.
 - Preserve a peer's typing when formatting the same shared whiteboard card, with independent undo for text and formatting.
+- Preserve offline typing when a peer splits a paragraph on the same shared whiteboard card. Undoing the split keeps the other author's text.
 
 - Preserve exact text, formatting and split positions when mirroring edits across bound slots so retained Yjs can merge those edits and keep author-local undo.
 - Preserve formatting on empty text runs created by retained Yjs paragraph splits at marked boundaries.
