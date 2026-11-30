@@ -56,6 +56,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: fileURLToPath(new URL('./examples/react-app/index.html', import.meta.url)),
+        bookStudio: fileURLToPath(new URL('./examples/react-app/book-studio.html', import.meta.url)),
         developers: fileURLToPath(new URL('./examples/react-app/developers.html', import.meta.url)),
         demos: fileURLToPath(new URL('./examples/react-app/demos.html', import.meta.url)),
         conversionLab: fileURLToPath(new URL('./examples/react-app/conversion-lab.html', import.meta.url)),

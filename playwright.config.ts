@@ -35,6 +35,7 @@ patchWindowsFirefoxSxsManifest();
 
 const port = 4173;
 const desktopTests = [
+  '**/book-studio.spec.ts',
   '**/whiteboard.spec.ts', '**/whiteboard-collaboration.spec.ts', '**/whiteboard-room.spec.ts',
   '**/editor.spec.ts', '**/collaboration-demo.spec.ts', '**/comment-provider.spec.ts',
   '**/inline-image-loading.spec.ts',

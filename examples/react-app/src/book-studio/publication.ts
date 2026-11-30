@@ -1,0 +1,172 @@
+import { HTMLExporter, Schema, StarterKit, composeExtensions } from 'fountainjs-editor';
+import type { NodeJSON } from 'fountainjs-editor';
+import { inReadingOrder, schema, type Book } from './project';
+
+const textBlock = (type: string, text: string): NodeJSON => ({
+  type,
+  ...(type === 'heading' ? { attrs: { level: 1 } } : {}),
+  content: [{ type: 'text', text }],
+});
+function parts(book: Book) {
+  return [
+    { title: 'Title page', content: [textBlock('heading', book.title), textBlock('paragraph', book.author)] },
+    ...inReadingOrder(book).map((s) => ({
+      title: s.title,
+      content: [textBlock('heading', s.title), ...(s.body.content ?? [])],
+    })),
+  ];
+}
+export function validatePublication(book: Book) {
+  if (!book.title.trim() || !book.author.trim())
+    throw Error('Enter a book title and author under Book details before exporting.');
+  try {
+    if (!Intl.getCanonicalLocales(book.language).length) throw Error();
+  } catch {
+    throw Error('Enter a valid publication language, such as en or it.');
+  }
+  if (book.sections.some((s) => !s.title.trim()))
+    throw Error('Give every section a title for the table of contents.');
+}
+const escape = (s: string) =>
+  s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+export function previewHTML(book: Book) {
+  const sections = inReadingOrder(book);
+  const toc =
+    '<nav aria-label="Contents"><h2>Contents</h2><ol>' +
+    sections.map((s, i) => '<li><a href="#section-' + i + '">' + escape(s.title) + '</a></li>').join('') +
+    '</ol></nav>';
+  const body = sections
+    .map(
+      (s, i) =>
+        '<section id="section-' +
+        i +
+        '"><h1>' +
+        escape(s.title) +
+        '</h1>' +
+        HTMLExporter.export(schema.nodeFromJSON(s.body), { document: false }) +
+        '</section>'
+    )
+    .join('');
+  return (
+    '<!DOCTYPE html><html lang="' +
+    escape(book.language) +
+    '"><head><meta charset="utf-8"><title>' +
+    escape(book.title) +
+    '</title><style>@page{size:auto;margin:22mm}*{box-sizing:border-box}body{max-width:42em;margin:0 auto;padding:8%;font:17px/1.7 Georgia,serif;color:#202822;overflow-wrap:anywhere}header,section,nav{padding:2em 0;border-bottom:1px solid #ddd}h1{font-size:2.2em;line-height:1.15}h2{line-height:1.3}img{max-width:100%;height:auto}table{border-collapse:collapse;width:100%}td,th{border:1px solid #aaa;padding:.4em}pre{white-space:pre-wrap}a{color:#245947}@media print{body{max-width:none;margin:0;padding:0}nav,section{break-before:page}header,section,nav{border:0}h1,h2,h3{break-after:avoid}img,tr{break-inside:avoid}}</style></head><body><header><h1>' +
+    escape(book.title) +
+    '</h1><p>' +
+    escape(book.author) +
+    '</p></header>' +
+    toc +
+    body +
+    '</body></html>'
+  );
+}
+export async function publication(book: Book, kind: 'epub' | 'docx') {
+  validatePublication(book);
+  const sections = parts(book);
+  if (kind === 'docx') {
+    const { exportDOCX } = await import('fountainjs-editor/docx');
+    const wordParts = [
+      sections[0],
+      {
+        title: 'Contents',
+        content: [
+          textBlock('heading', 'Contents'),
+          ...sections.slice(1).map((s) => textBlock('paragraph', s.title)),
+        ],
+      },
+      ...sections.slice(1),
+    ];
+    const doc = schema.nodeFromJSON({
+      type: 'doc',
+      content: wordParts.flatMap((s, index) =>
+        s.content.map((node, position) =>
+          position === 0
+            ? { ...node, attrs: { ...node.attrs, layout: {
+                unit: 'pt', fontFamily: 'Georgia', fontSize: 26, pageBreakBefore: index > 0,
+              } } }
+            : node
+        )
+      ),
+    });
+    const result = exportDOCX(doc, {
+      title: book.title,
+      creator: book.author,
+      description: book.description,
+      page: 'a4',
+    });
+    return {
+      blob: new Blob([Uint8Array.from(result.bytes)], {
+        type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      }),
+      warnings: result.report.issues
+        .filter((issue) => issue.code !== 'page-settings-defaulted')
+        .map((issue) => issue.message),
+    };
+  }
+  const { EPUBChapterExtension, exportEPUB } = await import('fountainjs-editor/epub');
+  const { strFromU8, strToU8, unzipSync, zipSync } = await import('fflate');
+  const kit = composeExtensions([...StarterKit.extensions, EPUBChapterExtension]);
+  const bookSchema = new Schema(kit.schema);
+  const doc = bookSchema.nodeFromJSON({
+    type: 'doc',
+    content: sections.map((s) => ({
+      type: 'epub_chapter',
+      attrs: { title: s.title },
+      content: s.content,
+    })),
+  });
+  const result = exportEPUB(doc, {
+    title: book.title,
+    language: book.language,
+    identifier: 'urn:uuid:' + (book.publicationId ?? book.id),
+  });
+  const files = unzipSync(result.bytes);
+  const parse = (name: string) => new DOMParser().parseFromString(strFromU8(files[name]), 'application/xml');
+  const opf = parse('EPUB/package.opf');
+  const metadata = opf.getElementsByTagName('metadata')[0];
+  for (const [tag, value] of [
+    ['creator', book.author],
+    ['description', book.description],
+  ]) {
+    if (!value.trim()) continue;
+    const element = opf.createElementNS('http://purl.org/dc/elements/1.1/', 'dc:' + tag);
+    element.textContent = value;
+    metadata.append(element);
+  }
+  const spine = opf.getElementsByTagName('spine')[0];
+  const chapters = Array.from(spine.children);
+  if (chapters.length !== sections.length)
+    throw Error('The EPUB reading order does not match this manuscript.');
+  const navRef = opf.createElementNS(spine.namespaceURI, 'itemref');
+  navRef.setAttribute('idref', 'nav');
+  chapters[0].after(navRef);
+  const nav = parse('EPUB/nav.xhtml');
+  const list = nav.getElementsByTagName('ol')[0];
+  list.replaceChildren();
+  sections.forEach((s, i) => {
+    const manifestId = chapters[i].getAttribute('idref');
+    const file = Array.from(opf.getElementsByTagName('item'))
+      .find((item) => item.getAttribute('id') === manifestId)
+      ?.getAttribute('href');
+    if (!file) throw Error('A chapter is missing from the EPUB manifest.');
+    const li = nav.createElementNS(list.namespaceURI, 'li'),
+      a = nav.createElementNS(list.namespaceURI, 'a');
+    a.setAttribute('href', file);
+    a.textContent = s.title;
+    li.append(a);
+    list.append(li);
+  });
+  const serialize = (document: Document) => strToU8(new XMLSerializer().serializeToString(document));
+  files['EPUB/package.opf'] = serialize(opf);
+  files['EPUB/nav.xhtml'] = serialize(nav);
+  const { mimetype, ...entries } = files;
+  const bytes = zipSync({ mimetype: [mimetype, { level: 0 }], ...entries }, { level: 6 });
+  return {
+    blob: new Blob([Uint8Array.from(bytes)], { type: 'application/epub+zip' }),
+    warnings: result.issues
+      .filter((issue) => issue.code !== 'epub-reflowable-export')
+      .map((issue) => issue.message),
+  };
+}

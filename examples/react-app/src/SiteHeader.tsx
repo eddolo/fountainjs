@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { SitePageLink } from './SitePageLink';
 import './site-header.css';
 
-const pages = { Home: '', Demos: 'demos.html', Workflows: 'workflows.html', Developers: 'developers.html' } as const;
+const pages = { Home: '', 'Book Studio': 'book-studio.html', Demos: 'demos.html', Workflows: 'workflows.html', Developers: 'developers.html' } as const;
 const sections = [
   ['what', 'What it is'], ['open-source', 'Open source'], ['playground', 'Live demo'],
   ['collaboration', 'Collaboration'], ['review', 'Review'], ['versions', 'Versions'],
