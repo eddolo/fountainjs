@@ -469,3 +469,9 @@ add 4,169 B ESM and 3,536 B CommonJS to the aggregate build. The aggregate
 allowances increase by 4.125 KiB and 3.5 KiB. Standard editor startup measures
 176,607 B gzip, up 75 B. With all six optional entries registered on demand,
 startup measures 183,475 B gzip.
+
+Admitted board sessions and scoped retained-checkpoint merges add 696 B ESM
+and 655 B CommonJS to the aggregate build. Both aggregate limits rise by
+0.75 KiB. The standard editor still measures 176,607 B of initial JavaScript
+gzip. The consumer loading six optional entries on demand measures 183,476 B
+gzip, up 1 B. All six entries still stay outside its static import graph.

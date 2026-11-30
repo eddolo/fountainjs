@@ -1,4 +1,4 @@
-import { createEditor, freezeAttributes, type Editor, type Node, type NodeJSON, type Plugin, type SchemaSpec, type Transaction } from '../core';
+import { createEditor, EditorState, freezeAttributes, Schema, type Editor, type Node, type NodeJSON, type Plugin, type SchemaSpec, type Transaction } from '../core';
 import { canRedo, canUndo, historyPlugin, redo, undo } from '../extensions/plugins/history';
 import { createCoreCollaborationExtension, type CollaborationExtensionOptions } from '../extensions/collaboration-core';
 import { cardBodyMarks, cardBodyNodes, patchCardBody, patchCardDraft, plainCardText, readCardBody } from './body';
@@ -137,6 +137,11 @@ const schema: SchemaSpec = {
 const sharedRoot = { ...schema.nodes.whiteboard, validate: (doc: Node) => validateBoard(doc, true) };
 const sharedSchema: SchemaSpec = { ...schema, nodes: { ...schema.nodes, whiteboard: sharedRoot } };
 
+/** Shared schema for validating and admitting native board checkpoints. */
+export function createSharedWhiteboardSchema(): Schema {
+  return new Schema(sharedSchema);
+}
+
 function validPointCoordinate(value: unknown): boolean {
   return Number.isInteger(value) && coordinate.validate(value);
 }
@@ -235,11 +240,20 @@ export function parseWhiteboard(source: string): readonly WhiteboardItem[] {
 /** Opens a board with standard Fountain transactions and local undo history. */
 export function createWhiteboard(options: {
   items?: readonly WhiteboardItem[];
+  /** The admitted room's base document, using createSharedWhiteboardSchema. */
+  document?: Node;
   editable?: boolean;
   plugins?: readonly Plugin[];
   collaboration?: CollaborationExtensionOptions;
 } = {}): Editor {
-  const { items = [], editable, plugins = [], collaboration } = options;
+  const { items = [], document, editable, plugins = [], collaboration } = options;
+  if (document && (!collaboration || options.items !== undefined || document.type.spec !== sharedRoot)) {
+    throw new TypeError('Use an admitted shared board document with collaboration and no seed items.');
+  }
+  const sharedPlugins = collaboration ? createCoreCollaborationExtension(collaboration).plugins ?? [] : [];
+  if (document) return createEditor({ schema: sharedSchema, editable,
+    state: EditorState.create({ schema: document.type.schema, doc: document, plugins: [...plugins, ...sharedPlugins] }),
+  });
   const content = boardJSON(items);
   if (!collaboration) return createEditor({ schema, content, editable, plugins: [historyPlugin, ...plugins] });
   const endpoints = new Set(items.filter(item => item.kind !== 'stroke' && item.kind !== 'connector').map(item => item.id));
@@ -247,7 +261,7 @@ export function createWhiteboard(options: {
     throw new TypeError('A seed connector requires both endpoints.');
   }
   return createEditor({ schema: sharedSchema, content, editable,
-    plugins: [...plugins, ...(createCoreCollaborationExtension(collaboration).plugins ?? [])] });
+    plugins: [...plugins, ...sharedPlugins] });
 }
 
 function edit(editor: Editor, apply: (transaction: Transaction) => void): boolean {

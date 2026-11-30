@@ -134,6 +134,12 @@ const collaboration = room.createExtension({
 // Compose with the same schema extensions and mount room.baseDocument.toJSON().
 ```
 
+A retained HTTP provider can pass a fenced checkpoint to
+`room.mergeRetainedCheckpoint(checkpoint, signal)`. The room validates the
+checkpoint and stages the merge before applying it to the live Yjs document.
+Local updates remain in the merge. The provider still owns revision ordering,
+retry, and write acknowledgements.
+
 The `api` methods and provider are application code. Existing initialized retained
 documents remain usable with a host-managed provider, but the host must ensure
 its native identity matches the remote room. Preseeding an unrelated local

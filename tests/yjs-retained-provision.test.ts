@@ -76,6 +76,30 @@ it('opens a newly provisioned retained room at the newer bound revision', async 
   expect(bound.fragment).toBeUndefined();
 });
 
+it('merges a bound retained checkpoint, preserving bytes on abort or a different room identity', async () => {
+  const pair = await fixture();
+  const bound = await openYjsRoom({
+    expected: { key }, schema: pair.schema, schemaVersion: version,
+    open: async protocols => (await pair.room.openForEditing({ protocols, loadCheckpoint: () => pair.checkpoint })).admission,
+    admit: offer => pair.room.admit(offer),
+  });
+  cleanups.push(() => bound.document.destroy());
+  const before = Y.encodeStateAsUpdate(bound.document);
+  const other = seed('Different native room');
+  await expect(bound.mergeRetainedCheckpoint(await captureRetainedCheckpoint(other.document, pair.schema, version))).rejects.toThrow();
+  expect(Y.encodeStateAsUpdate(bound.document)).toEqual(before);
+
+  pair.editor.dispatch(pair.editor.createTransaction().insertText([0, 0], 0, 'New: '));
+  const advanced = await captureRetainedCheckpoint(pair.document, pair.schema, version);
+  const pending = new AbortController();
+  const merge = bound.mergeRetainedCheckpoint(advanced, pending.signal);
+  pending.abort();
+  await expect(merge).rejects.toMatchObject({ name: 'AbortError' });
+  expect(Y.encodeStateAsUpdate(bound.document)).toEqual(before);
+  await bound.mergeRetainedCheckpoint(advanced);
+  expect(Y.encodeStateAsUpdate(bound.document)).toEqual(advanced.update);
+});
+
 it.each(['retained', 'legacy'] as const)('switches a mounted editor to a verified %s room and isolates author history', async protocol => {
   const pair = await fixture();
   await pair.room.initialize(pair.checkpoint);

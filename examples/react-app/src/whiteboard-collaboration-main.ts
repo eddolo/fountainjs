@@ -1,67 +1,62 @@
+/// <reference types="vite/client" />
 import { EditorView, isMarkActive, toggleMark } from 'fountainjs-editor';
-import { selectionAtPosition, type Editor, type Node, type NodeJSON } from 'fountainjs-editor/core';
+import { selectionAtPosition, type Editor, type Node } from 'fountainjs-editor/core';
 import {
   canRedoWhiteboard, canUndoWhiteboard, createWhiteboard, createWhiteboardCardEditor, redoWhiteboard,
   saveWhiteboardCardDraft, undoWhiteboard, whiteboardItems, type WhiteboardItem,
 } from 'fountainjs-editor/whiteboard';
+import { boardUsers as users, launchBoard, launchNote, launchNoteId as noteId, type BoardUser } from '../../backends/whiteboard-room-sample';
 import { mountWhiteboard } from 'fountainjs-editor/whiteboard/dom';
 import { YjsCollaborationAdapter } from 'fountainjs-editor/yjs';
 import * as Y from 'yjs';
 import 'fountainjs-editor/whiteboard/styles.css';
 import './whiteboard.css';
 
-const noteId = 'launch-note';
-const launchNote = 'Check the dates.';
-const noteBody = (text: string): NodeJSON => ({ type: 'doc', content: [
-  { type: 'paragraph', content: [{ type: 'text', text }] },
-] });
-const seed: readonly WhiteboardItem[] = [
-  { kind: 'note', id: noteId, x: 18, y: 20, width: 190, height: 128, color: 'sun', text: launchNote, body: noteBody(launchNote) },
-  { kind: 'rectangle', id: 'review', x: 248, y: 90, width: 158, height: 87, color: 'mint', text: 'Review before launch' },
-  { kind: 'connector', id: 'handoff', from: noteId, to: 'review' },
-];
-
-const users = [{ id: 'ada', name: 'Ada', color: '#5c41c8' }, { id: 'grace', name: 'Grace', color: '#087560' }] as const;
-function createPeer(document: Y.Doc, user: (typeof users)[number], items?: readonly WhiteboardItem[]) {
+function createPeer(document: Y.Doc, user: BoardUser, items?: readonly WhiteboardItem[]) {
   return createWhiteboard({
     items,
     collaboration: { adapter: () => new YjsCollaborationAdapter({ document, user, captureTimeout: 0 }) },
   });
 }
 
-const first = new Y.Doc();
-const second = new Y.Doc();
-const ada = createPeer(first, users[0], seed);
-Y.applyUpdate(second, Y.encodeStateAsUpdate(first));
-const grace = createPeer(second, users[1]);
-
-let paused = false;
-const relay = Symbol('local relay');
-function forward(from: Y.Doc, to: Y.Doc) {
-  from.on('update', (update, origin) => {
-    if (!paused && origin !== relay) Y.applyUpdate(to, update, relay);
-  });
-}
-forward(first, second);
-forward(second, first);
-
 const sync = document.querySelector<HTMLButtonElement>('#board-sync')!;
 const status = document.querySelector('#sync-state')!;
-sync.addEventListener('click', () => {
-  paused = !paused;
-  if (!paused) {
-    const forAda = Y.encodeStateAsUpdate(second, Y.encodeStateVector(first));
-    const forGrace = Y.encodeStateAsUpdate(first, Y.encodeStateVector(second));
-    Y.applyUpdate(first, forAda, relay);
-    Y.applyUpdate(second, forGrace, relay);
+function startLocal() {
+  const first = new Y.Doc();
+  const second = new Y.Doc();
+  const ada = createPeer(first, users[0], launchBoard);
+  Y.applyUpdate(second, Y.encodeStateAsUpdate(first));
+  const grace = createPeer(second, users[1]);
+
+  let paused = false;
+  const relay = Symbol('local relay');
+  function forward(from: Y.Doc, to: Y.Doc) {
+    from.on('update', (update, origin) => {
+      if (!paused && origin !== relay) Y.applyUpdate(to, update, relay);
+    });
   }
-  sync.textContent = paused ? 'Resume sync' : 'Pause sync';
-  status.textContent = paused ? 'Sync paused. Each session can still edit.' : 'Syncing between two local sessions.';
-});
+  forward(first, second);
+  forward(second, first);
+  sync.addEventListener('click', () => {
+    paused = !paused;
+    if (!paused) {
+      const forAda = Y.encodeStateAsUpdate(second, Y.encodeStateVector(first));
+      const forGrace = Y.encodeStateAsUpdate(first, Y.encodeStateVector(second));
+      Y.applyUpdate(first, forAda, relay);
+      Y.applyUpdate(second, forGrace, relay);
+    }
+    sync.textContent = paused ? 'Resume sync' : 'Pause sync';
+    status.textContent = paused ? 'Sync paused. Each session can still edit.' : 'Syncing between two local sessions.';
+  });
+  const adaView = mountPeer(ada, users[0]);
+  const graceView = mountPeer(grace, users[1]);
+  adaView.fit();
+  graceView.fit();
+}
 
 const panels = document.querySelector('#board-peers')!;
 const template = document.querySelector<HTMLTemplateElement>('#board-peer')!;
-function mountPeer(editor: Editor, user: (typeof users)[number]) {
+function mountPeer(editor: Editor, user: BoardUser) {
   const pane = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
   const heading = pane.querySelector('h2')!;
   const stage = pane.querySelector<HTMLElement>('.board-peer-stage')!;
@@ -111,12 +106,13 @@ function mountPeer(editor: Editor, user: (typeof users)[number]) {
     undo.disabled = !canUndoWhiteboard(editor);
     redo.disabled = !canRedoWhiteboard(editor);
     const current = sharedNote();
-    save.disabled = !current;
-    draft.setEditable(Boolean(current));
+    const canEdit = Boolean(current) && editor.editable;
+    save.disabled = !canEdit;
+    draft.setEditable(canEdit);
     if (current && draft.state.doc.eq(baseline) && !current.eq(baseline)) load(current);
     reset.hidden = !current || draft.state.doc.eq(baseline) || current.eq(baseline);
     for (const button of marks) {
-      button.disabled = !current;
+      button.disabled = !canEdit;
       button.setAttribute('aria-pressed', String(isMarkActive(draft, button.dataset.noteMark!)));
     }
   }
@@ -133,20 +129,38 @@ function mountPeer(editor: Editor, user: (typeof users)[number]) {
   form.addEventListener('submit', event => {
     event.preventDefault();
     const current = sharedNote();
-    if (!current) return;
+    if (!current || !editor.editable) return;
     if (!current.eq(baseline)) {
       message.textContent = 'The shared note changed while you were editing. Your draft is still here.';
     } else if (draft.state.doc.eq(baseline) || saveWhiteboardCardDraft(editor, noteId, draft)) {
       load(sharedNote()!);
-      message.textContent = 'Note saved.';
+      message.textContent = 'Note saved to this board.';
     } else message.textContent = 'The note could not be saved.';
     refresh();
   });
+  const current = sharedNote();
+  if (current && !current.eq(baseline)) load(current);
   refresh();
   return view;
 }
 
-const adaView = mountPeer(ada, users[0]);
-const graceView = mountPeer(grace, users[1]);
-adaView.fit();
-graceView.fit();
+const roomPort = import.meta.env.DEV && location.hostname === '127.0.0.1'
+  ? Number(new URLSearchParams(location.search).get('roomPort')) : 0;
+if (import.meta.env.DEV && Number.isInteger(roomPort) && roomPort > 0 && roomPort <= 65_535) {
+  sync.hidden = true;
+  status.textContent = 'Opening the local room…';
+  document.querySelector('.board-intro > p')!.textContent =
+    'This board is shared across browser sessions. Changes reach the local room server when connected.';
+  void import('./whiteboard-room-client').then(async ({ openWhiteboardRoom }) => {
+    const token = sessionStorage.getItem('fountain-whiteboard-room-token');
+    if (!token) throw new Error('This browser has no room access.');
+    const { editor, user, dispose } = await openWhiteboardRoom(roomPort, token, (state, snapshot) => {
+      if (status.textContent !== state) status.textContent = state;
+      if (snapshot) status.setAttribute('data-revision', String(snapshot.revision));
+    });
+    mountPeer(editor, user).fit();
+    if (!editor.editable) document.querySelector('#shared-board-help')!.textContent =
+      'You can read the shared note and use Fit board to adjust the canvas.';
+    window.addEventListener('pagehide', event => { if (!event.persisted) dispose(); });
+  }).catch((error: unknown) => { status.textContent = (error as Error).message; });
+} else startLocal();

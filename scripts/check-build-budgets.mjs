@@ -680,7 +680,8 @@ const limits = Object.freeze({
   // Exact mirrored text, mark, and split edits add 1,235 bytes to that entry.
   // Retained formatting metadata for empty split runs adds another 151 bytes.
   // Exact card draft saves and retained join routing total 1,953,860 ESM bytes.
-  'all ESM runtime code': 1908.25 * kibibyte,
+  // Admitted boards and scoped retained merges total 1,954,556 ESM bytes.
+  'all ESM runtime code': 1909 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -868,7 +869,8 @@ const limits = Object.freeze({
   // Exact mirrored text, mark, and split edits add 1,173 bytes to that entry.
   // Retained formatting metadata for empty split runs adds another 131 bytes.
   // Exact card draft saves and retained join routing total 1,715,561 CommonJS bytes.
-  'all CommonJS runtime code': 1675.5 * kibibyte,
+  // Admitted boards and scoped retained merges total 1,716,216 CommonJS bytes.
+  'all CommonJS runtime code': 1676.25 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

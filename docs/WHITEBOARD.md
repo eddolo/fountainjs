@@ -116,15 +116,28 @@ const board = createWhiteboard({
 const saved = JSON.stringify(exportWhiteboardJSON(board.state.doc));
 ```
 
-Seed the room once. For a joining session, load the native Yjs state before
-creating its editor. Use the same board schema in every session. Your
-application provides transport, membership permissions and persistence.
-Use the room admission contract when attaching a provider. The editable
+Seed the room once. For joining sessions, pass `createSharedWhiteboardSchema()`
+and the host's schema version to `openYjsRoom`. Create the board with
+`document: room.baseDocument` and use `room.createAdapter` to attach the
+provider. The provider can pass verified room updates to
+`room.mergeRetainedCheckpoint`. Use the same schema version on the authority
+and all clients. Your application provides transport, membership permissions
+and persistence. The editable
 JSON snapshot is suitable for a new room, and `openWhiteboard` refuses to
 replace the state of an active shared board. A connector that lost an endpoint
 during a merge is omitted from the view and file. Undo can restore the endpoint
 and make the connector visible again.
 [Provider contract](COLLABORATION.md#attach-a-network-provider)
+
+The [loopback room example](../examples/backends/whiteboard-room-server.ts)
+uses HTTP and SQLite. Its [browser journey](../tests/browser/whiteboard-room.spec.ts)
+opens separate author and reader sessions, interrupts one author's connection,
+reopens the room server on the same database, and checks that pending and saved
+edits merge. It also verifies author-local undo and server-side write refusal
+for the reader. Reproduce with `pnpm exec playwright test --workers=1 whiteboard-room.spec.ts`.
+This uses the development site's shared-board page. Its token-based membership
+and database are supplied by the test fixture. Hosted deployment and offline
+edits across a browser reload remain unverified.
 
 Use a card's structured `body` for concurrent text edits. The verified merge
 preserves separate text edits, a formatting change alongside another

@@ -10,6 +10,7 @@ import { RetainedYjsCollaborationAdapter } from './retained-adapter';
 import { checkpointWire, restoreRetainedCheckpoint, type RetainedCheckpoint } from './retained-checkpoint';
 import { admittedRoomRootChanged, admittedRoomRoots } from './admitted-room-root';
 import { projectRetainedRoomAttributes, roomStructuredMapName } from './structured-attributes';
+import { prepareRetainedAdmission } from './retained-admission';
 
 export { captureLegacyCheckpoint, type LegacyCheckpoint, type LegacyProjectionOptions } from './legacy-checkpoint';
 export { captureRetainedCheckpoint, type RetainedCheckpoint } from './retained-checkpoint';
@@ -42,6 +43,8 @@ export interface BoundYjsRoom {
   createExtension(options: BoundYjsExtensionOptions): FountainExtension;
   /** Build an adapter for replacement in a mounted editor using the same schema. */
   createAdapter(options: Omit<BoundYjsExtensionOptions, 'autoConnect'>): CollaborationAdapter;
+  /** Validate and merge a retained checkpoint from this room without dropping local updates. */
+  mergeRetainedCheckpoint(checkpoint: RetainedCheckpoint, signal?: AbortSignal): Promise<void>;
 }
 
 /** Prepare an isolated document before constructing an editor or provider.
@@ -109,6 +112,14 @@ export async function openYjsRoom(options: YjsRoomOptions): Promise<BoundYjsRoom
       createAdapter(options: Omit<BoundYjsExtensionOptions, 'autoConnect'>) {
         if (admittedRoomRootChanged(fragment)) throw new Error('The admitted room root changed.');
         return makeAdapter(options);
+      },
+      async mergeRetainedCheckpoint(checkpoint: RetainedCheckpoint, signal?: AbortSignal) {
+        signal?.throwIfAborted();
+        if (legacy || admittedRoomRootChanged(fragment)) throw new Error('Expected the original retained room.');
+        const candidate = await prepareRetainedAdmission(document, checkpoint, schema, schemaVersion, lease.room, legacyProjection.structuredAttributes);
+        if (candidate.identity !== lease.identity) throw new Error('Checkpoint belongs to a different retained room.');
+        signal?.throwIfAborted();
+        candidate.install(bind);
       },
     });
   };
