@@ -2812,6 +2812,12 @@ function blockXML(node: FountainNode, context: ExportContext, path: readonly num
       if (node.attrs.kind === 'pie' && (node.attrs.categoryAxisTitle || node.attrs.valueAxisTitle)) {
         context.issues.push({ code: 'chart-axis-titles-omitted', severity: 'warning', path, message: 'A Word pie chart has no axes. Fountain JSON and HTML retain the axis titles for switching back.' });
       }
+      const annotations = node.attrs.annotations as readonly { kind: string }[] | undefined;
+      if (annotations?.length && (node.attrs.kind === 'bar' || node.attrs.kind === 'pie' || annotations.some(item => item.kind === 'band'))) {
+        context.issues.push({ code: 'chart-annotation-projection', severity: 'warning', path,
+          message: node.attrs.kind === 'pie' ? 'A Word pie chart has no value axis. Fountain retains its reference lines and ranges in the file for switching back.'
+            : 'The Word title lists reference annotations that have no native overlay. Fountain restores those drawings from the chart metadata.' });
+      }
       if (node.attrs.kind === 'bar' && node.attrs.targetValue != null) context.issues.push({ code: 'chart-target-caption', severity: 'warning', path,
         message: 'The horizontal Word bar chart shows its target in the chart title. The vertical target marker is restored in Fountain.' });
       if (node.attrs.csvURL || node.attrs.jsonURL) context.issues.push({ code: node.attrs.jsonURL ? 'chart-json-link-omitted' : 'chart-csv-link-omitted', severity: 'warning', path,

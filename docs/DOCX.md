@@ -173,6 +173,15 @@ with a conversion notice.
 
 Column and line charts with a target export an additional dashed line series. Its values are editable in the embedded workbook. Fountain recognizes its own target when the saved chart contains one constant value across all categories. Horizontal bar charts show the target in the Word title and the export report describes the difference. A pie chart retains the target for switching back. Third-party editors may discard Fountain's target metadata.
 
+Additional value-axis reference lines use the same native series in column
+and line charts. Each line has a separate worksheet column. Fountain reopens
+constant series using their saved identities and reads edits to their values
+and labels. A shaded range, or a reference line in horizontal bars, appears
+in the Word chart title and is reported as a caption projection. Fountain
+restores its drawing from chart metadata. A pie chart keeps the metadata for
+switching back to a chart with axes. Word or Writer saves may discard custom
+chart metadata.
+
 With the charts extension installed, Fountain reopens horizontal bars, vertical columns and
 lines with one or more named series on a shared category axis. Each series occupies its own
 numeric table column and worksheet column. Pie charts use one series. Stacked charts,

@@ -516,3 +516,10 @@ limits are 26.75 and 23.375 KiB. Aggregate limits are 1,924.25 and
 1,689.25 KiB. The standard editor still measures 176,607 B gzip at
 startup. Registering the six optional entries on demand measures
 183,485 B gzip.
+
+Chart annotations and their Word export add 5,204 B ESM and 4,989 B
+CommonJS to the aggregate build. The DOCX CommonJS entry measures
+182,050 B with a 178 KiB limit. Aggregate limits are 1,929.25 and 1,694
+KiB. The standard editor still measures 176,607 B gzip at startup, with
+the charts and DOCX entries outside the static graph. The consumer with
+six optional entries registered for on-demand loading measures 183,476 B gzip.

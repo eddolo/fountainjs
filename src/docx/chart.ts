@@ -1,5 +1,6 @@
 import { strToU8, zipSync } from 'fflate';
 import { chartLayout } from '../charts/layout';
+import { chartAnnotations, wordAnnotationSuffix, WORD_ANNOTATION_EXTENSION } from '../charts/annotations';
 import type { Node } from '../core/schema';
 import { OFFICE_CONTENT_TYPE, OFFICE_REL_NS, relationshipXML, relationshipsXML, xmlEscape } from './opc';
 
@@ -57,9 +58,17 @@ export function wordChart(node: Node, index: number, drawingId: number) {
   const category = header?.child(0).textContent || 'Category';
   const title = layout.title || (series.length === 1 ? series[0]!.name : 'Chart');
   const target = layout.target;
-  const overlay = target !== null && (kind === 'column' || kind === 'line');
+  const nativeLines = kind === 'column' || kind === 'line';
+  const overlay = nativeLines && target !== null;
   const targetName = String(node.attrs.targetLabel || 'Target');
-  const workbookSeries = overlay ? [...series, { name: targetName, color: '#983f19', rows: rows.map(row => ({ label: row.label, color: row.color, source: String(target.value) })) }] : series;
+  const annotations = chartAnnotations(node.attrs.annotations);
+  const references = nativeLines ? layout.references.flatMap(({ annotation, color }) =>
+    annotation.kind === 'line' ? [{ name: annotation.label || 'Reference', value: annotation.value, color }] : []) : [];
+  const annotationStart = series.length + Number(overlay);
+  const overlaySeries = [...(overlay ? [{ name: targetName, value: target.value, color: '#983f19' }] : []), ...references];
+  const workbookSeries = [...series, ...overlaySeries.map(item => ({ ...item,
+    rows: rows.map(row => ({ label: row.label, color: row.color, source: String(item.value) })),
+  }))];
   if (workbookSeries.length >= 16384 || rows.length >= 1048576 || [category, title, ...workbookSeries.map(item => item.name)].some(value => value.length > 32767)
     || workbookSeries.some(item => item.rows.some(row => row.label.length > 32767 || Math.abs(Number(row.source)) > 9.99999999999999e307
       || (Number(row.source) !== 0 && Math.abs(Number(row.source)) < 2.2250738585072014e-308)))) {
@@ -74,7 +83,7 @@ export function wordChart(node: Node, index: number, drawingId: number) {
   const categoryRef = reference('str', '$A$2:$A$' + last, rows.map(row => row.label));
   const seriesXML = workbookSeries.map((item, j) => {
     const column = '$' + excelColumn(j + 1);
-    const isTarget = j === series.length;
+    const isTarget = j >= series.length;
     const primary = color(item.color);
     const line = isTarget ? '<a:ln w="19050">' + primary + '<a:prstDash val="dash"/></a:ln>' : '<a:ln>' + primary + '</a:ln>';
     const paint = kind === 'pie' ? rows.map((row, i) => `<c:dPt><c:idx val="${i}"/><c:spPr>${color(row.color)}</c:spPr></c:dPt>`).join('')
@@ -83,12 +92,15 @@ export function wordChart(node: Node, index: number, drawingId: number) {
     const values = reference('num', column + '$2:' + column + '$' + last, item.rows.map(row => String(Number(row.source))));
     return `<c:ser><c:idx val="${j}"/><c:order val="${j}"/><c:tx>${reference('str', column + '$1', [item.name])}</c:tx>${paint}${symbol}<c:cat>${categoryRef}</c:cat><c:val>${values}</c:val>${isTarget ? '<c:smooth val="0"/>' : smooth}</c:ser>`;
   });
-  const referenceSeries = overlay && kind === 'column' ? seriesXML.pop()! : '';
-  const data = seriesXML.join('');
-  const additionalPlot = kind === 'column' && overlay ? '<c:lineChart><c:grouping val="standard"/>' + referenceSeries + ids + '</c:lineChart>' : '';
-  const targetExtension = node.attrs.targetValue == null ? '' : '<c:extLst><c:ext uri="{CE69F4BE-F8AD-4158-9ED4-6D3E0B80C163}"><f:target xmlns:f="urn:fountainjs:chart" value="' +
-    xmlEscape(node.attrs.targetValue) + '"' + (overlay ? ' series="' + series.length + '"' : '') + '>' + xmlEscape(node.attrs.targetLabel ?? '') + '</f:target></c:ext></c:extLst>';
-  const displayTitle = kind === 'bar' && target ? title + '\n' + target.caption : title;
+  const combo = kind === 'column' && overlaySeries.length > 0;
+  const data = (combo ? seriesXML.slice(0, series.length) : seriesXML).join('');
+  const additionalPlot = combo ? '<c:lineChart><c:grouping val="standard"/>' + seriesXML.slice(series.length).join('') + ids + '</c:lineChart>' : '';
+  const targetExtension = node.attrs.targetValue == null ? '' : '<c:ext uri="{CE69F4BE-F8AD-4158-9ED4-6D3E0B80C163}"><f:target xmlns:f="urn:fountainjs:chart" value="' +
+    xmlEscape(node.attrs.targetValue) + '"' + (overlay ? ' series="' + series.length + '"' : '') + '>' + xmlEscape(node.attrs.targetLabel ?? '') + '</f:target></c:ext>';
+  const annotationIDs = references.map((_, index) => annotationStart + index).join(',');
+  const annotationExtension = annotations.length ? `<c:ext uri="${WORD_ANNOTATION_EXTENSION}"><f:annotations xmlns:f="urn:fountainjs:chart" series="${annotationIDs}">${xmlEscape(JSON.stringify(annotations))}</f:annotations></c:ext>` : '';
+  const extensions = targetExtension + annotationExtension;
+  const displayTitle = title + (kind === 'bar' && target ? '\n' + target.caption : '') + wordAnnotationSuffix(kind, annotations);
   const chartElement = kind === 'column' ? 'bar' : kind;
   const options = chartElement === 'bar' ? `<c:barDir val="${kind === 'column' ? 'col' : 'bar'}"/><c:grouping val="clustered"/>` : kind === 'line' ? '<c:grouping val="standard"/>' : '<c:varyColors val="1"/>';
   const chartTitle = (value: string) => '<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/>' +
@@ -100,7 +112,7 @@ export function wordChart(node: Node, index: number, drawingId: number) {
   const axis = (type: 'cat' | 'val', id: number, pos: string, label: string) =>
     `<c:${type}Ax><c:axId val="${id}"/><c:scaling><c:orientation val="${type === 'cat' && kind === 'bar' ? 'maxMin' : 'minMax'}"/>${type === 'val' ? bounds : ''}</c:scaling><c:axPos val="${pos}"/>${type === 'val' ? gridlines : ''}${label ? chartTitle(label) : ''}<c:tickLblPos val="low"/><c:crossAx val="${3 - id}"/><c:crosses val="autoZero"/>${type === 'val' ? majorUnit : ''}</c:${type}Ax>`;
   const axes = kind === 'pie' ? '' : axis('cat', 1, kind === 'bar' ? 'l' : 'b', String(node.attrs.categoryAxisTitle ?? '')) + axis('val', 2, kind === 'bar' ? 'b' : 'l', String(node.attrs.valueAxisTitle ?? ''));
-  const xml = `<c:chartSpace xmlns:c="${chartNS}" xmlns:a="${drawingNS}" xmlns:r="${OFFICE_REL_NS}"><c:chart>${chartTitle(displayTitle)}<c:plotArea><c:layout/><c:${chartElement}Chart>${options}${data}${smooth}${axes ? ids : ''}</c:${chartElement}Chart>${additionalPlot}${axes}</c:plotArea>${kind === 'pie' || workbookSeries.length > 1 ? '<c:legend><c:legendPos val="b"/></c:legend>' : ''}<c:plotVisOnly val="1"/></c:chart><c:externalData r:id="rIdData"><c:autoUpdate val="0"/></c:externalData>${targetExtension}</c:chartSpace>`;
+  const xml = `<c:chartSpace xmlns:c="${chartNS}" xmlns:a="${drawingNS}" xmlns:r="${OFFICE_REL_NS}"><c:chart>${chartTitle(displayTitle)}<c:plotArea><c:layout/><c:${chartElement}Chart>${options}${data}${smooth}${axes ? ids : ''}</c:${chartElement}Chart>${additionalPlot}${axes}</c:plotArea>${kind === 'pie' || workbookSeries.length > 1 ? '<c:legend><c:legendPos val="b"/></c:legend>' : ''}<c:plotVisOnly val="1"/></c:chart><c:externalData r:id="rIdData"><c:autoUpdate val="0"/></c:externalData>${extensions ? '<c:extLst>' + extensions + '</c:extLst>' : ''}</c:chartSpace>`;
   const drawing = `<w:p><w:r><w:drawing><wp:inline><wp:extent cx="5029200" cy="2834640"/><wp:docPr id="${drawingId}" name="Chart ${index}" descr="${xmlEscape(title)}"/><a:graphic><a:graphicData uri="${chartNS}"><c:chart xmlns:c="${chartNS}" r:id="rIdChart${index}"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
   return { xml, drawing, workbook: workbook(workbookSeries, category) };
 }

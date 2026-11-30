@@ -3,7 +3,9 @@ import { insertNode, insertText, setNodeAttributes, nodeRangeAtPath, NodeSelecti
 import { ReplaceTextRangeStep } from '../core/transaction/replace-text-range-step';
 import { RestructureChildrenStep } from '../core/transaction/restructure-children-step';
 import { defineExtension } from '../extensions/extension';
+import { chartAnnotations, parseChartAnnotations, validChartAnnotations, type ChartAnnotation } from './annotations';
 import { chartLayout, chartNumber, columnBounds, chartTypes, type ChartType } from './layout';
+export { CHART_ANNOTATION_LIMIT, type ChartAnnotation } from './annotations';
 export type { ChartType } from './layout';
 export { exportChartSVG, exportChartImage, exportChartSVG as exportBarChartSVG, exportChartImage as exportBarChartImage, type ChartImageFormat } from './image';
 
@@ -14,12 +16,22 @@ function percent(value: number): string {
 function plot(node: Node): DOMOutputSpec {
   const layout = chartLayout(node);
   if (typeof layout === 'string') return ['p', layout];
-  const { title, zero, kind, series, target } = layout;
+  const { title, zero, kind, series, target, references } = layout;
   const multiple = series.length > 1;
   const legend: DOMOutputSpec[] = multiple ? [['div', { style: 'display:flex;gap:1em;flex-wrap:wrap' },
     ...series.map((item): DOMOutputSpec => ['span', ['span', { style: 'color:' + item.color }, '■ '], item.name])]] : [];
   const targetCaption = target ? target.caption + (target.visible ? '' : ' (outside axis range)') : '';
   if (target) legend.push(['div', { style: 'color:#983f19;font-weight:600;overflow-wrap:anywhere' }, targetCaption]);
+  for (const reference of references) legend.push(['div', { style: `color:${reference.color};font-weight:600;overflow-wrap:anywhere` }, reference.caption]);
+  const overlays = (horizontal: boolean, type: ChartAnnotation['kind']): DOMOutputSpec[] => references.flatMap(reference => {
+    if (!reference.visible || reference.annotation.kind !== type) return [];
+    const { from, to, color } = reference;
+    const band = type === 'band';
+    const placement = horizontal ? `height:100%;left:${percent(from)};${band ? 'width:' + percent(to - from) : 'border-left:2px dashed ' + color}`
+      : `width:100%;top:${percent(100 - to)};${band ? 'height:' + percent(to - from) : 'border-top:2px dashed ' + color}`;
+    return [['span', { [band ? 'data-chart-reference-band' : 'data-chart-reference-line']: '',
+      style: 'position:absolute;pointer-events:none;' + placement + (band ? ';background:' + color + '33' : '') }]];
+  });
   const targetLine = (vertical: boolean): DOMOutputSpec => ['span', { 'data-chart-target-line': '', style: 'position:absolute;pointer-events:none;' +
     (vertical ? 'height:100%;left:' + percent(target!.position) + ';border-left' : 'width:100%;top:' + percent(100 - target!.position) + ';border-top') + ':2px dashed #983f19' }];
   const label = (index: number) => layout.rows[index]!.label + (multiple ? '' : ' · ' + layout.rows[index]!.source);
@@ -27,13 +39,13 @@ function plot(node: Node): DOMOutputSpec {
     dir: 'auto', style: 'font-weight:600;white-space:pre-wrap;overflow-wrap:anywhere;text-align:' + align,
   }, value]] : [];
   const graphic = (children: DOMOutputSpec[]): DOMOutputSpec => ['div', {
-    role: 'img', style: 'display:flow-root', 'aria-label': [title || kind + ' chart', layout.verticalTitle, layout.horizontalTitle, layout.rangeLabel, targetCaption,
+    role: 'img', style: 'display:flow-root', 'aria-label': [title || kind + ' chart', layout.verticalTitle, layout.horizontalTitle, layout.rangeLabel, targetCaption, ...references.map(item => item.caption),
       'Values are in the accompanying table.'].filter(Boolean).join('. '),
   }, ...(layout.rangeLabel ? [['div', layout.rangeLabel] as DOMOutputSpec] : []), ...axisCaption(layout.verticalTitle, 'start'), ...children, ...axisCaption(layout.horizontalTitle, 'center')];
   const { ticks } = layout;
   const gutter = ticks.length ? Math.max(...ticks.filter(tick => tick.showLabel).map(tick => tick.label.length)) + 1 + 'ch' : '6px';
   if (kind !== 'bar') {
-    const markers: DOMOutputSpec[] = [];
+    const markers = overlays(false, 'band');
     let style: string;
     if (kind === 'pie') {
       const stops = layout.rows.map(row => row.color + ' ' + percent(row.start) + ' ' + percent(row.end));
@@ -63,6 +75,7 @@ function plot(node: Node): DOMOutputSpec {
       }
     }
     if (target?.visible) markers.push(targetLine(false));
+    markers.push(...overlays(false, 'line'));
     if (kind === 'column' && layout.rows.length <= 6) {
       return graphic([
         ...legend,
@@ -79,14 +92,17 @@ function plot(node: Node): DOMOutputSpec {
         label(i)]),
     ]);
   }
+  const bands = overlays(true, 'band'), lines = overlays(true, 'line');
   const rows = layout.rows.map((_, i): DOMOutputSpec => ['div', { style: 'margin:.45em 0' },
     ['span', label(i)],
     ...series.map((item): DOMOutputSpec => {
       const row = item.rows[i]!;
       return ['div', { dir: 'ltr', title: item.name + ' · ' + row.source, style: 'position:relative;height:.8em;background:#edeaf6' },
+        ...bands,
         ['span', { style: `position:absolute;left:${percent(row.left)};width:${percent(row.width)};height:100%;background:${item.color}` }],
         ['span', { style: `position:absolute;left:${percent(zero)};height:100%;border-left:1px solid #564e62` }],
         ...(target?.visible ? [targetLine(true)] : []),
+        ...lines,
       ];
     }),
   ]);
@@ -107,12 +123,14 @@ function validSourceURL(value: unknown): value is string {
 // Map the portable chart settings to the HTML attributes used by the reader and editor.
 const chartHTMLFields = {
   targetValue: 'data-axis-target', targetLabel: 'data-target-label',
+  annotations: 'data-chart-annotations',
   axisMin: 'data-axis-min', axisMax: 'data-axis-max', axisInterval: 'data-axis-interval',
   categoryAxisTitle: 'data-category-axis-title', valueAxisTitle: 'data-value-axis-title',
   jsonURL: 'data-fountain-json-url', csvURL: 'data-fountain-csv-url', feedDetached: 'data-fountain-feed-detached',
 };
 
 function readChartField(key: string, value: string | null) {
+  if (key === 'annotations') return parseChartAnnotations(value);
   if (key === 'feedDetached') return value === 'true';
   if (key.endsWith('URL')) return validSourceURL(value) ? value : null;
   if (key.startsWith('axis') || key === 'targetValue') {
@@ -134,7 +152,10 @@ function chartHTMLAttrs(node: Node) {
   const attrs: Record<string, string | number> = { 'data-fountain-chart': String(node.attrs.kind), style: 'margin:1em 0' };
   for (const [key, name] of Object.entries(chartHTMLFields)) {
     const value = node.attrs[key];
-    if (value === 0 || value) attrs[name] = String(value);
+    if (key === 'annotations') {
+      const annotations = chartAnnotations(value);
+      if (annotations.length) attrs[name] = JSON.stringify(annotations);
+    } else if (value === 0 || value) attrs[name] = String(value);
   }
   return attrs;
 }
@@ -151,7 +172,8 @@ const feedURL = { default: null, validate: (value: unknown) => value === null ||
 
 const barChartNode: NodeSpec = {
   group: 'block',
-  attrs: { targetValue: axisBound, targetLabel: axisTitle, axisInterval: { default: null, validate: validInterval }, axisMin: axisBound, axisMax: axisBound, categoryAxisTitle: axisTitle, valueAxisTitle: axisTitle, kind: { default: 'bar', validate: value => chartTypes.includes(value as ChartType) }, csvURL: feedURL, jsonURL: feedURL, feedDetached: { default: false, validate: value => typeof value === 'boolean' } },
+  attrs: { targetValue: axisBound, targetLabel: axisTitle, annotations: { default: chartAnnotations(null), validate: validChartAnnotations },
+    axisInterval: { default: null, validate: validInterval }, axisMin: axisBound, axisMax: axisBound, categoryAxisTitle: axisTitle, valueAxisTitle: axisTitle, kind: { default: 'bar', validate: value => chartTypes.includes(value as ChartType) }, csvURL: feedURL, jsonURL: feedURL, feedDetached: { default: false, validate: value => typeof value === 'boolean' } },
   content: 'paragraph? table',
   selectable: true,
   parseHTML: parseRules,
@@ -663,6 +685,20 @@ export function setChartTarget(editor: Editor, value: number | null, label = '')
   return setChartAttrs(editor, target, { targetValue: value, targetLabel: value === null ? '' : label.trim() });
 }
 
+/** Replace the additional value-axis lines and bands in one undoable edit. */
+export function setChartAnnotations(editor: Editor, annotations: readonly ChartAnnotation[]): boolean {
+  const target = editableChartTarget(editor, true);
+  if (!target || !validChartAnnotations(annotations)) return false;
+  const next = annotations.map(item => ({ ...item, label: item.label.trim() }));
+  const current = chartAnnotations(target.node.attrs.annotations);
+  if (current.length === next.length && next.every((item, index) => {
+    const previous = current[index]!;
+    return item.label === previous.label && (item.kind === 'line' ? previous.kind === 'line' && item.value === previous.value
+      : previous.kind === 'band' && item.from === previous.from && item.to === previous.to);
+  })) return false;
+  return setChartAttrs(editor, target, { annotations: next });
+}
+
 /** Null lets the plot derive that end of the value axis from the table. */
 export function setChartValueRange(editor: Editor, min: number | null, max: number | null, interval?: number | null): boolean {
   const target = editableChartTarget(editor, true);
@@ -755,7 +791,7 @@ export const chartInputPlugin = new Plugin<string>({
 export const BarChartExtension = defineExtension({
   name: 'bar-chart',
   nodes: { bar_chart: barChartNode },
-  commands: { detachChartSource, updateChartFromText, insertChartFromText, insertChartFromCSV, insertChartFromJSON, insertChart, insertBarChart, toggleTableChart, setChartType, setChartAxisTitle, setChartTarget, setChartValueRange },
+  commands: { detachChartSource, updateChartFromText, insertChartFromText, insertChartFromCSV, insertChartFromJSON, insertChart, insertBarChart, toggleTableChart, setChartType, setChartAxisTitle, setChartTarget, setChartAnnotations, setChartValueRange },
 });
 
 export { BarChartExtension as ChartExtension, selectedBarChart as selectedChart };

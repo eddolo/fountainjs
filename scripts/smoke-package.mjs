@@ -162,7 +162,7 @@ function checkDiagramSource(core, diagrams) {
   guarded.destroy();
 }
 
-const chartNames = ['ChartExtension', 'exportChartSVG', 'exportChartImage', 'selectedChart', 'setChartType', 'BarChartExtension', 'insertBarChart', 'selectedBarChart', 'exportBarChartSVG', 'exportBarChartImage', 'tableChartAction', 'toggleTableChart'];
+const chartNames = ['CHART_ANNOTATION_LIMIT', 'ChartExtension', 'exportChartSVG', 'exportChartImage', 'selectedChart', 'setChartAnnotations', 'setChartType', 'BarChartExtension', 'insertBarChart', 'selectedBarChart', 'exportBarChartSVG', 'exportBarChartImage', 'tableChartAction', 'toggleTableChart'];
 const detailsNames = ['DetailsExtension', 'insertDetails', 'wrapInDetails', 'unwrapDetails', 'toggleDetailsOpen'];
 const rubyNames = ['RubyExtension', 'createRubyExtension', 'setRuby', 'updateRuby', 'unsetRuby', 'toggleRuby'];
 const textStyleNames = ['TextStyleExtension', 'setTextColor', 'setBackgroundColor', 'setFontFamily', 'setFontSize', 'setLineHeight', 'getActiveTextStyle'];
@@ -736,7 +736,7 @@ globalThis.editor = new EditorView(document.body.appendChild(document.createElem
         if (imported) initial.add(imported);
       }
     }
-    for (const entry of optionalEntries) {
+    for (const entry of [...optionalEntries, 'charts']) {
       const sourceDirectory = new RegExp(`(?:^|/)src/${entry}/`);
       const entryPath = fileURLToPath(import.meta.resolve(`fountainjs-editor/${entry}`)).replaceAll('\\', '/');
       const containsEntry = chunk => chunk.moduleIds.some(id => id.replaceAll('\\', '/') === entryPath)
@@ -744,7 +744,7 @@ globalThis.editor = new EditorView(document.body.appendChild(document.createElem
       if ([...initial].some(containsEntry)) {
         throw new Error(`The initial browser editor bundle includes the optional ${entry} entry.`);
       }
-      if (chunks.some(containsEntry) !== lazyEntries) {
+      if (optionalEntries.includes(entry) && chunks.some(containsEntry) !== lazyEntries) {
         throw new Error(`The browser editor build emitted an unexpected set of chunks for the ${entry} entry.`);
       }
     }

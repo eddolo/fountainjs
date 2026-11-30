@@ -104,6 +104,8 @@ kbd { padding: 2px 4px; color: #5e43cc; background: #eee9ff; border-radius: 4px;
 .chart-csv { margin-bottom: 12px; font-size: 13px; }
 .chart-axis-titles label { display: grid; gap: 4px; margin-block: 6px; }
 .chart-axis-titles summary { cursor: pointer; font-size: 13px; }
+.chart-annotations fieldset { margin: 8px 0; min-width: 0; }
+.chart-annotation-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .chart-text form { margin-top: 10px; }
 .chart-text textarea { width: 100%; box-sizing: border-box; font: 14px/1.4 monospace; padding: .6em; }
 .chart-text-preview { margin: 12px 0; }

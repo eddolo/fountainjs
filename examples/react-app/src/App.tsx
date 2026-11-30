@@ -84,6 +84,7 @@ import { downloadDocumentFile } from './math-document-files';
 import { ChartTextControls, EditChartSource } from './ChartTextControls';
 import { ChartCSVControls } from './ChartCSVControls';
 import { chartInputPlugin, ChartExtension, exportChartImage, insertBarChart, selectedChart, setChartAxisTitle, setChartType, setChartTarget, setChartValueRange, tableChartAction, toggleTableChart, type ChartImageFormat, type ChartType } from 'fountainjs-editor/charts';
+import { ChartAnnotationControls } from './ChartAnnotationControls';
 import { DetailsExtension, insertDetails } from 'fountainjs-editor/details';
 import { RubyExtension, setRuby } from 'fountainjs-editor/ruby';
 import { BpmnCanvasButton } from './BpmnCanvasButton';
@@ -871,6 +872,7 @@ function App() {
                   {chart.attrs.targetValue != null && <button type="button" onClick={() => setChartTarget(editor, null)}>Remove target</button>}
                 </form>
               </details>}
+              {chart && chart.attrs.kind !== 'pie' && <ChartAnnotationControls editor={editor} chart={chart} />}
               <select aria-label="Chart image format" value={chartFormat} onChange={event => {
                 setChartFormat(event.target.value as ChartImageFormat);
                 setChartExportError('');

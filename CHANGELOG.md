@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add multiple reference lines and shaded value ranges to charts, with one-step undo, image downloads, and editable reference-line series in Word column and line charts.
 - Add an optional whiteboard model and DOM surface for arranging and connecting cards, with keyboard and touch controls, transaction history, and editable JSON board files.
 - Add formatted notes and editable document cards to the whiteboard, with a separate text draft and read-only view. Earlier plain board files still open.
 - Draw, select, move, and erase whiteboard strokes. Each stroke and erase gesture is undoable, and the board file preserves stroke geometry and ink.

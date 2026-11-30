@@ -46,12 +46,20 @@ function drawChart(node: Node) {
   const target = layout.target;
   if (target) text(target.caption + (target.visible ? '' : ' (outside axis range)'), 16, '#983f19');
   const targetStroke = 'stroke="#983f19" stroke-width="2" stroke-dasharray="6 4"';
+  const bands = layout.references.filter(reference => reference.visible && reference.annotation.kind === 'band');
+  const lines = layout.references.filter(reference => reference.visible && reference.annotation.kind === 'line');
+  for (const reference of layout.references) text(reference.caption, 16, reference.color);
+  const referenceLine = (path: string, color: string) => `<path data-chart-reference-line="" d="${path}" stroke="${color}" stroke-width="2" stroke-dasharray="6 4"/>`;
+  const referenceBand = (left: number, top: number, width: number, height: number, color: string) =>
+    `<rect data-chart-reference-band="" x="${left}" y="${top}" width="${width}" height="${height}" fill="${color}" fill-opacity="0.2"/>`;
   if (layout.rangeLabel) text(layout.rangeLabel, 16);
   if (layout.verticalTitle) text(layout.verticalTitle, 17);
   y += 10;
   const x = (p: number) => Number((track * p / 100).toFixed(4));
   if (layout.kind === 'column' || layout.kind === 'line') {
     const graphHeight = track / (layout.ticks.length ? 2 : 4);
+    const ordinate = (value: number) => y + graphHeight * (1 - value / 100);
+    for (const band of bands) drawing.push(referenceBand(origin, ordinate(band.to), track, graphHeight * (band.to - band.from) / 100, band.color));
     for (const tick of layout.ticks) {
       const tickY = y + graphHeight * (1 - tick.position / 100);
       drawing.push(`<path d="M${origin} ${tickY}h${track}" stroke="#d4d0df"/>`);
@@ -82,6 +90,7 @@ function drawChart(node: Node) {
       }
     }
     if (target?.visible) drawing.push(`<path d="M${origin} ${y + graphHeight * (1 - target.position / 100)}h${track}" ${targetStroke}/>`);
+    for (const line of lines) drawing.push(referenceLine(`M${origin} ${ordinate(line.from)}h${track}`, line.color));
     y += graphHeight + 12;
     if (layout.horizontalTitle) text(layout.horizontalTitle, 17, '#211d32', true);
   } else if (layout.kind === 'pie') {
@@ -107,10 +116,12 @@ function drawChart(node: Node) {
       y += 7;
       for (const item of layout.series) {
         const point = item.rows[index]!;
-        drawing.push(`<rect x="${inset}" y="${y}" width="${track}" height="12" fill="#edeaf6"/>`,
-          `<rect x="${inset + x(point.left)}" y="${y}" width="${x(point.width)}" height="12" fill="${item.color}"/>`,
+        drawing.push(`<rect x="${inset}" y="${y}" width="${track}" height="12" fill="#edeaf6"/>`);
+        for (const band of bands) drawing.push(referenceBand(inset + x(band.from), y, x(band.to - band.from), 12, band.color));
+        drawing.push(`<rect x="${inset + x(point.left)}" y="${y}" width="${x(point.width)}" height="12" fill="${item.color}"/>`,
           `<path d="M${inset + x(layout.zero)} ${y}v12" stroke="#564e62"/>`);
         if (target?.visible) drawing.push(`<path d="M${inset + x(target.position)} ${y}v12" ${targetStroke}/>`);
+        for (const line of lines) drawing.push(referenceLine(`M${inset + x(line.from)} ${y}v12`, line.color));
         y += 14;
       }
       y += 9;

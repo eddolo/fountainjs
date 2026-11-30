@@ -1,4 +1,5 @@
 import type { Node } from '../core/schema';
+import { annotationCaption, chartAnnotations, referenceColor } from './annotations';
 
 function cellText(cell: Node): string | null {
   if (Number(cell.attrs.colspan) > 1 || Number(cell.attrs.rowspan) > 1 || cell.childCount !== 1) return null;
@@ -114,6 +115,11 @@ export function chartLayout(node: Node) {
     minimum = Math.min(minimum, targetValue);
     maximum = Math.max(maximum, targetValue);
   }
+  const annotations = kind === 'pie' ? [] : chartAnnotations(node.attrs.annotations);
+  for (const annotation of annotations) {
+    minimum = Math.min(minimum, annotation.kind === 'line' ? annotation.value : annotation.from);
+    maximum = Math.max(maximum, annotation.kind === 'line' ? annotation.value : annotation.to);
+  }
   const fixed = min != null || max != null;
   let low = min ?? minimum, high = max ?? maximum;
   if (low >= high) {
@@ -128,6 +134,14 @@ export function chartLayout(node: Node) {
     value: targetValue, position: position(targetValue), visible: targetValue >= low && targetValue <= high,
     caption: (node.attrs.targetLabel || 'Target') + ' · ' + targetValue,
   };
+  const references = annotations.map((annotation, index) => {
+    const from = annotation.kind === 'line' ? annotation.value : annotation.from;
+    const to = annotation.kind === 'line' ? annotation.value : annotation.to;
+    const visible = annotation.kind === 'line' ? from >= low && from <= high : to > low && from < high;
+    const clipped = visible && (from < low || to > high);
+    return { annotation, from: position(from), to: position(to), visible, color: referenceColor(index),
+      caption: annotationCaption(annotation) + (clipped ? ' (partly outside axis range)' : visible ? '' : ' (outside axis range)') };
+  });
   const title = node.childCount === 2 ? node.child(0).textContent : '';
   const series = columns.map(({ name, values }, j) => {
     const sum = kind === 'pie' ? values.reduce((total, row) => total + row.value / magnitude, 0) : 1;
@@ -160,5 +174,5 @@ export function chartLayout(node: Node) {
   const rangeLabel = fixed ? 'Value range: ' + low + ' to ' + high : '';
   const interval = node.attrs.axisInterval as number | null;
   const ticks = kind === 'pie' ? [] : axisTicks(low, high, interval, interval == null);
-  return { kind, target, ticks, rangeLabel, title, horizontalTitle, verticalTitle, zero, rows: series[0]!.rows, series };
+  return { kind, target, references, ticks, rangeLabel, title, horizontalTitle, verticalTitle, zero, rows: series[0]!.rows, series };
 }

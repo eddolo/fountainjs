@@ -4,7 +4,7 @@ import * as Y from 'yjs';
 import { exportDOCX, importDOCX } from '../src/docx';
 import { createYjsCollaborationExtension } from '../src/yjs';
 import { CellSelection, NodeSelection, RangeSelection, Schema, Selection, nodeRangeAtPath, textPointToPosition, CoreExtension, HTMLExporter, HistoryExtension, Plugin, composeExtensions, createEditor, redo, undo } from '../src';
-import { detachChartSource, reconnectChartSource, insertChartFromJSON, refreshChartFromSource, refreshChartSnapshotFromSource, chartInputPlugin, chartInputStatus, drawChartInput, isChartInput, BarChartExtension, chartFromText, chartToText, previewChartText, updateChartFromText, insertChartFromText, exportBarChartSVG, selectedBarChart, insertChartFromCSV, refreshChartFromCSV, refreshChartSnapshotFromCSV, insertChart, insertBarChart, setChartType, setChartAxisTitle, setChartTarget, setChartValueRange, tableChartAction, toggleTableChart } from '../src/charts';
+import { detachChartSource, reconnectChartSource, insertChartFromJSON, refreshChartFromSource, refreshChartSnapshotFromSource, chartInputPlugin, chartInputStatus, drawChartInput, isChartInput, BarChartExtension, chartFromText, chartToText, previewChartText, updateChartFromText, insertChartFromText, exportBarChartSVG, selectedBarChart, insertChartFromCSV, refreshChartFromCSV, refreshChartSnapshotFromCSV, insertChart, insertBarChart, setChartType, setChartAnnotations, setChartAxisTitle, setChartTarget, setChartValueRange, tableChartAction, toggleTableChart, type ChartAnnotation } from '../src/charts';
 import { PagesExtension } from '../src/pages';
 import { ServerHTMLImporter } from '../src/html/server';
 
@@ -690,6 +690,73 @@ it('keeps a signed weekly target separate from source data through chart types, 
   expect(setChartTarget(editor, null)).toBe(true);
   expect(chart().attrs.targetLabel).toBe('');
   expect(exportBarChartSVG(chart())).not.toContain('stroke-dasharray');
+  editor.destroy();
+});
+
+it('keeps multiple reference lines and clipped bands apart from editable chart data in HTML, images, and Word', () => {
+  const editor = createEditor({ schema: kit.schema, plugins: kit.plugins });
+  insertBarChart(editor, 'Weekly orders', [['Monday', 12], ['Tuesday', 4]]);
+  const chart = () => selectedBarChart(editor)!;
+  const originalTable = chart().child(1);
+  const annotations: ChartAnnotation[] = [
+    { kind: 'line', value: 0, label: 'Break-even' },
+    { kind: 'band', from: 5, to: 14, label: 'Operating <range>' },
+    { kind: 'line', value: 8, label: 'Weekly goal' },
+    { kind: 'line', value: 20, label: 'Stretch' },
+  ];
+  expect(setChartAnnotations(editor, [{ kind: 'band', from: 5, to: 5, label: '' }])).toBe(false);
+  expect(setChartAnnotations(editor, Array(7).fill(annotations[0]))).toBe(false);
+  expect(setChartAnnotations(editor, annotations)).toBe(true);
+  expect(setChartAnnotations(editor, annotations)).toBe(false);
+  expect(setChartAnnotations(editor, annotations.map(({ label, ...item }) => ({ label, ...item })))).toBe(false);
+  expect(undo(editor)).toBe(true);
+  expect(chart().attrs.annotations).toEqual([]);
+  expect(redo(editor)).toBe(true);
+  expect(setChartValueRange(editor, 0, 12)).toBe(true);
+  for (const kind of ['bar', 'column', 'line', 'pie'] as const) {
+    setChartType(editor, kind);
+    expect(chart().child(1)).toBe(originalTable);
+    const html = HTMLExporter.export(editor.state.doc, { document: false });
+    expect(ServerHTMLImporter.parse(html, editor.state.schema).toJSON()).toEqual(editor.getJSON());
+    const svg = exportBarChartSVG(chart());
+    if (kind === 'pie') expect(svg).not.toContain('data-chart-reference');
+    else {
+      expect(svg.match(/data-chart-reference-line/g)).toHaveLength(kind === 'bar' ? 4 : 2);
+      expect(svg.match(/data-chart-reference-band/g)).toHaveLength(kind === 'bar' ? 2 : 1);
+      expect(svg).toContain('Operating &lt;range&gt; · 5 to 14 (partly outside');
+      expect(svg).toContain('Stretch · 20 (outside axis range)');
+    }
+    const output = exportDOCX(editor.state.doc);
+    const restored = importDOCX(output.bytes, editor.state.schema).document.child(editor.state.selection.path[0]);
+    expect(restored.attrs).toEqual(kind === 'pie' ? { ...chart().attrs, axisMin: null, axisMax: null } : chart().attrs);
+    expect(restored.child(0).textContent).toBe('Weekly orders');
+    const cells = (table: typeof originalTable) => table.content.map(row => row.content.map(cell => cell.textContent));
+    expect(cells(restored.child(1))).toEqual(cells(originalTable));
+    expect(output.report.issues.some(issue => issue.code === 'chart-annotation-projection')).toBe(true);
+    const xml = strFromU8(unzipSync(output.bytes)['word/charts/chart1.xml']!);
+    expect(xml.match(/<a:prstDash val="dash"\/>/g) ?? []).toHaveLength(kind === 'column' || kind === 'line' ? 3 : 0);
+  }
+  editor.destroy();
+});
+
+it('updates Word reference lines by their series identity and keeps edited data independent', () => {
+  const editor = createEditor({ schema: kit.schema });
+  insertBarChart(editor, 'Orders', [['Monday', 12], ['Tuesday', 4]]);
+  setChartType(editor, 'line');
+  setChartTarget(editor, 5, 'Main target');
+  setChartAnnotations(editor, [{ kind: 'band', from: 4, to: 12, label: 'Weekly range' },
+    { kind: 'line', value: 8, label: 'Goal' }, { kind: 'line', value: 15, label: 'Stretch' }]);
+  const parts = unzipSync(exportDOCX(editor.state.doc).bytes);
+  const file = 'word/charts/chart1.xml';
+  const original = strFromU8(parts[file]!);
+  const series = original.match(/<c:ser>[\s\S]*?<\/c:ser>/g)!;
+  const edited = series[2]!.replace('Goal</c:v>', 'Renamed</c:v>').replaceAll('<c:v>8</c:v>', '<c:v>9</c:v>');
+  parts[file] = strToU8(original.replace(series.join(''), edited + series[0]! + series[1]!));
+  const reopened = importDOCX(zipSync(parts), editor.state.schema).document.content.find(node => node.type.name === 'bar_chart')!;
+  expect(reopened.attrs.targetValue).toBe(5);
+  expect(reopened.attrs.annotations).toEqual([{ kind: 'band', from: 4, to: 12, label: 'Weekly range' },
+    { kind: 'line', value: 9, label: 'Renamed' }]);
+  expect(reopened.child(1).child(1).content.map(cell => cell.textContent)).toEqual(['Monday', '12']);
   editor.destroy();
 });
 

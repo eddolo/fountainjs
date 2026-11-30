@@ -617,6 +617,85 @@ test('compares weekly orders with a target and reopens the downloaded Word chart
   await expect(reopened.getByRole('textbox', { name: 'Imported document editor' }).locator('table')).toHaveCount(1);
 });
 
+test('annotates weekly orders with multiple lines and a shaded range, then reopens Word', async ({ page }, info) => {
+  await page.goto('index.html#playground');
+  const demo = page.locator('#playground');
+  await demo.getByRole('button', { name: 'Bar chart', exact: true }).click();
+  await demo.getByRole('combobox', { name: 'Chart type' }).selectOption('column');
+  const chart = demo.locator('figure[data-fountain-chart="column"]');
+  const sourceTable = await chart.getByRole('table').innerText();
+  await demo.getByText('Chart axes', { exact: true }).click();
+  await demo.getByLabel('Minimum', { exact: true }).fill('-4');
+  await demo.getByLabel('Maximum', { exact: true }).fill('12');
+  await demo.getByRole('button', { name: 'Apply range' }).click();
+  await demo.getByText('Reference lines and ranges', { exact: true }).click();
+
+  for (const [index, value, label] of [[1, '0', 'Break-even'], [2, '8', 'Weekly goal']] as const) {
+    await demo.getByRole('button', { name: 'Add reference line' }).click();
+    const row = demo.getByRole('group', { name: `Reference line ${index}` });
+    await expect(row.getByLabel('Label', { exact: true })).toBeFocused();
+    await row.getByLabel('Label', { exact: true }).fill(label);
+    await row.getByLabel('Value', { exact: true }).fill(value);
+  }
+  await demo.getByRole('button', { name: 'Add shaded range' }).click();
+  const range = demo.getByRole('group', { name: 'Shaded range 3' });
+  await range.getByLabel('Label', { exact: true }).fill('Planning range');
+  await range.getByLabel('Lower value').fill('5');
+  await range.getByLabel('Upper value').fill('14');
+  await demo.getByRole('button', { name: 'Apply annotations' }).click();
+  const lines = chart.locator('[data-chart-reference-line]'), band = chart.locator('[data-chart-reference-band]');
+  await expect(lines).toHaveCount(2);
+  await expect(band).toBeVisible();
+  await expect(chart.getByRole('img')).toHaveAccessibleName(/Break-even · 0.*Weekly goal · 8.*Planning range · 5 to 14 \(partly outside axis range\)/);
+  expect(await band.evaluate(element => Number.parseFloat(element.style.height))).toBeCloseTo(43.75, 3);
+  expect(await chart.getByRole('table').innerText()).toBe(sourceTable);
+  await demo.getByRole('button', { name: 'Apply annotations' }).click();
+  await expect(demo.getByText('Annotations are unchanged.', { exact: true })).toBeVisible();
+  await chart.getByRole('row').nth(1).getByRole('cell').last().click();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(lines).toHaveCount(0);
+  await expect(band).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(lines).toHaveCount(2);
+  await expect(band).toBeVisible();
+  await chart.screenshot({ path: info.outputPath('weekly-reference-editor.png') });
+
+  for (const format of ['svg', 'png'] as const) {
+    await demo.getByRole('combobox', { name: 'Chart image format' }).selectOption(format);
+    const pending = page.waitForEvent('download');
+    await demo.getByRole('button', { name: 'Download chart', exact: true }).click();
+    const file = info.outputPath(`weekly-reference.${format}`);
+    await (await pending).saveAs(file);
+    const bytes = await readFile(file);
+    if (format === 'svg') {
+      expect(bytes.toString().match(/data-chart-reference-line/g)).toHaveLength(2);
+      expect(bytes.toString()).toContain('data-chart-reference-band');
+    } else expect(bytes.subarray(1, 4).toString()).toBe('PNG');
+  }
+  await demo.getByRole('button', { name: 'html', exact: true }).click();
+  const html = await demo.locator('pre').filter({ hasText: 'data-fountain-chart-source' }).innerText();
+  await page.goto('conversion-lab.html');
+  const input = page.getByLabel('Choose documents');
+  await input.setInputFiles({ name: 'weekly-references.html', mimeType: 'text/html', buffer: Buffer.from(html) });
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: weekly-references.html', exact: true });
+  await workspace.getByRole('combobox', { name: 'Export format' }).selectOption('docx');
+  await workspace.getByRole('button', { name: 'Check round trip' }).click();
+  const pending = page.waitForEvent('download');
+  await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+  const file = info.outputPath('weekly-references.docx');
+  await (await pending).saveAs(file);
+  const native = strFromU8(unzipSync(await readFile(file))['word/charts/chart1.xml']!);
+  expect(native.match(/<a:prstDash val="dash"\/>/g)).toHaveLength(2);
+  expect(native).toContain('Planning range · 5 to 14');
+  await input.setInputFiles(file);
+  const reopened = page.getByRole('region', { name: 'Conversion workspace: weekly-references.docx', exact: true });
+  const reopenedChart = reopened.getByRole('textbox', { name: 'Imported document editor' }).locator('figure[data-fountain-chart="column"]');
+  await expect(reopenedChart.locator('[data-chart-reference-line]')).toHaveCount(2);
+  await expect(reopenedChart.locator('[data-chart-reference-band]')).toBeVisible();
+  expect(await reopenedChart.getByRole('table').innerText()).toBe(sourceTable);
+  await reopenedChart.screenshot({ path: info.outputPath('weekly-reference-reopened.png') });
+});
+
 test('pastes a spreadsheet into chart preview, corrects a value and undoes the insertion', async ({ page }, info) => {
   const source = await page.context().newPage();
   await source.setContent('<textarea aria-label="Spreadsheet rows"></textarea>');

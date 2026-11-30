@@ -96,7 +96,8 @@ const limits = Object.freeze({
   // Consecutive boundary review measures 180,197 bytes.
   // Explicit comment typography measures 180,622 CommonJS bytes.
   // Named comment paragraph styles measure 181,087 CommonJS bytes.
-  'dist/docx.cjs': 176.875 * kibibyte,
+  // Reference-line series and range captions measure 182,050 CommonJS bytes.
+  'dist/docx.cjs': 178 * kibibyte,
   'dist/epub.js': 37.25 * kibibyte,
   'dist/epub.cjs': 33.5 * kibibyte,
   // Formatted Writer annotations measure 61,830 ESM and 56,840 CommonJS bytes.
@@ -687,7 +688,8 @@ const limits = Object.freeze({
   // Optional board clipboard transfer totals 1,965,590 ESM bytes.
   // Optional custom artwork export totals 1,968,705 ESM bytes.
   // Custom control and document focus total 1,970,016 ESM bytes.
-  'all ESM runtime code': 1924.25 * kibibyte,
+  // Chart annotations and Word interoperability total 1,975,220 ESM bytes.
+  'all ESM runtime code': 1929.25 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -882,7 +884,8 @@ const limits = Object.freeze({
   // Optional board clipboard transfer totals 1,725,519 CommonJS bytes.
   // Optional custom artwork export totals 1,728,353 CommonJS bytes.
   // Custom control and document focus total 1,729,411 CommonJS bytes.
-  'all CommonJS runtime code': 1689.25 * kibibyte,
+  // Chart annotations and Word interoperability total 1,734,400 CommonJS bytes.
+  'all CommonJS runtime code': 1694 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });
