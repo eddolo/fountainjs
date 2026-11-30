@@ -424,3 +424,9 @@ measured additions. The editor-only startup stays at 176,362 B gzip.
 With all six optional entries registered dynamically, startup measures
 180,840 B gzip. The test still excludes all six from the standard
 editor's initial import graph.
+
+SVG and PNG export add 6,012 B ESM and 5,396 B CommonJS to the emitted
+inventory. The board DOM and aggregate limits rise to cover that optional
+code. The editor-only startup measurement stays at 176,362 B gzip.
+With all six optional entries registered dynamically, startup measures
+180,845 B gzip.

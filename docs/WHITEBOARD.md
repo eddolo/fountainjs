@@ -77,7 +77,7 @@ to 2,400 text characters, 110 nodes and marks, and 5,200 serialized characters.
 Board files with unsupported constructs fail validation without replacing the
 current board. Clipboard verification covers a supported HTML fragment.
 Embedded full editor documents, custom shapes, real-time
-board collaboration, image export, and assistive-technology qualification
+board collaboration, and assistive-technology qualification
 remain open.
 
 ## Drawing
@@ -115,3 +115,18 @@ pixels per image, with a total of 2 MiB and 24 million pixels per board.
 The browser demo also checks that the images can be decoded before inserting
 them or replacing the current board. `updateWhiteboardImage` changes the
 description or box while preserving the asset.
+
+## Export an image of the board
+
+**Download SVG** and **Download PNG** capture the whole committed board,
+including objects outside the current viewport. The download contains
+formatted card text, connectors, ink, and embedded images. It excludes
+selection outlines, toolbars, and changes still in progress. The separate
+**Download board** action keeps the editable Fountain JSON.
+
+Call `view.exportSVG(title?)` for a standalone SVG string, or
+`await view.exportPNG({ title, scale })` for a PNG blob. Both methods use
+the mounted board's browser text layout. Text wraps and clips to each card
+box. SVG stores text as text and uses fonts available to the viewer.
+PNG defaults to 2× and scales down to stay within 4,096 pixels per side
+and eight million pixels in total. Both formats are available in read-only mode.

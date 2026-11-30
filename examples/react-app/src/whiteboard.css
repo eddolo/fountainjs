@@ -46,6 +46,7 @@ button:disabled { opacity: .46; cursor: default; }
 #drawings button { text-align: start; width: 100%; font-size: .85rem; }
 .board-files input { max-width: 100%; }
 .board-files label { margin-block: 12px 4px; }
+.board-downloads { display: flex; flex-wrap: wrap; gap: 7px; margin-block-start: 7px; }
 #board-help { color: #514a62; }
 #board-status { min-height: 1.45em; color: #402a9d; font-weight: 650; }
 #rich-card-dialog { box-sizing: border-box; width: min(570px, calc(100vw - 24px)); max-height: calc(100dvh - 28px); padding: 21px; border: 1px solid #d4cddd; border-radius: 15px; color: inherit; box-shadow: 0 20px 80px #21183d42; }

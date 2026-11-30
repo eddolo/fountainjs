@@ -347,6 +347,142 @@ test('imports JPEG and WebP together as one undoable edit', async ({ page }) => 
   await expect(images).toHaveCount(2);
 });
 
+test('exports the committed board as a full SVG and a matching PNG beyond the viewport', async ({ page }, info) => {
+  const source = await readFile('tests/fixtures/cross-container-figure.png');
+  await page.goto('/whiteboard.html');
+  const stage = page.getByRole('region', { name: 'Launch plan canvas' });
+  const brief = stage.getByRole('button', { name: /Launch brief/ });
+  await brief.press('Enter');
+  await page.getByRole('button', { name: 'Format text', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit card text' });
+  await dialog.getByRole('textbox').press('Control+a');
+  await dialog.getByRole('button', { name: 'Bold', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save text', exact: true }).click();
+  await expect(brief.locator('strong').first()).toHaveText('Launch brief');
+  const boldWeight = await brief.locator('strong').first().evaluate(element => getComputedStyle(element).fontWeight);
+
+  await page.locator('#board-image-input').setInputFiles('tests/fixtures/cross-container-figure.png');
+  const photo = stage.locator('button[data-kind="image"]');
+  await expect(photo.locator('img')).toHaveJSProperty('naturalWidth', source.readUInt32BE(16));
+  await page.getByRole('textbox', { name: 'Image description' }).fill('Launch chart & diagram');
+  await page.getByRole('button', { name: 'Apply image details' }).click();
+  await brief.press('Shift+Enter');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(stage.locator('[data-board-connector]')).toHaveCount(4);
+  await page.getByRole('button', { name: 'Pen', exact: true }).click();
+  await stage.press('Enter');
+  await stage.press('Shift+ArrowRight');
+  await stage.press('Shift+ArrowDown');
+  await stage.press('Enter');
+  const ink = stage.locator('[data-board-stroke] .fountain-board__ink-line');
+  await expect(ink).toHaveCount(1);
+  const inkPath = await ink.getAttribute('d');
+  await stage.screenshot({ path: info.outputPath('export-source.png') });
+
+  const zoom = page.getByRole('button', { name: 'Zoom in' });
+  for (let index = 0; index < 4; index += 1) await zoom.click();
+  const camera = stage.locator('.fountain-board__canvas');
+  const transform = await camera.evaluate(element => element.style.transform);
+  // Leave a second stroke in progress to prove exports use committed content.
+  await stage.press('Enter');
+  await stage.press('ArrowLeft');
+  await expect(stage.locator('.fountain-board__ink > path')).toHaveAttribute('d', / L/);
+
+  async function download(format: 'SVG' | 'PNG') {
+    const pending = page.waitForEvent('download');
+    await page.getByRole('button', { name: `Download ${format}`, exact: true }).click();
+    await expect(page.getByRole('status')).toHaveText(`Board exported as ${format}.`);
+    const output = info.outputPath(`launch-plan.${format.toLowerCase()}`);
+    await (await pending).saveAs(output);
+    return readFile(output);
+  }
+  const vector = await download('SVG');
+  const raster = await download('PNG');
+  await expect.poll(() => camera.evaluate(element => element.style.transform)).toBe(transform);
+  await expect(stage.locator('.fountain-board__ink > path')).toHaveAttribute('d', / L/);
+
+  const checked = await page.evaluate(async ({ svg, png, image }) => {
+    const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+    const root = doc.documentElement;
+    const [left, top, width, height] = root.getAttribute('viewBox')!.split(/\s+/u).map(Number);
+    const original = root.querySelector('image')!;
+    const load = async (url: string) => {
+      const bitmap = new Image();
+      bitmap.src = url;
+      await bitmap.decode();
+      return bitmap;
+    };
+    const [photograph, exported] = await Promise.all([load(image), load(png)]);
+    const measure = document.createElement('canvas');
+    const pixels = measure.getContext('2d', { willReadFrequently: true })!;
+    const [x, y, imageWidth, imageHeight] = ['x', 'y', 'width', 'height'].map(attr => Number(original.getAttribute(attr)));
+    const fit = Math.min(imageWidth / photograph.naturalWidth, imageHeight / photograph.naturalHeight);
+    const sampleX = 0.86, sampleY = 0.60;
+    const sampleBoardX = x + imageWidth / 2 + (sampleX - 0.5) * photograph.naturalWidth * fit;
+    const sampleBoardY = y + imageHeight / 2 + (sampleY - 0.5) * photograph.naturalHeight * fit;
+    measure.width = exported.naturalWidth;
+    measure.height = exported.naturalHeight;
+    pixels.drawImage(exported, 0, 0);
+    const actual = Array.from(pixels.getImageData(Math.floor((sampleBoardX - left) * measure.width / width),
+      Math.floor((sampleBoardY - top) * measure.height / height), 1, 1).data);
+    const firstStroke = root.querySelector('[data-board-stroke]')?.getAttribute('d');
+    const ink = firstStroke?.match(/^M (-?\d+) (-?\d+) L/u);
+    const inkColor = ink ? Array.from(pixels.getImageData(
+      Math.floor((Number(ink[1]) + 16 - left) * measure.width / width),
+      Math.floor((Number(ink[2]) - top) * measure.height / height), 1, 1).data) : [];
+    measure.width = photograph.naturalWidth;
+    measure.height = photograph.naturalHeight;
+    pixels.drawImage(photograph, 0, 0);
+    const expected = Array.from(pixels.getImageData(Math.floor(sampleX * measure.width), Math.floor(sampleY * measure.height), 1, 1).data);
+    return {
+      shapes: root.querySelectorAll('[data-board-id]').length,
+      arrows: root.querySelectorAll('[data-board-connector]').length,
+      strokes: Array.from(root.querySelectorAll('[data-board-stroke]'), node => node.getAttribute('d')),
+      text: Array.from(root.querySelectorAll('[data-board-id="brief"] text'), node => [node.textContent, node.getAttribute('font-weight')]),
+      title: root.querySelector('title')?.textContent,
+      alt: root.querySelector('[data-kind="image"] title')?.textContent,
+      asset: original.getAttribute('href') === image,
+      vectorSize: [width, height], rasterSize: [exported.naturalWidth, exported.naturalHeight],
+      colorDifference: Math.max(...actual.map((value, index) => Math.abs(value - expected[index]))),
+      inkColor,
+      activeElements: root.querySelectorAll('script, foreignObject, button').length,
+    };
+  }, { svg: vector.toString('utf8'), png: `data:image/png;base64,${raster.toString('base64')}`, image: `data:image/png;base64,${source.toString('base64')}` });
+  expect(checked).toMatchObject({
+    shapes: 5, arrows: 4, strokes: [inkPath], title: 'Launch planning board', alt: 'Launch chart & diagram', asset: true, activeElements: 0,
+  });
+  expect(checked.text).toContainEqual(['Launch brief', boldWeight]);
+  expect(checked.rasterSize).toEqual(checked.vectorSize.map(value => value * 2));
+  expect(checked.colorDifference).toBeLessThanOrEqual(8);
+  expect(checked.inkColor).toEqual([99, 66, 207, 255]);
+});
+
+test('keeps distant objects in the export and bounds raster memory', async ({ page }, info) => {
+  await page.goto('/whiteboard.html');
+  const content = [
+    { type: 'board_card', attrs: { id: 'northwest', kind: 'note', x: -100_000, y: -100_000,
+      width: 120, height: 120, text: 'Start', color: 'sun' } },
+    { type: 'board_card', attrs: { id: 'southeast', kind: 'note', x: 100_000, y: 100_000,
+      width: 120, height: 120, text: 'Finish', color: 'mint' } },
+  ];
+  await page.getByLabel('Open a Fountain board').setInputFiles({
+    name: 'wide-board.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ type: 'whiteboard', attrs: { version: 2 }, content })),
+  });
+  await expect(page.getByRole('status')).toHaveText('Board opened.');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download PNG', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Board exported as PNG.');
+  const output = info.outputPath('wide-board.png');
+  await (await pending).saveAs(output);
+  const buffer = await readFile(output);
+  const width = buffer.readUInt32BE(16), height = buffer.readUInt32BE(20);
+  expect(width).toBe(height);
+  expect(width).toBeGreaterThan(2_800);
+  expect(width).toBeLessThanOrEqual(4_096);
+  expect(width * height).toBeLessThanOrEqual(8_000_000);
+});
+
 test.describe('narrow touch viewport', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 

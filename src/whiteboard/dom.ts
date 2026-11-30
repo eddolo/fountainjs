@@ -1,8 +1,9 @@
 import type { Editor, NodeJSON } from '../core';
 import { addWhiteboardItem, moveWhiteboardItems, redoWhiteboard, removeWhiteboardItems, undoWhiteboard, whiteboardItems,
   WHITEBOARD_STROKE_POINT_LIMIT, type WhiteboardConnector, type WhiteboardPen, type WhiteboardPoint, type WhiteboardShape, type WhiteboardStroke } from './index';
+import { boardBounds, connectorPath, strokePath, type BoardPoint as Point } from './geometry';
+import { makeWhiteboardSnapshot, rasterizeWhiteboardSnapshot, serializeWhiteboardSnapshot } from './export';
 
-interface Point { x: number; y: number }
 const SVG = 'http://www.w3.org/2000/svg';
 const CARD = 'button[data-board-id]';
 const arrowsByKey: Record<string, Point> = { arrowleft: { x: -1, y: 0 }, arrowright: { x: 1, y: 0 },
@@ -10,12 +11,6 @@ const arrowsByKey: Record<string, Point> = { arrowleft: { x: -1, y: 0 }, arrowri
 const MIN_ZOOM = 0.001;
 
 export type WhiteboardTool = 'select' | 'pen' | 'eraser';
-
-function pathForStroke(points: readonly WhiteboardPoint[]): string {
-  const [first, ...rest] = points;
-  const start = `M ${first[0]} ${first[1]}`;
-  return rest.length ? `${start} L${rest.map(point => point.join(' ')).join(' ')}` : `${start} h0.01`;
-}
 
 function svgPen(path: SVGPathElement, pen: WhiteboardPen) {
   path.dataset.inkColor = pen.color;
@@ -55,15 +50,6 @@ function renderCardText(document: Document, node: NodeJSON, marker?: string): gl
     element.append(renderCardText(document, child, bullet));
   }
   return element;
-}
-
-function edge(card: WhiteboardShape, direction: Point, shift: Point): Point {
-  const radiusX = card.width / 2, radiusY = card.height / 2;
-  const distance = card.kind === 'ellipse'
-    ? Math.hypot(direction.x / radiusX, direction.y / radiusY)
-    : Math.max(Math.abs(direction.x) / radiusX, Math.abs(direction.y) / radiusY);
-  return { x: card.x + radiusX + shift.x + (distance ? direction.x / distance : 0),
-    y: card.y + radiusY + shift.y + (distance ? direction.y / distance : 0) };
 }
 
 /** Mount in an empty, labelled stage. The caller owns the editor and tool controls. */
@@ -116,14 +102,8 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
     for (const connector of connectors) {
       const a = shapes.get(connector.from), b = shapes.get(connector.to);
       if (!a || !b) continue;
-      const offsetA = shift(a.id), offsetB = shift(b.id);
-      const direction = { x: b.x + b.width / 2 + offsetB.x - a.x - a.width / 2 - offsetA.x,
-        y: b.y + b.height / 2 + offsetB.y - a.y - a.height / 2 - offsetA.y };
-      const start = edge(a, direction, offsetA);
-      const end = edge(b, { x: -direction.x, y: -direction.y }, offsetB);
-      const angle = Math.atan2(direction.y, direction.x), cos = Math.cos(angle), sin = Math.sin(angle);
       const path = document.createElementNS(SVG, 'path');
-      path.setAttribute('d', `M ${start.x} ${start.y} L ${end.x} ${end.y} M ${end.x - 11 * cos + 5 * sin} ${end.y - 11 * sin - 5 * cos} L ${end.x} ${end.y} L ${end.x - 11 * cos - 5 * sin} ${end.y - 11 * sin + 5 * cos}`);
+      path.setAttribute('d', connectorPath(a, b, shift(a.id), shift(b.id)));
       path.dataset.boardConnector = connector.id;
       fragment.append(path);
     }
@@ -174,7 +154,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
         strokeElements.set(id, element);
         inkLayer.insertBefore(element, draftPath);
       }
-      const path = pathForStroke(stroke.points);
+      const path = strokePath(stroke.points);
       const line = element.children[0] as SVGPathElement;
       svgPen(line, stroke);
       line.setAttribute('d', path);
@@ -244,20 +224,10 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   }
 
   function fit() {
-    if (!shapes.size && !strokes.size) camera = { x: 0, y: 0, zoom: 1 };
+    const bounds = boardBounds(shapes.values(), strokes.values());
+    if (!bounds) camera = { x: 0, y: 0, zoom: 1 };
     else {
-      let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-      function include(x: number, y: number, width: number, height: number) {
-        left = Math.min(left, x);
-        top = Math.min(top, y);
-        right = Math.max(right, x + width);
-        bottom = Math.max(bottom, y + height);
-      }
-      for (const shape of shapes.values()) include(shape.x, shape.y, shape.width, shape.height);
-      for (const stroke of strokes.values()) for (const [x, y] of stroke.points) {
-        include(x - stroke.width / 2, y - stroke.width / 2, stroke.width, stroke.width);
-      }
-      const width = right - left, height = bottom - top;
+      const { left, top, width, height } = bounds;
       const zoom = Math.max(MIN_ZOOM, Math.min(1, (stage.clientWidth - 56) / width, (stage.clientHeight - 56) / height));
       camera = { zoom, x: (stage.clientWidth - width * zoom) / 2 - left * zoom,
         y: (stage.clientHeight - height * zoom) / 2 - top * zoom };
@@ -298,7 +268,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   function startLine(first: WhiteboardPoint, pointer?: number) {
     drawing = { mode: 'pen', pen, pointer, points: [first], spacing: 1 };
     svgPen(draftPath, pen);
-    draftPath.setAttribute('d', pathForStroke(drawing.points));
+    draftPath.setAttribute('d', strokePath(drawing.points));
   }
 
   function appendPoint(next: WhiteboardPoint, final = false) {
@@ -375,7 +345,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
       if (drawing.mode === 'pen') {
         const box = stage.getBoundingClientRect();
         for (const sampleEvent of samples) appendPoint(sample(sampleEvent, box));
-        draftPath.setAttribute('d', pathForStroke(drawing.points));
+        draftPath.setAttribute('d', strokePath(drawing.points));
       } else {
         for (const sampleEvent of samples) eraseStroke(strokeAt(document.elementFromPoint(sampleEvent.clientX, sampleEvent.clientY)));
       }
@@ -449,7 +419,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
       const [x, y] = drawing.points.at(-1)!;
       const distance = event.shiftKey ? 32 : 8;
       appendPoint(point(x + direction.x * distance, y + direction.y * distance));
-      draftPath.setAttribute('d', pathForStroke(drawing.points));
+      draftPath.setAttribute('d', strokePath(drawing.points));
     } else if (modifier) {
       if (!editor.editable || (key !== 'z' && key !== 'y')) return;
       if (key === 'y' || event.shiftKey) redoWhiteboard(editor);
@@ -474,10 +444,16 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
 
   const release = editor.subscribe(draw);
   function centre(): Point { return { x: (stage.clientWidth / 2 - camera.x) / camera.zoom, y: (stage.clientHeight / 2 - camera.y) / camera.zoom }; }
+  function snapshot(title = stage.getAttribute('aria-label') || 'Whiteboard') {
+    return makeWhiteboardSnapshot(stage, shapes, connectors, strokes, buttons, title);
+  }
   draw();
   return {
     select, fit, panBy, zoomTo, centre, setTool,
     pointAt: (clientX: number, clientY: number) => pointAt(clientX, clientY),
+    exportSVG: (title?: string) => serializeWhiteboardSnapshot(snapshot(title)),
+    exportPNG: (options: { title?: string; scale?: number } = {}) =>
+      rasterizeWhiteboardSnapshot(document, snapshot(options.title), options.scale ?? 2),
     get tool() { return tool; },
     setPen(value: WhiteboardPen) { pen = { ...value }; },
     setMultiSelect(value: boolean) { multiSelect = value; },

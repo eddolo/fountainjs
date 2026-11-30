@@ -430,14 +430,29 @@ stage.onpaste = event => {
   void addImages(files);
 };
 
-byId('download').onclick = () => {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(editor.getJSON())], { type: 'application/json' }));
+function downloadFile(data: Blob, filename: string) {
+  const url = URL.createObjectURL(data);
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'launch-plan.fountain-board.json';
+  link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-};
+}
+byId('download').onclick = () => downloadFile(new Blob([JSON.stringify(editor.getJSON())], { type: 'application/json' }), 'launch-plan.fountain-board.json');
+for (const format of ['svg', 'png'] as const) {
+  const button = byId<HTMLButtonElement>(`export-${format}`);
+  button.onclick = async () => {
+    button.disabled = true;
+    try {
+      const title = 'Launch planning board';
+      const file = format === 'svg' ? new Blob([board.exportSVG(title)], { type: 'image/svg+xml' }) : await board.exportPNG({ title });
+      downloadFile(file, `launch-plan.${format}`);
+      message.textContent = `Board exported as ${format.toUpperCase()}.`;
+    } catch (error) {
+      message.textContent = error instanceof Error ? error.message : 'The board could not be exported.';
+    } finally { button.disabled = false; }
+  };
+}
 const input = byId<HTMLInputElement>('open');
 input.onchange = async () => {
   const file = input.files?.[0];
