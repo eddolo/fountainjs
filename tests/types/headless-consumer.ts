@@ -17,6 +17,7 @@ import {
 } from 'fountainjs-editor/core';
 import { createAIDocumentToolbox } from 'fountainjs-editor/ai/document-tools';
 import { createTemplateSlotBindings, createTemplateSlotValidator, insertTemplateField, insertTemplateSlot, resolveTemplateFields, TemplateFieldExtension } from 'fountainjs-editor/template-fields';
+import { createWhiteboard, createWhiteboardCardEditor, parseWhiteboard, updateWhiteboardCard } from 'fountainjs-editor/whiteboard';
 import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { createHTMLSourceEOFExtension, createHTMLSourceEmptyBodyExtension, createInertHTMLAnchorExtension, createInertHTMLInlineExtension, createInertHTMLRawTextExtension } from 'fountainjs-editor/html/inert';
 import { ServerHTMLImporter } from 'fountainjs-editor/html/server';
@@ -108,3 +109,12 @@ const acceptsResponse = createTemplateSlotValidator(editor.state.doc, ['notes'])
 const unchangedTemplateAccepted: boolean = acceptsResponse(editor.state.doc);
 void unchangedTemplateAccepted;
 editor.destroy();
+
+const board = createWhiteboard({ items: [
+  { id: 'packet', kind: 'note', text: 'Review packet', color: 'sun', x: 0, y: 0, width: 200, height: 160 },
+] });
+const card = createWhiteboardCardEditor('Review packet');
+updateWhiteboardCard(board, 'packet', { body: card.getJSON() });
+parseWhiteboard(JSON.stringify(board.getJSON()));
+card.destroy();
+board.destroy();

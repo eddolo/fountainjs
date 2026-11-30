@@ -1,10 +1,45 @@
-import type { Editor } from '../core';
+import type { Editor, NodeJSON } from '../core';
 import { moveWhiteboardCards, redoWhiteboard, removeWhiteboardItems, undoWhiteboard, whiteboardItems,
   type WhiteboardCard, type WhiteboardConnector } from './index';
 
 interface Point { x: number; y: number }
 const SVG = 'http://www.w3.org/2000/svg';
 const CARD = 'button[data-board-id]';
+
+function renderCardText(document: Document, node: NodeJSON, marker?: string): globalThis.Node {
+  if (node.type === 'text') {
+    let result: globalThis.Node = document.createTextNode(node.text ?? '');
+    for (const mark of node.marks ?? []) {
+      const tag = mark.type === 'underline' ? 'u' : mark.type === 'strike' ? 's' : mark.type;
+      if (tag !== 'u' && tag !== 's' && tag !== 'strong' && tag !== 'em') continue;
+      const wrapper = document.createElement(tag);
+      wrapper.append(result);
+      result = wrapper;
+    }
+    return result;
+  }
+  if (node.type === 'hard_break') return document.createElement('br');
+  // Card selection is still a single native button. Keep its visual preview
+  // phrasing-only, and expose text through the button's accessible label.
+  const element = document.createElement('span');
+  element.dataset.boardText = node.type;
+  const { align, alignExplicit, dir } = node.attrs ?? {};
+  if (dir === 'ltr' || dir === 'rtl' || dir === 'auto') element.dir = dir;
+  if (align === 'center' || align === 'right' || align === 'justify' || align === 'end'
+    || align === 'left' && alignExplicit === true || align === 'start' && dir) element.style.textAlign = String(align);
+  if (marker) {
+    const label = document.createElement('span');
+    label.className = 'fountain-board__bullet';
+    label.textContent = marker;
+    element.append(label);
+  }
+  for (const [index, child] of (node.content ?? []).entries()) {
+    const bullet = node.type === 'bullet_list' ? '•'
+      : node.type === 'ordered_list' ? `${Number(node.attrs?.start ?? 1) + index}.` : undefined;
+    element.append(renderCardText(document, child, bullet));
+  }
+  return element;
+}
 
 function edge(card: WhiteboardCard, direction: Point, shift: Point): Point {
   const radiusX = card.width / 2, radiusY = card.height / 2;
@@ -35,6 +70,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   if (!stage.hasAttribute('tabindex')) stage.tabIndex = 0;
   let cards = new Map<string, WhiteboardCard>();
   const buttons = new Map<string, HTMLButtonElement>();
+  const preview = new WeakMap<HTMLButtonElement, NodeJSON>();
   let connectors: WhiteboardConnector[] = [];
   let selection = new Set<string>();
   let multiSelect = false;
@@ -100,7 +136,14 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
         buttons.set(id, button);
         canvas.append(button);
       }
-      button.textContent = card.text;
+      if (card.body) {
+        if (preview.get(button) !== card.body) {
+          button.replaceChildren(renderCardText(document, card.body));
+          preview.set(button, card.body);
+        }
+      } else {
+        if (preview.delete(button) || button.textContent !== card.text) button.textContent = card.text;
+      }
       button.setAttribute('aria-label', card.text.trim() || `Untitled ${card.kind}`);
       button.dataset.kind = card.kind;
       button.dataset.color = card.color;

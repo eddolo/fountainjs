@@ -401,3 +401,11 @@ editor alone, up 8 B. With publishing, template fields, and both board entries
 registered as dynamic imports, it measures 180,728 B gzip of initial
 JavaScript. Each listed optional entry is verified outside the static import
 graph, including the board model and DOM view.
+
+Formatted notes and document cards add 5,007 B ESM and 5,215 B CommonJS to
+the emitted inventory. The optional stylesheet adds 611 B. The aggregate
+limits rise by 5 and 5.25 KiB, with measured increases to the board DOM and
+stylesheet limits. The editor-only startup build measures 176,362 B gzip
+(29 B more), with the board still excluded from the static import graph.
+With all six optional entries registered dynamically, startup measures
+180,773 B gzip.

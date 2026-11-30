@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Add an optional whiteboard model and DOM surface for arranging and connecting cards, with keyboard and touch controls, transaction history, and editable JSON board files.
+- Add formatted notes and editable document cards to the whiteboard, with a separate text draft and read-only view. Earlier plain board files still open.
 
 - Preserve exact text, formatting and split positions when mirroring edits across bound slots so retained Yjs can merge those edits and keep author-local undo.
 - Preserve formatting on empty text runs created by retained Yjs paragraph splits at marked boundaries.

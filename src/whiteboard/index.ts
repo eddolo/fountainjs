@@ -1,15 +1,18 @@
-import { createEditor, type Editor, type Node, type NodeJSON, type Plugin, type SchemaSpec, type Transaction } from '../core';
+import { createEditor, freezeAttributes, type Editor, type Node, type NodeJSON, type Plugin, type SchemaSpec, type Transaction } from '../core';
 import { canRedo, canUndo, historyPlugin, redo, undo } from '../extensions/plugins/history';
-import { text } from '../extensions/nodes/text';
+import { cardBodyMarks, cardBodyNodes, plainCardText, readCardBody } from './body';
+export { createWhiteboardCardEditor } from './body';
 
 export interface WhiteboardCard {
-  kind: 'note' | 'rectangle' | 'ellipse';
+  kind: 'note' | 'rectangle' | 'ellipse' | 'document';
   id: string;
   x: number;
   y: number;
   width: number;
   height: number;
   text: string;
+  /** When present, this document is the canonical text. The text field is its plain projection on read. */
+  body?: NodeJSON;
   color: 'sun' | 'mint' | 'lilac' | 'plain';
 }
 
@@ -32,7 +35,7 @@ const schema: SchemaSpec = {
   topNode: 'whiteboard',
   nodes: {
     whiteboard: {
-      attrs: { version: { default: 1, validate: value => value === 1 } },
+      attrs: { version: { default: 2, validate: value => value === 2 } },
       content: 'board_item*',
       validate(doc) {
         if (doc.childCount > MAX_ITEMS) return false;
@@ -42,54 +45,76 @@ const schema: SchemaSpec = {
       },
     },
     board_card: {
-      group: 'board_item', atom: true,
+      group: 'board_item', content: 'block*',
       attrs: {
         id,
-        kind: { validate: value => value === 'note' || value === 'rectangle' || value === 'ellipse' },
+        kind: { validate: value => value === 'note' || value === 'rectangle' || value === 'ellipse' || value === 'document' },
         x: coordinate, y: coordinate, width: dimension, height: dimension,
-        text: { validate: value => typeof value === 'string' && value.length <= 600 },
+        text: { default: undefined, validate: value => value === undefined || typeof value === 'string' && value.length <= 600 },
         color: { validate: value => value === 'sun' || value === 'mint' || value === 'lilac' || value === 'plain' },
       },
+      validate: node => node.childCount > 0 ? node.attrs.text === undefined
+        : typeof node.attrs.text === 'string' && node.attrs.kind !== 'document',
     },
     board_connector: { group: 'board_item', atom: true, attrs: { id, from: id, to: id } },
-    text,
+    ...cardBodyNodes,
   },
+  marks: cardBodyMarks,
 };
 
 function boardJSON(items: readonly WhiteboardItem[]): NodeJSON {
   return {
     type: 'whiteboard',
-    attrs: { version: 1 },
+    attrs: { version: 2 },
     content: items.map(item => {
       if (item.kind === 'connector') return { type: 'board_connector', attrs: { id: item.id, from: item.from, to: item.to } };
-      const { id, kind, x, y, width, height, text, color } = item;
-      return { type: 'board_card', attrs: { id, kind, x, y, width, height, text, color } };
+      const { id, kind, x, y, width, height, text, color, body } = item;
+      return { type: 'board_card', attrs: { id, kind, x, y, width, height, color, ...(body ? {} : { text }) },
+        ...(body ? { content: readCardBody(body).toJSON().content } : {}) };
     }),
   };
 }
 
+const cardProjection = new WeakMap<Node, WhiteboardCard>();
+
 /** Lists objects in stacking order. The returned values cannot mutate the document. */
 export function whiteboardItems(doc: Node): readonly WhiteboardItem[] {
-  return doc.content.map(node => node.type.name === 'board_connector'
-    ? { ...node.attrs, kind: 'connector' } as unknown as WhiteboardConnector
-    : node.attrs as unknown as WhiteboardCard);
+  return doc.content.map(node => {
+    if (node.type.name === 'board_connector') return { ...node.attrs, kind: 'connector' } as unknown as WhiteboardConnector;
+    if (!node.childCount) return node.attrs as unknown as WhiteboardCard;
+    let card = cardProjection.get(node);
+    if (!card) {
+      const attrs = node.attrs as unknown as Omit<WhiteboardCard, 'text' | 'body'>;
+      card = freezeAttributes({ ...attrs, text: plainCardText(node),
+        body: { type: 'doc', content: node.content.map(child => child.toJSON()) } }) as unknown as WhiteboardCard;
+      cardProjection.set(node, card);
+    }
+    return card;
+  });
 }
 
 /** Parses a bounded board file without interpreting its text as markup. */
 export function parseWhiteboard(source: string): readonly WhiteboardItem[] {
   if (source.length > 2_000_000) throw new RangeError('Board file exceeds the size limit.');
   const value = JSON.parse(source);
-  if (value?.type !== 'whiteboard' || value.attrs?.version !== 1
+  const version = value?.attrs?.version;
+  if (value?.type !== 'whiteboard' || (version !== 1 && version !== 2)
     || (value.content !== undefined && (!Array.isArray(value.content) || value.content.length > MAX_ITEMS))) {
-    throw new TypeError('Expected a version 1 Fountain whiteboard.');
+    throw new TypeError('Expected a Fountain whiteboard file.');
   }
   const items = (value.content ?? []).map((node: NodeJSON): WhiteboardItem => {
     if (node?.type !== 'board_card' && node?.type !== 'board_connector') throw new TypeError('Unknown board object.');
     const attrs = schema.nodes[node.type].attrs!;
-    if (!node.attrs || Object.keys(node.attrs).length !== Object.keys(attrs).length
-      || !Object.keys(attrs).every(key => Object.hasOwn(node.attrs!, key))
-      || node.content || node.marks || node.text !== undefined) throw new TypeError('Invalid board object.');
-    return (node.type === 'board_connector' ? { ...node.attrs, kind: 'connector' } : node.attrs) as unknown as WhiteboardItem;
+    const rich = node.content !== undefined;
+    if (!node.attrs || Object.keys(node.attrs).some(key => !Object.hasOwn(attrs, key))
+      || !Object.keys(attrs).every(key => (key === 'text' && rich) || Object.hasOwn(node.attrs!, key))
+      || node.marks !== undefined || node.text !== undefined
+      || (rich && (version !== 2 || node.type !== 'board_card' || Object.hasOwn(node.attrs, 'text') || !Array.isArray(node.content)))) {
+      throw new TypeError('Invalid board object.');
+    }
+    if (node.type === 'board_connector') return { ...node.attrs, kind: 'connector' } as unknown as WhiteboardConnector;
+    const card = node.attrs as unknown as WhiteboardCard;
+    return rich ? { ...card, text: '', body: { type: 'doc', content: node.content } } : card;
   });
   const editor = createWhiteboard({ items, editable: false });
   try { return whiteboardItems(editor.state.doc); }
@@ -127,9 +152,15 @@ export function updateWhiteboardCard(editor: Editor, id: string, changes: Partia
   return edit(editor, transaction => {
     const index = transaction.doc.content.findIndex(node => node.type.name === 'board_card' && node.attrs.id === id);
     if (index < 0) return;
-    const attrs = transaction.doc.child(index).attrs;
-    const { x = attrs.x, y = attrs.y, width = attrs.width, height = attrs.height, text = attrs.text, color = attrs.color } = changes;
-    transaction.setNodeAttrs([index], { ...attrs, x, y, width, height, text, color });
+    const previous = transaction.doc.child(index), attrs = previous.attrs;
+    const { x = attrs.x, y = attrs.y, width = attrs.width, height = attrs.height, text = attrs.text, color = attrs.color, body } = changes;
+    if (changes.text !== undefined && (previous.childCount || body)) throw new TypeError('Update a rich card through its body.');
+    const next = { ...attrs, x, y, width, height, text, color };
+    if (body) {
+      const content = readCardBody(body).toJSON().content!.map(child => previous.type.schema.nodeFromJSON(child));
+      const { text: _text, ...geometry } = next;
+      transaction.replaceNode([index], [previous.copy(content).withAttrs(geometry)]);
+    } else transaction.setNodeAttrs([index], next);
   });
 }
 

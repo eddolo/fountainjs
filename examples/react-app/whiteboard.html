@@ -17,6 +17,7 @@
       <button type="button" data-add="note">+ Sticky note</button>
       <button type="button" data-add="rectangle">+ Step</button>
       <button type="button" data-add="ellipse">+ Milestone</button>
+      <button type="button" data-add="document">+ Document card</button>
       <button type="button" id="multi" aria-pressed="false">Select multiple</button>
       <button type="button" id="connect" disabled>Connect</button>
       <button type="button" id="undo" disabled>Undo</button>
@@ -39,8 +40,9 @@
           <h2>Card details</h2>
           <p id="selection">Select a card to edit its details.</p>
           <form id="card-form" hidden>
+            <button type="button" id="format-card">Format text</button>
             <fieldset>
-              <label>Card text<textarea name="text" maxlength="600" rows="3"></textarea></label>
+              <label id="plain-card-text">Card text<textarea name="text" maxlength="600" rows="3"></textarea></label>
               <label>Color<select name="color"><option value="plain">Paper</option><option value="sun">Yellow</option><option value="mint">Mint</option><option value="lilac">Lilac</option></select></label>
               <div class="board-dimensions">
                 <label>Width<input name="width" type="number" min="48" max="2000" required></label>
@@ -64,6 +66,24 @@
     </div>
     <p id="board-help">Tab to a card. Press Enter to select, Shift+Enter to add one to the selection, arrow keys to move, or F2 to edit. On touch screens, use Select multiple. Drag the background to pan.</p>
     <p id="board-status" role="status"></p>
+    <dialog id="rich-card-dialog" aria-labelledby="rich-card-title">
+      <h2 id="rich-card-title">Edit card text</h2>
+      <div class="rich-card-tools" role="group" aria-label="Text formatting">
+        <button type="button" data-card-mark="strong" aria-pressed="false">Bold</button>
+        <button type="button" data-card-mark="em" aria-pressed="false">Italic</button>
+        <button type="button" data-card-mark="underline" aria-pressed="false">Underline</button>
+        <button type="button" data-card-mark="strike" aria-pressed="false">Strikethrough</button>
+        <button type="button" id="card-heading">Heading</button>
+        <button type="button" id="card-bullets">Bullet list</button>
+        <button type="button" id="card-numbered">Numbered list</button>
+      </div>
+      <div id="rich-card-editor"></div>
+      <p id="rich-card-error" role="alert"></p>
+      <div class="rich-card-actions">
+        <button type="button" id="rich-card-cancel">Cancel</button>
+        <button type="button" class="board-primary" id="rich-card-save">Save text</button>
+      </div>
+    </dialog>
   </main>
   <script type="module" src="./src/whiteboard-main.ts"></script>
 </body>

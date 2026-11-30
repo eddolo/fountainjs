@@ -45,6 +45,12 @@
 }
 .fountain-board__card[data-kind="note"] { text-align: start; border-radius: 4px; }
 .fountain-board__card[data-kind="ellipse"] { border-radius: 50%; padding-inline: 20px; }
+.fountain-board__card[data-kind="document"] { display: flex; text-align: start; background: white; border-block-start: 4px solid #6150a3; }
+.fountain-board__card [data-board-text] { display: block; }
+.fountain-board__card [data-board-text="paragraph"] + [data-board-text="paragraph"] { margin-block-start: .35em; }
+.fountain-board__card [data-board-text="heading"] { margin-block-end: .34em; font-weight: 740; font-size: 1.14em; }
+.fountain-board__card [data-board-text="list_item"] { position: relative; padding-inline-start: 1.3em; }
+.fountain-board__bullet { position: absolute; inset-inline-start: .15em; }
 .fountain-board__card[data-color="sun"] { background: #fff0ad; }
 .fountain-board__card[data-color="mint"] { background: #c9efde; }
 .fountain-board__card[data-color="lilac"] { background: #e9e0ff; }

@@ -42,8 +42,9 @@ enable multiple selection on touch screens.
 - `editor.getJSON()` returns the editable board. Store this JSON with your
   application's own identity and revision policy. Camera and selection belong
   to the view and stay out of the saved file.
-- `parseWhiteboard(source)` validates a version 1 JSON board on a server
-  or in a browser. The schema accepts up to 300 objects and requires unique
+- `parseWhiteboard(source)` validates JSON boards on a server or in a
+  browser. It accepts the earlier version 1 files with plain card labels.
+  Saved boards use version 2. The schema accepts up to 300 objects and requires unique
   IDs, bounded card geometry, and valid connector endpoints. `openWhiteboard`
   applies a valid file to the current editor in one undoable operation.
 - `addWhiteboardItem`, `updateWhiteboardCard`, `moveWhiteboardCards`,
@@ -54,6 +55,27 @@ enable multiple selection on touch screens.
   history controls. The demo keeps the model and the file format outside the
   React bundle and uses only the optional DOM entry and stylesheet for the view.
 
-Current card labels are plain text. Rich text and document frames, drawing,
-images, custom shapes, real-time board collaboration, image export, and
-assistive-technology qualification remain open.
+## Formatted text and document cards
+
+Choose **Format text** on a plain card or **Edit text** on a formatted
+card. A document card starts with an editable heading and paragraph. The demo
+opens a separate editor for the text, so typing and undo stay in the draft.
+**Save text** writes one board history entry and **Cancel** discards the draft.
+Readers can open a formatted card's full text even when it exceeds the space
+on the canvas.
+
+Hosts can call `createWhiteboardCardEditor(card.body ?? card.text)` to create
+the draft, mount it with `EditorView`, and pass its JSON to
+`updateWhiteboardCard(board, card.id, { body: draft.getJSON() })` when they
+save. Destroy the draft when the edit ends. Canvas connections still reference
+the card's ID. For formatted cards, `whiteboardItems` returns a structured
+`body` and a derived plain `text` label. Use `body` to update that content.
+
+The card schema supports paragraphs, headings, bullet and numbered lists,
+line breaks, bold, italic, underline, and strikethrough. It bounds each body
+to 2,400 text characters, 110 nodes and marks, and 5,200 serialized characters.
+Board files with unsupported constructs fail validation without replacing the
+current board. Clipboard verification covers a supported HTML fragment.
+Embedded full editor documents, drawing, images, custom shapes, real-time
+board collaboration, image export, and assistive-technology qualification
+remain open.

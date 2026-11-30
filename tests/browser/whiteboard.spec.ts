@@ -83,6 +83,90 @@ test('rearranges a launch plan, edits and connects cards, then downloads and reo
   await expect.poll(() => canvas.evaluate(node => node.style.transform)).toBe(fitted);
 });
 
+test('formats a note and a document card with independent draft and board history', async ({ page }, info) => {
+  await page.goto('/whiteboard.html');
+  const stage = page.getByRole('region', { name: 'Launch plan canvas' });
+  const note = stage.getByRole('button', { name: /Launch brief/ });
+  await note.press('Enter');
+  await page.getByRole('button', { name: 'Format text', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit card text' });
+  const draft = dialog.getByRole('textbox', { name: 'Formatted card text' });
+  await expect(draft).toBeFocused();
+  await draft.press('Control+a');
+  await dialog.getByRole('button', { name: 'Bold', exact: true }).press('Enter');
+  await expect(draft.locator('strong').first()).toHaveText('Launch brief');
+  await draft.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(note).toBeFocused();
+  await expect(note.locator('strong')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Format text', exact: true }).click();
+  await draft.press('Control+a');
+  await dialog.getByRole('button', { name: 'Bold', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save text', exact: true }).click();
+  await expect(note.locator('strong').first()).toHaveText('Launch brief');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(note.locator('strong')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(note.locator('strong').first()).toHaveText('Launch brief');
+
+  await page.getByRole('button', { name: '+ Document card', exact: true }).click();
+  await expect(draft).toBeFocused();
+  await draft.locator('h2').click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  await page.keyboard.insertText('Release checks');
+  await draft.locator('p').click();
+  await draft.evaluate(element => {
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: {
+      files: [], types: ['text/html', 'text/plain'],
+      getData: (type: string) => type === 'text/html' ? '<p><strong>Export the changelog</strong></p>'
+        : type === 'text/plain' ? 'Export the changelog' : '',
+    } });
+    element.dispatchEvent(event);
+  });
+  await expect(draft.locator('strong')).toHaveText('Export the changelog');
+  await dialog.getByRole('button', { name: 'Numbered list', exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('Send the release notice');
+  await expect(draft.locator('li')).toHaveCount(2);
+  await page.screenshot({ path: info.outputPath('document-card-draft.png') });
+  await dialog.getByRole('button', { name: 'Save text', exact: true }).click();
+  const card = stage.getByRole('button', { name: /Release checks/ });
+  await expect(card).toBeFocused();
+  await expect(card.locator('[data-board-text="list_item"]')).toHaveCount(2);
+  await expect(card.locator('.fountain-board__bullet')).toHaveText(['1.', '2.']);
+
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download board' }).click();
+  const output = info.outputPath('rich-launch-plan.fountain-board.json');
+  await (await download).saveAs(output);
+  const file = JSON.parse(await readFile(output, 'utf8'));
+  expect(file.attrs.version).toBe(2);
+  expect(file.content.find((node: { attrs: { kind: string } }) => node.attrs.kind === 'document').content.map((node: { type: string }) => node.type))
+    .toEqual(['heading', 'ordered_list']);
+  await page.reload();
+  await page.getByLabel('Open a Fountain board').setInputFiles(output);
+  await expect(note.locator('strong').first()).toHaveText('Launch brief');
+  await expect(card.locator('[data-board-text="list_item"]')).toHaveCount(2);
+  await card.press('F2');
+  await expect(draft.locator('h2')).toHaveText('Release checks');
+  await expect(draft.locator('li')).toHaveText(['Export the changelog', 'Send the release notice']);
+  await expect(draft.locator('li').first().locator('strong')).toHaveText('Export the changelog');
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.screenshot({ path: info.outputPath('reopened-rich-card.png'), fullPage: true });
+  await page.getByRole('checkbox', { name: 'Read-only view' }).check();
+  await page.getByRole('button', { name: 'Read text', exact: true }).click();
+  const reader = page.getByRole('dialog', { name: 'Read card text' });
+  await expect(reader.getByRole('textbox')).toHaveAttribute('aria-readonly', 'true');
+  await expect(reader.getByRole('listitem')).toHaveText(['Export the changelog', 'Send the release notice']);
+  await expect(reader.getByRole('button', { name: 'Save text' })).toHaveCount(0);
+  await reader.getByRole('button', { name: 'Close' }).click();
+  await expect(card).toBeFocused();
+});
+
 test.describe('narrow touch viewport', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -104,6 +188,13 @@ test.describe('narrow touch viewport', () => {
     await expect.poll(() => canvas.evaluate(node => node.style.transform)).not.toBe(original);
     await page.getByRole('button', { name: 'Fit to board' }).tap();
     await expect.poll(() => canvas.evaluate(node => node.style.transform)).toBe(original);
+    await page.getByRole('button', { name: 'Format text', exact: true }).tap();
+    const dialog = page.getByRole('dialog', { name: 'Edit card text' });
+    await expect(dialog.getByRole('textbox')).toContainText('Share the changelog and FAQs.');
+    expect(await dialog.evaluate(node => node.scrollWidth)).toBeLessThanOrEqual(366);
+    await dialog.screenshot({ path: info.outputPath('narrow-card-draft.png') });
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).tap();
+    await expect(dialog).toHaveCount(0);
     await page.getByRole('checkbox', { name: 'Read-only view' }).check();
     await expect(page.getByRole('button', { name: '+ Sticky note', exact: true })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Apply changes', exact: true })).toBeDisabled();

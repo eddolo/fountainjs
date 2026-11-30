@@ -186,7 +186,7 @@ assertExports(esmCore, coreNames, 'ESM package root');
 const esmHeadlessCore = await import('fountainjs-editor/core');
 assertExports(esmHeadlessCore, headlessCoreNames, 'ESM headless core entry');
 checkTemplateFields(esmHeadlessCore, esmCore.CoreSchemaSpec, await import('fountainjs-editor/template-fields'));
-assertExports(await import('fountainjs-editor/whiteboard'), ['createWhiteboard', 'parseWhiteboard'], 'ESM whiteboard model');
+assertExports(await import('fountainjs-editor/whiteboard'), ['createWhiteboard', 'createWhiteboardCardEditor', 'parseWhiteboard'], 'ESM whiteboard model');
 assertExports(await import('fountainjs-editor/whiteboard/dom'), ['mountWhiteboard'], 'ESM whiteboard DOM');
 const esmAIDocumentTools = await import('fountainjs-editor/ai/document-tools');
 assertExports(esmAIDocumentTools, aiDocumentToolNames, 'ESM AI document tools entry');
@@ -561,7 +561,7 @@ assertExports(cjsCore, coreNames, 'CommonJS package root');
 const cjsHeadlessCore = require('fountainjs-editor/core');
 assertExports(cjsHeadlessCore, headlessCoreNames, 'CommonJS headless core entry');
 checkTemplateFields(cjsHeadlessCore, cjsCore.CoreSchemaSpec, require('fountainjs-editor/template-fields'));
-assertExports(require('fountainjs-editor/whiteboard'), ['createWhiteboard', 'parseWhiteboard'], 'CommonJS whiteboard model');
+assertExports(require('fountainjs-editor/whiteboard'), ['createWhiteboard', 'createWhiteboardCardEditor', 'parseWhiteboard'], 'CommonJS whiteboard model');
 assertExports(require('fountainjs-editor/whiteboard/dom'), ['mountWhiteboard'], 'CommonJS whiteboard DOM');
 assertExports(require('fountainjs-editor/ai/document-tools'), aiDocumentToolNames, 'CommonJS AI document tools entry');
 assertExports(require('fountainjs-editor/ai/conversation'), aiConversationNames, 'CommonJS AI conversation entry');
@@ -740,7 +740,7 @@ globalThis.editor = new EditorView(document.body.appendChild(document.createElem
       const sourceDirectory = new RegExp(`(?:^|/)src/${entry}/`);
       const entryPath = fileURLToPath(import.meta.resolve(`fountainjs-editor/${entry}`)).replaceAll('\\', '/');
       const containsEntry = chunk => chunk.moduleIds.some(id => id.replaceAll('\\', '/') === entryPath)
-        || chunk.map.sources.some(source => sourceDirectory.test(source.replaceAll('\\', '/')));
+        || chunk.map?.sources.some(source => sourceDirectory.test(source.replaceAll('\\', '/')));
       if ([...initial].some(containsEntry)) {
         throw new Error(`The initial browser editor bundle includes the optional ${entry} entry.`);
       }

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { addWhiteboardItem, createWhiteboard, moveWhiteboardCards, openWhiteboard, parseWhiteboard,
+import { addWhiteboardItem, createWhiteboard, createWhiteboardCardEditor, moveWhiteboardCards, openWhiteboard, parseWhiteboard,
   redoWhiteboard, removeWhiteboardItems, undoWhiteboard, updateWhiteboardCard, whiteboardItems,
   type WhiteboardCard } from '../src/whiteboard';
 
@@ -62,5 +62,47 @@ it('keeps read-only sessions out of mutation and history', () => {
   expect(openWhiteboard(board, JSON.stringify(board.getJSON()))).toBe(false);
   expect(undoWhiteboard(board)).toBe(false);
   expect(board.state).toBe(initial);
+  board.destroy();
+});
+
+it('opens a legacy plain board and saves a structured card without changing its identity or connections', () => {
+  const legacy = JSON.stringify({ type: 'whiteboard', attrs: { version: 1 }, content: [
+    { type: 'board_card', attrs: a }, { type: 'board_card', attrs: b },
+    { type: 'board_connector', attrs: { id: 'link', from: 'a', to: 'b' } },
+  ] });
+  const board = createWhiteboard({ items: parseWhiteboard(legacy) });
+  const content = { type: 'doc', content: [
+    { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Draft' }] },
+    { type: 'ordered_list', attrs: { start: 3 }, content: [{ type: 'list_item', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'Check dates', marks: [{ type: 'strong' }] }] },
+    ] }] },
+  ] };
+  const draft = createWhiteboardCardEditor(content);
+  expect(updateWhiteboardCard(board, 'a', { body: draft.getJSON() })).toBe(true);
+  expect(updateWhiteboardCard(board, 'a', { text: 'Plain rewrite' })).toBe(false);
+  expect(moveWhiteboardCards(board, new Set(['a']), 48, 8)).toBe(true);
+  expect(whiteboardItems(board.state.doc)).toEqual([{ ...a, x: 48, y: 8, text: 'Draft\nCheck dates', body: content }, b, connector]);
+  expect(parseWhiteboard(JSON.stringify(board.getJSON()))).toEqual(whiteboardItems(board.state.doc));
+  expect(board.getJSON().attrs?.version).toBe(2);
+  expect(undoWhiteboard(board)).toBe(true);
+  expect(undoWhiteboard(board)).toBe(true);
+  expect(whiteboardItems(board.state.doc)).toEqual([a, b, connector]);
+  draft.destroy();
+  board.destroy();
+});
+
+it('rejects unsupported, divergent, and oversized rich card files without replacing the current board', () => {
+  const board = createWhiteboard({ items: [a] });
+  const original = board.state;
+  const code = { type: 'doc', content: [{ type: 'script' }] };
+  const huge = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x'.repeat(2401) }] }] };
+  const unsafe = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x', marks: [{ type: 'unknown' }] }] }] };
+  for (const body of [code, huge, unsafe]) {
+    expect(updateWhiteboardCard(board, 'a', { body })).toBe(false);
+    expect(() => createWhiteboardCardEditor(body)).toThrow();
+  }
+  const mixed = { ...board.getJSON(), content: [{ type: 'board_card', attrs: a, content: [{ type: 'paragraph' }] }] };
+  expect(openWhiteboard(board, JSON.stringify(mixed))).toBe(false);
+  expect(board.state).toBe(original);
   board.destroy();
 });
