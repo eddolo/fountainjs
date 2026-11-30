@@ -6,7 +6,7 @@ import { isMathExpression, parseMathExpressionJSON, type MathExpression } from '
 import type { Node } from '../core/schema';
 import { isSafeURL } from '../core/url';
 import { xmlEscape } from '../docx/opc';
-import { rasterType } from '../docx/raster-type';
+import { rasterType } from '../core/raster-type';
 import { writeMathML } from '../mathml/presentation';
 import { chapterAttribute, chapterNode } from './chapter';
 import { readEPUBContents, writeEPUBContents } from './contents';

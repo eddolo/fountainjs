@@ -1,4 +1,4 @@
-/** Read only the dimensions needed to size anchored ODF images. No decoding. */
+/** Read encoded image dimensions without allocating a pixel buffer. */
 export function rasterDimensions(bytes: Uint8Array, mime: string): readonly [number, number] | undefined {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let width = 0, height = 0;

@@ -4,7 +4,7 @@ import type { Node, Schema } from '../core/schema';
 import { expandedXMLName } from '../docx/xml-names';
 import { parseDOCXXML } from '../docx/xml-parser';
 import type { XMLElement } from '../docx/xml-types';
-import { rasterType } from '../docx/raster-type';
+import { rasterType } from '../core/raster-type';
 import { ServerHTMLImporter } from '../html/server';
 import { CONTAINER, DC, MAX_ARCHIVE_BYTES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MAX_SPINE_ENTRIES, MIME, OPF } from './profile';
 import { MATHML, mathAttribute, readMathML } from '../mathml/presentation';

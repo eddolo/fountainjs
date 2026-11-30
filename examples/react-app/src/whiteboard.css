@@ -25,8 +25,9 @@ button:disabled { opacity: .46; cursor: default; }
 .board-paper .fountain-board { height: 500px; border-radius: 14px 14px 0 0; }
 .board-view { padding: 10px; border-top: 1px solid #d4cddd; }
 .board-view label { margin-inline-start: auto; display: inline-flex; gap: 6px; align-items: center; min-height: 38px; }
-.board-sidebar { display: grid; align-content: start; }
-.board-sidebar section { padding: 16px; }
+.board-sidebar { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; }
+.board-sidebar section { min-width: 0; padding: 16px; }
+#board-image-meta { overflow-wrap: anywhere; }
 .board-sidebar section + section { border-top: 1px solid #ded9e7; }
 .board-sidebar h2 { margin: 0 0 8px; font-size: 1rem; }
 .board-sidebar p { color: #554c67; margin: 0 0 9px; }

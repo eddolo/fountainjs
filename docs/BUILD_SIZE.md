@@ -416,3 +416,11 @@ and aggregate limits rise to cover the measured additions. The editor-only
 startup measurement stays at 176,362 B gzip. The setup with all six optional
 entries registered dynamically still measures 180,773 B gzip, and the
 package check verifies the board stays outside the initial import graph.
+
+Embedded whiteboard images add 3,953 B ESM and 3,891 B CommonJS to the
+emitted inventory. The board stylesheet adds 222 B. The aggregate limits
+each rise by 4 KiB, and the board DOM and stylesheet limits cover their
+measured additions. The editor-only startup stays at 176,362 B gzip.
+With all six optional entries registered dynamically, startup measures
+180,840 B gzip. The test still excludes all six from the standard
+editor's initial import graph.

@@ -1,7 +1,7 @@
 import { EditorView, isMarkActive, setBlockType, toggleList, toggleMark } from 'fountainjs-editor';
-import { addWhiteboardItem, canRedoWhiteboard, canUndoWhiteboard, createWhiteboard, createWhiteboardCardEditor, openWhiteboard,
-  redoWhiteboard, removeWhiteboardItems, undoWhiteboard, updateWhiteboardCard, whiteboardItems,
-  type WhiteboardCard, type WhiteboardPen } from 'fountainjs-editor/whiteboard';
+import { addWhiteboardItem, canRedoWhiteboard, canUndoWhiteboard, createWhiteboard, createWhiteboardCardEditor, openWhiteboard, parseWhiteboard,
+  prepareWhiteboardImage, redoWhiteboard, removeWhiteboardItems, undoWhiteboard, updateWhiteboardCard, updateWhiteboardImage, whiteboardItems,
+  WHITEBOARD_FILE_CHARACTER_LIMIT, WHITEBOARD_IMAGE_BYTE_LIMIT, type WhiteboardCard, type WhiteboardImage, type WhiteboardPen } from 'fountainjs-editor/whiteboard';
 import { mountWhiteboard, type WhiteboardTool } from 'fountainjs-editor/whiteboard/dom';
 import 'fountainjs-editor/whiteboard/styles.css';
 import './whiteboard.css';
@@ -21,6 +21,11 @@ const form = byId<HTMLFormElement>('card-form');
 const field = <T extends HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(name: string) => form.elements.namedItem(name) as T;
 const message = byId('board-status');
 const stage = byId('stage');
+const imageForm = byId<HTMLFormElement>('board-image-form');
+const imageChooser = byId<HTMLInputElement>('board-image-input');
+const imageDescription = imageForm.elements.namedItem('description') as HTMLTextAreaElement;
+const imageWidth = imageForm.elements.namedItem('width') as HTMLInputElement;
+const imageHeight = imageForm.elements.namedItem('height') as HTMLInputElement;
 const dialog = byId<HTMLDialogElement>('rich-card-dialog');
 const richError = byId('rich-card-error');
 const richTools = dialog.querySelector<HTMLElement>('.rich-card-tools')!;
@@ -30,6 +35,8 @@ const inkColor = byId<HTMLSelectElement>('ink-color');
 const inkWidth = byId<HTMLSelectElement>('ink-width');
 let selected: readonly string[] = [];
 let inspected: WhiteboardCard | undefined;
+let inspectedImage: WhiteboardImage | undefined;
+let latestFile = 0;
 let draft: { card: WhiteboardCard; view: EditorView; baseline: EditorView['editor']['state']['doc']; release: () => void } | undefined;
 
 const board = mountWhiteboard(stage, editor, {
@@ -41,7 +48,8 @@ const board = mountWhiteboard(stage, editor, {
 });
 
 function focusCardDetails() {
-  if (inspected?.body) showRichCard();
+  if (inspectedImage) imageDescription.focus();
+  else if (inspected?.body) showRichCard();
   else field<HTMLTextAreaElement>('text').focus();
 }
 
@@ -93,8 +101,8 @@ dialog.oncancel = event => {
 byId('rich-card-save').onclick = () => {
   if (!draft) return;
   const { card, view, baseline } = draft;
-  const current = whiteboardItems(editor.state.doc).find(item => item.kind !== 'connector' && item.id === card.id) as WhiteboardCard | undefined;
-  if (!editor.editable || !current || current.text !== card.text || JSON.stringify(current.body) !== JSON.stringify(card.body)) {
+  const current = whiteboardItems(editor.state.doc).find(item => item.id === card.id);
+  if (!editor.editable || !current || !('text' in current) || current.text !== card.text || JSON.stringify(current.body) !== JSON.stringify(card.body)) {
     richError.textContent = 'This card changed while the dialog was open. Your text is still here to copy.';
     return;
   }
@@ -126,8 +134,10 @@ byId('card-numbered').onclick = () => runTextCommand(text => toggleList(text, 'o
 
 function refresh() {
   const items = whiteboardItems(editor.state.doc);
-  const cards = new Map(items.flatMap(item => item.kind === 'connector' || item.kind === 'stroke' ? [] : [[item.id, item]]));
-  const card = selected.length === 1 ? cards.get(selected[0]) : undefined;
+  const shapes = new Map(items.flatMap(item => item.kind === 'connector' || item.kind === 'stroke' ? [] : [[item.id, item]]));
+  const shape = selected.length === 1 ? shapes.get(selected[0]) : undefined;
+  const image = shape?.kind === 'image' ? shape : undefined;
+  const card = shape?.kind === 'image' ? undefined : shape;
   if (card !== inspected) {
     inspected = card;
     if (card) {
@@ -137,21 +147,34 @@ function refresh() {
       field('height').value = String(card.height);
     }
   }
+  if (image !== inspectedImage) {
+    inspectedImage = image;
+    if (image) {
+      imageDescription.value = image.alt;
+      imageWidth.value = String(image.width);
+      imageHeight.value = String(image.height);
+      byId('board-image-meta').textContent = `${image.name || 'Image'} · ${image.asset.pixelWidth} × ${image.asset.pixelHeight}`;
+    }
+  }
   form.hidden = !card;
+  imageForm.hidden = !image;
+  imageForm.querySelector('fieldset')!.disabled = !editor.editable;
   byId('plain-card-text').hidden = !!card?.body;
   byId('format-card').hidden = !editor.editable && !card?.body;
   byId('format-card').textContent = card?.body ? (editor.editable ? 'Edit text' : 'Read text') : 'Format text';
   form.querySelector('fieldset')!.disabled = !editor.editable;
-  byId('selection').textContent = card ? (editor.editable ? 'Edit and apply changes to this card.' : 'Viewing a card.')
-    : selected.length ? `${selected.length} ${selected.every(id => cards.has(id)) ? 'cards' : 'objects'} selected` : 'Select a card to edit its details.';
-  byId<HTMLButtonElement>('connect').disabled = !editor.editable || selected.length !== 2 || !selected.every(id => cards.has(id));
+  byId('selection').textContent = image ? (editor.editable ? 'Edit the image description or its size on the canvas.' : 'Viewing an image.')
+    : card ? (editor.editable ? 'Edit and apply changes to this card.' : 'Viewing a card.')
+    : selected.length ? `${selected.length} objects selected` : 'Select a card or image to edit its details.';
+  byId<HTMLButtonElement>('connect').disabled = !editor.editable || selected.length !== 2 || !selected.every(id => shapes.has(id));
   const inspect = byId<HTMLButtonElement>('inspect');
-  inspect.disabled = !card || (!editor.editable && !card.body);
-  inspect.textContent = editor.editable ? 'Card details' : 'Read card';
+  inspect.disabled = editor.editable ? !shape : !card?.body;
+  inspect.textContent = editor.editable ? (image ? 'Image details' : 'Card details') : 'Read card';
   byId<HTMLButtonElement>('delete').disabled = !editor.editable || !selected.length;
   byId<HTMLButtonElement>('undo').disabled = !canUndoWhiteboard(editor);
   byId<HTMLButtonElement>('redo').disabled = !canRedoWhiteboard(editor);
   byId<HTMLInputElement>('open').disabled = !editor.editable;
+  byId<HTMLButtonElement>('add-image').disabled = !editor.editable;
   document.querySelectorAll<HTMLButtonElement>('[data-add]').forEach(button => { button.disabled = !editor.editable; });
   for (const button of drawingTools) {
     button.disabled = !editor.editable && button.dataset.tool !== 'select';
@@ -180,7 +203,11 @@ function refresh() {
   const working = document.createDocumentFragment();
   for (const item of items) {
     if (item.kind !== 'connector') continue;
-    const label = (id: string) => cards.get(id)?.text.trim().split('\n')[0] || 'Untitled card';
+    const label = (id: string) => {
+      const target = shapes.get(id);
+      return target?.kind === 'image' ? target.alt || target.name || 'Image'
+        : target?.text.trim().split('\n')[0] || 'Untitled card';
+    };
     const name = `${label(item.from)} to ${label(item.to)}`;
     const row = document.createElement('li');
     const description = document.createElement('span');
@@ -236,7 +263,7 @@ multi.onclick = () => {
   board.setMultiSelect(enabled);
 };
 
-function newCardPosition(width: number, height: number) {
+function newObjectPosition(width: number, height: number) {
   const centre = board.centre();
   const cards = whiteboardItems(editor.state.doc).filter(item => item.kind !== 'connector' && item.kind !== 'stroke');
   const origin = { x: Math.round(centre.x - width / 2), y: Math.round(centre.y - height / 2) };
@@ -264,7 +291,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-add]'))
       { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text }] },
       { type: 'paragraph' },
     ] } : undefined;
-    if (addWhiteboardItem(editor, { kind, id, ...newCardPosition(width, height), width, height, text, color, body })) {
+    if (addWhiteboardItem(editor, { kind, id, ...newObjectPosition(width, height), width, height, text, color, body })) {
       board.select([id]);
       board.focus(id);
       focusCardDetails();
@@ -314,6 +341,95 @@ form.onkeydown = event => {
   if (event.key === 'Escape' && !event.isComposing) board.focus(inspected?.id);
 };
 
+imageForm.onsubmit = event => {
+  event.preventDefault();
+  if (!inspectedImage) return;
+  const { id } = inspectedImage;
+  if (updateWhiteboardImage(editor, id, { alt: imageDescription.value, width: imageWidth.valueAsNumber, height: imageHeight.valueAsNumber })) {
+    message.textContent = 'Image details updated.';
+    board.focus(id);
+  }
+};
+imageForm.onkeydown = event => {
+  if (event.key === 'Escape' && !event.isComposing) board.focus(inspectedImage?.id);
+};
+
+async function decodeBoardImage(src: string) {
+  const image = new Image();
+  image.src = src;
+  await image.decode();
+  return image;
+}
+
+async function addImages(files: readonly File[], at?: { x: number; y: number }) {
+  if (!editor.editable || !files.length) return;
+  const request = latestFile;
+  message.textContent = 'Reading images…';
+  try {
+    let totalBytes = 0;
+    let totalPixels = 0;
+    const images: Array<Pick<WhiteboardImage, 'asset' | 'name' | 'width' | 'height'>> = [];
+    for (const file of files) {
+      totalBytes += file.size;
+      if (file.size > WHITEBOARD_IMAGE_BYTE_LIMIT || totalBytes > 2 * 1024 * 1024) {
+        throw new RangeError('Use images up to 512 KiB each and 2 MiB per board.');
+      }
+      const bytes = await file.arrayBuffer();
+      if (request !== latestFile || !editor.editable) return;
+      const asset = prepareWhiteboardImage(new Uint8Array(bytes));
+      totalPixels += asset.pixelWidth * asset.pixelHeight;
+      if (totalPixels > 24_000_000) throw new RangeError('These images exceed the board pixel limit.');
+      const preview = await decodeBoardImage(asset.src);
+      const scale = Math.min(1, 300 / preview.naturalWidth, 220 / preview.naturalHeight);
+      images.push({ asset, name: (file.name || 'Pasted image').slice(0, 200),
+        width: Math.max(48, Math.round(preview.naturalWidth * scale)),
+        height: Math.max(48, Math.round(preview.naturalHeight * scale)) });
+    }
+    if (request !== latestFile || !editor.editable) return;
+    const ids: string[] = [];
+    const added = editor.runCommandBatch(() => images.every((image, index) => {
+      const id = crypto.randomUUID();
+      const position = index === 0 && at ? { x: Math.round(at.x - image.width / 2), y: Math.round(at.y - image.height / 2) }
+        : newObjectPosition(image.width, image.height);
+      if (!addWhiteboardItem(editor, { kind: 'image', id, alt: '', ...image, ...position })) return false;
+      ids.push(id);
+      return true;
+    }));
+    if (!added) throw new RangeError('The images do not fit within the board limits.');
+    board.setTool('select');
+    board.select(ids);
+    board.focus(ids[0]);
+    message.textContent = ids.length === 1 ? 'Image added. Select Image details to describe or resize it.' : `${ids.length} images added.`;
+  } catch (error) {
+    if (request === latestFile) message.textContent = error instanceof Error ? error.message : 'The images could not be read.';
+  }
+}
+
+byId('add-image').onclick = () => imageChooser.click();
+imageChooser.onchange = () => {
+  const files = Array.from(imageChooser.files ?? []);
+  imageChooser.value = '';
+  void addImages(files);
+};
+stage.ondragover = event => {
+  if (event.dataTransfer?.types.includes('Files')) {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = editor.editable ? 'copy' : 'none';
+  }
+};
+stage.ondrop = event => {
+  const files = Array.from(event.dataTransfer?.files ?? []);
+  if (!files.length) return;
+  event.preventDefault();
+  void addImages(files, board.pointAt(event.clientX, event.clientY));
+};
+stage.onpaste = event => {
+  const files = Array.from(event.clipboardData?.files ?? []);
+  if (!files.length) return;
+  event.preventDefault();
+  void addImages(files);
+};
+
 byId('download').onclick = () => {
   const url = URL.createObjectURL(new Blob([JSON.stringify(editor.getJSON())], { type: 'application/json' }));
   const link = document.createElement('a');
@@ -323,21 +439,30 @@ byId('download').onclick = () => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 const input = byId<HTMLInputElement>('open');
-let latestFile = 0;
 input.onchange = async () => {
   const file = input.files?.[0];
   input.value = '';
   if (!file) return;
   const request = ++latestFile;
   try {
-    if (file.size > 6_000_000) throw new Error('This file exceeds the board size limit.');
+    if (file.size > WHITEBOARD_FILE_CHARACTER_LIMIT * 3) throw new Error('This file exceeds the board size limit.');
     const source = await file.text();
+    for (const item of parseWhiteboard(source)) {
+      if (request !== latestFile || !editor.editable) return;
+      if (item.kind === 'image') {
+        try { await decodeBoardImage(item.asset.src); }
+        catch { throw new Error(`Could not display ${item.name || 'an embedded image'}.`); }
+      }
+    }
     if (request !== latestFile) return;
-    if (!openWhiteboard(editor, source)) throw new Error('The board could not be opened. The current plan was kept.');
+    if (!openWhiteboard(editor, source)) throw new Error('The board could not be opened.');
     board.select([]);
     board.fit();
     message.textContent = 'Board opened.';
   } catch (error) {
-    if (request === latestFile) message.textContent = error instanceof Error ? error.message : 'The board could not be opened.';
+    if (request === latestFile) {
+      const reason = error instanceof Error ? error.message : 'The board could not be opened.';
+      message.textContent = `${reason} The current plan was kept.`;
+    }
   }
 };

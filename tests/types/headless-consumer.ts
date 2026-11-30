@@ -17,7 +17,8 @@ import {
 } from 'fountainjs-editor/core';
 import { createAIDocumentToolbox } from 'fountainjs-editor/ai/document-tools';
 import { createTemplateSlotBindings, createTemplateSlotValidator, insertTemplateField, insertTemplateSlot, resolveTemplateFields, TemplateFieldExtension } from 'fountainjs-editor/template-fields';
-import { addWhiteboardItem, createWhiteboard, createWhiteboardCardEditor, moveWhiteboardItems, parseWhiteboard, updateWhiteboardCard } from 'fountainjs-editor/whiteboard';
+import { addWhiteboardItem, createWhiteboard, createWhiteboardCardEditor, moveWhiteboardItems, parseWhiteboard,
+  prepareWhiteboardImage, updateWhiteboardCard, updateWhiteboardImage } from 'fountainjs-editor/whiteboard';
 import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { createHTMLSourceEOFExtension, createHTMLSourceEmptyBodyExtension, createInertHTMLAnchorExtension, createInertHTMLInlineExtension, createInertHTMLRawTextExtension } from 'fountainjs-editor/html/inert';
 import { ServerHTMLImporter } from 'fountainjs-editor/html/server';
@@ -120,3 +121,12 @@ moveWhiteboardItems(board, new Set(['packet', 'mark']), 8, 12);
 parseWhiteboard(JSON.stringify(board.getJSON()));
 card.destroy();
 board.destroy();
+
+function placeImage(bytes: Uint8Array) {
+  const board = createWhiteboard();
+  const asset = prepareWhiteboardImage(bytes);
+  addWhiteboardItem(board, { kind: 'image', id: 'chart', x: 12, y: 18, width: 200, height: 120, name: 'Chart', alt: '', asset });
+  updateWhiteboardImage(board, 'chart', { alt: 'Quarterly totals' });
+  board.destroy();
+}
+void placeImage;

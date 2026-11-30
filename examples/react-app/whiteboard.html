@@ -11,13 +11,15 @@
   <main class="board-workspace">
     <header class="board-intro">
       <div><p class="board-kicker">Whiteboard</p><h1>Launch planning board</h1></div>
-      <p>Map the handoffs from draft to launch. Drag cards to rearrange the plan. Select two cards to connect them.</p>
+      <p>Map the handoffs from draft to launch. Drag cards and images to rearrange the plan, or select two to connect them.</p>
     </header>
     <div class="board-tools" role="group" aria-label="Board tools">
       <button type="button" data-add="note">+ Sticky note</button>
       <button type="button" data-add="rectangle">+ Step</button>
       <button type="button" data-add="ellipse">+ Milestone</button>
       <button type="button" data-add="document">+ Document card</button>
+      <button type="button" id="add-image">+ Image</button>
+      <input type="file" id="board-image-input" aria-label="Choose board images" accept="image/png,image/jpeg,image/webp" multiple hidden>
       <button type="button" id="multi" aria-pressed="false">Select multiple</button>
       <button type="button" id="connect" disabled>Connect</button>
       <button type="button" id="undo" disabled>Undo</button>
@@ -44,7 +46,7 @@
       </section>
       <aside class="board-sidebar" aria-label="Board details">
         <section>
-          <h2>Card details</h2>
+          <h2>Object details</h2>
           <p id="selection">Select a card to edit its details.</p>
           <form id="card-form" hidden>
             <button type="button" id="format-card">Format text</button>
@@ -56,6 +58,17 @@
                 <label>Height<input name="height" type="number" min="48" max="2000" required></label>
               </div>
               <button class="board-primary" type="submit">Apply changes</button>
+            </fieldset>
+          </form>
+          <form id="board-image-form" hidden>
+            <p id="board-image-meta"></p>
+            <fieldset>
+              <label>Image description<textarea name="description" maxlength="600" rows="2"></textarea></label>
+              <div class="board-dimensions">
+                <label>Image width<input name="width" type="number" min="48" max="2000" required></label>
+                <label>Image height<input name="height" type="number" min="48" max="2000" required></label>
+              </div>
+              <button class="board-primary" type="submit">Apply image details</button>
             </fieldset>
           </form>
         </section>
@@ -75,7 +88,7 @@
         </section>
       </aside>
     </div>
-    <p id="board-help">Tab to a card. Press Enter to select, Shift+Enter to add one to the selection, arrow keys to move, or F2 to edit. On touch screens, use Select multiple. Drag the background to pan. In Pen mode, press Enter on the canvas to start, arrow keys to draw, and Enter to finish.</p>
+    <p id="board-help">Drop image files on the canvas or paste a copied image. Tab to an object and press Enter to select, Shift+Enter to extend, arrow keys to move, or F2 to edit its details. On touch screens, use Select multiple. Drag the background to pan. In Pen mode press Enter on the canvas to start, arrow keys to draw, and Enter to finish.</p>
     <p id="board-status" role="status"></p>
     <dialog id="rich-card-dialog" aria-labelledby="rich-card-title">
       <h2 id="rich-card-title">Edit card text</h2>

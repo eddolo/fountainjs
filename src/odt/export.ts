@@ -13,14 +13,14 @@ import { TableMap, type TableCellInfo } from '../core/table-map';
 import { isTablePreferredWidth } from '../core/table-width';
 import { isSafeURL } from '../core/url';
 import { xmlEscape } from '../docx/opc';
-import { rasterType } from '../docx/raster-type';
+import { rasterType } from '../core/raster-type';
 import { writeMathML } from '../mathml/presentation';
 import { inspectFootnotes, inspectPageTemplates, type PageTemplateKind, type PageTemplateVariant } from '../pages';
 import { FORMULA_MIME, MAX_FORMULA_BYTES, MAX_FORMULA_PARTS } from './formula';
 import { writeAnnotations } from './annotations';
 import { ARCHIVE_LIMIT, EXPANDED_LIMIT, MAX_PART, MIME, ODF, xmlPart } from './package';
 import { points } from './styles';
-import { rasterDimensions } from './raster-dimensions';
+import { rasterDimensions } from '../core/raster-dimensions';
 import { writePageLayout } from './page-layout';
 import { writeRevisions } from './revisions';
 

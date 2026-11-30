@@ -3,7 +3,7 @@ import type { Node, Schema } from '../core/schema';
 import { isTableColumnWidth } from '../core/table-column-width';
 import { isSafeURL } from '../core/url';
 import { xmlEscape } from '../docx/opc';
-import { rasterType } from '../docx/raster-type';
+import { rasterType } from '../core/raster-type';
 import type { XMLElement } from '../docx/xml-types';
 import { ServerHTMLImporter } from '../html/server';
 import { readAnnotations } from './annotations';

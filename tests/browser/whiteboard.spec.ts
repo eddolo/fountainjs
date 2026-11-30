@@ -246,6 +246,107 @@ test('draws and erases ink with pointer and keyboard, then reopens the strokes',
   await expect(strokes).toHaveCount(2);
 });
 
+test('imports a real image, describes and connects it, then reopens the embedded pixels', async ({ page }, info) => {
+  const path = 'tests/fixtures/cross-container-figure.png';
+  const source = await readFile(path);
+  await page.goto('/whiteboard.html');
+  const stage = page.getByRole('region', { name: 'Launch plan canvas' });
+  const picker = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: '+ Image', exact: true }).click();
+  await (await picker).setFiles(path);
+  const image = stage.locator('button[data-kind="image"]');
+  await expect(image).toHaveCount(1);
+  const pictured = image.locator('img');
+  const width = source.readUInt32BE(16);
+  await expect(pictured).toHaveJSProperty('naturalWidth', width);
+  await image.press('F2');
+  await expect(page.getByRole('textbox', { name: 'Image description' })).toBeFocused();
+  await page.getByRole('textbox', { name: 'Image description' }).fill('Readiness chart for the launch team');
+  await page.getByLabel('Image width', { exact: true }).fill('250');
+  await page.getByRole('button', { name: 'Apply image details' }).click();
+  await expect(image).toHaveAccessibleName('Readiness chart for the launch team');
+  await expect(image).toHaveCSS('width', '250px');
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(pictured).toHaveAttribute('alt', '');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(pictured).toHaveAttribute('alt', 'Readiness chart for the launch team');
+  await image.press('Enter');
+  const brief = stage.getByRole('button', { name: /Launch brief/ });
+  await brief.press('Shift+Enter');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const arrow = stage.locator('[data-board-connector]').last();
+  const initialPath = await arrow.getAttribute('d');
+  await image.press('Enter');
+  await image.press('ArrowRight');
+  await expect(arrow).not.toHaveAttribute('d', initialPath!);
+  const position = await image.evaluate(button => [button.style.left, button.style.top]);
+
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download board' }).click();
+  const saved = info.outputPath('launch-board-with-image.json');
+  await (await downloaded).saveAs(saved);
+  const file = JSON.parse(await readFile(saved, 'utf8'));
+  const placedImage = file.content.find((item: { type: string }) => item.type === 'board_image');
+  expect(Buffer.from(placedImage.content[0].attrs.src.split(',')[1], 'base64')).toEqual(source);
+
+  await page.reload();
+  await page.getByLabel('Open a Fountain board').setInputFiles(saved);
+  await expect(page.getByRole('status')).toHaveText('Board opened.');
+  await expect(pictured).toHaveJSProperty('naturalWidth', width);
+  await expect(image).toHaveAccessibleName('Readiness chart for the launch team');
+  expect(await image.evaluate(button => [button.style.left, button.style.top])).toEqual(position);
+  await expect(stage.locator('[data-board-connector]')).toHaveCount(4);
+  await page.screenshot({ path: info.outputPath('reopened-board-image.png'), fullPage: true });
+  const broken = JSON.stringify(file).replace(placedImage.content[0].attrs.src, `data:image/png;base64,${source.subarray(0, 24).toString('base64')}`);
+  await page.getByLabel('Open a Fountain board').setInputFiles({
+    name: 'invalid-embedded-image.json', mimeType: 'application/json', buffer: Buffer.from(broken),
+  });
+  await expect(page.getByRole('status')).toContainText('Could not display cross-container-figure.png.');
+  await expect(pictured).toHaveJSProperty('naturalWidth', width);
+  await page.locator('#board-image-input').setInputFiles([
+    { name: 'readiness.png', mimeType: 'image/png', buffer: source },
+    { name: 'unsupported.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') },
+  ]);
+  await expect(page.getByRole('status')).toContainText('Choose a PNG, JPEG, or WebP image.');
+  await expect(image).toHaveCount(1);
+
+  for (const eventType of ['paste', 'drop'] as const) {
+    await stage.evaluate((element, { bytes, eventType }) => {
+      const event = new MouseEvent(eventType, { bubbles: true, cancelable: true,
+        clientX: element.getBoundingClientRect().left + 140, clientY: element.getBoundingClientRect().top + 320 });
+      Object.defineProperty(event, eventType === 'paste' ? 'clipboardData' : 'dataTransfer', { value: {
+        files: [new File([new Uint8Array(bytes)], `${eventType}.png`, { type: 'image/png' })],
+      } });
+      element.dispatchEvent(event);
+    }, { bytes: [...source], eventType });
+    await expect(image).toHaveCount(eventType === 'paste' ? 2 : 3);
+  }
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(image).toHaveCount(2);
+  await page.getByRole('checkbox', { name: 'Read-only view' }).check();
+  await expect(page.getByRole('button', { name: '+ Image' })).toBeDisabled();
+  await expect(pictured.first()).toHaveJSProperty('naturalWidth', width);
+});
+
+test('imports JPEG and WebP together as one undoable edit', async ({ page }) => {
+  await page.goto('/whiteboard.html');
+  await page.locator('#board-image-input').setInputFiles([
+    'tests/fixtures/whiteboard-readiness.jpg',
+    'tests/fixtures/whiteboard-readiness.webp',
+  ]);
+  const images = page.getByRole('region', { name: 'Launch plan canvas' }).locator('button[data-kind="image"] img');
+  await expect(images).toHaveCount(2);
+  await expect(images.first()).toHaveAttribute('src', /^data:image\/jpeg;/);
+  await expect(images.last()).toHaveAttribute('src', /^data:image\/webp;/);
+  await expect(images.first()).toHaveJSProperty('naturalWidth', 48);
+  await expect(images.last()).toHaveJSProperty('naturalWidth', 48);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(images).toHaveCount(0);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(images).toHaveCount(2);
+});
+
 test.describe('narrow touch viewport', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 

@@ -76,7 +76,7 @@ line breaks, bold, italic, underline, and strikethrough. It bounds each body
 to 2,400 text characters, 110 nodes and marks, and 5,200 serialized characters.
 Board files with unsupported constructs fail validation without replacing the
 current board. Clipboard verification covers a supported HTML fragment.
-Embedded full editor documents, images, custom shapes, real-time
+Embedded full editor documents, custom shapes, real-time
 board collaboration, image export, and assistive-technology qualification
 remain open.
 
@@ -98,3 +98,20 @@ stable ID, up to 256 integer point pairs, a palette color, and a line
 width. Long gestures are sampled to fit that bound. The JSON file keeps
 points in board coordinates. Use `moveWhiteboardItems` to move cards and
 strokes together in one transaction.
+
+## Images
+
+Use **+ Image**, drop a file on the canvas, or paste a copied image while
+the canvas has focus. The demo imports PNG, JPEG, and WebP files as one
+undoable edit per batch. Select an image to enter a description and set its
+size. Images can move with cards and serve as connector endpoints. Their
+original bytes travel in the board JSON so reopening requires no separate
+asset server.
+
+Hosts can call `prepareWhiteboardImage(bytes)` and supply its result as
+the `asset` of an image passed to `addWhiteboardItem`. The headless model
+checks the raster signature and dimensions, up to 512 KiB and 12 million
+pixels per image, with a total of 2 MiB and 24 million pixels per board.
+The browser demo also checks that the images can be decoded before inserting
+them or replacing the current board. `updateWhiteboardImage` changes the
+description or box while preserving the asset.

@@ -1,6 +1,6 @@
 import type { Editor, NodeJSON } from '../core';
 import { addWhiteboardItem, moveWhiteboardItems, redoWhiteboard, removeWhiteboardItems, undoWhiteboard, whiteboardItems,
-  WHITEBOARD_STROKE_POINT_LIMIT, type WhiteboardCard, type WhiteboardConnector, type WhiteboardPen, type WhiteboardPoint, type WhiteboardStroke } from './index';
+  WHITEBOARD_STROKE_POINT_LIMIT, type WhiteboardConnector, type WhiteboardPen, type WhiteboardPoint, type WhiteboardShape, type WhiteboardStroke } from './index';
 
 interface Point { x: number; y: number }
 const SVG = 'http://www.w3.org/2000/svg';
@@ -57,7 +57,7 @@ function renderCardText(document: Document, node: NodeJSON, marker?: string): gl
   return element;
 }
 
-function edge(card: WhiteboardCard, direction: Point, shift: Point): Point {
+function edge(card: WhiteboardShape, direction: Point, shift: Point): Point {
   const radiusX = card.width / 2, radiusY = card.height / 2;
   const distance = card.kind === 'ellipse'
     ? Math.hypot(direction.x / radiusX, direction.y / radiusY)
@@ -91,7 +91,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   stage.classList.add('fountain-board');
   stage.append(canvas);
   if (!stage.hasAttribute('tabindex')) stage.tabIndex = 0;
-  let cards = new Map<string, WhiteboardCard>();
+  let shapes = new Map<string, WhiteboardShape>();
   const buttons = new Map<string, HTMLButtonElement>();
   const preview = new WeakMap<HTMLButtonElement, NodeJSON>();
   let connectors: WhiteboardConnector[] = [];
@@ -114,7 +114,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
     const shift = (id: string) => gesture && !gesture.pan && selection.has(id) ? gesture.delta : { x: 0, y: 0 };
     const fragment = document.createDocumentFragment();
     for (const connector of connectors) {
-      const a = cards.get(connector.from), b = cards.get(connector.to);
+      const a = shapes.get(connector.from), b = shapes.get(connector.to);
       if (!a || !b) continue;
       const offsetA = shift(a.id), offsetB = shift(b.id);
       const direction = { x: b.x + b.width / 2 + offsetB.x - a.x - a.width / 2 - offsetA.x,
@@ -146,14 +146,14 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   }
 
   function select(ids: readonly string[]) {
-    selection = new Set(ids.filter(id => cards.has(id) || strokes.has(id)));
+    selection = new Set(ids.filter(id => shapes.has(id) || strokes.has(id)));
     paintSelection();
     options.onSelectionChange?.([...selection]);
   }
 
   function draw() {
     const items = whiteboardItems(editor.state.doc);
-    cards = new Map(items.flatMap(item => item.kind === 'connector' || item.kind === 'stroke' ? [] : [[item.id, item]]));
+    shapes = new Map(items.flatMap(item => item.kind === 'connector' || item.kind === 'stroke' ? [] : [[item.id, item]]));
     connectors = items.filter(item => item.kind === 'connector');
     strokes = new Map(items.flatMap(item => item.kind === 'stroke' ? [[item.id, item]] : []));
     for (const [id, element] of strokeElements) {
@@ -181,12 +181,12 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
       element.children[1].setAttribute('d', path);
     }
     for (const [id, button] of buttons) {
-      if (cards.has(id)) continue;
+      if (shapes.has(id)) continue;
       if (document.activeElement === button) stage.focus({ preventScroll: true });
       button.remove();
       buttons.delete(id);
     }
-    for (const [id, card] of cards) {
+    for (const [id, shape] of shapes) {
       let button = buttons.get(id);
       if (!button) {
         button = document.createElement('button');
@@ -196,24 +196,37 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
         buttons.set(id, button);
         canvas.append(button);
       }
-      if (card.body) {
-        if (preview.get(button) !== card.body) {
-          button.replaceChildren(renderCardText(document, card.body));
-          preview.set(button, card.body);
+      if (shape.kind === 'image') {
+        preview.delete(button);
+        let image = button.firstElementChild as HTMLImageElement | null;
+        if (image?.tagName !== 'IMG') {
+          image = document.createElement('img');
+          image.draggable = false;
+          image.decoding = 'async';
+          button.replaceChildren(image);
         }
+        if (image.getAttribute('src') !== shape.asset.src) image.src = shape.asset.src;
+        image.alt = shape.alt;
+        button.setAttribute('aria-label', shape.alt.trim() || shape.name.trim() || 'Image');
+        delete button.dataset.color;
       } else {
-        if (preview.delete(button) || button.textContent !== card.text) button.textContent = card.text;
+        if (shape.body) {
+          if (preview.get(button) !== shape.body) {
+            button.replaceChildren(renderCardText(document, shape.body));
+            preview.set(button, shape.body);
+          }
+        } else if (preview.delete(button) || button.firstElementChild || button.textContent !== shape.text) button.textContent = shape.text;
+        button.setAttribute('aria-label', shape.text.trim() || `Untitled ${shape.kind}`);
+        button.dataset.color = shape.color;
       }
-      button.setAttribute('aria-label', card.text.trim() || `Untitled ${card.kind}`);
-      button.dataset.kind = card.kind;
-      button.dataset.color = card.color;
-      button.style.left = `${card.x}px`;
-      button.style.top = `${card.y}px`;
-      button.style.width = `${card.width}px`;
-      button.style.height = `${card.height}px`;
+      button.dataset.kind = shape.kind;
+      button.style.left = `${shape.x}px`;
+      button.style.top = `${shape.y}px`;
+      button.style.width = `${shape.width}px`;
+      button.style.height = `${shape.height}px`;
     }
     if (!editor.editable) setTool('select');
-    if ([...selection].some(id => !cards.has(id) && !strokes.has(id))) select([...selection]);
+    if ([...selection].some(id => !shapes.has(id) && !strokes.has(id))) select([...selection]);
     else paintSelection();
   }
 
@@ -231,7 +244,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   }
 
   function fit() {
-    if (!cards.size && !strokes.size) camera = { x: 0, y: 0, zoom: 1 };
+    if (!shapes.size && !strokes.size) camera = { x: 0, y: 0, zoom: 1 };
     else {
       let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
       function include(x: number, y: number, width: number, height: number) {
@@ -240,7 +253,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
         right = Math.max(right, x + width);
         bottom = Math.max(bottom, y + height);
       }
-      for (const card of cards.values()) include(card.x, card.y, card.width, card.height);
+      for (const shape of shapes.values()) include(shape.x, shape.y, shape.width, shape.height);
       for (const stroke of strokes.values()) for (const [x, y] of stroke.points) {
         include(x - stroke.width / 2, y - stroke.width / 2, stroke.width, stroke.width);
       }
@@ -273,8 +286,13 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   }
 
   function sample(event: PointerEvent, box = stage.getBoundingClientRect()): WhiteboardPoint {
-    return point((event.clientX - box.left - stage.clientLeft - camera.x) / camera.zoom,
-      (event.clientY - box.top - stage.clientTop - camera.y) / camera.zoom);
+    const { x, y } = pointAt(event.clientX, event.clientY, box);
+    return point(x, y);
+  }
+
+  function pointAt(clientX: number, clientY: number, box = stage.getBoundingClientRect()): Point {
+    return { x: (clientX - box.left - stage.clientLeft - camera.x) / camera.zoom,
+      y: (clientY - box.top - stage.clientTop - camera.y) / camera.zoom };
   }
 
   function startLine(first: WhiteboardPoint, pointer?: number) {
@@ -459,6 +477,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   draw();
   return {
     select, fit, panBy, zoomTo, centre, setTool,
+    pointAt: (clientX: number, clientY: number) => pointAt(clientX, clientY),
     get tool() { return tool; },
     setPen(value: WhiteboardPen) { pen = { ...value }; },
     setMultiSelect(value: boolean) { multiSelect = value; },

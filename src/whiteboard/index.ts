@@ -1,7 +1,9 @@
 import { createEditor, freezeAttributes, type Editor, type Node, type NodeJSON, type Plugin, type SchemaSpec, type Transaction } from '../core';
 import { canRedo, canUndo, historyPlugin, redo, undo } from '../extensions/plugins/history';
 import { cardBodyMarks, cardBodyNodes, plainCardText, readCardBody } from './body';
+import { isWhiteboardImageAsset, WHITEBOARD_FILE_CHARACTER_LIMIT, withinWhiteboardImageLimits, type WhiteboardImageAsset } from './image';
 export { createWhiteboardCardEditor } from './body';
+export { prepareWhiteboardImage, WHITEBOARD_FILE_CHARACTER_LIMIT, WHITEBOARD_IMAGE_BYTE_LIMIT, type WhiteboardImageAsset } from './image';
 
 export interface WhiteboardCard {
   kind: 'note' | 'rectangle' | 'ellipse' | 'document';
@@ -34,7 +36,20 @@ export interface WhiteboardStroke extends WhiteboardPen {
   points: readonly WhiteboardPoint[];
 }
 
-export type WhiteboardItem = WhiteboardCard | WhiteboardConnector | WhiteboardStroke;
+export interface WhiteboardImage {
+  kind: 'image';
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  name: string;
+  alt: string;
+  asset: WhiteboardImageAsset;
+}
+
+export type WhiteboardShape = WhiteboardCard | WhiteboardImage;
+export type WhiteboardItem = WhiteboardShape | WhiteboardConnector | WhiteboardStroke;
 
 const MAX_ITEMS = 300;
 export const WHITEBOARD_STROKE_POINT_LIMIT = 256;
@@ -42,6 +57,8 @@ const isId = (value: unknown) => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,
 const coordinate = { validate: (value: unknown) => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 100_000 };
 const dimension = { validate: (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 48 && value <= 2_000 };
 const id = { validate: isId };
+const box = { id, x: coordinate, y: coordinate, width: dimension, height: dimension };
+const isEndpoint = (type: unknown) => type === 'board_card' || type === 'board_image';
 
 const schema: SchemaSpec = {
   topNode: 'whiteboard',
@@ -52,16 +69,15 @@ const schema: SchemaSpec = {
       validate(doc) {
         if (doc.childCount > MAX_ITEMS) return false;
         const items = new Map(doc.content.map(node => [node.attrs.id, node.type.name]));
-        return items.size === doc.childCount && doc.content.every(node => node.type.name !== 'board_connector' ||
-          (node.attrs.from !== node.attrs.to && items.get(node.attrs.from) === 'board_card' && items.get(node.attrs.to) === 'board_card'));
+        return items.size === doc.childCount && withinWhiteboardImageLimits(doc) && doc.content.every(node => node.type.name !== 'board_connector' ||
+          (node.attrs.from !== node.attrs.to && isEndpoint(items.get(node.attrs.from)) && isEndpoint(items.get(node.attrs.to))));
       },
     },
     board_card: {
       group: 'board_item', content: 'block*',
       attrs: {
-        id,
+        ...box,
         kind: { validate: value => value === 'note' || value === 'rectangle' || value === 'ellipse' || value === 'document' },
-        x: coordinate, y: coordinate, width: dimension, height: dimension,
         text: { default: undefined, validate: value => value === undefined || typeof value === 'string' && value.length <= 600 },
         color: { validate: value => value === 'sun' || value === 'mint' || value === 'lilac' || value === 'plain' },
       },
@@ -69,6 +85,23 @@ const schema: SchemaSpec = {
         : typeof node.attrs.text === 'string' && node.attrs.kind !== 'document',
     },
     board_connector: { group: 'board_item', atom: true, attrs: { id, from: id, to: id } },
+    board_image: {
+      group: 'board_item', content: 'board_image_asset',
+      attrs: {
+        ...box,
+        name: { validate: value => typeof value === 'string' && value.length <= 200 },
+        alt: { validate: value => typeof value === 'string' && value.length <= 600 },
+      },
+    },
+    board_image_asset: {
+      atom: true,
+      attrs: {
+        src: { validate: value => typeof value === 'string' },
+        pixelWidth: { validate: Number.isSafeInteger },
+        pixelHeight: { validate: Number.isSafeInteger },
+      },
+      validate: isWhiteboardImageAsset,
+    },
     board_stroke: {
       group: 'board_item', atom: true,
       attrs: {
@@ -96,6 +129,11 @@ function boardJSON(items: readonly WhiteboardItem[]): NodeJSON {
     content: items.map(item => {
       if (item.kind === 'connector') return { type: 'board_connector', attrs: { id: item.id, from: item.from, to: item.to } };
       if (item.kind === 'stroke') return { type: 'board_stroke', attrs: { id: item.id, color: item.color, width: item.width, points: item.points } };
+      if (item.kind === 'image') {
+        const { id, x, y, width, height, name, alt, asset: { src, pixelWidth, pixelHeight } } = item;
+        return { type: 'board_image', attrs: { id, x, y, width, height, name, alt },
+          content: [{ type: 'board_image_asset', attrs: { src, pixelWidth, pixelHeight } }] };
+      }
       const { id, kind, x, y, width, height, text, color, body } = item;
       return { type: 'board_card', attrs: { id, kind, x, y, width, height, color, ...(body ? {} : { text }) },
         ...(body ? { content: readCardBody(body).toJSON().content } : {}) };
@@ -103,7 +141,7 @@ function boardJSON(items: readonly WhiteboardItem[]): NodeJSON {
   };
 }
 
-const cardProjection = new WeakMap<Node, WhiteboardCard>();
+const shapeProjection = new WeakMap<Node, WhiteboardShape>();
 
 /** Lists objects in stacking order. The returned values cannot mutate the document. */
 export function whiteboardItems(doc: Node): readonly WhiteboardItem[] {
@@ -111,20 +149,22 @@ export function whiteboardItems(doc: Node): readonly WhiteboardItem[] {
     if (node.type.name === 'board_connector') return { ...node.attrs, kind: 'connector' } as unknown as WhiteboardConnector;
     if (node.type.name === 'board_stroke') return { ...node.attrs, kind: 'stroke' } as unknown as WhiteboardStroke;
     if (!node.childCount) return node.attrs as unknown as WhiteboardCard;
-    let card = cardProjection.get(node);
-    if (!card) {
-      const attrs = node.attrs as unknown as Omit<WhiteboardCard, 'text' | 'body'>;
-      card = freezeAttributes({ ...attrs, text: plainCardText(node),
-        body: { type: 'doc', content: node.content.map(child => child.toJSON()) } }) as unknown as WhiteboardCard;
-      cardProjection.set(node, card);
+    let shape = shapeProjection.get(node);
+    if (!shape) {
+      shape = node.type.name === 'board_image'
+        ? { ...node.attrs, kind: 'image', asset: node.child(0).attrs } as unknown as WhiteboardImage
+        : freezeAttributes({ ...node.attrs, text: plainCardText(node),
+          body: { type: 'doc', content: node.content.map(child => child.toJSON()) } }) as unknown as WhiteboardCard;
+      if (shape.kind === 'image') Object.freeze(shape);
+      shapeProjection.set(node, shape);
     }
-    return card;
+    return shape;
   });
 }
 
 /** Parses a bounded board file without interpreting its text as markup. */
 export function parseWhiteboard(source: string): readonly WhiteboardItem[] {
-  if (source.length > 2_000_000) throw new RangeError('Board file exceeds the size limit.');
+  if (source.length > WHITEBOARD_FILE_CHARACTER_LIMIT) throw new RangeError('Board file exceeds the size limit.');
   const value = JSON.parse(source);
   const version = value?.attrs?.version;
   if (value?.type !== 'whiteboard' || (version !== 1 && version !== 2)
@@ -132,7 +172,8 @@ export function parseWhiteboard(source: string): readonly WhiteboardItem[] {
     throw new TypeError('Expected a Fountain whiteboard file.');
   }
   const items = (value.content ?? []).map((node: NodeJSON): WhiteboardItem => {
-    if (node?.type !== 'board_card' && node?.type !== 'board_connector' && (node?.type !== 'board_stroke' || version !== 2)) {
+    if (node?.type !== 'board_card' && node?.type !== 'board_connector'
+      && (version !== 2 || (node?.type !== 'board_stroke' && node?.type !== 'board_image'))) {
       throw new TypeError('Unknown board object.');
     }
     const attrs = schema.nodes[node.type].attrs!;
@@ -140,11 +181,19 @@ export function parseWhiteboard(source: string): readonly WhiteboardItem[] {
     if (!node.attrs || Object.keys(node.attrs).some(key => !Object.hasOwn(attrs, key))
       || !Object.keys(attrs).every(key => (key === 'text' && rich) || Object.hasOwn(node.attrs!, key))
       || node.marks !== undefined || node.text !== undefined
-      || (rich && (version !== 2 || node.type !== 'board_card' || Object.hasOwn(node.attrs, 'text') || !Array.isArray(node.content)))) {
+      || (rich && (version !== 2 || (node.type !== 'board_card' && node.type !== 'board_image')
+        || Object.hasOwn(node.attrs, 'text') || !Array.isArray(node.content)))) {
       throw new TypeError('Invalid board object.');
     }
     if (node.type === 'board_connector') return { ...node.attrs, kind: 'connector' } as unknown as WhiteboardConnector;
     if (node.type === 'board_stroke') return { ...node.attrs, kind: 'stroke' } as unknown as WhiteboardStroke;
+    if (node.type === 'board_image') {
+      const asset = node.content?.[0];
+      if (node.content?.length !== 1 || asset?.type !== 'board_image_asset' || !asset.attrs
+        || Object.keys(asset.attrs).length !== 3 || !['src', 'pixelWidth', 'pixelHeight'].every(key => Object.hasOwn(asset.attrs!, key))
+        || asset.content !== undefined || asset.marks !== undefined || asset.text !== undefined) throw new TypeError('Invalid board image.');
+      return { ...node.attrs, kind: 'image', asset: asset.attrs } as unknown as WhiteboardImage;
+    }
     const card = node.attrs as unknown as WhiteboardCard;
     return rich ? { ...card, text: '', body: { type: 'doc', content: node.content } } : card;
   });
@@ -196,12 +245,23 @@ export function updateWhiteboardCard(editor: Editor, id: string, changes: Partia
   });
 }
 
+/** Changes image placement or description without rewriting the embedded bytes. */
+export function updateWhiteboardImage(editor: Editor, id: string, changes: Partial<Omit<WhiteboardImage, 'id' | 'kind' | 'asset'>>): boolean {
+  return edit(editor, transaction => {
+    const index = transaction.doc.content.findIndex(node => node.type.name === 'board_image' && node.attrs.id === id);
+    if (index < 0) return;
+    const attrs = transaction.doc.child(index).attrs;
+    const { x = attrs.x, y = attrs.y, width = attrs.width, height = attrs.height, name = attrs.name, alt = attrs.alt } = changes;
+    transaction.setNodeAttrs([index], { ...attrs, x, y, width, height, name, alt });
+  });
+}
+
 /** Moves selected cards as one transaction. Connectors resolve against card IDs. */
 export function moveWhiteboardCards(editor: Editor, ids: ReadonlySet<string>, dx: number, dy: number): boolean {
   return moveBoardObjects(editor, ids, dx, dy, false);
 }
 
-/** Moves cards and strokes together in one undoable edit. */
+/** Moves cards, images, and strokes together in one undoable edit. */
 export function moveWhiteboardItems(editor: Editor, ids: ReadonlySet<string>, dx: number, dy: number): boolean {
   return moveBoardObjects(editor, ids, dx, dy, true);
 }
@@ -211,7 +271,7 @@ function moveBoardObjects(editor: Editor, ids: ReadonlySet<string>, dx: number, 
   return edit(editor, transaction => {
     transaction.doc.content.forEach((node, index) => {
       if (!ids.has(node.attrs.id as string)) return;
-      if (node.type.name === 'board_card') {
+      if (node.type.name === 'board_card' || (includeStrokes && node.type.name === 'board_image')) {
         const { x, y } = node.attrs;
         transaction.setNodeAttrs([index], { ...node.attrs, x: (x as number) + dx, y: (y as number) + dy });
       } else if (includeStrokes && node.type.name === 'board_stroke') {
@@ -222,7 +282,7 @@ function moveBoardObjects(editor: Editor, ids: ReadonlySet<string>, dx: number, 
   });
 }
 
-/** Removes the selected objects and every connector attached to a removed card. */
+/** Removes the selected objects and every connector attached to a removed shape. */
 export function removeWhiteboardItems(editor: Editor, ids: ReadonlySet<string>): boolean {
   return edit(editor, transaction => {
     for (let index = transaction.doc.childCount - 1; index >= 0; index -= 1) {

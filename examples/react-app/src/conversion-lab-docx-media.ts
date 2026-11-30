@@ -1,6 +1,6 @@
 import { unzipSync } from 'fflate';
 import type { DOCXPackagePart } from 'fountainjs-editor/docx';
-import { rasterType } from '../../../src/docx/raster-type';
+import { rasterType } from '../../../src/core/raster-type';
 
 const labDOCXFileLimit = 4 * 1024 * 1024;
 

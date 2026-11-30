@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { addWhiteboardItem, createWhiteboard, createWhiteboardCardEditor, moveWhiteboardCards, moveWhiteboardItems, openWhiteboard, parseWhiteboard,
-  redoWhiteboard, removeWhiteboardItems, undoWhiteboard, updateWhiteboardCard, whiteboardItems,
-  WHITEBOARD_STROKE_POINT_LIMIT, type WhiteboardCard, type WhiteboardStroke } from '../src/whiteboard';
+  prepareWhiteboardImage, redoWhiteboard, removeWhiteboardItems, undoWhiteboard, updateWhiteboardCard, updateWhiteboardImage, whiteboardItems,
+  WHITEBOARD_IMAGE_BYTE_LIMIT, WHITEBOARD_STROKE_POINT_LIMIT, type WhiteboardCard, type WhiteboardImage, type WhiteboardStroke } from '../src/whiteboard';
 
 const a: WhiteboardCard = { kind: 'note', id: 'a', x: 0, y: 0, width: 140, height: 100, color: 'sun', text: 'Draft' };
 const b: WhiteboardCard = { ...a, kind: 'ellipse', id: 'b', x: 250, text: 'Publish' };
@@ -137,5 +138,50 @@ it('rejects invalid or overflowing strokes without moving cards or discarding a 
     ...file, content: [...file.content!, { type: 'board_stroke', attrs: { id: 'bad', points: [[1, null]], width: 4, color: 'teal' } }],
   }))).toBe(false);
   expect(board.state).toBe(initial);
+  board.destroy();
+});
+
+const imageBytes = readFileSync(new URL('./fixtures/cross-container-figure.png', import.meta.url));
+const image: WhiteboardImage = { kind: 'image', id: 'chart', x: 65, y: -32, width: 190, height: 140,
+  name: 'launch.png', alt: 'Launch readiness chart', asset: prepareWhiteboardImage(imageBytes) };
+
+it('preserves image bytes as an anchor moves, and removes attachments and restores them with undo', () => {
+  const link = { kind: 'connector', id: 'image-link', from: 'a', to: 'chart' } as const;
+  const board = createWhiteboard({ items: [image, a, link] });
+  const retainedAsset = board.state.doc.child(0).child(0);
+  expect(updateWhiteboardImage(board, image.id, { alt: 'Readiness by team', width: 220 })).toBe(true);
+  expect(moveWhiteboardItems(board, new Set([image.id]), 16, 8)).toBe(true);
+  expect(board.state.doc.child(0).child(0)).toBe(retainedAsset);
+  const changed = { ...image, width: 220, alt: 'Readiness by team', x: 81, y: -24 };
+  expect(parseWhiteboard(JSON.stringify(board.getJSON()))).toEqual([changed, a, link]);
+  expect(Buffer.from(changed.asset.src.split(',')[1], 'base64')).toEqual(imageBytes);
+  expect(removeWhiteboardItems(board, new Set([image.id]))).toBe(true);
+  expect(whiteboardItems(board.state.doc)).toEqual([a]);
+  expect(undoWhiteboard(board)).toBe(true);
+  expect(whiteboardItems(board.state.doc)).toEqual([changed, a, link]);
+  board.destroy();
+});
+
+it('rejects external, mislabeled and oversized image assets before replacing the board', () => {
+  const board = createWhiteboard({ items: [image, a] });
+  const original = board.state;
+  const badAssets = [
+    { ...image.asset, src: 'https://example.invalid/chart.png' },
+    { ...image.asset, src: image.asset.src.replace('image/png', 'image/jpeg') },
+    { ...image.asset, pixelHeight: image.asset.pixelHeight + 1 },
+  ];
+  for (const asset of badAssets) expect(addWhiteboardItem(board, { ...image, id: 'forged', asset })).toBe(false);
+  expect(openWhiteboard(board, JSON.stringify(board.getJSON()).replace(image.asset.src, badAssets[0].src))).toBe(false);
+  expect(() => prepareWhiteboardImage(new Uint8Array(WHITEBOARD_IMAGE_BYTE_LIMIT + 1))).toThrow(/512 KiB/);
+  expect(() => prepareWhiteboardImage(Buffer.from('<svg />'))).toThrow(/PNG, JPEG, or WebP/);
+  const largeHeader = Buffer.from(imageBytes);
+  largeHeader.writeUInt32BE(4_000, 16);
+  largeHeader.writeUInt32BE(3_000, 20);
+  const large = prepareWhiteboardImage(largeHeader);
+  expect(addWhiteboardItem(board, { ...image, id: 'large1', asset: large })).toBe(true);
+  const lastAccepted = board.state;
+  expect(addWhiteboardItem(board, { ...image, id: 'large2', asset: large })).toBe(false);
+  expect(board.state).toBe(lastAccepted);
+  expect(original.doc.childCount).toBe(2);
   board.destroy();
 });

@@ -58,6 +58,8 @@
 .fountain-board__card[data-kind="note"] { text-align: start; border-radius: 4px; }
 .fountain-board__card[data-kind="ellipse"] { border-radius: 50%; padding-inline: 20px; }
 .fountain-board__card[data-kind="document"] { display: flex; text-align: start; background: white; border-block-start: 4px solid #6150a3; }
+.fountain-board__card[data-kind="image"] { display: block; padding: 0; overflow: hidden; background: #fff; }
+.fountain-board__card[data-kind="image"] img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .fountain-board__card [data-board-text] { display: block; }
 .fountain-board__card [data-board-text="paragraph"] + [data-board-text="paragraph"] { margin-block-start: .35em; }
 .fountain-board__card [data-board-text="heading"] { margin-block-end: .34em; font-weight: 740; font-size: 1.14em; }
