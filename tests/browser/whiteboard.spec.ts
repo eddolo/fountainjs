@@ -4,6 +4,139 @@ import type { Locator } from '@playwright/test';
 
 const frameHeight = (locator: Locator) => locator.evaluate(element => Number.parseFloat(element.style.height));
 
+test('copies connected board objects with a separate editable document and cuts as one undoable action', async ({ page, browserName }, info) => {
+  test.setTimeout(75_000);
+  const mime = 'application/x-fountain-whiteboard+json';
+  const webkitClipboardUnavailable = browserName === 'webkit' && process.platform === 'win32';
+  const stage = page.getByRole('region', { name: 'Launch plan canvas' });
+  await page.goto('/whiteboard.html');
+  await page.getByRole('button', { name: '+ Document frame' }).click();
+  const originalDoc = stage.getByRole('textbox', { name: 'Launch checklist' });
+  await expect(originalDoc.locator('td').getByText('Mina', { exact: true })).toBeVisible();
+  await originalDoc.press('Escape');
+  await page.getByRole('button', { name: '+ Approval card' }).click();
+  const originalShape = stage.locator('button[data-kind="custom"]');
+  await originalShape.press('F2');
+  await stage.getByRole('button', { name: 'Approve release' }).press('Space');
+  await stage.getByRole('button', { name: 'Reopen review' }).press('Escape');
+  const originalFrame = stage.getByRole('button', { name: 'Launch checklist', exact: true });
+  await originalFrame.press('Enter');
+  await originalShape.press('Shift+Enter');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const sourceLinks = stage.locator('[data-board-connector]');
+  await expect(sourceLinks).toHaveCount(4);
+  const originalIds = [await originalFrame.getAttribute('data-board-id'), await originalShape.getAttribute('data-board-id')];
+
+  await page.evaluate(type => {
+    const capture = document.body.dataset;
+    document.addEventListener('copy', event => {
+      capture.selectionHtml = event.clipboardData?.getData('text/html');
+      capture.selectionJson = event.clipboardData?.getData(type);
+      capture.selectionPlain = event.clipboardData?.getData('text/plain');
+    }, { once: true });
+  }, mime);
+  await originalShape.press('ControlOrMeta+c');
+  await expect(page.locator('#board-status')).toHaveText('Board selection copied.');
+  const copied = await page.locator('body').evaluate(element => ({ html: element.dataset.selectionHtml!,
+    json: element.dataset.selectionJson!, plain: element.dataset.selectionPlain! }));
+  expect(copied.html).toContain('data-fountain-whiteboard=');
+  expect(copied.plain).toContain('Launch checklist');
+  expect(copied.plain).toContain('Approved');
+  const bundle = JSON.parse(copied.json);
+  expect(bundle.content.map((node: { type: string }) => node.type)).toEqual(['board_document_frame', 'board_custom_shape', 'board_connector']);
+  expect(bundle.documents[0].id).toBe(bundle.content[0].attrs.documentId);
+
+  const destination = await page.context().newPage();
+  await destination.goto('/whiteboard.html');
+  const target = destination.getByRole('region', { name: 'Launch plan canvas' });
+  const pastedFrame = target.getByRole('button', { name: 'Launch checklist', exact: true });
+  const pastedShape = target.locator('button[data-kind="custom"]');
+  const targetLinks = target.locator('[data-board-connector]');
+  if (!webkitClipboardUnavailable) {
+    // A real paste into a separate tab also checks the plain representation in an outside control.
+    await destination.evaluate(() => { const field = document.createElement('textarea'); field.id = 'external-clipboard-target'; document.body.prepend(field); });
+    const outside = destination.locator('#external-clipboard-target');
+    await outside.press('ControlOrMeta+v');
+    await expect(outside).toHaveValue(copied.plain);
+    await outside.evaluate(element => element.remove());
+    await destination.evaluate(type => {
+      document.addEventListener('paste', event => {
+        const transfer = event.clipboardData;
+        document.body.dataset.boardPaste = JSON.stringify({
+          target: (event.target as HTMLElement).tagName,
+          active: document.activeElement?.id,
+          types: Array.from(transfer?.types ?? []),
+          marker: transfer?.getData('text/html').includes('data-fountain-whiteboard'),
+          custom: transfer?.getData(type).length,
+        });
+      }, { once: true });
+    }, mime);
+    await target.press('ControlOrMeta+v');
+    await info.attach('native-paste-delivery', { body: (await destination.locator('body').getAttribute('data-board-paste')) ?? 'No paste event', contentType: 'text/plain' });
+    await expect(pastedFrame).toBeVisible();
+    await destination.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(pastedFrame).toHaveCount(0);
+  } else test.info().annotations.push({ type: 'environment', description: 'Windows WebKit uses event transfer because its native event-authored clipboard drops data.' });
+  // Some clipboard managers retain only standard types. Transfer the actual captured HTML with no custom data.
+  const handled = await target.evaluate((element, html) => {
+    const transfer = new DataTransfer();
+    transfer.setData('text/html', html);
+    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: transfer });
+    return !element.dispatchEvent(event);
+  }, copied.html);
+  expect(handled).toBe(true);
+  await expect(destination.locator('#board-status')).toHaveText('Board objects pasted.');
+  await expect(pastedFrame).toHaveAttribute('aria-pressed', 'true');
+  await expect(pastedShape).toHaveAttribute('aria-pressed', 'true');
+  expect(await pastedFrame.getAttribute('data-board-id')).not.toBe(originalIds[0]);
+  expect(await pastedShape.getAttribute('data-board-id')).not.toBe(originalIds[1]);
+  await expect(targetLinks).toHaveCount(4);
+  await expect(target.locator('[data-custom-shape]').getByRole('status')).toHaveText('Approved');
+  await pastedFrame.press('F2');
+  const copiedDoc = target.getByRole('textbox', { name: 'Launch checklist' });
+  await expect(copiedDoc.getByRole('columnheader', { name: 'Owner' })).toBeVisible();
+  await copiedDoc.locator('td').getByText('Mina', { exact: true }).click();
+  await destination.keyboard.press('End');
+  await destination.keyboard.insertText(' Ortiz');
+  await expect(copiedDoc.locator('td').getByText('Mina Ortiz', { exact: true })).toBeVisible();
+  await destination.screenshot({ path: info.outputPath('clipboard-document-copy.png'), fullPage: true });
+  await copiedDoc.press('Escape');
+  await destination.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(pastedFrame).toHaveCount(0);
+  await expect(pastedShape).toHaveCount(0);
+  await expect(targetLinks).toHaveCount(3);
+  await destination.getByRole('button', { name: 'Redo', exact: true }).click();
+  await pastedFrame.press('F2');
+  await expect(copiedDoc.locator('td').getByText('Mina Ortiz', { exact: true })).toBeVisible();
+
+  await page.bringToFront();
+  await originalFrame.press('F2');
+  await expect(originalDoc.locator('td').getByText('Mina', { exact: true })).toBeVisible();
+  await originalDoc.press('Escape');
+  await originalShape.press('Shift+Enter');
+  const blockedCut = await originalShape.evaluate(element => {
+    const data = new DataTransfer();
+    data.setData = () => { throw new Error('Clipboard write rejected'); };
+    const event = new ClipboardEvent('cut', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: data });
+    return element.dispatchEvent(event);
+  });
+  expect(blockedCut).toBe(true);
+  await expect(page.locator('#board-status')).toHaveText('The clipboard selection could not be transferred.');
+  await expect(originalFrame).toHaveCount(1);
+  await expect(originalShape).toHaveCount(1);
+  await originalShape.press('ControlOrMeta+x');
+  await expect(page.locator('#board-status')).toHaveText('Board selection cut.');
+  await expect(originalFrame).toHaveCount(0);
+  await expect(originalShape).toHaveCount(0);
+  await expect(sourceLinks).toHaveCount(3);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(originalFrame).toHaveCount(1);
+  await expect(originalShape).toHaveCount(1);
+  await expect(sourceLinks).toHaveCount(4);
+});
+
 test('uses an interactive custom shape with board history, connectors, and a portable fallback', async ({ page }, info) => {
   test.setTimeout(60_000);
   await page.goto('/whiteboard.html');

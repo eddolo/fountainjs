@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { addWhiteboardItem, createWhiteboard, createWhiteboardCardEditor, moveWhiteboardCards, moveWhiteboardItems, openWhiteboard, parseWhiteboard,
+import { addWhiteboardItem, createWhiteboard, createWhiteboardCardEditor, exportWhiteboardSelection, moveWhiteboardCards, moveWhiteboardItems, openWhiteboard, parseWhiteboard, pasteWhiteboard,
   prepareWhiteboardImage, redoWhiteboard, removeWhiteboardItems, undoWhiteboard, updateWhiteboardCard, updateWhiteboardCustomShape, updateWhiteboardDocumentFrame, updateWhiteboardImage, whiteboardItems,
   WHITEBOARD_IMAGE_BYTE_LIMIT, WHITEBOARD_STROKE_POINT_LIMIT, type WhiteboardCard, type WhiteboardCustomShape, type WhiteboardDocumentFrame, type WhiteboardImage, type WhiteboardStroke } from '../src/whiteboard';
 
@@ -158,6 +158,62 @@ it('rejects unsupported, divergent, and oversized rich card files without replac
 });
 
 const stroke: WhiteboardStroke = { kind: 'stroke', id: 'ink1', color: 'teal', width: 8, points: [[12, 18], [45, 61]] };
+
+it('pastes a mixed selection in one undoable action with new objects, internal links, and forked documents', () => {
+  const frame: WhiteboardDocumentFrame = { kind: 'document-frame', id: 'frame', documentId: 'checklist', title: 'QA checklist',
+    x: 320, y: -24, width: 420, height: 300 };
+  const secondFrame = { ...frame, id: 'second-frame', x: 800 };
+  const external = { ...connector, id: 'external', to: frame.id };
+  const internal = { ...connector, id: 'internal', from: b.id, to: frame.id };
+  const source = createWhiteboard({ items: [a, b, frame, secondFrame, stroke, image, external, internal] });
+  const target = createWhiteboard({ items: [a, { ...frame, id: 'existing-frame' }] });
+  const data = JSON.stringify(exportWhiteboardSelection(source.state.doc, new Set([b.id, frame.id, secondFrame.id, stroke.id, image.id])));
+  expect(parseWhiteboard(data)).toEqual([b, frame, secondFrame, stroke, image, internal]);
+  const before = target.getJSON();
+  let serial = 0;
+  const result = pasteWhiteboard(target, data, { createId: () => `pasted-${++serial}` });
+  expect(result?.ids).toEqual(['pasted-1', 'pasted-2', 'pasted-3', 'pasted-4', 'pasted-5']);
+  expect(result?.documents).toEqual(new Map([['checklist', 'pasted-7']]));
+  expect(whiteboardItems(target.state.doc).slice(2)).toEqual([
+    { ...b, id: 'pasted-1', x: 274, y: 24 },
+    { ...frame, id: 'pasted-2', documentId: 'pasted-7', x: 344, y: 0 },
+    { ...secondFrame, id: 'pasted-3', documentId: 'pasted-7', x: 824, y: 0 },
+    { ...stroke, id: 'pasted-4', points: [[36, 42], [69, 85]] },
+    { ...image, id: 'pasted-5', x: 89, y: -8 },
+    { ...internal, id: 'pasted-6', from: 'pasted-1', to: 'pasted-2' },
+  ]);
+  const after = target.getJSON();
+  expect(undoWhiteboard(target)).toBe(true);
+  expect(target.getJSON()).toEqual(before);
+  expect(redoWhiteboard(target)).toBe(true);
+  expect(target.getJSON()).toEqual(after);
+  source.destroy();
+  target.destroy();
+});
+
+it('bounds placement and rejects invalid clipboard data or IDs without changing the board', () => {
+  const source = createWhiteboard({ items: [a, b, connector, stroke] });
+  const data = JSON.stringify(source.getJSON());
+  const board = createWhiteboard({ items: [a] });
+  const before = board.state;
+  expect(pasteWhiteboard(board, data.replace('"from":"a"', '"from":"missing"'))).toBeNull();
+  expect(pasteWhiteboard(board, data, { createId: () => 'a' })).toBeNull();
+  expect(pasteWhiteboard(board, data, { createId: () => 'repeated' })).toBeNull();
+  expect(pasteWhiteboard(board, data, { at: { x: Infinity, y: 0 } })).toBeNull();
+  expect(board.state).toBe(before);
+  board.setEditable(false);
+  const readOnly = board.state;
+  expect(pasteWhiteboard(board, data)).toBeNull();
+  expect(board.state).toBe(readOnly);
+  board.setEditable(true);
+  expect(pasteWhiteboard(board, data, { at: { x: 200_000, y: -200_000 } })).not.toBeNull();
+  expect(whiteboardItems(board.state.doc).slice(1)).toMatchObject([
+    { x: 99_750, y: -100_000 }, { x: 100_000, y: -100_000 },
+    { kind: 'connector' }, { points: [[99_762, -99_982], [99_795, -99_939]] },
+  ]);
+  source.destroy();
+  board.destroy();
+});
 
 it('moves cards and ink together and round-trips them as one document', () => {
   const board = createWhiteboard({ items: [a, b, connector, stroke] });

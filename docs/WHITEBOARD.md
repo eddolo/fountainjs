@@ -55,6 +55,24 @@ enable multiple selection on touch screens.
   history controls. The demo keeps the model and the file format outside the
   React bundle and uses only the optional DOM entry and stylesheet for the view.
 
+## Copy board objects
+
+With the canvas focused, select objects and use your system's Copy, Cut, or
+Paste shortcut. A selection carries its formatted cards, ink, embedded images,
+custom shape data, and connections between selected objects. Paste places
+the group near the center of the canvas, gives it new IDs, and selects the
+copies. One undo removes the whole paste. Other text applications receive a
+plain list of object labels. A reader can copy objects.
+
+Use `exportWhiteboardSelection(doc, ids)` and `pasteWhiteboard(editor, source)`
+for a host-managed clipboard. Document frames receive fresh document IDs.
+The board view's `clipboard.serialize` and `clipboard.preparePaste` hooks let
+the host validate and carry document contents it can share. The latter returns
+a function that installs validated snapshots under the new IDs supplied in
+`WhiteboardPasteResult.documents`. The launch demo uses these hooks so each
+pasted document has its own editing history. A frame whose document content
+was unavailable still shows its title. [Attachment example](../examples/react-app/src/whiteboard-documents.ts)
+
 ## Formatted text and document cards
 
 Choose **Format text** on a plain card or **Edit text** on a formatted

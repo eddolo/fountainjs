@@ -4,6 +4,7 @@ import { createCoreCollaborationExtension, type CollaborationExtensionOptions } 
 import { cardBodyMarks, cardBodyNodes, patchCardBody, patchCardDraft, plainCardText, readCardBody } from './body';
 import { isWhiteboardImageAsset, WHITEBOARD_FILE_CHARACTER_LIMIT, withinWhiteboardImageLimits, type WhiteboardImageAsset } from './image';
 import { defineStructuredAttribute, validateStructuredAttributeValue, type StructuredAttributeValue } from '../structured-attributes';
+import { boardBounds, type BoardPoint } from './geometry';
 export { createWhiteboardCardEditor } from './body';
 export { prepareWhiteboardImage, WHITEBOARD_FILE_CHARACTER_LIMIT, WHITEBOARD_IMAGE_BYTE_LIMIT, type WhiteboardImageAsset } from './image';
 
@@ -81,9 +82,10 @@ export type WhiteboardShape = WhiteboardCard | WhiteboardImage | WhiteboardDocum
 export type WhiteboardItem = WhiteboardShape | WhiteboardConnector | WhiteboardStroke;
 
 const MAX_ITEMS = 300;
+const MAX_COORDINATE = 100_000;
 export const WHITEBOARD_STROKE_POINT_LIMIT = 256;
 const isId = (value: unknown) => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,80}$/u.test(value);
-const coordinate = { validate: (value: unknown) => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 100_000 };
+const coordinate = { validate: (value: unknown) => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= MAX_COORDINATE };
 const dimension = { validate: (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 48 && value <= 2_000 };
 const id = { validate: isId };
 const box = { id, x: coordinate, y: coordinate, width: dimension, height: dimension };
@@ -263,6 +265,14 @@ export function exportWhiteboardJSON(doc: Node): NodeJSON {
   return (doc.type.spec === sharedRoot ? doc.copy(visibleBoardNodes(doc)) : doc).toJSON();
 }
 
+/** Copy objects and the connectors entirely inside their selection. */
+export function exportWhiteboardSelection(doc: Node, ids: ReadonlySet<string>): NodeJSON {
+  const nodes = visibleBoardNodes(doc);
+  const selected = (value: unknown) => ids.has(value as string);
+  return doc.copy(nodes.filter(node => node.type.name === 'board_connector'
+    ? selected(node.attrs.from) && selected(node.attrs.to) : selected(node.attrs.id))).toJSON();
+}
+
 /** Parses a bounded board file without interpreting its text as markup. */
 export function parseWhiteboard(source: string): readonly WhiteboardItem[] {
   if (source.length > WHITEBOARD_FILE_CHARACTER_LIMIT) throw new RangeError('Board file exceeds the size limit.');
@@ -351,6 +361,67 @@ export function addWhiteboardItem(editor: Editor, item: WhiteboardItem): boolean
     }
     transaction.replace(transaction.doc.childCount, transaction.doc.childCount, [node]);
   });
+}
+
+export interface WhiteboardPasteResult {
+  /** New selectable objects, in stacking order. */
+  readonly ids: readonly string[];
+  /** The host can install authorized document copies under these fresh IDs. */
+  readonly documents: ReadonlyMap<string, string>;
+}
+
+/** Paste a portable selection as one transaction. Document references are forked even on the same board. */
+export function pasteWhiteboard(editor: Editor, source: string, options: { at?: BoardPoint; createId?: () => string } = {}): WhiteboardPasteResult | null {
+  const { at, createId = () => `board-${globalThis.crypto.getRandomValues(new Uint32Array(4)).join('-')}` } = options;
+  const ids: string[] = [];
+  const documents = new Map<string, string>();
+  const pasted = edit(editor, transaction => {
+    const items = parseWhiteboard(source);
+    const shapes = items.filter(item => item.kind !== 'connector' && item.kind !== 'stroke');
+    const strokes = items.filter(item => item.kind === 'stroke');
+    const bounds = boardBounds(shapes, strokes);
+    if (!bounds || items.length + transaction.doc.childCount > MAX_ITEMS) throw new RangeError('The selection does not fit the board.');
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    function include(x: number, y: number) {
+      minX = Math.min(minX, x); minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+    }
+    for (const shape of shapes) include(shape.x, shape.y);
+    for (const stroke of strokes) for (const [x, y] of stroke.points) include(x, y);
+    function offset(min: number, max: number, desired: number) {
+      if (!Number.isFinite(desired)) throw new TypeError('Invalid paste position.');
+      return Math.max(Math.ceil(-MAX_COORDINATE - min), Math.min(Math.floor(MAX_COORDINATE - max), Math.round(desired)));
+    }
+    const dx = offset(minX, maxX, at ? at.x - bounds.left - bounds.width / 2 : 24);
+    const dy = offset(minY, maxY, at ? at.y - bounds.top - bounds.height / 2 : 24);
+    const taken = new Set(transaction.doc.content.flatMap(node => [node.attrs.id, node.attrs.documentId]));
+    // Also fence original IDs on an otherwise empty destination.
+    for (const item of items) {
+      taken.add(item.id);
+      if (item.kind === 'document-frame') taken.add(item.documentId);
+    }
+    function allocate() {
+      const id = createId();
+      if (!isId(id) || taken.has(id)) throw new TypeError('A paste ID must be new and valid.');
+      taken.add(id);
+      return id;
+    }
+    const replacements = new Map(items.map(item => [item.id, allocate()]));
+    const remapped = items.map((item): WhiteboardItem => {
+      const id = replacements.get(item.id)!;
+      if (item.kind === 'connector') return { ...item, id, from: replacements.get(item.from)!, to: replacements.get(item.to)! };
+      ids.push(id);
+      if (item.kind === 'stroke') return { ...item, id, points: item.points.map(([x, y]) => [x + dx, y + dy]) };
+      const placement = { id, x: item.x + dx, y: item.y + dy };
+      if (item.kind !== 'document-frame') return { ...item, ...placement };
+      const documentId = documents.get(item.documentId) ?? allocate();
+      documents.set(item.documentId, documentId);
+      return { ...item, ...placement, documentId };
+    });
+    const nodes = boardJSON(remapped).content!.map(node => editor.state.schema.nodeFromJSON(node));
+    transaction.replace(transaction.doc.childCount, transaction.doc.childCount, nodes);
+  });
+  return pasted ? { ids, documents } : null;
 }
 
 export function updateWhiteboardCard(editor: Editor, id: string, changes: Partial<Omit<WhiteboardCard, 'id' | 'kind'>>): boolean {

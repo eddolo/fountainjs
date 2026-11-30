@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { getCollaborationState, insertText, Selection, splitBlock, toggleMark } from '../src/headless';
 import { YjsCollaborationAdapter } from '../src/yjs';
-import { addWhiteboardItem, createWhiteboard, createWhiteboardCardEditor, exportWhiteboardJSON, moveWhiteboardItems, openWhiteboard, parseWhiteboard,
+import { addWhiteboardItem, createWhiteboard, createWhiteboardCardEditor, exportWhiteboardJSON, exportWhiteboardSelection, moveWhiteboardItems, openWhiteboard, parseWhiteboard, pasteWhiteboard,
   redoWhiteboard, removeWhiteboardItems, saveWhiteboardCardDraft, undoWhiteboard, updateWhiteboardCard, updateWhiteboardCustomShape, whiteboardItems,
   type WhiteboardCard, type WhiteboardCustomShape, type WhiteboardItem } from '../src/whiteboard';
 import type { NodeJSON } from '../src/core';
@@ -41,6 +41,24 @@ function peers(items: readonly WhiteboardItem[] = [a, b, link], reverse = false)
     destroy() { left.destroy(); right.destroy(); first.destroy(); second.destroy(); },
   };
 }
+
+it('syncs a pasted group and only undoes the pasting author’s work', () => {
+  const room = peers();
+  const { left, right } = room;
+  try {
+    const data = JSON.stringify(exportWhiteboardSelection(left.state.doc, new Set([a.id, b.id])));
+    const pasted = pasteWhiteboard(left, data);
+    expect(pasted?.ids).toHaveLength(2);
+    expect(moveWhiteboardItems(right, new Set([b.id]), 32, 0)).toBe(true);
+    const changed = { ...b, x: 312 };
+    expect(room.sync()).toMatchObject([a, changed, link,
+      { id: pasted!.ids[0], body: a.body }, { id: pasted!.ids[1] }, { from: pasted!.ids[0], to: pasted!.ids[1] }]);
+    expect(undoWhiteboard(left)).toBe(true);
+    expect(room.sync()).toEqual([a, changed, link]);
+    expect(redoWhiteboard(left)).toBe(true);
+    expect(room.sync().at(-1)).toMatchObject({ from: pasted!.ids[0], to: pasted!.ids[1] });
+  } finally { room.destroy(); }
+});
 
 it.each([false, true])('merges a custom component edit with a peer’s shape move (reverse %s)', reverse => {
   const shape: WhiteboardCustomShape = { kind: 'custom', id: 'approval', shapeType: 'release-approval', label: 'Pending review',

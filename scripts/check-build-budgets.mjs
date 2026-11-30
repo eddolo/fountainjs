@@ -124,8 +124,8 @@ const limits = Object.freeze({
   'dist/template-fields.cjs': 8.125 * kibibyte,
   'dist/whiteboard.js': 4.25 * kibibyte,
   'dist/whiteboard.cjs': 4 * kibibyte,
-  'dist/whiteboard-dom.js': 21.5 * kibibyte,
-  'dist/whiteboard-dom.cjs': 18.75 * kibibyte,
+  'dist/whiteboard-dom.js': 22.5 * kibibyte,
+  'dist/whiteboard-dom.cjs': 19.5 * kibibyte,
   'dist/whiteboard.css': 4.5 * kibibyte,
   // The complete Unicode catalogue is isolated from every runtime entry and
   // compresses to roughly 31 KiB over the network.
@@ -684,7 +684,8 @@ const limits = Object.freeze({
   // Document frame placement and canvas editor lifecycle total 1,957,228 bytes.
   // Auto-height document frames bring the optional whiteboard build to 1,958,620 bytes in total.
   // Portable custom shapes and interactive DOM views total 1,961,496 ESM bytes.
-  'all ESM runtime code': 1916 * kibibyte,
+  // Optional board clipboard transfer totals 1,965,590 ESM bytes.
+  'all ESM runtime code': 1920 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -876,7 +877,8 @@ const limits = Object.freeze({
   // Document frame placement and canvas editor lifecycle total 1,718,372 bytes.
   // The same optional behavior brings the CommonJS build to 1,719,544 bytes in total.
   // The custom-shape build totals 1,721,904 CommonJS bytes.
-  'all CommonJS runtime code': 1682 * kibibyte,
+  // Optional board clipboard transfer totals 1,725,519 CommonJS bytes.
+  'all CommonJS runtime code': 1685.5 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

@@ -1,6 +1,8 @@
 import type { Editor, NodeJSON } from '../core';
-import { addWhiteboardItem, moveWhiteboardItems, redoWhiteboard, removeWhiteboardItems, undoWhiteboard, whiteboardItems,
-  WHITEBOARD_STROKE_POINT_LIMIT, type WhiteboardConnector, type WhiteboardCustomShape, type WhiteboardDocumentFrame, type WhiteboardPen, type WhiteboardPoint, type WhiteboardShape, type WhiteboardStroke } from './index';
+import { addWhiteboardItem, exportWhiteboardSelection, moveWhiteboardItems, pasteWhiteboard, redoWhiteboard, removeWhiteboardItems, undoWhiteboard, whiteboardItems,
+  WHITEBOARD_STROKE_POINT_LIMIT, type WhiteboardConnector, type WhiteboardCustomShape, type WhiteboardDocumentFrame, type WhiteboardPasteResult, type WhiteboardPen, type WhiteboardPoint, type WhiteboardShape, type WhiteboardStroke } from './index';
+import { readBoardClipboard, writeBoardClipboard } from './clipboard';
+export { WHITEBOARD_CLIPBOARD_MIME } from './clipboard';
 import { boardBounds, connectorPath, strokePath, type BoardPoint as Point } from './geometry';
 import { makeWhiteboardSnapshot, rasterizeWhiteboardSnapshot, serializeWhiteboardSnapshot } from './export';
 
@@ -81,6 +83,13 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   mountDocument?: (frame: WhiteboardDocumentFrame, container: HTMLElement, editable: boolean) => WhiteboardDocumentView | undefined;
   /** Mount an application-owned component for a supported shape type. */
   mountCustomShape?: (shape: WhiteboardCustomShape, container: HTMLElement, editable: boolean) => WhiteboardCustomShapeView | undefined;
+  clipboard?: {
+    /** Include host-owned attachments that the clipboard is authorized to carry. */
+    serialize?: (selection: NodeJSON) => string;
+    /** Validate attachments now and install them at the remapped IDs after insertion. */
+    preparePaste?: (source: string) => ((result: WhiteboardPasteResult) => void) | undefined;
+    onAction?: (action: 'copy' | 'cut' | 'paste' | 'rejected') => void;
+  };
   createStrokeId?: () => string;
 } = {}) {
   const document = stage.ownerDocument;
@@ -604,6 +613,52 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
     if (box.right <= view.left || box.left >= view.right || box.bottom <= view.top || box.top >= view.bottom) {
       panBy((view.left + view.right - box.left - box.right) / 2, (view.top + view.bottom - box.top - box.bottom) / 2);
     }
+  }, { signal });
+
+  function boardClipboardEvent(event: ClipboardEvent, target = event.target): event is ClipboardEvent & { clipboardData: DataTransfer } {
+    return !!event.clipboardData && !event.defaultPrevented && !documentView?.host.contains(target as Node)
+      && !customShapeAt(target);
+  }
+
+  function copySelection(event: ClipboardEvent) {
+    const cut = event.type === 'cut';
+    if (!boardClipboardEvent(event) || !selection.size || cut && !editor.editable) return;
+    const selected = exportWhiteboardSelection(editor.state.doc, selection);
+    const labels = [...selection].map(id => buttons.get(id)?.getAttribute('aria-label') ?? 'Ink stroke');
+    try {
+      const source = options.clipboard?.serialize?.(selected) ?? JSON.stringify(selected);
+      if (!writeBoardClipboard(event.clipboardData, document, source, labels.join('\n'))) throw new Error('Clipboard could not store board objects.');
+      event.preventDefault();
+      const removed = cut && removeWhiteboardItems(editor, selection);
+      options.clipboard?.onAction?.(removed ? 'cut' : 'copy');
+    } catch { options.clipboard?.onAction?.('rejected'); }
+  }
+
+  stage.addEventListener('copy', copySelection, { signal });
+  stage.addEventListener('cut', copySelection, { signal });
+  function pasteSelection(event: ClipboardEvent, target = event.target) {
+    if (!boardClipboardEvent(event, target) || !editor.editable) return;
+    const source = readBoardClipboard(event.clipboardData);
+    if (source === undefined) return;
+    event.preventDefault();
+    try {
+      if (!source) throw new Error('Malformed board clipboard data.');
+      const commit = options.clipboard?.preparePaste?.(source);
+      const pasted = pasteWhiteboard(editor, source, { at: centre() });
+      if (!pasted) throw new Error('The selection does not fit the board.');
+      commit?.(pasted);
+      select(pasted.ids);
+      (buttons.get(pasted.ids[0]) ?? stage).focus({ preventScroll: true });
+      options.clipboard?.onAction?.('paste');
+    } catch { options.clipboard?.onAction?.('rejected'); }
+  }
+
+  stage.addEventListener('paste', event => pasteSelection(event), { signal });
+  document.addEventListener('paste', event => {
+    // Firefox can target the document instead of its focused canvas.
+    if (event.target !== document.body && event.target !== document.documentElement) return;
+    const focused = (stage.getRootNode() as Document | ShadowRoot).activeElement;
+    if (stage.contains(focused)) pasteSelection(event, focused);
   }, { signal });
 
   stage.addEventListener('keydown', event => {

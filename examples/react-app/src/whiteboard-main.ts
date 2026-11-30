@@ -62,6 +62,14 @@ const board = mountWhiteboard(stage, editor, {
   onEditCard() { focusCardDetails(); },
   mountDocument(frame, container, editable) { return documents.mount(frame, container, editable, () => board.closeDocument(true)); },
   mountCustomShape(shape, container, editable) { return mountApprovalShape(editor, shape, container, editable); },
+  clipboard: {
+    serialize: documents.serialize,
+    preparePaste: documents.preparePaste,
+    onAction(action) {
+      message.textContent = { copy: 'Board selection copied.', cut: 'Board selection cut.', paste: 'Board objects pasted.',
+        rejected: 'The clipboard selection could not be transferred.' }[action];
+    },
+  },
 });
 
 function focusCardDetails() {
@@ -527,7 +535,7 @@ function downloadFile(data: Blob, filename: string) {
 byId('download').onclick = () => {
   try {
     const doc = editor.state.doc;
-    const source = documents.serialize(exportWhiteboardJSON(doc), whiteboardItems(doc));
+    const source = documents.serialize(exportWhiteboardJSON(doc));
     downloadFile(new Blob([source], { type: 'application/json' }), 'launch-plan.fountain-board.json');
   } catch (error) { message.textContent = (error as Error).message; }
 };
@@ -563,7 +571,7 @@ input.onchange = async () => {
       }
     }
     if (request !== latestFile || !editor.editable) return;
-    const imported = documents.prepareImport(source, items);
+    const imported = documents.prepareImport(source);
     if (!openWhiteboard(editor, imported.source)) throw new Error('The board could not be opened.');
     imported.commit();
     board.select([]);

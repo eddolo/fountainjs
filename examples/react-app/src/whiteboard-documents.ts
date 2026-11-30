@@ -1,6 +1,6 @@
 import { createEditor, EditorView, insertTable, StarterKit, toggleMark } from 'fountainjs-editor';
 import { Schema, type Editor, type NodeJSON } from 'fountainjs-editor/core';
-import { WHITEBOARD_FILE_CHARACTER_LIMIT, type WhiteboardDocumentFrame, type WhiteboardItem } from 'fountainjs-editor/whiteboard';
+import { WHITEBOARD_FILE_CHARACTER_LIMIT, type WhiteboardDocumentFrame, type WhiteboardPasteResult } from 'fountainjs-editor/whiteboard';
 import { launchChecklist } from '../../backends/whiteboard-room-sample';
 
 const schema = new Schema(StarterKit.schema);
@@ -50,8 +50,23 @@ function readDocument(body: unknown): NodeJSON {
   return node.toJSON();
 }
 
-function referencedDocuments(items: readonly WhiteboardItem[]) {
-  return new Set(items.flatMap(item => item.kind === 'document-frame' ? [item.documentId] : []));
+function referencedDocuments(board: NodeJSON) {
+  return new Set((board.content ?? []).flatMap(node => node.type === 'board_document_frame' ? [node.attrs?.documentId as string] : []));
+}
+
+function readBundle(source: string) {
+  const file: NodeJSON & { documents?: unknown } = JSON.parse(source);
+  const ids = referencedDocuments(file);
+  const imported = new Map<string, NodeJSON>();
+  if (file.documents !== undefined) {
+    if (!Array.isArray(file.documents) || file.documents.length > ids.size) throw new TypeError('Invalid attached documents.');
+    for (const entry of file.documents) {
+      if (!entry || !ids.has(entry.id) || imported.has(entry.id)) throw new TypeError('Invalid attached document reference.');
+      imported.set(entry.id, readDocument(entry.body));
+    }
+  }
+  const { documents: _documents, ...board } = file;
+  return { board, ids, imported };
 }
 
 /** An in-memory document repository for the board demo. Its editors own their own histories. */
@@ -78,8 +93,8 @@ export function createBoardDocuments() {
       }
       return mountDocumentFrameEditor(frame, host, editor, editable, controls);
     },
-    serialize(board: NodeJSON, items: readonly WhiteboardItem[]) {
-      const documents = [...referencedDocuments(items)].flatMap(id => {
+    serialize(board: NodeJSON) {
+      const documents = [...referencedDocuments(board)].flatMap(id => {
         const body = get(id);
         return body ? [{ id, body: readDocument(body) }] : [];
       });
@@ -87,23 +102,22 @@ export function createBoardDocuments() {
       if (source.length > WHITEBOARD_FILE_CHARACTER_LIMIT) throw new RangeError('The board and its documents exceed the file size limit.');
       return source;
     },
-    prepareImport(source: string, items: readonly WhiteboardItem[]) {
-      const file: NodeJSON & { documents?: unknown } = JSON.parse(source);
-      const ids = referencedDocuments(items);
-      const imported = new Map<string, NodeJSON>();
-      if (file.documents !== undefined) {
-        if (!Array.isArray(file.documents) || file.documents.length > ids.size) throw new TypeError('Invalid attached documents.');
-        for (const entry of file.documents) {
-          if (!entry || !ids.has(entry.id) || imported.has(entry.id)) throw new TypeError('Invalid attached document reference.');
-          imported.set(entry.id, readDocument(entry.body));
+    preparePaste(source: string) {
+      const { imported } = readBundle(source);
+      return (result: WhiteboardPasteResult) => {
+        for (const [id, body] of imported) {
+          const next = result.documents.get(id);
+          if (next) sources.set(next, body);
         }
-      }
+      };
+    },
+    prepareImport(source: string) {
+      const { board, ids, imported } = readBundle(source);
       const remapped = new Map<string, string>();
       for (const id of ids) {
         const current = get(id), incoming = imported.get(id);
         if (current && (!incoming || JSON.stringify(current) !== JSON.stringify(incoming))) remapped.set(id, crypto.randomUUID());
       }
-      const { documents: _documents, ...board } = file;
       const content = remapped.size ? board.content?.map(node => {
         const next = node.type === 'board_document_frame' && remapped.get(node.attrs?.documentId as string);
         return next ? { ...node, attrs: { ...node.attrs, documentId: next } } : node;

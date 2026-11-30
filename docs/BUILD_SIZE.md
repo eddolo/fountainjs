@@ -496,3 +496,9 @@ entry limits rise to 21.5 and 18.75 KiB and its stylesheet limit to 4.5 KiB.
 Standard editor startup remains 176,607 B gzip. The consumer registering
 the six optional entries on demand measures 183,477 B gzip, and those
 entries stay outside its static import graph.
+
+Whiteboard clipboard transfer adds 4,094 B ESM and 3,615 B CommonJS to the
+aggregate build. The whiteboard DOM limits are 22.5 KiB ESM and 19.5 KiB
+CommonJS. Aggregate limits are 1,920 and 1,685.5 KiB, respectively. The
+standard editor still measures 176,607 B gzip at startup. The consumer
+registering the six optional entries on demand still measures 183,477 B gzip.
