@@ -1,10 +1,26 @@
 import type { Editor, NodeJSON } from '../core';
-import { moveWhiteboardCards, redoWhiteboard, removeWhiteboardItems, undoWhiteboard, whiteboardItems,
-  type WhiteboardCard, type WhiteboardConnector } from './index';
+import { addWhiteboardItem, moveWhiteboardItems, redoWhiteboard, removeWhiteboardItems, undoWhiteboard, whiteboardItems,
+  WHITEBOARD_STROKE_POINT_LIMIT, type WhiteboardCard, type WhiteboardConnector, type WhiteboardPen, type WhiteboardPoint, type WhiteboardStroke } from './index';
 
 interface Point { x: number; y: number }
 const SVG = 'http://www.w3.org/2000/svg';
 const CARD = 'button[data-board-id]';
+const arrowsByKey: Record<string, Point> = { arrowleft: { x: -1, y: 0 }, arrowright: { x: 1, y: 0 },
+  arrowup: { x: 0, y: -1 }, arrowdown: { x: 0, y: 1 } };
+const MIN_ZOOM = 0.001;
+
+export type WhiteboardTool = 'select' | 'pen' | 'eraser';
+
+function pathForStroke(points: readonly WhiteboardPoint[]): string {
+  const [first, ...rest] = points;
+  const start = `M ${first[0]} ${first[1]}`;
+  return rest.length ? `${start} L${rest.map(point => point.join(' ')).join(' ')}` : `${start} h0.01`;
+}
+
+function svgPen(path: SVGPathElement, pen: WhiteboardPen) {
+  path.dataset.inkColor = pen.color;
+  path.setAttribute('stroke-width', String(pen.width));
+}
 
 function renderCardText(document: Document, node: NodeJSON, marker?: string): globalThis.Node {
   if (node.type === 'text') {
@@ -54,6 +70,7 @@ function edge(card: WhiteboardCard, direction: Point, shift: Point): Point {
 export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   onSelectionChange?: (ids: readonly string[]) => void;
   onEditCard?: (id: string) => void;
+  createStrokeId?: () => string;
 } = {}) {
   const document = stage.ownerDocument;
   const Controller = document.defaultView?.AbortController ?? AbortController;
@@ -64,7 +81,13 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   const arrows = document.createElementNS(SVG, 'svg');
   arrows.setAttribute('class', 'fountain-board__arrows');
   arrows.setAttribute('aria-hidden', 'true');
-  canvas.append(arrows);
+  const inkLayer = document.createElementNS(SVG, 'svg');
+  inkLayer.setAttribute('class', 'fountain-board__ink');
+  inkLayer.setAttribute('aria-hidden', 'true');
+  const draftPath = document.createElementNS(SVG, 'path');
+  draftPath.setAttribute('class', 'fountain-board__ink-line');
+  inkLayer.append(draftPath);
+  canvas.append(arrows, inkLayer);
   stage.classList.add('fountain-board');
   stage.append(canvas);
   if (!stage.hasAttribute('tabindex')) stage.tabIndex = 0;
@@ -72,8 +95,14 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   const buttons = new Map<string, HTMLButtonElement>();
   const preview = new WeakMap<HTMLButtonElement, NodeJSON>();
   let connectors: WhiteboardConnector[] = [];
+  let strokes = new Map<string, WhiteboardStroke>();
+  const strokeElements = new Map<string, SVGGElement>();
   let selection = new Set<string>();
   let multiSelect = false;
+  let tool: WhiteboardTool = 'select';
+  let pen: WhiteboardPen = { color: 'violet', width: 4 };
+  let drawing: { mode: 'pen'; pen: WhiteboardPen; pointer?: number; points: WhiteboardPoint[]; spacing: number }
+    | { mode: 'eraser'; pointer: number; removed: Set<string> } | undefined;
   let camera = { x: 0, y: 0, zoom: 1 };
   let gesture: { pointer: number; start: Point; origin: Point; pan: boolean; collapseTo?: string; delta: Point; moved: boolean } | undefined;
 
@@ -107,19 +136,50 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
       const offset = gesture && !gesture.pan && selection.has(id) ? gesture.delta : undefined;
       button.style.translate = offset ? `${offset.x}px ${offset.y}px` : '';
     }
+    for (const [id, element] of strokeElements) {
+      element.dataset.selected = String(selection.has(id));
+      const offset = gesture && !gesture.pan && selection.has(id) ? gesture.delta : undefined;
+      if (offset) element.setAttribute('transform', `translate(${offset.x} ${offset.y})`);
+      else element.removeAttribute('transform');
+    }
     paintArrows();
   }
 
   function select(ids: readonly string[]) {
-    selection = new Set(ids.filter(id => cards.has(id)));
+    selection = new Set(ids.filter(id => cards.has(id) || strokes.has(id)));
     paintSelection();
     options.onSelectionChange?.([...selection]);
   }
 
   function draw() {
     const items = whiteboardItems(editor.state.doc);
-    cards = new Map(items.flatMap(item => item.kind === 'connector' ? [] : [[item.id, item]]));
+    cards = new Map(items.flatMap(item => item.kind === 'connector' || item.kind === 'stroke' ? [] : [[item.id, item]]));
     connectors = items.filter(item => item.kind === 'connector');
+    strokes = new Map(items.flatMap(item => item.kind === 'stroke' ? [[item.id, item]] : []));
+    for (const [id, element] of strokeElements) {
+      if (strokes.has(id)) continue;
+      element.remove();
+      strokeElements.delete(id);
+    }
+    for (const [id, stroke] of strokes) {
+      let element = strokeElements.get(id);
+      if (!element) {
+        element = document.createElementNS(SVG, 'g');
+        element.dataset.boardStroke = id;
+        const line = document.createElementNS(SVG, 'path');
+        line.setAttribute('class', 'fountain-board__ink-line');
+        const hit = document.createElementNS(SVG, 'path');
+        hit.setAttribute('class', 'fountain-board__ink-hit');
+        element.append(line, hit);
+        strokeElements.set(id, element);
+        inkLayer.insertBefore(element, draftPath);
+      }
+      const path = pathForStroke(stroke.points);
+      const line = element.children[0] as SVGPathElement;
+      svgPen(line, stroke);
+      line.setAttribute('d', path);
+      element.children[1].setAttribute('d', path);
+    }
     for (const [id, button] of buttons) {
       if (cards.has(id)) continue;
       if (document.activeElement === button) stage.focus({ preventScroll: true });
@@ -152,7 +212,8 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
       button.style.width = `${card.width}px`;
       button.style.height = `${card.height}px`;
     }
-    if ([...selection].some(id => !cards.has(id))) select([...selection]);
+    if (!editor.editable) setTool('select');
+    if ([...selection].some(id => !cards.has(id) && !strokes.has(id))) select([...selection]);
     else paintSelection();
   }
 
@@ -164,19 +225,27 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
 
   function zoomTo(value: number, centre: Point = { x: stage.clientWidth / 2, y: stage.clientHeight / 2 }) {
     if (!Number.isFinite(value)) return;
-    const zoom = Math.min(2, Math.max(0.35, value)), ratio = zoom / camera.zoom;
+    const zoom = Math.min(2, Math.max(MIN_ZOOM, value)), ratio = zoom / camera.zoom;
     camera = { zoom, x: centre.x - (centre.x - camera.x) * ratio, y: centre.y - (centre.y - camera.y) * ratio };
     paintCamera();
   }
 
   function fit() {
-    if (!cards.size) camera = { x: 0, y: 0, zoom: 1 };
+    if (!cards.size && !strokes.size) camera = { x: 0, y: 0, zoom: 1 };
     else {
-      const bounds = [...cards.values()];
-      const left = Math.min(...bounds.map(card => card.x)), top = Math.min(...bounds.map(card => card.y));
-      const width = Math.max(...bounds.map(card => card.x + card.width)) - left;
-      const height = Math.max(...bounds.map(card => card.y + card.height)) - top;
-      const zoom = Math.max(0.35, Math.min(1, (stage.clientWidth - 56) / width, (stage.clientHeight - 56) / height));
+      let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+      function include(x: number, y: number, width: number, height: number) {
+        left = Math.min(left, x);
+        top = Math.min(top, y);
+        right = Math.max(right, x + width);
+        bottom = Math.max(bottom, y + height);
+      }
+      for (const card of cards.values()) include(card.x, card.y, card.width, card.height);
+      for (const stroke of strokes.values()) for (const [x, y] of stroke.points) {
+        include(x - stroke.width / 2, y - stroke.width / 2, stroke.width, stroke.width);
+      }
+      const width = right - left, height = bottom - top;
+      const zoom = Math.max(MIN_ZOOM, Math.min(1, (stage.clientWidth - 56) / width, (stage.clientHeight - 56) / height));
       camera = { zoom, x: (stage.clientWidth - width * zoom) / 2 - left * zoom,
         y: (stage.clientHeight - height * zoom) / 2 - top * zoom };
     }
@@ -193,13 +262,85 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
     else select(selection.has(id) ? [...selection].filter(value => value !== id) : [...selection, id]);
   }
 
+  function strokeAt(target: EventTarget | null): string | undefined {
+    const element = (target as Element | null)?.closest?.<SVGGElement>('[data-board-stroke]');
+    return element && inkLayer.contains(element) ? element.dataset.boardStroke : undefined;
+  }
+
+  function point(x: number, y: number): WhiteboardPoint {
+    const limit = (value: number) => Math.min(100_000, Math.max(-100_000, Math.round(value)));
+    return [limit(x), limit(y)];
+  }
+
+  function sample(event: PointerEvent, box = stage.getBoundingClientRect()): WhiteboardPoint {
+    return point((event.clientX - box.left - stage.clientLeft - camera.x) / camera.zoom,
+      (event.clientY - box.top - stage.clientTop - camera.y) / camera.zoom);
+  }
+
+  function startLine(first: WhiteboardPoint, pointer?: number) {
+    drawing = { mode: 'pen', pen, pointer, points: [first], spacing: 1 };
+    svgPen(draftPath, pen);
+    draftPath.setAttribute('d', pathForStroke(drawing.points));
+  }
+
+  function appendPoint(next: WhiteboardPoint, final = false) {
+    if (drawing?.mode !== 'pen') return;
+    const [x, y] = drawing.points.at(-1)!;
+    const distance = Math.hypot(next[0] - x, next[1] - y);
+    if (distance === 0 || (!final && distance < drawing.spacing)) return;
+    if (drawing.points.length === WHITEBOARD_STROKE_POINT_LIMIT) {
+      drawing.points = drawing.points.filter((_point, index) => index % 2 === 0);
+      drawing.spacing *= 2;
+    }
+    drawing.points.push(next);
+  }
+
+  function eraseStroke(id: string | undefined) {
+    if (id && drawing?.mode === 'eraser') {
+      drawing.removed.add(id);
+      strokeElements.get(id)?.classList.add('is-erasing');
+    }
+  }
+
+  function finishDrawing(commit: boolean) {
+    const active = drawing;
+    drawing = undefined;
+    draftPath.removeAttribute('d');
+    if (active?.mode === 'eraser') {
+      for (const id of active.removed) strokeElements.get(id)?.classList.remove('is-erasing');
+      if (commit && active.removed.size) removeWhiteboardItems(editor, active.removed);
+    } else if (active && commit) {
+      const crypto = document.defaultView?.crypto ?? globalThis.crypto;
+      const id = options.createStrokeId?.() ?? `stroke-${crypto.getRandomValues(new Uint32Array(4)).join('-')}`;
+      if (addWhiteboardItem(editor, { kind: 'stroke', id, ...active.pen, points: active.points })) select([id]);
+    }
+  }
+
+  function setTool(value: WhiteboardTool) {
+    const next = editor.editable ? value : 'select';
+    if (tool !== next) finishDrawing(false);
+    tool = next;
+    stage.dataset.boardTool = tool;
+  }
+
   stage.addEventListener('pointerdown', event => {
-    if (!event.isPrimary || event.button !== 0 || gesture) return;
-    const button = cardAt(event.target), id = button?.dataset.boardId;
+    if (!event.isPrimary || event.button !== 0 || gesture || drawing) return;
+    if (tool !== 'select' && editor.editable) {
+      stage.focus({ preventScroll: true });
+      stage.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      if (tool === 'pen') startLine(sample(event), event.pointerId);
+      else {
+        drawing = { mode: 'eraser', pointer: event.pointerId, removed: new Set() };
+        eraseStroke(strokeAt(event.target));
+      }
+      return;
+    }
+    const button = cardAt(event.target), id = button?.dataset.boardId ?? strokeAt(event.target);
     const extend = event.shiftKey || multiSelect;
     if (id) {
       if (extend || !selection.has(id)) choose(id, extend);
-      button!.focus({ preventScroll: true });
+      (button ?? stage).focus({ preventScroll: true });
       if (!selection.has(id) || !editor.editable) return;
     } else {
       select([]);
@@ -211,6 +352,17 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   }, { signal });
 
   stage.addEventListener('pointermove', event => {
+    if (event.pointerId === drawing?.pointer) {
+      const samples = [...event.getCoalescedEvents?.() ?? [], event];
+      if (drawing.mode === 'pen') {
+        const box = stage.getBoundingClientRect();
+        for (const sampleEvent of samples) appendPoint(sample(sampleEvent, box));
+        draftPath.setAttribute('d', pathForStroke(drawing.points));
+      } else {
+        for (const sampleEvent of samples) eraseStroke(strokeAt(document.elementFromPoint(sampleEvent.clientX, sampleEvent.clientY)));
+      }
+      return;
+    }
     if (!gesture || event.pointerId !== gesture.pointer) return;
     const x = event.clientX - gesture.start.x, y = event.clientY - gesture.start.y;
     if (!gesture.moved && Math.hypot(x, y) < 4) return;
@@ -225,11 +377,19 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   }, { signal });
 
   function finish(event: PointerEvent) {
+    if (event.pointerId === drawing?.pointer) {
+      if (event.type === 'pointerup') {
+        if (drawing.mode === 'pen') appendPoint(sample(event), true);
+        else eraseStroke(strokeAt(document.elementFromPoint(event.clientX, event.clientY)));
+      }
+      finishDrawing(event.type === 'pointerup');
+      return;
+    }
     if (!gesture || event.pointerId !== gesture.pointer) return;
     const { moved, pan, delta, origin, collapseTo } = gesture;
     gesture = undefined;
     if (event.type === 'pointerup' && moved && !pan) {
-      moveWhiteboardCards(editor, selection, Math.round(delta.x), Math.round(delta.y));
+      moveWhiteboardItems(editor, selection, Math.round(delta.x), Math.round(delta.y));
     } else if (event.type === 'pointerup' && !moved && collapseTo && selection.size > 1) {
       select([collapseTo]);
     } else if (event.type !== 'pointerup' && pan) {
@@ -259,7 +419,20 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
     const key = event.key.toLowerCase();
     const id = cardAt(event.target)?.dataset.boardId;
     const modifier = event.ctrlKey || event.metaKey;
-    if (modifier) {
+    const direction = arrowsByKey[key];
+    if (drawing && (key === 'escape' || modifier && key === 'z' && !event.shiftKey)) finishDrawing(false);
+    else if (tool === 'pen' && editor.editable && !modifier && !id && key === 'enter') {
+      if (!event.repeat && drawing?.mode === 'pen' && drawing.pointer === undefined) finishDrawing(true);
+      else if (!event.repeat && !drawing) {
+        const origin = centre();
+        startLine(point(origin.x, origin.y));
+      }
+    } else if (direction && drawing?.mode === 'pen' && drawing.pointer === undefined && !modifier) {
+      const [x, y] = drawing.points.at(-1)!;
+      const distance = event.shiftKey ? 32 : 8;
+      appendPoint(point(x + direction.x * distance, y + direction.y * distance));
+      draftPath.setAttribute('d', pathForStroke(drawing.points));
+    } else if (modifier) {
       if (!editor.editable || (key !== 'z' && key !== 'y')) return;
       if (key === 'y' || event.shiftKey) redoWhiteboard(editor);
       else undoWhiteboard(editor);
@@ -272,26 +445,25 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
     } else if ((key === 'delete' || key === 'backspace') && selection.size && editor.editable) {
       removeWhiteboardItems(editor, selection);
     } else {
-      const directions: Record<string, Point> = { arrowleft: { x: -1, y: 0 }, arrowright: { x: 1, y: 0 },
-        arrowup: { x: 0, y: -1 }, arrowdown: { x: 0, y: 1 } };
-      const direction = directions[key];
       if (!direction) return;
       if (selection.size && editor.editable) {
         const distance = event.shiftKey ? 32 : 8;
-        moveWhiteboardCards(editor, selection, direction.x * distance, direction.y * distance);
+        moveWhiteboardItems(editor, selection, direction.x * distance, direction.y * distance);
       } else panBy(direction.x * -32, direction.y * -32);
     }
     event.preventDefault();
   }, { signal });
 
   const release = editor.subscribe(draw);
+  function centre(): Point { return { x: (stage.clientWidth / 2 - camera.x) / camera.zoom, y: (stage.clientHeight / 2 - camera.y) / camera.zoom }; }
   draw();
   return {
-    select, fit, panBy, zoomTo,
+    select, fit, panBy, zoomTo, centre, setTool,
+    get tool() { return tool; },
+    setPen(value: WhiteboardPen) { pen = { ...value }; },
     setMultiSelect(value: boolean) { multiSelect = value; },
     get zoom() { return camera.zoom; },
     focus(id?: string) { (id ? buttons.get(id) ?? stage : stage).focus({ preventScroll: true }); },
-    centre(): Point { return { x: (stage.clientWidth / 2 - camera.x) / camera.zoom, y: (stage.clientHeight / 2 - camera.y) / camera.zoom }; },
     destroy() { events.abort(); release(); canvas.remove(); },
   };
 }

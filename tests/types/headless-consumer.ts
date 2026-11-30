@@ -17,7 +17,7 @@ import {
 } from 'fountainjs-editor/core';
 import { createAIDocumentToolbox } from 'fountainjs-editor/ai/document-tools';
 import { createTemplateSlotBindings, createTemplateSlotValidator, insertTemplateField, insertTemplateSlot, resolveTemplateFields, TemplateFieldExtension } from 'fountainjs-editor/template-fields';
-import { createWhiteboard, createWhiteboardCardEditor, parseWhiteboard, updateWhiteboardCard } from 'fountainjs-editor/whiteboard';
+import { addWhiteboardItem, createWhiteboard, createWhiteboardCardEditor, moveWhiteboardItems, parseWhiteboard, updateWhiteboardCard } from 'fountainjs-editor/whiteboard';
 import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { createHTMLSourceEOFExtension, createHTMLSourceEmptyBodyExtension, createInertHTMLAnchorExtension, createInertHTMLInlineExtension, createInertHTMLRawTextExtension } from 'fountainjs-editor/html/inert';
 import { ServerHTMLImporter } from 'fountainjs-editor/html/server';
@@ -115,6 +115,8 @@ const board = createWhiteboard({ items: [
 ] });
 const card = createWhiteboardCardEditor('Review packet');
 updateWhiteboardCard(board, 'packet', { body: card.getJSON() });
+addWhiteboardItem(board, { id: 'mark', kind: 'stroke', points: [[12, 18], [30, 42]], width: 4, color: 'violet' });
+moveWhiteboardItems(board, new Set(['packet', 'mark']), 8, 12);
 parseWhiteboard(JSON.stringify(board.getJSON()));
 card.destroy();
 board.destroy();

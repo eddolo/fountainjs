@@ -23,9 +23,21 @@ export interface WhiteboardConnector {
   to: string;
 }
 
-export type WhiteboardItem = WhiteboardCard | WhiteboardConnector;
+export type WhiteboardPoint = readonly [x: number, y: number];
+export interface WhiteboardPen {
+  color: 'graphite' | 'violet' | 'teal' | 'ember';
+  width: 2 | 4 | 8;
+}
+export interface WhiteboardStroke extends WhiteboardPen {
+  kind: 'stroke';
+  id: string;
+  points: readonly WhiteboardPoint[];
+}
+
+export type WhiteboardItem = WhiteboardCard | WhiteboardConnector | WhiteboardStroke;
 
 const MAX_ITEMS = 300;
+export const WHITEBOARD_STROKE_POINT_LIMIT = 256;
 const isId = (value: unknown) => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,80}$/u.test(value);
 const coordinate = { validate: (value: unknown) => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 100_000 };
 const dimension = { validate: (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 48 && value <= 2_000 };
@@ -57,10 +69,25 @@ const schema: SchemaSpec = {
         : typeof node.attrs.text === 'string' && node.attrs.kind !== 'document',
     },
     board_connector: { group: 'board_item', atom: true, attrs: { id, from: id, to: id } },
+    board_stroke: {
+      group: 'board_item', atom: true,
+      attrs: {
+        id,
+        color: { validate: value => value === 'graphite' || value === 'violet' || value === 'teal' || value === 'ember' },
+        width: { validate: value => value === 2 || value === 4 || value === 8 },
+        points: { validate: value => Array.isArray(value) && value.length > 0 && value.length <= WHITEBOARD_STROKE_POINT_LIMIT
+          && Array.from(value).every(point => Array.isArray(point) && point.length === 2
+            && validPointCoordinate(point[0]) && validPointCoordinate(point[1])) },
+      },
+    },
     ...cardBodyNodes,
   },
   marks: cardBodyMarks,
 };
+
+function validPointCoordinate(value: unknown): boolean {
+  return Number.isInteger(value) && coordinate.validate(value);
+}
 
 function boardJSON(items: readonly WhiteboardItem[]): NodeJSON {
   return {
@@ -68,6 +95,7 @@ function boardJSON(items: readonly WhiteboardItem[]): NodeJSON {
     attrs: { version: 2 },
     content: items.map(item => {
       if (item.kind === 'connector') return { type: 'board_connector', attrs: { id: item.id, from: item.from, to: item.to } };
+      if (item.kind === 'stroke') return { type: 'board_stroke', attrs: { id: item.id, color: item.color, width: item.width, points: item.points } };
       const { id, kind, x, y, width, height, text, color, body } = item;
       return { type: 'board_card', attrs: { id, kind, x, y, width, height, color, ...(body ? {} : { text }) },
         ...(body ? { content: readCardBody(body).toJSON().content } : {}) };
@@ -81,6 +109,7 @@ const cardProjection = new WeakMap<Node, WhiteboardCard>();
 export function whiteboardItems(doc: Node): readonly WhiteboardItem[] {
   return doc.content.map(node => {
     if (node.type.name === 'board_connector') return { ...node.attrs, kind: 'connector' } as unknown as WhiteboardConnector;
+    if (node.type.name === 'board_stroke') return { ...node.attrs, kind: 'stroke' } as unknown as WhiteboardStroke;
     if (!node.childCount) return node.attrs as unknown as WhiteboardCard;
     let card = cardProjection.get(node);
     if (!card) {
@@ -103,7 +132,9 @@ export function parseWhiteboard(source: string): readonly WhiteboardItem[] {
     throw new TypeError('Expected a Fountain whiteboard file.');
   }
   const items = (value.content ?? []).map((node: NodeJSON): WhiteboardItem => {
-    if (node?.type !== 'board_card' && node?.type !== 'board_connector') throw new TypeError('Unknown board object.');
+    if (node?.type !== 'board_card' && node?.type !== 'board_connector' && (node?.type !== 'board_stroke' || version !== 2)) {
+      throw new TypeError('Unknown board object.');
+    }
     const attrs = schema.nodes[node.type].attrs!;
     const rich = node.content !== undefined;
     if (!node.attrs || Object.keys(node.attrs).some(key => !Object.hasOwn(attrs, key))
@@ -113,6 +144,7 @@ export function parseWhiteboard(source: string): readonly WhiteboardItem[] {
       throw new TypeError('Invalid board object.');
     }
     if (node.type === 'board_connector') return { ...node.attrs, kind: 'connector' } as unknown as WhiteboardConnector;
+    if (node.type === 'board_stroke') return { ...node.attrs, kind: 'stroke' } as unknown as WhiteboardStroke;
     const card = node.attrs as unknown as WhiteboardCard;
     return rich ? { ...card, text: '', body: { type: 'doc', content: node.content } } : card;
   });
@@ -166,12 +198,26 @@ export function updateWhiteboardCard(editor: Editor, id: string, changes: Partia
 
 /** Moves selected cards as one transaction. Connectors resolve against card IDs. */
 export function moveWhiteboardCards(editor: Editor, ids: ReadonlySet<string>, dx: number, dy: number): boolean {
+  return moveBoardObjects(editor, ids, dx, dy, false);
+}
+
+/** Moves cards and strokes together in one undoable edit. */
+export function moveWhiteboardItems(editor: Editor, ids: ReadonlySet<string>, dx: number, dy: number): boolean {
+  return moveBoardObjects(editor, ids, dx, dy, true);
+}
+
+function moveBoardObjects(editor: Editor, ids: ReadonlySet<string>, dx: number, dy: number, includeStrokes: boolean): boolean {
   if (!Number.isFinite(dx) || !Number.isFinite(dy)) return false;
   return edit(editor, transaction => {
     transaction.doc.content.forEach((node, index) => {
-      if (node.type.name !== 'board_card' || !ids.has(node.attrs.id as string)) return;
-      const { x, y } = node.attrs;
-      transaction.setNodeAttrs([index], { ...node.attrs, x: (x as number) + dx, y: (y as number) + dy });
+      if (!ids.has(node.attrs.id as string)) return;
+      if (node.type.name === 'board_card') {
+        const { x, y } = node.attrs;
+        transaction.setNodeAttrs([index], { ...node.attrs, x: (x as number) + dx, y: (y as number) + dy });
+      } else if (includeStrokes && node.type.name === 'board_stroke') {
+        const points = (node.attrs.points as readonly WhiteboardPoint[]).map(([x, y]) => [x + dx, y + dy]);
+        transaction.setNodeAttrs([index], { ...node.attrs, points });
+      }
     });
   });
 }

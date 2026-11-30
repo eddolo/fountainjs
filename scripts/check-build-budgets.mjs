@@ -124,9 +124,9 @@ const limits = Object.freeze({
   'dist/template-fields.cjs': 8.125 * kibibyte,
   'dist/whiteboard.js': 4.25 * kibibyte,
   'dist/whiteboard.cjs': 4 * kibibyte,
-  'dist/whiteboard-dom.js': 6.75 * kibibyte,
-  'dist/whiteboard-dom.cjs': 6.25 * kibibyte,
-  'dist/whiteboard.css': 2.375 * kibibyte,
+  'dist/whiteboard-dom.js': 10.5 * kibibyte,
+  'dist/whiteboard-dom.cjs': 9.5 * kibibyte,
+  'dist/whiteboard.css': 3.25 * kibibyte,
   // The complete Unicode catalogue is isolated from every runtime entry and
   // compresses to roughly 31 KiB over the network.
   'dist/emoji-data.js': 340 * kibibyte,
@@ -679,7 +679,7 @@ const limits = Object.freeze({
   // Bound slot synchronization and validation add 2,690 bytes to the optional entry.
   // Exact mirrored text, mark, and split edits add 1,235 bytes to that entry.
   // Retained formatting metadata for empty split runs adds another 151 bytes.
-  'all ESM runtime code': 1885.125 * kibibyte,
+  'all ESM runtime code': 1889.875 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -866,7 +866,7 @@ const limits = Object.freeze({
   // Bound slot synchronization and validation add 2,370 bytes to the optional entry.
   // Exact mirrored text, mark, and split edits add 1,173 bytes to that entry.
   // Retained formatting metadata for empty split runs adds another 131 bytes.
-  'all CommonJS runtime code': 1654.9375 * kibibyte,
+  'all CommonJS runtime code': 1658.9375 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

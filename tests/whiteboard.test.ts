@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
-import { addWhiteboardItem, createWhiteboard, createWhiteboardCardEditor, moveWhiteboardCards, openWhiteboard, parseWhiteboard,
+import { addWhiteboardItem, createWhiteboard, createWhiteboardCardEditor, moveWhiteboardCards, moveWhiteboardItems, openWhiteboard, parseWhiteboard,
   redoWhiteboard, removeWhiteboardItems, undoWhiteboard, updateWhiteboardCard, whiteboardItems,
-  type WhiteboardCard } from '../src/whiteboard';
+  WHITEBOARD_STROKE_POINT_LIMIT, type WhiteboardCard, type WhiteboardStroke } from '../src/whiteboard';
 
 const a: WhiteboardCard = { kind: 'note', id: 'a', x: 0, y: 0, width: 140, height: 100, color: 'sun', text: 'Draft' };
 const b: WhiteboardCard = { ...a, kind: 'ellipse', id: 'b', x: 250, text: 'Publish' };
@@ -104,5 +104,38 @@ it('rejects unsupported, divergent, and oversized rich card files without replac
   const mixed = { ...board.getJSON(), content: [{ type: 'board_card', attrs: a, content: [{ type: 'paragraph' }] }] };
   expect(openWhiteboard(board, JSON.stringify(mixed))).toBe(false);
   expect(board.state).toBe(original);
+  board.destroy();
+});
+
+const stroke: WhiteboardStroke = { kind: 'stroke', id: 'ink1', color: 'teal', width: 8, points: [[12, 18], [45, 61]] };
+
+it('moves cards and ink together and round-trips them as one document', () => {
+  const board = createWhiteboard({ items: [a, b, connector, stroke] });
+  expect(moveWhiteboardItems(board, new Set(['a', 'ink1']), -20, 8)).toBe(true);
+  const moved = [{ ...a, x: -20, y: 8 }, b, connector, { ...stroke, points: [[-8, 26], [25, 69]] }];
+  expect(whiteboardItems(board.state.doc)).toEqual(moved);
+  expect(parseWhiteboard(JSON.stringify(board.getJSON()))).toEqual(moved);
+  expect(undoWhiteboard(board)).toBe(true);
+  expect(whiteboardItems(board.state.doc)).toEqual([a, b, connector, stroke]);
+  expect(redoWhiteboard(board)).toBe(true);
+  expect(removeWhiteboardItems(board, new Set(['ink1']))).toBe(true);
+  expect(whiteboardItems(board.state.doc)).toEqual(moved.slice(0, 3));
+  board.destroy();
+});
+
+it('rejects invalid or overflowing strokes without moving cards or discarding a board', () => {
+  const board = createWhiteboard({ items: [a, stroke] });
+  const initial = board.state;
+  const tooMany = Array.from({ length: WHITEBOARD_STROKE_POINT_LIMIT + 1 }, (_, i) => [i, i] as const);
+  for (const points of [[], [[0, 100_001]] as const, [[0.1, 0]] as const, tooMany]) {
+    expect(addWhiteboardItem(board, { ...stroke, id: 'bad', points })).toBe(false);
+  }
+  expect(moveWhiteboardItems(board, new Set(['a', stroke.id]), 99_990, 0)).toBe(false);
+  const file = board.getJSON();
+  expect(openWhiteboard(board, JSON.stringify({ ...file, attrs: { version: 1 } }))).toBe(false);
+  expect(openWhiteboard(board, JSON.stringify({
+    ...file, content: [...file.content!, { type: 'board_stroke', attrs: { id: 'bad', points: [[1, null]], width: 4, color: 'teal' } }],
+  }))).toBe(false);
+  expect(board.state).toBe(initial);
   board.destroy();
 });

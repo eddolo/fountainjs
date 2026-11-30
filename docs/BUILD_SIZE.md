@@ -409,3 +409,10 @@ stylesheet limits. The editor-only startup build measures 176,362 B gzip
 (29 B more), with the board still excluded from the static import graph.
 With all six optional entries registered dynamically, startup measures
 180,773 B gzip.
+
+Drawing and erasing add 4,734 B ESM and 4,046 B CommonJS to the emitted
+inventory, plus 992 B to the board stylesheet. The board DOM, stylesheet,
+and aggregate limits rise to cover the measured additions. The editor-only
+startup measurement stays at 176,362 B gzip. The setup with all six optional
+entries registered dynamically still measures 180,773 B gzip, and the
+package check verifies the board stays outside the initial import graph.

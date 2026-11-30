@@ -76,6 +76,25 @@ line breaks, bold, italic, underline, and strikethrough. It bounds each body
 to 2,400 text characters, 110 nodes and marks, and 5,200 serialized characters.
 Board files with unsupported constructs fail validation without replacing the
 current board. Clipboard verification covers a supported HTML fragment.
-Embedded full editor documents, drawing, images, custom shapes, real-time
+Embedded full editor documents, images, custom shapes, real-time
 board collaboration, image export, and assistive-technology qualification
 remain open.
+
+## Drawing
+
+Choose **Pen**, pick a color and width, and drag on the canvas. A tap
+creates a dot. From the keyboard, focus the canvas in Pen mode and press
+Enter to start at its center. Use arrow keys to draw, Shift and the arrow
+keys for longer steps, Enter to finish, or Escape to cancel.
+
+Switch to **Select** to move ink, or select a stroke from the **Drawings**
+list and use arrow keys or Delete. The **Eraser** removes entire strokes
+and collects the strokes hit during one gesture into one undoable edit.
+Read-only mode disables drawing and erasing.
+
+In a host, call `view.setTool('pen')` or `view.setTool('eraser')`, and set
+the pen with `view.setPen({ color: 'teal', width: 4 })`. Strokes have a
+stable ID, up to 256 integer point pairs, a palette color, and a line
+width. Long gestures are sampled to fit that bound. The JSON file keeps
+points in board coordinates. Use `moveWhiteboardItems` to move cards and
+strokes together in one transaction.

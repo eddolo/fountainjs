@@ -1,8 +1,8 @@
 import { EditorView, isMarkActive, setBlockType, toggleList, toggleMark } from 'fountainjs-editor';
 import { addWhiteboardItem, canRedoWhiteboard, canUndoWhiteboard, createWhiteboard, createWhiteboardCardEditor, openWhiteboard,
   redoWhiteboard, removeWhiteboardItems, undoWhiteboard, updateWhiteboardCard, whiteboardItems,
-  type WhiteboardCard } from 'fountainjs-editor/whiteboard';
-import { mountWhiteboard } from 'fountainjs-editor/whiteboard/dom';
+  type WhiteboardCard, type WhiteboardPen } from 'fountainjs-editor/whiteboard';
+import { mountWhiteboard, type WhiteboardTool } from 'fountainjs-editor/whiteboard/dom';
 import 'fountainjs-editor/whiteboard/styles.css';
 import './whiteboard.css';
 
@@ -25,6 +25,9 @@ const dialog = byId<HTMLDialogElement>('rich-card-dialog');
 const richError = byId('rich-card-error');
 const richTools = dialog.querySelector<HTMLElement>('.rich-card-tools')!;
 const formatControls = [...dialog.querySelectorAll<HTMLButtonElement>('[data-card-mark]')];
+const drawingTools = [...document.querySelectorAll<HTMLButtonElement>('[data-tool]')];
+const inkColor = byId<HTMLSelectElement>('ink-color');
+const inkWidth = byId<HTMLSelectElement>('ink-width');
 let selected: readonly string[] = [];
 let inspected: WhiteboardCard | undefined;
 let draft: { card: WhiteboardCard; view: EditorView; baseline: EditorView['editor']['state']['doc']; release: () => void } | undefined;
@@ -123,7 +126,7 @@ byId('card-numbered').onclick = () => runTextCommand(text => toggleList(text, 'o
 
 function refresh() {
   const items = whiteboardItems(editor.state.doc);
-  const cards = new Map(items.flatMap(item => item.kind === 'connector' ? [] : [[item.id, item]]));
+  const cards = new Map(items.flatMap(item => item.kind === 'connector' || item.kind === 'stroke' ? [] : [[item.id, item]]));
   const card = selected.length === 1 ? cards.get(selected[0]) : undefined;
   if (card !== inspected) {
     inspected = card;
@@ -140,8 +143,8 @@ function refresh() {
   byId('format-card').textContent = card?.body ? (editor.editable ? 'Edit text' : 'Read text') : 'Format text';
   form.querySelector('fieldset')!.disabled = !editor.editable;
   byId('selection').textContent = card ? (editor.editable ? 'Edit and apply changes to this card.' : 'Viewing a card.')
-    : selected.length ? `${selected.length} cards selected` : 'Select a card to edit its details.';
-  byId<HTMLButtonElement>('connect').disabled = !editor.editable || selected.length !== 2;
+    : selected.length ? `${selected.length} ${selected.every(id => cards.has(id)) ? 'cards' : 'objects'} selected` : 'Select a card to edit its details.';
+  byId<HTMLButtonElement>('connect').disabled = !editor.editable || selected.length !== 2 || !selected.every(id => cards.has(id));
   const inspect = byId<HTMLButtonElement>('inspect');
   inspect.disabled = !card || (!editor.editable && !card.body);
   inspect.textContent = editor.editable ? 'Card details' : 'Read card';
@@ -150,6 +153,28 @@ function refresh() {
   byId<HTMLButtonElement>('redo').disabled = !canRedoWhiteboard(editor);
   byId<HTMLInputElement>('open').disabled = !editor.editable;
   document.querySelectorAll<HTMLButtonElement>('[data-add]').forEach(button => { button.disabled = !editor.editable; });
+  for (const button of drawingTools) {
+    button.disabled = !editor.editable && button.dataset.tool !== 'select';
+    button.setAttribute('aria-pressed', String(button.dataset.tool === board.tool));
+  }
+  inkWidth.disabled = inkColor.disabled = !editor.editable;
+
+  const drawings = items.filter(item => item.kind === 'stroke');
+  byId('drawings-section').hidden = !drawings.length;
+  byId('drawings').replaceChildren(...drawings.map((stroke, index) => {
+    const row = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = `Stroke ${index + 1} · ${stroke.color}, ${stroke.width} px`;
+    button.setAttribute('aria-pressed', String(selected.includes(stroke.id)));
+    button.onclick = () => {
+      board.setTool('select');
+      board.select([stroke.id]);
+      board.focus();
+    };
+    row.append(button);
+    return row;
+  }));
 
   const list = byId('connections');
   const working = document.createDocumentFragment();
@@ -188,6 +213,22 @@ editor.subscribe(refresh);
 refresh();
 board.fit();
 
+for (const button of drawingTools) {
+  button.onclick = () => {
+    const tool = button.dataset.tool as WhiteboardTool;
+    board.setTool(tool);
+    refresh();
+    board.focus();
+    if (tool === 'pen') message.textContent = 'Pen ready. Drag on the canvas, or press Enter and use the arrow keys.';
+    else if (tool === 'eraser') message.textContent = 'Drag the eraser over strokes to remove them.';
+    else message.textContent = 'Select and move cards or strokes.';
+  };
+}
+function setInk() {
+  board.setPen({ color: inkColor.value as WhiteboardPen['color'], width: Number(inkWidth.value) as WhiteboardPen['width'] });
+}
+inkColor.onchange = inkWidth.onchange = setInk;
+
 const multi = byId<HTMLButtonElement>('multi');
 multi.onclick = () => {
   const enabled = multi.getAttribute('aria-pressed') !== 'true';
@@ -197,7 +238,7 @@ multi.onclick = () => {
 
 function newCardPosition(width: number, height: number) {
   const centre = board.centre();
-  const cards = whiteboardItems(editor.state.doc).filter(item => item.kind !== 'connector');
+  const cards = whiteboardItems(editor.state.doc).filter(item => item.kind !== 'connector' && item.kind !== 'stroke');
   const origin = { x: Math.round(centre.x - width / 2), y: Math.round(centre.y - height / 2) };
   const gap = 20;
   for (const distance of [0, 1, 2, 3]) {
@@ -244,7 +285,7 @@ byId('connect').onclick = () => {
 byId('inspect').onclick = focusCardDetails;
 byId('delete').onclick = () => {
   if (removeWhiteboardItems(editor, new Set(selected))) {
-    message.textContent = 'Selected cards and attached connections removed.';
+    message.textContent = 'Selected objects removed.';
     board.focus();
   }
 };

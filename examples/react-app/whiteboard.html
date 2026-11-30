@@ -25,6 +25,13 @@
       <button type="button" id="inspect" disabled>Card details</button>
       <button type="button" id="delete" disabled>Delete</button>
     </div>
+    <div class="board-drawing" role="group" aria-label="Drawing tools">
+      <button type="button" data-tool="select" aria-pressed="true">Select</button>
+      <button type="button" data-tool="pen" aria-pressed="false">Pen</button>
+      <button type="button" data-tool="eraser" aria-pressed="false">Eraser</button>
+      <label>Ink color <select id="ink-color"><option value="violet">Violet</option><option value="graphite">Graphite</option><option value="teal">Teal</option><option value="ember">Ember</option></select></label>
+      <label>Line width <select id="ink-width"><option value="2">Fine</option><option value="4" selected>Medium</option><option value="8">Wide</option></select></label>
+    </div>
     <div class="board-layout">
       <section class="board-paper" aria-label="Plan">
         <div id="stage" role="region" aria-label="Launch plan canvas" aria-describedby="board-help"></div>
@@ -56,6 +63,10 @@
           <h2>Connections</h2>
           <ul id="connections"></ul>
         </section>
+        <section id="drawings-section" hidden>
+          <h2>Drawings</h2>
+          <ul id="drawings"></ul>
+        </section>
         <section class="board-files">
           <h2>Board file</h2>
           <button type="button" id="download">Download board</button>
@@ -64,7 +75,7 @@
         </section>
       </aside>
     </div>
-    <p id="board-help">Tab to a card. Press Enter to select, Shift+Enter to add one to the selection, arrow keys to move, or F2 to edit. On touch screens, use Select multiple. Drag the background to pan.</p>
+    <p id="board-help">Tab to a card. Press Enter to select, Shift+Enter to add one to the selection, arrow keys to move, or F2 to edit. On touch screens, use Select multiple. Drag the background to pan. In Pen mode, press Enter on the canvas to start, arrow keys to draw, and Enter to finish.</p>
     <p id="board-status" role="status"></p>
     <dialog id="rich-card-dialog" aria-labelledby="rich-card-title">
       <h2 id="rich-card-title">Edit card text</h2>

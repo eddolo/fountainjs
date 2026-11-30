@@ -167,10 +167,89 @@ test('formats a note and a document card with independent draft and board histor
   await expect(card).toBeFocused();
 });
 
+test('draws and erases ink with pointer and keyboard, then reopens the strokes', async ({ page }, info) => {
+  await page.goto('/whiteboard.html');
+  const stage = page.getByRole('region', { name: 'Launch plan canvas' });
+  const tools = page.getByRole('group', { name: 'Drawing tools' });
+  const pen = tools.getByRole('button', { name: 'Pen', exact: true });
+  const strokes = stage.locator('[data-board-stroke]');
+  const line = (index: number) => strokes.nth(index).locator('.fountain-board__ink-line');
+  await tools.getByRole('combobox', { name: 'Ink color' }).selectOption('teal');
+  await tools.getByRole('combobox', { name: 'Line width' }).selectOption('8');
+  await pen.click();
+  await expect(pen).toHaveAttribute('aria-pressed', 'true');
+  await stage.scrollIntoViewIfNeeded();
+  const box = await stage.boundingBox();
+  if (!box) throw new Error('Canvas is not rendered.');
+  const start = { x: box.x + 95, y: box.y + 350 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 45, start.y + 35, { steps: 8 });
+  await page.mouse.move(start.x + 105, start.y - 22, { steps: 10 });
+  await expect(strokes).toHaveCount(0);
+  await expect(stage.locator('.fountain-board__ink > path')).toHaveAttribute('d', / L/);
+  await page.mouse.up();
+  await expect(strokes).toHaveCount(1);
+  await expect(line(0)).toHaveAttribute('data-ink-color', 'teal');
+  await expect(line(0)).toHaveAttribute('stroke-width', '8');
+  const original = await line(0).getAttribute('d');
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(strokes).toHaveCount(0);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(line(0)).toHaveAttribute('d', original!);
+
+  await pen.click();
+  await stage.press('Enter');
+  await stage.press('ArrowRight');
+  await stage.press('Escape');
+  await expect(strokes).toHaveCount(1);
+  await expect(stage.locator('.fountain-board__ink > path')).not.toHaveAttribute('d', /./);
+  await stage.press('Enter');
+  await stage.press('Shift+ArrowRight');
+  await stage.press('ArrowDown');
+  await stage.press('Enter');
+  await expect(strokes).toHaveCount(2);
+
+  const firstObject = page.getByRole('button', { name: /Stroke 1 · teal/ });
+  await firstObject.press('Enter');
+  await expect(stage).toBeFocused();
+  await stage.press('ArrowRight');
+  await expect(line(0)).not.toHaveAttribute('d', original!);
+  const moved = await line(0).getAttribute('d');
+  await tools.getByRole('button', { name: 'Eraser', exact: true }).click();
+  await stage.scrollIntoViewIfNeeded();
+  const newBox = await stage.boundingBox();
+  if (!newBox) throw new Error('Canvas is not rendered.');
+  await page.mouse.move(newBox.x + 103, newBox.y + 350);
+  await page.mouse.down();
+  await page.mouse.move(newBox.x + 148, newBox.y + 385, { steps: 8 });
+  await page.mouse.up();
+  await expect(strokes).toHaveCount(1);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  const allPaths = await strokes.locator('.fountain-board__ink-line').evaluateAll(elements => elements.map(element => element.getAttribute('d')));
+  expect(allPaths).toContain(moved);
+  await expect(strokes).toHaveCount(2);
+  await page.screenshot({ path: info.outputPath('board-drawings.png'), fullPage: true });
+
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download board' }).click();
+  const output = info.outputPath('drawings.fountain-board.json');
+  await (await download).saveAs(output);
+  await page.reload();
+  await page.getByLabel('Open a Fountain board').setInputFiles(output);
+  await expect(strokes).toHaveCount(2);
+  const reopened = await strokes.locator('.fountain-board__ink-line').evaluateAll(elements => elements.map(element => element.getAttribute('d')));
+  expect(reopened.sort()).toEqual(allPaths.sort());
+  await page.getByRole('checkbox', { name: 'Read-only view' }).check();
+  await expect(pen).toBeDisabled();
+  await expect(strokes).toHaveCount(2);
+});
+
 test.describe('narrow touch viewport', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test('uses touch selection and camera controls while read-only preserves the plan', async ({ page }, info) => {
+  test('uses touch selection and camera controls while read-only preserves the plan', async ({ page, browserName }, info) => {
     await page.goto('/whiteboard.html');
     const stage = page.getByRole('region', { name: 'Launch plan canvas' });
     const brief = stage.getByRole('button', { name: /Launch brief/ });
@@ -195,7 +274,25 @@ test.describe('narrow touch viewport', () => {
     await dialog.screenshot({ path: info.outputPath('narrow-card-draft.png') });
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).tap();
     await expect(dialog).toHaveCount(0);
+    await page.getByRole('button', { name: 'Pen', exact: true }).tap();
+    await stage.tap({ position: { x: 40, y: 40 } });
+    const strokes = stage.locator('[data-board-stroke]');
+    await expect(strokes).toHaveCount(1);
+    if (browserName === 'chromium') {
+      const box = await stage.boundingBox();
+      if (!box) throw new Error('Touch canvas is not rendered.');
+      const session = await page.context().newCDPSession(page);
+      const touch = (x: number, y: number) => ({ x: box.x + x, y: box.y + y });
+      await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [touch(55, 65)] });
+      await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [touch(85, 91)] });
+      await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [touch(112, 69)] });
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await session.detach();
+      await expect(strokes).toHaveCount(2);
+      await expect(strokes.last().locator('.fountain-board__ink-line')).toHaveAttribute('d', / L/);
+    }
     await page.getByRole('checkbox', { name: 'Read-only view' }).check();
+    await stage.getByRole('button', { name: /Support handoff/ }).tap();
     await expect(page.getByRole('button', { name: '+ Sticky note', exact: true })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Apply changes', exact: true })).toBeDisabled();
     await brief.press('Delete');
