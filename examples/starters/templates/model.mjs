@@ -113,8 +113,9 @@ export function validateTemplate(template) {
       continue;
     }
     if (block.type === 'computed') {
-      shape(block, ['type', 'key', 'label', 'parts']);
+      shape(block, ['type', 'key', 'label', 'parts', 'resolver']);
       label(block.label, 'computed value label');
+      check(!Object.hasOwn(block, 'resolver') || validFieldKey(block.resolver), 'Choose a named computed value resolver.');
       check(!computed.has(block.key), 'Each computed value needs a unique key.');
       check(Array.isArray(block.parts) && block.parts.length > 0 && block.parts.length <= 16,
         'Use 1 to 16 parts per computed value.');
@@ -189,12 +190,11 @@ function computationOrder(computed) {
   return order;
 }
 
-// The browser preview and completed document use the same deterministic rules.
-export function evaluateComputedValues(template, answers) {
+function* computation(template, answers) {
   const computed = new Map(template.blocks.filter((b) => b.type === 'computed').map((b) => [b.key, b]));
-  const values = new Map(), overflow = new Set();
+  const values = new Map(), overflow = new Set(), deferred = new Set();
   for (const block of computationOrder(computed)) {
-    let text = '', pending = false, tooLong = false;
+    let text = '', pending = false, tooLong = false, dependsOnDeferred = false;
     for (const part of block.parts) {
       const value = part.type === 'text' ? part.text
         : computed.has(part.key) ? values.get(part.key) : answers[part.key];
@@ -202,15 +202,42 @@ export function evaluateComputedValues(template, answers) {
         tooLong = true;
         continue;
       }
-      if (part.type === 'value' && !value) pending = true;
+      if (part.type === 'value' && (value === undefined || (!computed.has(part.key) && value === ''))) pending = true;
+      if (part.type === 'value' && deferred.has(part.key)) dependsOnDeferred = true;
       if (!tooLong) text += value ?? '';
       if (text.length > 4000) tooLong = true;
     }
-    if (pending) continue;
+    if (pending) {
+      if (dependsOnDeferred) deferred.add(block.key);
+      continue;
+    }
     if (tooLong) overflow.add(block.key);
-    else values.set(block.key, text);
+    else {
+      const value = block.resolver ? yield { block, text } : text;
+      if (value === undefined) deferred.add(block.key);
+      else values.set(block.key, value);
+    }
   }
-  return { values, overflow };
+  return { values, overflow, deferred };
+}
+
+// Use the same evaluation order in the browser, including the preview of
+// ordinary values that do not depend on a server result.
+export function evaluateComputedValues(template, answers) {
+  const steps = computation(template, answers);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+export async function resolveComputedValues(template, answers, resolve) {
+  const steps = computation(template, answers);
+  let step = steps.next();
+  while (!step.done) {
+    const { block, text } = step.value;
+    step = steps.next(await resolve(block, text));
+  }
+  return step.value;
 }
 
 export const comparisonLabels = Object.freeze({
@@ -279,10 +306,11 @@ export function validateAnswers(template, answers, submitting) {
   if (submitting && template.rules?.length) compareAnswers(template, answers, fields);
 }
 
-export function renderResponse(template, answers) {
+export function renderResponse(template, answers, computed) {
   validateTemplate(template);
   validateAnswers(template, answers, true);
-  const { values, overflow } = evaluateComputedValues(template, answers);
+  const { values, overflow, deferred } = computed ?? evaluateComputedValues(template, answers);
+  check(!deferred.size, 'Application-computed values require an authorized server evaluation.');
   if (overflow.size) {
     const block = template.blocks.find(({ key }) => overflow.has(key));
     throw new InputError('Computed value “' + block.label + '” exceeds 4,000 characters.');

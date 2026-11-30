@@ -406,6 +406,89 @@ test('named application checks guard submissions without blocking drafts or save
   }
 });
 
+test('application computations preview authorized drafts and freeze the submitted document', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'fountain-template-resolver-'));
+  const database = join(directory, 'records.sqlite');
+  const started = Promise.withResolvers(), resume = Promise.withResolvers();
+  let calls = 0, server, base;
+  const resolvers = {
+    study_v1: { label: 'Study registry', async resolve({ text }) {
+      calls++;
+      if (text === 'waiting') { started.resolve(); await resume.promise; }
+      return text === 'invalid' ? { value: text } : text.trim().toUpperCase();
+    } },
+  };
+  async function start(options) {
+    server = createWorkspace(database, directory, options);
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    base = 'http://127.0.0.1:' + server.address().port + '/api/';
+  }
+  const stop = () => new Promise((resolve) => server.close(resolve));
+  async function send(path, method = 'GET', key, data, expected = 200) {
+    const response = await fetch(base + path, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: 'Bearer ' + key } : {}) },
+      body: JSON.stringify(data),
+    });
+    const result = await response.json();
+    assert.equal(response.status, expected, result.error);
+    return result;
+  }
+  try {
+    await start({ resolvers });
+    assert.deepEqual((await send('workspace')).resolvers, [{ id: 'study_v1', label: 'Study registry' }]);
+    const template = initialTemplate();
+    template.blocks.push(
+      { type: 'computed', key: 'code', label: 'Study code', resolver: 'unknown_v1', parts: [{ type: 'value', key: 'study' }] },
+      { type: 'computed', key: 'ref', label: 'Reference', parts: [{ type: 'text', text: 'Lab ' }, { type: 'value', key: 'code' }] },
+    );
+    template.blocks[0].document.content[0].content.push({ type: 'template_field', attrs: { key: 'ref' } });
+    await send('templates', 'POST', undefined, template, 422);
+    template.blocks[3].resolver = 'study_v1';
+    const owner = await send('templates', 'POST', undefined, template);
+    const invite = () => send('templates/' + owner.id + '/invite', 'POST', owner.key, { revision: 1 });
+    const draft = await invite(), revoked = await invite(), pending = await invite();
+    const path = 'responses/' + draft.id;
+    const answers = { study: ' optics-17 ', findings: documentOf('Calibration confirmed') };
+    const data = { revision: 1, answers };
+    await send(path + '/preview', 'POST', owner.key, data, 404);
+    await send(path + '/preview', 'POST', draft.key, { ...data, answers: { ...answers, code: 'forged' } }, 422);
+    assert.equal(calls, 0);
+    assert.deepEqual(await send(path + '/preview', 'POST', draft.key, data), {
+      values: [['code', 'OPTICS-17'], ['ref', 'Lab OPTICS-17']], overflow: [],
+    });
+    assert.deepEqual((await send(path, 'GET', draft.key)).answers, {});
+    await send(path + '/submit', 'POST', draft.key, { ...data, answers: { ...answers, study: 'invalid' } }, 503);
+    assert.equal((await send(path, 'GET', draft.key)).revision, 1);
+    await send(path + '/submit', 'POST', draft.key, data);
+    const saved = await send(path, 'GET', owner.key);
+    assert.match(JSON.stringify(saved.document), /Lab OPTICS-17/);
+    assert.deepEqual(saved.answers, answers);
+    await send(path + '/preview', 'POST', draft.key, data, 409);
+
+    const racePath = 'responses/' + revoked.id;
+    const preview = send(racePath + '/preview', 'POST', revoked.key, { ...data, answers: { ...answers, study: 'waiting' } }, 409);
+    try {
+      assert.equal(await Promise.race([started.promise.then(() => true), preview.then(() => false)]), true);
+      await send(racePath + '/revoke', 'POST', owner.key);
+    } finally {
+      resume.resolve();
+      await preview;
+    }
+    await stop();
+    await start();
+    assert.deepEqual(await send(path, 'GET', owner.key), saved);
+    const pendingPath = 'responses/' + pending.id;
+    await send(pendingPath + '/submit', 'POST', pending.key, data, 503);
+    await send(pendingPath, 'PUT', pending.key, data);
+    assert.equal((await send(pendingPath, 'GET', pending.key)).submitted, false);
+  } finally {
+    resume.resolve();
+    if (server?.listening) await stop();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test('host accounts control ownership, assignments, forwarding and account changes across restarts', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'fountain-account-')),
     db = join(dir, 'records.sqlite');

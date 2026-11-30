@@ -90,6 +90,37 @@ Computed values travel with the template revision. Drafts store the answers,
 and the server derives the results again on submission. The workspace rejects
 dependency cycles and limits each completed value to 4,000 characters.
 
+## Use a host resolver for computed text
+
+Register a server function to look up or format the text assembled from a
+computed value's parts. Add a registry to the `resolvers` option of
+`createWorkspace`, or point `FOUNTAIN_TEMPLATE_RESOLVERS` at a local module
+whose default export is the registry.
+
+```js
+export default {
+  normalize_study_v1: {
+    label: 'Normalize study code',
+    resolve: ({ text }) => text.trim().toUpperCase(),
+  },
+};
+```
+
+An author can choose **Normalize study code** in **Application resolver**. A
+respondent fills in the source answers and selects **Preview computed values**
+to see the current result in the document. Editing a text answer clears the
+server preview. Draft saves keep the answers and work while a resolver is
+unavailable. Submission runs the server computation again and saves the
+completed document in the same SQLite write as its submission status. This
+preserves the result when the host updates or removes a resolver later.
+
+The function can return a string or a promise of a string. Results must be
+single-line text up to 4,000 characters. The function receives the assembled
+`text` and an optional `respondentId` from the authenticated host account
+adapter. Use separate versioned IDs when changing resolver semantics. For
+application lookups, enforce access using that identity and keep the function
+free of side effects because preview and submission may both invoke it.
+
 ## Use inline fields in a custom schema
 
 The download includes `inline-fields.mjs`. Compose its extension with your own nodes and marks. Any parent that accepts the inline group can contain a field, including a custom figure caption. The command inserts at the caret or replaces selected text in one parent. The field inherits the first text run's formatting.

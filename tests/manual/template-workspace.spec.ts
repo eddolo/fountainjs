@@ -311,6 +311,60 @@ test('publishes computed text from a chained answer and reuses it inline', async
   }
 });
 
+test('previews a host-computed value and reopens it as submitted text', async ({ page, browser }, info) => {
+  await page.goto('http://127.0.0.1:4203/');
+  await page.getByRole('button', { name: 'Create template', exact: true }).click();
+  await page.getByRole('button', { name: 'Add computed value', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Computed value label' }).fill('Study registry code');
+  await page.getByRole('combobox', { name: 'Application resolver' }).selectOption({ label: 'Normalize study code' });
+  const instructions = page.getByRole('textbox', { name: 'Instructions 1' });
+  const prose = page.locator('section.card').filter({ has: instructions });
+  await instructions.click();
+  await instructions.press('End');
+  await page.keyboard.type(' Registry: ');
+  const picker = prose.getByRole('combobox', { name: 'Field to insert' });
+  await picker.focus();
+  await picker.selectOption({ label: 'Study registry code' });
+  await prose.getByRole('button', { name: 'Insert field', exact: true }).click();
+  await page.getByRole('button', { name: 'Save template', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Template saved.');
+  await page.reload();
+  await expect(page.getByRole('combobox', { name: 'Application resolver' })).toHaveValue('normalize_study_v1');
+  await page.getByRole('button', { name: 'Create respondent link' }).click();
+  const address = await page.getByRole('link', { name: 'Open response' }).getAttribute('href');
+  expect(address).toBeTruthy();
+
+  const respondent = await browser.newContext({ viewport: { width: 390, height: 844 }, recordVideo: { dir: info.outputPath('respondent-video') } });
+  try {
+    const other = await respondent.newPage();
+    await other.goto(address!);
+    const study = other.getByRole('textbox', { name: 'Study title (required)', exact: true });
+    const preview = other.getByRole('button', { name: 'Preview computed values' });
+    const code = other.getByRole('heading', { name: 'Study registry code', exact: true }).locator('..');
+    const fixed = other.getByRole('textbox', { name: 'Fixed instructions' });
+    await study.fill(' optics-17 ');
+    await expect(code).toContainText('Preview to calculate this value');
+    await preview.click();
+    await expect(preview).toBeFocused();
+    await expect(fixed).toContainText('Registry: OPTICS-17');
+    await study.fill('optics-18');
+    await expect(fixed).not.toContainText('OPTICS-17');
+    await preview.click();
+    await expect(code).toContainText('OPTICS-18');
+    await other.screenshot({ path: info.outputPath('application-preview.png'), fullPage: true });
+    await other.getByRole('textbox', { name: 'Findings (required)', exact: true }).fill('Calibration confirmed.');
+    await other.getByRole('button', { name: 'Submit response', exact: true }).click();
+    await expect(other.getByRole('status')).toHaveText('Response submitted.');
+    await other.reload();
+    await expect(other.getByRole('textbox', { name: 'Completed document' })).toContainText('Registry: OPTICS-18');
+    await page.getByRole('button', { name: 'Refresh submissions' }).click();
+    await page.getByRole('button', { name: /Read submission 1/ }).click();
+    await expect(page.getByRole('textbox', { name: 'Completed document' })).toContainText('Registry: OPTICS-18');
+  } finally {
+    await respondent.close();
+  }
+});
+
 test('revoking an open draft blocks further writes while a separate invitation still works', async ({
   page,
   browser,

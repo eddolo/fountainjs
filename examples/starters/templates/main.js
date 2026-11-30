@@ -325,6 +325,16 @@ function answerRulesEditor(template, fields) {
 
 function computedParts(card, block, sources) {
   input(card, 'Computed value label', block.label, (value) => { block.label = value; });
+  const resolvers = (workspace.resolvers ?? []).map(({ id, label }) => [id, label]);
+  if (block.resolver && !resolvers.some(([id]) => id === block.resolver)) {
+    resolvers.push([block.resolver, 'Unavailable resolver (' + block.resolver + ')']);
+  }
+  if (resolvers.length) {
+    input(card, 'Application resolver', block.resolver ?? '', (value) => {
+      if (value) block.resolver = value;
+      else delete block.resolver;
+    }, [['', 'Join parts as text'], ...resolvers]);
+  }
   const parts = el('div');
   const choices = () => sources().filter((source) => source !== block).map(({ key, label }) => [key, label]);
   function render(focusIndex) {
@@ -727,10 +737,24 @@ function respondent() {
     answerEditors = new Map(),
     computedPreviews = new Map();
   let computed = evaluateComputedValues(template, answers);
+  const hasResolver = template.blocks.some((block) => block.type === 'computed' && block.resolver);
   function showComputed(key, target) {
     target.textContent = computed.overflow.has(key)
       ? 'Output exceeds 4,000 characters.'
-      : computed.values.get(key) ?? 'Awaiting source answers';
+      : computed.values.get(key) ?? (computed.deferred.has(key) ? 'Preview to calculate this value' : 'Awaiting source answers');
+  }
+  function updateComputed(next, updates = new Set()) {
+    const previous = computed;
+    computed = next;
+    for (const [key, target] of computedPreviews) {
+      if (previous.values.get(key) !== computed.values.get(key) ||
+          previous.overflow.has(key) !== computed.overflow.has(key) ||
+          previous.deferred.has(key) !== computed.deferred.has(key)) {
+        showComputed(key, target);
+        for (const update of inlinePreviews.get(key) ?? []) updates.add(update);
+      }
+    }
+    for (const update of updates) update();
   }
   function refresh(key) {
     for (const invalid of root.querySelectorAll('[aria-invalid="true"]')) {
@@ -746,16 +770,8 @@ function respondent() {
       if (control.value !== value) control.value = value;
     }
     const updates = new Set(inlinePreviews.get(key));
-    const previous = computed;
-    computed = evaluateComputedValues(template, answers);
-    for (const [name, target] of computedPreviews) {
-      if (previous.values.get(name) !== computed.values.get(name) ||
-          previous.overflow.has(name) !== computed.overflow.has(name)) {
-        showComputed(name, target);
-        for (const update of inlinePreviews.get(name) ?? []) updates.add(update);
-      }
-    }
-    for (const update of updates) update();
+    const next = fields.get(key).kind === 'text' ? evaluateComputedValues(template, answers) : computed;
+    updateComputed(next, updates);
     for (const target of mirrors.get(key) ?? []) {
       target.replaceChildren();
       const paragraphs = typeof value === 'string' ? [{ content: [{ text: value }] }] : (value?.content ?? []);
@@ -855,6 +871,17 @@ function respondent() {
     card.append(notes, error);
   }
   const commands = row(root, 'row actions');
+  if (hasResolver) {
+    const preview = button('Preview computed values', async () => {
+      await action(async () => {
+        const result = await request(path() + '/preview', 'POST', { revision, answers });
+        updateComputed({ values: new Map(result.values), overflow: new Set(result.overflow), deferred: new Set() });
+        status.textContent = 'Computed values previewed.';
+      });
+      preview.focus();
+    });
+    commands.append(preview);
+  }
   for (const submitting of [false, true]) {
     commands.append(
       button(

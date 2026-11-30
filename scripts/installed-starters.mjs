@@ -154,6 +154,11 @@ if (mode === 'prepare') {
         label: 'Study is registered and active',
         validate: ({ value }) => activeStudies.has(value) ? undefined : 'Enter an active study code from the lab registry.',
       },
+    }, resolvers: {
+      normalize_study_v1: {
+        label: 'Normalize study code',
+        resolve: ({ text }) => text.trim().toUpperCase(),
+      },
     } }).listen(4203, '127.0.0.1');
   } else {
     const require = createRequire(join(kind === 'angular' ? repository : project, 'package.json'));

@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { InputError, shape, validateTemplate, validateAnswers, renderResponse } from './model.mjs';
+import { InputError, shape, validateTemplate, validateAnswers, resolveComputedValues, renderResponse } from './model.mjs';
 import { validFieldKey } from './inline-fields.mjs';
 
 const digest = (key) => createHash('sha256').update(key).digest('hex');
@@ -44,7 +44,7 @@ function accountKey(id) {
   return 'account:' + digest(id);
 }
 
-export function createWorkspace(database, publicDir, { accounts, publicOrigin, validators = {} } = {}) {
+export function createWorkspace(database, publicDir, { accounts, publicOrigin, validators = {}, resolvers = {} } = {}) {
   if (
     accounts !== undefined &&
     (!accounts ||
@@ -70,6 +70,40 @@ export function createWorkspace(database, publicDir, { accounts, publicOrigin, v
     registry.set(id, { label, validate });
   }
   const validationChoices = Array.from(registry, ([id, { label }]) => ({ id, label }));
+  if (!resolvers || typeof resolvers !== 'object' || Array.isArray(resolvers))
+    throw new TypeError('Provide computed value resolvers as an object keyed by ID.');
+  const computations = new Map();
+  for (const [id, definition] of Object.entries(resolvers)) {
+    const { label, resolve } = definition ?? {};
+    if (!validFieldKey(id) || typeof label !== 'string' || !label.trim() || label.length > 160 ||
+        typeof resolve !== 'function') {
+      throw new TypeError('Provide a computed value resolver with a valid ID, label and resolve function.');
+    }
+    computations.set(id, { label, resolve });
+  }
+  const resolverChoices = Array.from(computations, ([id, { label }]) => ({ id, label }));
+  function registeredComputations(template, stored = false) {
+    const blocks = template.blocks.filter((block) => block.type === 'computed' && block.resolver);
+    for (const block of blocks) {
+      if (computations.has(block.resolver)) continue;
+      const message = 'The resolver for “' + block.label + '” is unavailable.';
+      throw stored ? new RequestError(503, message) : new InputError(message);
+    }
+    return blocks;
+  }
+  function compute(template, answers, respondentId) {
+    return resolveComputedValues(template, answers, async (block, text) => {
+      const unavailable = () => new RequestError(503, 'Could not compute “' + block.label + '”. Try again.');
+      let value;
+      try {
+        value = await computations.get(block.resolver).resolve({ text, respondentId });
+      } catch {
+        throw unavailable();
+      }
+      if (typeof value !== 'string' || value.length > 4000 || /[\r\n]/.test(value)) throw unavailable();
+      return value;
+    });
+  }
   function registeredFields(template, stored = false) {
     const fields = template.blocks.filter((block) => block.type === 'field' && block.validator);
     for (const field of fields) {
@@ -80,7 +114,7 @@ export function createWorkspace(database, publicDir, { accounts, publicOrigin, v
     return fields;
   }
   async function validateSubmission(template, answers, respondentId) {
-    renderResponse(template, answers);
+    validateAnswers(template, answers, true);
     for (const field of registeredFields(template, true)) {
       const snapshot = structuredClone(answers);
       const { validate } = registry.get(field.validator);
@@ -120,6 +154,8 @@ export function createWorkspace(database, publicDir, { accounts, publicOrigin, v
       db.exec("ALTER TABLE responses ADD COLUMN label TEXT NOT NULL DEFAULT ''");
     if (!columns.includes('revoked'))
       db.exec('ALTER TABLE responses ADD COLUMN revoked INTEGER NOT NULL DEFAULT 0');
+    if (!columns.includes('completed_document'))
+      db.exec('ALTER TABLE responses ADD COLUMN completed_document TEXT');
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
@@ -145,8 +181,9 @@ export function createWorkspace(database, publicDir, { accounts, publicOrigin, v
     if (accounts && req.method !== 'GET' && req.headers['x-fountain-workspace'] !== '1')
       throw new RequestError(403, 'Send the workspace request header.');
     if (path === '/api/workspace' && req.method === 'GET') {
-      if (!accounts) return { mode: 'links', validators: validationChoices };
-      return { mode: 'accounts', canCreate: identity.canCreateTemplates === true, validators: validationChoices };
+      const choices = { validators: validationChoices, resolvers: resolverChoices };
+      if (!accounts) return { mode: 'links', ...choices };
+      return { mode: 'accounts', canCreate: identity.canCreateTemplates === true, ...choices };
     }
     if (accounts && path === '/api/documents' && req.method === 'GET') {
       return {
@@ -162,7 +199,7 @@ export function createWorkspace(database, publicDir, { accounts, publicOrigin, v
           .all(actor),
       };
     }
-    const match = /^\/api\/(templates|responses)(?:\/([0-9a-f-]{36})(?:\/(invite|submit|revoke))?)?$/.exec(
+    const match = /^\/api\/(templates|responses)(?:\/([0-9a-f-]{36})(?:\/(invite|submit|revoke|preview))?)?$/.exec(
       path,
     );
     if (!match) throw absent();
@@ -174,6 +211,7 @@ export function createWorkspace(database, publicDir, { accounts, publicOrigin, v
       const template = validateTemplate(await body(req)),
         id = randomUUID();
       registeredFields(template);
+      registeredComputations(template);
       const key = accounts ? undefined : randomBytes(32).toString('base64url');
       db.prepare('INSERT INTO templates(id,owner,revision,document) VALUES(?,?,1,?)').run(
         id,
@@ -215,7 +253,9 @@ export function createWorkspace(database, publicDir, { accounts, publicOrigin, v
         );
         if (data.revision !== row.revision) throw conflict();
         if (action) {
-          registeredFields(JSON.parse(row.document), true);
+          const template = JSON.parse(row.document);
+          registeredFields(template, true);
+          registeredComputations(template, true);
           const label = data.label ?? '';
           if (typeof label !== 'string' || label.length > 120)
             throw new InputError('Use an invitation label of up to 120 characters.');
@@ -247,6 +287,7 @@ export function createWorkspace(database, publicDir, { accounts, publicOrigin, v
         }
         const template = validateTemplate(data.template);
         registeredFields(template);
+        registeredComputations(template);
         if (
           !db
             .prepare('UPDATE templates SET document=?,revision=revision+1 WHERE id=? AND revision=?')
@@ -274,24 +315,43 @@ export function createWorkspace(database, publicDir, { accounts, publicOrigin, v
       if (!row) throw absent();
       if (method === 'GET' && !action) {
         const data = snapshot(row);
-        if (data.submitted) data.document = renderResponse(data.template, data.answers);
+        if (data.submitted) {
+          data.document = row.completed_document ? JSON.parse(row.completed_document) : renderResponse(data.template, data.answers);
+        }
         return data;
       }
-      if ((method === 'PUT' && !action) || (method === 'POST' && action === 'submit')) {
+      if ((method === 'PUT' && !action) || (method === 'POST' && (action === 'submit' || action === 'preview'))) {
         if (row.respondent !== credential) throw absent();
         if (row.submitted) throw new RequestError(409, 'This response has already been submitted.');
         const data = await body(req);
         shape(data, ['revision', 'answers']);
         if (data.revision !== row.revision) throw conflict();
         const template = JSON.parse(row.template);
-        if (action) await validateSubmission(template, data.answers, identity?.id);
-        else validateAnswers(template, data.answers, false);
+        const { answers } = data;
+        let completedDocument = null;
+        if (action === 'preview') {
+          validateAnswers(template, answers, false);
+          registeredComputations(template, true);
+          const { values, overflow } = await compute(template, answers, identity?.id);
+          const current = db.prepare('SELECT revision,revoked FROM responses WHERE id=?').get(id);
+          if (current.revoked || current.revision !== row.revision) throw conflict();
+          return { values: [...values], overflow: [...overflow] };
+        }
+        if (action === 'submit') {
+          const needsResolvers = registeredComputations(template, true).length > 0;
+          await validateSubmission(template, answers, identity?.id);
+          const computed = needsResolvers ? await compute(template, answers, identity?.id) : undefined;
+          const document = renderResponse(template, answers, computed);
+          if (needsResolvers) completedDocument = JSON.stringify(document);
+        } else {
+          validateAnswers(template, answers, false);
+        }
         if (
           !db
             .prepare(
-              'UPDATE responses SET answers=?,submitted=?,revision=revision+1 WHERE id=? AND revision=? AND submitted=0 AND revoked=0',
+              'UPDATE responses SET answers=?,submitted=?,completed_document=?,revision=revision+1 WHERE id=? AND revision=? AND submitted=0 AND revoked=0',
             )
-            .run(JSON.stringify(data.answers), action ? 1 : 0, id, data.revision).changes
+            .run(JSON.stringify(answers), action === 'submit' ? 1 : 0, completedDocument, id, data.revision).changes
         )
           throw conflict();
         return { revision: data.revision + 1 };
@@ -352,10 +412,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const validators = validatorFile ? (await import(pathToFileURL(resolve(validatorFile)).href)).default : undefined;
   if (validatorFile && validators === undefined)
     throw new TypeError('The configured application check module must export a registry.');
+  const resolverFile = process.env.FOUNTAIN_TEMPLATE_RESOLVERS;
+  const resolvers = resolverFile ? (await import(pathToFileURL(resolve(resolverFile)).href)).default : undefined;
+  if (resolverFile && resolvers === undefined)
+    throw new TypeError('The configured computed value resolver module must export a registry.');
   const server = createWorkspace(
     process.env.FOUNTAIN_TEMPLATE_DB ?? resolve(root, 'workspace.sqlite'),
     resolve(root, 'dist'),
-    { accounts, validators, publicOrigin: process.env.FOUNTAIN_TEMPLATE_ORIGIN },
+    { accounts, validators, resolvers, publicOrigin: process.env.FOUNTAIN_TEMPLATE_ORIGIN },
   );
   server.listen(Number(process.env.PORT ?? 4310), '127.0.0.1', () =>
     console.log(
