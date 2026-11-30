@@ -49,6 +49,18 @@ existing style reference. That removes another 20,000 Yjs Items and
 715,322 bytes in the 5,000-paragraph fixture. Both reader versions replayed
 both representations. [Plain text seed comparison](../artifacts/remote-typing-comparison-20261118/replay/README.md#one-plain-run-per-fresh-stream).
 
+Fresh nodes share their private identity with their first placement. This
+removes another 10,000 Yjs Items and 624,341 bytes in the 5,000-paragraph
+fixture. Chromium verified all 24 mixed-build replays, and a separate
+check covered cross-build moves, undo, splits and checkpoint reopening.
+[Mixed-build and seed-size evidence](../artifacts/remote-typing-comparison-20261118/replay/README.md#one-identity-per-fresh-node-and-its-first-placement).
+
+On the immediately preceding build `c641449`, fresh mounted opening of
+that fixture measured 328.7 ms for Fountain and 55.4 ms for Tiptap 2.27.3
+in Chromium. Each editor applied its own in-memory seed. This remains a
+large-room opening gap.
+[Matched browser comparison](../artifacts/remote-typing-comparison-20261118/replay/README.md#matched-browser-comparison-on-c641449).
+
 Checkpoint admission now reuses the isolated verified replay for eligible
 fresh clients and reconnects. The 5,000-paragraph checkpoint benchmark
 reduced acknowledged reconnect from 2.83–2.98 seconds to 1.60 seconds.

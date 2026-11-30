@@ -5,7 +5,7 @@ import { RetainedNodeStore, type RetainedNodeProjection, type RetainedNodeSeed }
 
 const factory = (prefix: string) => { let value = 0; return () => `${prefix}-${value++}`; };
 const flatten = (node: RetainedNodeProjection): readonly RetainedNodeProjection[] => [node, ...node.content.flatMap(flatten)];
-const seedNode = (id: string, content: readonly RetainedNodeSeed[] = []): RetainedNodeSeed => ({ id, token: `${id}-placement`, type: 'paragraph', content });
+const seedNode = (id: string, content: readonly RetainedNodeSeed[] = []): RetainedNodeSeed => ({ id, type: 'paragraph', content });
 
 it('seeds nested identities, opaque metadata and text layouts that reopen and remain editable by a peer', () => {
   const document = new Y.Doc(), remote = new Y.Doc(), origin = {};
@@ -14,6 +14,8 @@ it('seeds nested identities, opaque metadata and text layouts that reopen and re
     attrs: { owner: 'Ada', source: { exact: '\\alpha + β', nested: [1, true] } }, marks: [{ type: 'custom', attrs: { keep: true } }] }, seedNode('last')];
   try {
     store.setAttribute('root', 'source', { retained: true }); store.seed(content);
+    expect([...document.getMap('seed:identities').keys()]).toEqual(['quote', 'text', 'last']);
+    expect(store.placementIdentity('text')).toBe('text');
     const projected = store.project(); expect(projected.issues).toEqual([]);
     expect(projected.root).toMatchObject({ attrs: { source: { retained: true } }, content: [
       { id: 'quote', type: 'blockquote', attrs: content[0].attrs, marks: content[0].marks, content: [{ id: 'text', type: 'text', textLayout: { field: 'text', empty: true } }] }, { id: 'last' },
@@ -21,6 +23,8 @@ it('seeds nested identities, opaque metadata and text layouts that reopen and re
     Y.applyUpdate(remote, Y.encodeStateAsUpdate(document));
     const peer = new RetainedNodeStore(remote, 'seed', factory('peer'));
     expect(peer.project()).toEqual(projected); store.move('text', 'last', 0); peer.setAttribute('text', 'annotation', 'remote');
+    expect(store.placementIdentity('text')).not.toBe('text');
+    expect(document.getMap('seed:identities').get('text')).toBe(true);
     const before = Y.encodeStateAsUpdate(document), after = Y.encodeStateAsUpdate(remote); Y.applyUpdate(remote, before); Y.applyUpdate(document, after);
     expect(store.project()).toEqual(peer.project());
     expect(store.project().root.content[1].content[0]).toMatchObject({ id: 'text', attrs: { annotation: 'remote' }, textLayout: { field: 'text', empty: true } });
@@ -45,11 +49,11 @@ it('keeps empty mark registers sparse across creation and reopen while retaining
   } finally { document.destroy(); reopened.destroy(); }
 });
 
-it.each(['duplicate', 'token', 'metadata', 'layout', 'sparse', 'extended', 'depth', 'count'] as const)('refuses an invalid %s seed before any shared write', kind => {
+it.each(['duplicate', 'reserved identity', 'metadata', 'layout', 'sparse', 'extended', 'depth', 'count'] as const)('refuses an invalid %s seed before any shared write', kind => {
   const document = new Y.Doc(), store = new RetainedNodeStore(document, 'seed', factory('local'));
   let content: readonly RetainedNodeSeed[] = [seedNode('first'), seedNode('second')];
   if (kind === 'duplicate') content = [seedNode('first'), seedNode('first')];
-  if (kind === 'token') content = [seedNode('first'), { ...seedNode('second'), token: 'first' }];
+  if (kind === 'reserved identity') content = [seedNode('first'), seedNode('root')];
   if (kind === 'metadata') content = [seedNode('first'), { ...seedNode('second'), attrs: { invalid: undefined } }];
   if (kind === 'layout') content = [seedNode('first'), { ...seedNode('second'), textLayout: { field: 'second', empty: true } }];
   if (kind === 'sparse') content = [seedNode('first'), , seedNode('third')] as RetainedNodeSeed[];

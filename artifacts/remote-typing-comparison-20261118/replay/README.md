@@ -21,6 +21,22 @@ The Fountain seed decoded to 145,008 Yjs Item records, including 55,000 under th
 
 In four fresh mounted receivers per engine, applying the full seed to an empty Y.Doc took 167–214 ms for Fountain and 18–22 ms for Tiptap. Constructing the editor and attaching its view then took 154–193 ms for Fountain and 32–36 ms for Tiptap. The payload was already in memory, and browser layout or paint could continue afterward. [Fresh-open observations](fresh-open/report.json).
 
+### Matched browser comparison on `c641449`
+
+Fountain and Tiptap 2.27.3 each created the same 5,000-paragraph document in
+Chromium 151. Each reader used the native seed from its own engine. The
+following medians cover four freshly mounted receivers per engine.
+
+| Editor | V1 seed bytes | V1 seed apply | Editor and view construction | Combined |
+| --- | ---: | ---: | ---: | ---: |
+| Fountain `c641449` | 7,008,219 | 163.0 ms | 165.7 ms | 328.7 ms |
+| Tiptap 2.27.3 | 275,589 | 20.3 ms | 35.4 ms | 55.4 ms |
+
+Each of the 20 raw, model and mounted receivers also replayed 24 captured
+keyboard edits and matched the writer's final document and state vector.
+These timings start with the seed in memory and exclude the checkpoint
+authority, transport and paint. [Results and browser fingerprints](current-open-c641449.json).
+
 ### Cold-open profile on `581cb87`
 
 The replay now times Fountain model construction, including extension
@@ -122,6 +138,41 @@ the compact one. On the previous runtime it was 194.7 ms and 167.3 ms,
 respectively. Decoder samples vary and the current mounted editor still
 takes 176.8 ms after applying the compact seed. The storage savings are
 reproducible on this fixture. Large-room opening remains a performance gap.
+
+### One identity per fresh node and its first placement
+
+A fresh node uses its private ID for its first placement token. A move
+allocates a new token as before. Readers already resolve placement tokens
+and node IDs through the existing representation.
+
+| Fresh 5,000-paragraph room | Before | Shared initial identity |
+| --- | ---: | ---: |
+| Raw Yjs V1 seed | 7,008,219 bytes | 6,383,878 bytes |
+| Gzip (level 9) | 530,287–530,291 bytes | 509,501 bytes |
+| Yjs Items | 115,008 | 105,008 |
+
+Across the two native-capture runs the median combined in-memory opening
+time measured 328.7 ms and 304.2 ms in Chromium. Alternating controls
+would be needed to attribute the timing difference to the layout of the seed.
+The storage measurements are exact for the two native captures per build.
+
+All 24 mixed-build Chromium receivers replayed 24 actual keyboard edits
+each and matched the final document and Yjs state vector. A separate
+cross-build check exercised concurrent reordering and typing, author undo
+and redo, splitting, and continued editing after an exact checkpoint
+reopen in both directions. The 1,002 Yjs unit cases, strict TypeScript and
+the existing package budgets passed.
+[Build fingerprints and raw measurements](initial-placement-results.json).
+
+Run `verify-initial-placement.mjs <previous-dist> <current-dist>` with Node
+from the repository. For Chromium, use the existing `run.mjs` with each
+build as a writer. Swap their capture directories with
+`FOUNTAIN_REPLAY_INPUT` to verify the previous reader with the compact
+seed and the current reader with the previous seed.
+
+An independent attempt to skip editing indexes in transient checkpoint
+readers recorded 1,051 and 1,097 ms against 1,042 and 1,060 ms in opposite
+run orders. That implementation was discarded.
 
 ### Joining through a verified checkpoint
 

@@ -29,10 +29,9 @@ export interface RetainedNodeProjection extends RetainedNodeValue {
   readonly content: readonly RetainedNodeProjection[];
   readonly displacedChild?: true;
 }
-/** Preallocated candidate identities for one fresh document seed. */
+/** Each fresh node's identity also names its initial placement. */
 export interface RetainedNodeSeed extends RetainedNodeValue {
   readonly id: string;
-  readonly token: string;
   readonly content: readonly RetainedNodeSeed[];
 }
 export interface RetainedNodeIssue { readonly kind: 'cycle-lifted' | 'duplicate-reference' | 'unattached'; readonly id: string }
@@ -296,19 +295,17 @@ export class RetainedNodeStore {
     };
     empty();
     const identities = new Set<string>(); let count = 0;
-    type Prepared = ReturnType<RetainedNodeStore['prepare']> & { id: string; token: string; content: Prepared[] };
+    type Prepared = ReturnType<RetainedNodeStore['prepare']> & { id: string; content: Prepared[] };
     const prepare = (values: readonly RetainedNodeSeed[], depth: number): Prepared[] => {
       if (!Array.isArray(values) || depth > 100 || values.length > MAX_NODES - count) throw new RangeError('Retained node seed is too large.');
       if (Object.keys(values).length !== values.length || Object.getOwnPropertySymbols(values).length) throw new TypeError('Invalid retained seed children.');
       return Array.from(values, value => {
         if (++count > MAX_NODES) throw new RangeError('Retained node seed is too large.');
-        const nodeId = value.id, token = value.token;
-        for (const identity of [nodeId, token]) {
-          if (!id(identity) || identity === ROOT || identities.has(identity)) throw new Error('Retained seed identities must be distinct and fresh.');
-          identities.add(identity);
-        }
+        const nodeId = value.id;
+        if (!id(nodeId) || nodeId === ROOT || identities.has(nodeId)) throw new Error('Retained seed identities must be distinct and fresh.');
+        identities.add(nodeId);
         const prepared = this.prepare(value);
-        return { ...prepared, id: nodeId, token, content: prepare(value.content, depth + 1) };
+        return { ...prepared, id: nodeId, content: prepare(value.content, depth + 1) };
       });
     };
     const prepared = prepare(content, 0);
@@ -322,8 +319,8 @@ export class RetainedNodeStore {
           value.attrs.forEach(([name, entry]) => record.set(name, entry));
           if (value.marks !== undefined) record.set('marks', value.marks);
           if (value.layout !== undefined) record.set('textLayout', value.layout);
-          this.nodes.set(value.id, record); this.identities.set(value.id, true);
-          this.place(value.id, parent, value.token, { array, index: array.length });
+          this.nodes.set(value.id, record);
+          this.place(value.id, parent, value.id, { array, index: array.length });
           visit(value.content, value.id, children);
         }
       };
