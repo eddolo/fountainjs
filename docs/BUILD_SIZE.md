@@ -362,3 +362,7 @@ entry. Repairing rejected native composition adds 530 B ESM and 345 B CommonJS
 to the shared view build. The default editor's initial JavaScript measures
 176,325 B gzip, up 94 B. The package check verifies that the block slot code
 stays out of that initial load.
+
+Bound slot synchronization and validation add 2,690 B ESM and 2,370 B
+CommonJS to the optional entry. The editor without optional entries still
+measures 176,325 B initial JavaScript gzip.

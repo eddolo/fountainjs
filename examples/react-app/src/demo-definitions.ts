@@ -103,9 +103,11 @@ function ArticleEditor({ value, save }) {
       { type: 'status_panel', attrs: { label: 'Incident status', status: 'Investigating', severity: 'SEV-2', owner: 'Mina' } },
       paragraph(text('Incident handoff contact: '), { type: 'template_field', attrs: { key: 'incident_owner' } }),
       heading(2, 'Handoff notes'),
-      { type: 'template_slot', attrs: { key: 'handoff_notes' }, content: [paragraph(text('Summarize the latest checks.'))] },
+      { type: 'template_slot', attrs: { key: 'handoff_notes', binding: 'shared_notes' }, content: [paragraph(text('Summarize the latest checks.'))] },
       heading(2, 'First checks'),
       { type: 'ordered_list', attrs: { start: 1 }, content: [listItem('Confirm the affected service and region'), listItem('Link the active incident channel'), listItem('Record decisions as they happen')] },
+      heading(2, 'Shift summary'),
+      { type: 'template_slot', attrs: { key: 'shift_summary', binding: 'shared_notes' }, content: [paragraph(text('Summarize the latest checks.'))] },
       paragraph(text('Post an update in the incident channel when the next check is complete.')),
     ),
     code: `import {

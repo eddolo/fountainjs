@@ -2,6 +2,7 @@ import { Plugin, Selection, insertNode, resolveDocumentPoint, textPointToPositio
 import { defineExtension } from '../extensions/extension';
 import { insertInlineAtom } from '../extensions/inline-atom';
 import { getNodeAtPath } from '../core/transaction/path';
+import { COLLABORATION_REMOTE_META } from '../extensions/collaboration-core';
 
 const FIELD = 'template_field';
 const SLOT = 'template_slot';
@@ -23,7 +24,9 @@ const slotRule = {
   tag: 'section[data-template-slot]',
   getAttrs: (element: Pick<HTMLParseElement, 'getAttribute'>) => {
     const key = element.getAttribute('data-template-slot');
-    return isTemplateFieldKey(key) ? { key } : false as const;
+    const binding = element.getAttribute('data-template-binding');
+    return isTemplateFieldKey(key) && (binding === null || isTemplateFieldKey(binding))
+      ? { key, ...(binding === null ? {} : { binding }) } : false as const;
   },
 };
 
@@ -43,8 +46,8 @@ export const TemplateFieldExtension = defineExtension({
     [SLOT]: {
       group: 'block',
       content: 'block+',
-      attrs: { key: { validate: isTemplateFieldKey } },
-      toDOM: (node) => ['section', { 'data-template-slot': node.attrs.key }, 0],
+      attrs: { key: { validate: isTemplateFieldKey }, binding: { default: undefined, validate: (value) => value === undefined || isTemplateFieldKey(value) } },
+      toDOM: (node) => ['section', { 'data-template-slot': node.attrs.key, 'data-template-binding': node.attrs.binding }, 0],
       parseDOM: [slotRule],
       parseHTML: [slotRule],
     },
@@ -143,32 +146,147 @@ function containsSlot(node: Node): boolean {
   return contains;
 }
 
-function indexSlots(document: Node) {
-  const slots = new Map<string, { node: Node; path: readonly number[] }>();
+interface TemplateSlot {
+  readonly key: string;
+  readonly binding?: string;
+  readonly node: Node;
+  readonly path: readonly number[];
+}
+
+const slotIndexes = new WeakMap<Node, ReadonlyMap<string, TemplateSlot>>();
+
+function indexSlots(document: Node): ReadonlyMap<string, TemplateSlot> {
+  const known = slotIndexes.get(document);
+  if (known) return known;
+  const slots = new Map<string, TemplateSlot>();
   document.descendants((node, path) => {
-    if (node.type.name !== SLOT) return;
-    const key = node.attrs.key;
+    if (node.type.name !== SLOT) return containsSlot(node) ? undefined : false;
+    const { key, binding } = node.attrs;
     if (!path.length || !isTemplateFieldKey(key) || slots.has(key) || node.content.some(containsSlot)) {
       throw new TypeError('Template slots need unique keys and cannot contain other slots.');
     }
-    slots.set(key, { node, path });
+    if (binding !== undefined && !isTemplateFieldKey(binding)) throw new TypeError('Invalid template slot binding.');
+    slots.set(key, { key, binding, node, path });
     return false;
   });
+  slotIndexes.set(document, slots);
   return slots;
 }
 
 /** Inserts a named editable block container in the author document. */
-export function insertTemplateSlot(editor: Editor, key: string, blocks?: readonly Node[]): boolean {
+export function insertTemplateSlot(editor: Editor, key: string, blocks?: readonly Node[], binding?: string): boolean {
   const { doc, schema } = editor.state;
   if (!editor.editable || !schema.nodes[SLOT] || !isTemplateFieldKey(key)) return false;
   try {
     if (indexSlots(doc).has(key)) return false;
     const content = blocks ?? [schema.node('paragraph', {}, [schema.text('')])];
     if (content.some(containsSlot)) return false;
-    const slot = schema.node(SLOT, { key }, content);
+    const slot = schema.node(SLOT, { key, ...(binding === undefined ? {} : { binding }) }, content);
     schema.validate(slot);
     return editor.runCommandBatch(() => insertNode(editor, slot) && indexSlots(editor.state.doc).has(key));
   } catch { return false; }
+}
+
+export interface TemplateSlotBindingOptions {
+  /** Portable attribute holding per-occurrence stable IDs. Defaults to nodeId. */
+  readonly identityAttribute?: string;
+}
+
+function slotIdentityAttribute({ identityAttribute = 'nodeId' }: TemplateSlotBindingOptions = {}): string {
+  if (typeof identityAttribute !== 'string' || !/^[A-Za-z_][A-Za-z0-9_.:-]{0,63}$/u.test(identityAttribute)
+    || Object.hasOwn(Object.prototype, identityAttribute) || identityAttribute === 'prototype') {
+    throw new TypeError('Template slot identity attributes require a safe attribute name.');
+  }
+  return identityAttribute;
+}
+
+function slotGroups(document: Node): readonly TemplateSlot[][] {
+  const groups = new Map<string, TemplateSlot[]>();
+  for (const slot of indexSlots(document).values()) {
+    if (!slot.binding) continue;
+    const peers = groups.get(slot.binding);
+    if (peers) peers.push(slot);
+    else groups.set(slot.binding, [slot]);
+  }
+  return [...groups.values()].filter((slots) => slots.length > 1);
+}
+
+function boundAttributes(node: Node, identity: string) {
+  const attrs = { ...node.attrs };
+  delete attrs[identity];
+  return attrs;
+}
+
+function boundNodeEquals(left: Node, right: Node, identity: string): boolean {
+  return left === right || (left.type === right.type && left.text === right.text
+    && JSON.stringify(boundAttributes(left, identity)) === JSON.stringify(boundAttributes(right, identity))
+    && left.marks.length === right.marks.length && left.marks.every((mark, index) => mark.eq(right.marks[index]))
+    && boundBodyEquals(left, right, identity));
+}
+
+function boundBodyEquals(left: Node, right: Node, identity: string): boolean {
+  return left === right || (left.childCount === right.childCount
+    && left.content.every((node, index) => boundNodeEquals(node, right.child(index), identity)));
+}
+
+function mirrorSlotBody(source: Node, previous: Node | undefined, target: Node, identity: string): readonly Node[] {
+  const counterparts = new Map<Node, Node>();
+  const ids = new Map<string, Node>();
+  function pair(left: Node, right: Node): void {
+    counterparts.set(left, right);
+    const id = left.attrs[identity];
+    if (typeof id === 'string') ids.set(id, right);
+    left.content.forEach((child, index) => pair(child, right.child(index)));
+  }
+  if (previous && boundBodyEquals(previous, target, identity)) pair(previous, target);
+
+  function mirror(node: Node): Node {
+    const id = node.attrs[identity];
+    const peer = counterparts.get(node) ?? (typeof id === 'string' ? ids.get(id) : undefined);
+    if (peer && boundNodeEquals(node, peer, identity)) return peer;
+    const attrs = boundAttributes(node, identity);
+    if (peer?.attrs[identity] !== undefined) attrs[identity] = peer.attrs[identity];
+    return node.type.create(attrs, node.content.map(mirror), node.text, node.marks);
+  }
+  return source.content.map(mirror);
+}
+
+function bindingsMatch(document: Node, identity: string): boolean {
+  return slotGroups(document).every(([first, ...peers]) =>
+    peers.every(({ node }) => boundBodyEquals(first.node, node, identity)));
+}
+
+/** Mirrors a changed value before filtering or adding the transaction to history. */
+export function createTemplateSlotBindings(options?: TemplateSlotBindingOptions): Plugin {
+  const identityAttribute = slotIdentityAttribute(options);
+  return new Plugin({
+    prepareTransaction: (transaction, state) => {
+      if (!transaction.docChanged || transaction.getMeta(COLLABORATION_REMOTE_META) === true) return;
+      try {
+        const previous = indexSlots(state.doc);
+        const updates: { path: readonly number[]; node: Node }[] = [];
+        for (const group of slotGroups(transaction.doc)) {
+          if (group.every(({ node }) => boundBodyEquals(group[0].node, node, identityAttribute))) continue;
+          const retained = group.filter(({ key, binding }) => previous.get(key)?.binding === binding);
+          const changed = retained.filter(({ key, node }) => !boundBodyEquals(previous.get(key)!.node, node, identityAttribute));
+          const source = changed[0] ?? retained[0];
+          if (!source || changed.some(({ node }) => !boundBodyEquals(source.node, node, identityAttribute))) return;
+          for (const target of group) {
+            if (boundBodyEquals(source.node, target.node, identityAttribute)) continue;
+            const previousSource = previous.get(source.key)?.node;
+            const mirrored = mirrorSlotBody(source.node, previousSource, target.node, identityAttribute);
+            updates.push({ path: target.path, node: target.node.copy(mirrored) });
+          }
+        }
+        for (const { path, node } of updates) transaction.replaceNode(path, [node]);
+        return transaction;
+      } catch { return; }
+    },
+    filterTransaction: (transaction) => {
+      try { return !transaction.docChanged || bindingsMatch(transaction.doc, identityAttribute); }
+      catch { return false; }
+    },
+  });
 }
 
 /** Replaces one or more slot bodies atomically using blocks from the editor's schema. */
@@ -189,11 +307,17 @@ export function fillTemplateSlots(editor: Editor, values: ReadonlyMap<string, re
 }
 
 /** Uses one issued template to check that a response changes only the allowed slot bodies. */
-export function createTemplateSlotValidator(template: Node, editableKeys?: readonly string[]): (response: Node) => boolean {
+export function createTemplateSlotValidator(
+  template: Node,
+  editableKeys?: readonly string[],
+  options?: TemplateSlotBindingOptions,
+): (response: Node) => boolean {
+  const identityAttribute = slotIdentityAttribute(options);
   const schema = template.type.schema;
   if (template.type !== schema.topNodeType) throw new TypeError('Template slots require a document root.');
   schema.validate(template);
   const slots = indexSlots(template);
+  if (!bindingsMatch(template, identityAttribute)) throw new TypeError('Bound slots in the issued template must agree.');
   const editable = new Set(editableKeys ?? slots.keys());
   for (const key of editable) if (!slots.has(key)) throw new TypeError(`Unknown editable template slot ${key}.`);
 
@@ -210,7 +334,7 @@ export function createTemplateSlotValidator(template: Node, editableKeys?: reado
   }
   return (response) => {
     try {
-      if (!matches(template, response)) return false;
+      if (!matches(template, response) || !bindingsMatch(response, identityAttribute)) return false;
       schema.validate(response);
       return true;
     } catch { return false; }
@@ -218,7 +342,11 @@ export function createTemplateSlotValidator(template: Node, editableKeys?: reado
 }
 
 /** Guards a respondent editor while keeping selection, copy and in-slot undo available. */
-export function createTemplateSlotProtection(template: Node, editableKeys?: readonly string[]): Plugin {
-  const allowed = createTemplateSlotValidator(template, editableKeys);
-  return new Plugin({ filterTransaction: (transaction) => !transaction.docChanged || allowed(transaction.doc) });
+export function createTemplateSlotProtection(template: Node, editableKeys?: readonly string[], options?: TemplateSlotBindingOptions): Plugin {
+  const allowed = createTemplateSlotValidator(template, editableKeys, options);
+  const bind = createTemplateSlotBindings(options).spec.prepareTransaction;
+  return new Plugin({
+    prepareTransaction: bind,
+    filterTransaction: (transaction) => !transaction.docChanged || allowed(transaction.doc),
+  });
 }

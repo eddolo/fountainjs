@@ -69,7 +69,7 @@ import { createReactWidgetExtension, type ReactWidgetProps } from 'fountainjs-ed
 import { StableNodeIdsExtension } from 'fountainjs-editor/node-ids';
 import { defineWidget, insertWidget } from 'fountainjs-editor/widgets';
 import { createDOMWidgetExtension } from 'fountainjs-editor/widgets/dom';
-import { createTemplateSlotProtection, insertTemplateField, insertTemplateSlot, resolveTemplateFields, TemplateFieldExtension } from 'fountainjs-editor/template-fields';
+import { createTemplateSlotBindings, createTemplateSlotProtection, insertTemplateField, insertTemplateSlot, resolveTemplateFields, TemplateFieldExtension } from 'fountainjs-editor/template-fields';
 import { demoDefinitions, getDemo, type DemoDefinition } from './demo-definitions';
 import { SiteHeader } from './SiteHeader';
 
@@ -374,6 +374,7 @@ function DemoControls({ editor }: { editor: Editor | null }) {
     {editor?.state.schema.nodes.status_panel && <button title="Insert a new portable incident-status block after the current selection" onClick={() => insertWidget(editor, demoStatusWidget)}>+ Incident status</button>}
     {editor?.state.schema.nodes.template_field && <button title="Place the caret in a paragraph to insert a reference to the incident owner" onClick={() => insertTemplateField(editor, 'incident_owner')}>Insert owner field</button>}
     {editor?.state.schema.nodes.template_slot && <button onClick={() => insertTemplateSlot(editor, 'follow_up')}>Insert follow-up slot</button>}
+    {editor?.state.schema.nodes.template_slot && <button disabled={state?.doc.content.some((node) => node.type.name === 'template_slot' && node.attrs.key === 'handoff_repeat')} onClick={() => insertTemplateSlot(editor, 'handoff_repeat', undefined, 'shared_notes')}>Repeat handoff notes</button>}
     <label className="demo-table-control"><span>Table</span><input aria-label="Table rows" type="number" min="1" max="50" value={tableRows} onChange={(event) => setTableRows(event.target.value)} /><b>×</b><input aria-label="Table columns" type="number" min="1" max="20" value={tableColumns} onChange={(event) => setTableColumns(event.target.value)} /></label>
     <button disabled={!editor} onClick={() => editor && insertTable(editor, { rows: Number(tableRows), columns: Number(tableColumns), headerRow: true })}>+ Table</button>
     {editor?.state.schema.nodes.math_block && <div className="demo-math-control" role="group" aria-label="LaTeX controls">
@@ -432,7 +433,8 @@ function DOMRuntime({ demo }: { demo: DemoDefinition }) {
     const kit = demo.slug === 'plain-dom-notes'
       ? statusDemoKit
       : demo.slug === 'go-docs-service' ? docsDemoKit : StarterKit;
-    const nextEditor = createEditor({ schema: kit.schema, plugins: kit.plugins, content: demo.content });
+    const plugins = demo.slug === 'plain-dom-notes' ? [...kit.plugins, createTemplateSlotBindings()] : kit.plugins;
+    const nextEditor = createEditor({ schema: kit.schema, plugins, content: demo.content });
     const view = new EditorView(mount.current, nextEditor, { placeholder: 'Edit this document…' });
     const unsubscribe = nextEditor.subscribe((state) => setCurrentDocument(state.doc));
     setEditor(nextEditor);
@@ -497,7 +499,7 @@ function DOMRuntime({ demo }: { demo: DemoDefinition }) {
       <div className="surface-label">
         <span>{mode === 'reader' ? 'READER PREVIEW' : mode === 'respondent' ? 'RESPONDENT' : `LIVE ${demo.surface.toUpperCase()}`}</span>
         <i>{mode === 'reader' ? 'The current handoff with resolved fields.' : mode === 'respondent'
-          ? 'Fill the outlined sections. The template instructions and status are fixed.'
+          ? 'Fill the outlined sections. Both copies of the handoff notes share one answer.'
           : 'No React editor components are used inside this mount.'}</i>
       </div>
       {hasReader && <div className="demo-controls" role="group" aria-label="Incident handoff view">

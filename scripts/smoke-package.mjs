@@ -73,9 +73,10 @@ function assertExports(module, names, surface) {
 }
 
 function checkTemplateFields(core, spec, fields) {
-  const { TemplateFieldExtension, createTemplateSlotValidator, fillTemplateSlots, insertTemplateField,
+  const { TemplateFieldExtension, createTemplateSlotBindings, createTemplateSlotValidator, fillTemplateSlots, insertTemplateField,
     insertTemplateSlot, resolveTemplateFields } = fields;
-  const editor = core.createEditor({ schema: { ...spec, nodes: { ...spec.nodes, ...TemplateFieldExtension.nodes } } });
+  const editor = core.createEditor({ schema: { ...spec, nodes: { ...spec.nodes, ...TemplateFieldExtension.nodes } },
+    plugins: [createTemplateSlotBindings()] });
   try {
     if (!insertTemplateField(editor, 'incident_owner')) throw new Error('Template field insertion failed.');
     const { doc: draft, schema } = editor.state;
@@ -84,12 +85,15 @@ function checkTemplateFields(core, spec, fields) {
       || completed.child(0).child(0).marks[0]?.type.name !== 'strong') {
       throw new Error('Template field projection lost its source or formatting.');
     }
-    if (!insertTemplateSlot(editor, 'notes')) throw new Error('Block slot insertion failed.');
+    if (!insertTemplateSlot(editor, 'notes', undefined, 'shared') || !insertTemplateSlot(editor, 'summary', undefined, 'shared')) {
+      throw new Error('Block slot insertion failed.');
+    }
     const template = editor.state.doc;
     const accepts = createTemplateSlotValidator(template);
     const textBlock = schema.node('paragraph', {}, [schema.text('Completed notes')]);
     if (!fillTemplateSlots(editor, new Map([['notes', [textBlock]]])) || !accepts(editor.state.doc)
-      || accepts(template.copy([textBlock, template.child(1)]))) {
+      || editor.state.doc.child(2).textContent !== 'Completed notes'
+      || accepts(template.copy([textBlock, ...template.content.slice(1)]))) {
       throw new Error('Block slot validation missed an edit or changed protected content.');
     }
   } finally { editor.destroy(); }

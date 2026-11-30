@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Bind multiple block slots to one editable answer. Mirroring and undo happen in a single transaction, and the issued-template validator rejects divergent responses.
 - Add editable block slots with atomic fills and issued-template validation. The incident handoff demo separates the author template, protected response, and reader view.
 - Restore the displayed document when the editor rejects a native composition, including edits to protected text in Firefox.
 - Let template authors collect numbers, dates and Yes/No answers with typed draft storage, repeated fields and numeric comparisons.

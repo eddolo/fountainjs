@@ -84,3 +84,29 @@ changes to slot keys, their order and surrounding instructions. Server-side
 validation uses the same schema and an issued snapshot selected by the host
 after authorizing the respondent. The editor demo keeps the response separate
 from the author's editable template and uses the response in the reader view.
+
+## Share one answer across block slots
+
+Give each occurrence its own `key` and give all peers the same `binding`.
+JSON and supported HTML preserve both values. Add `createTemplateSlotBindings()`
+to the author editor's plugin list. `createTemplateSlotProtection()` already
+enables synchronization in the respondent editor.
+
+```ts
+insertTemplateSlot(editor, 'handoff_notes', undefined, 'shared_notes')
+insertTemplateSlot(editor, 'shift_summary', undefined, 'shared_notes')
+```
+
+A new occurrence takes the existing group's value. In a group, changing one
+body updates its peers in the same transaction. Undo and redo apply to the
+whole edit. A single operation that supplies two different answers for one
+group is rejected. When issuing a protected template, allow editing at every
+peer that should change. A group with a protected peer rejects changes that
+would require updating that peer.
+
+The issued-template validator checks that all peers agree when a host opens
+or saves a response. It compares content and formatting while keeping
+per-occurrence stable IDs separate. If the host uses a different identity
+attribute, pass `{ identityAttribute }` to its binding plugin, respondent
+protection, and server validator. Synchronization of concurrent writes from
+different collaborators requires its own integration qualification.

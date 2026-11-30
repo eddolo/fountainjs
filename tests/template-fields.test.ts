@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import { CoreExtension, EditorState, HistoryExtension, HTMLExporter, HTMLImporter, NodeSelection, RangeSelection, Schema,
   composeExtensions, createEditor, redo, textPointToPosition, undo, type NodeJSON } from '../src';
 import { ServerHTMLImporter } from '../src/html/server';
-import { createTemplateSlotProtection, createTemplateSlotValidator, fillTemplateSlots, insertTemplateField,
+import { createTemplateSlotBindings, createTemplateSlotProtection, createTemplateSlotValidator, fillTemplateSlots, insertTemplateField,
   insertTemplateSlot, resolveTemplateFields, TemplateFieldExtension } from '../src/template-fields';
 
 const kit = composeExtensions([CoreExtension, HistoryExtension, TemplateFieldExtension, {
@@ -124,5 +124,60 @@ test('protects issued structure during local editing and validates independently
   expect(accepts(response.copy([response.child(0), response.child(1).copy([slot('nested', 'Invalid')]), ...response.content.slice(2)]))).toBe(false);
   expect(undo(editor)).toBe(true);
   expect(editor.state.doc.eq(template)).toBe(true);
+  editor.destroy();
+});
+
+test('joins an existing binding and synchronizes marked blocks as one undoable edit', () => {
+  const editor = createEditor({ schema: kit.schema, plugins: [...kit.plugins, createTemplateSlotBindings()] });
+  const { schema } = editor.state;
+  const initial = schema.node('paragraph', { nodeId: 'primary-note' }, [schema.text('Original')]);
+  expect(insertTemplateSlot(editor, 'primary', [initial], 'notes')).toBe(true);
+  expect(insertTemplateSlot(editor, 'repeat', undefined, 'notes')).toBe(true);
+  const template = editor.state.doc;
+  expect(template.child(2).textContent).toBe('Original');
+  expect(template.child(2).child(0).attrs.nodeId).toBeUndefined();
+  const bold = schema.node('paragraph', {}, [schema.text('Updated', [schema.mark('strong')])]);
+  expect(fillTemplateSlots(editor, new Map([['repeat', [bold]]]))).toBe(true);
+  const updated = editor.state.doc;
+  expect(updated.child(1).child(0).child(0).marks[0]?.type.name).toBe('strong');
+  expect(updated.child(1).textContent).toBe('Updated');
+  expect(undo(editor)).toBe(true);
+  expect(editor.state.doc.eq(template)).toBe(true);
+  expect(redo(editor)).toBe(true);
+  expect(editor.state.doc.eq(updated)).toBe(true);
+  const html = HTMLExporter.export(updated);
+  expect(new ServerHTMLImporter().parse(html, schema).child(2).attrs.binding).toBe('notes');
+  expect(HTMLImporter.parse(html, schema).child(2).attrs.binding).toBe('notes');
+  editor.destroy();
+});
+
+test('preserves per-occurrence stable identities and rejects conflicting or unauthorized bound values', () => {
+  const schema = new Schema(kit.schema);
+  const p = (value: string, nodeId: string) => schema.node('paragraph', { nodeId }, [schema.text(value)]);
+  const slot = (key: string, id: string) => schema.node('template_slot', { key, binding: 'notes' }, [p('Same', id)]);
+  const template = schema.node('doc', {}, [slot('left', 'left-value'), slot('right', 'right-value')]);
+  const accepts = createTemplateSlotValidator(template);
+  const setup = (keys?: readonly string[]) => createEditor({ schema: kit.schema, state: EditorState.create({
+    schema, doc: template, plugins: [createTemplateSlotProtection(template, keys)],
+  }) });
+  const editor = setup();
+  expect(editor.dispatch(editor.createTransaction().insertText([1, 0, 0], 4, ' answer'))).toBe(true);
+  const edited = editor.state.doc;
+  expect(edited.child(0).child(0).attrs.nodeId).toBe('left-value');
+  expect(edited.child(1).child(0).attrs.nodeId).toBe('right-value');
+  expect(edited.child(0).textContent).toBe('Same answer');
+  expect(accepts(schema.nodeFromJSON(editor.getJSON()))).toBe(true);
+  const forged = edited.copy([edited.child(0), edited.child(1).copy([p('Different', 'right-value')])]);
+  expect(accepts(forged)).toBe(false);
+  expect(fillTemplateSlots(editor, new Map([['left', [p('A', 'left-value')]], ['right', [p('B', 'right-value')]]]))).toBe(false);
+  expect(editor.state.doc).toBe(edited);
+  const movedBody = [p('New first paragraph', 'right-new'), edited.child(1).child(0)];
+  expect(fillTemplateSlots(editor, new Map([['right', movedBody]]))).toBe(true);
+  expect(editor.state.doc.child(0).child(1).attrs.nodeId).toBe('left-value');
+  expect(editor.state.doc.child(0).child(0).attrs.nodeId).toBeUndefined();
+  const restricted = setup(['left']);
+  expect(fillTemplateSlots(restricted, new Map([['left', [p('Forbidden', 'left-value')]]]))).toBe(false);
+  expect(restricted.state.doc).toBe(template);
+  restricted.destroy();
   editor.destroy();
 });

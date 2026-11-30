@@ -16,7 +16,7 @@ import {
   type SchemaSpec,
 } from 'fountainjs-editor/core';
 import { createAIDocumentToolbox } from 'fountainjs-editor/ai/document-tools';
-import { createTemplateSlotValidator, insertTemplateField, insertTemplateSlot, resolveTemplateFields, TemplateFieldExtension } from 'fountainjs-editor/template-fields';
+import { createTemplateSlotBindings, createTemplateSlotValidator, insertTemplateField, insertTemplateSlot, resolveTemplateFields, TemplateFieldExtension } from 'fountainjs-editor/template-fields';
 import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { createHTMLSourceEOFExtension, createHTMLSourceEmptyBodyExtension, createInertHTMLAnchorExtension, createInertHTMLInlineExtension, createInertHTMLRawTextExtension } from 'fountainjs-editor/html/inert';
 import { ServerHTMLImporter } from 'fountainjs-editor/html/server';
@@ -52,7 +52,7 @@ const schema = new Schema(schemaSpec);
 ServerHTMLImporter.parse('<p><my-inline>portable</my-inline></p>', schema, { sourceTokens: true });
 const editor = createEditor({
   schema: schemaSpec,
-  plugins: [...kit.plugins, new Plugin({}), createHistoryPlugin()],
+  plugins: [...kit.plugins, new Plugin({}), createHistoryPlugin(), createTemplateSlotBindings()],
   content: schema.node('doc', {}, [schema.node('paragraph', {}, [schema.text('portable')])]),
 });
 const commands = createCommandManager(editor, kit.commands);
@@ -102,7 +102,8 @@ const importedWord = importDOCX(word.bytes, schema, { maxArchiveBytes: 1_000_000
 void importedWord.report;
 insertTemplateField(editor, 'owner');
 HTMLExporter.export(resolveTemplateFields(editor.state.doc, () => 'Ada'));
-insertTemplateSlot(editor, 'notes');
+insertTemplateSlot(editor, 'notes', undefined, 'shared_notes');
+insertTemplateSlot(editor, 'summary', undefined, 'shared_notes');
 const acceptsResponse = createTemplateSlotValidator(editor.state.doc, ['notes']);
 const unchangedTemplateAccepted: boolean = acceptsResponse(editor.state.doc);
 void unchangedTemplateAccepted;
