@@ -15,6 +15,11 @@ node identities in 0.5.0-beta.1. On 0.5, open existing XML rooms with
 known offline typing conflicts with structural and formatting edits.
 [Adoption contract](YJS_DEFAULT_ADOPTION.md).
 
+Joining adjacent paragraphs with Backspace or Delete in a retained room
+preserves the original text on both sides of the boundary. Offline
+typing in either paragraph can merge into the joined block. The joining
+author can undo the boundary change while retaining the peer's text.
+
 For adapter authors, normal remote updates are not sent back as local updates.
 When an extension explicitly requests rebroadcast of an appended maintenance
 transaction, `onLocalUpdate` receives only the appended steps: `before` and

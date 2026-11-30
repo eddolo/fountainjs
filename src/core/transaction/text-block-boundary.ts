@@ -1,4 +1,7 @@
 import type { Node } from '../schema';
+import { nodeRangeAtPath, StepMap } from './mapping';
+import { getNodeAtPath, replaceNodeAtPath } from './path';
+import { Step } from './step';
 
 export const TEXT_BLOCK_JOIN_META = 'fountain$textBlockJoin';
 
@@ -41,4 +44,32 @@ export function joinTextBlockContent(left: Node, right: Node): JoinedTextBlockCo
     caretIndex: boundaryIndex,
     caretOffset: 0,
   };
+}
+
+/** Joins adjacent text blocks by removing their two boundary units. */
+export class JoinTextBlocksStep extends Step {
+  readonly path: readonly number[];
+  readonly joined: JoinedTextBlockContent;
+
+  constructor(path: readonly number[], private readonly left: Node, private readonly right: Node) {
+    super();
+    if (!path.length) throw new Error('A block join needs a non-root path.');
+    this.path = Object.freeze([...path]);
+    this.joined = joinTextBlockContent(left, right);
+  }
+
+  apply(doc: Node): Node {
+    const parentPath = this.path.slice(0, -1), index = this.path.at(-1)!;
+    const parent = getNodeAtPath(doc, parentPath);
+    const left = parent.child(index), right = parent.child(index + 1);
+    if (!left.eq(this.left) || !right.eq(this.right)) throw new Error('Block join source content changed.');
+    const joined = left.copy(this.joined.content);
+    return replaceNodeAtPath(doc, parentPath, parent.copy([
+      ...parent.content.slice(0, index), joined, ...parent.content.slice(index + 2),
+    ]));
+  }
+
+  override getMap(doc: Node): StepMap {
+    return new StepMap([nodeRangeAtPath(doc, this.path).to - 1, 2, 0]);
+  }
 }

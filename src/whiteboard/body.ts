@@ -1,6 +1,7 @@
 import { createEditor, EditorState, resolveDocumentPoint, Schema, selectionAtPosition, type Editor, type Mark, type MarkSpec, type Node, type NodeJSON, type SchemaSpec, type Transaction } from '../core';
 import { childOffset } from '../core/schema/child-offset';
 import { SplitNodeStep } from '../core/transaction/split-node-step';
+import { JoinTextBlocksStep } from '../core/transaction/text-block-boundary';
 import { em } from '../extensions/marks/em';
 import { strike } from '../extensions/marks/strike';
 import { strong } from '../extensions/marks/strong';
@@ -180,10 +181,15 @@ function sameSplitBlock(actual: Node, expected: Node): boolean {
   return actual.eq(expected) || actual.copy(actual.content.filter(child => !child.isText || child.nodeSize || child.marks.length)).eq(expected);
 }
 
+function unchangedPrefix(before: Node, content: readonly Node[]): number {
+  let prefix = 0;
+  while (prefix < Math.min(before.childCount, content.length) && before.child(prefix).eq(content[prefix])) prefix++;
+  return prefix;
+}
+
 function patchCardSplit(transaction: Transaction, before: Node, content: readonly Node[], index: number): boolean {
   if (content.length !== before.childCount + 1) return false;
-  let prefix = 0;
-  while (prefix < before.childCount && before.child(prefix).eq(content[prefix])) prefix++;
+  const prefix = unchangedPrefix(before, content);
   // At the end of a paragraph the left half may already match the source.
   for (const block of [prefix, prefix - 1]) {
     const source = before.content[block], left = content[block], right = content[block + 1];
@@ -211,7 +217,40 @@ function patchCardSplit(transaction: Transaction, before: Node, content: readonl
   return false;
 }
 
+function coalesceText(block: Node): Node {
+  const content: Node[] = [];
+  for (const child of block.content) {
+    if (child.isText && !child.nodeSize && !child.marks.length) continue;
+    const previous = content.at(-1);
+    // JSON callers may combine runs that the native editor keeps separate.
+    if (child.isText && previous?.isText && previous.marks.length === child.marks.length
+      && previous.marks.every((mark, index) => mark.eq(child.marks[index]))) {
+      content[content.length - 1] = previous.withText(previous.text! + child.text!);
+    } else content.push(child);
+  }
+  return block.copy(content);
+}
+
+function patchCardJoin(transaction: Transaction, before: Node, content: readonly Node[], index: number): boolean {
+  if (content.length !== before.childCount - 1) return false;
+  const prefix = unchangedPrefix(before, content);
+  for (const block of [prefix, prefix - 1]) {
+    const left = before.content[block], right = before.content[block + 1], target = content[block];
+    if (!left || !right || target?.type !== left.type || left.type.spec.paragraphFlow !== 'text'
+      || right.type.spec.paragraphFlow !== 'text'
+      || !before.content.slice(block + 2).every((node, offset) => node.eq(content[block + offset + 1]))) continue;
+    const step = new JoinTextBlocksStep([index, block], left, right);
+    if (coalesceText(left.copy(step.joined.content)).eq(coalesceText(target))) {
+      transaction.step(step);
+      return true;
+    }
+  }
+  return false;
+}
+
 export function patchCardBody(transaction: Transaction, before: Node, content: readonly Node[], index: number, shared: boolean): boolean {
   return patchCardText(transaction, before, content, [index])
-    || (shared && (patchCardSplit(transaction, before, content, index) || patchCardMarks(transaction, before, content, index)));
+    || (shared && (patchCardSplit(transaction, before, content, index)
+      || patchCardJoin(transaction, before, content, index)
+      || patchCardMarks(transaction, before, content, index)));
 }

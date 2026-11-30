@@ -1,12 +1,46 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { CoreExtension, Mapping, Schema, Selection, composeExtensions, createEditor, getCollaborationState, indentListItem,
+import { CoreExtension, Mapping, Schema, Selection, composeExtensions, createEditor, getCollaborationState, indentListItem, joinBackward, joinForward,
   insertText, toggleList, redoCollaboration, undoCollaboration, type NodeJSON } from '../src';
 import { RestructureChildrenStep } from '../src/core/transaction/restructure-children-step';
 import { planRetainedNodeStarts, planRetainedText } from '../src/yjs/retained-mapping';
 import { RetainedDocumentStore } from '../src/yjs/retained-document';
 import { createYjsCollaborationExtension } from '../src/yjs';
+
+it.each(['Backspace', 'Delete'])('retains a peer’s offline typing when the editor joins paragraphs with %s', key => {
+  const content: NodeJSON = { type: 'doc', content: [
+    { type: 'paragraph', content: [{ type: 'text', text: 'Check the ' }] },
+    { type: 'paragraph', content: [{ type: 'text', text: 'dates.' }] },
+  ] };
+  const a = new Y.Doc(), b = new Y.Doc();
+  const make = (document: Y.Doc, id: string) => {
+    const kit = composeExtensions([CoreExtension, createYjsCollaborationExtension({ document, captureTimeout: 0,
+      user: { id, name: id, color: '#a855f7' } })]);
+    return createEditor({ schema: kit.schema, plugins: kit.plugins, content });
+  };
+  const left = make(a, 'left');
+  Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
+  const right = make(b, 'right');
+  const sync = () => {
+    Y.applyUpdate(a, Y.encodeStateAsUpdate(b, Y.encodeStateVector(a)), 'peer');
+    Y.applyUpdate(b, Y.encodeStateAsUpdate(a, Y.encodeStateVector(b)), 'peer');
+    expect(left.getJSON()).toEqual(right.getJSON());
+    return left.state.doc.content.map(block => block.textContent);
+  };
+  try {
+    const caret = key === 'Backspace' ? Selection.cursor([1, 0], 0) : Selection.cursor([0, 0], 10);
+    left.dispatch(left.createTransaction().setSelection(caret));
+    expect(key === 'Backspace' ? joinBackward(left) : joinForward(left)).toBe(true);
+    right.dispatch(right.createTransaction().setSelection(Selection.cursor([1, 0], 0)));
+    expect(insertText(right, 'launch ')).toBe(true);
+    expect(sync()).toEqual(['Check the launch dates.']);
+    expect(undoCollaboration(left)).toBe(true);
+    expect(sync()).toEqual(['Check the ', 'launch dates.']);
+    expect(redoCollaboration(left)).toBe(true);
+    expect(sync()).toEqual(['Check the launch dates.']);
+  } finally { left.destroy(); right.destroy(); a.destroy(); b.destroy(); }
+});
 
 it.each(['copy', 'fresh', 'ambiguous'] as const)('retains a restructured container only for an unambiguous authored copy (%s)', kind => {
   const schema = new Schema(composeExtensions([CoreExtension]).schema);

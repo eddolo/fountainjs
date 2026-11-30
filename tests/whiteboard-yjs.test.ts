@@ -189,3 +189,40 @@ it('keeps a new empty paragraph when a peer edits earlier marked text', () => {
     expect(room.sync()[0]).toMatchObject({ body: changed });
   } finally { room.destroy(); }
 });
+
+it.each([false, true])('keeps offline typing on both sides of a paragraph join and during undo (reverse %s)', reverse => {
+  const twoParagraphs = (first: string, second: string): NodeJSON => ({
+    type: 'doc', content: [body(first).content![0], body(second).content![0]],
+  });
+  const original = twoParagraphs('Check the ', 'dates.');
+  const room = peers([b, { ...a, body: original, text: 'Check the \ndates.' }, link], reverse);
+  try {
+    expect(updateWhiteboardCard(room.left, a.id, { body: body('Check the dates.') })).toBe(true);
+    const typed = twoParagraphs('Check all the ', 'launch dates.');
+    expect(updateWhiteboardCard(room.right, a.id, { body: typed })).toBe(true);
+    expect(room.sync()[1]).toMatchObject({ text: 'Check all the launch dates.' });
+    expect(undoWhiteboard(room.left)).toBe(true);
+    expect(room.sync()[1]).toMatchObject({ text: 'Check all the \nlaunch dates.' });
+    expect(redoWhiteboard(room.left)).toBe(true);
+    expect(room.sync()[1]).toMatchObject({ text: 'Check all the launch dates.' });
+    expect(undoWhiteboard(room.right)).toBe(true);
+    expect(room.sync()[1]).toMatchObject({ text: 'Check the dates.' });
+  } finally { room.destroy(); }
+});
+
+it('joins after an empty marked paragraph while retaining the later paragraph’s text and marks', () => {
+  const markedText = (text: string): NodeJSON => ({
+    type: 'paragraph', content: [{ type: 'text', text, marks: [{ type: 'em' }] }],
+  });
+  const empty: NodeJSON = { type: 'paragraph', content: [{ type: 'text', text: '', marks: [{ type: 'strong' }] }] };
+  const original: NodeJSON = { type: 'doc', content: [empty, markedText('Check the dates.')] };
+  const room = peers([{ ...a, text: '\nCheck the dates.', body: original }]);
+  try {
+    expect(updateWhiteboardCard(room.left, a.id, { body: { type: 'doc', content: [markedText('Check the dates.')] } })).toBe(true);
+    const edited = markedText('Check all the dates.');
+    expect(updateWhiteboardCard(room.right, a.id, { body: { type: 'doc', content: [empty, edited] } })).toBe(true);
+    expect(room.sync()[0]).toMatchObject({ text: 'Check all the dates.', body: { type: 'doc', content: [edited] } });
+    expect(undoWhiteboard(room.left)).toBe(true);
+    expect(room.sync()[0]).toMatchObject({ body: { type: 'doc', content: [empty, edited] } });
+  } finally { room.destroy(); }
+});

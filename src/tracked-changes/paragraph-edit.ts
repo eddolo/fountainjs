@@ -2,7 +2,7 @@ import { Selection, type EditorState, type Node, type Transaction } from '../cor
 import { ReplaceNodeStep } from '../core/transaction/replace-node-step';
 import { SplitNodeStep } from '../core/transaction/split-node-step';
 import { comparePaths, getNodeAtPath } from '../core/transaction/path';
-import { TEXT_BLOCK_JOIN_META } from '../core/transaction/text-block-boundary';
+import { JoinTextBlocksStep, TEXT_BLOCK_JOIN_META } from '../core/transaction/text-block-boundary';
 import {
   normalizeTrackedChangeList,
   resolveTrackedSuggestion,
@@ -24,6 +24,9 @@ export function paragraphEdit(transaction: Transaction): { path: readonly number
   if (transaction.steps.length === 1 && first instanceof SplitNodeStep && first.splitPath.length === 1
     && first.before.type.name === 'paragraph' && first.rightShapes[0]?.type === first.before.type) {
     return { path: first.path, join: false };
+  }
+  if (transaction.steps.length === 1 && first instanceof JoinTextBlocksStep) {
+    return { path: first.path, join: true };
   }
   const path = transaction.getMeta<readonly number[]>(TEXT_BLOCK_JOIN_META);
   const removed = second ?? first;

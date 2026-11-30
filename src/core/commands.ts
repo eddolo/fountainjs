@@ -21,7 +21,7 @@ import { ReplaceRangeStep } from './transaction/replace-range-step';
 import { SetBlockTypeStep } from './transaction/set-block-type-step';
 import { RestructureChildrenStep } from './transaction/restructure-children-step';
 import { SplitNodeStep } from './transaction/split-node-step';
-import { joinTextBlockContent, TEXT_BLOCK_JOIN_META } from './transaction/text-block-boundary';
+import { JoinTextBlocksStep, joinTextBlockContent, TEXT_BLOCK_JOIN_META } from './transaction/text-block-boundary';
 import { blockSelectionRange, selectedBlockPaths } from './block-range';
 import { nodeRangeAtPath, textPointToPosition } from './transaction/mapping';
 import { comparePaths, getNodeAtPath, getTextLeaves, getTextRangeSegments } from './transaction/path';
@@ -1359,12 +1359,11 @@ export function joinBackward(editor: Editor): boolean {
   const previous = parent.child(previousIndex);
   const current = parent.child(currentIndex);
   if (!TEXT_BLOCKS.includes(previous.type.name) || !TEXT_BLOCKS.includes(current.type.name)) return false;
-  const joined = joinTextBlockContent(previous, current);
-  const merged = previous.copy(joined.content);
   const previousPath = [...parentPath, previousIndex];
+  const join = new JoinTextBlocksStep(previousPath, previous, current);
+  const { joined } = join;
   const transaction = state.createTransaction()
-    .replaceNode(previousPath, [merged])
-    .replaceNode(currentPath, [])
+    .step(join)
     .setMeta(TEXT_BLOCK_JOIN_META, previousPath)
     .setSelection(Selection.cursor([
       ...previousPath,
@@ -1393,10 +1392,10 @@ export function joinForward(editor: Editor): boolean {
   if (blockIndex < parent.childCount - 1) {
     const next = parent.child(blockIndex + 1);
     if (!TEXT_BLOCKS.includes(block.type.name) || !TEXT_BLOCKS.includes(next.type.name)) return false;
-    const joined = joinTextBlockContent(block, next);
+    const join = new JoinTextBlocksStep(blockPath, block, next);
+    const { joined } = join;
     const transaction = state.createTransaction()
-      .replaceNode(blockPath, [block.copy(joined.content)])
-      .replaceNode([...parentPath, blockIndex + 1], [])
+      .step(join)
       .setMeta(TEXT_BLOCK_JOIN_META, blockPath)
       .setSelection(Selection.cursor([...blockPath, joined.caretIndex], joined.caretOffset));
     return editor.dispatch(transaction);

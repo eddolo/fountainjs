@@ -153,3 +153,49 @@ test('keeps an offline paragraph break and another author’s text on the same c
   await grace.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(paragraphs(ada)).toHaveText(['Check', 'the dates.']);
 });
+
+test('joins paragraphs without losing another author’s edits on either side', async ({ page }, info) => {
+  await page.goto('/whiteboard-collaboration.html');
+  const ada = page.getByRole('region', { name: 'Ada', exact: true });
+  const grace = page.getByRole('region', { name: 'Grace', exact: true });
+  const paragraphs = (peer: Locator) => peer.locator('[data-board-id="launch-note"] [data-board-text="paragraph"]');
+  const adaDraft = ada.getByRole('textbox', { name: 'Launch note' });
+  const graceDraft = grace.getByRole('textbox', { name: 'Launch note' });
+  const save = (peer: Locator) => peer.getByRole('button', { name: 'Save note' });
+
+  await adaDraft.press('Home');
+  for (let letter = 0; letter < 10; letter++) await adaDraft.press('ArrowRight');
+  await adaDraft.press('Enter');
+  await save(ada).click();
+  await expect(paragraphs(grace)).toHaveText(['Check the', 'dates.']);
+  await page.getByRole('button', { name: 'Pause sync' }).click();
+
+  await adaDraft.locator('p').last().click();
+  await adaDraft.press('Home');
+  await adaDraft.press('Backspace');
+  await expect(adaDraft.locator('p')).toHaveCount(1);
+  await save(ada).click();
+  await expect(paragraphs(ada)).toHaveText(['Check the dates.']);
+
+  await graceDraft.locator('p').first().click();
+  await graceDraft.press('Home');
+  for (let letter = 0; letter < 6; letter++) await graceDraft.press('ArrowRight');
+  await page.keyboard.insertText('all ');
+  await graceDraft.locator('p').last().click();
+  await graceDraft.press('Home');
+  await page.keyboard.insertText('launch ');
+  await save(grace).click();
+  await expect(paragraphs(grace)).toHaveText(['Check all the', 'launch dates.']);
+
+  await page.getByRole('button', { name: 'Resume sync' }).click();
+  for (const peer of [ada, grace]) {
+    await expect(paragraphs(peer)).toHaveText(['Check all the launch dates.']);
+  }
+  await ada.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(paragraphs(grace)).toHaveText(['Check all the', 'launch dates.']);
+  await page.screenshot({ path: info.outputPath('join-undone-peer-typing-kept.png'), fullPage: true });
+  await ada.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(paragraphs(grace)).toHaveText(['Check all the launch dates.']);
+  await grace.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(paragraphs(ada)).toHaveText(['Check the dates.']);
+});

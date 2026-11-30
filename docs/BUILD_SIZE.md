@@ -457,3 +457,9 @@ Paragraph splits on shared whiteboards add 766 B ESM and 637 B CommonJS
 to the aggregate build. The aggregate allowances increase by 0.75 KiB and
 0.625 KiB. Standard editor startup remains 176,362 B gzip. With all six
 optional entries registered on demand, startup measures 183,139 B gzip.
+
+Identity-preserving paragraph joins in the core editor and whiteboard add
+1,521 B ESM and 1,355 B CommonJS to the aggregate build. The aggregate
+allowances increase by 1.5 KiB and 1.3125 KiB. Standard editor startup
+measures 176,532 B gzip, up 170 B. With all six optional entries registered
+on demand, startup measures 182,522 B gzip.

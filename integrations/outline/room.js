@@ -3,6 +3,7 @@ import { AddMarkRangeStep, AddMarkStep, NodeSelection, RemoveMarkRangeStep, Remo
   ReplaceNodeStep, ReplaceRangeStep, ReplaceStep, ReplaceTextRangeStep, ReplaceTextStep, Selection, SetNodeAttrsStep, resolveDocumentPoint,
   textPointToPosition } from '../../src/core';
 import { SplitNodeStep } from '../../src/core/transaction/split-node-step';
+import { JoinTextBlocksStep } from '../../src/core/transaction/text-block-boundary';
 import { ReplaceDocumentStep } from '../../src/core/transaction/replace-document-step';
 import { SetBlockTypeStep } from '../../src/core/transaction/set-block-type-step';
 import { RestructureChildrenStep } from '../../src/core/transaction/restructure-children-step';
@@ -377,14 +378,11 @@ function prepareSplit(fragment, before, after, step, commentKeys) {
   };
 }
 
-function prepareJoin(fragment, before, first, second, commentKeys) {
-  const parentPath = first.path.slice(0, -1);
-  const index = first.path.at(-1);
-  if (!same(second.path, [...parentPath, index + 1]) || first.content.length !== 1 || second.content.length !== 0)
-    throw new TypeError('Only adjacent Outline text blocks can be joined');
-  const source = modelAt(before, first.path);
-  const removed = modelAt(before, second.path);
-  const result = first.content[0];
+function prepareJoin(fragment, before, path, result, commentKeys) {
+  const parentPath = path.slice(0, -1);
+  const index = path.at(-1);
+  const source = modelAt(before, path);
+  const removed = modelAt(before, [...parentPath, index + 1]);
   const inList = listItem(source) && removed.type === source.type;
   const blockIndex = inList ? source.content.findLastIndex(textBlock) : 0;
   const left = inList ? source.content[blockIndex] : source;
@@ -688,6 +686,8 @@ export function prepareOutlineTransaction(room, transaction) {
   }
   else if (transaction.steps.length === 1 && first instanceof SplitNodeStep)
     apply = prepareSplit(fragment, before, transaction.doc, first, commentKeys);
+  else if (transaction.steps.length === 1 && first instanceof JoinTextBlocksStep)
+    apply = prepareJoin(fragment, before, first.path, modelAt(transaction.doc, first.path), commentKeys);
   else if (first instanceof RestructureChildrenStep
     && [...first.before, ...first.content].some(node => listNode(node) || ['outline_notice', 'outline_toggle'].includes(node.type.name))
     && transaction.steps.slice(1).every(step => {
@@ -707,8 +707,10 @@ export function prepareOutlineTransaction(room, transaction) {
       && transaction.steps.every(step => step instanceof SplitNodeStep || step instanceof ReplaceTextStep
         || step instanceof ReplaceTextRangeStep || step instanceof ReplaceRangeStep)))
     apply = preparePaste(fragment, transaction, commentKeys);
-  else if (transaction.steps.length === 2 && first instanceof ReplaceNodeStep && second instanceof ReplaceNodeStep)
-    apply = prepareJoin(fragment, before, first, second, commentKeys);
+  else if (transaction.steps.length === 2 && first instanceof ReplaceNodeStep && second instanceof ReplaceNodeStep
+    && first.content.length === 1 && second.content.length === 0
+    && same(second.path, [...first.path.slice(0, -1), first.path.at(-1) + 1]))
+    apply = prepareJoin(fragment, before, first.path, first.content[0], commentKeys);
   else throw new TypeError('The Outline room writer cannot preserve this transaction');
   return origin => room.transact(apply, origin);
 }

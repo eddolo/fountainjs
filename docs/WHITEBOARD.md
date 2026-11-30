@@ -93,6 +93,11 @@ Ada's note. Add “launch” before “dates” in Grace's note. Save both and r
 The new text appears in the second paragraph. Ada can undo the break while
 keeping Grace's text.
 
+To check joining, start with two saved paragraphs, pause sync and press
+Backspace at the start of Ada's second paragraph. Edit both paragraphs in
+Grace's note, then save both and resume. The merged paragraph keeps both
+edits. Ada can undo the join to restore the break.
+
 ```ts
 import { createWhiteboard, exportWhiteboardJSON, parseWhiteboard } from 'fountainjs-editor/whiteboard';
 import { YjsCollaborationAdapter } from 'fountainjs-editor/yjs';
@@ -121,12 +126,12 @@ and make the connector visible again.
 
 Use a card's structured `body` for concurrent text edits. The verified merge
 preserves separate text edits, a formatting change alongside another
-author's typing, and a single paragraph split alongside another author's
-typing. Save text, formatting, and paragraph splits as separate edits to
-preserve their granular operations. Plain labels use a single attribute.
-Concurrent joins, combined structural edits in one save, duplicate IDs
-supplied by a host, and merges that exceed board quotas require separate
-qualification.
+author's typing, and a single paragraph split or join alongside another
+author's typing. Save text, formatting, and paragraph boundary changes
+as separate edits to preserve their granular operations. Plain labels
+use a single attribute. Multiple structural edits in one snapshot,
+duplicate IDs supplied by a host, and merges that exceed board quotas
+require separate qualification.
 
 ## Drawing
 
