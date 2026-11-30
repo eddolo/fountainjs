@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { expect, test } from 'vitest';
-import { CoreExtension, HistoryExtension, HTMLExporter, HTMLImporter, NodeSelection, RangeSelection, Schema,
+import { CoreExtension, EditorState, HistoryExtension, HTMLExporter, HTMLImporter, NodeSelection, RangeSelection, Schema,
   composeExtensions, createEditor, redo, textPointToPosition, undo, type NodeJSON } from '../src';
 import { ServerHTMLImporter } from '../src/html/server';
-import { insertTemplateField, resolveTemplateFields, TemplateFieldExtension } from '../src/template-fields';
+import { createTemplateSlotProtection, createTemplateSlotValidator, fillTemplateSlots, insertTemplateField,
+  insertTemplateSlot, resolveTemplateFields, TemplateFieldExtension } from '../src/template-fields';
 
 const kit = composeExtensions([CoreExtension, HistoryExtension, TemplateFieldExtension, {
   name: 'incident-caption',
@@ -73,4 +74,55 @@ test('retains author fields in browser and server HTML and escapes resolved text
   const resolved = HTMLExporter.export(resolveTemplateFields(author, () => '<code>Owner</code>'));
   expect(resolved).toContain('&lt;code&gt;Owner&lt;/code&gt;');
   expect(resolved).not.toContain('data-template-field');
+});
+
+test('authors and fills named block slots with atomic history and HTML round trips', () => {
+  const editor = createEditor({ schema: kit.schema, plugins: kit.plugins });
+  const { schema } = editor.state;
+  const paragraph = (text: string) => schema.node('paragraph', {}, [schema.text(text)]);
+  expect(insertTemplateSlot(editor, 'notes', [paragraph('Original notes')])).toBe(true);
+  expect(insertTemplateSlot(editor, 'notes')).toBe(false);
+  expect(insertTemplateSlot(editor, 'follow_up')).toBe(true);
+  const original = editor.state.doc;
+  expect(fillTemplateSlots(editor, new Map([['notes', [paragraph('New notes')]], ['absent', [paragraph('Extra')]]]))).toBe(false);
+  expect(editor.state.doc).toBe(original);
+  const caption = schema.node('incident_caption', { id: 'summary-1' }, [schema.text('Mitigation held', [schema.mark('strong')])]);
+  expect(fillTemplateSlots(editor, new Map([['notes', [paragraph('New notes'), caption]], ['follow_up', [paragraph('Next shift')]]]))).toBe(true);
+  const updated = editor.state.doc;
+  expect(updated.child(1).child(1)).toBe(caption);
+  expect(updated.child(2).textContent).toBe('Next shift');
+  expect(undo(editor)).toBe(true);
+  expect(editor.state.doc.eq(original)).toBe(true);
+  expect(redo(editor)).toBe(true);
+  expect(editor.state.doc.eq(updated)).toBe(true);
+  const html = HTMLExporter.export(original);
+  expect(new ServerHTMLImporter().parse(html, schema).eq(original)).toBe(true);
+  expect(HTMLImporter.parse(html, schema).eq(original)).toBe(true);
+  editor.destroy();
+});
+
+test('protects issued structure during local editing and validates independently decoded responses', () => {
+  const schema = new Schema(kit.schema);
+  const p = (text: string) => schema.node('paragraph', {}, [schema.text(text)]);
+  const slot = (key: string, text: string) => schema.node('template_slot', { key }, [p(text)]);
+  const template = schema.node('doc', {}, [p('Fixed instructions'), slot('notes', 'Draft'), slot('approval', 'Locked'), p('Fixed footer')]);
+  expect(() => createTemplateSlotValidator(template, ['unknown'])).toThrow('Unknown editable template slot');
+  expect(() => createTemplateSlotValidator(template.copy([...template.content, slot('notes', 'Duplicate')]))).toThrow('unique keys');
+  const accepts = createTemplateSlotValidator(template, ['notes']);
+  const editor = createEditor({ schema: kit.schema, state: EditorState.create({ schema, doc: template,
+    plugins: [...kit.plugins, createTemplateSlotProtection(template, ['notes'])] }) });
+  expect(editor.dispatch(editor.createTransaction().insertText([0, 0], 0, 'Forbidden'))).toBe(false);
+  expect(editor.dispatch(editor.createTransaction().setSelection(new NodeSelection(template, [0])))).toBe(true);
+  expect(fillTemplateSlots(editor, new Map([['notes', [p('New notes')]], ['approval', [p('Override')]]]))).toBe(false);
+  expect(editor.state.doc).toBe(template);
+  expect(editor.dispatch(editor.createTransaction().insertText([1, 0, 0], 5, ' complete'))).toBe(true);
+  const response = schema.nodeFromJSON(editor.getJSON());
+  expect(accepts(response)).toBe(true);
+  expect(response.child(1).textContent).toBe('Draft complete');
+  expect(accepts(response.copy([response.child(1), response.child(0), ...response.content.slice(2)]))).toBe(false);
+  expect(accepts(response.copy([response.child(0), response.child(1).withAttrs({ key: 'new_key' }), ...response.content.slice(2)]))).toBe(false);
+  expect(accepts(response.copy([response.child(0), response.child(1).copy([slot('nested', 'Invalid')]), ...response.content.slice(2)]))).toBe(false);
+  expect(undo(editor)).toBe(true);
+  expect(editor.state.doc.eq(template)).toBe(true);
+  editor.destroy();
 });

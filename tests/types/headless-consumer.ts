@@ -16,7 +16,7 @@ import {
   type SchemaSpec,
 } from 'fountainjs-editor/core';
 import { createAIDocumentToolbox } from 'fountainjs-editor/ai/document-tools';
-import { insertTemplateField, resolveTemplateFields, TemplateFieldExtension } from 'fountainjs-editor/template-fields';
+import { createTemplateSlotValidator, insertTemplateField, insertTemplateSlot, resolveTemplateFields, TemplateFieldExtension } from 'fountainjs-editor/template-fields';
 import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { createHTMLSourceEOFExtension, createHTMLSourceEmptyBodyExtension, createInertHTMLAnchorExtension, createInertHTMLInlineExtension, createInertHTMLRawTextExtension } from 'fountainjs-editor/html/inert';
 import { ServerHTMLImporter } from 'fountainjs-editor/html/server';
@@ -102,4 +102,8 @@ const importedWord = importDOCX(word.bytes, schema, { maxArchiveBytes: 1_000_000
 void importedWord.report;
 insertTemplateField(editor, 'owner');
 HTMLExporter.export(resolveTemplateFields(editor.state.doc, () => 'Ada'));
+insertTemplateSlot(editor, 'notes');
+const acceptsResponse = createTemplateSlotValidator(editor.state.doc, ['notes']);
+const unchangedTemplateAccepted: boolean = acceptsResponse(editor.state.doc);
+void unchangedTemplateAccepted;
 editor.destroy();

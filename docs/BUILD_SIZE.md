@@ -356,3 +356,9 @@ Adding the separate template fields entry increased installed runtime code by
 2,606 B ESM and 2,617 B CommonJS. The aggregate allowances increased by 2.625
 KiB each. In the package smoke test, the editor without optional entries
 measured 176,231 B of initial JavaScript gzip, the same as its preceding build.
+
+Editable block slots add 2,201 B ESM and 2,067 B CommonJS to the optional
+entry. Repairing rejected native composition adds 530 B ESM and 345 B CommonJS
+to the shared view build. The default editor's initial JavaScript measures
+176,325 B gzip, up 94 B. The package check verifies that the block slot code
+stays out of that initial load.

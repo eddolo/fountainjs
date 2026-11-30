@@ -25,6 +25,7 @@ import {
   addTableRow,
   composeExtensions,
   createEditor,
+  createHistoryPlugin,
   deleteTable,
   deleteTableColumn,
   deleteTableRow,
@@ -68,7 +69,7 @@ import { createReactWidgetExtension, type ReactWidgetProps } from 'fountainjs-ed
 import { StableNodeIdsExtension } from 'fountainjs-editor/node-ids';
 import { defineWidget, insertWidget } from 'fountainjs-editor/widgets';
 import { createDOMWidgetExtension } from 'fountainjs-editor/widgets/dom';
-import { insertTemplateField, resolveTemplateFields, TemplateFieldExtension } from 'fountainjs-editor/template-fields';
+import { createTemplateSlotProtection, insertTemplateField, insertTemplateSlot, resolveTemplateFields, TemplateFieldExtension } from 'fountainjs-editor/template-fields';
 import { demoDefinitions, getDemo, type DemoDefinition } from './demo-definitions';
 import { SiteHeader } from './SiteHeader';
 
@@ -116,7 +117,9 @@ const demoStatusWidget = defineWidget({
   keyPolicy: { Tab: 'allow' },
   toText: (node) => `${String(node.attrs.label)}: ${String(node.attrs.status)} · ${String(node.attrs.severity)} · Owner: ${String(node.attrs.owner || 'Unassigned')}`,
 });
+const handoffRespondents = new WeakSet<Editor>();
 const demoStatusExtension = createDOMWidgetExtension(demoStatusWidget, (context) => {
+  const respondent = handoffRespondents.has(context.controller.editor);
   const ownerDocument = context.dom.ownerDocument;
   const summary = ownerDocument.createElement('div');
   summary.className = 'demo-status-summary';
@@ -166,12 +169,13 @@ const demoStatusExtension = createDOMWidgetExtension(demoStatusWidget, (context)
     done,
   );
   context.controls.append(summary, form);
-  let editing = context.selected && context.editable;
+  let editing = context.selected && context.editable && !respondent;
   let closedWhileSelected = false;
   let wasSelected = context.selected;
   let latestAttributes = context.attributes;
   let latestEditable = context.editable;
   const render = (attributes: Readonly<Record<string, unknown>>, selected: boolean, editable: boolean) => {
+    editable = editable && !respondent;
     if (!selected) {
       editing = false;
       closedWhileSelected = false;
@@ -369,6 +373,7 @@ function DemoControls({ editor }: { editor: Editor | null }) {
     <button disabled={!editor} onClick={() => editor && insertList(editor, 'task', ['A new task'])}>+ Task</button>
     {editor?.state.schema.nodes.status_panel && <button title="Insert a new portable incident-status block after the current selection" onClick={() => insertWidget(editor, demoStatusWidget)}>+ Incident status</button>}
     {editor?.state.schema.nodes.template_field && <button title="Place the caret in a paragraph to insert a reference to the incident owner" onClick={() => insertTemplateField(editor, 'incident_owner')}>Insert owner field</button>}
+    {editor?.state.schema.nodes.template_slot && <button onClick={() => insertTemplateSlot(editor, 'follow_up')}>Insert follow-up slot</button>}
     <label className="demo-table-control"><span>Table</span><input aria-label="Table rows" type="number" min="1" max="50" value={tableRows} onChange={(event) => setTableRows(event.target.value)} /><b>×</b><input aria-label="Table columns" type="number" min="1" max="20" value={tableColumns} onChange={(event) => setTableColumns(event.target.value)} /></label>
     <button disabled={!editor} onClick={() => editor && insertTable(editor, { rows: Number(tableRows), columns: Number(tableColumns), headerRow: true })}>+ Table</button>
     {editor?.state.schema.nodes.math_block && <div className="demo-math-control" role="group" aria-label="LaTeX controls">
@@ -412,10 +417,14 @@ function ReactRuntime({ demo }: { demo: DemoDefinition }) {
 function DOMRuntime({ demo }: { demo: DemoDefinition }) {
   const mount = useRef<HTMLDivElement>(null);
   const readerMount = useRef<HTMLDivElement>(null);
+  const responseMount = useRef<HTMLDivElement>(null);
+  const responseView = useRef<{ editor: Editor; view: EditorView } | null>(null);
   const leanMount = useRef<HTMLDivElement>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [currentDocument, setCurrentDocument] = useState<Node>();
-  const [showReader, setShowReader] = useState(false);
+  const [responseDocument, setResponseDocument] = useState<Node>();
+  const [responseError, setResponseError] = useState('');
+  const [mode, setMode] = useState<'author' | 'respondent' | 'reader'>('author');
   const hasReader = demo.slug === 'plain-dom-notes';
 
   useEffect(() => {
@@ -428,6 +437,9 @@ function DOMRuntime({ demo }: { demo: DemoDefinition }) {
     const unsubscribe = nextEditor.subscribe((state) => setCurrentDocument(state.doc));
     setEditor(nextEditor);
     setCurrentDocument(nextEditor.state.doc);
+    setResponseDocument(undefined);
+    setResponseError('');
+    setMode('author');
     const leanController = demo.slug === 'go-docs-service'
       ? (kit.services.lean as LeanService).createController(nextEditor)
       : undefined;
@@ -437,6 +449,9 @@ function DOMRuntime({ demo }: { demo: DemoDefinition }) {
     return () => {
       leanInfo?.destroy();
       void leanController?.dispose();
+      responseView.current?.view.destroy();
+      responseView.current?.editor.destroy();
+      responseView.current = null;
       unsubscribe();
       view.destroy();
       nextEditor.destroy();
@@ -445,32 +460,58 @@ function DOMRuntime({ demo }: { demo: DemoDefinition }) {
   }, [demo]);
 
   useEffect(() => {
-    if (!hasReader || !showReader || !readerMount.current || !currentDocument) return;
-    const status = currentDocument.content.find((node) => node.type.name === 'status_panel');
-    const content = resolveTemplateFields(currentDocument,
+    if (!editor || mode !== 'respondent' || responseView.current || !responseMount.current) return;
+    const { doc: template, schema } = editor.state;
+    let protection;
+    try { protection = createTemplateSlotProtection(template); }
+    catch (error) {
+      setResponseError(error instanceof Error ? error.message : 'Could not open this template.');
+      return;
+    }
+    const respondent = createEditor({ schema: schema.spec, state: EditorState.create({
+      schema, doc: template, plugins: [createHistoryPlugin(), protection],
+    }), onUpdate: ({ doc }) => setResponseDocument(doc) });
+    handoffRespondents.add(respondent);
+    setResponseDocument(template);
+    setResponseError('');
+    const view = new EditorView(responseMount.current, respondent, { ariaLabel: 'Fill incident handoff' });
+    responseView.current = { editor: respondent, view };
+  }, [editor, mode]);
+
+  const shownDocument = mode === 'author' ? currentDocument : responseDocument ?? currentDocument;
+
+  useEffect(() => {
+    if (mode !== 'reader' || !readerMount.current || !shownDocument) return;
+    const status = shownDocument.content.find((node) => node.type.name === 'status_panel');
+    const content = resolveTemplateFields(shownDocument,
       (key) => key === 'incident_owner' ? String(status?.attrs.owner || 'Unassigned') : undefined,
       { keepUnresolved: true });
-    const schema = currentDocument.type.schema;
+    const schema = shownDocument.type.schema;
     const reader = createEditor({ schema: schema.spec, state: EditorState.create({ schema, doc: content }), editable: false });
     const view = new EditorView(readerMount.current, reader, { ariaLabel: 'Incident handoff preview' });
     return () => { view.destroy(); reader.destroy(); };
-  }, [currentDocument, hasReader, showReader]);
+  }, [mode, shownDocument]);
 
   return <div className="demo-workspace">
     <section className="demo-surface">
       <div className="surface-label">
-        <span>{showReader ? 'READER PREVIEW' : `LIVE ${demo.surface.toUpperCase()}`}</span>
-        <i>{showReader ? 'The current handoff with resolved fields.' : 'No React editor components are used inside this mount.'}</i>
+        <span>{mode === 'reader' ? 'READER PREVIEW' : mode === 'respondent' ? 'RESPONDENT' : `LIVE ${demo.surface.toUpperCase()}`}</span>
+        <i>{mode === 'reader' ? 'The current handoff with resolved fields.' : mode === 'respondent'
+          ? 'Fill the outlined sections. The template instructions and status are fixed.'
+          : 'No React editor components are used inside this mount.'}</i>
       </div>
       {hasReader && <div className="demo-controls" role="group" aria-label="Incident handoff view">
-        <button type="button" aria-pressed={!showReader} onClick={() => setShowReader(false)}>Edit handoff</button>
-        <button type="button" aria-pressed={showReader} onClick={() => setShowReader(true)}>Reader preview</button>
+        <button type="button" aria-pressed={mode === 'author'} onClick={() => setMode('author')}>Edit handoff</button>
+        <button type="button" aria-pressed={mode === 'respondent'} onClick={() => setMode('respondent')}>Fill handoff</button>
+        <button type="button" aria-pressed={mode === 'reader'} onClick={() => setMode('reader')}>Reader preview</button>
       </div>}
-      <div hidden={showReader}><DemoControls editor={editor} /><div className="bare-editor" ref={mount} /></div>
-      {showReader && <div className="bare-editor" ref={readerMount} />}
+      <div hidden={mode !== 'author'}><DemoControls editor={editor} /><div className="bare-editor" ref={mount} /></div>
+      {mode === 'respondent' && responseError && <p role="alert">{responseError}</p>}
+      {hasReader && <div hidden={mode !== 'respondent'}><div className="bare-editor" ref={responseMount} /></div>}
+      {mode === 'reader' && <div className="bare-editor handoff-reader" ref={readerMount} />}
       {demo.slug === 'go-docs-service' && <div className="lean-demo-info" ref={leanMount} />}
     </section>
-    <OutputPanel document={currentDocument} />
+    <OutputPanel document={shownDocument} />
   </div>;
 }
 

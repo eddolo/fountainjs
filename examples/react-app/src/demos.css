@@ -135,6 +135,7 @@
 .demo-controls button:hover:not(:disabled) { color: white; background: var(--demo-accent-ink); }
 .demo-controls button[aria-pressed="true"] { color: white; background: var(--demo-accent-ink); border-color: var(--demo-accent-ink); }
 .bare-editor [data-template-field] { background: #e5f2eb; color: #124e40; border-radius: .25em; padding: .05em .25em; }
+.bare-editor:not(.handoff-reader) [data-template-slot] { padding: .65rem 1rem; border: 1px solid #679b83; border-radius: .5rem; background: #f2faf5; }
 .demo-controls button.is-danger:not(:disabled) { color: #a22542; border-color: #e6a9b6; }
 .demo-controls button.is-danger:hover:not(:disabled) { color: white; background: #a22542; border-color: #a22542; }
 .demo-controls button:disabled { opacity: .42; cursor: not-allowed; }

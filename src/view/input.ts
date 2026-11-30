@@ -158,6 +158,7 @@ export interface InputManagerOptions {
   maxInlineImageBytes?: number;
   onError?: (error: unknown) => void;
   shouldStopEvent?: (event: Event) => boolean;
+  restoreRejectedComposition?: () => void;
   blockHandles?: BlockHandleManager;
   dropCursor?: DropCursorManager;
   /** Mounts any virtualized selection content before the native clipboard reads it. */
@@ -896,12 +897,7 @@ export class InputManager {
     let selection = this.compositionSelection;
     if (!this.editor.editable || this.compositionHandled || !selection || !data) return false;
     if (selection.kind !== 'text') {
-      const inserted = this.runGroupedInput('composition', () => insertText(this.editor, data));
-      if (inserted) {
-        this.compositionHandled = true;
-        this.compositionSelection = undefined;
-      }
-      return inserted;
+      return this.finishComposition(this.runGroupedInput('composition', () => insertText(this.editor, data)));
     }
     const { state } = this.editor;
     selection = textReplacementSelection(state.doc, selection);
@@ -924,10 +920,14 @@ export class InputManager {
     setHistoryGroup(transaction, 'composition');
     if (selection.isCollapsed) transaction.setStoredMarks(state.storedMarks);
     transaction.setSelection(Selection.cursor(landingPath, landingOffset));
-    this.editor.dispatch(transaction);
+    return this.finishComposition(this.editor.dispatch(transaction));
+  }
+
+  private finishComposition(accepted: boolean): boolean {
     this.compositionHandled = true;
     this.compositionSelection = undefined;
-    return true;
+    if (!accepted) this.options.restoreRejectedComposition?.();
+    return accepted;
   }
 
   private runGroupedInput(group: string, command: () => boolean): boolean {

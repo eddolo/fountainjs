@@ -208,6 +208,7 @@ export class EditorView {
       maxInlineImageBytes: options.maxInlineImageBytes,
       onError: options.onError,
       shouldStopEvent: this.shouldStopNodeViewEvent,
+      restoreRejectedComposition: this.restoreRejectedComposition,
       blockHandles: this.blockHandles,
       dropCursor: this.dropCursor,
       prepareClipboard: this.prepareVirtualClipboard,
@@ -1034,6 +1035,18 @@ export class EditorView {
     if (!entry?.nodeView.stopEvent) return false;
     try { return entry.nodeView.stopEvent(event); }
     catch { return true; }
+  };
+
+  private restoreRejectedComposition = (): void => {
+    const snapshot = this.editor.state.doc;
+    queueMicrotask(() => {
+      if (this.destroyed || this.input.composing || this.editor.state.doc !== snapshot) return;
+      const ownsSelection = this.selections.ownsDOMSelection() || this.dom === this.dom.ownerDocument.activeElement;
+      // Native IME can change the DOM before a transaction filter refuses it.
+      this.render(snapshot, this.decorations, undefined, false, false, this.editor.editable);
+      this.syncNodeViewSelection(this.editor.state.selection);
+      this.selections.sync(this.editor.state.selection, ownsSelection);
+    });
   };
 
   private onMutations = (mutations: MutationRecord[]): void => {

@@ -119,8 +119,8 @@ const limits = Object.freeze({
   'HTML5 entity decoder CommonJS': 41 * kibibyte,
   'dist/document-utilities.js': 36 * kibibyte,
   'dist/document-utilities.cjs': 30 * kibibyte,
-  'dist/template-fields.js': 2.625 * kibibyte,
-  'dist/template-fields.cjs': 2.625 * kibibyte,
+  'dist/template-fields.js': 4.8125 * kibibyte,
+  'dist/template-fields.cjs': 4.625 * kibibyte,
   // The complete Unicode catalogue is isolated from every runtime entry and
   // compresses to roughly 31 KiB over the network.
   'dist/emoji-data.js': 340 * kibibyte,
@@ -669,7 +669,8 @@ const limits = Object.freeze({
   // Room-relative inline comment recovery adds about 1.5 KiB.
   // Atomic upgrades of existing inline ranges measure 1860.310 KiB.
   // The separate template-fields entry adds 2,606 ESM bytes.
-  'all ESM runtime code': 1863 * kibibyte,
+  // Block slot validation adds 2,201 bytes and rejected composition repair adds 530 bytes.
+  'all ESM runtime code': 1865.625 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -852,7 +853,8 @@ const limits = Object.freeze({
   // Room-relative inline comment recovery adds about 1.3 KiB.
   // Atomic upgrades of existing inline ranges measure 1631.103 KiB.
   // The separate template-fields entry adds 2,617 CommonJS bytes.
-  'all CommonJS runtime code': 1633.75 * kibibyte,
+  // Block slot validation adds 2,067 bytes and rejected composition repair adds 345 bytes.
+  'all CommonJS runtime code': 1636.125 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

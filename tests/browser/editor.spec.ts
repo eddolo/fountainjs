@@ -6552,6 +6552,39 @@ test('runs the public plain-DOM first-class widget demo', async ({ page }, info)
   expect(errors).toEqual([]);
 });
 
+test('fills a protected incident handoff without changing the issued template', async ({ page }, info) => {
+  await page.goto('/demos/plain-dom-notes.html');
+  const authorNotes = page.locator('.bare-editor [data-template-slot="handoff_notes"]');
+  await expect(authorNotes).toContainText('Summarize the latest checks.');
+  await page.getByRole('button', { name: 'Fill handoff', exact: true }).click();
+  const response = page.getByRole('textbox', { name: 'Fill incident handoff' });
+  const notes = response.locator('[data-template-slot="handoff_notes"]');
+  await expect(response.getByRole('button', { name: 'Edit attributes' })).toHaveCount(0);
+  const fixed = response.getByText('The incoming shift checks', { exact: false });
+  const instruction = await fixed.textContent();
+  await fixed.click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Unapproved change.');
+  await expect(page.getByRole('region', { name: 'Document output' })).not.toContainText('Unapproved change.');
+  await expect(fixed).toHaveText(instruction!);
+  await notes.getByText('Summarize the latest checks.').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('Alerts cleared after the rollback.');
+  await expect(notes.locator('p')).toHaveText(['Summarize the latest checks.', 'Alerts cleared after the rollback.']);
+  await expect(page.getByRole('region', { name: 'Document output' })).toContainText('Alerts cleared after the rollback.');
+  await notes.screenshot({ path: info.outputPath('response-slot.png') });
+  await page.getByRole('button', { name: 'Edit handoff', exact: true }).click();
+  await expect(authorNotes.filter({ visible: true })).not.toContainText('Alerts cleared after the rollback.');
+  await page.getByRole('button', { name: 'Reader preview', exact: true }).click();
+  const reader = page.getByRole('textbox', { name: 'Incident handoff preview' });
+  await expect(reader).toContainText('Alerts cleared after the rollback.');
+  await expect(reader).toHaveAttribute('aria-readonly', 'true');
+  await reader.screenshot({ path: info.outputPath('completed-handoff.png') });
+  await page.getByRole('button', { name: 'Fill handoff', exact: true }).click();
+  await expect(notes).toContainText('Alerts cleared after the rollback.');
+});
+
 test('runs the public React first-class widget demo without losing control focus', async ({ page }) => {
   const errors: string[] = [];
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });

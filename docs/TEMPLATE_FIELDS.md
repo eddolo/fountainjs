@@ -47,3 +47,40 @@ The [plain DOM incident handoff](https://eddolo.github.io/fountainjs/demos/plain
 shows the author and reader views. The [standalone template workspace](../examples/starters/templates/README.md)
 adds respondent access, drafts, validation and submission on top of the
 same portable `template_field` JSON shape.
+
+## Edit block slots in an issued template
+
+`insertTemplateSlot(editor, 'handoff_notes')` adds a named block container.
+Its content can include paragraphs, lists, tables, and custom blocks supported
+by the schema. Each slot needs a unique key. Slots can live in ordinary
+containers and their bodies cannot contain another slot. JSON and supported
+HTML preserve the key and body.
+
+Create the respondent editor from the issued snapshot and add
+`createTemplateSlotProtection(template, ['handoff_notes'])` to its plugins.
+Pass the same list of allowed keys to the server validator for that invitation.
+Omit the list to allow every slot in the issued template. Selection, copying,
+editing allowed bodies, and in-slot undo are available to the respondent.
+
+```ts
+import {
+  createTemplateSlotValidator, fillTemplateSlots,
+} from 'fountainjs-editor/template-fields'
+
+const acceptsResponse = createTemplateSlotValidator(issuedTemplate, ['handoff_notes'])
+const submitted = issuedTemplate.type.schema.nodeFromJSON(responseJSON)
+if (!acceptsResponse(submitted)) throw new Error('The response changed the issued template.')
+
+const { schema } = respondentEditor.state
+fillTemplateSlots(respondentEditor, new Map([
+  ['handoff_notes', [schema.node('paragraph', {}, [schema.text('Alerts cleared.')])]],
+]))
+```
+
+`fillTemplateSlots` applies all replacements in one undoable transaction. An
+unknown key, nested slot, invalid body, or protected change rejects the batch.
+To clear a slot, fill it with one empty paragraph. The protection also rejects
+changes to slot keys, their order and surrounding instructions. Server-side
+validation uses the same schema and an issued snapshot selected by the host
+after authorizing the respondent. The editor demo keeps the response separate
+from the author's editable template and uses the response in the reader view.
