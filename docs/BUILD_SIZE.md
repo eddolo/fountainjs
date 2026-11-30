@@ -430,3 +430,13 @@ inventory. The board DOM and aggregate limits rise to cover that optional
 code. The editor-only startup measurement stays at 176,362 B gzip.
 With all six optional entries registered dynamically, startup measures
 180,845 B gzip.
+
+The frozen build at `12bd48b2f6c5` reproduced those startup numbers in the
+package smoke test. A separate comparison using the same Vite fixture with a
+CSS import on published beta.5 and the frozen build measured 172,209 B and
+176,390 B of initial JavaScript gzip (+2.43%). Installed ESM runtime code grew
+from 1,728,749 B to 1,944,456 B (+12.48%) under the aggregate budget's counting
+rules. DOCX, ODT, EPUB, template fields, and both whiteboard entries stay
+outside the standard editor's static dependency graph. Existing aggregate
+limits passed with 1,016 B of ESM headroom and 1,087 B of CommonJS headroom.
+The main stylesheet had 133 B of headroom.

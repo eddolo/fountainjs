@@ -2355,6 +2355,19 @@ Writer and EPUB session passed in each desktop engine.
 [Keyboard posting and native exports](../tests/browser/docx-research-workflow.spec.ts) ·
 [Build size](BUILD_SIZE.md#optional-publishing-adapters-in-a-browser-application)
 
+The frozen `12bd48b2f6c5` package and production-bundled site passed 100
+Playwright cases in Chromium, Firefox and WebKit. The run includes 18 scoped
+axe and interaction states for comment creation, formatted replies, and
+editing at desktop and touch-emulated widths. The mixed-format journey
+preserved independent editing history and reopened exports for DOCX, ODT
+and EPUB in each engine. The package checks also verified adapter isolation
+and independent DOCX interoperability. The unit sweep passed 7,642 of 7,643
+cases on its first run. The retained collaboration epoch check timed out
+waiting for its state transition, then passed with all 35 cases in its file
+on a separate run. Screen-reader and physical-device results remain open.
+[Mixed-format journey](../tests/browser/conversion-mixed-formats.spec.ts) ·
+[Cumulative build measurements](BUILD_SIZE.md#optional-whiteboard)
+
 Current audit status: the recorded 585-case desktop matrix finished with 568
 passes, 15 explicit capability skips and two failures: Firefox's comment-reader
 capture and WebKit's initial JSON-pane read before editor initialization (not
