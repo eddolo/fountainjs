@@ -38,6 +38,9 @@
       "document-utilities": [
         "dist/document-utilities.d.ts"
       ],
+      "template-fields": [
+        "dist/template-fields/index.d.ts"
+      ],
       "emoji-data": [
         "dist/emoji-data.d.ts"
       ],
@@ -265,6 +268,16 @@
       "require": {
         "types": "./dist/odt/index.d.cts",
         "default": "./dist/odt.cjs"
+      }
+    },
+    "./template-fields": {
+      "import": {
+        "types": "./dist/template-fields/index.d.ts",
+        "default": "./dist/template-fields.js"
+      },
+      "require": {
+        "types": "./dist/template-fields/index.d.cts",
+        "default": "./dist/template-fields.cjs"
       }
     },
     "./document-utilities": {

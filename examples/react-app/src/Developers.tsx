@@ -717,6 +717,7 @@ function Developers() {
                 <h3>Document templates</h3>
                 <p>Create a template, invite a respondent and review their completed document. The Node 24.12+ starter uses local SQLite and supports host-registered validation and computed text.</p>
                 <StarterDownload kind="templates" label="Download template workspace" />
+                <a href="./demos/plain-dom-notes.html">Try inline fields in an incident handoff →</a>
                 <a href="https://github.com/eddolo/fountainjs/tree/master/examples/starters/templates">Author and respondent guide ↗</a>
               </article>
             </div>

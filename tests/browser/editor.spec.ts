@@ -6491,7 +6491,7 @@ test('exposes and explicitly cleans invisible text in the public playground', as
   await expect(inspector).toContainText('Literal input is active');
 });
 
-test('runs the public plain-DOM first-class widget demo', async ({ page }) => {
+test('runs the public plain-DOM first-class widget demo', async ({ page }, info) => {
   const errors: string[] = [];
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
   page.on('pageerror', (error) => errors.push(error.message));
@@ -6529,12 +6529,26 @@ test('runs the public plain-DOM first-class widget demo', async ({ page }) => {
   await expect(page.locator('.demo-output pre')).toContainText('"label": "Customer impact"');
   await expect(page.locator('.demo-output pre')).toContainText('"severity": "SEV-1"');
   await expect(page.locator('.demo-output pre')).toContainText('"owner": "Ada"');
+  await expect(page.locator('.demo-output pre')).toContainText('"type": "template_field"');
+  await page.getByRole('button', { name: 'Reader preview', exact: true }).click();
+  const reader = page.getByRole('textbox', { name: 'Incident handoff preview' });
+  await expect(reader).toContainText('Incident handoff contact: Ada');
+  await expect(reader).toHaveAttribute('aria-readonly', 'true');
+  await expect(reader.getByRole('button', { name: 'Edit attributes' })).toHaveCount(0);
+  await reader.screenshot({ path: info.outputPath('incident-handoff-reader.png') });
+  await page.getByRole('button', { name: 'Edit handoff', exact: true }).click();
+  await expect(page.locator('.bare-editor [data-template-field]')).toHaveText('{{incident_owner}}');
   await page.locator('.demo-controls').getByRole('button', { name: 'Undo' }).click();
   await expect(block).toContainText('Investigating · SEV-2 · Mina');
   await expect(block).toContainText('Incident status');
   await page.locator('.demo-controls').getByRole('button', { name: 'Incident status' }).click();
   await expect(page.getByRole('group', { name: 'Incident status block' })).toHaveCount(2);
   await expect(page.getByRole('textbox', { name: 'Status block label' })).toBeVisible();
+  const firstParagraph = page.locator('.bare-editor .fountain-editor > p').first();
+  await firstParagraph.click();
+  await page.keyboard.press('End');
+  await page.getByRole('button', { name: 'Insert owner field' }).click();
+  await expect(firstParagraph.locator('[data-template-field]')).toHaveText('{{incident_owner}}');
   expect(errors).toEqual([]);
 });
 

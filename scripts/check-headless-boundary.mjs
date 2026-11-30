@@ -8,6 +8,7 @@ const entries = [
   resolve('src/ai/conversation.ts'),
   resolve('src/ai/generated-media.ts'),
   resolve('src/docx/index.ts'),
+  resolve('src/template-fields/index.ts'),
   resolve('src/html/inert.ts'),
   resolve('src/html/server.ts'),
   resolve('src/html/source.ts'),

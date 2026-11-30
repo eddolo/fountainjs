@@ -334,10 +334,10 @@ The existing aggregate, individual entry and CSS checks pass. The package smoke 
 ## Optional publishing adapters in a browser application
 
 The package smoke check builds a browser application with `StarterKit` and
-`EditorView` twice. It checks for DOCX, ODT and EPUB code in the entry and its
-static dependencies, then verifies that all three adapters appear in emitted
-chunks when the host registers dynamic imports. Run `pnpm build` followed by
-`pnpm test:package` to reproduce the check and see the initial JavaScript size.
+`EditorView` twice. It checks that DOCX, ODT, EPUB and template fields stay
+outside the entry and its static dependencies. It then verifies that they
+appear in emitted chunks when the host registers dynamic imports. Run
+`pnpm build` followed by `pnpm test:package` to measure the initial JavaScript.
 
 A separate Vite measurement with the same toolchain, ES2022 target and CSS
 import compared published beta.5 to source `f7923d2038fd`.
@@ -351,3 +351,8 @@ The candidate with all three adapters configured for on-demand loading measured
 178,277 B gzip of initial JavaScript, including the loader and shared chunks.
 The format-specific code loaded only through the dynamic imports. The candidate
 passed individual, aggregate and CSS size budgets with the existing limits.
+
+Adding the separate template fields entry increased installed runtime code by
+2,606 B ESM and 2,617 B CommonJS. The aggregate allowances increased by 2.625
+KiB each. In the package smoke test, the editor without optional entries
+measured 176,231 B of initial JavaScript gzip, the same as its preceding build.

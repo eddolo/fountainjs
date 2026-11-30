@@ -72,6 +72,20 @@ function assertExports(module, names, surface) {
   if (missing.length) throw new Error(`${surface} is missing: ${missing.join(', ')}`);
 }
 
+function checkTemplateFields(core, spec, fields) {
+  const { TemplateFieldExtension, insertTemplateField, resolveTemplateFields } = fields;
+  const editor = core.createEditor({ schema: { ...spec, nodes: { ...spec.nodes, ...TemplateFieldExtension.nodes } } });
+  try {
+    if (!insertTemplateField(editor, 'incident_owner')) throw new Error('Template field insertion failed.');
+    const { doc: draft, schema } = editor.state;
+    const completed = resolveTemplateFields(draft, () => [schema.text('Ada', [schema.mark('strong')])]);
+    if (draft.textContent !== '{{incident_owner}}' || completed.textContent !== 'Ada'
+      || completed.child(0).child(0).marks[0]?.type.name !== 'strong') {
+      throw new Error('Template field projection lost its source or formatting.');
+    }
+  } finally { editor.destroy(); }
+}
+
 const coreNames = [
   'MediaExtension', 'startAssetUpload', 'registerFountainElement', 'BubbleMenuExtension',
   'FloatingMenuExtension', 'getEditorMenuAnchorRect', 'moveNode', 'canMoveNode',
@@ -158,6 +172,7 @@ const esmCore = await import('fountainjs-editor');
 assertExports(esmCore, coreNames, 'ESM package root');
 const esmHeadlessCore = await import('fountainjs-editor/core');
 assertExports(esmHeadlessCore, headlessCoreNames, 'ESM headless core entry');
+checkTemplateFields(esmHeadlessCore, esmCore.CoreSchemaSpec, await import('fountainjs-editor/template-fields'));
 const esmAIDocumentTools = await import('fountainjs-editor/ai/document-tools');
 assertExports(esmAIDocumentTools, aiDocumentToolNames, 'ESM AI document tools entry');
 const esmAIConversation = await import('fountainjs-editor/ai/conversation');
@@ -530,6 +545,7 @@ for (const [, name] of optionalCommonJsExports) {
 assertExports(cjsCore, coreNames, 'CommonJS package root');
 const cjsHeadlessCore = require('fountainjs-editor/core');
 assertExports(cjsHeadlessCore, headlessCoreNames, 'CommonJS headless core entry');
+checkTemplateFields(cjsHeadlessCore, cjsCore.CoreSchemaSpec, require('fountainjs-editor/template-fields'));
 assertExports(require('fountainjs-editor/ai/document-tools'), aiDocumentToolNames, 'CommonJS AI document tools entry');
 assertExports(require('fountainjs-editor/ai/conversation'), aiConversationNames, 'CommonJS AI conversation entry');
 assertExports(require('fountainjs-editor/ai/generated-media'), aiGeneratedMediaNames, 'CommonJS AI generated media entry');
@@ -676,17 +692,17 @@ try {
     throw new Error('The ESM mark-command consumer failed to tree-shake unrelated split transactions.');
   }
 
-  const formats = ['docx', 'odt', 'epub'];
+  const optionalEntries = ['docx', 'odt', 'epub', 'template-fields'];
   const editorEntry = join(smokeDirectory, 'editor.mjs');
   const editorSource = `import { createEditor, EditorView, StarterKit } from 'fountainjs-editor';
 const editor = createEditor({ schema: StarterKit.schema, plugins: StarterKit.plugins });
 globalThis.editor = new EditorView(document.body.appendChild(document.createElement('main')), editor);
 `;
-  const imports = formats.map(format => `${format}: () => import('fountainjs-editor/${format}')`);
-  const aliases = [...formats.map(format => `fountainjs-editor/${format}`), 'fountainjs-editor']
+  const imports = optionalEntries.map(entry => `${JSON.stringify(entry)}: () => import('fountainjs-editor/${entry}')`);
+  const aliases = [...optionalEntries.map(entry => `fountainjs-editor/${entry}`), 'fountainjs-editor']
     .map(specifier => ({ find: specifier, replacement: fileURLToPath(import.meta.resolve(specifier)) }));
-  for (const lazyFormats of [false, true]) {
-    writeFileSync(editorEntry, editorSource + (lazyFormats ? `globalThis.loadFormat = { ${imports.join(', ')} };\n` : ''));
+  for (const lazyEntries of [false, true]) {
+    writeFileSync(editorEntry, editorSource + (lazyEntries ? `globalThis.loadOptional = { ${imports.join(', ')} };\n` : ''));
     const result = await build({
       configFile: false,
       logLevel: 'silent',
@@ -703,20 +719,20 @@ globalThis.editor = new EditorView(document.body.appendChild(document.createElem
         if (imported) initial.add(imported);
       }
     }
-    for (const format of formats) {
-      const sourceDirectory = new RegExp(`(?:^|/)src/${format}/`);
-      const adapterEntry = fileURLToPath(import.meta.resolve(`fountainjs-editor/${format}`)).replaceAll('\\', '/');
-      const containsAdapter = chunk => chunk.moduleIds.some(id => id.replaceAll('\\', '/') === adapterEntry)
+    for (const entry of optionalEntries) {
+      const sourceDirectory = new RegExp(`(?:^|/)src/${entry}/`);
+      const entryPath = fileURLToPath(import.meta.resolve(`fountainjs-editor/${entry}`)).replaceAll('\\', '/');
+      const containsEntry = chunk => chunk.moduleIds.some(id => id.replaceAll('\\', '/') === entryPath)
         || chunk.map.sources.some(source => sourceDirectory.test(source.replaceAll('\\', '/')));
-      if ([...initial].some(containsAdapter)) {
-        throw new Error(`The initial browser editor bundle includes the optional ${format} adapter.`);
+      if ([...initial].some(containsEntry)) {
+        throw new Error(`The initial browser editor bundle includes the optional ${entry} entry.`);
       }
-      if (chunks.some(containsAdapter) !== lazyFormats) {
-        throw new Error(`The browser editor build emitted an unexpected set of chunks for the ${format} adapter.`);
+      if (chunks.some(containsEntry) !== lazyEntries) {
+        throw new Error(`The browser editor build emitted an unexpected set of chunks for the ${entry} entry.`);
       }
     }
     const gzipBytes = [...initial].reduce((total, chunk) => total + gzipSync(chunk.code).length, 0);
-    console.log(`StarterKit + EditorView with ${lazyFormats ? 'lazy' : 'no'} format adapters: ${gzipBytes} initial JS bytes gzip.`);
+    console.log(`StarterKit + EditorView with ${lazyEntries ? 'lazy' : 'no'} optional entries: ${gzipBytes} initial JS bytes gzip.`);
   }
 
   const validConfig = join(smokeDirectory, 'valid.mjs');

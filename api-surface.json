@@ -417,6 +417,8 @@
     "dist/svelte/index.d.ts": "21f16b9ba1b844588acafab63f84d9d66b7f9d74dcfa4d4b3a3054a2006a39c8",
     "dist/table-of-contents/index.d.cts": "e7e618fe6920fded450ab54c5a76b28bf7110ae12a61958dcec1789564d1ccba",
     "dist/table-of-contents/index.d.ts": "91059d263e82c72e850a66ef6c052b942edae7dc3e61f7ebeb9e4ec61f991f08",
+    "dist/template-fields/index.d.cts": "079a60e0899f68a838f317a798031b8b5a24f4a418e4955f8e555e2a668e44aa",
+    "dist/template-fields/index.d.ts": "8cb832b227e114ece8882fc0566a9e05f271d85efcfbcf9d5d8441edacf4c0e0",
     "dist/testing/index.d.cts": "689d7f68a26a0d92a8a0a1ba7fa03e2a950148af8e518e4e5fc93a3b63ba061d",
     "dist/testing/index.d.ts": "f52b67df934386f919fba417dea765d883afbb205ee7724e04c915d1a58a76ac",
     "dist/text-style/commands.d.cts": "ba940d3b374be0a9ce6727be6dd4ff21c1a569409c587e1fb358353fe8672c1b",

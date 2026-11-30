@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add optional template fields for inserting reusable placeholders and projecting them to plain or formatted text in browsers and on servers. The plain DOM incident handoff shows the saved author document and its resolved reader view.
 - Let template authors select host-registered text resolvers. Respondents can preview the result, and submissions preserve the completed document even if the resolver changes later.
 - Upgrade older saved inline comments when their original quote and context match the current retained Yjs room. The reference comment store applies the upgrade only if the saved anchor still matches.
 - Keep new inline comments attached through concurrent typing and paragraph splits in retained Yjs rooms. Comment providers can persist the optional room-relative range alongside the portable quote and positions.

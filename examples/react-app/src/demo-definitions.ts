@@ -99,11 +99,12 @@ function ArticleEditor({ value, save }) {
     capabilities: ['First-class portable widget', 'Atomic attribute editing', 'Author versus reader rendering', 'Focus-safe mapped lifecycle'],
     content: doc(
       heading(1, 'Incident response notes'),
-      paragraph(text('Keep operational knowledge in a portable tree, not framework component state.')),
+      paragraph(text('The incoming shift checks for customer reports and confirms the mitigation is holding.')),
       { type: 'status_panel', attrs: { label: 'Incident status', status: 'Investigating', severity: 'SEV-2', owner: 'Mina' } },
+      paragraph(text('Incident handoff contact: '), { type: 'template_field', attrs: { key: 'incident_owner' } }),
       heading(2, 'First checks'),
       { type: 'ordered_list', attrs: { start: 1 }, content: [listItem('Confirm the affected service and region'), listItem('Link the active incident channel'), listItem('Record decisions as they happen')] },
-      paragraph(text('The plain DOM surface still supports the same schema, commands, formats, media, and plugins.')),
+      paragraph(text('Post an update in the incident channel when the next check is complete.')),
     ),
     code: `import {
   CoreExtension, EditorView, HistoryExtension,

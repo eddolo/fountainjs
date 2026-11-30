@@ -16,6 +16,7 @@ import {
   type SchemaSpec,
 } from 'fountainjs-editor/core';
 import { createAIDocumentToolbox } from 'fountainjs-editor/ai/document-tools';
+import { insertTemplateField, resolveTemplateFields, TemplateFieldExtension } from 'fountainjs-editor/template-fields';
 import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { createHTMLSourceEOFExtension, createHTMLSourceEmptyBodyExtension, createInertHTMLAnchorExtension, createInertHTMLInlineExtension, createInertHTMLRawTextExtension } from 'fountainjs-editor/html/inert';
 import { ServerHTMLImporter } from 'fountainjs-editor/html/server';
@@ -45,7 +46,7 @@ const documentExtension = defineExtension({
 const collaborationExtension = createCoreCollaborationExtension({
   adapter: () => ({ connect() {} }),
 });
-const kit = composeExtensions([documentExtension, collaborationExtension, createHTMLSourceEOFExtension(), createHTMLSourceEmptyBodyExtension(), createInertHTMLAnchorExtension(), createInertHTMLInlineExtension({ tags: ['my-inline'] }), createInertHTMLRawTextExtension({ tags: ['script', 'style', 'textarea'] })]);
+const kit = composeExtensions([documentExtension, TemplateFieldExtension, collaborationExtension, createHTMLSourceEOFExtension(), createHTMLSourceEmptyBodyExtension(), createInertHTMLAnchorExtension(), createInertHTMLInlineExtension({ tags: ['my-inline'] }), createInertHTMLRawTextExtension({ tags: ['script', 'style', 'textarea'] })]);
 const schemaSpec: SchemaSpec = kit.schema;
 const schema = new Schema(schemaSpec);
 ServerHTMLImporter.parse('<p><my-inline>portable</my-inline></p>', schema, { sourceTokens: true });
@@ -99,4 +100,6 @@ TextExporter.export(editor.state);
 const word = exportDOCX(editor.state.doc, { page: 'letter' });
 const importedWord = importDOCX(word.bytes, schema, { maxArchiveBytes: 1_000_000 });
 void importedWord.report;
+insertTemplateField(editor, 'owner');
+HTMLExporter.export(resolveTemplateFields(editor.state.doc, () => 'Ada'));
 editor.destroy();

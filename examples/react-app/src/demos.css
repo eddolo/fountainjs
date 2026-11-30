@@ -134,6 +134,7 @@
 .demo-controls button { padding: 6px 9px; color: #5d586a; background: white; border: 1px solid #dcd8e4; border-radius: 6px; font-size: 10px; font-weight: 700; }
 .demo-controls button:hover:not(:disabled) { color: white; background: var(--demo-accent-ink); }
 .demo-controls button[aria-pressed="true"] { color: white; background: var(--demo-accent-ink); border-color: var(--demo-accent-ink); }
+.bare-editor [data-template-field] { background: #e5f2eb; color: #124e40; border-radius: .25em; padding: .05em .25em; }
 .demo-controls button.is-danger:not(:disabled) { color: #a22542; border-color: #e6a9b6; }
 .demo-controls button.is-danger:hover:not(:disabled) { color: white; background: #a22542; border-color: #a22542; }
 .demo-controls button:disabled { opacity: .42; cursor: not-allowed; }

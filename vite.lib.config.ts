@@ -110,6 +110,7 @@ export default defineConfig({
         vue: fileURLToPath(new URL('./src/vue/index.ts', import.meta.url)),
         svelte: fileURLToPath(new URL('./src/svelte/index.ts', import.meta.url)),
         'document-utilities': fileURLToPath(new URL('./src/document-utilities.ts', import.meta.url)),
+        'template-fields': fileURLToPath(new URL('./src/template-fields/index.ts', import.meta.url)),
         'emoji-data': fileURLToPath(new URL('./src/emoji-data.ts', import.meta.url)),
         yjs: fileURLToPath(new URL('./src/yjs/index.ts', import.meta.url)),
         'yjs-legacy': fileURLToPath(new URL('./src/yjs/legacy.ts', import.meta.url)),
