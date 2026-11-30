@@ -1,0 +1,73 @@
+{
+  "baselineCommit": "8b1a61b9c9ae",
+  "candidateSourceSha256": {
+    "src/yjs/retained-nodes.ts": "0fe7fed6b15fce403ea80d3ad6c6978c242b0d80cea3de7fe9677d328320b547",
+    "src/yjs/retained-document.ts": "c87451b3d44d6f3a8b13055b8c3949070d86a468ab0f5793019f753245cb1c07"
+  },
+  "bulkAppend": {
+    "paragraphsAdded": 500,
+    "reports": [
+      {
+        "label": "previous",
+        "newIdentities": 2000,
+        "updateBytes": 762438,
+        "gzipBytes": 64121,
+        "updateItems": 13500,
+        "savedBytes": 764046,
+        "savedSha256": "58bbd3e91370aaf9bdad53d261e5e51a4d9779a45d16a60dbfcd65920c14314d"
+      },
+      {
+        "label": "candidate",
+        "newIdentities": 1000,
+        "updateBytes": 688215,
+        "gzipBytes": 61554,
+        "updateItems": 12500,
+        "savedBytes": 689804,
+        "savedSha256": "0f7675231aaa1b74a115d6153eb68032d4bec130ee729570e86503830322273b"
+      }
+    ]
+  },
+  "endurance": {
+    "paragraphs": 1000,
+    "cycles": 24,
+    "checkpointEvery": 8,
+    "runs": {
+      "baseline": {
+        "runtimeFingerprint": "a202693b47d9a1e29344617e5ffed9923f4a00150c07afbdab45899dc248f2a2",
+        "seedModelSha256": "2dcd22eedd401437296bcf59abffd77ec21ea209c2a86025265790dda2a699dd",
+        "finalModelSha256": "c4db3c784a554ca6a76409eceade0033511e16c5e3f0514c65bbdf95f30bd1ae",
+        "seedSharedBytes": 1275503,
+        "finalSharedBytes": 1359526,
+        "sharedGrowthBytes": 84023,
+        "identityGrowth": 108,
+        "checkpointRestores": 3,
+        "relayUpdates": 1152,
+        "relayBytes": 1063491
+      },
+      "candidate": {
+        "runtimeFingerprint": "be65c66d5bd421c6a2df42ccf1c599dcd1536a64e0c4bd0fa41f3f502d2f044f",
+        "seedModelSha256": "2dcd22eedd401437296bcf59abffd77ec21ea209c2a86025265790dda2a699dd",
+        "finalModelSha256": "c4db3c784a554ca6a76409eceade0033511e16c5e3f0514c65bbdf95f30bd1ae",
+        "seedSharedBytes": 1256352,
+        "finalSharedBytes": 1337273,
+        "sharedGrowthBytes": 80921,
+        "identityGrowth": 72,
+        "checkpointRestores": 3,
+        "relayUpdates": 1152,
+        "relayBytes": 1057620
+      }
+    }
+  },
+  "verification": {
+    "yjsUnitCases": 1002,
+    "browserJourneys": 6,
+    "browserEngines": [
+      "Chromium",
+      "Firefox",
+      "WebKit"
+    ],
+    "mixedBuildDirections": 2,
+    "normalPackageBuild": true,
+    "existingPackageBudgets": true
+  }
+}

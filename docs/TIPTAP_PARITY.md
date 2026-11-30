@@ -55,6 +55,13 @@ fixture. Chromium verified all 24 mixed-build replays, and a separate
 check covered cross-build moves, undo, splits and checkpoint reopening.
 [Mixed-build and seed-size evidence](../artifacts/remote-typing-comparison-20261118/replay/README.md#one-identity-per-fresh-node-and-its-first-placement).
 
+The same allocation rule now applies to nodes created during editing. A
+500-paragraph insertion into an existing room sent 9.7% fewer bytes, and
+24 editing cycles in a separate 1,000-paragraph room added 72 identity
+records instead of 108. Both builds reopened their checkpoints and
+finished with the same document.
+[Edited-room measurements](../artifacts/remote-typing-comparison-20261118/replay/README.md#nodes-created-after-a-room-opens).
+
 On the immediately preceding build `c641449`, fresh mounted opening of
 that fixture measured 328.7 ms for Fountain and 55.4 ms for Tiptap 2.27.3
 in Chromium. Each editor applied its own in-memory seed. This remains a

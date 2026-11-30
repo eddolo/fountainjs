@@ -174,6 +174,37 @@ An independent attempt to skip editing indexes in transient checkpoint
 readers recorded 1,051 and 1,097 ms against 1,042 and 1,060 ms in opposite
 run orders. That implementation was discarded.
 
+### Nodes created after a room opens
+
+The same initial-placement rule applies when an editor inserts a block,
+splits a paragraph or wraps existing content. Each creation and each move
+reserves one identity and one child slot before the transaction writes.
+
+A single 500-paragraph insertion into an existing room produced a
+688,215-byte update, down from 762,438 bytes. It added 1,000 identity
+records, down from 2,000. Each reader used the opposite build and matched
+the full document and state vector. In the separate 1,000-paragraph
+endurance workload, 24 typing, formatting and structural-edit cycles
+added 72 identity records instead of 108. Each run restored three
+checkpoints, relayed 1,152 updates and finished with the same model hash.
+
+The 1,002 Yjs unit cases and six recorded browser journeys passed.
+Chromium, Firefox and WebKit each verified that offline paragraph splits
+and competing wraps preserved peer text and allowed continued editing.
+The package build and existing size checks passed.
+[Build fingerprints, sizes and verification](edited-placement-results.json).
+
+The existing demo's inline comment becomes orphaned when an offline split
+cuts across its annotated text while a peer edits that text. A matched
+Chromium screenshot showed the same orphan on both builds. Comment-anchor
+recovery is open for this workflow.
+
+To rerun the endurance check on each installed build, use
+`node --expose-gc scripts/diagnose-yjs-endurance.mjs --package-root <package> --sizes 1000 --cycles 24 --checkpoint-every 8 --output <result>`.
+For the bulk check, append 500 paragraphs to a one-paragraph document in
+one transaction. Measure the Yjs update against the starting state vector
+and apply it to a peer on the other build.
+
 ### Joining through a verified checkpoint
 
 Checkpoint admission used to load the archive in isolation, replay it into

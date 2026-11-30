@@ -799,7 +799,7 @@ export class RetainedDocumentStore {
         new Map([[native.binding.id, Math.max(0, text.length - (to - from))]]));
       return;
     }
-    let nodes = 0, identities = 0, partitions = 0, streams = 0, styles = 0, cuts = 0;
+    let nodes = 0, placements = 0, partitions = 0, streams = 0, styles = 0, cuts = 0;
     const formatKeys = new Map<string, Set<string>>(), growth = new Map<string, number>();
     type Origin = string | symbol;
     let origins = new Map<string, Set<Origin>>([...this.textPaths].map(([path, bindings]) => [path, new Set(bindings.map(binding => binding.id))]));
@@ -905,11 +905,12 @@ export class RetainedDocumentStore {
       const created = structural + groups + pieces;
       const moved = created || retainedNodes.some(entry => pathKey(entry.before) !== pathKey(entry.after))
         || ownership.some(entry => sourceGroups.get(entry.source) !== groupKeys.get(entry.target));
-      nodes += created; identities += 2 * created + (moved ? parents.size + currentPartitions + partitions + groups + pieces : 0);
+      // Each creation and each relocation reserves one ID and one child slot.
+      nodes += created; placements += created + (moved ? parents.size + currentPartitions + partitions + groups + pieces : 0);
       partitions += groups + pieces; streams += groups; styles += insertedPaths.size;
       origins = nextOrigins;
     }
-    this.nodes.checkCapacity(nodes, identities);
+    this.nodes.checkCapacity(nodes, placements);
     if (this.splits.size + cuts > 100_000) throw new RangeError('Retained structural pools need compaction before this transaction.');
     this.text.checkCapacity(partitions, streams, styles, [], formatKeys, growth);
   }

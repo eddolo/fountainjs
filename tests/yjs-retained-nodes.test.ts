@@ -41,7 +41,9 @@ it('keeps empty mark registers sparse across creation and reopen while retaining
     nodes.get('older')!.set('marks', '[]');
     const created = store.create({ type: 'paragraph', marks: [] });
     expect(nodes.get(created)!.has('marks')).toBe(false);
+    expect(store.placementIdentity(created)).toBe(created);
     const marked = store.create({ type: 'paragraph', marks: [{ type: 'custom' }] });
+    expect(document.getMap('seed:identities').size).toBe(4);
     Y.applyUpdate(reopened, Y.encodeStateAsUpdate(document));
     const reader = new RetainedNodeStore(reopened, 'seed', factory('reader'));
     expect(reader.project().root.content.map(node => node.marks ?? [])).toEqual([[], [], [], [{ type: 'custom' }]]);
@@ -205,8 +207,8 @@ it('rejects malformed metadata, cycles, bounds and bad identity factories before
     expect(() => pair.left.setAttribute(pair.paragraph, 'sparse', new Array(2))).toThrow('sparse');
     expect(() => pair.left.setAttribute(pair.paragraph, 'symbols', { [Symbol()]: 'lost' })).toThrow('symbol');
     expect(Y.encodeStateVector(pair.leftDoc)).toEqual(before);
-    const broken = new RetainedNodeStore(pair.leftDoc, 'candidate-nodes', () => 'repeated-id');
-    expect(() => broken.create({ type: 'paragraph' })).toThrow('distinct');
+    const broken = new RetainedNodeStore(pair.leftDoc, 'candidate-nodes', () => pair.paragraph);
+    expect(() => broken.create({ type: 'paragraph' })).toThrow('fresh');
     expect(Y.encodeStateVector(pair.leftDoc)).toEqual(before);
   } finally { pair.destroy(); }
 });

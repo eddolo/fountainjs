@@ -329,16 +329,15 @@ export class RetainedNodeStore {
   }
 
   create(value: RetainedNodeValue, parent = ROOT, index = this.liveChildren(parent).length): string {
-    const nodeId = this.fresh(), token = this.fresh();
-    if (nodeId === token) throw new Error('ID factory must supply distinct retained identities.');
-    if (retainedMapExceeds(this.nodes, MAX_NODES - 1) || retainedMapExceeds(this.identities, MAX_REFERENCES - 2)) throw new RangeError('Retained node pool is too large.');
+    const nodeId = this.fresh();
+    if (retainedMapExceeds(this.nodes, MAX_NODES - 1) || retainedMapExceeds(this.identities, MAX_REFERENCES - 1)) throw new RangeError('Retained node pool is too large.');
     const { type, attrs, marks, layout } = this.prepare(value);
     const target = this.placementTarget(nodeId, parent, index);
     this.document.transact(() => {
       const record = new Y.Map<unknown>(); record.set('type', type); record.set('children', new Y.Array());
       attrs.forEach(([name, entry]) => record.set(name, entry)); if (marks !== undefined) record.set('marks', marks);
       if (layout !== undefined) record.set('textLayout', layout);
-      this.nodes.set(nodeId, record); this.identities.set(nodeId, true); this.place(nodeId, parent, token, target);
+      this.nodes.set(nodeId, record); this.place(nodeId, parent, nodeId, target);
     }, this.origin);
     return nodeId;
   }
