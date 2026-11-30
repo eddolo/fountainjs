@@ -1,7 +1,7 @@
 import { createEditor, freezeAttributes, type Editor, type Node, type NodeJSON, type Plugin, type SchemaSpec, type Transaction } from '../core';
 import { canRedo, canUndo, historyPlugin, redo, undo } from '../extensions/plugins/history';
 import { createCoreCollaborationExtension, type CollaborationExtensionOptions } from '../extensions/collaboration-core';
-import { cardBodyMarks, cardBodyNodes, patchCardText, plainCardText, readCardBody } from './body';
+import { cardBodyMarks, cardBodyNodes, patchCardBody, plainCardText, readCardBody } from './body';
 import { isWhiteboardImageAsset, WHITEBOARD_FILE_CHARACTER_LIMIT, withinWhiteboardImageLimits, type WhiteboardImageAsset } from './image';
 export { createWhiteboardCardEditor } from './body';
 export { prepareWhiteboardImage, WHITEBOARD_FILE_CHARACTER_LIMIT, WHITEBOARD_IMAGE_BYTE_LIMIT, type WhiteboardImageAsset } from './image';
@@ -281,8 +281,11 @@ export function updateWhiteboardCard(editor: Editor, id: string, changes: Partia
     if (body) {
       const content = readCardBody(body).toJSON().content!.map(child => previous.type.schema.nodeFromJSON(child));
       const { text: _text, ...geometry } = next;
-      if (patchCardText(transaction, previous, content, [index])) transaction.setNodeAttrs([index], geometry);
-      else transaction.replaceNode([index], [previous.copy(content).withAttrs(geometry)]);
+      if (patchCardBody(transaction, previous, content, index, transaction.doc.type.spec === sharedRoot)) {
+        transaction.setNodeAttrs([index], geometry);
+      } else {
+        transaction.replaceNode([index], [previous.copy(content).withAttrs(geometry)]);
+      }
     } else transaction.setNodeAttrs([index], next);
   });
 }

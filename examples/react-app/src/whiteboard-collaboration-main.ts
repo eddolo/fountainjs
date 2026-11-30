@@ -1,6 +1,7 @@
-import type { Editor, NodeJSON } from 'fountainjs-editor/core';
+import { EditorView, isMarkActive, toggleMark } from 'fountainjs-editor';
+import { selectionAtPosition, type Editor, type Node, type NodeJSON } from 'fountainjs-editor/core';
 import {
-  canRedoWhiteboard, canUndoWhiteboard, createWhiteboard, redoWhiteboard,
+  canRedoWhiteboard, canUndoWhiteboard, createWhiteboard, createWhiteboardCardEditor, redoWhiteboard,
   undoWhiteboard, updateWhiteboardCard, whiteboardItems, type WhiteboardItem,
 } from 'fountainjs-editor/whiteboard';
 import { mountWhiteboard } from 'fountainjs-editor/whiteboard/dom';
@@ -67,54 +68,76 @@ function mountPeer(editor: Editor, user: (typeof users)[number]) {
   const undo = pane.querySelector<HTMLButtonElement>('[data-peer-undo]')!;
   const redo = pane.querySelector<HTMLButtonElement>('[data-peer-redo]')!;
   const form = pane.querySelector('form')!;
-  const input = form.querySelector('input')!;
   const save = form.querySelector<HTMLButtonElement>('[type="submit"]')!;
   const reset = form.querySelector<HTMLButtonElement>('[type="reset"]')!;
   const message = pane.querySelector('.board-peer-message')!;
-  const text = () => {
+  const marks = [...form.querySelectorAll<HTMLButtonElement>('[data-note-mark]')];
+  const draft = createWhiteboardCardEditor(launchNote);
+  const sharedNote = () => {
     const note = whiteboardItems(editor.state.doc).find(item => item.id === noteId);
-    return note && 'text' in note ? note.text : undefined;
+    return note && 'body' in note && note.body ? draft.state.schema.nodeFromJSON(note.body) : undefined;
   };
-  let baseline = text() ?? '';
-  input.value = baseline;
+  let baseline = draft.state.doc;
   heading.id = user.id + '-board';
   heading.textContent = user.name;
   pane.setAttribute('aria-labelledby', heading.id);
   stage.setAttribute('aria-label', `${user.name}'s canvas`);
   panels.append(pane);
 
+  const noteView = new EditorView(form.querySelector<HTMLElement>('[data-note-editor]')!, draft, {
+    ariaLabel: 'Launch note', dropCursor: false,
+  });
   const view = mountWhiteboard(stage, editor, {
-    onEditCard(id) { if (id === noteId) input.focus(); },
+    onEditCard(id) { if (id === noteId) noteView.focus(); },
   });
   pane.querySelector('[data-peer-fit]')!.addEventListener('click', () => view.fit());
   undo.addEventListener('click', () => undoWhiteboard(editor));
   redo.addEventListener('click', () => redoWhiteboard(editor));
+  for (const button of marks) {
+    button.addEventListener('mousedown', event => event.preventDefault());
+    button.addEventListener('click', () => {
+      toggleMark(draft, button.dataset.noteMark!);
+      noteView.focus();
+    });
+  }
 
+  function load(current: Node) {
+    baseline = current;
+    draft.dispatch(draft.createTransaction().replaceDocument(current)
+      .setSelection(selectionAtPosition(current, 1)).setStoredMarks([])
+      .setMeta('addToHistory', false).setMeta('history$reset', true));
+  }
   function refresh() {
     undo.disabled = !canUndoWhiteboard(editor);
     redo.disabled = !canRedoWhiteboard(editor);
-    const current = text();
-    input.disabled = save.disabled = current === undefined;
-    if (input.value === baseline) input.value = baseline = current ?? '';
-    reset.hidden = input.value === baseline || current === baseline;
+    const current = sharedNote();
+    save.disabled = !current;
+    draft.setEditable(Boolean(current));
+    if (current && draft.state.doc.eq(baseline) && !current.eq(baseline)) load(current);
+    reset.hidden = !current || draft.state.doc.eq(baseline) || current.eq(baseline);
+    for (const button of marks) {
+      button.disabled = !current;
+      button.setAttribute('aria-pressed', String(isMarkActive(draft, button.dataset.noteMark!)));
+    }
   }
   editor.subscribe(refresh);
-  input.addEventListener('input', refresh);
+  draft.subscribe(refresh);
   form.addEventListener('reset', event => {
     event.preventDefault();
-    input.value = baseline = text() ?? '';
+    const current = sharedNote();
+    if (!current) return;
+    load(current);
     message.textContent = 'Shared note loaded.';
-    refresh();
-    input.focus();
+    noteView.focus();
   });
   form.addEventListener('submit', event => {
     event.preventDefault();
-    const current = text();
-    if (current === undefined || !input.value) return;
-    if (current !== baseline) {
+    const current = sharedNote();
+    if (!current) return;
+    if (!current.eq(baseline)) {
       message.textContent = 'The shared note changed while you were editing. Your draft is still here.';
-    } else if (input.value === baseline || updateWhiteboardCard(editor, noteId, { body: noteBody(input.value) })) {
-      input.value = baseline = text() ?? '';
+    } else if (draft.state.doc.eq(baseline) || updateWhiteboardCard(editor, noteId, { body: draft.getJSON() })) {
+      load(sharedNote()!);
       message.textContent = 'Note saved.';
     } else message.textContent = 'The note could not be saved.';
     refresh();

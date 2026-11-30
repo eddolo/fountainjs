@@ -446,3 +446,9 @@ the aggregate build. The aggregate allowances increase by 1 KiB and
 0.6875 KiB. The package smoke test still measures 176,362 B gzip for the
 standard editor. With all six optional entries registered on demand, its
 initial JavaScript measures 183,152 B gzip.
+
+Granular formatting for shared whiteboard cards adds 1,053 B ESM and 977 B
+CommonJS to the aggregate build. The aggregate allowances increase by
+1 KiB and 0.9375 KiB. Standard editor startup remains 176,362 B gzip, and
+the setup with all six optional entries registered on demand measures
+183,155 B gzip.

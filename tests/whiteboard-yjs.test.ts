@@ -103,3 +103,45 @@ it('keeps a peer’s card placement when formatting the same card', () => {
     expect(room.sync()[0]).toEqual({ ...a, x: 60, y: 18 });
   } finally { room.destroy(); }
 });
+
+it.each([false, true])('merges formatting and offline typing on the same paragraph (reverse %s)', reverse => {
+  const room = peers(undefined, reverse);
+  const formatted = (prefix: string): NodeJSON => ({ type: 'doc', content: [{ type: 'paragraph', content: [
+    { type: 'text', text: prefix },
+    { type: 'text', text: 'dates', marks: [{ type: 'strong' }] },
+    { type: 'text', text: '.' },
+  ] }] });
+  try {
+    expect(updateWhiteboardCard(room.left, a.id, { body: formatted('Check the ') })).toBe(true);
+    expect(updateWhiteboardCard(room.right, a.id, { body: body('Check all the dates.') })).toBe(true);
+    expect(room.sync()[0]).toMatchObject({ body: formatted('Check all the '), text: 'Check all the dates.' });
+    expect(undoWhiteboard(room.left)).toBe(true);
+    expect(room.sync()[0]).toMatchObject({ body: body('Check all the dates.') });
+    expect(redoWhiteboard(room.left)).toBe(true);
+    expect(room.sync()[0]).toMatchObject({ body: formatted('Check all the ') });
+    expect(undoWhiteboard(room.right)).toBe(true);
+    expect(room.sync()[0]).toMatchObject({ body: formatted('Check the ') });
+  } finally { room.destroy(); }
+});
+
+it('merges additions and removals of marks across a hard break inside a later card', () => {
+  const cardBody = (before: string, after: string | undefined, suffix: string): NodeJSON => ({
+    type: 'doc', content: [{ type: 'paragraph', content: [
+      { type: 'text', text: 'Check', marks: [{ type: before }] },
+      { type: 'hard_break' },
+      { type: 'text', text: 'dates', ...(after ? { marks: [{ type: after }] } : {}) },
+      { type: 'text', text: suffix },
+    ] }],
+  });
+  const source = cardBody('strong', 'underline', '.');
+  const room = peers([b, { ...a, text: 'Check\ndates.', body: source }, link]);
+  try {
+    expect(updateWhiteboardCard(room.left, a.id, { body: cardBody('em', undefined, '.') })).toBe(true);
+    expect(updateWhiteboardCard(room.right, a.id, { body: cardBody('strong', 'underline', ' today.') })).toBe(true);
+    expect(room.sync()[1]).toMatchObject({
+      text: 'Check\ndates today.', body: cardBody('em', undefined, ' today.'),
+    });
+    expect(undoWhiteboard(room.left)).toBe(true);
+    expect(room.sync()[1]).toMatchObject({ body: cardBody('strong', 'underline', ' today.') });
+  } finally { room.destroy(); }
+});

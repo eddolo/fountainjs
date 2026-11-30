@@ -82,11 +82,11 @@ remain open.
 ## Share a board
 
 The [shared launch board](../examples/react-app/whiteboard-collaboration.html)
-uses two independent Yjs documents. Pause sync, save changes to different
-parts of the same note in each session, then resume. Both edits appear in each
-board. Undo in one session removes that user's edit. The demo exchanges Yjs
-updates in the browser and offers controls for inspecting a pending local draft
-when the other session changes the shared text.
+uses two independent Yjs documents. Pause sync, bold “dates” in Ada's note,
+and insert “all” after “Check” in Grace's note. Save both notes and resume sync.
+Both edits appear in each board. Undo in one session removes that user's
+edit. The demo exchanges Yjs updates in the browser and keeps an unsaved draft
+available when the other session changes the shared note.
 
 ```ts
 import { createWhiteboard, exportWhiteboardJSON, parseWhiteboard } from 'fountainjs-editor/whiteboard';
@@ -115,10 +115,11 @@ and make the connector visible again.
 [Provider contract](COLLABORATION.md#attach-a-network-provider)
 
 Use a card's structured `body` for concurrent text edits. The verified merge
-preserves changes in separate text ranges while paragraph structure and marks
-stay the same. Plain labels use a single attribute. Concurrent edits to the
-same card structure, duplicate IDs supplied by a host, and merges that exceed
-board quotas require separate qualification.
+preserves separate text edits and changes to formatting when the card's
+block structure stays the same. Apply formatting and typing in separate saves
+to preserve their granular operations. Plain labels use a single attribute.
+Concurrent edits to the same card structure, duplicate IDs supplied by a
+host, and merges that exceed board quotas require separate qualification.
 
 ## Drawing
 

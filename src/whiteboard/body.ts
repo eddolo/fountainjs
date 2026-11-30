@@ -1,4 +1,5 @@
-import { createEditor, EditorState, Schema, selectionAtPosition, type Editor, type MarkSpec, type Node, type NodeJSON, type SchemaSpec, type Transaction } from '../core';
+import { createEditor, EditorState, resolveDocumentPoint, Schema, selectionAtPosition, type Editor, type Mark, type MarkSpec, type Node, type NodeJSON, type SchemaSpec, type Transaction } from '../core';
+import { childOffset } from '../core/schema/child-offset';
 import { em } from '../extensions/marks/em';
 import { strike } from '../extensions/marks/strike';
 import { strong } from '../extensions/marks/strong';
@@ -94,7 +95,7 @@ export function plainCardText(node: Node): string {
 }
 
 /** Preserve the exact text ranges for edits that keep the existing structure and marks. */
-export function patchCardText(transaction: Transaction, before: Node, content: readonly Node[], path: readonly number[]): boolean {
+function patchCardText(transaction: Transaction, before: Node, content: readonly Node[], path: readonly number[]): boolean {
   const edits: Array<{ path: readonly number[]; from: number; to: number; text: string }> = [];
   function compare(previous: Node, current: Node, path: readonly number[]): boolean {
     if (previous.eq(current)) return true;
@@ -116,4 +117,64 @@ export function patchCardText(transaction: Transaction, before: Node, content: r
   if (before.childCount !== content.length || !before.content.every((node, index) => compare(node, content[index], [...path, index]))) return false;
   for (const edit of edits.reverse()) transaction.replaceText(edit.path, edit.from, edit.to, edit.text);
   return true;
+}
+
+interface MarkedRun { from: number; to: number; marks: readonly Mark[] }
+
+// Record the text layout independently of run boundaries introduced by marks.
+// A hard break or any other non-text child remains part of the structure.
+function markLayout(node: Node, start: number, runs: MarkedRun[]): unknown {
+  const children = [];
+  let position = start + 1;
+  let text = '';
+  for (const child of node.content) {
+    if (child.isText) {
+      text += child.text!;
+      if (child.nodeSize) runs.push({ from: position, to: position + child.nodeSize, marks: child.marks });
+    } else {
+      if (text) children.push(text);
+      text = '';
+      children.push(markLayout(child, position, runs));
+    }
+    position += child.nodeSize;
+  }
+  if (text) children.push(text);
+  return [node.type.name, node.attrs, node.marks.map(mark => mark.toJSON()), children];
+}
+
+function patchCardMarks(transaction: Transaction, before: Node, content: readonly Node[], index: number): boolean {
+  const oldRuns: MarkedRun[] = [], newRuns: MarkedRun[] = [];
+  const start = childOffset(transaction.doc, index);
+  const oldLayout = markLayout(before, start, oldRuns);
+  const newLayout = markLayout(before.copy(content), start, newRuns);
+  if (JSON.stringify(oldLayout) !== JSON.stringify(newLayout)) return false;
+
+  for (let left = 0, right = 0; left < oldRuns.length && right < newRuns.length;) {
+    const previous = oldRuns[left], current = newRuns[right];
+    const from = Math.max(previous.from, current.from), to = Math.min(previous.to, current.to);
+    if (from < to) {
+      function applyMark(mark: Mark, add: boolean) {
+        // Mark steps can split a run. Resolve each range against the latest tree.
+        const first = resolveDocumentPoint(transaction.doc, from);
+        const last = resolveDocumentPoint(transaction.doc, to, -1);
+        if (first.kind !== 'text' || last.kind !== 'text') throw new RangeError('Invalid card formatting range.');
+        if (add) transaction.addMarkRange(first.path, first.offset, last.path, last.offset, mark);
+        else transaction.removeMarkRange(first.path, first.offset, last.path, last.offset, mark.type);
+      }
+      for (const mark of previous.marks) {
+        if (!current.marks.some(candidate => candidate.type === mark.type)) applyMark(mark, false);
+      }
+      for (const mark of current.marks) {
+        if (!previous.marks.some(candidate => candidate.eq(mark))) applyMark(mark, true);
+      }
+    }
+    if (previous.to <= current.to) left++;
+    if (current.to <= previous.to) right++;
+  }
+  return true;
+}
+
+export function patchCardBody(transaction: Transaction, before: Node, content: readonly Node[], index: number, shared: boolean): boolean {
+  return patchCardText(transaction, before, content, [index])
+    || (shared && patchCardMarks(transaction, before, content, index));
 }

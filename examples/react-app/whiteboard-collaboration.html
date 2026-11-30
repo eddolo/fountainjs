@@ -11,7 +11,7 @@
   <main class="board-workspace">
     <header class="board-intro">
       <div><p class="board-kicker">Whiteboard</p><h1>Shared launch board</h1></div>
-      <p>Move a card in one board and watch its position update in the other. Pause sync, edit different parts of the launch note, then resume to see both changes merge.</p>
+      <p>Move a card in one board and watch its position update in the other. Pause sync, format part of the launch note in one board and add text in the other, then resume.</p>
     </header>
     <div class="board-sync">
       <button type="button" id="board-sync" class="board-primary">Pause sync</button>
@@ -29,9 +29,18 @@
           <button type="button" data-peer-fit>Fit board</button>
         </div>
         <form class="board-peer-note">
-          <label>Launch note<input type="text" name="note" maxlength="240" required></label>
-          <button type="submit">Save note</button>
-          <button type="reset" hidden>Load shared text</button>
+          <div class="board-note-draft">
+            <div class="board-note-toolbar">
+              <span>Launch note</span>
+              <button type="button" data-note-mark="strong" aria-pressed="false">Bold</button>
+              <button type="button" data-note-mark="em" aria-pressed="false">Italic</button>
+            </div>
+            <div data-note-editor></div>
+          </div>
+          <div class="board-note-actions">
+            <button type="submit">Save note</button>
+            <button type="reset" hidden>Load shared text</button>
+          </div>
         </form>
         <p class="board-peer-message" role="status"></p>
       </section>
