@@ -761,16 +761,6 @@ export function FountainToolbar({
       {panel === 'text-style' && <form {...panelProps('text-style')} className="fountain-toolbar__popover is-text-style" onSubmit={(event) => event.preventDefault()}>
         <strong>{t('Text styles')}</strong>
         <p className="fountain-toolbar__hint">{t('Apply one property at a time. Blank values mean unset or mixed text.')}</p>
-        {editor.state.schema.nodes.inline_direction && <label>{t('Selected text direction')}
-          <select aria-label={t('Selected text direction')} value={String(getActiveInlineDirection(editor)?.node.attrs.dir ?? '')} disabled={!editor.editable}
-            onChange={event => {
-              const value = event.currentTarget.value as '' | 'auto' | 'ltr' | 'rtl';
-              applyTextStyle('Selected text direction', () => setInlineDirection(editor, value || undefined));
-            }}>
-            <option value="">{t('No isolation')}</option><option value="auto">{t('Automatic isolation')}</option>
-            <option value="ltr">{t('Left to right')}</option><option value="rtl">{t('Right to left')}</option>
-          </select>
-        </label>}
         <fieldset className="fountain-toolbar__style-field">
           <label>{t('Font family')}
             <input
@@ -817,6 +807,16 @@ export function FountainToolbar({
             <button type="button" onClick={() => { unsetLineHeight(editor); setLineHeightValue(''); setTextStyleError(''); }}>{t('Remove line height')}</button>
           </div>
         </fieldset>
+        {editor.state.schema.nodes.inline_direction && <label>{t('Selected text direction')}
+          <select aria-label={t('Selected text direction')} value={String(getActiveInlineDirection(editor)?.node.attrs.dir ?? '')} disabled={!editor.editable}
+            onChange={event => {
+              const value = event.currentTarget.value as '' | 'auto' | 'ltr' | 'rtl';
+              applyTextStyle('Selected text direction', () => setInlineDirection(editor, value || undefined));
+            }}>
+            <option value="">{t('No isolation')}</option><option value="auto">{t('Automatic isolation')}</option>
+            <option value="ltr">{t('Left to right')}</option><option value="rtl">{t('Right to left')}</option>
+          </select>
+        </label>}
         <fieldset className="fountain-toolbar__style-field">
           <label>{t('Text colour')} <input aria-label={t('Text colour')} type="color" value={styleColor} onChange={(event) => setStyleColor(event.target.value)} /></label>
           <div className="fountain-toolbar__style-actions">

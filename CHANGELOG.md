@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.5.0-beta.8 — 2026-11-30
+
+- Put Font family first in the Text styles panel, so keyboard activation moves focus to that field. The Selected text direction control stays in the same panel.
+
 ## 0.5.0-beta.7 — 2026-11-30
 
 - Allow the whiteboard package to type-check in TypeScript applications that omit the DOM library. This beta also includes the GitLab, Directus and Outline integration showcases from beta.6.
