@@ -2344,6 +2344,17 @@ on Chromium, Firefox and WebKit to reproduce the joint workflow. The scoped
 browser evidence leaves physical devices, screen readers and full release
 qualification open.
 
+The November 30 review build also repairs focus when a new comment is
+submitted with the keyboard. The draft keeps focus while it posts. When
+the composer closes, focus returns to **New comment** if the author stayed
+in the form. The delayed-provider check exercises moving focus elsewhere
+before the response arrives. The 18 comment accessibility scenarios passed
+again, including separate Escape and Cancel checks, and the mixed Word,
+Writer and EPUB session passed in each desktop engine.
+[Delayed provider](../tests/browser/comment-provider.spec.ts) ·
+[Keyboard posting and native exports](../tests/browser/docx-research-workflow.spec.ts) ·
+[Build size](BUILD_SIZE.md#optional-publishing-adapters-in-a-browser-application)
+
 Current audit status: the recorded 585-case desktop matrix finished with 568
 passes, 15 explicit capability skips and two failures: Firefox's comment-reader
 capture and WebKit's initial JSON-pane read before editor initialization (not

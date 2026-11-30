@@ -51,17 +51,19 @@ test('exports a newly formatted range comment and reply to Word and Writer', asy
   await editor.locator('h1').click();
   await page.keyboard.press('Home');
   await page.keyboard.press('Shift+End');
-  await panel.getByRole('button', { name: 'New comment', exact: true }).click();
+  const newComment = panel.getByRole('button', { name: 'New comment', exact: true });
+  await newComment.press('Enter');
   const comment = panel.getByRole('textbox', { name: 'New comment', exact: true });
   await comment.fill('Check the report title.');
   await panel.getByRole('button', { name: 'Format text', exact: true }).click();
   await comment.press('Control+a');
   await panel.getByRole('button', { name: 'Bold', exact: true }).click();
-  await panel.getByRole('button', { name: 'Create thread', exact: true }).click();
+  await panel.getByRole('button', { name: 'Create thread', exact: true }).press('Enter');
 
   const thread = panel.getByRole('region', { name: 'Thread by Local reviewer' });
   await expect(thread.getByRole('button', { name: /inline Field review/ })).toBeVisible();
   await expect(thread.locator('article p strong')).toHaveText('Check the report title.');
+  await expect(newComment).toBeFocused();
   const reply = thread.getByRole('textbox', { name: 'Reply to thread by Local reviewer' });
   await reply.fill('Verified with the lab.');
   await thread.getByRole('button', { name: 'Format text', exact: true }).click();

@@ -374,3 +374,16 @@ covered by the aggregate size budgets. The editor without optional entries
 still measures 176,325 B initial JavaScript gzip. The smoke consumer that
 configures all four optional entries for on-demand loading measured 182,300 B
 initial JavaScript gzip, up 3,756 B from the preceding build of that consumer.
+
+The new-comment keyboard focus repair adds about 0.3 KiB per build of the
+React comments entry. Its measured sizes are 14,055 B ESM and 12,281 B
+CommonJS. The comments entry limits are now 14 and 12.25 KiB, and the
+aggregate limits each increase by 0.5 KiB. The editor-only startup bundle
+still measures 176,325 B gzip, and the consumer that enables all four
+optional entries on demand still measures 182,300 B gzip.
+
+Across the publishing and review work to this point, installed ESM runtime
+code grew 10.75% over the recorded beta.5 baseline, to 1,914,647 B.
+The editor-only startup measurement grew 2.39% over that baseline. The
+package check still verifies that none of the four optional publishing
+entries is in the editor's static dependency graph.

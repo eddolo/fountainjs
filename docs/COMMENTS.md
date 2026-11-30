@@ -321,7 +321,9 @@ formatted body as document JSON. Plain submissions continue to use strings.
 
 Press Escape to dismiss a new comment or cancel a comment edit. Focus returns
 to the button that opened the form. Reopening a dismissed new comment restores
-its draft. Each form has an accessible name and its own live-region setting
+its draft. Submitting a new comment with the keyboard keeps focus in the draft
+while it is posting. If focus is still in the form when it closes, it returns
+to **New comment**. Each form has an accessible name and its own live-region setting
 for draft editing. The supplied styles use 44 CSS
 pixel minimum target sizes for comment buttons and selectors on coarse
 pointers. [WCAG target size guidance](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum).

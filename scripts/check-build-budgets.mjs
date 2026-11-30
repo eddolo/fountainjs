@@ -167,8 +167,8 @@ const limits = Object.freeze({
   // The formatted comment editor measures 12,073 / 10,423 bytes.
   // Sharing it with thread and reply composers brings this to 13,157 / 11,464 bytes.
   // Naming and dismissing comment forms and retaining an empty draft caret measure 13,778 / 12,025 bytes.
-  'dist/react-comments.js': 13.5 * kibibyte,
-  'dist/react-comments.cjs': 11.8125 * kibibyte,
+  'dist/react-comments.js': 14 * kibibyte,
+  'dist/react-comments.cjs': 12.25 * kibibyte,
   // Review metadata, deterministic resolution, and the optional React review
   // panel are isolated entry points; applications that do not use suggestions
   // do not download either surface.
@@ -673,7 +673,7 @@ const limits = Object.freeze({
   // Bound slot synchronization and validation add 2,690 bytes to the optional entry.
   // Exact mirrored text, mark, and split edits add 1,235 bytes to that entry.
   // Retained formatting metadata for empty split runs adds another 151 bytes.
-  'all ESM runtime code': 1869.625 * kibibyte,
+  'all ESM runtime code': 1870.125 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -860,7 +860,7 @@ const limits = Object.freeze({
   // Bound slot synchronization and validation add 2,370 bytes to the optional entry.
   // Exact mirrored text, mark, and split edits add 1,173 bytes to that entry.
   // Retained formatting metadata for empty split runs adds another 131 bytes.
-  'all CommonJS runtime code': 1639.6875 * kibibyte,
+  'all CommonJS runtime code': 1640.1875 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

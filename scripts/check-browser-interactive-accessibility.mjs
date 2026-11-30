@@ -184,17 +184,18 @@ for (const mode of ['new', 'reply', 'edit']) {
       if (!geometry.fits) failures.push('The comment panel clips horizontal content');
       return { surface: page, capture: form, axeScope: '.fountain-comments', geometry, async close() {
         if (mode === 'reply') return;
-        if (mode === 'new') await field.fill('Preserve this draft when I dismiss the composer.');
+        const draft = 'Preserve this draft when I dismiss the composer.';
+        if (mode === 'new') await field.fill(draft);
+        await field.dispatchEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true, cancelable: true });
+        await expect(field).toBeFocused();
         await field.press('Escape');
-        if (await form.count()) {
-          failures.push('Escape does not close the comment form');
-          await form.getByRole('button', { name: 'Cancel', exact: true }).click();
-        }
-        if (!await trigger.evaluate(element => element === document.activeElement)) failures.push('Closing the comment form does not return focus to the trigger');
-        if (mode === 'new') {
-          await trigger.press('Enter');
-          await expect(field).toHaveValue('Preserve this draft when I dismiss the composer.');
-        }
+        await expect(form).toHaveCount(0);
+        await expect(trigger).toBeFocused();
+        await trigger.press('Enter');
+        if (mode === 'new') await expect(field).toHaveValue(draft);
+        await form.getByRole('button', { name: 'Cancel', exact: true }).press('Enter');
+        await expect(form).toHaveCount(0);
+        await expect(trigger).toBeFocused();
       } };
     },
   });

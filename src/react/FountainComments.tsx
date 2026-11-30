@@ -118,7 +118,7 @@ function CommentComposer({ draft, fieldLabel, placeholder, submitLabel, pending,
   id?: string;
   className: string;
   change: (value: CommentDraft) => void;
-  submit: () => void;
+  submit: (form: HTMLFormElement) => void;
   cancel?: () => void;
   children?: ReactNode;
   onError?: (error: unknown) => void;
@@ -130,7 +130,7 @@ function CommentComposer({ draft, fieldLabel, placeholder, submitLabel, pending,
     {cancel && actionButton(t('Cancel'), cancel)}
   </div>;
   return <form id={id} className={className} aria-label={fieldLabel} aria-live="off"
-    onSubmit={event => { event.preventDefault(); submit(); }} onKeyDown={event => dismissCommentOnEscape(event, cancel)}>
+    onSubmit={event => { event.preventDefault(); submit(event.currentTarget); }} onKeyDown={event => dismissCommentOnEscape(event, cancel)}>
     {children}
     {typeof draft === 'string' ? <>
       <label>
@@ -257,10 +257,10 @@ export function FountainComments({
   onError,
 }: FountainCommentsProps) {
   useFountainState(editor);
-  const [composer, setComposer] = useState<{ open: boolean; target: CommentThreadType; draft: CommentDraft }>({
+  const [composer, setComposer] = useState<{ open: boolean; target: CommentThreadType; draft: CommentDraft; restoreFocus?: boolean }>({
     open: false, target: 'inline', draft: '',
   });
-  const { open: creating, target, draft } = composer;
+  const { open: creating, target, draft, restoreFocus } = composer;
   const [posting, setPosting] = useState(false);
   const postingRequest = useRef(false);
   const postingReplies = useRef(new Set<string>());
@@ -270,7 +270,8 @@ export function FountainComments({
   const composerId = useId();
   useEffect(() => {
     if (creating) draftInput.current?.focus();
-  }, [creating]);
+    else if (restoreFocus) composerButton.current?.focus();
+  }, [creating, restoreFocus]);
   const [drafts, setDrafts] = useState(() => new Map<string, CommentDraft>());
   const state = editor ? getCommentsState(editor) : undefined;
   const threads = useMemo(
@@ -295,17 +296,23 @@ export function FountainComments({
       return next;
     });
   };
-  const submitThread = async () => {
+  const submitThread = async (form: HTMLFormElement) => {
     if (postingRequest.current) return;
     const submission = captureDraft(draft);
     if (!submission) return;
+    const active = form.ownerDocument.activeElement;
+    // Disabling the focused submit button would drop focus while the provider responds.
+    if (form.contains(active) && active?.matches('button[type="submit"]'))
+      form.querySelector<HTMLElement>('textarea, [contenteditable="true"]')?.focus();
     postingRequest.current = true;
     setPosting(true);
     try {
       await run(async () => {
         const thread = await createCommentThread(editor, { content: submission.content, type: target });
         selectCommentThread(editor, thread.id, false);
-        setComposer(current => current === composer && submission.matches(current.draft) ? { open: false, target, draft: '' } : current);
+        const restoreFocus = form.contains(form.ownerDocument.activeElement);
+        setComposer(current => current === composer && submission.matches(current.draft)
+          ? { open: false, target, draft: '', restoreFocus } : current);
       });
     } finally {
       postingRequest.current = false;
