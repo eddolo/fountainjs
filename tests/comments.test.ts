@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { describe, expect, it, vi } from 'vitest';
+import * as Y from 'yjs';
 import {
   CoreExtension,
   EditorView,
@@ -10,6 +11,7 @@ import {
   deleteSelection,
   insertText,
   selectText,
+  undoCollaboration,
   type Editor,
 } from '../src';
 import {
@@ -40,6 +42,7 @@ import {
   type CommentsAdapter,
   type CommentsAdapterContext,
 } from '../src/comments';
+import { createYjsCollaborationExtension } from '../src/yjs';
 
 function paragraph(text: string) {
   return { type: 'paragraph', content: [{ type: 'text', text }] } as const;
@@ -71,6 +74,40 @@ function createCommentsEditor(
 }
 
 describe('provider-independent threaded comments', () => {
+  it('reopens a saved shared range as orphaned after deletion and restores it on peer undo', async () => {
+    const comments = new InMemoryCommentsStore();
+    const document = new Y.Doc(), peer = new Y.Doc();
+    const ada = { id: 'ada', name: 'Ada', color: '#6553bb' };
+    const grace = { id: 'grace', name: 'Grace', color: '#aa3366' };
+    const open = (shared: Y.Doc, store: InMemoryCommentsStore, user: typeof ada) => {
+      const kit = composeExtensions([
+        CoreExtension,
+        createYjsCollaborationExtension({ document: shared, user, captureTimeout: 0 }),
+        createCommentsExtension({ adapter: () => store.createAdapter(), user }),
+      ]);
+      return createEditor({ schema: kit.schema, plugins: kit.plugins, content: { type: 'doc', content: [paragraph('Alpha Beta and another Beta')] } });
+    };
+    const writer = open(document, comments, ada);
+    let reader: Editor | undefined;
+    const merge = () => Y.applyUpdate(peer, Y.encodeStateAsUpdate(document, Y.encodeStateVector(peer)));
+    try {
+      selectText(writer, [0, 0], 6, 10);
+      await createCommentThread(writer, { content: 'Check Beta.' });
+      expect(comments.snapshot[0].anchor.relativeRange).toBeTruthy();
+      expect(writer.dispatch(writer.createTransaction().replaceText([0, 0], 6, 10, ''))).toBe(true);
+      expect(getCommentsState(writer)?.threads[0].anchor.status).toBe('orphaned');
+      merge();
+      reader = open(peer, new InMemoryCommentsStore(JSON.parse(JSON.stringify(comments.snapshot))), grace);
+      expect(getCommentsState(reader)?.threads[0].anchor.status).toBe('orphaned');
+      expect(undoCollaboration(writer)).toBe(true);
+      merge();
+      for (const editor of [writer, reader]) {
+        expect(editor.state.doc.textContent).toBe('Alpha Beta and another Beta');
+        expect(getCommentsState(editor)?.threads[0].anchor).toMatchObject({ status: 'attached', quote: 'Beta' });
+      }
+    } finally { reader?.destroy(); writer.destroy(); peer.destroy(); document.destroy(); }
+  });
+
   it('synchronizes complete thread conversations and lifecycle across adapters', async () => {
     const store = new InMemoryCommentsStore();
     const ada = createCommentsEditor(store, { id: 'ada', name: 'Ada' }, 'ada');

@@ -84,6 +84,10 @@ export interface CollaborationAdapter {
   disconnect?(): void | Promise<void>;
   onLocalUpdate?(update: CollaborationLocalUpdate): void | Promise<void>;
   onLocalSelection?(document: Node, selection: AnySelection): void | Promise<void>;
+  /** Capture an opaque portable range bound to the current shared room. */
+  captureRelativeRange?(document: Node, from: number, to: number): string | undefined;
+  /** Undefined means another coordinate space. Null means a lost range. */
+  resolveRelativeRange?(document: Node, range: string): { from: number; to: number } | null | undefined;
   undo?(): boolean;
   redo?(): boolean;
   canUndo?(): boolean;
@@ -271,6 +275,8 @@ function applyRemoteDocument(
       .setMeta(COLLABORATION_REMOTE_META, true)
       .setMeta(COLLABORATION_ORIGIN_META, options.origin)
       .setMeta('addToHistory', false);
+    const adapter = runtime.adapter;
+    if (adapter.resolveRelativeRange) transaction.setMeta('fountain$collaborationRange', adapter);
     if (selection) transaction.setSelection(selection);
     return dispatchRemote(runtime, transaction);
   } catch (error) {

@@ -664,7 +664,8 @@ const limits = Object.freeze({
   // Formatted comments and replies total 1856.639 KiB.
   // Word comment paragraph style projection totals 1857.188 KiB.
   // Comment form accessibility totals 1857.794 KiB.
-  'all ESM runtime code': 1857.875 * kibibyte,
+  // Room-relative inline comment recovery adds about 1.5 KiB.
+  'all ESM runtime code': 1859.25 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -844,7 +845,8 @@ const limits = Object.freeze({
   // Formatted comments and replies total 1627.999 KiB.
   // Word comment paragraph style projection totals 1628.491 KiB.
   // Comment form accessibility totals 1629.039 KiB.
-  'all CommonJS runtime code': 1629.125 * kibibyte,
+  // Room-relative inline comment recovery adds about 1.3 KiB.
+  'all CommonJS runtime code': 1630.25 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

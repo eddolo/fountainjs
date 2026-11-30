@@ -13,6 +13,12 @@ catalog. Additional catalogs and localization of other supplied panels remain
 open under PROD-04.
 [Localized toolbar and review panels](TOOLBAR.md#translate-the-supplied-toolbar).
 
+New inline threads in retained Yjs rooms keep a shared range independent
+of each editor's numeric positions. The public collaboration demo checks
+that concurrent offline typing and a paragraph split preserve the same
+highlight on both sides, through undo, redo and a room switch.
+[Shared comment anchors](COMMENTS.md#anchors-and-document-changes).
+
 ## Current programme status — 2026-11-18
 
 The ledger records 61 delivered capabilities out of 74, ten partial, one

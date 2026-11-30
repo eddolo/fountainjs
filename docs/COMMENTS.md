@@ -118,6 +118,7 @@ interface CommentAnchor {
   suffix?: string
   nodeType?: string
   fingerprint?: string
+  relativeRange?: string
 }
 ```
 
@@ -128,7 +129,16 @@ recovery. It does not guess when candidates are equally strong. The thread
 becomes `orphaned`, remains in the store, and can be attached to a deliberate
 new selection with `reattachCommentThread`.
 
-Mapped anchor changes are sent to the adapter as `update-anchor` operations.
+New inline threads in retained Yjs rooms also carry an opaque, room-scoped
+`relativeRange`. Keep this string when persisting a thread. Each editor
+resolves it against its own copy of the room, so one author's offline split
+can merge with another author's edit inside the same comment. Older threads
+and other collaboration adapters can use the portable range and quote
+fields. Reattaching an older thread in a retained room adds the shared range.
+A missing range can recover its quote at the same position with
+matching surrounding text, for example after undo restores a deletion.
+
+Mapped changes to portable numeric ranges are sent as `update-anchor` operations.
 When disconnected they are queued and flushed after reconnection. Transactions
 identified as remote by the collaboration extension do not echo another anchor
 operation; the origin client persists the mapped anchor through the shared

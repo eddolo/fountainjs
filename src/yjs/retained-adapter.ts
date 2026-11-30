@@ -1,5 +1,5 @@
 import * as Y from 'yjs';
-import { EditorState, isSafeURL, nodeRangeAtPath, textPointToPosition, type AnySelection, type Node } from '../core';
+import { EditorState, RangeSelection, isSafeURL, nodeRangeAtPath, textPointToPosition, type AnySelection, type Node } from '../core';
 import { registerSharedDirectionIdentity } from '../core/shared-direction';
 import { createCollaborationExtension, type CollaborationAdapter, type CollaborationAdapterContext,
   type CollaborationLocalUpdate, type CollaborationPresence, type CollaborationUser } from '../extensions/collaboration';
@@ -398,6 +398,24 @@ export class RetainedYjsCollaborationAdapter implements CollaborationAdapter {
       }
     }
     this.presences();
+  }
+
+  captureRelativeRange(document: Node, from: number, to: number): string | undefined {
+    if (!this.context || !this.store || !this.roomId || this.roomConflict) return undefined;
+    try {
+      const selection = retainSelection(this.store, document, new RangeSelection(document, from, to));
+      return this.roomId + ':' + JSON.stringify(selection);
+    } catch { return undefined; }
+  }
+
+  resolveRelativeRange(document: Node, range: string): { from: number; to: number } | null | undefined {
+    if (!this.context || !this.store || !this.roomId || this.roomConflict || !range.startsWith(this.roomId + ':')) return undefined;
+    try {
+      const selection = restoreSelection(this.store, document, JSON.parse(range.slice(this.roomId.length + 1)));
+      if (!selection || !['range', 'text'].includes(selection.kind)) return null;
+      const { anchor, head } = bounds(document, selection);
+      return anchor <= head ? { from: anchor, to: head } : null;
+    } catch { return null; }
   }
 
   private publish(value: Record<string, unknown>, signature: string): void {

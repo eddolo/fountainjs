@@ -400,6 +400,14 @@ for (const action of offlineActions) {
     const text = 'Edit either side. Text, blocks, selections, and undo remain author-aware.';
     const edited = 'EdX' + text.slice(2);
     const bold = action.label === 'partial bold';
+    async function expectInlineComment(value: string) {
+      if ('selector' in action) return;
+      for (const editor of [left, right]) {
+        const highlights = editor.locator('[data-fountain-comment-thread="demo-thread-review"]');
+        await expect.poll(async () => (await highlights.allTextContents()).join('')).toBe(value);
+      }
+      await expect(demo.getByRole('button', { name: /Anchor removed/ })).toHaveCount(0);
+    }
     async function placeCaret(editor: Locator, offset: number) {
       await editor.locator('p').first().click({ position: { x: 5, y: 5 } });
       await page.keyboard.press('Home');
@@ -419,6 +427,7 @@ for (const action of offlineActions) {
     }
 
     await expect(right.locator('p').first()).toHaveText(text);
+    await expectInlineComment('Edit either side');
     expect(await demo.locator('h2 .keep-together').evaluate(element => element.getClientRects().length)).toBe(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
     await demo.getByRole('button', { name: 'Pause document sync' }).click();
@@ -442,17 +451,26 @@ for (const action of offlineActions) {
 
     await demo.getByRole('button', { name: 'Resume document sync' }).click();
     for (const editor of [left, right]) await assertResult(editor, edited);
+    await expectInlineComment('EdXit either side');
     await expect(demo.getByRole('button', { name: 'Switch both editors to Planning room' })).toBeEnabled();
     await demo.screenshot({ path: info.outputPath('retained-offline-merged.png') });
 
     await demo.getByRole('button', { name: 'Undo Ada' }).click();
     for (const editor of [left, right]) await assertResult(editor, text);
+    await expectInlineComment('Edit either side');
     await demo.locator('[data-collaboration-editor="ada"]').getByRole('button', { name: 'Redo' }).click();
     for (const editor of [left, right]) await assertResult(editor, edited);
     await demo.getByRole('button', { name: 'Undo Grace' }).click();
     for (const editor of [left, right]) {
       await expect(editor.locator('p')).toHaveText([edited]);
       await expect(editor.locator('blockquote, ul, ol, p strong')).toHaveCount(0);
+    }
+    await expectInlineComment('EdXit either side');
+    if (!('selector' in action)) {
+      await demo.getByRole('button', { name: 'Switch both editors to Planning room' }).click();
+      await expect(demo.getByText('Room: Planning', { exact: true })).toBeVisible();
+      await demo.getByRole('button', { name: 'Switch both editors to Launch room' }).click();
+      await expectInlineComment('EdXit either side');
     }
     expect(pageErrors).toEqual([]);
   });
@@ -616,7 +634,7 @@ test('runs shared threaded comments through the public provider-neutral review p
   await expect(right.locator('[data-fountain-comment-thread="demo-thread-review"]').first()).toBeVisible();
 
   await panel.locator('[data-thread-id="demo-thread-review"] .fountain-comment-thread-card__anchor').click();
-  await panel.getByLabel('Reply to thread by Grace').fill('Yes — the host owns authentication and storage.');
+  await panel.getByRole('textbox', { name: 'Reply to thread by Grace' }).fill('Yes — the host owns authentication and storage.');
   await panel.getByRole('button', { name: 'Reply', exact: true }).click();
   await expect(panel).toContainText('Yes — the host owns authentication and storage.');
   await panel.getByRole('button', { name: 'React 👍 to comment by Grace' }).click();
@@ -656,7 +674,7 @@ test('runs shared threaded comments through the public provider-neutral review p
     document.dispatchEvent(new Event('selectionchange'));
   });
   await panel.getByRole('button', { name: 'New comment' }).click();
-  await panel.getByLabel('New comment').fill('A second overlapping review thread.');
+  await panel.getByRole('textbox', { name: 'New comment', exact: true }).fill('A second overlapping review thread.');
   await panel.getByRole('button', { name: 'Create thread' }).click();
   await expect(panel).toContainText('2 threads · connected');
   expect(await right.locator('[data-fountain-comment-thread]').count()).toBeGreaterThanOrEqual(2);

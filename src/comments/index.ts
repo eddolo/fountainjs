@@ -18,6 +18,7 @@ import {
   type Transaction,
 } from '../core';
 import { getNodeAtPath, getTextLeaves } from '../core/transaction/path';
+import { getCollaborationAdapter, type CollaborationAdapter } from '../extensions/collaboration-core';
 import { defineExtension, type FountainExtension } from '../extensions/extension';
 
 const STATE_META = 'fountain$commentsState';
@@ -28,6 +29,7 @@ const MAX_DATA_LENGTH = 1_000_000;
 const MAX_ID_LENGTH = 200;
 const MAX_NAME_LENGTH = 200;
 const MAX_ANCHOR_QUOTE = 10_000;
+const MAX_RELATIVE_RANGE = 4_096;
 const CONTEXT_LENGTH = 32;
 let generatedId = 0;
 
@@ -77,6 +79,8 @@ export interface CommentAnchor {
   readonly suffix?: string;
   readonly nodeType?: string;
   readonly fingerprint?: string;
+  /** Opaque, room-scoped coordinates supplied by the collaboration adapter. */
+  readonly relativeRange?: string;
 }
 
 export interface CommentThread {
@@ -338,6 +342,7 @@ function normalizeAnchor(value: CommentAnchor, document?: Node): CommentAnchor {
   );
   const nodeType = safeText(value.nodeType, 200);
   const fingerprint = safeText(value.fingerprint, 100_000);
+  const relativeRange = value.type === 'inline' ? safeText(value.relativeRange, MAX_RELATIVE_RANGE) : undefined;
   return Object.freeze({
     type: value.type,
     status: value.status,
@@ -348,6 +353,7 @@ function normalizeAnchor(value: CommentAnchor, document?: Node): CommentAnchor {
     ...(safeText(value.suffix, CONTEXT_LENGTH) !== undefined ? { suffix: value.suffix } : {}),
     ...(nodeType ? { nodeType } : {}),
     ...(fingerprint ? { fingerprint } : {}),
+    ...(relativeRange ? { relativeRange } : {}),
   });
 }
 
@@ -514,7 +520,9 @@ export function createCommentAnchor(editor: Editor, type: CommentThreadType, sel
   }
   const from = textPointToPosition(document, selection.path, selection.from);
   const to = textPointToPosition(document, selection.endPath, selection.to);
-  return attachedRangeAnchor(document, 'inline', from, to);
+  const anchor = attachedRangeAnchor(document, 'inline', from, to);
+  const relativeRange = getCollaborationAdapter(editor)?.captureRelativeRange?.(document, from, to);
+  return relativeRange && relativeRange.length <= MAX_RELATIVE_RANGE ? Object.freeze({ ...anchor, relativeRange }) : anchor;
 }
 
 function recoverBlockAnchor(anchor: CommentAnchor, document: Node): CommentAnchor | undefined {
@@ -554,7 +562,11 @@ function recoverInlineAnchor(anchor: CommentAnchor, document: Node): CommentAnch
   candidates.sort((left, right) => right.score - left.score || left.from - right.from);
   if (!candidates.length || (candidates[1] && candidates[1].score === candidates[0]?.score)) return undefined;
   const winner = candidates[0] as (typeof candidates)[number];
-  return attachedRangeAnchor(document, 'inline', winner.from, winner.to);
+  const recovered = attachedRangeAnchor(document, 'inline', winner.from, winner.to);
+  // A shared range can lose its native records when undo restores its text.
+  // Require its original position and context instead of adopting another quote.
+  if (anchor.relativeRange && (recovered.from !== anchor.from || recovered.prefix !== anchor.prefix || recovered.suffix !== anchor.suffix)) return undefined;
+  return recovered;
 }
 
 function orphanAnchor(anchor: CommentAnchor, document: Node): CommentAnchor {
@@ -567,7 +579,7 @@ function orphanAnchor(anchor: CommentAnchor, document: Node): CommentAnchor {
   }, document);
 }
 
-function mapAnchor(anchor: CommentAnchor, before: Node, after: Node, mapping: PositionMapping): CommentAnchor {
+function mapAnchor(anchor: CommentAnchor, after: Node, mapping: PositionMapping): CommentAnchor {
   if (anchor.type === 'document') return anchor;
   const start = mapping.mapResult(anchor.from ?? 0, 1);
   const end = mapping.mapResult(anchor.to ?? anchor.from ?? 0, -1);
@@ -587,10 +599,27 @@ function sameAnchor(left: CommentAnchor, right: CommentAnchor): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
-function mapThreads(value: CommentsState, transaction: Transaction, oldDocument: Node, newDocument: Node): CommentsState {
+function projectRelativeAnchor(anchor: CommentAnchor, document: Node, adapter?: CollaborationAdapter): CommentAnchor | undefined {
+  const { relativeRange } = anchor;
+  const range = relativeRange ? adapter?.resolveRelativeRange?.(document, relativeRange) : undefined;
+  if (range === undefined) return undefined;
+  if (range && (range.from < range.to || !anchor.quote)) {
+    return Object.freeze({ ...attachedRangeAnchor(document, 'inline', range.from, range.to), relativeRange });
+  }
+  const recovered = recoverInlineAnchor(anchor, document);
+  return recovered ? Object.freeze({ ...recovered, relativeRange }) : orphanAnchor(anchor, document);
+}
+
+function mapThreads(value: CommentsState, transaction: Transaction, newDocument: Node): CommentsState {
   if (!transaction.docChanged) return value;
+  const adapter = transaction.getMeta<CollaborationAdapter>('fountain$collaborationRange');
   const threads = value.threads.map((thread) => {
-    const anchor = mapAnchor(thread.anchor, oldDocument, newDocument, transaction.mapping);
+    const { relativeRange } = thread.anchor;
+    let anchor = projectRelativeAnchor(thread.anchor, newDocument, adapter);
+    if (!anchor) {
+      anchor = mapAnchor(thread.anchor, newDocument, transaction.mapping);
+      if (relativeRange) anchor = Object.freeze({ ...anchor, relativeRange });
+    }
     return sameAnchor(anchor, thread.anchor) ? thread : Object.freeze({ ...thread, anchor });
   });
   return stateSnapshot({ ...value, threads });
@@ -691,7 +720,12 @@ function replaceThreads(runtime: CommentsRuntime, values: readonly CommentThread
   if (runtime.destroyed) return;
   try {
     const current = currentSnapshot(runtime.editor.state);
-    const threads = normalizeThreads(values, runtime.editor.state.doc);
+    const document = runtime.editor.state.doc;
+    const adapter = getCollaborationAdapter(runtime.editor);
+    const threads = normalizeThreads(values, document).map(thread => {
+      const anchor = projectRelativeAnchor(thread.anchor, document, adapter);
+      return anchor ? Object.freeze({ ...thread, anchor }) : thread;
+    });
     const ids = new Set(threads.map((thread) => thread.id));
     runtime.anchorSnapshot = new Map(threads.map((thread) => [thread.id, thread.anchor]));
     setState(runtime.editor, stateSnapshot({
@@ -1153,6 +1187,8 @@ function mappedAnchorChanges(runtime: CommentsRuntime, state: CommentsState, tra
       emit(runtime, { type: thread.anchor.status === 'orphaned' ? 'anchor-orphaned' : 'anchor-restored', thread });
     }
     if (!hasAdapter(runtime, epoch) || transaction.getMeta('fountain$collaborationRemote') === true) return;
+    const { relativeRange } = thread.anchor;
+    if (relativeRange && getCollaborationAdapter(runtime.editor)?.resolveRelativeRange?.(runtime.editor.state.doc, relativeRange) !== undefined) return;
     runtime.queuedAnchors.set(thread.id, thread.anchor);
     if (!runtime.connected) return;
     runtime.queuedAnchors.delete(thread.id);
@@ -1175,7 +1211,7 @@ export function createCommentsExtension(options: CommentsExtensionOptions): Foun
           ...replacement,
           threads: normalizeThreads(replacement.threads, newState.doc),
         });
-        return mapThreads(value, transaction, oldState.doc, newState.doc);
+        return mapThreads(value, transaction, newState.doc);
       },
     },
     props: {
