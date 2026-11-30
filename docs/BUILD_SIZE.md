@@ -502,3 +502,10 @@ aggregate build. The whiteboard DOM limits are 22.5 KiB ESM and 19.5 KiB
 CommonJS. Aggregate limits are 1,920 and 1,685.5 KiB, respectively. The
 standard editor still measures 176,607 B gzip at startup. The consumer
 registering the six optional entries on demand still measures 183,477 B gzip.
+
+The custom artwork renderer adds 3,115 B ESM and 2,834 B CommonJS to the
+optional whiteboard DOM entry and the aggregate build. Its entry limits are
+25.5 KiB ESM and 22.25 KiB CommonJS. Aggregate limits are 1,923 and
+1,688.25 KiB, respectively. The standard editor still measures 176,607 B
+gzip at startup, or 183,478 B when the six optional entries are registered
+for on-demand loading.

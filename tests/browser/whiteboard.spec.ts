@@ -188,15 +188,49 @@ test('uses an interactive custom shape with board history, connectors, and a por
   expect(movedLeft).toBeGreaterThan(oldLeft + 24);
   await expect(component).toHaveCSS('left', `${movedLeft}px`);
   await page.screenshot({ path: info.outputPath('custom-approval-card.png'), fullPage: true });
+  const canvas = stage.locator('.fountain-board__canvas');
+  const initialCamera = await canvas.evaluate(element => element.style.transform);
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await expect.poll(() => canvas.evaluate(element => element.style.transform)).not.toBe(initialCamera);
 
-  const svgDownload = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Download SVG' }).click();
-  const svgFile = info.outputPath('approval.svg');
-  await (await svgDownload).saveAs(svgFile);
-  const svg = await readFile(svgFile, 'utf8');
-  expect(svg).toContain('data-kind="custom"');
-  expect(svg).toContain('Release approval · Approved');
+  async function downloadArtwork(format: 'SVG' | 'PNG', filename: string) {
+    const pending = page.waitForEvent('download');
+    await page.getByRole('button', { name: `Download ${format}`, exact: true }).click();
+    const file = info.outputPath(filename);
+    await (await pending).saveAs(file);
+    return readFile(file);
+  }
+  const svg = (await downloadArtwork('SVG', 'approval.svg')).toString('utf8');
+  const png = await downloadArtwork('PNG', 'approval.png');
+  const linkId = (await link.getAttribute('data-board-connector'))!;
+  const artwork = await page.evaluate(async ({ svg, png, linkId }) => {
+    const exported = new DOMParser().parseFromString(svg, 'image/svg+xml');
+    const shape = exported.querySelector('[data-kind="custom"]')!;
+    const drawing = shape.querySelector('[transform]')!;
+    const [x, y] = drawing.getAttribute('transform')!.slice(10, -1).split(' ').map(Number);
+    const [left, top, width, height] = exported.documentElement.getAttribute('viewBox')!.split(' ').map(Number);
+    const badge = drawing.querySelector('rect[fill="#d5f2e6"]')!;
+    const image = new Image();
+    image.src = png;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    const pixelX = Math.floor((x + 108 - left) * canvas.width / width);
+    const pixelY = Math.floor((y + Number(badge.getAttribute('y')) + 12 - top) * canvas.height / height);
+    return {
+      x, labels: [...drawing.querySelectorAll('text')].map(text => text.textContent), title: shape.querySelector('title')?.textContent,
+      paths: drawing.querySelectorAll('path').length, badge: [...context.getImageData(pixelX, pixelY, 1, 1).data],
+      active: shape.querySelectorAll('script, foreignObject, button, a').length,
+      linkPath: exported.querySelector(`[data-board-connector="${linkId}"]`)?.getAttribute('d'),
+    };
+  }, { svg, png: `data:image/png;base64,${png.toString('base64')}`, linkId });
+  expect(artwork).toEqual({ x: movedLeft, labels: ['Release approval', 'Approved'], title: 'Release approval · Approved',
+    paths: 1, badge: [213, 242, 230, 255], active: 0, linkPath: await link.getAttribute('d') });
   expect(svg).not.toContain('Reopen review');
+  await expect(tile).toHaveAttribute('aria-pressed', 'true');
 
   const downloaded = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download board' }).click();
@@ -220,6 +254,12 @@ test('uses an interactive custom shape with board history, connectors, and a por
   await expect(tile).toHaveText('Review <img src=x>');
   await expect(tile.locator('img')).toHaveCount(0);
   await expect(stage.locator('[data-board-connector]')).toHaveCount(4);
+  const fallback = (await downloadArtwork('SVG', 'approval-fallback.svg')).toString('utf8');
+  const fallbackText = await page.evaluate(svg => {
+    const shape = new DOMParser().parseFromString(svg, 'image/svg+xml').querySelector('[data-kind="custom"]')!;
+    return { text: shape.querySelector('text')?.textContent, artwork: shape.querySelector('[transform], image') !== null };
+  }, fallback);
+  expect(fallbackText).toEqual({ text: 'Review <img src=x>', artwork: false });
 });
 
 test('fits a document frame to edited contents, bounds scrolling, and preserves manual sizing', async ({ page }, info) => {

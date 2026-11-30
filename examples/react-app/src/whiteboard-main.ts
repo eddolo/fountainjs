@@ -4,7 +4,7 @@ import { addWhiteboardItem, canRedoWhiteboard, canUndoWhiteboard, createWhiteboa
   WHITEBOARD_FILE_CHARACTER_LIMIT, WHITEBOARD_IMAGE_BYTE_LIMIT, type WhiteboardCard, type WhiteboardCustomShape, type WhiteboardDocumentFrame, type WhiteboardImage, type WhiteboardPen } from 'fountainjs-editor/whiteboard';
 import { mountWhiteboard, type WhiteboardTool } from 'fountainjs-editor/whiteboard/dom';
 import { createBoardDocuments } from './whiteboard-documents';
-import { approvalLabel, approvalType, mountApprovalShape } from './whiteboard-approval';
+import { approvalLabel, approvalType, mountApprovalShape, renderApprovalArtwork } from './whiteboard-approval';
 import 'fountainjs-editor/whiteboard/styles.css';
 import './whiteboard.css';
 
@@ -62,6 +62,7 @@ const board = mountWhiteboard(stage, editor, {
   onEditCard() { focusCardDetails(); },
   mountDocument(frame, container, editable) { return documents.mount(frame, container, editable, () => board.closeDocument(true)); },
   mountCustomShape(shape, container, editable) { return mountApprovalShape(editor, shape, container, editable); },
+  renderCustomShapeArtwork: renderApprovalArtwork,
   clipboard: {
     serialize: documents.serialize,
     preparePaste: documents.preparePaste,

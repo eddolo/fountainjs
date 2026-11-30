@@ -4,7 +4,8 @@ import { addWhiteboardItem, exportWhiteboardSelection, moveWhiteboardItems, past
 import { readBoardClipboard, writeBoardClipboard } from './clipboard';
 export { WHITEBOARD_CLIPBOARD_MIME } from './clipboard';
 import { boardBounds, connectorPath, strokePath, type BoardPoint as Point } from './geometry';
-import { makeWhiteboardSnapshot, rasterizeWhiteboardSnapshot, serializeWhiteboardSnapshot } from './export';
+import { makeWhiteboardSnapshot, rasterizeWhiteboardSnapshot, serializeWhiteboardSnapshot, type WhiteboardArtworkRenderer } from './export';
+export type { WhiteboardArtworkElement, WhiteboardArtworkRenderer } from './export';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const CARD = 'button[data-board-id]';
@@ -83,6 +84,8 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   mountDocument?: (frame: WhiteboardDocumentFrame, container: HTMLElement, editable: boolean) => WhiteboardDocumentView | undefined;
   /** Mount an application-owned component for a supported shape type. */
   mountCustomShape?: (shape: WhiteboardCustomShape, container: HTMLElement, editable: boolean) => WhiteboardCustomShapeView | undefined;
+  /** Project the committed model as static artwork for SVG and PNG downloads. */
+  renderCustomShapeArtwork?: WhiteboardArtworkRenderer;
   clipboard?: {
     /** Include host-owned attachments that the clipboard is authorized to carry. */
     serialize?: (selection: NodeJSON) => string;
@@ -723,7 +726,8 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   const release = editor.subscribe(draw);
   function centre(): Point { return { x: (stage.clientWidth / 2 - camera.x) / camera.zoom, y: (stage.clientHeight / 2 - camera.y) / camera.zoom }; }
   function snapshot(title = stage.getAttribute('aria-label') || 'Whiteboard') {
-    return makeWhiteboardSnapshot(stage, new Map([...shapes].map(([id, shape]) => [id, displayShape(shape)])), connectors, strokes, buttons, title);
+    return makeWhiteboardSnapshot(stage, new Map([...shapes].map(([id, shape]) => [id, displayShape(shape)])),
+      connectors, strokes, buttons, title, options.renderCustomShapeArtwork);
   }
   setTool('select');
   draw();

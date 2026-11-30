@@ -123,8 +123,27 @@ input directly. A host can mark other interactive elements with
 mutating controls. [Approval renderer](../examples/react-app/src/whiteboard-approval.ts)
 
 The JSON file preserves data even when a viewer lacks the renderer. The
-plain label remains available for selection and drawing connections. SVG and
-PNG draw the custom shape's geometry and label as a portable fallback.
+plain label remains available for selection and drawing connections.
+
+### Export custom artwork
+
+Supply `renderCustomShapeArtwork(shape)` to `mountWhiteboard` to draw a
+custom shape in SVG and PNG downloads. The callback receives the committed
+shape. Coordinates start at the shape's top-left corner, the bounds clip
+the drawing, and export works at any canvas zoom. The launch demo exports
+the approval card with its current status badge. The interactive control
+stays on the live board. [Approval renderer](../examples/react-app/src/whiteboard-approval.ts)
+
+Return `WhiteboardArtworkElement[]` using groups, basic SVG shapes, paths,
+text, and embedded local PNG, JPEG, or WebP bytes. Use numeric geometry,
+plain text, and solid colors. Fountain constructs the SVG and accepts only
+the supported drawing attributes. An application can render more complex
+artwork into a local image and supply the bytes. Missing, invalid, or
+oversized artwork falls back to the shape's geometry and label.
+The renderer accepts up to 128 elements and eight levels per shape, with
+16,384 characters of attributes and text. It uses the board's per-image
+limits and allows a combined 2 MiB and 24 million pixels of custom
+artwork images per download.
 
 ## Document frames
 
@@ -317,7 +336,8 @@ description or box while preserving the asset.
 
 **Download SVG** and **Download PNG** capture the whole committed board,
 including objects outside the current viewport. The download contains
-formatted card text, connectors, ink, and embedded images. It excludes
+formatted card text, connectors, ink, embedded images, and custom artwork
+from registered export renderers. It excludes
 selection outlines, toolbars, and changes still in progress. The separate
 **Download board** action keeps the editable Fountain JSON.
 
@@ -325,5 +345,6 @@ Call `view.exportSVG(title?)` for a standalone SVG string, or
 `await view.exportPNG({ title, scale })` for a PNG blob. Both methods use
 the mounted board's browser text layout. Text wraps and clips to each card
 box. SVG stores text as text and uses fonts available to the viewer.
+Characters outside XML's text range render as U+FFFD in the export.
 PNG defaults to 2× and scales down to stay within 4,096 pixels per side
 and eight million pixels in total. Both formats are available in read-only mode.
