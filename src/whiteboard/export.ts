@@ -144,6 +144,7 @@ export function makeWhiteboardSnapshot(stage: HTMLElement, shapes: ReadonlyMap<s
   for (const [id, button] of buttons) {
     const clone = button.cloneNode(shapes.get(id)?.kind !== 'image') as HTMLButtonElement;
     clone.removeAttribute('aria-pressed');
+    clone.removeAttribute('data-rendered-custom');
     clone.style.translate = 'none';
     layer.append(clone);
     clones.set(id, clone);

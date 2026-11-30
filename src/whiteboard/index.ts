@@ -3,6 +3,7 @@ import { canRedo, canUndo, historyPlugin, redo, undo } from '../extensions/plugi
 import { createCoreCollaborationExtension, type CollaborationExtensionOptions } from '../extensions/collaboration-core';
 import { cardBodyMarks, cardBodyNodes, patchCardBody, patchCardDraft, plainCardText, readCardBody } from './body';
 import { isWhiteboardImageAsset, WHITEBOARD_FILE_CHARACTER_LIMIT, withinWhiteboardImageLimits, type WhiteboardImageAsset } from './image';
+import { defineStructuredAttribute, validateStructuredAttributeValue, type StructuredAttributeValue } from '../structured-attributes';
 export { createWhiteboardCardEditor } from './body';
 export { prepareWhiteboardImage, WHITEBOARD_FILE_CHARACTER_LIMIT, WHITEBOARD_IMAGE_BYTE_LIMIT, type WhiteboardImageAsset } from './image';
 
@@ -63,7 +64,20 @@ export interface WhiteboardDocumentFrame {
   title: string;
 }
 
-export type WhiteboardShape = WhiteboardCard | WhiteboardImage | WhiteboardDocumentFrame;
+export interface WhiteboardCustomShape {
+  kind: 'custom';
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  shapeType: string;
+  /** Accessible name and portable fallback when an application renderer is unavailable. */
+  label: string;
+  data: Readonly<Record<string, StructuredAttributeValue>>;
+}
+
+export type WhiteboardShape = WhiteboardCard | WhiteboardImage | WhiteboardDocumentFrame | WhiteboardCustomShape;
 export type WhiteboardItem = WhiteboardShape | WhiteboardConnector | WhiteboardStroke;
 
 const MAX_ITEMS = 300;
@@ -73,7 +87,10 @@ const coordinate = { validate: (value: unknown) => typeof value === 'number' && 
 const dimension = { validate: (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 48 && value <= 2_000 };
 const id = { validate: isId };
 const box = { id, x: coordinate, y: coordinate, width: dimension, height: dimension };
-const isEndpoint = (type: unknown) => type === 'board_card' || type === 'board_image' || type === 'board_document_frame';
+const isEndpoint = (type: unknown) => type === 'board_card' || type === 'board_image' || type === 'board_document_frame' || type === 'board_custom_shape';
+const customData = defineStructuredAttribute({ nodeType: 'board_custom_shape', attribute: 'data', root: 'object',
+  limits: { maxDepth: 8, maxEntries: 256, maxKeyLength: 80, maxStringLength: 1024, maxEncodedLength: 4096 },
+});
 
 function endpointTypes(doc: Node) {
   return new Map(doc.content.map(node => [node.attrs.id, node.type.name]));
@@ -120,6 +137,13 @@ const schema: SchemaSpec = {
       group: 'board_item', atom: true,
       attrs: { ...box, documentId: id, title: { validate: value => typeof value === 'string' && value.length <= 200 },
         heightMode: { default: undefined, validate: value => value === undefined || value === 'auto' || value === 'fixed' },
+      },
+    },
+    board_custom_shape: {
+      group: 'board_item', atom: true,
+      attrs: { ...box, shapeType: { validate: value => typeof value === 'string' && /^[a-z][a-z0-9_.-]{0,79}$/u.test(value) },
+        label: { validate: value => typeof value === 'string' && !!value.trim() && value.length <= 200 },
+        data: { validate: value => validateStructuredAttributeValue(customData, value).valid },
       },
     },
     board_image: {
@@ -177,6 +201,10 @@ function boardJSON(items: readonly WhiteboardItem[]): NodeJSON {
         const { id, x, y, width, height, documentId, title, heightMode } = item;
         return { type: 'board_document_frame', attrs: { id, x, y, width, height, documentId, title, heightMode } };
       }
+      if (item.kind === 'custom') {
+        const { id, x, y, width, height, shapeType, label, data } = item;
+        return { type: 'board_custom_shape', attrs: { id, x, y, width, height, shapeType, label, data } };
+      }
       if (item.kind === 'image') {
         const { id, x, y, width, height, name, alt, asset: { src, pixelWidth, pixelHeight } } = item;
         return { type: 'board_image', attrs: { id, x, y, width, height, name, alt },
@@ -197,6 +225,11 @@ export function whiteboardItems(doc: Node): readonly WhiteboardItem[] {
     if (node.type.name === 'board_connector') return { ...node.attrs, kind: 'connector' } as unknown as WhiteboardConnector;
     if (node.type.name === 'board_stroke') return { ...node.attrs, kind: 'stroke' } as unknown as WhiteboardStroke;
     if (node.type.name === 'board_document_frame') return asDocumentFrame(node);
+    if (node.type.name === 'board_custom_shape') {
+      const shape = shapeProjection.get(node) ?? asCustomShape(node);
+      shapeProjection.set(node, shape);
+      return shape;
+    }
     if (!node.childCount) return node.attrs as unknown as WhiteboardCard;
     let shape = shapeProjection.get(node);
     if (!shape) {
@@ -213,6 +246,10 @@ export function whiteboardItems(doc: Node): readonly WhiteboardItem[] {
 
 function asDocumentFrame(node: Pick<Node, 'attrs'>): WhiteboardDocumentFrame {
   return Object.freeze({ ...node.attrs, kind: 'document-frame' }) as unknown as WhiteboardDocumentFrame;
+}
+
+function asCustomShape(node: Pick<Node, 'attrs'>): WhiteboardCustomShape {
+  return Object.freeze({ ...node.attrs, kind: 'custom' }) as unknown as WhiteboardCustomShape;
 }
 
 function visibleBoardNodes(doc: Node): readonly Node[] {
@@ -237,7 +274,8 @@ export function parseWhiteboard(source: string): readonly WhiteboardItem[] {
   }
   const items = (value.content ?? []).map((node: NodeJSON): WhiteboardItem => {
     if (node?.type !== 'board_card' && node?.type !== 'board_connector'
-      && (version !== 2 || (node?.type !== 'board_stroke' && node?.type !== 'board_image' && node?.type !== 'board_document_frame'))) {
+      && (version !== 2 || (node?.type !== 'board_stroke' && node?.type !== 'board_image' && node?.type !== 'board_document_frame'
+        && node?.type !== 'board_custom_shape'))) {
       throw new TypeError('Unknown board object.');
     }
     const attrs = schema.nodes[node.type].attrs!;
@@ -252,6 +290,7 @@ export function parseWhiteboard(source: string): readonly WhiteboardItem[] {
     if (node.type === 'board_connector') return { ...node.attrs, kind: 'connector' } as unknown as WhiteboardConnector;
     if (node.type === 'board_stroke') return { ...node.attrs, kind: 'stroke' } as unknown as WhiteboardStroke;
     if (node.type === 'board_document_frame') return asDocumentFrame({ attrs: node.attrs });
+    if (node.type === 'board_custom_shape') return asCustomShape({ attrs: node.attrs });
     if (node.type === 'board_image') {
       const asset = node.content?.[0];
       if (node.content?.length !== 1 || asset?.type !== 'board_image_asset' || !asset.attrs
@@ -364,6 +403,18 @@ export function updateWhiteboardDocumentFrame(editor: Editor, id: string,
     const attrs = transaction.doc.child(index).attrs;
     const { x = attrs.x, y = attrs.y, width = attrs.width, height = attrs.height, heightMode = attrs.heightMode, title = attrs.title } = changes;
     transaction.setNodeAttrs([index], { ...attrs, x, y, width, height, heightMode, title });
+  });
+}
+
+/** Changes a custom shape's data, label, or placement while retaining its type and identity. */
+export function updateWhiteboardCustomShape(editor: Editor, id: string,
+  changes: Partial<Pick<WhiteboardCustomShape, 'x' | 'y' | 'width' | 'height' | 'label' | 'data'>>): boolean {
+  return edit(editor, transaction => {
+    const index = transaction.doc.content.findIndex(node => node.type.name === 'board_custom_shape' && node.attrs.id === id);
+    if (index < 0) return;
+    const attrs = transaction.doc.child(index).attrs;
+    const { x = attrs.x, y = attrs.y, width = attrs.width, height = attrs.height, label = attrs.label, data = attrs.data } = changes;
+    transaction.setNodeAttrs([index], { ...attrs, x, y, width, height, label, data });
   });
 }
 

@@ -16,6 +16,7 @@
 - Place an independently stored Fountain document on a whiteboard with a document frame. The launch demo supports in-canvas editing, separate document history, read-only viewing, and board files that carry the attached document.
 - The local shared-board example gives the attached checklist its own retained room, permissions, undo, and browser recovery through a server restart and tab reload.
 - Document frames can fit their contents above an authored minimum height. Long documents scroll within the canvas. Automatic measurement leaves board history and saved geometry intact.
+- Add portable custom whiteboard shapes with application-owned controls, board history, connectors, and a text fallback for unregistered renderers and graphics export.
 
 - Preserve exact text, formatting and split positions when mirroring edits across bound slots so retained Yjs can merge those edits and keep author-local undo.
 - Preserve formatting on empty text runs created by retained Yjs paragraph splits at marked boundaries.

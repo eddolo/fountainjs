@@ -1,9 +1,10 @@
 import { EditorView, isMarkActive, setBlockType, toggleList, toggleMark } from 'fountainjs-editor';
 import { addWhiteboardItem, canRedoWhiteboard, canUndoWhiteboard, createWhiteboard, createWhiteboardCardEditor, exportWhiteboardJSON, openWhiteboard, parseWhiteboard,
-  prepareWhiteboardImage, redoWhiteboard, removeWhiteboardItems, undoWhiteboard, updateWhiteboardCard, updateWhiteboardDocumentFrame, updateWhiteboardImage, whiteboardItems,
-  WHITEBOARD_FILE_CHARACTER_LIMIT, WHITEBOARD_IMAGE_BYTE_LIMIT, type WhiteboardCard, type WhiteboardDocumentFrame, type WhiteboardImage, type WhiteboardPen } from 'fountainjs-editor/whiteboard';
+  prepareWhiteboardImage, redoWhiteboard, removeWhiteboardItems, undoWhiteboard, updateWhiteboardCard, updateWhiteboardCustomShape, updateWhiteboardDocumentFrame, updateWhiteboardImage, whiteboardItems,
+  WHITEBOARD_FILE_CHARACTER_LIMIT, WHITEBOARD_IMAGE_BYTE_LIMIT, type WhiteboardCard, type WhiteboardCustomShape, type WhiteboardDocumentFrame, type WhiteboardImage, type WhiteboardPen } from 'fountainjs-editor/whiteboard';
 import { mountWhiteboard, type WhiteboardTool } from 'fountainjs-editor/whiteboard/dom';
 import { createBoardDocuments } from './whiteboard-documents';
+import { approvalLabel, approvalType, mountApprovalShape } from './whiteboard-approval';
 import 'fountainjs-editor/whiteboard/styles.css';
 import './whiteboard.css';
 
@@ -27,6 +28,9 @@ const imageChooser = byId<HTMLInputElement>('board-image-input');
 const imageDescription = imageForm.elements.namedItem('description') as HTMLTextAreaElement;
 const imageWidth = imageForm.elements.namedItem('width') as HTMLInputElement;
 const imageHeight = imageForm.elements.namedItem('height') as HTMLInputElement;
+const customForm = byId<HTMLFormElement>('custom-shape-form');
+const customWidth = customForm.elements.namedItem('width') as HTMLInputElement;
+const customHeight = customForm.elements.namedItem('height') as HTMLInputElement;
 const frameForm = byId<HTMLFormElement>('document-frame-form');
 const frameTitle = frameForm.elements.namedItem('title') as HTMLInputElement;
 const frameWidth = frameForm.elements.namedItem('width') as HTMLInputElement;
@@ -46,6 +50,7 @@ let selected: readonly string[] = [];
 let inspected: WhiteboardCard | undefined;
 let inspectedImage: WhiteboardImage | undefined;
 let inspectedFrame: WhiteboardDocumentFrame | undefined;
+let inspectedCustom: WhiteboardCustomShape | undefined;
 let latestFile = 0;
 let draft: { card: WhiteboardCard; view: EditorView; baseline: EditorView['editor']['state']['doc']; release: () => void } | undefined;
 
@@ -56,10 +61,12 @@ const board = mountWhiteboard(stage, editor, {
   },
   onEditCard() { focusCardDetails(); },
   mountDocument(frame, container, editable) { return documents.mount(frame, container, editable, () => board.closeDocument(true)); },
+  mountCustomShape(shape, container, editable) { return mountApprovalShape(editor, shape, container, editable); },
 });
 
 function focusCardDetails() {
   if (inspectedFrame) board.openDocument(inspectedFrame.id);
+  else if (inspectedCustom) customWidth.focus();
   else if (inspectedImage) imageDescription.focus();
   else if (inspected?.body) showRichCard();
   else field<HTMLTextAreaElement>('text').focus();
@@ -150,7 +157,8 @@ function refresh() {
   const shape = selected.length === 1 ? shapes.get(selected[0]) : undefined;
   const image = shape?.kind === 'image' ? shape : undefined;
   const frame = shape?.kind === 'document-frame' ? shape : undefined;
-  const card = shape?.kind === 'image' || shape?.kind === 'document-frame' ? undefined : shape;
+  const custom = shape?.kind === 'custom' ? shape : undefined;
+  const card = shape?.kind === 'image' || shape?.kind === 'document-frame' || shape?.kind === 'custom' ? undefined : shape;
   if (card !== inspected) {
     inspected = card;
     if (card) {
@@ -178,9 +186,16 @@ function refresh() {
     updateFrameHeightLabel();
   }
   inspectedFrame = frame;
+  if (custom && (inspectedCustom?.id !== custom.id || inspectedCustom.width !== custom.width || inspectedCustom.height !== custom.height)) {
+    customWidth.value = String(custom.width);
+    customHeight.value = String(custom.height);
+  }
+  inspectedCustom = custom;
   form.hidden = !card;
   imageForm.hidden = !image;
   frameForm.hidden = !frame;
+  customForm.hidden = !custom;
+  customForm.querySelector('fieldset')!.disabled = !editor.editable;
   frameForm.querySelector('fieldset')!.disabled = !editor.editable;
   imageForm.querySelector('fieldset')!.disabled = !editor.editable;
   byId('plain-card-text').hidden = !!card?.body;
@@ -189,12 +204,14 @@ function refresh() {
   form.querySelector('fieldset')!.disabled = !editor.editable;
   byId('selection').textContent = image ? (editor.editable ? 'Edit the image description or its size on the canvas.' : 'Viewing an image.')
     : frame ? 'Open the attached document directly on the canvas.'
+    : custom ? custom.label
     : card ? (editor.editable ? 'Edit and apply changes to this card.' : 'Viewing a card.')
     : selected.length ? `${selected.length} objects selected` : 'Select a card or image to edit its details.';
   byId<HTMLButtonElement>('connect').disabled = !editor.editable || selected.length !== 2 || !selected.every(id => shapes.has(id));
   const inspect = byId<HTMLButtonElement>('inspect');
   inspect.disabled = editor.editable ? !shape : !frame && !card?.body;
   inspect.textContent = frame ? 'Open document' : editor.editable ? (image ? 'Image details' : 'Card details') : 'Read card';
+  if (custom && editor.editable) inspect.textContent = 'Shape details';
   byId<HTMLButtonElement>('delete').disabled = !editor.editable || !selected.length;
   byId<HTMLButtonElement>('undo').disabled = !canUndoWhiteboard(editor);
   byId<HTMLButtonElement>('redo').disabled = !canRedoWhiteboard(editor);
@@ -202,6 +219,7 @@ function refresh() {
   byId<HTMLButtonElement>('add-image').disabled = !editor.editable;
   document.querySelectorAll<HTMLButtonElement>('[data-add]').forEach(button => { button.disabled = !editor.editable; });
   byId<HTMLButtonElement>('add-document-frame').disabled = !editor.editable;
+  byId<HTMLButtonElement>('add-approval').disabled = !editor.editable;
   for (const button of drawingTools) {
     button.disabled = !editor.editable && button.dataset.tool !== 'select';
     button.setAttribute('aria-pressed', String(button.dataset.tool === board.tool));
@@ -233,6 +251,7 @@ function refresh() {
       const target = shapes.get(id);
       return target?.kind === 'image' ? target.alt || target.name || 'Image'
         : target?.kind === 'document-frame' ? target.title || 'Document frame'
+        : target?.kind === 'custom' ? target.label
         : target?.text.trim().split('\n')[0] || 'Untitled card';
     };
     const name = `${label(item.from)} to ${label(item.to)}`;
@@ -338,6 +357,24 @@ byId('add-document-frame').onclick = () => {
     board.openDocument(id);
     message.textContent = 'Document frame added.';
   }
+};
+
+byId('add-approval').onclick = () => {
+  const id = crypto.randomUUID(), width = 218, height = 142;
+  if (addWhiteboardItem(editor, { kind: 'custom', shapeType: approvalType, id, label: approvalLabel(false),
+    ...newObjectPosition(width, height), width, height, data: { approved: false } })) {
+    board.select([id]);
+    board.fit();
+    board.focus(id);
+    message.textContent = 'Approval card added.';
+  }
+};
+
+customForm.onsubmit = event => {
+  event.preventDefault();
+  if (inspectedCustom && updateWhiteboardCustomShape(editor, inspectedCustom.id, {
+    width: customWidth.valueAsNumber, height: customHeight.valueAsNumber,
+  })) message.textContent = 'Shape resized.';
 };
 
 frameForm.onsubmit = event => {

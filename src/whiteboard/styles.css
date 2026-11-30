@@ -86,4 +86,7 @@
 .fountain-board__card[data-color="lilac"] { background: #e9e0ff; }
 .fountain-board__card[aria-pressed="true"] { border-color: #5940d1; outline: 2px solid #5940d1; }
 .fountain-board__card[inert] { opacity: 0; }
+.fountain-board__card[data-rendered-custom] { color: transparent; }
+.fountain-board__custom-content { position: absolute; box-sizing: border-box; overflow: hidden; pointer-events: none; }
+.fountain-board[data-board-tool="select"] .fountain-board__custom-content :is(button, input, select, textarea, a[href], [contenteditable="true"], [data-board-interactive]) { pointer-events: auto; }
 .fountain-board:focus-visible, .fountain-board__card:focus-visible { outline: 3px solid #38258a; outline-offset: 3px; }

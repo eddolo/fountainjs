@@ -19,6 +19,7 @@
       <button type="button" data-add="ellipse">+ Milestone</button>
       <button type="button" data-add="document">+ Document card</button>
       <button type="button" id="add-document-frame">+ Document frame</button>
+      <button type="button" id="add-approval">+ Approval card</button>
       <button type="button" id="add-image">+ Image</button>
       <input type="file" id="board-image-input" aria-label="Choose board images" accept="image/png,image/jpeg,image/webp" multiple hidden>
       <button type="button" id="multi" aria-pressed="false">Select multiple</button>
@@ -70,6 +71,15 @@
               </div>
               <label class="frame-fit-label"><input name="autoHeight" type="checkbox"> Fit document contents</label>
               <button class="board-primary" type="submit">Apply frame details</button>
+            </fieldset>
+          </form>
+          <form id="custom-shape-form" hidden>
+            <fieldset>
+              <div class="board-dimensions">
+                <label>Shape width<input name="width" type="number" min="48" max="2000" required></label>
+                <label>Shape height<input name="height" type="number" min="48" max="2000" required></label>
+              </div>
+              <button class="board-primary" type="submit">Apply shape size</button>
             </fieldset>
           </form>
           <form id="board-image-form" hidden>

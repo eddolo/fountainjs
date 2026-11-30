@@ -38,6 +38,11 @@ button:disabled { opacity: .46; cursor: default; }
 .board-note-toolbar, .board-note-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
 .board-note-toolbar { margin-block-end: 6px; }
 .board-note-toolbar span { font-weight: 650; margin-inline-end: auto; }
+.board-approval { display: grid; align-content: center; justify-items: start; gap: 7px; padding: 12px 14px; }
+.board-approval strong { font-size: 15px; }
+.board-approval [role="status"] { color: #654811; background: #fff0bc; border-radius: 4px; padding: 2px 6px; font-size: 13px; }
+.board-approval[data-approved="true"] [role="status"] { color: #15543e; background: #d5f2e6; }
+.board-approval button { max-width: 100%; padding-inline: 9px; font-size: 13px; }
 .board-note-toolbar button[aria-pressed="true"] { background: #ebe4ff; border-color: #5940d1; }
 .board-note-draft .fountain-editor { box-sizing: border-box; min-height: 48px; max-height: 160px; overflow: auto; padding: 8px; border: 1px solid #b9b4c7; border-radius: 6px; color: #242239; white-space: pre-wrap; overflow-wrap: anywhere; }
 .board-note-draft .fountain-editor:focus { outline: 2px solid #5940d1; outline-offset: 1px; }

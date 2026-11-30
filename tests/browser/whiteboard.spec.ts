@@ -4,6 +4,91 @@ import type { Locator } from '@playwright/test';
 
 const frameHeight = (locator: Locator) => locator.evaluate(element => Number.parseFloat(element.style.height));
 
+test('uses an interactive custom shape with board history, connectors, and a portable fallback', async ({ page }, info) => {
+  test.setTimeout(60_000);
+  await page.goto('/whiteboard.html');
+  const stage = page.getByRole('region', { name: 'Launch plan canvas' });
+  const tile = stage.locator('button[data-kind="custom"]');
+  const component = stage.locator('[data-custom-shape]');
+  const approve = component.getByRole('button', { name: 'Approve release' });
+  const reopen = component.getByRole('button', { name: 'Reopen review' });
+  await page.getByRole('button', { name: '+ Approval card' }).click();
+  await expect(tile).toBeFocused();
+  await tile.press('F2');
+  await expect(approve).toBeFocused();
+  await approve.press('Space');
+  await expect(reopen).toBeFocused();
+  await expect(component.getByRole('status')).toHaveText('Approved');
+  await reopen.press('Escape');
+  await expect(tile).toBeFocused();
+  await tile.press('ControlOrMeta+z');
+  await expect(component.getByRole('status')).toHaveText('Pending review');
+  await stage.getByRole('button', { name: /Launch brief/ }).press('Enter');
+  await approve.click();
+  await expect(component.getByRole('status')).toHaveText('Approved');
+  await reopen.press('Escape');
+  await expect(tile).toBeFocused();
+  await expect(tile).toHaveAttribute('aria-pressed', 'true');
+
+  await page.getByLabel('Shape width').fill('276');
+  await page.getByRole('button', { name: 'Apply shape size' }).click();
+  await expect(component).toHaveCSS('width', '276px');
+  await stage.getByRole('button', { name: /Launch brief/ }).press('Enter');
+  await tile.press('Shift+Enter');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const link = stage.locator('[data-board-connector]').last();
+  const original = await link.getAttribute('d');
+  await tile.press('Enter');
+  const oldLeft = Number.parseFloat(await tile.evaluate(button => button.style.left));
+  await tile.press('ArrowRight');
+  await expect(component).toHaveCSS('left', `${oldLeft + 8}px`);
+  await expect(link).not.toHaveAttribute('d', original!);
+  await page.getByRole('button', { name: 'Fit to board' }).click();
+  const box = await tile.boundingBox();
+  const start = { x: box!.x + box!.width * .8, y: box!.y + box!.height * .2 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 34, start.y, { steps: 4 });
+  await expect(component).not.toHaveCSS('translate', 'none');
+  await page.mouse.up();
+  const movedLeft = Number.parseFloat(await tile.evaluate(button => button.style.left));
+  expect(movedLeft).toBeGreaterThan(oldLeft + 24);
+  await expect(component).toHaveCSS('left', `${movedLeft}px`);
+  await page.screenshot({ path: info.outputPath('custom-approval-card.png'), fullPage: true });
+
+  const svgDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download SVG' }).click();
+  const svgFile = info.outputPath('approval.svg');
+  await (await svgDownload).saveAs(svgFile);
+  const svg = await readFile(svgFile, 'utf8');
+  expect(svg).toContain('data-kind="custom"');
+  expect(svg).toContain('Release approval · Approved');
+  expect(svg).not.toContain('Reopen review');
+
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download board' }).click();
+  const saved = info.outputPath('approval.fountain-board.json');
+  await (await downloaded).saveAs(saved);
+  const file = JSON.parse(await readFile(saved, 'utf8'));
+  const custom = file.content.find((node: { type: string }) => node.type === 'board_custom_shape');
+  expect(custom.attrs).toMatchObject({ data: { approved: true }, width: 276, x: movedLeft });
+  await page.reload();
+  await page.getByLabel('Open a Fountain board').setInputFiles(saved);
+  await expect(component.getByRole('status')).toHaveText('Approved');
+  await page.getByRole('checkbox', { name: 'Read-only view' }).check();
+  await expect(reopen).toBeDisabled();
+  await page.getByRole('checkbox', { name: 'Read-only view' }).uncheck();
+  custom.attrs.shapeType = 'unregistered.approval';
+  custom.attrs.label = 'Review <img src=x>';
+  await page.getByLabel('Open a Fountain board').setInputFiles({
+    name: 'portable-approval.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)),
+  });
+  await expect(component).toHaveCount(0);
+  await expect(tile).toHaveText('Review <img src=x>');
+  await expect(tile.locator('img')).toHaveCount(0);
+  await expect(stage.locator('[data-board-connector]')).toHaveCount(4);
+});
+
 test('fits a document frame to edited contents, bounds scrolling, and preserves manual sizing', async ({ page }, info) => {
   test.setTimeout(60_000);
   await page.goto('/whiteboard.html');

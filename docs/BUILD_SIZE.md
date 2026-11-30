@@ -489,3 +489,10 @@ The aggregate limits increase by 1.25 and 1 KiB, respectively, and the optional
 stylesheet fits its allowance. Editor-only startup remains 176,607 B gzip.
 The consumer registering all six optional entries on demand measures
 183,479 B gzip, with those entries outside the static import graph.
+
+Custom whiteboard shapes add 2,876 B ESM and 2,360 B CommonJS to the aggregate
+build. The aggregate limits rise by 3 and 2.5 KiB. The optional board DOM
+entry limits rise to 21.5 and 18.75 KiB and its stylesheet limit to 4.5 KiB.
+Standard editor startup remains 176,607 B gzip. The consumer registering
+the six optional entries on demand measures 183,477 B gzip, and those
+entries stay outside its static import graph.

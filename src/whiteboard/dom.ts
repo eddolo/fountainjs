@@ -1,6 +1,6 @@
 import type { Editor, NodeJSON } from '../core';
 import { addWhiteboardItem, moveWhiteboardItems, redoWhiteboard, removeWhiteboardItems, undoWhiteboard, whiteboardItems,
-  WHITEBOARD_STROKE_POINT_LIMIT, type WhiteboardConnector, type WhiteboardDocumentFrame, type WhiteboardPen, type WhiteboardPoint, type WhiteboardShape, type WhiteboardStroke } from './index';
+  WHITEBOARD_STROKE_POINT_LIMIT, type WhiteboardConnector, type WhiteboardCustomShape, type WhiteboardDocumentFrame, type WhiteboardPen, type WhiteboardPoint, type WhiteboardShape, type WhiteboardStroke } from './index';
 import { boardBounds, connectorPath, strokePath, type BoardPoint as Point } from './geometry';
 import { makeWhiteboardSnapshot, rasterizeWhiteboardSnapshot, serializeWhiteboardSnapshot } from './export';
 
@@ -17,6 +17,13 @@ export type WhiteboardTool = 'select' | 'pen' | 'eraser';
 export interface WhiteboardDocumentView {
   focus(): void;
   destroy(): void;
+}
+
+export interface WhiteboardCustomShapeView {
+  /** Return false if this component can no longer render the shape. */
+  update(shape: WhiteboardCustomShape, editable: boolean): boolean | void;
+  focus?(): void;
+  destroy?(): void;
 }
 
 function placeShape(element: HTMLElement, shape: WhiteboardShape) {
@@ -72,6 +79,8 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   onEditCard?: (id: string) => void;
   /** Mount one independently owned document editor. The board supplies its mode and canvas bounds. */
   mountDocument?: (frame: WhiteboardDocumentFrame, container: HTMLElement, editable: boolean) => WhiteboardDocumentView | undefined;
+  /** Mount an application-owned component for a supported shape type. */
+  mountCustomShape?: (shape: WhiteboardCustomShape, container: HTMLElement, editable: boolean) => WhiteboardCustomShapeView | undefined;
   createStrokeId?: () => string;
 } = {}) {
   const document = stage.ownerDocument;
@@ -95,6 +104,8 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   if (!stage.hasAttribute('tabindex')) stage.tabIndex = 0;
   let shapes = new Map<string, WhiteboardShape>();
   const buttons = new Map<string, HTMLButtonElement>();
+  const customViews = new Map<string, { shape: WhiteboardCustomShape; editable: boolean;
+    element?: HTMLElement; view?: WhiteboardCustomShapeView }>();
   const preview = new WeakMap<HTMLButtonElement, NodeJSON>();
   const documentHeights = new Map<string, { documentId: string; width: number; height: number }>();
   let connectors: WhiteboardConnector[] = [];
@@ -227,6 +238,8 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
       button.setAttribute('aria-pressed', String(selection.has(id)));
       const offset = gesture && !gesture.pan && selection.has(id) ? gesture.delta : undefined;
       button.style.translate = offset ? `${offset.x}px ${offset.y}px` : '';
+      const custom = customViews.get(id)?.element;
+      if (custom) custom.style.translate = button.style.translate;
     }
     for (const [id, element] of strokeElements) {
       element.dataset.selected = String(selection.has(id));
@@ -242,6 +255,54 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
     if (documentView && (selection.size !== 1 || !selection.has(documentView.frame.id))) closeDocument();
     paintSelection();
     options.onSelectionChange?.([...selection]);
+  }
+
+  function removeCustomView(id: string) {
+    const mounted = customViews.get(id);
+    if (!mounted) return;
+    customViews.delete(id);
+    const button = buttons.get(id);
+    if (button) delete button.dataset.renderedCustom;
+    if (mounted.element?.contains(document.activeElement)) (button ?? stage).focus({ preventScroll: true });
+    try { mounted.view?.destroy?.(); } catch { /* A component cannot prevent board cleanup. */ }
+    mounted.element?.remove();
+  }
+
+  function drawCustomShape(shape: WhiteboardCustomShape, button: HTMLButtonElement) {
+    if (button.textContent !== shape.label) button.textContent = shape.label;
+    button.setAttribute('aria-label', shape.label);
+    button.dataset.shapeType = shape.shapeType;
+    delete button.dataset.color;
+    if (!options.mountCustomShape) return;
+    const old = customViews.get(shape.id);
+    if (old?.shape === shape && old.editable === editor.editable) return;
+    if (old?.view && old.shape.shapeType === shape.shapeType) {
+      try {
+        if (old.view.update(shape, editor.editable) !== false) {
+          old.shape = shape;
+          old.editable = editor.editable;
+          placeShape(old.element!, shape);
+          return;
+        }
+      } catch { /* Keep the portable tile available if the component fails. */ }
+    }
+    removeCustomView(shape.id);
+    const element = document.createElement('div');
+    element.className = 'fountain-board__custom-content';
+    element.dataset.customShape = shape.id;
+    element.dataset.shapeType = shape.shapeType;
+    placeShape(element, shape);
+    button.after(element);
+    let view: WhiteboardCustomShapeView | undefined;
+    try { view = options.mountCustomShape(shape, element, editor.editable); }
+    catch { /* Keep the portable tile available if the component fails. */ }
+    if (!view) element.remove();
+    if (view) button.dataset.renderedCustom = '';
+    customViews.set(shape.id, { view, element: view ? element : undefined, shape, editable: editor.editable });
+  }
+
+  function customShapeAt(target: EventTarget | null) {
+    return (target as Element | null)?.closest?.<HTMLElement>('[data-custom-shape]')?.dataset.customShape;
   }
 
   function draw() {
@@ -274,6 +335,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
       element.children[1].setAttribute('d', path);
     }
     for (const [id, button] of buttons) {
+      if (shapes.get(id)?.kind !== 'custom') removeCustomView(id);
       if (shapes.has(id)) continue;
       if (document.activeElement === button) stage.focus({ preventScroll: true });
       button.remove();
@@ -290,7 +352,10 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
         buttons.set(id, button);
         canvas.append(button);
       }
-      if (shape.kind === 'image') {
+      if (shape.kind === 'custom') {
+        preview.delete(button);
+        drawCustomShape(shape, button);
+      } else if (shape.kind === 'image') {
         preview.delete(button);
         let image = button.firstElementChild as HTMLImageElement | null;
         if (image?.tagName !== 'IMG') {
@@ -320,6 +385,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
         button.dataset.color = shape.color;
       }
       button.dataset.kind = shape.kind;
+      if (shape.kind !== 'custom') delete button.dataset.shapeType;
       placeShape(button, displayShape(shape));
     }
     if (documentView) {
@@ -449,7 +515,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
 
   stage.addEventListener('pointerdown', event => {
     if (!event.isPrimary || event.button !== 0 || gesture || drawing) return;
-    if (documentView?.host.contains(event.target as Node)) return;
+    if (documentView?.host.contains(event.target as Node) || customShapeAt(event.target)) return;
     closeDocument();
     if (tool !== 'select' && editor.editable) {
       stage.focus({ preventScroll: true });
@@ -532,7 +598,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
     if (id && event.detail === 0) choose(id, event.shiftKey || multiSelect);
   }, { signal });
   stage.addEventListener('focusin', event => {
-    const button = cardAt(event.target);
+    const button = cardAt(event.target) ?? buttons.get(customShapeAt(event.target) ?? '');
     if (!button) return;
     const box = button.getBoundingClientRect(), view = stage.getBoundingClientRect();
     if (box.right <= view.left || box.left >= view.right || box.bottom <= view.top || box.top >= view.bottom) {
@@ -545,6 +611,15 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
     const key = event.key.toLowerCase();
     if (documentView?.host.contains(event.target as Node)) {
       if (key === 'escape') { closeDocument(true); event.preventDefault(); }
+      return;
+    }
+    const custom = customShapeAt(event.target);
+    if (custom) {
+      if (key === 'escape') {
+        select([custom]);
+        buttons.get(custom)?.focus({ preventScroll: true });
+        event.preventDefault();
+      }
       return;
     }
     const id = cardAt(event.target)?.dataset.boardId;
@@ -572,7 +647,9 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
       }
     } else if (key === 'escape') select([]);
     else if (key === 'f2' && id) {
-      if (!openDocument(id) && editor.editable && options.onEditCard) {
+      const customView = customViews.get(id)?.view;
+      if (customView?.focus) { select([id]); customView.focus(); }
+      else if (!openDocument(id) && editor.editable && options.onEditCard) {
         select([id]);
         options.onEditCard(id);
       }
@@ -593,6 +670,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   function snapshot(title = stage.getAttribute('aria-label') || 'Whiteboard') {
     return makeWhiteboardSnapshot(stage, new Map([...shapes].map(([id, shape]) => [id, displayShape(shape)])), connectors, strokes, buttons, title);
   }
+  setTool('select');
   draw();
   return {
     select, fit, panBy, zoomTo, centre, setTool, openDocument, closeDocument,
@@ -605,6 +683,13 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
     setMultiSelect(value: boolean) { multiSelect = value; },
     get zoom() { return camera.zoom; },
     focus(id?: string) { (id ? buttons.get(id) ?? stage : stage).focus({ preventScroll: true }); },
-    destroy() { events.abort(); release(); try { closeDocument(); } finally { canvas.remove(); } },
+    destroy() {
+      events.abort(); release();
+      try { closeDocument(); }
+      finally {
+        for (const id of customViews.keys()) removeCustomView(id);
+        canvas.remove();
+      }
+    },
   };
 }

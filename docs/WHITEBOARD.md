@@ -78,7 +78,35 @@ line breaks, bold, italic, underline, and strikethrough. It bounds each body
 to 2,400 text characters, 110 nodes and marks, and 5,200 serialized characters.
 Board files with unsupported constructs fail validation without replacing the
 current board. Clipboard verification covers a supported HTML fragment.
-Custom shapes and assistive-technology qualification remain open.
+Assistive-technology qualification remains open.
+
+## Custom shapes
+
+The launch board's **+ Approval card** inserts an application component. Select
+its tile and press F2 to focus the approval button. Escape returns to the
+tile, where board shortcuts move it, delete it, or undo a change. Drag the
+card's background to move it with a pointer. The approval action becomes
+disabled in read-only mode.
+
+Add a `WhiteboardCustomShape` using `kind: 'custom'`, its geometry and `id`, a
+stable `shapeType`, an accessible `label`, and an object of JSON `data`.
+`updateWhiteboardCustomShape` can set the label, data, or geometry in one
+transaction. The data may contain nested JSON values up to eight levels and
+4,096 serialized characters per shape. Connectors refer to the shape ID.
+Retained Yjs merges a shape's movement with another author's update to its
+data. The `data` object is one attribute for concurrent replacements.
+
+Supply `mountCustomShape(shape, container, editable)` to `mountWhiteboard`
+and return a view for shape types your application recognizes. Its `update`
+receives model and editability changes. Optional `focus` and `destroy` hooks
+handle F2 and component cleanup. Native controls receive pointer and keyboard
+input directly. A host can mark other interactive elements with
+`data-board-interactive`. Use the supplied editability flag to disable
+mutating controls. [Approval renderer](../examples/react-app/src/whiteboard-approval.ts)
+
+The JSON file preserves data even when a viewer lacks the renderer. The
+plain label remains available for selection and drawing connections. SVG and
+PNG draw the custom shape's geometry and label as a portable fallback.
 
 ## Document frames
 

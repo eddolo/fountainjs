@@ -4,8 +4,8 @@ import * as Y from 'yjs';
 import { getCollaborationState, insertText, Selection, splitBlock, toggleMark } from '../src/headless';
 import { YjsCollaborationAdapter } from '../src/yjs';
 import { addWhiteboardItem, createWhiteboard, createWhiteboardCardEditor, exportWhiteboardJSON, moveWhiteboardItems, openWhiteboard, parseWhiteboard,
-  redoWhiteboard, removeWhiteboardItems, saveWhiteboardCardDraft, undoWhiteboard, updateWhiteboardCard, whiteboardItems,
-  type WhiteboardCard, type WhiteboardItem } from '../src/whiteboard';
+  redoWhiteboard, removeWhiteboardItems, saveWhiteboardCardDraft, undoWhiteboard, updateWhiteboardCard, updateWhiteboardCustomShape, whiteboardItems,
+  type WhiteboardCard, type WhiteboardCustomShape, type WhiteboardItem } from '../src/whiteboard';
 import type { NodeJSON } from '../src/core';
 
 const body = (text: string): NodeJSON => ({ type: 'doc', content: [
@@ -41,6 +41,19 @@ function peers(items: readonly WhiteboardItem[] = [a, b, link], reverse = false)
     destroy() { left.destroy(); right.destroy(); first.destroy(); second.destroy(); },
   };
 }
+
+it.each([false, true])('merges a custom component edit with a peer’s shape move (reverse %s)', reverse => {
+  const shape: WhiteboardCustomShape = { kind: 'custom', id: 'approval', shapeType: 'release-approval', label: 'Pending review',
+    x: 220, y: 42, width: 218, height: 140, data: { approved: false } };
+  const room = peers([a, shape, { ...link, to: shape.id }], reverse);
+  try {
+    expect(moveWhiteboardItems(room.left, new Set([shape.id]), 40, 0)).toBe(true);
+    expect(updateWhiteboardCustomShape(room.right, shape.id, { data: { approved: true }, label: 'Approved' })).toBe(true);
+    expect(room.sync()[1]).toMatchObject({ x: 260, label: 'Approved', data: { approved: true } });
+    expect(undoWhiteboard(room.left)).toBe(true);
+    expect(room.sync()[1]).toMatchObject({ x: 220, label: 'Approved', data: { approved: true } });
+  } finally { room.destroy(); }
+});
 
 it.each([false, true])('merges a shared card move and text edit with only the mover’s undo (reverse %s)', reverse => {
   const room = peers(undefined, reverse);

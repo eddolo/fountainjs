@@ -1,12 +1,38 @@
 import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { addWhiteboardItem, createWhiteboard, createWhiteboardCardEditor, moveWhiteboardCards, moveWhiteboardItems, openWhiteboard, parseWhiteboard,
-  prepareWhiteboardImage, redoWhiteboard, removeWhiteboardItems, undoWhiteboard, updateWhiteboardCard, updateWhiteboardDocumentFrame, updateWhiteboardImage, whiteboardItems,
-  WHITEBOARD_IMAGE_BYTE_LIMIT, WHITEBOARD_STROKE_POINT_LIMIT, type WhiteboardCard, type WhiteboardDocumentFrame, type WhiteboardImage, type WhiteboardStroke } from '../src/whiteboard';
+  prepareWhiteboardImage, redoWhiteboard, removeWhiteboardItems, undoWhiteboard, updateWhiteboardCard, updateWhiteboardCustomShape, updateWhiteboardDocumentFrame, updateWhiteboardImage, whiteboardItems,
+  WHITEBOARD_IMAGE_BYTE_LIMIT, WHITEBOARD_STROKE_POINT_LIMIT, type WhiteboardCard, type WhiteboardCustomShape, type WhiteboardDocumentFrame, type WhiteboardImage, type WhiteboardStroke } from '../src/whiteboard';
 
 const a: WhiteboardCard = { kind: 'note', id: 'a', x: 0, y: 0, width: 140, height: 100, color: 'sun', text: 'Draft' };
 const b: WhiteboardCard = { ...a, kind: 'ellipse', id: 'b', x: 250, text: 'Publish' };
 const connector = { kind: 'connector', id: 'link', from: 'a', to: 'b' } as const;
+
+it('preserves unregistered custom shape data and rejects nonportable or oversized payloads atomically', () => {
+  const seed = { stages: ['internal', 'public'], decision: { approved: false } };
+  const custom: WhiteboardCustomShape = { kind: 'custom', id: 'custom', shapeType: 'app.release', label: 'Release status',
+    x: 120, y: 200, width: 218, height: 140, data: seed };
+  const link = { ...connector, to: custom.id };
+  const board = createWhiteboard({ items: [a, custom, link] });
+  const saved = JSON.stringify(board.getJSON());
+  seed.decision.approved = true;
+  expect(JSON.stringify(board.getJSON())).toBe(saved);
+  const shape = parseWhiteboard(saved)[1];
+  expect(shape).toMatchObject({ shapeType: 'app.release', data: { decision: { approved: false }, stages: ['internal', 'public'] } });
+  expect(shape.kind === 'custom' && Object.isFrozen(shape.data.decision)).toBe(true);
+  const before = board.state;
+  expect(updateWhiteboardCustomShape(board, custom.id, { data: JSON.parse('{"__proto__":{"approved":true}}') })).toBe(false);
+  expect(updateWhiteboardCustomShape(board, custom.id, { data: { invalid: [Infinity] } })).toBe(false);
+  expect(updateWhiteboardCustomShape(board, custom.id, { data: { huge: 'a'.repeat(4097) } })).toBe(false);
+  expect(board.state).toBe(before);
+  expect(removeWhiteboardItems(board, new Set([custom.id]))).toBe(true);
+  expect(whiteboardItems(board.state.doc)).toEqual([a]);
+  expect(undoWhiteboard(board)).toBe(true);
+  expect(JSON.stringify(board.getJSON())).toBe(saved);
+  board.setEditable(false);
+  expect(updateWhiteboardCustomShape(board, custom.id, { data: { approved: true } })).toBe(false);
+  board.destroy();
+});
 
 it('uses one history event for a group move and retains object IDs and attached links', () => {
   const board = createWhiteboard({ items: [a, b, connector] });
