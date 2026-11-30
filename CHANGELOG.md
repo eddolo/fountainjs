@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 0.5.0-beta.6 — 2026-11-30
+
+- Showcase three real application integrations with reproducible local evidence. GitLab covers issue and merge request editing plus two-node rollback, Directus covers the Data Studio HTML field, and Outline covers shared document editing and rollback to the stock editor.
 - Add multiple reference lines and shaded value ranges to charts, with one-step undo, image downloads, and editable reference-line series in Word column and line charts.
 - Add an optional whiteboard model and DOM surface for arranging and connecting cards, with keyboard and touch controls, transaction history, and editable JSON board files.
 - Add formatted notes and editable document cards to the whiteboard, with a separate text draft and read-only view. Earlier plain board files still open.

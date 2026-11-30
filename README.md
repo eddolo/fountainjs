@@ -6,7 +6,7 @@
 
 FountainJS is an MIT-licensed TypeScript alternative to ProseMirror and Tiptap. Its independent document engine supports tables, comments, tracked changes, Yjs collaboration and version history. Use it from plain JavaScript, React, Vue, Svelte, Angular or a Web Component, and store the document JSON on your own backend.
 
-**[Try the live editor](https://eddolo.github.io/fountainjs/#playground) · [Quick start](https://eddolo.github.io/fountainjs/developers.html#starters) · [Compare with ProseMirror and Tiptap](https://eddolo.github.io/fountainjs/prosemirror-alternative.html) · [See FountainJS inside GitLab](https://eddolo.github.io/fountainjs/gitlab.html)**
+**[Try the live editor](https://eddolo.github.io/fountainjs/#playground) · [Quick start](https://eddolo.github.io/fountainjs/developers.html#starters) · [Compare with ProseMirror and Tiptap](https://eddolo.github.io/fountainjs/prosemirror-alternative.html) · [See all three integrations](https://eddolo.github.io/fountainjs/workflows.html)**
 
 ## Install
 
@@ -22,7 +22,7 @@ The [plain JavaScript starter](examples/starters/plain-dom) mounts an editor, ad
 
 ## Beta status and upgrading
 
-`0.5.0-beta.5` is an early beta. Read the [versioned release notes](docs/RELEASE_0_5_0_BETA_5.md)
+`0.5.0-beta.6` is an early beta. Read the [versioned release notes](docs/RELEASE_0_5_0_BETA_6.md)
 for upgrade requirements, verification scope and known limitations. The
 [npm versions](https://www.npmjs.com/package/fountainjs-editor?activeTab=versions)
 and [GitHub releases](https://github.com/eddolo/fountainjs/releases) report actual
@@ -32,6 +32,8 @@ the package you installed.
 The GitLab CE 19.5.3 replacement passed all six local acceptance gates, including two-node deployment and rollback. Hosted staging and physical devices still need verification. [GitLab sign-off](https://github.com/eddolo/fountainjs/blob/v0.5.0-beta.3/integrations/gitlab/COMPATIBILITY_SUITE_PLAN.md)
 
 The Directus 12.7.0 Data Studio HTML field passed 57 local desktop Chromium workflows, including editing, permissions, draft recovery, and rollback. [Directus qualification](integrations/directus/README.md#local-qualification-for-the-html-field)
+
+The Outline 1.13.0 document integration passed 11 local journeys on one installed build, including collaboration with the stock editor and reopening saved content after rollback in Chromium, Firefox and WebKit. [Outline qualification](integrations/outline/README.md#qualify-one-installed-build)
 
 **Upgrading a persisted collaboration room:** the 0.5 default Yjs entry uses
 retained storage. Existing XML rooms need `fountainjs-editor/yjs/legacy` or an
