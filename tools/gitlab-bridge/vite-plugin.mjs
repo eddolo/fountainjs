@@ -1,4 +1,4 @@
-import { compileTemplate, parseComponent, rewriteDefault } from 'vue/compiler-sfc';
+import { compileTemplate, parseComponent, rewriteDefault } from 'vue2/compiler-sfc';
 
 // Compile the actual integration SFC with GitLab's pinned Vue 2 compiler.
 export function gitlabVue2BridgePlugin() {

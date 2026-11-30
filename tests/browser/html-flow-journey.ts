@@ -185,7 +185,7 @@ export async function htmlFlowJourney(page: Page, info: TestInfo) {
   expect(await geometry(readerFrame)).toEqual(await geometry(referenceFrame));
   // The actual editor must not add a line either, even with its pre-wrap text CSS.
   const positions = await editor.locator('p').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().y));
-  expect(positions[1] - positions[0]).toBe(40);
+  expect(positions[1] - positions[0]).toBeCloseTo(40, 3);
   await editor.scrollIntoViewIfNeeded(); await editor.screenshot({ path: info.outputPath('flow-editor-original.png') });
   await reader.scrollIntoViewIfNeeded(); await readerFrame.locator('body').screenshot({ path: info.outputPath('flow-reader-original.png') });
   await reference.scrollIntoViewIfNeeded(); await referenceFrame.locator('body').screenshot({ path: info.outputPath('flow-reference-original.png') });

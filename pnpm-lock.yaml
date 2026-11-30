@@ -146,9 +146,9 @@ importers:
 
   tools/gitlab-bridge:
     dependencies:
-      vue:
-        specifier: 2.7.16
-        version: 2.7.16
+      vue2:
+        specifier: npm:vue@2.7.16
+        version: vue@2.7.16
 
   tools/svelte-check:
     devDependencies:

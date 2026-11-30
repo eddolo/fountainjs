@@ -24,14 +24,18 @@ export async function markdownCodeEndingsJourney(page: Page, info: TestInfo): Pr
   }, html);
   const verify = async (surface: typeof editor, edited = false) => {
     await expect(surface.locator('pre')).toHaveCount(3);
-    await expect.poll(() => surface.locator('pre').nth(0).textContent()).toBe(`const value = 1;${edited ? ' // reviewed' : ''}`);
+    await expect.poll(() => surface.locator('pre').nth(0).textContent()).toBe(`const value = ${edited ? 3 : 1};`);
     await expect.poll(() => surface.locator('pre').nth(1).textContent()).toBe('const value = 2;\n');
     await expect.poll(() => surface.locator('pre').nth(2).textContent()).toBe('Raw code\n');
   };
   await verify(editor);
   await editor.locator('pre').first().click({ position: { x: 30, y: 24 } });
   await page.keyboard.press('End');
-  await page.keyboard.type(' // reviewed');
+  // Keep both JavaScript examples the same width so a narrow reader's line
+  // wrapping cannot obscure the height of the intentionally blank last line.
+  await page.keyboard.press('Shift+ArrowLeft');
+  await page.keyboard.press('Shift+ArrowLeft');
+  await page.keyboard.insertText('3;');
   await verify(editor, true);
   await page.keyboard.press('ControlOrMeta+z');
   await verify(editor);

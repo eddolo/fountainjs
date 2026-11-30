@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.5.0-beta.9 — 2026-11-30
+
+- Preserve relative comment anchors when a tracked insertion splits a text run in a shared document, including paginated lists and tables.
+- Keep the Vue 3 demo and the GitLab Vue 2 verification fixture on separate dependency-cache entries.
+- Carry forward the GitLab, Directus and Outline integration showcases and their reproducible test evidence.
+
 ## 0.5.0-beta.8 — 2026-11-30
 
 - Put Font family first in the Text styles panel, so keyboard activation moves focus to that field. The Selected text direction control stays in the same panel.

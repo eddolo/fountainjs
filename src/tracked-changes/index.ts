@@ -17,6 +17,7 @@ import {
   type Transaction,
 } from '../core';
 import { defineExtension, type FountainExtension } from '../extensions/extension';
+import { getNodeAtPath } from '../core/transaction/path';
 import {
   TRACKED_CHANGE_MARK,
   TRACKED_NODE_ATTRIBUTE,
@@ -318,14 +319,23 @@ function createTrackedChangesExtensionWithKey(optionsValue: TrackedChangesOption
         || latest.getMeta(COLLABORATION_REMOTE_META) === true
         || latest.getMeta('addToHistory') === false) return null;
       const prepared = latest.getMeta<PreparedChange>(PREPARED_CHANGE_META);
+      const hint = textDiffHint(latest);
       const tracked = prepared?.document ?? createTrackedDocument(oldState.doc, newState.doc, createBase(
         options,
         state.user,
         latest.getMeta<string>(TRACKED_CHANGES_REASON_META),
-      ), textDiffHint(latest));
+      ), hint);
       if (tracked.eq(newState.doc)) return null;
-      return newState.createTransaction()
-        .replace(0, newState.doc.childCount, tracked.content)
+      let annotation = newState.createTransaction();
+      // A mark step keeps character identities and relative comments intact.
+      if (hint?.text && hint.from === hint.to && latest.steps.length === 1 && latest.doc === newState.doc) {
+        const { path, from, text } = hint;
+        const point = positionToTextPoint(tracked, nodeRangeAtPath(newState.doc, path).from + from);
+        const mark = getNodeAtPath(tracked, point.path).marks.find(mark => mark.type.name === TRACKED_CHANGE_MARK);
+        if (mark) annotation.addMark(path, from, from + text.length, mark);
+      }
+      if (!annotation.doc.eq(tracked)) annotation = newState.createTransaction().replace(0, newState.doc.childCount, tracked.content);
+      return annotation
         .setSelection(prepared?.selection ?? mapSelectionToTrackedDocument(newState.doc, tracked, newState.selection))
         .setMeta(TRACKED_CHANGES_INTERNAL_META, true)
         .setMeta(PRESERVE_HISTORY_GROUP_META, true)

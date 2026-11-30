@@ -67,7 +67,7 @@ export async function conversionHTMLPolicyJourney(page: Page, info: TestInfo, fo
   const reportFile = await reportDownload;
   await reportFile.saveAs(info.outputPath('conversion-report.json'));
   const report = JSON.parse(await readFile(info.outputPath('conversion-report.json'), 'utf8'));
-  expect(report.importOptions).toEqual({ preserveHTMLStructure: true, commonMarkText: false, retainBlockedAutolinks: false, commonMarkSourceReview: false });
+  expect(report.importOptions).toEqual({ preserveHTMLStructure: true, commonMarkText: false, retainBlockedAutolinks: false, commonMarkSourceReview: false, epubNavigation: false });
   expect(report.policy).toContain('html-structure');
   expect(report.editedDocument).toBeUndefined();
   expect(report.roundTrip.exactFountainJSONEquality).toBe(true);
