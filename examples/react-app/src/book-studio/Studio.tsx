@@ -5,10 +5,12 @@ import { DraftWriter, drafts, openLibrary, type Draft } from './library';
 import {
   downloadFile,
   filename,
+  hasEmptyStarter,
   inReadingOrder,
   newBook,
   readBook,
   section,
+  usesBodyHeading,
   type Book,
   type BookSection,
 } from './project';
@@ -105,7 +107,8 @@ function Workspace({ session, open }: { session: SessionData; open: (s: SessionD
     },
     [save]
   );
-  const [editor, setEditor] = useState<Editor>();
+  const [mounted, setMounted] = useState<{ id: string; editor: Editor }>();
+  const editor = mounted?.id === active.id ? mounted.editor : undefined;
   useLayoutEffect(() => {
     let selected = editors.current.get(active.id);
     if (!selected) {
@@ -116,16 +119,29 @@ function Workspace({ session, open }: { session: SessionData; open: (s: SessionD
       });
       editors.current.set(active.id, selected);
     }
-    setEditor(selected);
-    return selected.subscribe((state, transaction) => {
+    setMounted({ id: active.id, editor: selected });
+    const unsubscribe = selected.subscribe((state, transaction) => {
       if (transaction.docChanged) {
         const latest = current.current;
+        const body = state.doc.toJSON();
         change({
           ...latest,
-          sections: latest.sections.map((s) => (s.id === active.id ? { ...s, body: state.doc.toJSON() } : s)),
+          sections: latest.sections.map((s) => {
+            if (s.id !== active.id) return s;
+            const edited = { ...s, body };
+            if (usesBodyHeading(edited)) edited.title = state.doc.content[0].textContent.trim();
+            return edited;
+          }),
         });
       }
     });
+    return () => {
+      unsubscribe();
+      if (!current.current.sections.some(section => section.id === active.id)) {
+        selected.destroy();
+        editors.current.delete(active.id);
+      }
+    };
   }, [active.id, change]);
   useEffect(() => {
     try {
@@ -171,21 +187,24 @@ function Workspace({ session, open }: { session: SessionData; open: (s: SessionD
       sections: ordered.map((s) => (s.id === active.id ? destination : s.id === destination.id ? active : s)),
     });
   };
-  const append = (item: BookSection) => {
+  const append = (items: BookSection[], useStarter = false) => {
     const latest = current.current;
-    change({ ...latest, sections: [...latest.sections, item] });
-    go(item.id);
+    const replace = useStarter && hasEmptyStarter(latest);
+    change({ ...latest, sections: replace ? items : [...latest.sections, ...items] });
+    go(items[0].id);
   };
-  const add = (kind: BookSection['kind']) => append(section(
-    kind, kind === 'front' ? 'Preface' : 'Chapter ' + (ordered.filter((s) => s.kind === kind).length + 1)
-  ));
+  const add = (kind: BookSection['kind']) =>
+    append([
+      section(
+        kind,
+        kind === 'front' ? 'Preface' : 'Chapter ' + (ordered.filter((s) => s.kind === kind).length + 1)
+      ),
+    ]);
   const remove = () => {
     if (!window.confirm('Delete “' + active.title + '” and its text from this manuscript?')) return;
     const remaining = ordered.filter((s) => s.id !== active.id);
     change({ ...book, sections: remaining });
     go(remaining[0].id);
-    editors.current.get(active.id)?.destroy();
-    editors.current.delete(active.id);
   };
   const switchBook = async (draft: Draft) => {
     if (dirty.current) {
@@ -193,7 +212,8 @@ function Workspace({ session, open }: { session: SessionData; open: (s: SessionD
         await writer.save(current.current);
       } catch (e) {
         setNotice(errorText(e));
-        if (!window.confirm('Your latest edits could not be saved locally. Leave this manuscript anyway?')) return;
+        if (!window.confirm('Your latest edits could not be saved locally. Leave this manuscript anyway?'))
+          return;
       }
     }
     if (draft.book.id !== book.id) open({ db: session.db, draft });
@@ -349,7 +369,7 @@ function Workspace({ session, open }: { session: SessionData; open: (s: SessionD
           <button className="add-chapter" aria-label="Add chapter" onClick={() => add('chapter')}>
             ＋ Add chapter
           </button>
-          <WordChapterImport insert={append} />
+          <WordChapterImport insert={append} emptyStarter={hasEmptyStarter(book)} />
         </aside>
         <main className="writing">
           <div className="mode-bar" aria-label="Manuscript view">
@@ -370,20 +390,22 @@ function Workspace({ session, open }: { session: SessionData; open: (s: SessionD
               <div className="section-kind">
                 {active.kind === 'chapter' ? 'Chapter ' + (position + 1) : 'Front matter'}
               </div>
-              <input
-                className="chapter-title"
-                aria-label="Section title"
-                value={active.title}
-                maxLength={512}
-                onChange={(e) =>
-                  change({
-                    ...book,
-                    sections: book.sections.map((s) =>
-                      s.id === active.id ? { ...s, title: e.target.value } : s
-                    ),
-                  })
-                }
-              />
+              {!usesBodyHeading(active) && (
+                <input
+                  className="chapter-title"
+                  aria-label="Section title"
+                  value={active.title}
+                  maxLength={512}
+                  onChange={(e) =>
+                    change({
+                      ...book,
+                      sections: book.sections.map((s) =>
+                        s.id === active.id ? { ...s, title: e.target.value } : s
+                      ),
+                    })
+                  }
+                />
+              )}
               {editor && (
                 <FountainComposer
                   key={active.id}

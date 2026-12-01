@@ -1,6 +1,6 @@
 import { HTMLExporter, Schema, StarterKit, composeExtensions } from 'fountainjs-editor';
 import type { NodeJSON } from 'fountainjs-editor';
-import { inReadingOrder, schema, type Book } from './project';
+import { inReadingOrder, schema, usesBodyHeading, type Book } from './project';
 
 const textBlock = (type: string, text: string): NodeJSON => ({
   type,
@@ -12,7 +12,9 @@ function parts(book: Book) {
     { title: 'Title page', content: [textBlock('heading', book.title), textBlock('paragraph', book.author)] },
     ...inReadingOrder(book).map((s) => ({
       title: s.title,
-      content: [textBlock('heading', s.title), ...(s.body.content ?? [])],
+      content: usesBodyHeading(s)
+        ? s.body.content!
+        : [textBlock('heading', s.title), ...(s.body.content ?? [])],
     })),
   ];
 }
@@ -40,9 +42,8 @@ export function previewHTML(book: Book) {
       (s, i) =>
         '<section id="section-' +
         i +
-        '"><h1>' +
-        escape(s.title) +
-        '</h1>' +
+        '">' +
+        (usesBodyHeading(s) ? '' : '<h1>' + escape(s.title) + '</h1>') +
         HTMLExporter.export(schema.nodeFromJSON(s.body), { document: false }) +
         '</section>'
     )
@@ -83,9 +84,19 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
       content: wordParts.flatMap((s, index) =>
         s.content.map((node, position) =>
           position === 0
-            ? { ...node, attrs: { ...node.attrs, layout: {
-                unit: 'pt', fontFamily: 'Georgia', fontSize: 26, pageBreakBefore: index > 0,
-              } } }
+            ? {
+                ...node,
+                attrs: {
+                  ...node.attrs,
+                  layout: {
+                    unit: 'pt',
+                    fontFamily: 'Georgia',
+                    fontSize: 26,
+                    ...(node.attrs?.layout as object),
+                    pageBreakBefore: index > 0,
+                  },
+                },
+              }
             : node
         )
       ),

@@ -9,7 +9,9 @@
 
 ## Manuscripts and backups
 
-**Import Word chapter** lets you bring an existing `.docx` into the current manuscript. Review the conversion notes and choose **Add to manuscript**. The file body becomes one new chapter with its supported headings, lists, tables and embedded images. Rename it using the section title. Keep the original Word file for review threads, page-specific layout and other content identified in the notes.
+**Import Word chapter** brings a `.docx` into the current manuscript. The default adds the document body as one chapter. If the file uses top-level **Heading 1** paragraphs, select **Split at Heading 1** to see the proposed chapters in reading order. Opening material before the first heading gets its own chapter. Lower-level headings, lists, tables and supported images stay with their chapter. Review the conversion notes and choose **Add to manuscript**.
+
+In a new manuscript, **Replace empty Chapter 1** uses the starter chapter’s place for the import. Clear it to keep that blank chapter. In a split chapter, edit the first heading directly to rename it in the chapter list and table of contents. Keep the original Word file for review threads, page-specific layout and other content identified in the import notes.
 
 **Library** lists the drafts stored in this browser’s IndexedDB. It also lets you start another manuscript. Chapter text, formatting, order and metadata save together. Wait for **Saved locally** before closing. Concurrent writes from a stale tab are rejected so it can save a project copy instead of overwriting newer work.
 

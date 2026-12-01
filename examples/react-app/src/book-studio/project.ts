@@ -6,6 +6,13 @@ export interface BookSection {
   kind: 'front' | 'chapter';
   title: string;
   body: NodeJSON;
+  /** The original editable Heading 1 supplies both the title and its formatting. */
+  titleFromHeading?: boolean;
+}
+
+export function usesBodyHeading(section: BookSection) {
+  const first = section.body.content?.[0];
+  return section.titleFromHeading === true && first?.type === 'heading' && first.attrs?.level === 1;
 }
 export interface Book {
   format: 'fountain-book';
@@ -18,12 +25,28 @@ export interface Book {
   description: string;
   sections: BookSection[];
 }
+function blankBody(): NodeJSON {
+  return { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '' }] }] };
+}
+export function hasEmptyStarter(book: Book): boolean {
+  const first = book.sections[0];
+  if (book.sections.length !== 1 || first.kind !== 'chapter' || first.title !== 'Chapter 1') return false;
+  const blocks = first.body.content;
+  const inline = blocks?.[0]?.content;
+  // Only the exact starter qualifies. A blank styled paragraph or an image is still author content.
+  return (
+    blocks?.length === 1 &&
+    inline?.length === 1 &&
+    inline[0].text === '' &&
+    JSON.stringify(first.body) === JSON.stringify(blankBody())
+  );
+}
 export function section(kind: BookSection['kind'], title: string): BookSection {
   return {
     id: crypto.randomUUID(),
     kind,
     title,
-    body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '' }] }] },
+    body: blankBody(),
   };
 }
 export function newBook(): Book {
@@ -58,6 +81,7 @@ export function readBook(input: unknown): Book {
       !item ||
       !['front', 'chapter'].includes(item.kind) ||
       typeof item.title !== 'string' ||
+      (item.titleFromHeading !== undefined && typeof item.titleFromHeading !== 'boolean') ||
       typeof item.id !== 'string' ||
       !item.id ||
       ids.has(item.id) ||

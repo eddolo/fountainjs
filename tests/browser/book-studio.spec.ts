@@ -1,6 +1,94 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
+import { Schema, StarterKit } from 'fountainjs-editor';
+import { importDOCX } from 'fountainjs-editor/docx';
+import type { Book } from '../../examples/react-app/src/book-studio/project';
+
+test('split Word chapters at Heading 1 and publish the original heading once', async ({ page }, info) => {
+  const report = 'tests/fixtures/native-docx/cooling-report.docx';
+  const original = importDOCX(await readFile(report), new Schema(StarterKit.schema)).document.toJSON();
+  await page.goto('/book-studio.html');
+  await page.getByLabel('Author', { exact: true }).fill('Field editor');
+  await page.getByLabel('Word chapter file').setInputFiles(report);
+  await page.getByLabel('Split at Heading 1').check();
+  await expect(page.getByLabel('Replace empty Chapter 1')).toBeChecked();
+  const names = [
+    'cooling-report',
+    'Experimental setup',
+    'Model and measurements',
+    'Recorded temperatures',
+    'Interpretation',
+  ];
+  await expect(page.getByRole('list', { name: 'Chapters to import' }).getByRole('listitem')).toHaveText(
+    names
+  );
+  await page.getByRole('button', { name: 'Add to manuscript' }).click();
+  const saved = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save project file' }).click();
+  const projectPath = info.outputPath('split.fbook');
+  await (await saved).saveAs(projectPath);
+  const book: Book = JSON.parse(await readFile(projectPath, 'utf8'));
+  const imported = book.sections;
+  expect(imported.map((s) => s.title)).toEqual(names);
+  expect(imported.flatMap((s) => s.body.content)).toEqual(original.content);
+  await page.getByRole('button', { name: 'Experimental setup', exact: true }).click();
+  const heading = page.locator('.sheet').getByRole('heading', { name: 'Experimental setup' });
+  await heading.click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' revisited');
+  await expect(page.getByRole('button', { name: 'Experimental setup revisited', exact: true })).toBeVisible();
+  await expect(page.getByText('Saved locally', { exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: 'Book preview' }).click();
+  const preview = page.frameLocator('iframe');
+  await expect(
+    preview.getByRole('heading', { name: 'Experimental setup revisited', exact: true })
+  ).toHaveCount(1);
+  await preview.getByRole('link', { name: 'Experimental setup revisited' }).click();
+  await expect(preview.getByRole('heading', { name: 'Experimental setup revisited' })).toBeInViewport();
+  const exported = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓' }).click();
+  const epubPath = info.outputPath('split.epub');
+  await (await exported).saveAs(epubPath);
+  const entries = unzipSync(await readFile(epubPath));
+  const chapters = Object.entries(entries).filter(
+    ([path]) => path.endsWith('.xhtml') && !path.endsWith('nav.xhtml')
+  );
+  expect(chapters).toHaveLength(6);
+  const html = chapters
+    .map(([, bytes]) => strFromU8(bytes))
+    .find((source) => source.includes('starting the timer'));
+  expect(html).toBeDefined();
+  const h1 = await page.evaluate(
+    (source) =>
+      Array.from(
+        new DOMParser().parseFromString(source, 'application/xhtml+xml').querySelectorAll('h1'),
+        (h) => h.textContent
+      ),
+    html!
+  );
+  expect(h1).toEqual(['Experimental setup revisited']);
+  const wordDownload = page.waitForEvent('download');
+  const wordButton = page.getByRole('button', { name: 'Export Word document' });
+  await wordButton.click();
+  await expect(wordButton).toBeEnabled();
+  const confirm = page.getByRole('button', { name: 'Download with these changes' });
+  if (await confirm.isVisible()) await confirm.click();
+  const wordPath = info.outputPath('split.docx');
+  await (await wordDownload).saveAs(wordPath);
+  const reopened = importDOCX(await readFile(wordPath), new Schema(StarterKit.schema)).document;
+  const editedHeadings = reopened.content.filter(
+    (node) => node.type.name === 'heading' && node.textContent === 'Experimental setup revisited'
+  );
+  expect(editedHeadings).toHaveLength(1);
+  expect(editedHeadings[0].attrs.layout).toMatchObject({ pageBreakBefore: true });
+  await page.getByRole('button', { name: 'Interpretation', exact: true }).click();
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Delete section' }).click();
+  await expect(page.getByRole('button', { name: 'Interpretation', exact: true })).toHaveCount(0);
+  await expect(page.locator('.sheet')).toContainText('Cooling experiment report');
+});
 
 test('review and edit a Word chapter with embedded images in an existing book', async ({ page }, info) => {
   await page.goto('/book-studio.html');
@@ -17,7 +105,8 @@ test('review and edit a Word chapter with embedded images in an existing book', 
   await expect(body).toContainText('Opening chapter written in Studio.');
   const report = 'tests/fixtures/native-docx/cooling-report.docx';
   await file.setInputFiles(report);
-  const review = page.getByRole('region', { name: 'Review Word import' });
+  const review = page.getByRole('dialog', { name: 'Review Word import' });
+  await expect(review.getByLabel('Replace empty Chapter 1')).toHaveCount(0);
   await review.getByText(/Review conversion notes/).click();
   await expect(review).toContainText(/footnote/i);
   await review.getByRole('button', { name: 'Cancel import' }).click();
