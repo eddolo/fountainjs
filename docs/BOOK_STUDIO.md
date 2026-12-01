@@ -9,6 +9,8 @@
 
 ## Manuscripts and backups
 
+**Import Word chapter** lets you bring an existing `.docx` into the current manuscript. Review the conversion notes and choose **Add to manuscript**. The file body becomes one new chapter with its supported headings, lists, tables and embedded images. Rename it using the section title. Keep the original Word file for review threads, page-specific layout and other content identified in the notes.
+
 **Library** lists the drafts stored in this browser’s IndexedDB. It also lets you start another manuscript. Chapter text, formatting, order and metadata save together. Wait for **Saved locally** before closing. Concurrent writes from a stale tab are rejected so it can save a project copy instead of overwriting newer work.
 
 **Save project file** downloads an editable `.fbook`. **Open project** opens a separate local copy. Use project files to move between devices, browser profiles or the hosted and local versions. Clearing the site's storage removes browser drafts. Linked online resources still need their original hosts.

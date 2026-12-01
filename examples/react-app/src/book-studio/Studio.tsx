@@ -13,6 +13,7 @@ import {
   type BookSection,
 } from './project';
 import { previewHTML, publication } from './publication';
+import { WordChapterImport } from './WordChapterImport';
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 type SessionData = { db: IDBDatabase | null; draft: Draft; error?: string };
@@ -170,14 +171,14 @@ function Workspace({ session, open }: { session: SessionData; open: (s: SessionD
       sections: ordered.map((s) => (s.id === active.id ? destination : s.id === destination.id ? active : s)),
     });
   };
-  const add = (kind: BookSection['kind']) => {
-    const item = section(
-      kind,
-      kind === 'front' ? 'Preface' : 'Chapter ' + (ordered.filter((s) => s.kind === kind).length + 1)
-    );
-    change({ ...book, sections: [...book.sections, item] });
+  const append = (item: BookSection) => {
+    const latest = current.current;
+    change({ ...latest, sections: [...latest.sections, item] });
     go(item.id);
   };
+  const add = (kind: BookSection['kind']) => append(section(
+    kind, kind === 'front' ? 'Preface' : 'Chapter ' + (ordered.filter((s) => s.kind === kind).length + 1)
+  ));
   const remove = () => {
     if (!window.confirm('Delete “' + active.title + '” and its text from this manuscript?')) return;
     const remaining = ordered.filter((s) => s.id !== active.id);
@@ -348,6 +349,7 @@ function Workspace({ session, open }: { session: SessionData; open: (s: SessionD
           <button className="add-chapter" aria-label="Add chapter" onClick={() => add('chapter')}>
             ＋ Add chapter
           </button>
+          <WordChapterImport insert={append} />
         </aside>
         <main className="writing">
           <div className="mode-bar" aria-label="Manuscript view">

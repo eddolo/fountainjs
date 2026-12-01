@@ -2,6 +2,73 @@ import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
 
+test('review and edit a Word chapter with embedded images in an existing book', async ({ page }, info) => {
+  await page.goto('/book-studio.html');
+  const body = page.locator('.sheet [contenteditable="true"]').first();
+  await body.click();
+  await page.keyboard.type('Opening chapter written in Studio.');
+  const file = page.getByLabel('Word chapter file');
+  await file.setInputFiles({
+    name: 'damaged.docx',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from('Unusable file'),
+  });
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(body).toContainText('Opening chapter written in Studio.');
+  const report = 'tests/fixtures/native-docx/cooling-report.docx';
+  await file.setInputFiles(report);
+  const review = page.getByRole('region', { name: 'Review Word import' });
+  await review.getByText(/Review conversion notes/).click();
+  await expect(review).toContainText(/footnote/i);
+  await review.getByRole('button', { name: 'Cancel import' }).click();
+  await expect(page.getByRole('button', { name: 'cooling-report', exact: true })).toHaveCount(0);
+  await file.setInputFiles(report);
+  await review.getByRole('button', { name: 'Add to manuscript' }).click();
+  await expect(page.getByLabel('Section title')).toHaveValue('cooling-report');
+  await expect(body.getByRole('heading', { name: 'Experimental setup' })).toBeVisible();
+  await expect(body.locator('table')).toHaveCount(1);
+  const illustrations = body.locator('img[src^="data:image/"]');
+  await expect(illustrations).toHaveCount(2);
+  await expect
+    .poll(() =>
+      illustrations.evaluateAll((images) => images.every((img) => (img as HTMLImageElement).naturalWidth > 0))
+    )
+    .toBe(true);
+  await body.getByRole('heading', { name: 'Experimental setup' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' revisited');
+  await expect(page.getByText('Saved locally', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(body).toContainText('Experimental setup revisited');
+  await expect(illustrations).toHaveCount(2);
+  await illustrations.first().scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('imported-report.png') });
+  await page.getByRole('button', { name: 'Chapter 1', exact: true }).click();
+  await expect(body).toContainText('Opening chapter written in Studio.');
+  await page.getByLabel('Author', { exact: true }).fill('Studio field editor');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓' }).click();
+  const epubPath = info.outputPath('imported-report.epub');
+  await (await download).saveAs(epubPath);
+  const entries = unzipSync(await readFile(epubPath));
+  const rasterFiles = Object.keys(entries).filter((path) => /\.(png|jpe?g)$/i.test(path));
+  expect(rasterFiles.length).toBe(2);
+  const wordFiles = unzipSync(await readFile(report));
+  for (const path of rasterFiles) {
+    expect(
+      Object.entries(wordFiles).some(
+        ([name, bytes]) =>
+          name.startsWith('word/media/') && Buffer.from(bytes).equals(Buffer.from(entries[path]))
+      )
+    ).toBe(true);
+  }
+  expect(
+    Object.entries(entries).some(
+      ([path, bytes]) => path.endsWith('.xhtml') && strFromU8(bytes).includes('Experimental setup revisited')
+    )
+  ).toBe(true);
+});
+
 test('write, rearrange, resume and publish a local manuscript', async ({ page, browserName }, info) => {
   test.setTimeout(90000);
   await page.goto('/book-studio.html');

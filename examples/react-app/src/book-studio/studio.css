@@ -100,6 +100,12 @@ button:disabled {
   grid-template-columns: minmax(175px, 225px) minmax(0, 1fr) minmax(200px, 254px);
   min-height: calc(100vh - 60px);
 }
+.chapter-import { margin-top: 12px; }
+.chapter-import section { margin-top: 12px; overflow-wrap: anywhere; }
+.chapter-import p, .chapter-import details { font-size: 13px; }
+.chapter-import details { margin: 10px 0; }
+.chapter-import ul { max-height: 16rem; overflow: auto; padding-inline-start: 1.3rem; }
+.chapter-import section button { margin: 4px 4px 0 0; }
 .save-state[data-error='true']:before {
   color: #a0412c;
 }
