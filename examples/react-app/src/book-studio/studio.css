@@ -428,3 +428,12 @@ button:disabled {
     max-width: 100%;
   }
 }
+.offline-access {
+  margin-top: 12px;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}

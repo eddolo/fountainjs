@@ -5,6 +5,7 @@ import { defineConfig } from 'vite';
 import { gitlabVue2BridgePlugin } from './tools/gitlab-bridge/vite-plugin.mjs';
 import { angularLinker } from './tools/angular-build/vite-plugin.mjs';
 import { siteBuildInfoPlugin } from './tools/site-build-info';
+import { bookStudioOffline } from './tools/book-studio-offline.ts';
 
 const demoSlugs = [
   'react-article',
@@ -21,7 +22,7 @@ const demoSlugs = [
 
 export default defineConfig({
   root: fileURLToPath(new URL('./examples/react-app', import.meta.url)),
-  plugins: [gitlabVue2BridgePlugin(), angularLinker(), react(), svelte({ configFile: false }), siteBuildInfoPlugin([
+  plugins: [gitlabVue2BridgePlugin(), angularLinker(), react(), svelte({ configFile: false }), bookStudioOffline(), siteBuildInfoPlugin([
     '/', '/index.html', '/developers.html', '/demos.html', '/conversion-lab.html',
     '/workflows.html', '/gitlab.html', '/outline.html', '/task-workflow.html', '/issue-editor.html',
     '/math-renderer.html', '/math-references.html', '/block-reordering.html', '/prosemirror-alternative.html', '/whiteboard.html',

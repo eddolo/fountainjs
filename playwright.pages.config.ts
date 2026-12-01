@@ -6,7 +6,7 @@ const origin = 'http://127.0.0.1:4206';
 
 export default defineConfig({
   testDir: './tests/browser',
-  testMatch: 'starter-downloads.spec.ts',
+  testMatch: ['starter-downloads.spec.ts', 'book-studio-offline.spec.ts'],
   workers: 1,
   retries: 0,
   outputDir: './artifacts/pages-downloads',

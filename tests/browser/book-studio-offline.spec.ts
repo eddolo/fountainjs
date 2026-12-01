@@ -1,0 +1,60 @@
+import { expect, test } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { strFromU8, unzipSync } from 'fflate';
+
+test('reopen a manuscript and use the publishing adapters for the first time offline', async ({
+  page,
+  context,
+}, info) => {
+  await page.goto('./book-studio.html');
+  const address = page.url();
+  await page.getByLabel('Book title', { exact: true }).fill('Offline field notes');
+  await page.getByLabel('Author', { exact: true }).fill('Field editor');
+  await page.locator('.sheet [contenteditable=true]').first().fill('Notes written at the harbour.');
+  await expect(page.getByText('Saved locally', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await page.getByRole('button', { name: 'Make Studio available offline' }).click();
+  await expect(page.getByText('Book Studio is ready to reopen offline on this device.')).toBeVisible();
+
+  // A warm HTTP cache can make a single reload pass even without an offline application.
+  const devtools = await context.newCDPSession(page);
+  await devtools.send('Network.clearBrowserCache');
+  await context.setOffline(true);
+  await page.close();
+  const offline = await context.newPage();
+  const response = await offline.goto(address + '?reopen');
+  expect(response?.fromServiceWorker()).toBe(true);
+  const editor = offline.locator('.sheet [contenteditable=true]').first();
+  await expect(editor).toContainText('Notes written at the harbour.');
+  await editor.click();
+  await offline.keyboard.press('End');
+  await offline.keyboard.type(' Edited at sea.');
+  await expect(offline.getByText('Saved locally', { exact: true })).toBeVisible();
+  await offline.reload();
+  await expect(editor).toContainText('Edited at sea.');
+  await offline
+    .getByLabel('Word chapter file')
+    .setInputFiles('tests/fixtures/native-docx/cooling-report.docx');
+  await offline.getByRole('button', { name: 'Add to manuscript' }).click();
+  await expect(editor.getByRole('heading', { name: 'Experimental setup' })).toBeVisible();
+  for (const [button, extension] of [
+    ['Export EPUB ↓', 'epub'],
+    ['Export Word document', 'docx'],
+  ]) {
+    const event = offline.waitForEvent('download');
+    const action = offline.getByRole('button', { name: button });
+    await action.click();
+    await expect(action).toBeEnabled();
+    const confirm = offline.getByRole('button', { name: 'Download with these changes' });
+    if (await confirm.isVisible()) await confirm.click();
+    const path = info.outputPath('offline.' + extension);
+    await (await event).saveAs(path);
+    const files = unzipSync(await readFile(path));
+    const chapters = Object.entries(files).filter(([name]) =>
+      extension === 'epub' ? name.endsWith('.xhtml') : name === 'word/document.xml'
+    );
+    const text = chapters.map(([, bytes]) => strFromU8(bytes)).join('');
+    expect(text).toContain('Edited at sea.');
+    expect(text).toContain('Experimental setup');
+  }
+});

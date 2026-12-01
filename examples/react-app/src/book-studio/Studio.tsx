@@ -16,6 +16,7 @@ import {
 } from './project';
 import { previewHTML, publication } from './publication';
 import { WordChapterImport } from './WordChapterImport';
+import { OfflineAccess } from './OfflineAccess';
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 type SessionData = { db: IDBDatabase | null; draft: Draft; error?: string };
@@ -335,6 +336,7 @@ function Workspace({ session, open }: { session: SessionData; open: (s: SessionD
           <button className="primary" onClick={() => void switchBook(fresh())}>
             New manuscript
           </button>
+          <OfflineAccess />
         </section>
       )}
       <div className="workbench">
