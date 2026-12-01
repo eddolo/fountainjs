@@ -17,7 +17,7 @@ In a new manuscript, **Replace empty Chapter 1** uses the starter chapter’s pl
 
 To work without a connection, open **Library → Make Studio available offline** while online. After Studio confirms it is ready, you can close the tab and return to the same website address in the same browser profile. Writing, local projects, Word chapter import, book preview and EPUB and Word exports run on the device. Images embedded in the manuscript travel with it. Media linked to another website can still require a connection. The offline copy is available on the production site in browsers that support service workers. Keep a project file as a separate backup.
 
-**Save project file** downloads an editable `.fbook`. **Open project** opens a separate local copy. Use project files to move between devices, browser profiles or the hosted and local versions. Clearing the site's storage removes browser drafts. Linked online resources still need their original hosts.
+**Save project file** downloads an editable `.fbook` with the manuscript, its metadata and its embedded illustrations. **Open project** creates a separate local copy and keeps the book's publication identifier. Use the file to move between devices, browser profiles or the hosted and local versions. Large illustrated backups can take longer to open and need enough device memory. You can cancel while Studio reads the file. Clearing the site's storage removes browser drafts. Linked online resources still need their original hosts.
 
 When a newer offline copy finishes downloading, it takes over after you close all Book Studio tabs. An open manuscript can keep using the editor and exporters it started with.
 

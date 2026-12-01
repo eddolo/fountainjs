@@ -37,6 +37,33 @@ test('reopen a manuscript and use the publishing adapters for the first time off
     .setInputFiles('tests/fixtures/native-docx/cooling-report.docx');
   await offline.getByRole('button', { name: 'Add to manuscript' }).click();
   await expect(editor.getByRole('heading', { name: 'Experimental setup' })).toBeVisible();
+  // Exercise the large-file reader with only the explicitly installed offline assets.
+  const projectDownload = offline.waitForEvent('download');
+  await offline.getByRole('button', { name: 'Save project file' }).click();
+  const projectPath = info.outputPath('illustrated.fbook');
+  await (await projectDownload).saveAs(projectPath);
+  const project = JSON.parse(await readFile(projectPath, 'utf8'));
+  project.title = 'Restored illustrated copy';
+  const projectFile = (contents: unknown) => ({
+    name: 'illustrated.fbook',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(contents).padEnd(1024 * 1024 + 1)),
+  });
+  const picker = offline.getByLabel('Open book project file');
+  await picker.setInputFiles(projectFile({ ...project, sections: [] }));
+  await expect(offline.getByText(/the project is missing manuscript data/i)).toBeVisible();
+  await expect(editor.getByRole('heading', { name: 'Experimental setup' })).toBeVisible();
+  const worker = offline.waitForEvent('worker');
+  await picker.setInputFiles(projectFile(project));
+  await worker;
+  await expect(offline.getByLabel('Book title', { exact: true })).toHaveValue(project.title);
+  await offline.getByRole('button', { name: 'cooling-report', exact: true }).click();
+  const illustrations = editor.locator('img[src^="data:image/"]');
+  await expect(illustrations).toHaveCount(2);
+  for (const picture of await illustrations.all()) {
+    await picture.scrollIntoViewIfNeeded();
+    await expect.poll(() => picture.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  }
   for (const [button, extension] of [
     ['Export EPUB ↓', 'epub'],
     ['Export Word document', 'docx'],

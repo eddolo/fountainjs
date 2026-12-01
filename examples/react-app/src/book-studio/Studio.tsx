@@ -17,6 +17,7 @@ import {
 import { previewHTML, publication } from './publication';
 import { WordChapterImport } from './WordChapterImport';
 import { OfflineAccess } from './OfflineAccess';
+import { openProjectFile } from './project-file';
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 type SessionData = { db: IDBDatabase | null; draft: Draft; error?: string };
@@ -68,6 +69,8 @@ function Workspace({ session, open }: { session: SessionData; open: (s: SessionD
   const dirty = useRef(false);
   const [writer] = useState(() => new DraftWriter(session.db, session.draft.revision));
   const input = useRef<HTMLInputElement>(null);
+  const projectRead = useRef<AbortController | null>(null);
+  const [openingFile, setOpeningFile] = useState('');
   const preview = useRef<HTMLIFrameElement>(null);
   const [previewURL, setPreviewURL] = useState<string>();
   useEffect(() => {
@@ -161,6 +164,7 @@ function Workspace({ session, open }: { session: SessionData; open: (s: SessionD
     const cache = editors.current;
     return () => {
       window.removeEventListener('beforeunload', guard);
+      projectRead.current?.abort();
       cache.forEach((e) => e.destroy());
     };
   }, []);
@@ -207,30 +211,52 @@ function Workspace({ session, open }: { session: SessionData; open: (s: SessionD
     change({ ...book, sections: remaining });
     go(remaining[0].id);
   };
-  const switchBook = async (draft: Draft) => {
+  const switchBook = async (draft: Draft, signal?: AbortSignal) => {
+    if (!signal) projectRead.current?.abort();
     if (dirty.current) {
       try {
         await writer.save(current.current);
       } catch (e) {
+        if (signal?.aborted) return;
         setNotice(errorText(e));
         if (!window.confirm('Your latest edits could not be saved locally. Leave this manuscript anyway?'))
           return;
       }
     }
+    if (signal?.aborted) return;
     if (draft.book.id !== book.id) open({ db: session.db, draft });
     setLibrary(null);
   };
   const openFile = async (file?: File) => {
     if (!file) return;
+    projectRead.current?.abort();
+    const reader = new AbortController();
+    projectRead.current = reader;
+    setOpeningFile(file.name);
+    setNotice('');
     try {
-      if (file.size > 64 * 1024 * 1024) throw Error('Projects must be smaller than 64 MiB.');
-      const loaded = readBook(JSON.parse(await file.text()));
+      const loaded = await openProjectFile(file, reader.signal);
+      reader.signal.throwIfAborted();
       // Opening a portable copy never replaces an existing local manuscript.
       await switchBook(
-        fresh({ ...loaded, publicationId: loaded.publicationId ?? loaded.id, id: crypto.randomUUID() })
+        fresh({ ...loaded, publicationId: loaded.publicationId ?? loaded.id, id: crypto.randomUUID() }),
+        reader.signal
       );
     } catch (e) {
-      setNotice(errorText(e));
+      if (!reader.signal.aborted) setNotice('Could not open ' + file.name + '. ' + errorText(e));
+    } finally {
+      if (projectRead.current === reader) {
+        projectRead.current = null;
+        setOpeningFile('');
+      }
+    }
+  };
+  const saveProject = () => {
+    try {
+      const snapshot = current.current;
+      downloadFile(new Blob([JSON.stringify(snapshot)], { type: 'application/json' }), filename(snapshot) + '.fbook');
+    } catch (e) {
+      setNotice('Could not create the project file. ' + errorText(e));
     }
   };
   const exportBook = async (kind: 'epub' | 'docx') => {
@@ -290,16 +316,7 @@ function Workspace({ session, open }: { session: SessionData; open: (s: SessionD
           </span>
           <button onClick={listing}>Library</button>
           <button onClick={() => input.current?.click()}>Open project</button>
-          <button
-            onClick={() =>
-              downloadFile(
-                new Blob([JSON.stringify(book)], { type: 'application/json' }),
-                filename(book) + '.fbook'
-              )
-            }
-          >
-            Save project file
-          </button>
+          <button onClick={saveProject}>Save project file</button>
         </div>
         <input
           hidden
@@ -313,6 +330,11 @@ function Workspace({ session, open }: { session: SessionData; open: (s: SessionD
           }}
         />
       </header>
+      {openingFile && (
+        <div className="notice" role="status">
+          Opening {openingFile}… <button onClick={() => projectRead.current?.abort()}>Cancel opening</button>
+        </div>
+      )}
       {notice && (
         <div className="notice" role="status">
           {notice}{' '}
