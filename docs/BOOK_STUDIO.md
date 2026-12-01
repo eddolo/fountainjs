@@ -13,6 +13,8 @@ Each chapter and front-matter section gets its own reading file in the EPUB. The
 
 ## Manuscripts and backups
 
+On a wide screen, drag either divider to resize the chapter outline or book details. Focus a divider and use the arrow keys to resize by keyboard. Double-click a divider to restore its default width. Studio remembers the widths on this browser and stacks the panels on phones.
+
 Drop a file on **Drop or open a manuscript**, or click it to choose a file. EPUB, DOCX, Book Studio projects, Markdown and plain text open in their own manuscript tabs. Switch back using the manuscript titles above the editor. Each tab keeps its draft and chapter undo history while open. **Close tab** becomes available after local saving finishes. The Library keeps saved manuscripts after you close a tab or reload.
 
 You can also drop a manuscript directly on the writing surface. EPUB chapters follow the file's reading order. Studio accepts EPUB archives up to 8 MiB. Check **Import notes** for conversion details and keep the original EPUB for its publication-specific styling. Dropping a Word file starts a separate book. Use **Import Word chapter** to add it to the book you already have open.

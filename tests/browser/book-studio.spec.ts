@@ -97,6 +97,42 @@ test('open text, Markdown and Word as independent manuscripts and recover from a
   await expect(body).toHaveText('Keep my draft.');
 });
 
+test('resize both sidebars and keep a usable writing area after reopening', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('book-studio.html');
+  const left = page.getByRole('separator', { name: 'Resize manuscript outline' });
+  const right = page.getByRole('separator', { name: 'Resize book details' });
+  const width = (panel: string) => page.locator(panel).evaluate(e => e.getBoundingClientRect().width);
+  const initialLeft = await width('.binder');
+  const initialRight = await width('.inspector');
+  for (const [divider, delta] of [[left, 90], [right, -60]] as const) {
+    const box = (await divider.boundingBox())!;
+    const x = box.x + box.width / 2;
+    await page.mouse.move(x, box.y + 30);
+    await page.mouse.down();
+    await page.mouse.move(x + delta, box.y + 30, { steps: 4 });
+    await page.mouse.up();
+  }
+  await expect.poll(() => width('.binder')).toBe(initialLeft + 90);
+  await expect.poll(() => width('.inspector')).toBe(initialRight + 60);
+  await right.press('ArrowRight');
+  await page.reload();
+  await expect.poll(() => width('.inspector')).toBe(initialRight + 44);
+  await expect.poll(() => width('.binder')).toBe(initialLeft + 90);
+  await page.screenshot({path: info.outputPath('resized-columns.png')});
+  await page.setViewportSize({ width: 800, height: 800 });
+  await expect.poll(() => width('.writing')).toBeGreaterThanOrEqual(320);
+  const toolbar = page.locator('.sheet .fountain-toolbar');
+  expect(await toolbar.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(left).toBeHidden();
+  await expect(right).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await left.dblclick();
+  await expect.poll(() => width('.binder')).toBe(initialLeft);
+  await expect.poll(() => width('.inspector')).toBe(initialRight + 44);
+});
+
 test('navigate a long manuscript without scrolling past its editor', async ({ page }, info) => {
   const book: Book = {
     format: 'fountain-book', version: 1, id: 'coastal-survey', title: 'Coastal survey',

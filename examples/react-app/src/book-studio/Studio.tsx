@@ -18,6 +18,7 @@ import {
 import { previewHTML, publication } from './publication';
 import { WordChapterImport } from './WordChapterImport';
 import { OfflineAccess } from './OfflineAccess';
+import { ColumnDivider, restoreColumnWidths } from './ColumnDivider';
 import { importManuscript, manuscriptFiles } from './import-manuscript';
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -39,6 +40,7 @@ async function resume(): Promise<SessionData> {
   }
 }
 export function Studio() {
+  useLayoutEffect(restoreColumnWidths, []);
   const [tabs, setTabs] = useState<{ session: SessionData; title: string }[]>([]);
   const [active, activate] = useState('');
   const outlet = useRef<HTMLDivElement>(null);
@@ -421,7 +423,7 @@ function Workspace({ session, open, rename, close }: {
         </section>
       )}
       <div className="workbench">
-        <aside className="binder">
+        <aside className="binder" id={'binder-' + book.id}>
           <button className="manuscript-drop" data-dragging={dragging} onClick={() => input.current?.click()}
             onDragOver={event => {
               if (!event.dataTransfer.types.includes('Files')) return;
@@ -490,6 +492,7 @@ function Workspace({ session, open, rename, close }: {
           </button>
           <WordChapterImport insert={append} emptyStarter={hasEmptyStarter(book)} />
         </aside>
+        <ColumnDivider side="left" controls={'binder-' + book.id} />
         <main className="writing">
           <div className="mode-bar" aria-label="Manuscript view">
             <div>
@@ -547,7 +550,8 @@ function Workspace({ session, open, rename, close }: {
             />
           )}
         </main>
-        <aside className="inspector">
+        <ColumnDivider side="right" controls={'details-' + book.id} />
+        <aside className="inspector" id={'details-' + book.id}>
           <details ref={metadata} open>
             <summary>Book details</summary>
             <label>
