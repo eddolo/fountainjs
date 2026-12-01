@@ -44,6 +44,57 @@ test('publish and reopen a long book with every chapter and contents link in ord
   expect(reading.map(node => node.content.find(block => block.type.name === 'paragraph')?.textContent))
     .toEqual(sections.map((_, i) => 'Field record ' + i + '.'));
   expect(reading.at(-1)?.content.find(node => node.type.name === 'image_super')?.attrs.src).toBe(chartSource);
+  await page.getByLabel('Book title', { exact: true }).fill('Working draft');
+  await page.getByRole('button', { name: 'Station 585', exact: true }).click();
+  const body = page.locator('.sheet [contenteditable=true]').first();
+  await body.getByText('Field record 585.', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Private edit.');
+  const transfer = await page.evaluateHandle(base64 => {
+    const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+    const data = new DataTransfer();
+    data.items.add(new File([bytes], 'coastal-records.epub', { type: 'application/epub+zip' }));
+    return data;
+  }, (await readFile(file)).toString('base64'));
+  await page.getByRole('button', { name: /Drop or open a manuscript/ }).dispatchEvent('drop', { dataTransfer: transfer });
+  const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
+  await expect(tabs.getByRole('button', { name: 'Coastal records' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByLabel('Author', { exact: true })).toHaveValue('Field editor');
+  await expect(page.locator('.book-outline .section-link')).toHaveCount(587); // title page, preface and 585 chapters
+  await page.getByRole('button', { name: 'Station 585', exact: true }).click();
+  await expect(body).toContainText('Field record 585.');
+  await expect(body).not.toContainText('Private edit');
+  const image = body.getByRole('img', { name: chartAlt });
+  await image.scrollIntoViewIfNeeded();
+  await expect.poll(() => image.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBe(320);
+  await tabs.getByRole('button', { name: 'Working draft' }).click();
+  await expect(body).toContainText('Private edit');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(body).not.toContainText('Private edit');
+});
+
+test('open text, Markdown and Word as independent manuscripts and recover from a bad import', async ({ page }) => {
+  await page.goto('book-studio.html');
+  const picker = page.getByLabel('Open book project file');
+  const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
+  const body = page.locator('.sheet [contenteditable=true]').first();
+  await page.getByLabel('Book title', { exact: true }).fill('Current work');
+  await body.fill('Keep my draft.');
+  await picker.setInputFiles({ name: 'Notes.txt', mimeType: 'text/plain', buffer: Buffer.from('# Literal\n\nLast paragraph') });
+  await expect(body.locator('p')).toHaveCount(3);
+  await expect(body.locator('p').first()).toHaveText('# Literal');
+  await picker.setInputFiles({ name: 'Outline.md', mimeType: 'text/markdown', buffer: Buffer.from('# A heading\n\nA paragraph') });
+  await expect(body.getByRole('heading', { name: 'A heading' })).toBeVisible();
+  await picker.setInputFiles({ name: 'Damaged.epub', mimeType: 'application/epub+zip', buffer: Buffer.from('invalid') });
+  await expect(page.getByText(/Could not open Damaged.epub/)).toBeVisible();
+  await expect(tabs.getByRole('button')).toHaveCount(3);
+  await picker.setInputFiles('tests/fixtures/native-docx/cooling-report.docx');
+  await expect(page.getByRole('button', { name: 'Experimental setup', exact: true })).toBeVisible();
+  await expect(page.getByText('Saved locally', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Close tab' }).click();
+  await expect(tabs.getByRole('button', { name: 'Outline' })).toHaveAttribute('aria-current','page');
+  await tabs.getByRole('button', { name: 'Current work' }).click();
+  await expect(body).toHaveText('Keep my draft.');
 });
 
 test('navigate a long manuscript without scrolling past its editor', async ({ page }, info) => {
@@ -56,7 +107,7 @@ test('navigate a long manuscript without scrolling past its editor', async ({ pa
     })),
   };
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/book-studio.html');
+  await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles({
     name: 'survey.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
   });
@@ -83,7 +134,7 @@ test('navigate a long manuscript without scrolling past its editor', async ({ pa
 test('split Word chapters at Heading 1 and publish the original heading once', async ({ page }, info) => {
   const report = 'tests/fixtures/native-docx/cooling-report.docx';
   const original = importDOCX(await readFile(report), new Schema(StarterKit.schema)).document.toJSON();
-  await page.goto('/book-studio.html');
+  await page.goto('book-studio.html');
   await page.getByLabel('Author', { exact: true }).fill('Field editor');
   await page.getByLabel('Word chapter file').setInputFiles(report);
   await page.getByLabel('Split at Heading 1').check();
@@ -166,7 +217,7 @@ test('split Word chapters at Heading 1 and publish the original heading once', a
 });
 
 test('review and edit a Word chapter with embedded images in an existing book', async ({ page }, info) => {
-  await page.goto('/book-studio.html');
+  await page.goto('book-studio.html');
   const body = page.locator('.sheet [contenteditable="true"]').first();
   await body.click();
   await page.keyboard.type('Opening chapter written in Studio.');
@@ -235,7 +286,7 @@ test('review and edit a Word chapter with embedded images in an existing book', 
 
 test('write, rearrange, resume and publish a local manuscript', async ({ page, browserName }, info) => {
   test.setTimeout(90000);
-  await page.goto('/book-studio.html');
+  await page.goto('book-studio.html');
   await page.getByLabel('Book title', { exact: true }).fill('The Tidal Atlas');
   await page.getByLabel('Author', { exact: true }).fill('Ada Vale');
   await page.getByLabel('Description').fill('Field notes from the coast.');

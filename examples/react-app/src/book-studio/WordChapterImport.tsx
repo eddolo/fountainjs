@@ -8,7 +8,7 @@ interface WordChapter {
   filename: string;
 }
 
-async function readChapter(file: File): Promise<WordChapter> {
+export async function readChapter(file: File): Promise<WordChapter> {
   const maxArchiveBytes = 25 * 1024 * 1024;
   if (file.size > maxArchiveBytes) throw Error('Choose a Word document of 25 MiB or smaller.');
   const { importDOCX } = await import('fountainjs-editor/docx');

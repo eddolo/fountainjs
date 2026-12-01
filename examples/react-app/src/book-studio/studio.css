@@ -128,11 +128,49 @@ button:disabled {
   border-right: 1px solid var(--line);
 }
 .book-outline {
-  max-height: 52vh;
+  max-height: min(52vh, var(--outline-room, 52vh));
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
+.studio-app .manuscript-drop {
+  display: block;
+  width: 100%;
+  margin-bottom: 18px;
+  padding: 12px;
+  background: #f6f8f2;
+  border: 1px dashed #678574;
+  text-align: left;
+}
+.manuscript-drop small {
+  display: block;
+  margin-top: 4px;
+  color: #496152;
+}
+.studio-app .manuscript-drop[data-dragging='true'] {
+  background: #d3ebd9;
+  outline: 2px solid var(--pine);
+}
+.manuscript-tabs {
+  display: flex;
+  overflow-x: auto;
+  padding: 4px 12px 0;
+  gap: 4px;
+  background: #e4eade;
+}
+.manuscript-tabs button {
+  white-space: nowrap;
+  color: #24372f;
+  background: transparent;
+  border: 0;
+  padding: 7px 12px;
+}
+.manuscript-tabs [aria-current] {
+  background: #fffefa;
+  box-shadow: inset 0 2px #224c3d;
+}
+.import-notes { margin-bottom: 12px; font-size: 13px; }
+.import-notes ul { padding-left: 18px; max-height: 12rem; overflow: auto; }
 .outline-toggle {
   display: none;
 }

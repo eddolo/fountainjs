@@ -13,6 +13,12 @@ Each chapter and front-matter section gets its own reading file in the EPUB. The
 
 ## Manuscripts and backups
 
+Drop a file on **Drop or open a manuscript**, or click it to choose a file. EPUB, DOCX, Book Studio projects, Markdown and plain text open in their own manuscript tabs. Switch back using the manuscript titles above the editor. Each tab keeps its draft and chapter undo history while open. **Close tab** becomes available after local saving finishes. The Library keeps saved manuscripts after you close a tab or reload.
+
+You can also drop a manuscript directly on the writing surface. EPUB chapters follow the file's reading order. Studio accepts EPUB archives up to 8 MiB. Check **Import notes** for conversion details and keep the original EPUB for its publication-specific styling. Dropping a Word file starts a separate book. Use **Import Word chapter** to add it to the book you already have open.
+
+Amazon Kindle Previewer 4.0.5 converted the Studio test book *Coastal records* (a preface and 585 chapters) to KPF with Enhanced Typesetting and zero errors. Its tablet view opened at the first chapter and showed the title page and preface in the contents. The test manuscript had no cover, which Previewer flagged as a notice. KDP submission is a separate step.
+
 **Import Word chapter** brings a `.docx` into the current manuscript. The default adds the document body as one chapter. If the file uses top-level **Heading 1** paragraphs, select **Split at Heading 1** to see the proposed chapters in reading order. Opening material before the first heading gets its own chapter. Lower-level headings, lists, tables and supported images stay with their chapter. Review the conversion notes and choose **Add to manuscript**.
 
 In a new manuscript, **Replace empty Chapter 1** uses the starter chapter’s place for the import. Clear it to keep that blank chapter. In a split chapter, edit the first heading directly to rename it in the chapter list and table of contents. Keep the original Word file for review threads, page-specific layout and other content identified in the import notes.
@@ -21,7 +27,7 @@ In a new manuscript, **Replace empty Chapter 1** uses the starter chapter’s pl
 
 To work without a connection, open **Library → Make Studio available offline** while online. After Studio confirms it is ready, you can close the tab and return to the same website address in the same browser profile. Writing, local projects, Word chapter import, book preview and EPUB and Word exports run on the device. Images embedded in the manuscript travel with it. Media linked to another website can still require a connection. The offline copy is available on the production site in browsers that support service workers. Keep a project file as a separate backup.
 
-**Save project file** downloads an editable `.fbook` with the manuscript, its metadata and its embedded illustrations. **Open project** creates a separate local copy and keeps the book's publication identifier. Use the file to move between devices, browser profiles or the hosted and local versions. Large illustrated backups can take longer to open and need enough device memory. You can cancel while Studio reads the file. Clearing the site's storage removes browser drafts. Linked online resources still need their original hosts.
+**Save project file** downloads an editable `.fbook` with the manuscript, its metadata and its embedded illustrations. Opening it creates a separate local copy and keeps the book's publication identifier. Use the file to move between devices, browser profiles or the hosted and local versions. Large illustrated backups can take longer to open and need enough device memory. You can cancel while Studio reads the file. Clearing the site's storage removes browser drafts. Linked online resources still need their original hosts.
 
 When a newer offline copy finishes downloading, it takes over after you close all Book Studio tabs. An open manuscript can keep using the editor and exporters it started with.
 

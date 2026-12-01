@@ -23,7 +23,7 @@ const demoSlugs = [
 export default defineConfig({
   root: fileURLToPath(new URL('./examples/react-app', import.meta.url)),
   plugins: [gitlabVue2BridgePlugin(), angularLinker(), react(), svelte({ configFile: false }), bookStudioOffline(), siteBuildInfoPlugin([
-    '/', '/index.html', '/developers.html', '/demos.html', '/conversion-lab.html',
+    '/', '/index.html', '/developers.html', '/demos.html', '/conversion-lab.html', '/book-studio.html',
     '/workflows.html', '/gitlab.html', '/outline.html', '/task-workflow.html', '/issue-editor.html',
     '/math-renderer.html', '/math-references.html', '/block-reordering.html', '/prosemirror-alternative.html', '/whiteboard.html',
     '/whiteboard-collaboration.html',

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { createEditor, StarterKit, type Editor } from 'fountainjs-editor';
 import { FountainComposer } from 'fountainjs-editor/react';
 import { DraftWriter, drafts, openLibrary, type Draft } from './library';
@@ -17,10 +18,10 @@ import {
 import { previewHTML, publication } from './publication';
 import { WordChapterImport } from './WordChapterImport';
 import { OfflineAccess } from './OfflineAccess';
-import { openProjectFile } from './project-file';
+import { importManuscript, manuscriptFiles } from './import-manuscript';
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-type SessionData = { db: IDBDatabase | null; draft: Draft; error?: string };
+type SessionData = { db: IDBDatabase | null; draft: Draft; error?: string; notes?: string[] };
 const fresh = (book = newBook()): Draft => ({ book, revision: 0, updated: Date.now() });
 async function resume(): Promise<SessionData> {
   try {
@@ -38,17 +39,52 @@ async function resume(): Promise<SessionData> {
   }
 }
 export function Studio() {
-  const [session, setSession] = useState<SessionData>();
-  useEffect(() => {
-    void resume().then(setSession);
+  const [tabs, setTabs] = useState<{ session: SessionData; title: string }[]>([]);
+  const [active, activate] = useState('');
+  const outlet = useRef<HTMLDivElement>(null);
+  const open = useCallback((session: SessionData) => {
+    const { id, title } = session.draft.book;
+    setTabs(current => current.some(tab => tab.session.draft.book.id === id) ? current : [...current, { session, title }]);
+    activate(id);
   }, []);
-  return session ? (
-    <Workspace key={session.draft.book.id} session={session} open={setSession} />
-  ) : (
-    <p>Opening your manuscript…</p>
-  );
+  useEffect(() => {
+    void resume().then(open);
+  }, [open]);
+  useEffect(() => {
+    if (active) try { localStorage.setItem('book-studio-current', active); } catch { /* Optional preference. */ }
+  }, [active]);
+  const rename = useCallback((id: string, title: string) => {
+    setTabs(current => current.map(tab => tab.session.draft.book.id === id ? { ...tab, title } : tab));
+  }, []);
+  return <>
+    {tabs.length > 1 && <nav className="manuscript-tabs" aria-label="Open manuscripts">
+      {tabs.map(({ session, title }) => <button key={session.draft.book.id} aria-current={session.draft.book.id === active ? 'page' : undefined}
+        onClick={() => activate(session.draft.book.id)}>{title || 'Untitled manuscript'}</button>)}
+    </nav>}
+    {!tabs.length && <p>Opening your manuscript…</p>}
+    <div ref={outlet} />
+    {tabs.map(({ session }, i) => <ManuscriptPane key={session.draft.book.id} active={session.draft.book.id === active} outlet={outlet}>
+      <Workspace session={session} open={open} rename={rename} close={tabs.length > 1 ? () => {
+        activate(tabs[i > 0 ? i - 1 : 1].session.draft.book.id);
+        setTabs(current => current.filter(tab => tab.session !== session));
+      } : undefined} />
+    </ManuscriptPane>)}
+  </>;
 }
-function Workspace({ session, open }: { session: SessionData; open: (s: SessionData) => void }) {
+// Keep inactive editors, undo stacks and pending writes alive without hidden duplicate controls.
+function ManuscriptPane({ active, outlet, children }: {
+  active: boolean; outlet: React.RefObject<HTMLDivElement | null>; children: React.ReactNode;
+}) {
+  const [pane] = useState(() => document.createElement('div'));
+  useLayoutEffect(() => {
+    if (active) outlet.current?.append(pane);
+    return () => pane.remove();
+  }, [active, outlet, pane]);
+  return createPortal(children, pane);
+}
+function Workspace({ session, open, rename, close }: {
+  session: SessionData; open: (s: SessionData) => void; rename: (id: string, title: string) => void; close?: () => void;
+}) {
   const [book, setBook] = useState(session.draft.book);
   const current = useRef(book);
   const [activeId, select] = useState(() => {
@@ -68,6 +104,8 @@ function Workspace({ session, open }: { session: SessionData; open: (s: SessionD
     if (!list || !selected) return;
     const reveal = () => {
       if (!list.clientHeight) return;
+      const top = list.getBoundingClientRect().top + window.scrollY;
+      list.style.setProperty('--outline-room', Math.max(120, window.innerHeight - top - 32) + 'px');
       const bounds = list.getBoundingClientRect();
       const entry = selected.getBoundingClientRect();
       if (entry.top < bounds.top) list.scrollTop += entry.top - bounds.top;
@@ -76,8 +114,12 @@ function Workspace({ session, open }: { session: SessionData; open: (s: SessionD
     reveal();
     const observer = new ResizeObserver(reveal);
     observer.observe(list);
-    return () => observer.disconnect();
-  }, [active.id, outlineOpen]);
+    window.addEventListener('resize', reveal);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', reveal);
+    };
+  }, [active.id, book.title, outlineOpen]);
   const [mode, setMode] = useState<'write' | 'preview'>('write');
   const [status, setStatus] = useState(session.draft.revision ? 'Saved locally' : 'Saving…');
   const [notice, setNotice] = useState(session.error ?? '');
@@ -90,6 +132,8 @@ function Workspace({ session, open }: { session: SessionData; open: (s: SessionD
   const input = useRef<HTMLInputElement>(null);
   const projectRead = useRef<AbortController | null>(null);
   const [openingFile, setOpeningFile] = useState('');
+  const [dragging, setDragging] = useState(false);
+  useEffect(() => rename(book.id, book.title), [book.id, book.title, rename]);
   const preview = useRef<HTMLIFrameElement>(null);
   const [previewURL, setPreviewURL] = useState<string>();
   useEffect(() => {
@@ -167,11 +211,6 @@ function Workspace({ session, open }: { session: SessionData; open: (s: SessionD
     };
   }, [active.id, change]);
   useEffect(() => {
-    try {
-      localStorage.setItem('book-studio-current', book.id);
-    } catch {
-      /* Project file mode. */
-    }
     if (!session.draft.revision) save(current.current);
     const guard = (e: BeforeUnloadEvent) => {
       if (dirty.current) {
@@ -232,19 +271,8 @@ function Workspace({ session, open }: { session: SessionData; open: (s: SessionD
     change({ ...book, sections: remaining });
     go(remaining[0].id);
   };
-  const switchBook = async (draft: Draft, signal?: AbortSignal) => {
-    if (!signal) projectRead.current?.abort();
-    if (dirty.current) {
-      try {
-        await writer.save(current.current);
-      } catch (e) {
-        if (signal?.aborted) return;
-        setNotice(errorText(e));
-        if (!window.confirm('Your latest edits could not be saved locally. Leave this manuscript anyway?'))
-          return;
-      }
-    }
-    if (signal?.aborted) return;
+  const switchBook = (draft: Draft) => {
+    projectRead.current?.abort();
     if (draft.book.id !== book.id) open({ db: session.db, draft });
     setLibrary(null);
   };
@@ -256,13 +284,11 @@ function Workspace({ session, open }: { session: SessionData; open: (s: SessionD
     setOpeningFile(file.name);
     setNotice('');
     try {
-      const loaded = await openProjectFile(file, reader.signal);
+      const { book: loaded, notes } = await importManuscript(file, reader.signal);
       reader.signal.throwIfAborted();
       // Opening a portable copy never replaces an existing local manuscript.
-      await switchBook(
-        fresh({ ...loaded, publicationId: loaded.publicationId ?? loaded.id, id: crypto.randomUUID() }),
-        reader.signal
-      );
+      open({ db: session.db, draft: fresh(loaded), notes });
+      setLibrary(null);
     } catch (e) {
       if (!reader.signal.aborted) setNotice('Could not open ' + file.name + '. ' + errorText(e));
     } finally {
@@ -324,7 +350,19 @@ function Workspace({ session, open }: { session: SessionData; open: (s: SessionD
         </button>
       ));
   return (
-    <div className="studio-app">
+    <div className="studio-app" onDragOver={event => {
+      if (event.dataTransfer.types.includes('Files')) event.preventDefault();
+    }} onDropCapture={event => {
+      const files = Array.from(event.dataTransfer.files);
+      if (!files.some(file => manuscriptFiles.split(',').includes('.' + file.name.split('.').pop()?.toLowerCase()))) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setDragging(false);
+      if (files.length === 1) void openFile(files[0]);
+      else setNotice('Drop one manuscript at a time.');
+    }} onDrop={event => {
+      if (event.dataTransfer.types.includes('Files')) event.preventDefault();
+    }}>
       <header className="app-head">
         <a className="brand" href="./">
           <b>F</b> FountainJS
@@ -336,13 +374,13 @@ function Workspace({ session, open }: { session: SessionData; open: (s: SessionD
             {status}
           </span>
           <button onClick={listing}>Library</button>
-          <button onClick={() => input.current?.click()}>Open project</button>
           <button onClick={saveProject}>Save project file</button>
+          {close && <button disabled={status !== 'Saved locally'} onClick={close}>Close tab</button>}
         </div>
         <input
           hidden
           type="file"
-          accept=".fbook,application/json"
+          accept={manuscriptFiles}
           ref={input}
           aria-label="Open book project file"
           onChange={(e) => {
@@ -384,6 +422,23 @@ function Workspace({ session, open }: { session: SessionData; open: (s: SessionD
       )}
       <div className="workbench">
         <aside className="binder">
+          <button className="manuscript-drop" data-dragging={dragging} onClick={() => input.current?.click()}
+            onDragOver={event => {
+              if (!event.dataTransfer.types.includes('Files')) return;
+              event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={event => {
+              event.preventDefault(); setDragging(false);
+              if (event.dataTransfer.files.length !== 1) { setNotice('Drop one manuscript at a time.'); return; }
+              void openFile(event.dataTransfer.files[0]);
+            }}>
+            <strong>Drop or open a manuscript</strong>
+            <small>EPUB, DOCX, FBOOK, Markdown or TXT · opens in a new tab</small>
+          </button>
+          {!!session.notes?.length && <details className="import-notes"><summary>Import notes</summary>
+            <ul>{session.notes.map(note => <li key={note}>{note}</li>)}</ul>
+          </details>}
           <div className="book-symbol" aria-hidden="true">
             ❦
           </div>

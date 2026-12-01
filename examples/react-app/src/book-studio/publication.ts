@@ -32,7 +32,7 @@ export function validatePublication(book: Book) {
 const escape = (s: string) =>
   s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 
-function addReadingLandmarks(nav: Document, firstChapter: string) {
+export function addReadingLandmarks(nav: Document, firstChapter: string) {
   const epub = 'http://www.idpf.org/2007/ops';
   const element = (tag: string) => nav.createElementNS(nav.documentElement.namespaceURI, tag);
   const landmarks = element('nav');

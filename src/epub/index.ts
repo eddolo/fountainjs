@@ -31,7 +31,7 @@ export interface EPUBImportIssue {
 
 export interface EPUBImportResult {
   readonly document: Node;
-  readonly metadata: Readonly<{ title?: string; language?: string; identifier?: string }>;
+  readonly metadata: Readonly<{ title?: string; language?: string; identifier?: string; creator?: string; description?: string }>;
   readonly chapters: readonly string[];
   readonly issues: readonly EPUBImportIssue[];
 }
@@ -403,8 +403,11 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
     : undefined;
   const document = schema.topNodeType.create(epubContents ? { epubContents } : {}, blocks.length ? blocks : editableEmpty());
   schema.validate(document);
+  const creator = meta('creator');
+  const description = meta('description');
   return Object.freeze({
-    document, metadata: Object.freeze({ title: meta('title'), language: meta('language'), identifier: meta('identifier', packageNode.attrs['unique-identifier']) }),
+    document, metadata: Object.freeze({ title: meta('title'), language: meta('language'), identifier: meta('identifier', packageNode.attrs['unique-identifier']),
+      ...(creator && { creator }), ...(description && { description }) }),
     chapters: Object.freeze(chapters), issues: Object.freeze(issues),
   });
 }
