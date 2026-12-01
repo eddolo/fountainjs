@@ -250,6 +250,21 @@ test('write, rearrange, resume and publish a local manuscript', async ({ page, b
   expect(opf).toContain('Field notes from the coast.');
   const nav = strFromU8(epub['EPUB/nav.xhtml']);
   expect(nav.indexOf('At the jetty')).toBeLessThan(nav.indexOf('Reading the tide'));
+  const destinations = await page.evaluate((xml) => {
+    const ops = 'http://www.idpf.org/2007/ops';
+    const doc = new DOMParser().parseFromString(xml, 'application/xhtml+xml');
+    const links = Array.from(doc.getElementsByTagName('a'));
+    return {
+      contents: links.find(a => a.getAttributeNS(ops, 'type') === 'toc')?.getAttribute('href'),
+      firstChapter: links.find(a => a.getAttributeNS(ops, 'type') === 'bodymatter')?.getAttribute('href'),
+      chapterLink: links.find(a => a.textContent === 'At the jetty')?.getAttribute('href'),
+      tocType: doc.getElementById('toc')?.getAttributeNS(ops, 'type'),
+    };
+  }, nav);
+  expect(destinations.contents).toBe('nav.xhtml#toc');
+  expect(destinations.tocType).toBe('toc');
+  expect(destinations.firstChapter).toBe(destinations.chapterLink);
+  expect(strFromU8(epub['EPUB/' + destinations.firstChapter])).toContain('We marked the line in chalk.');
   const word = unzipSync(await readFile(await download('Export Word document', 'docx')));
   expect(strFromU8(word['word/document.xml'])).toContain('The water rises against the harbour wall.');
   expect(strFromU8(word['word/document.xml'])).toContain('w:pageBreakBefore');

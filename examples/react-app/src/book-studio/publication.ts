@@ -31,6 +31,31 @@ export function validatePublication(book: Book) {
 }
 const escape = (s: string) =>
   s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+
+function addReadingLandmarks(nav: Document, firstChapter: string) {
+  const epub = 'http://www.idpf.org/2007/ops';
+  const element = (tag: string) => nav.createElementNS(nav.documentElement.namespaceURI, tag);
+  const landmarks = element('nav');
+  landmarks.setAttributeNS(epub, 'epub:type', 'landmarks');
+  landmarks.setAttribute('hidden', 'hidden');
+  const heading = element('h2');
+  heading.textContent = 'Book navigation';
+  const list = element('ol');
+  for (const [type, label, href] of [
+    ['toc', 'Contents', 'nav.xhtml#toc'],
+    ['bodymatter', 'Start of text', firstChapter],
+  ]) {
+    const item = element('li');
+    const link = element('a');
+    link.setAttributeNS(epub, 'epub:type', type);
+    link.setAttribute('href', href);
+    link.textContent = label;
+    item.append(link);
+    list.append(item);
+  }
+  landmarks.append(heading, list);
+  nav.getElementsByTagName('body')[0].append(landmarks);
+}
 export function previewHTML(book: Book) {
   const sections = inReadingOrder(book);
   const toc =
@@ -156,7 +181,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
   const nav = parse('EPUB/nav.xhtml');
   const list = nav.getElementsByTagName('ol')[0];
   list.replaceChildren();
-  sections.forEach((s, i) => {
+  const chapterFiles = sections.map((s, i) => {
     const manifestId = chapters[i].getAttribute('idref');
     const file = Array.from(opf.getElementsByTagName('item'))
       .find((item) => item.getAttribute('id') === manifestId)
@@ -168,7 +193,12 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
     a.textContent = s.title;
     li.append(a);
     list.append(li);
+    return file;
   });
+  // The title page precedes the author's sections in the package.
+  const firstChapter = inReadingOrder(book).findIndex((section) => section.kind === 'chapter');
+  if (firstChapter < 0) throw Error('The manuscript needs a chapter to mark the start of its main text.');
+  addReadingLandmarks(nav, chapterFiles[1 + firstChapter]);
   const serialize = (document: Document) => strToU8(new XMLSerializer().serializeToString(document));
   files['EPUB/package.opf'] = serialize(opf);
   files['EPUB/nav.xhtml'] = serialize(nav);
