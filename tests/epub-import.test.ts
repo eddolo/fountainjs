@@ -1,11 +1,18 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { strFromU8, unzipSync, zipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { createLabContext, labImages, labSchema, detectLabFormat, exportLab, importLab } from '../examples/react-app/src/conversion-lab';
 import { exportEPUB, importEPUB, readEPUBContents } from 'fountainjs-editor/epub';
 import { chartAlt, firstChapter, imagePath, makeEPUB, nativeMath, secondChapter } from './fixtures/epub-fixture';
 
 describe('reflowable EPUB import', () => {
+  it('bounds repeated chapter placements by their total reading size', () => {
+    const { mimetype, ...files } = unzipSync(makeEPUB({ extraMarkup: '<p>' + 'a'.repeat(250_000) + '</p>' }));
+    const opf = strFromU8(files['OEBPS/book.opf']!);
+    files['OEBPS/book.opf'] = strToU8(opf.replace('<itemref idref="observations"/>', '<itemref idref="observations"/>'.repeat(110)));
+    const archive = zipSync({ mimetype: [mimetype!, { level: 0 }], ...files });
+    expect(() => importEPUB(archive, labSchema)).toThrow(/expanded reading-order limit/);
+  });
   it('reads a complete book in spine order in pure Node and preserves packaged image bytes', () => {
     expect(typeof globalThis.document).toBe('undefined');
     const input = makeEPUB();
@@ -279,7 +286,7 @@ describe('EPUB internal navigation with the optional HTML anchor schema', () => 
   });
 
   it('uses generated headings when the source contents exceeds the entry budget', () => {
-    const source = makeEPUB({ contents: '<nav epub:type="toc"><ol>' + '<li><a href="Text/observations.xhtml">Extra</a></li>'.repeat(513) + '</ol></nav>' });
+    const source = makeEPUB({ contents: '<nav epub:type="toc"><ol>' + '<li><a href="Text/observations.xhtml">Extra</a></li>'.repeat(1201) + '</ol></nav>' });
     const imported = importEPUB(source, context.schema);
     expect(imported.document.childCount).toBe(2);
     expect(readEPUBContents(imported.document)).toBeUndefined();

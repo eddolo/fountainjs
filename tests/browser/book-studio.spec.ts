@@ -3,7 +3,48 @@ import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
 import { Schema, StarterKit } from 'fountainjs-editor';
 import { importDOCX } from 'fountainjs-editor/docx';
+import { importEPUB, readEPUBContents } from 'fountainjs-editor/epub';
+import { createLabContext } from '../../examples/react-app/src/conversion-lab';
 import type { Book } from '../../examples/react-app/src/book-studio/project';
+import { chartAlt, imagePath, makeEPUB } from '../fixtures/epub-fixture';
+
+test('publish and reopen a long book with every chapter and contents link in order', async ({ page }, info) => {
+  const sections: Book['sections'] = Array.from({ length: 586 }, (_, i) => ({
+    id: 'station-' + i,
+    kind: i === 0 ? 'front' : 'chapter',
+    title: i === 0 ? 'Preface' : 'Station ' + i,
+    body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Field record ' + i + '.' }] }] },
+  }));
+  const chart = unzipSync(makeEPUB())[imagePath]!;
+  const chartSource = 'data:image/png;base64,' + Buffer.from(chart).toString('base64');
+  const last = sections[sections.length - 1]!;
+  last.body = { ...last.body, content: [...last.body.content!, {
+    type: 'image_super', attrs: { src: chartSource, alt: chartAlt },
+  }] };
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'coastal-records', title: 'Coastal records',
+    author: 'Field editor', language: 'en', description: '', sections,
+  };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'coastal-records.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓' }).click();
+  const file = info.outputPath('coastal-records.epub');
+  await (await download).saveAs(file);
+  const result = importEPUB(await readFile(file), createLabContext({ epubNavigation: true }).schema);
+  expect(result.metadata.identifier).toBe(book.id);
+  const contents = readEPUBContents(result.document);
+  expect(contents?.entries.map(entry => entry.label)).toEqual(['Title page', ...sections.map(s => s.title)]);
+  expect(contents?.entries.every(entry => !!entry.target)).toBe(true);
+  const reading = result.document.content.slice(2); // title page and in-book contents precede the preface
+  expect(reading.map(node => node.attrs.title)).toEqual(sections.map(s => s.title));
+  expect(reading.map(node => node.content.find(block => block.type.name === 'paragraph')?.textContent))
+    .toEqual(sections.map((_, i) => 'Field record ' + i + '.'));
+  expect(reading.at(-1)?.content.find(node => node.type.name === 'image_super')?.attrs.src).toBe(chartSource);
+});
 
 test('navigate a long manuscript without scrolling past its editor', async ({ page }, info) => {
   const book: Book = {

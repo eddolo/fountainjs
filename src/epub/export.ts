@@ -10,7 +10,7 @@ import { rasterType } from '../core/raster-type';
 import { writeMathML } from '../mathml/presentation';
 import { chapterAttribute, chapterNode } from './chapter';
 import { readEPUBContents, writeEPUBContents } from './contents';
-import { CONTAINER, DC, MAX_ARCHIVE_BYTES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MAX_SPINE_ENTRIES, MIME, OPF } from './profile';
+import { CONTAINER, DC, MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MIME, OPF } from './profile';
 
 export interface EPUBExportOptions {
   readonly title?: string;
@@ -118,7 +118,9 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
     ? document.copy(document.content.slice(0, -1)) : document;
   const fragment = parseFragment(HTMLExporter.export(content, { document: false, omitMarkdownCaretHosts: true }));
   const parts = readingParts(fragment.childNodes, structured);
-  if (parts.length > MAX_SPINE_ENTRIES) throw new RangeError('EPUB exceeds the 128-entry spine limit.');
+  // mimetype, container, package document, navigation and stylesheet share the archive with the reading files.
+  const availableFiles = MAX_ARCHIVE_ENTRIES - 5 - parts.length;
+  if (availableFiles < 0) throw new RangeError('EPUB exceeds the archive entry limit.');
   const reading = parts.map((part, index) => ({ ...part, file: parts.length === 1 ? 'book.xhtml' : `chapter-${index + 1}.xhtml`,
     id: `chapter-${index + 1}`, toc: [] as { id: string; label: string }[], nativeMath: false }));
   type ReadingChapter = typeof reading[number];
@@ -183,7 +185,7 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
     const mime = rasterType(bytes);
     if (!mime || bytes.length > MAX_IMAGE_BYTES || mime !== match[1]!.toLowerCase().replace('image/jpg', 'image/jpeg')) return;
     expanded += bytes.length;
-    if (expanded > MAX_EXPANDED_BYTES || assets.size >= 1_195 - reading.length) throw new RangeError('EPUB media exceeds the export package limit.');
+    if (expanded > MAX_EXPANDED_BYTES || assets.size >= availableFiles) throw new RangeError('EPUB media exceeds the export package limit.');
     const href = `images/image-${assets.size + 1}.${mime.slice(6)}`;
     assets.set(href, { href, mime, bytes });
     return href;

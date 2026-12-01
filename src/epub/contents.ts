@@ -1,6 +1,7 @@
 import { html, type DefaultTreeAdapterTypes as Tree } from 'parse5';
 import type { Node } from '../core/schema';
 import { xmlEscape } from '../docx/opc';
+import { MAX_ARCHIVE_ENTRIES } from './profile';
 
 export interface EPUBContentsEntry {
   readonly label: string;
@@ -17,7 +18,6 @@ type SourceEntry = { label: string; href?: string; children: SourceEntry[] };
 const structure = 'http://www.idpf.org/2007/ops';
 const bookmark = /^epub-bookmark-[1-9]\d{0,5}$/u;
 const badText = /[\u0000-\u001f\u007f\ud800-\udfff\ufffe\uffff]/u;
-const maxEntries = 512;
 const maxDepth = 16;
 const omittedContent = new Set(['script', 'style', 'template', 'iframe', 'object']);
 
@@ -80,7 +80,7 @@ export function readSourceContents(body: Tree.Element) {
     if (depth > maxDepth) throw new RangeError('EPUB contents nesting limit exceeded.');
     const entries: SourceEntry[] = [];
     for (const item of elements(parent)) {
-      if (++count > maxEntries) throw new RangeError('EPUB contents entry limit exceeded.');
+      if (++count > MAX_ARCHIVE_ENTRIES) throw new RangeError('EPUB contents entry limit exceeded.');
       const parts = elements(item);
       const title = parts[0];
       if (item.tagName !== 'li' || !title || !['span', 'a'].includes(title.tagName)) {
@@ -127,7 +127,7 @@ export function readEPUBContents(document: Node): EPUBContents | undefined {
   const validText = (text: unknown): text is string => typeof text === 'string' && !!text.trim() && text.length <= 512 && !badText.test(text);
   let count = 0;
   const valid = (entries: unknown, depth: number): boolean => Array.isArray(entries) && (depth <= maxDepth || !entries.length)
-    && entries.every(entry => ++count <= maxEntries && entry && validText(entry.label)
+    && entries.every(entry => ++count <= MAX_ARCHIVE_ENTRIES && entry && validText(entry.label)
       && (entry.target === undefined || typeof entry.target === 'string' && bookmark.test(entry.target))
       && valid(entry.children, depth + 1));
   if (validText(contents.title) && valid(contents.entries, 1)) return contents;

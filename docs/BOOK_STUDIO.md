@@ -9,7 +9,7 @@
 
 The EPUB includes a linked contents page after the title page. It also identifies that contents page and the first chapter after front matter for readers that support navigation landmarks. Moving a chapter changes its place in the contents and, when applicable, the start-of-text destination. Kindle sets its own opening location during conversion. See [Amazon's navigation guidelines](https://kdp.amazon.com/en_US/help/topic/GY3AD8C6C6GAG42N).
 
-Studio can save and reopen manuscripts larger than the current EPUB exporter can publish. The exporter allows 128 content parts, one of which Studio uses for the title page. That leaves at most 127 chapters and front-matter sections combined. EPUB size limits also apply. The editable `.fbook` preserves the full project if export reaches a limit.
+Each chapter and front-matter section gets its own reading file in the EPUB. The title page, packaging files and embedded images also count toward the 1,200-file archive limit. Text-heavy and image-heavy books can reach the byte or document-structure limits first. The editable `.fbook` preserves the full project if export reaches a limit.
 
 ## Manuscripts and backups
 

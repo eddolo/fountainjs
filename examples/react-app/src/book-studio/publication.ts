@@ -153,10 +153,12 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
       content: s.content,
     })),
   });
+  const publicationId = book.publicationId ?? book.id;
+  const isUUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(publicationId);
   const result = exportEPUB(doc, {
     title: book.title,
     language: book.language,
-    identifier: 'urn:uuid:' + (book.publicationId ?? book.id),
+    identifier: isUUID ? 'urn:uuid:' + publicationId : publicationId,
   });
   const files = unzipSync(result.bytes);
   const parse = (name: string) => new DOMParser().parseFromString(strFromU8(files[name]), 'application/xml');
@@ -181,11 +183,12 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
   const nav = parse('EPUB/nav.xhtml');
   const list = nav.getElementsByTagName('ol')[0];
   list.replaceChildren();
+  const manifestFiles = new Map(Array.from(opf.getElementsByTagName('item'), (item) => [
+    item.getAttribute('id'), item.getAttribute('href'),
+  ]));
   const chapterFiles = sections.map((s, i) => {
     const manifestId = chapters[i].getAttribute('idref');
-    const file = Array.from(opf.getElementsByTagName('item'))
-      .find((item) => item.getAttribute('id') === manifestId)
-      ?.getAttribute('href');
+    const file = manifestFiles.get(manifestId);
     if (!file) throw Error('A chapter is missing from the EPUB manifest.');
     const li = nav.createElementNS(list.namespaceURI, 'li'),
       a = nav.createElementNS(list.namespaceURI, 'a');

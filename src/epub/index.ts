@@ -6,7 +6,7 @@ import { parseDOCXXML } from '../docx/xml-parser';
 import type { XMLElement } from '../docx/xml-types';
 import { rasterType } from '../core/raster-type';
 import { ServerHTMLImporter } from '../html/server';
-import { CONTAINER, DC, MAX_ARCHIVE_BYTES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MAX_SPINE_ENTRIES, MIME, OPF } from './profile';
+import { CONTAINER, DC, MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MIME, OPF } from './profile';
 import { MATHML, mathAttribute, readMathML } from '../mathml/presentation';
 import { collectEPUBNavigation } from './navigation';
 import { chapterNode } from './chapter';
@@ -74,7 +74,7 @@ function openArchive(input: ArrayBuffer | Uint8Array) {
     let selectedBytes = 0;
     const parts = unzipSync(bytes, { filter: file => {
       if (inventory) {
-        if (entries.size >= 1200) throw new RangeError('EPUB exceeds the archive entry limit.');
+        if (entries.size >= MAX_ARCHIVE_ENTRIES) throw new RangeError('EPUB exceeds the archive entry limit.');
         const name = file.name.endsWith('/') ? file.name.slice(0, -1) : file.name;
         if (!name || name.split('/').some(part => !part || part === '.' || part === '..' || part === '__proto__')
           || /[\\\u0000-\u001f\u007f]/.test(name) || entries.has(file.name)) {
@@ -300,7 +300,7 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
   }
   const chapters: string[] = [];
   const refs = children(spine, OPF, 'itemref');
-  if (refs.length > MAX_SPINE_ENTRIES) throw new RangeError('EPUB exceeds the 128-entry spine limit.');
+  if (refs.length > MAX_ARCHIVE_ENTRIES) throw new RangeError('EPUB exceeds the reading-order entry limit.');
   for (const ref of refs) {
     if (ref.attrs.linear === 'no') {
       report('epub-nonlinear-part-omitted', 'A non-linear spine entry remains in the original archive.', packagePath);
@@ -317,13 +317,16 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
     chapters.push(item.path);
   }
   if (!chapters.length) throw new Error('EPUB has no supported linear XHTML chapters.');
-  archive.read(new Set(chapters));
-  const readBody = (chapter: string) => {
+  archive.read(new Set(chapters), false, MAX_CHAPTER_BYTES);
+  // A file can be referenced more than once. Count each placement before parsing any chapters.
+  let readingBytes = 0;
+  for (const chapter of chapters) {
     const bytes = archive.get(chapter);
     if (!bytes) throw new Error('A linear EPUB chapter is missing from the archive.');
-    if (bytes.length > MAX_CHAPTER_BYTES) throw new RangeError('An EPUB chapter exceeds 1 MiB.');
-    return chapterBody(decoder.decode(bytes));
-  };
+    readingBytes += bytes.length;
+    if (readingBytes > MAX_EXPANDED_BYTES) throw new RangeError('EPUB exceeds the expanded reading-order limit.');
+  }
+  const readBody = (chapter: string) => chapterBody(decoder.decode(archive.get(chapter)!));
   const supportsNavigation = schema.nodes.html_anchor && schema.marks.link;
   let authoredContents: ReturnType<typeof readSourceContents>;
   if (contentsPath) {
