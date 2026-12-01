@@ -127,6 +127,15 @@ button:disabled {
   padding: 32px 20px;
   border-right: 1px solid var(--line);
 }
+.book-outline {
+  max-height: 52vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.outline-toggle {
+  display: none;
+}
 .book-symbol {
   font: 34px Georgia;
   color: #55795c;
@@ -368,6 +377,19 @@ button:disabled {
   }
 }
 @media (max-width: 760px) {
+  .outline-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: .5em;
+    margin-top: 8px;
+  }
+  .book-outline {
+    max-height: 32vh;
+    margin: 8px 0;
+  }
+  .book-outline[data-open='false'] {
+    display: none;
+  }
   .app-head {
     flex-wrap: wrap;
     gap: 8px;
@@ -392,8 +414,6 @@ button:disabled {
     font-size: 24px;
     margin: 0;
   }
-  .binder-label,
-  .studio-app .section-link,
   .studio-app .add-chapter {
     display: inline-flex;
     width: auto;

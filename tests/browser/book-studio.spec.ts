@@ -5,6 +5,40 @@ import { Schema, StarterKit } from 'fountainjs-editor';
 import { importDOCX } from 'fountainjs-editor/docx';
 import type { Book } from '../../examples/react-app/src/book-studio/project';
 
+test('navigate a long manuscript without scrolling past its editor', async ({ page }, info) => {
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'coastal-survey', title: 'Coastal survey',
+    author: 'Field editor', language: 'en', description: '',
+    sections: Array.from({ length: 60 }, (_, i) => ({
+      id: 'survey-' + i, kind: 'chapter', title: 'Survey station ' + (i + 1),
+      body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Station notes.' }] }] },
+    })),
+  };
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'survey.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  const title = page.getByLabel('Section title');
+  await expect(title).toHaveValue('Survey station 1');
+  await expect(title).toBeInViewport();
+  const outline = page.getByRole('button', { name: 'Manuscript outline' });
+  await outline.click();
+  await page.getByRole('button', { name: 'Survey station 60', exact: true }).click();
+  await expect(outline).toHaveAttribute('aria-expanded', 'false');
+  await expect(outline).toBeFocused();
+  await expect(title).toHaveValue('Survey station 60');
+  await expect(title).toBeInViewport();
+  await page.screenshot({ path: info.outputPath('mobile-manuscript.png') });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole('button', { name: 'Survey station 59', exact: true }).click();
+  await expect(title).toHaveValue('Survey station 59');
+  await expect(title).toBeInViewport();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Survey station 59', exact: true })).toBeInViewport();
+  await expect(title).toBeInViewport();
+});
+
 test('split Word chapters at Heading 1 and publish the original heading once', async ({ page }, info) => {
   const report = 'tests/fixtures/native-docx/cooling-report.docx';
   const original = importDOCX(await readFile(report), new Schema(StarterKit.schema)).document.toJSON();

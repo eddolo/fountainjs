@@ -59,6 +59,25 @@ function Workspace({ session, open }: { session: SessionData; open: (s: SessionD
     }
   });
   const active = book.sections.find((s) => s.id === activeId) ?? book.sections[0];
+  const [outlineOpen, setOutlineOpen] = useState(false);
+  const outline = useRef<HTMLElement>(null);
+  const outlineToggle = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const list = outline.current;
+    const selected = list?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!list || !selected) return;
+    const reveal = () => {
+      if (!list.clientHeight) return;
+      const bounds = list.getBoundingClientRect();
+      const entry = selected.getBoundingClientRect();
+      if (entry.top < bounds.top) list.scrollTop += entry.top - bounds.top;
+      else if (entry.bottom > bounds.bottom) list.scrollTop += entry.bottom - bounds.bottom;
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [active.id, outlineOpen]);
   const [mode, setMode] = useState<'write' | 'preview'>('write');
   const [status, setStatus] = useState(session.draft.revision ? 'Saved locally' : 'Saving…');
   const [notice, setNotice] = useState(session.error ?? '');
@@ -176,6 +195,8 @@ function Workspace({ session, open }: { session: SessionData; open: (s: SessionD
     }
   }, [book.id, active.id]);
   const go = (id: string) => {
+    if (outlineOpen) outlineToggle.current?.focus({ preventScroll: true });
+    setOutlineOpen(false);
     select(id);
     setMode('write');
   };
@@ -368,28 +389,47 @@ function Workspace({ session, open }: { session: SessionData; open: (s: SessionD
           </div>
           <h1>{book.title || 'Untitled manuscript'}</h1>
           <p className="byline">{book.author || 'Author manuscript'}</p>
-          <div className="binder-label">
-            <h2>Front matter</h2>
-            <button aria-label="Add front matter" onClick={() => add('front')}>
-              ＋
-            </button>
-          </div>
           <button
-            className="section-link title-page"
-            onClick={() => {
-              if (metadata.current) {
-                metadata.current.open = true;
-                metadata.current.querySelector('input')?.focus();
-              }
-            }}
+            type="button"
+            className="outline-toggle"
+            ref={outlineToggle}
+            aria-expanded={outlineOpen}
+            aria-controls="book-outline"
+            onClick={() => setOutlineOpen(!outlineOpen)}
           >
-            <span>▤</span>Title page
+            Manuscript outline <span aria-hidden="true">{outlineOpen ? '▴' : '▾'}</span>
           </button>
-          {buttons('front')}
-          <div className="binder-label">
-            <h2>Chapters</h2>
-          </div>
-          {buttons('chapter')}
+          <nav
+            id="book-outline"
+            className="book-outline"
+            ref={outline}
+            aria-label="Manuscript sections"
+            data-open={outlineOpen}
+          >
+            <div className="binder-label">
+              <h2>Front matter</h2>
+              <button aria-label="Add front matter" onClick={() => add('front')}>
+                ＋
+              </button>
+            </div>
+            <button
+              className="section-link title-page"
+              onClick={() => {
+                if (metadata.current) {
+                  setOutlineOpen(false);
+                  metadata.current.open = true;
+                  metadata.current.querySelector('input')?.focus();
+                }
+              }}
+            >
+              <span>▤</span>Title page
+            </button>
+            {buttons('front')}
+            <div className="binder-label">
+              <h2>Chapters</h2>
+            </div>
+            {buttons('chapter')}
+          </nav>
           <button className="add-chapter" aria-label="Add chapter" onClick={() => add('chapter')}>
             ＋ Add chapter
           </button>
