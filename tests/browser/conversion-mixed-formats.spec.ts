@@ -2,6 +2,34 @@ import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { chartAlt, makeEPUB } from '../fixtures/epub-fixture';
 
+test('edits checklist items with literal Markdown prefixes and keeps the downloaded structure', async ({ page }, info) => {
+  const source = '# Release checklist\r\n\r\n- [ ] # Check the access rules\r\n  - [ ] Verify guest access\r\n- [X] > Record the approval\r\n';
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles({ name: 'release-checklist.md', mimeType: 'text/markdown', buffer: Buffer.from(source) });
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: release-checklist.md', exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  const task = editor.getByRole('checkbox', { name: '# Check the access rules', exact: true });
+  await expect(task).not.toBeChecked();
+  await expect(editor.getByRole('checkbox', { name: '> Record the approval', exact: true })).toBeChecked();
+  await expect(task.locator('..').locator('li').getByRole('checkbox', { name: 'Verify guest access', exact: true })).not.toBeChecked();
+  await expect(editor.locator('li :is(h1, h2, blockquote)')).toHaveCount(0);
+  await task.click();
+  await expect(task).toBeChecked();
+  await workspace.getByLabel('Export format').selectOption('markdown');
+  const pending = page.waitForEvent('download');
+  await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+  const output = info.outputPath('release-checklist.md');
+  await (await pending).saveAs(output);
+  const authored = source.replace('- [ ] # Check', '- [x] # Check');
+  expect(await readFile(output, 'utf8')).toBe(authored + '\r\n<p data-fountain-empty="text"></p>');
+  await expect(workspace.getByLabel('Round-trip result')).toContainText('Exact Fountain document equality after reopening.');
+  const preview = workspace.getByRole('textbox', { name: 'Reopened export preview', exact: true });
+  await expect(preview.getByRole('checkbox', { name: '# Check the access rules', exact: true })).toBeChecked();
+  await expect(preview.getByRole('checkbox', { name: 'Verify guest access', exact: true })).not.toBeChecked();
+  await expect(preview.getByRole('checkbox', { name: '> Record the approval', exact: true })).toBeChecked();
+  if (info.project.name === 'chromium') await preview.screenshot({ path: info.outputPath('reopened-checklist.png') });
+});
+
 test('retains Markdown contact links when editing, downloading and reopening a draft', async ({ page }, info) => {
   const email = 'mailto:reviewer+docs@team.example';
   const chat = 'xmpp:reviewer@chat.example/room@org.example';

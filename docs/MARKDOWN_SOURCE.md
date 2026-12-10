@@ -2058,6 +2058,15 @@ and CRLF. Fountain uses its inline HTML carriers when ordinary tildes cannot
 preserve author-applied strike on punctuation, marked line breaks, or inline
 objects in surrounding prose.
 
+## GFM checklist text and nested blocks
+
+Block markers in same-line checklist text stay visible. For example,
+`- [ ] # Confirm access` opens as a checkbox labeled `# Confirm access`.
+When a task starts with an authored block such as a heading, the canonical
+writer saves the checkbox marker with a space after it and puts the block on a
+separate indented line. Source-aware export can update a single checkbox while
+preserving the rest of the authored checklist. [GFM task list rules](https://github.github.com/gfm/#task-list-items-extension-)
+
 ## GFM contact autolinks
 
 Default Markdown import recognizes bare `mailto:` and `xmpp:` contact links,

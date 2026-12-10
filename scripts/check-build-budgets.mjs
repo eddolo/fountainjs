@@ -699,7 +699,8 @@ const limits = Object.freeze({
   // Linked document-table chart support measures 1,982,992 ESM bytes.
   // Safe version restoration and its confirmation controls total 1,984,471 ESM bytes.
   // GFM contact links bring the aggregate to 1,984,613 ESM bytes.
-  'all ESM runtime code': 1938.125 * kibibyte,
+  // Checklist paragraph handling, source retention, and structural export total 1,985,330 ESM bytes.
+  'all ESM runtime code': 1938.8125 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -902,7 +903,8 @@ const limits = Object.freeze({
   // Linked document-table chart support measures 1,741,004 CommonJS bytes.
   // Safe version restoration and its confirmation controls total 1,742,267 CommonJS bytes.
   // GFM contact links bring the aggregate to 1,742,392 CommonJS bytes.
-  'all CommonJS runtime code': 1701.5625 * kibibyte,
+  // Checklist paragraph handling, source retention, and structural export total 1,743,030 CommonJS bytes.
+  'all CommonJS runtime code': 1702.1875 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

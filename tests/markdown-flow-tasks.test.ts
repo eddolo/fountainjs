@@ -3,6 +3,68 @@ import { MarkdownImporter, MarkdownExporter, Schema, type MarkdownHTMLFlowContex
 import { CoreSchemaSpec } from '../src/extensions';
 import { ServerHTMLImporter } from '../src/html/server';
 
+describe('Markdown task paragraph boundaries', () => {
+  const schema = new Schema(CoreSchemaSpec);
+
+  it.each([
+    ['- [ ] # Check the access rules', '# Check the access rules', false],
+    ['- [x] > Quote the approval', '> Quote the approval', true],
+    ['- [ ] - Record the exact flag', '- Record the exact flag', false],
+    ['4. [X] ---', '---', true],
+  ])('treats same-line content as a task paragraph: %s', (source, text, checked) => {
+    const parsed = MarkdownImporter.parseWithSource(source, schema);
+    const item = parsed.document.child(0).child(0);
+    expect(item.type.name).toBe('task_item');
+    expect(item.attrs.checked).toBe(checked);
+    expect(item.child(0).type.name).toBe('paragraph');
+    expect(item.textContent).toBe(text);
+    expect(MarkdownExporter.exportWithSource(parsed.document, parsed.source).markdown).toBe(source);
+    expect(MarkdownImporter.parse(MarkdownExporter.export(parsed.document), schema).toJSON()).toEqual(parsed.document.toJSON());
+  });
+
+  it('keeps a Setext heading inside a recognized task', () => {
+    const list = MarkdownImporter.parse('- [x] Heading\n  -------', schema).child(0);
+    expect(list.type.name).toBe('task_list');
+    expect(list.child(0).attrs.checked).toBe(true);
+    expect(list.child(0).child(0).type.name).toBe('heading');
+    expect(list.textContent).toBe('Heading');
+  });
+
+  it('keeps lazy continuation in a task inside a blockquote', () => {
+    const doc = MarkdownImporter.parse('> - [x] # Keep the literal prefix\nand the next line', schema);
+    expect(doc.childCount).toBe(1);
+    expect(doc.child(0).type.name).toBe('blockquote');
+    const item = doc.child(0).child(0).child(0);
+    expect(item.child(0).type.name).toBe('paragraph');
+    expect(item.textContent).toBe('# Keep the literal prefix and the next line');
+  });
+
+  it('does not discover link definitions inside literal checklist text', () => {
+    const doc = MarkdownImporter.parse('- [ ] > [guide]: /internal\n\nSee [guide].', schema);
+    expect(doc.child(0).textContent).toBe('> [guide]: /internal');
+    expect(doc.child(1).textContent).toBe('See [guide].');
+    expect(doc.child(1).content.every(node => node.marks.length === 0)).toBe(true);
+  });
+
+  it('preserves nested source when toggling a checkbox before literal block punctuation', () => {
+    const source = '- [ ] # Check access\r\n  - [ ] Verify guests\r\n- [X] > Record approval\r\n';
+    const parsed = MarkdownImporter.parseWithSource(source, schema);
+    const list = parsed.document.child(0);
+    const item = list.child(0).withAttrs({ ...list.child(0).attrs, checked: true });
+    const changed = parsed.document.copy([list.copy([item, list.child(1)])]);
+    expect(MarkdownExporter.exportWithSource(changed, parsed.source).markdown).toBe(source.replace('[ ] #', '[x] #'));
+  });
+
+  it('keeps a real heading authored as the first block of a task through canonical export', () => {
+    const heading = schema.node('heading', { level: 2 }, [schema.text('Approval')]);
+    const task = schema.node('task_item', { checked: true }, [heading]);
+    const doc = schema.node('doc', {}, [schema.node('task_list', {}, [task])]);
+    const saved = MarkdownExporter.export(doc);
+    expect(saved).toBe('- [x] \n  ## Approval');
+    expect(MarkdownImporter.parse(saved, schema).toJSON()).toEqual(doc.toJSON());
+  });
+});
+
 describe('task-aware Markdown HTML source recovery', () => {
   const schema = new Schema(CoreSchemaSpec);
   const find = (node: ReturnType<typeof MarkdownImporter.parse>, type: string): typeof node[] =>

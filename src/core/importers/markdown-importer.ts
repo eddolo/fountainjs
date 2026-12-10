@@ -491,36 +491,37 @@ function nestedContainerCapture(source: string, node: Node, schema: Schema, opti
 }
 
 function nestedSequenceCapture(source: string, node: Node, schema: Schema, options: MarkdownImportOptions,
-  budget: NestedSourceBudget, depth: number, scope?: MarkdownReferenceSourceScope): MarkdownNestedCapture {
-  return { build: () => captureNestedSequence(source, node, schema, options, budget, depth, scope) };
+  budget: NestedSourceBudget, depth: number, scope?: MarkdownReferenceSourceScope, startsWithTask = false): MarkdownNestedCapture {
+  return { build: () => captureNestedSequence(source, node, schema, options, budget, depth, scope, startsWithTask) };
 }
 
-function nestedFragmentParser(schema: Schema, options: MarkdownImportOptions, scope?: MarkdownReferenceSourceScope): (source: string) => readonly Node[] {
+function nestedFragmentParser(schema: Schema, options: MarkdownImportOptions, scope?: MarkdownReferenceSourceScope,
+  startsWithTask = false): (source: string) => readonly Node[] {
   return source => {
-    const context = references(source, schema, options);
-    if ((context.definitions.size && !scope?.containerDefinitions) || extractFootnoteDefinitions(source, schema, options).definitions.length) return [];
-    return parseBlocks(context.lines, schema, scope?.definitions ?? context.definitions, options);
+    const context = references(source, schema, options, undefined, startsWithTask);
+    if ((context.definitions.size && !scope?.containerDefinitions) || extractFootnoteDefinitions(source, schema, options, startsWithTask).definitions.length) return [];
+    return parseBlocks(context.lines, schema, scope?.definitions ?? context.definitions, options, undefined, undefined, undefined, startsWithTask);
   };
 }
 
 function captureNestedSequence(source: string, node: Node, schema: Schema, options: MarkdownImportOptions,
-  budget: NestedSourceBudget, depth: number, scope?: MarkdownReferenceSourceScope): MarkdownNestedRecord | null {
+  budget: NestedSourceBudget, depth: number, scope: MarkdownReferenceSourceScope | undefined, startsWithTask: boolean): MarkdownNestedRecord | null {
   if (depth > 32 || node.childCount + 1 > budget.remaining) return null;
   budget.remaining -= node.childCount + 1;
   const physical = sourceLines(source);
-  const context = references(source, schema, options);
+  const context = references(source, schema, options, undefined, startsWithTask);
   if ((context.definitions.size && !scope?.containerDefinitions) || physical.length !== context.lines.length) return null;
   const spans: MarkdownBlockSpan[] = [];
   let valid = true;
   const parsed = parseBlocks(context.lines, schema, scope?.definitions ?? context.definitions, options, undefined, undefined, span => {
     if (span.blocks.length !== 1) valid = false;
     else spans.push(span);
-  });
+  }, startsWithTask);
   if (!valid || spans.length !== node.childCount || parsed.length !== node.childCount
     || parsed.some((child, index) => !child.eq(node.child(index)) || !child.eq(spans[index].blocks[0]))) return null;
   if (spans.some((span, index) => span.end < span.start || span.end >= physical.length
     || (index > 0 && span.start <= spans[index - 1].end))) return null;
-  return { kind: 'sequence', node, source, parse: nestedFragmentParser(schema, options, scope), children: spans.map((span, index) => {
+  return { kind: 'sequence', node, source, parse: nestedFragmentParser(schema, options, scope, startsWithTask), children: spans.map((span, index) => {
     const from = physical[span.start].start, to = physical[span.end].end;
     const child = node.child(index);
     return { from, to, node: child, canonical: true,
@@ -541,7 +542,7 @@ function nestedLineView(source: string, node: Node, values: readonly string[], c
     body += value + line.ending;
   });
   return { kind: 'view', node, source, lines, checkbox,
-    body: nestedSequenceCapture(body, node, schema, options, budget, depth + 1, scope) };
+    body: nestedSequenceCapture(body, node, schema, options, budget, depth + 1, scope, checkbox !== undefined) };
 }
 
 function nestedItemCapture(source: string, node: Node, indent: number, schema: Schema, options: MarkdownImportOptions,
@@ -2014,6 +2015,20 @@ function literalLazyContainerLine(line: string, list: ListMarker | null): string
   return marker === undefined ? line : `${line.slice(0, marker)}\\${line.slice(marker)}`;
 }
 
+function projectedTaskHTML(line: string, options: MarkdownImportOptions): boolean {
+  return Boolean((options.parseHTMLBlock || options.parseHTMLFlow || options.parseHTMLDocument) && markdownHTMLBlock(line));
+}
+
+function listContinuationText(marker: ListMarker, options: MarkdownImportOptions): string {
+  return marker.task && marker.value && !markdownEmptyParagraph(marker.value) && !projectedTaskHTML(marker.value, options)
+    ? `[ ] ${marker.value}` : marker.value;
+}
+
+function taskTextStartsParagraph(lines: readonly string[], schema: Schema, options: MarkdownImportOptions): boolean {
+  return !projectedTaskHTML(lines[0], options) && !tableStart(lines, 0)
+    && !referenceDefinitionAt(lines, 0) && !footnoteDefinitionAt(lines, 0, schema);
+}
+
 /** Shared item boundaries for rendering and definition discovery. */
 function collectListItem(
   lines: readonly string[],
@@ -2052,7 +2067,7 @@ function collectListItem(
       const quote = BLOCKQUOTE.exec(value);
       const nested = listMarker(value);
       if (quote) value = value.slice(quote[0].length);
-      else if (nested && nested.indent < 4) value = nested.value;
+      else if (nested && nested.indent < 4) value = listContinuationText(nested, options);
       else break;
       paragraphOpen = false;
     }
@@ -2077,7 +2092,7 @@ function collectListItem(
       && (paragraphOpen || indentedCodeLine(value) === null)
       && !startsBlock([value], 0, references, schema, options);
   };
-  trackLine(marker.value);
+  trackLine(listContinuationText(marker, options));
   index++;
   while (index < lines.length) {
     if (!lines[index].trim()) {
@@ -2131,7 +2146,7 @@ function parseList(
     index = item.nextIndex;
     const layout: ListItemLayout | undefined = options.parseHTMLParagraph || options.parseHTMLFlow ? { spans: [] } : undefined;
     const sources: PendingHTMLBlockSource[] = [];
-    const content = parseBlocks(item.lines, schema, references, options, layout, value => sources.push(...value));
+    const content = parseBlocks(item.lines, schema, references, options, layout, value => sources.push(...value), undefined, marker.task);
     let lastLine = item.lines.length - 1;
     while (lastLine > 0 && !item.lines[lastLine].trim()) lastLine--;
     sourceEnd = layout ? itemStart + Math.max(layout.spans.at(-1)?.end ?? 0, lastLine) : index - 1;
@@ -2352,7 +2367,7 @@ function htmlFlowContext(sources: readonly PendingHTMLBlockSource[], schema: Sch
   readBlockSources: () => allBlocks ??= Object.freeze(sources.map(inspectBlock)) });
 }
 
-function parseBlocks(lines: readonly string[], schema: Schema, references: References, options: MarkdownImportOptions, layout?: ListItemLayout, capture?: (sources: readonly PendingHTMLBlockSource[]) => void, captureSpan?: (span: MarkdownBlockSpan) => void): Node[] {
+function parseBlocks(lines: readonly string[], schema: Schema, references: References, options: MarkdownImportOptions, layout?: ListItemLayout, capture?: (sources: readonly PendingHTMLBlockSource[]) => void, captureSpan?: (span: MarkdownBlockSpan) => void, startsWithTask = false): Node[] {
   const blocks: Node[] = [];
   const htmlBlocks = new Map<Node, string>();
   const paragraphs = new Map<Node, string>();
@@ -2375,7 +2390,28 @@ function parseBlocks(lines: readonly string[], schema: Schema, references: Refer
     if (options.parseHTMLFlow) sources.push(Object.freeze({ kind: 'code', source: value, language, finalLineBreak: code.length > 0, blocks: Object.freeze([node]) }));
     return node;
   };
-  b: for (let index = 0; index < lines.length;) {
+  const appendParagraph = (start: number, allowSetext: boolean): number => {
+    const paragraphLines = [lines[start]];
+    let index = start + 1;
+    for (; index < lines.length && lines[index].trim(); index++) {
+      const underline = /^ {0,3}(=+|-+)[\t ]*$/u.exec(lines[index]);
+      if (underline && allowSetext) {
+        blocks.push(projectHeading(paragraphLines.join('\n').trim(), underline[1][0] === '=' ? 1 : 2));
+        return index + 1;
+      }
+      if (startsBlock(lines, index, references, schema, options)) break;
+      paragraphLines.push(lines[index]);
+    }
+    // Preserve physical line endings until inline parsing handles hard breaks.
+    const value = paragraphLines.join('\n').replace(/^[\t ]+|[\t ]+$/gu, '');
+    if (layout) {
+      const placeholder = schema.node('paragraph');
+      paragraphs.set(placeholder, value);
+      blocks.push(placeholder);
+    } else blocks.push(...projectParagraph(value));
+    return index;
+  };
+  for (let index = 0; index < lines.length;) {
     const start = index;
     const previousLength = blocks.length;
     let sourceEnd: number | undefined;
@@ -2389,6 +2425,12 @@ function parseBlocks(lines: readonly string[], schema: Schema, references: Refer
       blocks.push(node);
       if (options.parseHTMLFlow) sources.push({ kind: 'empty', blocks: [node], explicit: true });
       index++;
+      continue;
+    }
+    // Keep same-line task text in a paragraph unless it uses a supported
+    // table, definition, or explicit HTML projection.
+    if (index === 0 && startsWithTask && taskTextStartsParagraph(lines, schema, options)) {
+      index = appendParagraph(index, true);
       continue;
     }
     const disclosure = detailsStart(line);
@@ -2592,7 +2634,7 @@ function parseBlocks(lines: readonly string[], schema: Schema, references: Refer
             const quotePrefix = BLOCKQUOTE.exec(deepest);
             const listPrefix = listMarker(deepest);
             if (quotePrefix) deepest = deepest.slice(quotePrefix[0].length);
-            else if (listPrefix && listPrefix.indent < 4) deepest = listPrefix.value;
+            else if (listPrefix && listPrefix.indent < 4) deepest = listContinuationText(listPrefix, options);
             else break;
           }
           if (tex) {
@@ -2660,26 +2702,7 @@ function parseBlocks(lines: readonly string[], schema: Schema, references: Refer
       sourceEnd = parsed.sourceEnd;
       continue;
     }
-    const paragraphLines = [line];
-    for (index++; index < lines.length && lines[index].trim(); index++) {
-      const underline = /^ {0,3}(=+|-+)[\t ]*$/u.exec(lines[index]);
-      if (underline && !marker && !/^ {0,3}>/u.test(line) && !detailsStart(line)) {
-        blocks.push(projectHeading(paragraphLines.join('\n').trim(), underline[1][0] === '=' ? 1 : 2));
-        index++;
-        continue b;
-      }
-      if (startsBlock(lines, index, references, schema, options)) break;
-      paragraphLines.push(lines[index]);
-    }
-    // Keep physical line endings visible to inline syntax validation. Ordinary
-    // soft breaks become spaces only when text nodes are emitted; hard-break
-    // markers are consumed by `inline` before that normalization.
-    const value = paragraphLines.join('\n').replace(/^[\t ]+|[\t ]+$/gu, '');
-    if (layout) {
-      const placeholder = schema.node('paragraph');
-      paragraphs.set(placeholder, value);
-      blocks.push(placeholder);
-    } else blocks.push(...projectParagraph(value));
+    index = appendParagraph(index, !marker && !/^ {0,3}>/u.test(line) && !detailsStart(line));
     } finally {
       if (blocks.length > previousLength || syntaxBlock) layout?.spans.push({ start, end: sourceEnd ?? index - 1 });
       if (captureSpan && lines[start].trim()) captureSpan({ start, end: sourceEnd ?? index - 1, blocks: blocks.slice(previousLength) });
@@ -2687,13 +2710,13 @@ function parseBlocks(lines: readonly string[], schema: Schema, references: Refer
   }
   if (layout) {
     layout.finish = tight => finishHTMLBlocks(blocks.flatMap(node => paragraphs.has(node)
-      ? projectParagraph(paragraphs.get(node)!, tight) : [node]), htmlBlocks, lines, schema, references, options, sources, capture);
+      ? projectParagraph(paragraphs.get(node)!, tight) : [node]), htmlBlocks, lines, schema, references, options, sources, capture, startsWithTask);
     return blocks;
   }
-  return finishHTMLBlocks(blocks, htmlBlocks, lines, schema, references, options, sources, capture);
+  return finishHTMLBlocks(blocks, htmlBlocks, lines, schema, references, options, sources, capture, startsWithTask);
 }
 
-function finishHTMLBlocks(blocks: Node[], htmlBlocks: Map<Node, string>, lines: readonly string[], schema: Schema, references: References, options: MarkdownImportOptions, sources: readonly PendingHTMLBlockSource[], capture?: (sources: readonly PendingHTMLBlockSource[]) => void): Node[] {
+function finishHTMLBlocks(blocks: Node[], htmlBlocks: Map<Node, string>, lines: readonly string[], schema: Schema, references: References, options: MarkdownImportOptions, sources: readonly PendingHTMLBlockSource[], capture: ((sources: readonly PendingHTMLBlockSource[]) => void) | undefined, startsWithTask: boolean): Node[] {
   if (!options.parseHTMLFlow) return blocks;
   const byNode = new Map(sources.flatMap(source => source.blocks.map(node => [node, source] as const)));
   const emitted = new Set<PendingHTMLBlockSource>();
@@ -2748,10 +2771,10 @@ function finishHTMLBlocks(blocks: Node[], htmlBlocks: Map<Node, string>, lines: 
     parseHTMLParagraph: undefined, onHTMLParagraphFallback: undefined,
     onHTMLFlowFallback: undefined, onHTMLBlockFallback: undefined, onHTMLInlineFallback: undefined,
     onTeXTableIssue: undefined,
-  });
+  }, undefined, undefined, undefined, startsWithTask);
 }
 
-function references(markdown: string, schema: Schema, options: MarkdownImportOptions, sourceDefinitions?: string[]): { lines: string[]; definitions: References } {
+function references(markdown: string, schema: Schema, options: MarkdownImportOptions, sourceDefinitions?: string[], startsWithTask = false): { lines: string[]; definitions: References } {
   const definitions = new Map<string, ReferenceDefinition>();
   const originalLines = markdown.replace(/\r\n?/g, '\n').split('\n');
   const sourceLines = originalLines.map(line => line.replace(/^((?: {0,3}>| *(?:[-*+]|\d{1,9}[.)]))?)(\t+)/u, (_, marker, tabs) => (
@@ -2761,6 +2784,13 @@ function references(markdown: string, schema: Schema, options: MarkdownImportOpt
   let fence: MarkdownFence | null = null;
   let paragraphOpen = false;
   for (let index = 0; index < sourceLines.length;) {
+    const line = sourceLines[index];
+    if (index === 0 && startsWithTask && line.trim() && !markdownEmptyParagraph(line) && taskTextStartsParagraph(sourceLines, schema, options)) {
+      lines.push(line);
+      paragraphOpen = true;
+      index++;
+      continue;
+    }
     // Claim complete math before tab expansion or definition discovery can
     // mutate its opaque TeX. Containers recurse with their structural prefix removed.
     const tex = !fence ? texBlockAt(originalLines, index, schema, options) : null;
@@ -2770,7 +2800,6 @@ function references(markdown: string, schema: Schema, options: MarkdownImportOpt
       paragraphOpen = false;
       continue;
     }
-    const line = sourceLines[index];
     const quote = BLOCKQUOTE.exec(line);
     if (quote && !fence) {
       const prefixes: string[] = [];
@@ -2836,7 +2865,7 @@ function references(markdown: string, schema: Schema, options: MarkdownImportOpt
     if (marker && marker.indent < 4 && !thematicBreak(line)
       && (!paragraphOpen || startsBlock(sourceLines, index, definitions, schema, options))) {
       const item = collectListItem(sourceLines, index, schema, definitions, options);
-      const extracted = references(item.lines.join('\n'), schema, options, sourceDefinitions);
+      const extracted = references(item.lines.join('\n'), schema, options, sourceDefinitions, marker.task);
       extracted.definitions.forEach((definition, name) => {
         if (!definitions.has(name)) definitions.set(name, definition);
       });
@@ -2908,6 +2937,7 @@ function extractFootnoteDefinitions(
   markdown: string,
   schema: Schema,
   options: MarkdownImportOptions,
+  startsWithTask = false,
 ): { markdown: string; definitions: readonly MarkdownFootnoteDefinition[] } {
   if (!schema.nodes.footnote_reference || !schema.nodes.footnote_definition) {
     return { markdown, definitions: [] };
@@ -2917,6 +2947,11 @@ function extractFootnoteDefinitions(
   let fence: MarkdownFence | null = null;
   let paragraphOpen = false;
   for (let index = 0; index < lines.length;) {
+    if (index === 0 && startsWithTask && lines[0].trim() && !markdownEmptyParagraph(lines[0]) && taskTextStartsParagraph(lines, schema, options)) {
+      paragraphOpen = true;
+      index++;
+      continue;
+    }
     if (fence) {
       if (closesMarkdownFence(lines[index], fence)) fence = null;
       paragraphOpen = false;
@@ -2943,7 +2978,7 @@ function extractFootnoteDefinitions(
     if (marker && marker.indent < 4 && !thematicBreak(lines[index])
       && (!paragraphOpen || startsBlock(lines, index, new Map(), schema, options))) {
       const item = collectListItem(lines, index, schema, new Map(), options);
-      definitions.push(...extractFootnoteDefinitions(item.lines.join('\n'), schema, options).definitions);
+      definitions.push(...extractFootnoteDefinitions(item.lines.join('\n'), schema, options, marker.task).definitions);
       index = item.nextIndex;
       paragraphOpen = false;
       continue;

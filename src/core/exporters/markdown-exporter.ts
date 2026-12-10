@@ -3,7 +3,7 @@ import type { Mark, Node } from '../schema';
 import { fontFamilyCSS } from '../../text-style/values';
 import { MarkdownSourceSnapshot, type MarkdownLineEnding } from '../importers/markdown-importer';
 import { escapeMarkdownEntityOpeners } from '../markdown-entities';
-import { markdownHardBreak, markdownStrikeBoundary } from '../markdown-html';
+import { markdownHardBreak, markdownHTMLBlock, markdownStrikeBoundary } from '../markdown-html';
 import { HTMLExporter } from './html-exporter';
 import { literalLinkAttributes } from '../link-destination';
 import { TableMap } from '../table-map';
@@ -767,10 +767,14 @@ function render(
         const indentation = ' '.repeat(marker.length);
         let childDelimiter: string | undefined;
         let previousRendered: Node | undefined;
+        let separateTaskBody = false;
         const body = item.content.map((child, childIndex) => {
           const nextDelimiter = listDelimiter(child, context, previousRendered?.type === child.type ? childDelimiter : undefined);
           const value = render(child, context, [...path, index, childIndex], 0, false, nextDelimiter);
           if (!value) return '';
+          if (!previousRendered && item.type.name === 'task_item') {
+            separateTaskBody = child.type.name !== 'paragraph' || Boolean(markdownHTMLBlock(value));
+          }
           // Only a list starting at 1 may interrupt an existing paragraph.
           const compactList = LIST_TYPES.has(child.type.name)
             && (child.type.name !== 'ordered_list' || Number(child.attrs.start ?? 1) === 1);
@@ -779,7 +783,7 @@ function render(
           childDelimiter = nextDelimiter;
           return separator + value;
         }).join('');
-        return prefix + body.replace(/\n/g, `\n${indentation}`);
+        return prefix + (separateTaskBody ? `\n${indentation}` : '') + body.replace(/\n/g, `\n${indentation}`);
       }).join('\n');
     }
     case 'list_item': case 'task_item': return node.content
