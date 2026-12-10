@@ -47,14 +47,33 @@ export function fieldAllowsLink(editor, href) {
 
 const linkOf = node => node.marks.find(mark => mark.type.name === 'link');
 
-// Visit only the selected subtree. A text label cannot describe an atom
-// inside the selection, so never offer a replacement that would discard it.
+// A link is stored as one mark on each inline child, including images.
+function wholeInlineLink(doc, selection, path, active) {
+  const parentPath = path.slice(0, -1);
+  const parent = getNodeAtPath(doc, parentPath);
+  let first = path.at(-1), last = first;
+  if (active) {
+    while (first > 0 && linkOf(parent.child(first - 1))?.eq(active)) first--;
+    while (last + 1 < parent.childCount && linkOf(parent.child(last + 1))?.eq(active)) last++;
+  }
+  const segments = parent.content.slice(first, last + 1).map((node, i) => ({
+    node, path: [...parentPath, first + i], from: 0, to: node.nodeSize,
+  }));
+  const hasInlineObject = segments.some(segment => !segment.node.isText);
+  return { doc, selection, active, segments, hasInlineObject,
+    text: segments.map(segment => segment.node.text ?? '').join('') };
+}
+
 function textSegments(doc, selection) {
   const { path, endPath, from, to } = selection;
   const segments = [];
   function visit(node, at, starts, ends) {
     if (node.isText) {
       segments.push({ node, path: at, from: starts ? from : 0, to: ends ? to : node.text.length });
+      return true;
+    }
+    if (node.type.name === 'directus_inline_asset') {
+      segments.push({ node, path: at, from: 0, to: node.nodeSize });
       return true;
     }
     if (node.type.spec.atom || node.type.spec.code || !node.type.spec.content) return false;
@@ -71,7 +90,10 @@ function textSegments(doc, selection) {
 export function linkSelection(editor) {
   if (!editor?.editable) return null;
   const { doc, selection } = editor.state;
-  if (selection.kind === 'node') return selectedImageLink(doc, selection);
+  if (selection.kind === 'node') {
+    const image = selectedImageLink(doc, selection);
+    return image?.inline ? wholeInlineLink(doc, selection, image.path, image.active) : image;
+  }
   if (!['text', 'range'].includes(selection.kind)) return null;
   const projected = selection.kind === 'range' ? selection.textSelection : selection;
   if (!projected) return null;
@@ -82,18 +104,16 @@ export function linkSelection(editor) {
   let segments = textSegments(doc, projected);
   if (!segments) return null;
   const parentPath = path.slice(0, -1);
+  const sameParent = comparePaths(parentPath, endPath.slice(0, -1)) === 0;
+  if (sameParent && segments.length > 1) {
+    // A native range can end at offset zero of the text just outside a link.
+    const selected = segments.filter(segment => segment.from < segment.to);
+    if (selected.length) segments = selected;
+  }
   const mark = linkOf(segments[0].node);
   const active = mark && segments.every(({node}) => linkOf(node)?.eq(mark)) ? mark : null;
-  if (active && comparePaths(parentPath, endPath.slice(0, -1)) === 0) {
-    const parent = getNodeAtPath(doc, parentPath);
-    let first = path.at(-1), last = endPath.at(-1);
-    const sameTextLink = node => node.isText && linkOf(node)?.eq(mark);
-    while (first > 0 && sameTextLink(parent.child(first - 1))) first--;
-    while (last + 1 < parent.childCount && sameTextLink(parent.child(last + 1))) last++;
-    segments = parent.content.slice(first, last + 1).map((node, i) => ({
-      node, path: [...parentPath, first + i], from: 0, to: node.text.length,
-    }));
-  }
+  if (active && sameParent) return wholeInlineLink(doc, selection, segments[0].path, active);
+  if (segments.some(segment => !segment.node.isText)) return null;
   return { doc, segments, selection, active, text: segments.map(({node,from,to}) => node.text.slice(from,to)).join('') };
 }
 
@@ -101,15 +121,8 @@ export function writeLink(editor, range, attrs, label) {
   if (!range || !editor?.editable || editor.state.doc !== range.doc) return false;
   if (attrs && !fieldAllowsLink(editor, attrs.href)) return false;
   if (range.image) {
-    let updated;
-    if (range.inline) {
-      const marks = range.image.marks.filter(mark => mark.type.name !== 'link');
-      if (attrs) marks.unshift(editor.state.schema.mark('link', attrs));
-      updated = range.image.withMarks(marks);
-    } else {
-      updated = range.image.withAttrs({ ...range.image.attrs,
-        href: attrs?.href ?? null, target: attrs?.target ?? null, rel: attrs?.rel ?? null, title: attrs?.title || null });
-    }
+    const updated = range.image.withAttrs({ ...range.image.attrs,
+      href: attrs?.href ?? null, target: attrs?.target ?? null, rel: attrs?.rel ?? null, title: attrs?.title || null });
     const transaction = editor.createTransaction().replaceNode(range.path, [updated]);
     return editor.dispatch(transaction.setSelection(new NodeSelection(transaction.doc, range.path)));
   }
@@ -117,6 +130,18 @@ export function writeLink(editor, range, attrs, label) {
   const start = segments[0], end = segments.at(-1);
   const mark = attrs && editor.state.schema.mark('link', attrs);
   const tr = editor.createTransaction();
+  if (range.hasInlineObject) {
+    // Only update the destination. Replacing these children with a text label would lose artwork.
+    if (label !== undefined && label !== text) return false;
+    for (const { node, path } of segments) {
+      const marks = [...node.marks];
+      const index = marks.indexOf(linkOf(node));
+      if (index >= 0) marks.splice(index, 1);
+      if (mark) marks.splice(Math.max(0, index), 0, mark);
+      tr.replaceNode(path, [node.withMarks(marks)]);
+    }
+    return editor.dispatch(tr.setSelection(range.selection));
+  }
   if (mark && label !== text) {
     tr.replaceTextRange(start.path, start.from, end.path, end.to, label);
     const inserted = getNodeAtPath(tr.doc, start.path);

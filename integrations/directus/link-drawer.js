@@ -8,6 +8,7 @@ export const LinkDrawer = defineComponent({
   setup(props, { emit }) {
     const drawer = resolveComponent('v-drawer'), button = resolveComponent('v-button');
     const { active, text } = props.range;
+    const editLabel = !props.range.image && !props.range.hasInlineObject;
     const attrs = active?.attrs;
     const selectedURL = !active && URL.canParse(text) ? text : '';
     const form = reactive({ href: attrs?.href ?? selectedURL, label: selectedURL ? '' : text,
@@ -22,7 +23,7 @@ export const LinkDrawer = defineComponent({
       const href = form.href.trim();
       const updated = remove ? null : { href, title: form.title, target: form.newTab ? '_blank' : null, rel,
         ...(attrs?.directusInlineStyle && { directusInlineStyle: attrs.directusInlineStyle }) };
-      if (writeLink(props.editor, props.range, updated, form.label || href)) close();
+      if (writeLink(props.editor, props.range, updated, editLabel ? form.label || href : undefined)) close();
       else message.value = 'The field changed. Close this drawer and select the link again.';
     }
     const input = (label, key) => h('label', [label, h('input', {
@@ -33,7 +34,7 @@ export const LinkDrawer = defineComponent({
       onApply: () => apply(), onCancel: close, 'onUpdate:modelValue': open => { if (!open) close(); },
     }, {
       default: () => h('div', { class: 'fountain-directus-link-form' }, [
-        input('URL', 'href'), !props.range.image && input('Display text', 'label'), input('Tooltip', 'title'),
+        input('URL', 'href'), editLabel && input('Display text', 'label'), input('Tooltip', 'title'),
         h('label', [h('input', {type:'checkbox', checked:form.newTab, onChange:event => { form.newTab = event.target.checked; }}), 'New Tab']),
         form.href && !valid.value && h('p', {role:'alert'}, 'Enter a supported link destination.'),
         message.value && h('p', {role:'alert'}, message.value),

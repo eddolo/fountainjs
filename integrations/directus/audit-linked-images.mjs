@@ -13,7 +13,10 @@ export async function checkLinkedImages({ api, collection, selectInterface, open
     const query = label === 'Block' ? '?width=160&amp;height=24' : '';
     return '<img src="/assets/' + file.id + '.png' + query + '" alt="' + label + '">';
   };
-  const initial = img('Block') + '<p>See ' + img('Inline') + ' here.</p><figure>' + img('Figure') +
+  const artwork = '<strong>Read</strong>' + img('Badge') + ' guide';
+  const sharedLink = '<p><a href="/overview">' + artwork + '</a> or <a href="/overview">summary</a>.</p>';
+  const updatedLink = sharedLink.replace('/overview', '/handbook/badge');
+  const initial = sharedLink + img('Block') + '<p>See ' + img('Inline') + ' here.</p><figure>' + img('Figure') +
     '<figcaption>Release <strong>legend</strong></figcaption></figure><p>End.</p>';
   const options = {toolbar:['customLink','unlink','customImage','undo','redo']};
   const receipt = report.linkedImages = { assetId:file.id };
@@ -41,10 +44,26 @@ export async function checkLinkedImages({ api, collection, selectInterface, open
       await drawer.getByRole('button',{name:stock ? 'Save Link':'Apply link',exact:true}).click();
       await expect(image.locator('xpath=ancestor::a[1]')).toHaveAttribute('href','/handbook/' + label.toLowerCase());
     }
+    report.stage = side + ' change a single destination around styled text and an inline image';
+    await first.editor.getByRole('img',{name:'Badge'}).click();
+    await button(first,'Link','link').click();
+    const imageLinkDrawer = first.page.locator('.v-drawer');
+    const imageLinkFields = imageLinkDrawer.getByRole('textbox');
+    await expect(imageLinkFields).toHaveCount(2);
+    await expect(imageLinkFields.first()).toHaveValue('/overview');
+    await imageLinkFields.first().fill('/handbook/badge');
+    await imageLinkDrawer.getByRole('button',{name:stock ? 'Save Link':'Apply link',exact:true}).click();
+    const updated = first.editor.locator('a[href="/handbook/badge"]');
+    // The editable DOM can wrap each formatted run. The saved HTML must have one anchor.
+    await expect.poll(() => updated.allTextContents().then(parts => parts.join(''))).toBe('Read guide');
+    await expect(updated.locator('strong')).toHaveText('Read');
+    await expect(updated.getByRole('img',{name:'Badge'})).toBeVisible();
+    await expect(first.editor.locator('a[href="/overview"]')).toHaveText('summary');
     assert.equal((await api(path)).body,initial);
     await first.page.getByRole('button',{name:'Save',exact:true}).click();
     await expect.poll(async () => (await api(path)).body).toContain('/handbook/figure');
     result.created = (await api(path)).body;
+    assert.ok(result.created.includes(updatedLink));
     await first.context.close();
     const next = await openItem(side,route);
     const image = next.editor.getByRole('img',{name:'Figure',exact:true});
@@ -108,6 +127,9 @@ export async function checkLinkedImages({ api, collection, selectInterface, open
   await selectInterface('input-rich-text-html', options);
   const item = receipt.fountain.item;
   const view = await openItem('stock', '/admin/content/' + collection + '/' + item);
+  const reopenedLink = view.editor.locator('a[href="/handbook/badge"]');
+  await expect(reopenedLink).toHaveText('Read guide');
+  await expect(reopenedLink.getByRole('img',{name:'Badge'})).toBeVisible();
   report.stage = 'update the Fountain-linked inline image after switching back to stock';
   await view.editor.getByRole('img',{name:'Inline',exact:true}).click();
   await view.page.locator('.wysiwyg .toolbar button:has([data-icon="link"])').click();

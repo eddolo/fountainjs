@@ -88,7 +88,16 @@ export async function auditLinks({ side, api, collection, selectInterface, openI
   await drawer(rich.page).locator('.close-button').click();
   await expect(rich.editor.locator('a')).toHaveText('the team guide');
   await rich.editor.locator('strong').click();
+  await rich.editor.locator('p').evaluate(paragraph => {
+    const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+    const first = walker.nextNode();
+    let last = first;
+    while (walker.nextNode()) last = walker.currentNode;
+    getSelection().setBaseAndExtent(last, 0, first, first.length);
+  });
+  await expect.poll(() => rich.page.evaluate(() => getSelection().toString())).toBe('the team guide');
   await action(rich.page,'Link','link').click();
+  await expect(properties.nth(0)).toHaveValue('/staff');
   await properties.nth(0).fill('/directory');
   await drawer(rich.page).getByText('New Tab', {exact:true}).click();
   await apply(rich.page);

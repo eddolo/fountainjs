@@ -282,6 +282,8 @@ Build the extension and run `node integrations/directus/audit-stock.mjs --links`
 
 In the [cross-paragraph comparison](../../artifacts/directus-handover/33977b65-d43f-46a9-aa0c-f3c939d4975b/report.json), an author dragged backward across two paragraphs, including a bold phrase. Both editors saved identical HTML when retaining the display text and when replacing it. One undo restored both paragraphs in each case. After rollback, the stock editor reopened the linked paragraphs, retained the bold text, and saved a further edit. [Fountain selection](../../artifacts/directus-handover/33977b65-d43f-46a9-aa0c-f3c939d4975b/fountain-linked-paragraphs.png) · [Stock selection](../../artifacts/directus-handover/33977b65-d43f-46a9-aa0c-f3c939d4975b/stock-linked-paragraphs.png)
 
+The text-link audit also selects a formatted link backward from the boundary of the following text. The two editors reopen the existing destination and save identical HTML with the bold word and the authored `nofollow` relationship intact.
+
 Mixed selections that include an atomic block, such as an image between paragraphs, are outside this text-link workflow.
 
 To link to records in another application, open the HTML field in **Settings → Data Model → Interface** and add its scheme under **Link Protocols**. For example, adding `issue` lets authors enter `issue:42` as a text or image link. Image and media sources continue to use Fountain’s standard URL policy. Opening an application link as a reader requires a handler for that scheme on the reader’s device.
@@ -311,6 +313,8 @@ Run `node integrations/directus/audit-stock.mjs --inline-images` after building 
 ### Link an image
 
 Click the image, then choose **Link**. Set the destination, tooltip and **New Tab** preference. Click **Apply link**, then save the item. To update the destination, select the image and reopen **Link**. **Unlink** leaves the image and its caption in place.
+
+When text and an inline image share a link, select the image or place the caret in its linked text. **Link** updates the destination for both. Edit the wording directly in the document. **Unlink** keeps the image and text formatting, and **Undo** restores their shared link. The linked-image audit verifies that both editors save one anchor around the existing content, leave a separate link with the same original URL alone, and reopen the shared link after switching the field back to stock.
 
 Run `node integrations/directus/audit-stock.mjs --linked-images` after building the extension. In Directus 12.7.0 and desktop Chromium, stock and Fountain saved identical HTML for linked standalone images, inline images and captioned figures. The comparison edited a reopened figure link, removed it, exercised undo and redo, and moved a linked 160 × 24 image inline and back. After switching the same field back to stock, an author edited the remaining inline link and saved the item. Both editors outlined the selected figure. Chromium also drew a selection tint over the Fountain image. [Matched report and build IDs](../../artifacts/directus-handover/9c297f54-9d0b-4d63-b927-ebd4a7217c8b/report.json) · [Fountain](../../artifacts/directus-handover/9c297f54-9d0b-4d63-b927-ebd4a7217c8b/fountain-linked-images.png) · [Stock](../../artifacts/directus-handover/9c297f54-9d0b-4d63-b927-ebd4a7217c8b/stock-linked-images.png)
 
