@@ -648,22 +648,36 @@ test('typed answers persist as JSON values and project consistently into repeate
       { type: 'field', key: 'observed', label: 'Observed', kind: 'number', required: true },
       { type: 'field', key: 'confirmed', label: 'Confirmed', kind: 'boolean', required: true },
       { type: 'field', key: 'recorded', label: 'Recorded', kind: 'date', required: true },
+      { type: 'field', key: 'instrument', label: 'Instrument', kind: 'choice', choices: ['Gauge A', 'Gauge B & C'], required: true },
       { type: 'computed', key: 'summary', label: 'Summary', parts: [
         { type: 'value', key: 'observed' }, { type: 'text', text: ' / ' }, { type: 'value', key: 'confirmed' },
+        { type: 'text', text: ' / ' }, { type: 'value', key: 'instrument' },
       ] },
       { type: 'reference', key: 'observed', editable: true },
     );
     template.rules = [{ field: 'observed', other: 'minimum', operator: 'atLeast' }];
     const wrongTypes = { ...template, rules: [{ ...template.rules[0], other: 'recorded' }] };
     await send('templates', 'POST', undefined, wrongTypes, 422);
+    const invalid = structuredClone(template);
+    const invalidField = invalid.blocks.find(({ key }) => key === 'instrument');
+    for (const choices of [['Gauge A'], ['Gauge A', 'Gauge A'], ['Gauge A', 'Gauge\nB'], ['Gauge A', ' Gauge B']]) {
+      invalidField.choices = choices;
+      await send('templates', 'POST', undefined, invalid, 422);
+    }
     const owner = await send('templates', 'POST', undefined, template);
     const invitation = await send('templates/' + owner.id + '/invite', 'POST', owner.key, { revision: 1 });
     const path = 'responses/' + invitation.id;
     const answers = { study: 'Sensor calibration', findings: documentOf('Reading held.'),
-      minimum: -1.25, observed: 0, confirmed: false, recorded: '2024-02-29' };
+      minimum: -1.25, observed: 0, confirmed: false, recorded: '2024-02-29', instrument: 'Gauge B & C' };
     for (const [key, value] of [['observed', '0'], ['confirmed', 'false'], ['recorded', '2023-02-29'], ['observed', null]]) {
       const result = await send(path, 'PUT', invitation.key, { revision: 1, answers: { ...answers, [key]: value } }, 422);
       assert.equal(result.field, key);
+    }
+    for (const method of ['PUT', 'POST']) {
+      const endpoint = method === 'PUT' ? path : path + '/submit';
+      const rejected = await send(endpoint, method, invitation.key, { revision: 1, answers: { ...answers, instrument: 'Unoffered gauge' } }, 422);
+      assert.equal(rejected.field, 'instrument');
+      assert.match(rejected.error, /Choose a listed answer/);
     }
     assert.throws(() => validateAnswers(template, { ...answers, observed: Infinity }, false), /finite number/);
     assert.equal((await send(path, 'GET', invitation.key)).revision, 1);
@@ -674,7 +688,7 @@ test('typed answers persist as JSON values and project consistently into repeate
     const saved = await send(path, 'GET', owner.key);
     assert.deepEqual(saved.answers, answers);
     assert.match(JSON.stringify(saved.document), /Reading confirmed: .*No/);
-    assert.ok(saved.document.content.some((block) => block.content?.[0]?.text === '0 / No'));
+    assert.ok(saved.document.content.some((block) => block.content?.[0]?.text === '0 / No / Gauge B & C'));
     assert.deepEqual(saved.document.content.at(-1).content, [{ type: 'text', text: '0' }]);
   } finally {
     await new Promise((resolve) => server.close(resolve));

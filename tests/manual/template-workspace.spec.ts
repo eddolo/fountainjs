@@ -481,6 +481,71 @@ test('a researcher saves an inconsistent draft, corrects its dates and submits u
   }
 });
 
+test('authors a dropdown and keeps the issued choices through draft and submission', async ({ page, browser }, info) => {
+  await page.goto('http://127.0.0.1:4203/');
+  await page.getByRole('button', { name: 'Create template', exact: true }).click();
+  await page.getByRole('button', { name: 'Add field', exact: true }).click();
+  const field = page.getByRole('heading', { name: 'Response field', exact: true }).locator('..').last();
+  await field.getByLabel('Field label').fill('Release decision');
+  await field.getByLabel('Field key').fill('decision');
+  const choices = field.getByLabel('Choices (one per line)', { exact: true });
+  await expect(choices).toBeHidden();
+  await field.getByRole('combobox', { name: 'Answer type' }).selectOption({ label: 'Dropdown' });
+  await field.getByRole('checkbox', { name: 'Required' }).check();
+  const saveTemplate = page.getByRole('button', { name: 'Save template', exact: true });
+  await choices.fill('Ship\nShip');
+  await saveTemplate.click();
+  await expect(page.getByRole('status')).toContainText('Enter distinct choices');
+  await choices.fill('Ship\nWait & review');
+  await page.getByRole('button', { name: 'Repeat an answer', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Repeat field' }).selectOption('decision');
+  await page.getByRole('checkbox', { name: 'Allow editing at this location' }).check();
+  await saveTemplate.click();
+  await expect(page.getByRole('status')).toHaveText('Template saved.');
+  const generate = page.getByRole('button', { name: 'Create respondent link', exact: true });
+  const responseURL = page.getByLabel('Respondent link', { exact: true });
+  await generate.click();
+  await expect(responseURL).toBeVisible();
+  const original = await responseURL.inputValue();
+  await expect(choices).toHaveValue('Ship\nWait & review');
+  await choices.fill('Ship\nWait for sign-off');
+  await saveTemplate.click();
+  await expect(page.getByRole('status')).toHaveText('Template saved.');
+  await generate.click();
+  await expect(responseURL).not.toHaveValue(original);
+  const revised = await responseURL.inputValue();
+
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const respondent = await context.newPage();
+    const decision = respondent.getByRole('combobox', { name: 'Release decision (required)', exact: true });
+    const repeated = respondent.getByRole('combobox', { name: 'Release decision (repeated answer)', exact: true });
+    await respondent.goto(revised);
+    await expect(decision.locator('option')).toHaveText(['Choose an answer', 'Ship', 'Wait for sign-off']);
+    await respondent.goto(original);
+    await expect(decision.locator('option')).toHaveText(['Choose an answer', 'Ship', 'Wait & review']);
+    await respondent.getByRole('textbox', { name: 'Study title (required)' }).fill('Release readiness');
+    await respondent.getByRole('textbox', { name: 'Findings (required)' }).fill('One item needs a second look.');
+    await respondent.getByRole('button', { name: 'Submit response' }).click();
+    await expect(decision).toBeFocused();
+    await expect(decision).toHaveAccessibleDescription(/Complete the required field/);
+    await repeated.selectOption('Wait & review');
+    await expect(decision).toHaveValue('Wait & review');
+    await respondent.getByRole('button', { name: 'Save draft' }).click();
+    await expect(respondent.getByRole('status')).toHaveText('Draft saved.');
+    await respondent.reload();
+    await expect(repeated).toHaveValue('Wait & review');
+    await expect(decision).toHaveValue('Wait & review');
+    await decision.locator('..').screenshot({ path: info.outputPath('respondent-dropdown.png') });
+    await respondent.getByRole('button', { name: 'Submit response' }).click();
+    const completed = respondent.getByRole('textbox', { name: 'Completed document' });
+    await expect(completed.getByText('Wait & review', { exact: true })).toHaveCount(2);
+    await page.getByRole('button', { name: 'Refresh submissions' }).click();
+    await page.getByRole('button', { name: /Read submission 1/ }).click();
+    await expect(page.getByRole('textbox', { name: 'Completed document' }).getByText('Wait & review', { exact: true })).toHaveCount(2);
+  } finally { await context.close(); }
+});
+
 test('authors typed fields and saves, corrects and submits a lab reading', async ({ page, browser }, info) => {
   await page.goto('http://127.0.0.1:4203/');
   await page.getByRole('button', { name: 'Create template', exact: true }).click();

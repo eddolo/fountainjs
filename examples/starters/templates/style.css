@@ -85,7 +85,8 @@ label {
   margin-bottom: 0.65rem;
 }
 input:not([type='checkbox']),
-select {
+select,
+textarea {
   font: inherit;
   padding: 0.53rem;
   border: 1px solid #879990;
@@ -124,7 +125,8 @@ button:disabled {
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
-select:focus-visible {
+select:focus-visible,
+textarea:focus-visible {
   outline: 3px solid #5741af;
   outline-offset: 2px;
 }

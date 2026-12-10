@@ -52,6 +52,14 @@ and used as parts of a computed value. The completed document shows their
 text representations. The server preserves the original answer types for
 application checks and submitted responses.
 
+## Offer a fixed set of choices
+
+Choose **Dropdown** in **Answer type**, and enter one choice per line. Use
+2 to 30 distinct choices. Respondents can choose one answer, and the server
+accepts only the choices from that invitation. Editing the list changes future
+invitations. Repeated dropdowns stay in sync, and the selected text can be
+inserted into instructions or a computed value.
+
 Rules travel in the template JSON. The server checks them against the template revision captured by each invitation. Changing the author’s template applies the new rules to future invitations.
 
 ## Check answers against application data

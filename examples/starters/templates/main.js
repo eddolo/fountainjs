@@ -500,6 +500,21 @@ function author() {
           for (const option of select.options) if (option.value === old) option.value = key;
         markDirty();
       });
+      const choiceSettings = el('div');
+      const choiceLabel = el('label', 'Choices (one per line)');
+      const choiceInput = el('textarea');
+      choiceInput.rows = 4;
+      choiceInput.value = b.choices?.join('\n') ?? '';
+      choiceLabel.append(choiceInput);
+      choiceSettings.append(choiceLabel);
+      const updateChoices = () => {
+        b.choices = choiceInput.value.split('\n').map((choice) => choice.trim()).filter(Boolean);
+      };
+      choiceInput.addEventListener('input', () => {
+        updateChoices();
+        markDirty();
+      });
+      choiceSettings.hidden = b.kind !== 'choice';
       const kind = input(
         r,
         'Answer type',
@@ -518,10 +533,14 @@ function author() {
             return false;
           }
           b.kind = v;
+          choiceSettings.hidden = v !== 'choice';
+          if (v === 'choice') updateChoices();
+          else delete b.choices;
           ruleEditor.refreshFields();
         },
         Object.entries(answerKinds),
       );
+      card.append(choiceSettings);
       const l = el('label', undefined, 'check'),
         c = el('input');
       c.type = 'checkbox';
@@ -826,7 +845,9 @@ function respondent() {
       answerEditors.set(key, editor);
       return;
     }
-    const choices = kind === 'boolean' ? [['', 'Choose an answer'], ['true', 'Yes'], ['false', 'No']] : undefined;
+    let choices;
+    if (kind === 'boolean') choices = [['', 'Choose an answer'], ['true', 'Yes'], ['false', 'No']];
+    if (kind === 'choice') choices = [['', 'Choose an answer'], ...field.choices.map((choice) => [choice, choice])];
     const control = input(card, label, '', (value) => {
       const typed = kind === 'text' ? value : !value ? undefined
         : kind === 'boolean' ? value === 'true' : kind === 'number' ? control.valueAsNumber : value;

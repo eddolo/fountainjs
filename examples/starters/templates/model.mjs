@@ -26,7 +26,7 @@ export const paragraph = (text = '') =>
 export const documentOf = (text = '') => ({ type: 'doc', content: [paragraph(text)] });
 
 export const answerKinds = Object.freeze({
-  text: 'Single line', rich: 'Rich text', number: 'Number', date: 'Date', boolean: 'Yes or no',
+  text: 'Single line', rich: 'Rich text', number: 'Number', date: 'Date', boolean: 'Yes or no', choice: 'Dropdown',
 });
 
 export function answerText(value) {
@@ -143,7 +143,7 @@ export function validateTemplate(template) {
       computed.set(block.key, block);
       continue;
     }
-    shape(block, ['type', 'key', 'label', 'kind', 'required', 'validator']);
+    shape(block, ['type', 'key', 'label', 'kind', 'required', 'validator', ...(block.kind === 'choice' ? ['choices'] : [])]);
     label(block.label, 'field label');
     check(
       typeof block.kind === 'string' && Object.hasOwn(answerKinds, block.kind) && typeof block.required === 'boolean',
@@ -151,6 +151,15 @@ export function validateTemplate(template) {
     );
     check(!keys.has(block.key), 'Each field needs a unique key.');
     check(!Object.hasOwn(block, 'validator') || validFieldKey(block.validator), 'Choose a named application check.');
+    if (block.kind === 'choice') {
+      const choices = block.choices;
+      check(Array.isArray(choices) && choices.length >= 2 && choices.length <= 30,
+        'Enter 2 to 30 choices for “' + block.label + '”.');
+      check(choices.every((choice) => typeof choice === 'string' && choice.length > 0 && choice.length <= 160
+        && choice === choice.trim() && !/[\u0000-\u001f\u007f\u2028\u2029]/u.test(choice)),
+      'Use a single line of up to 160 characters for each choice in “' + block.label + '”.');
+      check(new Set(choices).size === choices.length, 'Enter distinct choices for “' + block.label + '”.');
+    }
     keys.add(block.key);
     kinds.set(block.key, block.kind);
   }
@@ -260,10 +269,11 @@ export const comparisonLabels = Object.freeze({
 });
 
 export function supportsComparison(operator, left, right) {
-  const bothTextual = (left === 'text' || left === 'date') && (right === 'text' || right === 'date');
-  if (operator === 'onOrAfter') return bothTextual;
+  const dateCompatible = (kind) => kind === 'text' || kind === 'date';
+  if (operator === 'onOrAfter') return dateCompatible(left) && dateCompatible(right);
   if (operator === 'atLeast') return left === 'number' && right === 'number';
-  return bothTextual || (left === right && (left === 'number' || left === 'boolean'));
+  const exactText = (kind) => dateCompatible(kind) || kind === 'choice';
+  return (exactText(left) && exactText(right)) || (left === right && (left === 'number' || left === 'boolean'));
 }
 
 function validDate(value) {
@@ -319,6 +329,9 @@ export function validateAnswers(template, answers, submitting) {
       } else if (field.kind === 'rich') {
         const doc = rich(value);
         text = doc.content.flatMap((p) => (p.content ?? []).map((t) => t.text)).join('');
+      } else if (field.kind === 'choice') {
+        if (!field.choices.includes(value)) answerError(field.key, 'Choose a listed answer for “' + field.label + '”.');
+        text = value;
       } else {
         const valid = field.kind === 'number' ? Number.isFinite(value)
           : field.kind === 'date' ? validDate(value) : typeof value === 'boolean';
