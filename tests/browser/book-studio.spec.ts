@@ -115,6 +115,15 @@ test('preserve an EPUB contents tree targeting headings in one reading file', as
   await page.getByLabel('Author', { exact: true }).fill('Field editor');
   await expect(page.getByText('Saved locally', { exact: true })).toBeVisible();
   await page.reload();
+  await page.getByText('Imported contents', { exact: true }).click();
+  await page.getByRole('button', { name: 'Part two', exact: true }).press('Enter');
+  const manuscript = page.locator('.sheet [contenteditable=true]').first();
+  await expect(manuscript).toBeFocused();
+  await expect(manuscript.getByRole('heading', { name: 'Later entry' })).toBeInViewport();
+  await page.keyboard.insertText('Revised ');
+  await expect(manuscript.getByRole('heading', { name: 'Revised Later entry' })).toBeVisible();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(manuscript.getByRole('heading', { name: 'Later entry', exact: true })).toBeVisible();
   const verifyPreview = async () => {
     await page.getByRole('button', { name: 'Book preview' }).click();
     const preview = page.frameLocator('iframe');

@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { createEditor, type Editor } from 'fountainjs-editor';
-import { FountainComposer } from 'fountainjs-editor/react';
+import { createEditor, nodeRangeAtPath, selectionAtPosition, type Editor } from 'fountainjs-editor';
+import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
+import { FountainComposer, type FountainEditorHandle } from 'fountainjs-editor/react';
+import { bookContents } from './book-contents';
 import { DraftWriter, drafts, openLibrary, type Draft } from './library';
 import {
   downloadFile,
@@ -179,6 +181,27 @@ function Workspace({ session, open, rename, close }: {
   );
   const [mounted, setMounted] = useState<{ id: string; editor: Editor }>();
   const editor = mounted?.id === active.id ? mounted.editor : undefined;
+  const composer = useRef<FountainEditorHandle>(null);
+  const [jump, setJump] = useState<{ section: string; bookmark: string }>();
+  useEffect(() => {
+    const view = composer.current?.view;
+    if (!jump || mode !== 'write' || jump.section !== active.id || !editor || !view) return;
+    const { doc } = editor.state;
+    let target: number[] | undefined;
+    doc.descendants((node, path) => {
+      if (target) return false;
+      if (node.type.name === 'html_anchor' && node.attrs.id === jump.bookmark) target = path;
+    });
+    if (target) {
+      const position = nodeRangeAtPath(doc, target).to;
+      editor.dispatch(editor.state.createTransaction().setSelection(selectionAtPosition(doc, position)));
+      view.focus();
+      const marker = view.dom.querySelector('#' + CSS.escape(jump.bookmark));
+      if (marker) marker.scrollIntoView({ block: 'center', inline: 'nearest' });
+      else view.scrollSelectionIntoView();
+    }
+    setJump(undefined);
+  }, [active.id, editor, jump, mode]);
   useLayoutEffect(() => {
     let selected = editors.current.get(active.id);
     if (!selected) {
@@ -245,6 +268,26 @@ function Workspace({ session, open, rename, close }: {
   const field = (key: 'title' | 'author' | 'description' | 'language', value: string) =>
     change({ ...current.current, [key]: value });
   const ordered = inReadingOrder(book);
+  const [showContents, setShowContents] = useState(false);
+  const imported = useMemo(() => showContents ? bookContents(book) : undefined, [book, showContents]);
+  const goToEntry = (entry: EPUBContentsEntry) => {
+    if (!imported || !entry.target) return;
+    const section = ordered[imported.indexOf(entry)];
+    go(section.id);
+    setJump({ section: section.id, bookmark: entry.target });
+  };
+  const contentsList = (entries: readonly EPUBContentsEntry[]) => (
+    <ul>
+      {entries.map((entry, index) => (
+        <li key={index}>
+          {entry.target ? (
+            <button type="button" onClick={() => goToEntry(entry)}>{entry.label}</button>
+          ) : <span>{entry.label}</span>}
+          {!!entry.children.length && contentsList(entry.children)}
+        </li>
+      ))}
+    </ul>
+  );
   const peers = ordered.filter((s) => s.kind === active.kind);
   const position = peers.findIndex((s) => s.id === active.id);
   const move = (step: number) => {
@@ -425,73 +468,81 @@ function Workspace({ session, open, rename, close }: {
       )}
       <div className="workbench">
         <aside className="binder" id={'binder-' + book.id}>
-          <button className="manuscript-drop" data-dragging={dragging} onClick={() => input.current?.click()}
-            onDragOver={event => {
-              if (!event.dataTransfer.types.includes('Files')) return;
-              event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; setDragging(true);
-            }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={event => {
-              event.preventDefault(); setDragging(false);
-              if (event.dataTransfer.files.length !== 1) { setNotice('Drop one manuscript at a time.'); return; }
-              void openFile(event.dataTransfer.files[0]);
-            }}>
-            <strong>Drop or open a manuscript</strong>
-            <small>EPUB, DOCX, FBOOK, Markdown or TXT · opens in a new tab</small>
-          </button>
-          {!!session.notes?.length && <details className="import-notes"><summary>Import notes</summary>
-            <ul>{session.notes.map(note => <li key={note}>{note}</li>)}</ul>
-          </details>}
-          <div className="book-symbol" aria-hidden="true">
-            ❦
-          </div>
-          <h1>{book.title || 'Untitled manuscript'}</h1>
-          <p className="byline">{book.author || 'Author manuscript'}</p>
-          <button
-            type="button"
-            className="outline-toggle"
-            ref={outlineToggle}
-            aria-expanded={outlineOpen}
-            aria-controls="book-outline"
-            onClick={() => setOutlineOpen(!outlineOpen)}
-          >
-            Manuscript outline <span aria-hidden="true">{outlineOpen ? '▴' : '▾'}</span>
-          </button>
-          <nav
-            id="book-outline"
-            className="book-outline"
-            ref={outline}
-            aria-label="Manuscript sections"
-            data-open={outlineOpen}
-          >
-            <div className="binder-label">
-              <h2>Front matter</h2>
-              <button aria-label="Add front matter" onClick={() => add('front')}>
-                ＋
-              </button>
-            </div>
-            <button
-              className="section-link title-page"
-              onClick={() => {
-                if (metadata.current) {
-                  setOutlineOpen(false);
-                  metadata.current.open = true;
-                  metadata.current.querySelector('input')?.focus();
-                }
+          <div className="binder-inner">
+            <button className="manuscript-drop" data-dragging={dragging} onClick={() => input.current?.click()}
+              onDragOver={event => {
+                if (!event.dataTransfer.types.includes('Files')) return;
+                event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; setDragging(true);
               }}
-            >
-              <span>▤</span>Title page
+              onDragLeave={() => setDragging(false)}
+              onDrop={event => {
+                event.preventDefault(); setDragging(false);
+                if (event.dataTransfer.files.length !== 1) { setNotice('Drop one manuscript at a time.'); return; }
+                void openFile(event.dataTransfer.files[0]);
+              }}>
+              <strong>Drop or open a manuscript</strong>
+              <small>EPUB, DOCX, FBOOK, Markdown or TXT · opens in a new tab</small>
             </button>
-            {buttons('front')}
-            <div className="binder-label">
-              <h2>Chapters</h2>
+            {!!session.notes?.length && <details className="import-notes"><summary>Import notes</summary>
+              <ul>{session.notes.map(note => <li key={note}>{note}</li>)}</ul>
+            </details>}
+            <div className="book-symbol" aria-hidden="true">
+              ❦
             </div>
-            {buttons('chapter')}
-          </nav>
-          <button className="add-chapter" aria-label="Add chapter" onClick={() => add('chapter')}>
-            ＋ Add chapter
-          </button>
-          <WordChapterImport insert={append} emptyStarter={hasEmptyStarter(book)} />
+            <h1>{book.title || 'Untitled manuscript'}</h1>
+            <p className="byline">{book.author || 'Author manuscript'}</p>
+            <button
+              type="button"
+              className="outline-toggle"
+              ref={outlineToggle}
+              aria-expanded={outlineOpen}
+              aria-controls="book-outline"
+              onClick={() => setOutlineOpen(!outlineOpen)}
+            >
+              Manuscript outline <span aria-hidden="true">{outlineOpen ? '▴' : '▾'}</span>
+            </button>
+            <nav
+              id="book-outline"
+              className="book-outline"
+              ref={outline}
+              aria-label="Manuscript sections"
+              data-open={outlineOpen}
+            >
+              <div className="binder-label">
+                <h2>Front matter</h2>
+                <button aria-label="Add front matter" onClick={() => add('front')}>
+                  ＋
+                </button>
+              </div>
+              <button
+                className="section-link title-page"
+                onClick={() => {
+                  if (metadata.current) {
+                    setOutlineOpen(false);
+                    metadata.current.open = true;
+                    metadata.current.querySelector('input')?.focus();
+                  }
+                }}
+              >
+                <span>▤</span>Title page
+              </button>
+              {buttons('front')}
+              <div className="binder-label">
+                <h2>Chapters</h2>
+              </div>
+              {buttons('chapter')}
+              {book.contents && (
+                <details className="imported-contents" onToggle={event => setShowContents(event.currentTarget.open)}>
+                  <summary>Imported contents</summary>
+                  {imported ? contentsList(imported.entries) : showContents && <p>No linked headings remain.</p>}
+                </details>
+              )}
+            </nav>
+            <button className="add-chapter" aria-label="Add chapter" onClick={() => add('chapter')}>
+              ＋ Add chapter
+            </button>
+            <WordChapterImport insert={append} emptyStarter={hasEmptyStarter(book)} />
+          </div>
         </aside>
         <ColumnDivider side="left" controls={'binder-' + book.id} />
         <main className="writing">
@@ -532,6 +583,7 @@ function Workspace({ session, open, rename, close }: {
               {editor && (
                 <FountainComposer
                   key={active.id}
+                  ref={composer}
                   editor={editor}
                   ariaLabel="Manuscript text"
                   placeholder="Start writing…"

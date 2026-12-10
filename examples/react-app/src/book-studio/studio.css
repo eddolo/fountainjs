@@ -157,6 +157,27 @@ button:disabled {
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
+.imported-contents { margin-block: 10px 4px; }
+.imported-contents summary { font-size: 14px; cursor: pointer; }
+.imported-contents ul { margin: 3px 0; padding-inline-start: 10px; list-style: none; }
+.imported-contents > ul { padding-inline-start: 0; }
+.imported-contents li > span { display: block; padding: 4px 6px; font-size: 13px; font-weight: 600; }
+.studio-app .imported-contents button {
+  width: 100%;
+  text-align: start;
+  overflow-wrap: anywhere;
+  padding: 4px 6px;
+  border: 0;
+  background: transparent;
+}
+@media (min-width: 761px) {
+  .binder-inner:has(.imported-contents) {
+    position: sticky;
+    top: 16px;
+    max-height: calc(100dvh - 32px);
+    overflow: auto;
+  }
+}
 .studio-app .manuscript-drop {
   display: block;
   width: 100%;
