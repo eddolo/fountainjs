@@ -129,4 +129,29 @@ export async function runMarkdownSourceReviewJourney(page: Page, info: TestInfo)
   await expect(reopenedAppend.locator('[data-fountain-inert-raw-text]')).toContainText('window.sourceRan = true');
   expect(await page.evaluate(() => Reflect.has(window, 'sourceRan'))).toBe(false);
   await reopenedAppend.screenshot({ path: info.outputPath('appended-source-editor.png') });
+
+  const multilineLink = 'Before\r\n<a href="./guide">\r\nRelease notes</a>.\r\n\r\nDraft body.\r\n';
+  await files.setInputFiles({ name: 'multiline-link.md', mimeType: 'text/markdown', buffer: Buffer.from(multilineLink) });
+  const linkWorkspace = page.getByRole('region', { name: 'Conversion workspace: multiline-link.md' });
+  const linkEditor = linkWorkspace.getByRole('textbox', { name: 'Imported document editor' });
+  await expect(linkEditor.getByRole('link', { name: 'Release notes' })).toHaveAttribute('href', './guide');
+  await linkEditor.getByText('Draft body.', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Ready for review.');
+  await linkWorkspace.getByRole('combobox', { name: 'Export format' }).selectOption('markdown');
+  const savedMarkdown = page.waitForEvent('download');
+  await linkWorkspace.getByRole('button', { name: 'Download export', exact: true }).click();
+  expect(await readFile(await (await savedMarkdown).path(), 'utf8')).toBe(multilineLink.replace('Draft body.', 'Draft body. Ready for review.'));
+
+  await linkWorkspace.getByRole('combobox', { name: 'Export format' }).selectOption('html');
+  const savedHTML = page.waitForEvent('download');
+  await linkWorkspace.getByRole('button', { name: 'Download export', exact: true }).click();
+  const linkOutput = info.outputPath('multiline-link.html');
+  await (await savedHTML).saveAs(linkOutput);
+  await expect(linkWorkspace).toContainText('Exact Fountain document equality after reopening.');
+  await files.setInputFiles(linkOutput);
+  const linkReopen = page.getByRole('region', { name: 'Conversion workspace: multiline-link.html' }).getByRole('textbox', { name: 'Imported document editor' });
+  await expect(linkReopen.getByRole('link', { name: 'Release notes' })).toHaveAttribute('href', './guide');
+  await expect(linkReopen).toContainText('Draft body. Ready for review.');
+  await linkReopen.screenshot({ path: info.outputPath('multiline-link-reopened.png') });
 }

@@ -219,6 +219,10 @@ export function checkCompleteSourceConformance({ engine, examples, referenceProj
   console.log(`Explicit complete source body without Markdown caret children: ${readerMatches / 2}/652 on both line endings.`);
   console.log(`Explicit complete source body with inactive URI capture: ${retainedURIMatches / 2}/652 on both line endings; ${records.length} exact-source checks.`);
   if (regressions.length) throw Error(`Complete source semantic regressions: ${regressions.join(',')}`);
+  if (safeHTMLMatches !== records.length) {
+    const failures = records.filter(record => !record.safeHTMLMatch).map(record => `${record.number}/${JSON.stringify(record.ending)}`);
+    throw Error(`Safe HTML reopening changed the complete-source model in examples ${failures.join(', ')}.`);
+  }
   if (gains.length && !reportOnly) throw Error(`Review complete source gains before promotion: ${gains.join(',')}`);
   return report;
 }

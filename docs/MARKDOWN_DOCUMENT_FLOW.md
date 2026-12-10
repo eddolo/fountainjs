@@ -66,12 +66,14 @@ source-data profile uses the explicit options described above.
 | 608, 611–612 | Default GFM-style literal-address linking exceeds CommonMark. The existing public `autolinkLiterals: false` import choice leaves bare addresses literal; it is not a certified complete CommonMark mode. |
 | 207, 218, 239–240, 280–284, 315 | Empty documents/list items/quotes receive editable caret paragraphs. The gate separately verifies that this is the only difference and that source/canonical reopening retains content. |
 
-Exact safe HTML model reopening passes 1,298/1,304 checks. Examples 148, 187
-and 494 merge adjacent equally marked text leaves on both line endings.
-Keep Fountain JSON when exact model boundaries matter. The separate
-source-data reopening reports 1,292 checks equal apart from source tokens and
-12 further differences. Exact Markdown snapshots and native JSON remain
-independently checked.
+Exact safe HTML model reopening now passes all 1,304 checks. For examples
+148, 187 and 494, the complete-source adapter joins adjacent identical-format
+text runs after it verifies the protected source slots. This retains the
+characters, whitespace and formatting and gives the editor the same text-run
+boundaries it will get from the reopened HTML. The source-data exporter still
+reports six native-model differences across unfinished-HTML cases 156–158.
+Exact Markdown snapshots and native JSON remain independently checked. Keep
+Fountain JSON for exact model storage beyond this corpus.
 
 Run `node scripts/check-markdown-conformance.mjs
 --complete-source-report=artifacts/source-review-reopen-corpus-20261110.json`

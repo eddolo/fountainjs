@@ -30,6 +30,28 @@ function isSoleEmptySourceBody(document: Node): boolean {
     && node.content.every(child => child.isText && child.text === '' && !child.marks.length && !Object.keys(child.attrs).length);
 }
 
+function compactProjectedText(node: Node): Node {
+  if (!node.childCount) return node;
+  const content: Node[] = [];
+  for (const child of node.content) {
+    const previous = content.at(-1);
+    if (child.text && previous?.text && child.type === previous.type
+      && !Object.keys(child.attrs).length && !Object.keys(previous.attrs).length
+      && child.marks.length === previous.marks.length && child.marks.every((mark, index) => mark.eq(previous.marks[index]))) {
+      content[content.length - 1] = previous.withText(previous.text + child.text);
+    } else content.push(compactProjectedText(child));
+  }
+  if (content.length === node.childCount && content.every((child, index) => child === node.content[index])) return node;
+  const compacted = node.copy(content);
+  try {
+    node.type.schema.validate(compacted);
+    return compacted;
+  } catch {
+    // A host can require a specific text shape even within a valid HTML projection.
+    return node;
+  }
+}
+
 /** Whole-document Markdown HTML projection retaining a leading declaration.
  * Existing fallback/protected-node rules still apply. Exact source spelling is
  * owned by parseWithSource; this callback carries bounded root-envelope data.
@@ -50,7 +72,11 @@ export function createHTMLSourceMarkdownAdapter(options?: ServerHTMLImporterOpti
     const prefixImporter = eof ? new ServerHTMLImporter({ ...importer.options, maxInputBytes: importer.options.maxInputBytes - tailBytes }) : importer;
     const prefix = projected.length ? prefixImporter.parseTextBlockFlowWithReport(projected, schema, context) : { nodes: [], issues: [] };
     const retained = eof ? sourceEOF(schema, eof.tail) : undefined;
-    const report = retained ? { ...prefix, nodes: [...prefix.nodes, retained] } : prefix;
+    // The projector has already checked every protected Markdown source slot.
+    // Adjacent equal text runs now share the boundary that HTML reimport uses.
+    const nodes = prefix.nodes.map(compactProjectedText);
+    if (retained) nodes.push(retained);
+    const report = Object.freeze({ ...prefix, nodes: Object.freeze(nodes) });
     onReport?.(report);
     const first = segments[0];
     if (first?.kind !== 'html') return report.nodes;
