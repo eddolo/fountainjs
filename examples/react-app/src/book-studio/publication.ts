@@ -34,6 +34,30 @@ export function validatePublication(book: Book) {
 const escape = (s: string) =>
   s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 
+const previewStyles = `
+  @page { size: auto; margin: 22mm; }
+  * { box-sizing: border-box; }
+  body { max-width: 42em; margin: 0 auto; padding: 8%; font: 17px/1.7 Georgia, serif; color: #202822; overflow-wrap: anywhere; }
+  header, section, nav { padding: 2em 0; border-bottom: 1px solid #ddd; }
+  h1 { font-size: 2.2em; line-height: 1.15; }
+  h2 { line-height: 1.3; }
+  img { max-width: 100%; height: auto; }
+  .cover img { display: block; margin: auto; max-height: 80vh; }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { border: 1px solid #aaa; padding: .4em; }
+  pre { white-space: pre-wrap; }
+  a { color: #245947; }
+  @media print {
+    body { max-width: none; margin: 0; padding: 0; }
+    nav, section { break-before: page; }
+    header, section, nav { border: 0; }
+    .cover { break-after: page; padding: 0; }
+    h1, h2, h3 { break-after: avoid; }
+    img { max-height: 80vh; object-fit: contain; }
+    figure, img, tr { break-inside: avoid; }
+  }
+`;
+
 export function addReadingLandmarks(nav: Document, firstChapter: string) {
   const epub = 'http://www.idpf.org/2007/ops';
   const element = (tag: string) => nav.createElementNS(nav.documentElement.namespaceURI, tag);
@@ -91,8 +115,8 @@ export function previewHTML(book: Book) {
     escape(book.language) +
     '"><head><meta charset="utf-8"><title>' +
     escape(book.title) +
-    '</title><style>@page{size:auto;margin:22mm}*{box-sizing:border-box}body{max-width:42em;margin:0 auto;padding:8%;font:17px/1.7 Georgia,serif;color:#202822;overflow-wrap:anywhere}header,section,nav{padding:2em 0;border-bottom:1px solid #ddd}h1{font-size:2.2em;line-height:1.15}h2{line-height:1.3}img{max-width:100%;height:auto}table{border-collapse:collapse;width:100%}td,th{border:1px solid #aaa;padding:.4em}pre{white-space:pre-wrap}a{color:#245947}@media print{body{max-width:none;margin:0;padding:0}nav,section{break-before:page}header,section,nav{border:0}h1,h2,h3{break-after:avoid}img,tr{break-inside:avoid}}</style></head><body>' +
-    (book.coverImage ? '<header class="cover"><img alt="Book cover" style="max-height:80vh;display:block;margin:auto" src="' + escape(book.coverImage) + '"></header>' : '') + '<header><h1>' +
+    '</title><style>' + previewStyles + '</style></head><body>' +
+    (book.coverImage ? '<header class="cover"><img alt="Book cover" src="' + escape(book.coverImage) + '"></header>' : '') + '<header><h1>' +
     escape(book.title) +
     '</h1><p>' +
     escape(book.author) +

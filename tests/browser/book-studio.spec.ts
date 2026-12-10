@@ -284,6 +284,80 @@ test('carry the cover from authoring through project and EPUB reopening', async 
   }
 });
 
+test('print a tall illustration on one page and keep the cover separate', async ({ page, context, browserName }, info) => {
+  test.skip(browserName !== 'chromium', 'Chromium provides the browser PDF output in Playwright.');
+  await page.goto('book-studio.html');
+  const illustration = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 400;
+    canvas.height = 2200;
+    const image = canvas.getContext('2d')!;
+    image.fillStyle = '#e3f0ec';
+    image.fillRect(0, 0, 400, 2200);
+    image.fillStyle = '#163e32';
+    image.font = '30px Georgia';
+    image.fillText('Surface marker', 30, 65);
+    image.fillText('Bottom marker', 30, 2160);
+    return canvas.toDataURL();
+  });
+  const cover = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');
+  const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'print-layout', title: 'Depth survey', author: 'Field editor',
+    language: 'en', description: '', coverImage: cover,
+    sections: [{
+      id: 'survey', kind: 'chapter', title: 'Water column', body: { type: 'doc', content: [
+        paragraph('Read the depth profile below.'),
+        { type: 'image_super', attrs: { src: illustration, alt: 'Full depth profile' } },
+        paragraph('The survey ends at the seabed.'),
+      ] },
+    }],
+  };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'depth-survey.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  await page.getByRole('button', { name: 'Book preview' }).click();
+  const frame = page.frameLocator('iframe');
+  await expect(frame.getByRole('img', { name: 'Full depth profile' })).toHaveJSProperty('naturalHeight', 2200);
+  const printDocument = frame.locator('html');
+  await printDocument.evaluate(root => {
+    root.ownerDocument.defaultView!.print = () => { root.dataset.studioPrint = 'requested'; };
+  });
+  await page.getByRole('button', { name: 'Print / Save PDF' }).click();
+  await expect(printDocument).toHaveAttribute('data-studio-print', 'requested');
+  const print = await context.newPage();
+  try {
+    await print.goto((await page.locator('iframe').getAttribute('src'))!);
+    const { getDocument, OPS } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    for (const format of ['Letter', 'A5']) {
+      const bytes = await print.pdf({ format, preferCSSPageSize: true, path: info.outputPath('depth-survey-' + format + '.pdf') });
+      const task = getDocument({ data: new Uint8Array(bytes) });
+      try {
+        const pdf = await task.promise;
+        const text: string[] = [];
+        const imagePages: number[] = [];
+        for (let number = 1; number <= pdf.numPages; number++) {
+          const sheet = await pdf.getPage(number);
+          const content = await sheet.getTextContent();
+          text.push(content.items.flatMap(item => 'str' in item ? [item.str] : []).join(' ').trim());
+          const ops = await sheet.getOperatorList();
+          if (ops.fnArray.some(op => op === OPS.paintImageXObject || op === OPS.paintInlineImageXObject)) imagePages.push(number);
+        }
+        expect(imagePages).toHaveLength(2);
+        expect(imagePages[0]).toBe(1);
+        expect(text[0]).toBe('');
+        expect(text[1]).toContain('Depth survey');
+        expect(text.join(' ')).toContain('The survey ends at the seabed.');
+      } finally {
+        await task.destroy();
+      }
+    }
+  } finally {
+    await print.close();
+  }
+});
+
 test('navigate a long manuscript without scrolling past its editor', async ({ page }, info) => {
   const book: Book = {
     format: 'fountain-book', version: 1, id: 'coastal-survey', title: 'Coastal survey',

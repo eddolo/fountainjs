@@ -4,7 +4,7 @@
 
 1. Enter the book title, author and language under **Book details**. These supply the title page and EPUB metadata.
 2. Type a section title and write in the FountainJS editor. Use **Add chapter** or the **+** beside **Front matter** for additional sections. On a phone, open **Manuscript outline** to switch sections or add front matter. On a larger screen the outline scrolls independently. **Move up** and **Move down** change the reading order within each group.
-3. Open **Book preview** to read the assembled manuscript. The contents links jump to the chapters. **Print / Save PDF** uses the browser's print dialog.
+3. Open **Book preview** to read the assembled manuscript. The contents links jump to the chapters. **Print / Save PDF** uses the browser's paper settings and scales oversized illustrations to fit the printed page.
 4. Download a reflowable EPUB or a Word document. Where the adapter reports conversion changes, review them before downloading. Check the finished EPUB in [Kindle Previewer](https://kdp.amazon.com/en_US/help/topic/G202131170) before submitting it to KDP. Amazon performs its own conversion and acceptance checks.
 
 The EPUB includes a linked contents page after the title page. It also identifies that contents page and the first chapter after front matter for readers that support navigation landmarks. Moving a chapter changes its place in the contents and, when applicable, the start-of-text destination. Kindle sets its own opening location during conversion. See [Amazon's navigation guidelines](https://kdp.amazon.com/en_US/help/topic/GY3AD8C6C6GAG42N).
