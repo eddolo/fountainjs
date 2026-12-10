@@ -328,8 +328,12 @@ test('keeps legacy EPUB contents links after editing and reordering chapters', a
 });
 
 test('keeps imported page breaks editable and exports an authored break in the EPUB', async ({ page }, info) => {
-  const input = makeEPUB({ extraMarkup: '<p>Before the boundary.</p><hr style="page-break-before:always;display:none;"/>' +
-    '<p>After the boundary.</p><p>Final passage.</p>' });
+  const { mimetype, ...files } = unzipSync(makeEPUB({
+    extraMarkup: '<p>Before the boundary.</p><hr class="page-marker"/><p>After the boundary.</p><p>Final passage.</p>',
+  }));
+  files[firstChapter] = strToU8(strFromU8(files[firstChapter]!).replace('</head>',
+    '<style>.page-marker { page-break-before:always; display:none }</style></head>'));
+  const input = zipSync({ mimetype: [mimetype!, { level: 0 }], ...files });
   await page.goto('book-studio.html');
   const picker = page.getByLabel('Open book project file');
   await picker.setInputFiles({ name: 'field-report.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(input) });
@@ -353,6 +357,8 @@ test('keeps imported page breaks editable and exports an authored break in the E
   await expect(previewBreaks.first()).toBeVisible();
   await expect(previewBreaks.first().locator('+ p')).toHaveText('After the boundary.');
   expect(await previewBreaks.first().evaluate(marker => getComputedStyle(marker, '::after').content)).toBe('"Page break"');
+  await previewBreaks.first().scrollIntoViewIfNeeded();
+  await page.locator('iframe[title="Manuscript reading preview"]').screenshot({ path: info.outputPath('stylesheet-page-break.png') });
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export EPUB ↓' }).click();
   const output = info.outputPath('page-breaks.epub');

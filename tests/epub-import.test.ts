@@ -67,6 +67,42 @@ describe('reflowable EPUB import', () => {
       .toEqual(tail.map(node => node.type.name));
   });
 
+  it('retains packaged and embedded CSS page breaks with the supported cascade', () => {
+    const { mimetype, ...files } = unzipSync(makeEPUB({ extraMarkup: `
+      <p>Opening notes</p>
+      <hr class="page-marker"/>
+      <p>Notes continue</p>
+      <h2 class="start" style="break-before:auto">Introduction</h2>
+      <p class="start" style="break-before:auto !important">There is no second break.</p>
+      <p class="end">Last passage on the page</p>
+      <p>Next page</p>
+      <hr class="page-marker" style="display:block; break-before:auto"/>
+      <p class="print-only">Print-only rule</p>` }));
+    const packagePath = 'OEBPS/book.opf';
+    files[packagePath] = strToU8(strFromU8(files[packagePath]!).replace('<manifest>',
+      '<manifest><item id="chapter-layout" media-type="text/css" href="pages.css"/>'));
+    files['OEBPS/pages.css'] = strToU8(`
+      hr.page-marker { display:none; page-break-before:always }
+      .start { page-break-before:always !important }
+      .end { break-after:auto }
+      @media print { .print-only { break-before:page } }`);
+    files[firstChapter] = strToU8(strFromU8(files[firstChapter]!).replace('</head>', `
+      <link rel="stylesheet" href="../pages.css"/>
+      <style>
+        h2.start { break-before:page !important }
+        .end { page-break-after: /* New page */ always }
+      </style></head>`));
+    const context = createLabContext({ epubNavigation: true });
+    const result = importEPUB(zipSync({ mimetype: [mimetype!, { level: 0 }], ...files }), context.schema);
+    const tail = (book: typeof result.document) => book.child(0).content.slice(-11).map(node => node.textContent.trim() || node.type.name);
+    expect(tail(result.document)).toEqual([
+      'Opening notes', 'page_break', 'Notes continue', 'page_break', 'Introduction', 'There is no second break.',
+      'Last passage on the page', 'page_break', 'Next page', 'horizontal_rule', 'Print-only rule',
+    ]);
+    const output = exportEPUB(result.document, result.metadata);
+    expect(tail(importEPUB(output.bytes, context.schema).document)).toEqual(tail(result.document));
+  });
+
   it('resolves legacy covers against their package and reports a missing image without losing chapters', () => {
     const legacy = makeEPUB({ layout: '<meta name="cover" content="chart"/>' });
     const { mimetype, ...files } = unzipSync(legacy);

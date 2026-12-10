@@ -7,6 +7,7 @@ export const epubStylesheetLimit = 128 * 1024;
 const textAlign = /^(left|right|center|justify|start|end)$/i;
 const length = /^(?:0|-?\d{1,4}(?:\.\d{1,4})?(?:pt|px))$/i;
 const color = /^#[\da-f]{3}(?:[\da-f]{3})?$/i;
+const breakValue = /^(?:always|page|auto|avoid(?:-page|-column|-region)?|left|right|recto|verso|column|region|initial|inherit|unset|revert(?:-layer)?)$/i;
 const supported: Readonly<Record<string, RegExp>> = {
   'text-align': textAlign,
   'font-weight': /^(?:[1-9]00|normal|bold|bolder|lighter)$/i,
@@ -19,10 +20,16 @@ const supported: Readonly<Record<string, RegExp>> = {
   'padding-top': length, 'padding-bottom': length,
   'margin-top': length, 'margin-bottom': length, 'margin-left': length, 'margin-right': length,
   'text-indent': length,
+  'break-before': breakValue, 'break-after': breakValue,
+  display: /^(?:none|contents|(?:inline-)?(?:block|flex|grid|table)|inline|list-item|flow-root|initial|inherit|unset|revert(?:-layer)?)$/i,
 };
 const paragraph = /^(?:p|h[1-6])$/;
+const breakProperty = /^(?:break-before|break-after|display)$/u;
+const withoutComments = (source: string) => source.replace(/\/\*[\s\S]*?\*\//gu, '');
 
 interface Declaration { name: string; value: string; important: boolean }
+interface Winner extends Declaration { weight: number; order: number }
+interface PageBreak { before: boolean; after: boolean; hidden: boolean }
 interface Rule {
   tag: string;
   classes: string[];
@@ -35,7 +42,7 @@ function declarations(source: string): Declaration[] {
   return splitStyleDeclarations(source).flatMap(item => {
     const match = /^\s*([a-z-]+)\s*:\s*(.*?)\s*(!\s*important)?\s*$/iu.exec(item);
     if (!match) return [];
-    const name = match[1].toLowerCase(), value = match[2];
+    const name = match[1].toLowerCase().replace(/^page-(?=break-(?:before|after)$)/u, ''), value = match[2];
     return Object.hasOwn(supported, name) && supported[name].test(value)
       ? [{ name, value, important: !!match[3] }] : [];
   });
@@ -74,10 +81,34 @@ function points(value: string | undefined) {
   return Number.parseFloat(value) * (/px$/i.test(value) ? .75 : 1);
 }
 
+function apply(winners: Map<string, Winner>, values: Declaration[], specificity: number, order: number) {
+  for (const declaration of values) {
+    const weight = specificity + (declaration.important ? 10_000 : 0);
+    const prior = winners.get(declaration.name);
+    if (!prior || weight > prior.weight || weight === prior.weight && order >= prior.order) {
+      winners.set(declaration.name, { ...declaration, weight, order });
+    }
+  }
+}
+
+function pageBreak(winners: ReadonlyMap<string, Declaration>): PageBreak | undefined {
+  const forced = (name: string) => /^(?:always|page)$/i.test(winners.get(name)?.value ?? '');
+  const before = forced('break-before'), after = forced('break-after');
+  if (before || after) return { before, after, hidden: winners.get('display')?.value.toLowerCase() === 'none' };
+}
+
+function inlinePageBreak(element: Element) {
+  const style = attribute(element, 'style') ?? '';
+  if (!/\bbreak-(?:before|after)\b/i.test(style)) return;
+  const winners = new Map<string, Winner>();
+  apply(winners, declarations(withoutComments(style)), 0, 0);
+  return pageBreak(winners);
+}
+
 export function applyEPUBStyles(body: Element, sources: readonly string[]) {
   const buckets = new Map<string, Rule[]>();
   let order = 0;
-  for (const source of sources) readRules(source.replace(/\/\*[\s\S]*?\*\//gu, ''), (selectors, text) => {
+  for (const source of sources) readRules(withoutComments(source), (selectors, text) => {
     const group = declarations(text);
     if (!group.length) return;
     for (const name of selectors.trim().split(/\s*,\s*/u)) {
@@ -91,29 +122,23 @@ export function applyEPUBStyles(body: Element, sources: readonly string[]) {
       buckets.set(key, bucket);
     }
   });
-  if (!order) return false;
+  if (!order) return inlinePageBreak;
+  const breaks = new WeakMap<Element, PageBreak>();
   const visit = (element: Element, inherited: string | undefined, rtl: boolean, depth: number): void => {
     if (depth > 128) throw new RangeError('EPUB chapter exceeds the allowed nesting depth.');
     const classes = new Set((attribute(element, 'class') ?? '').split(/\s+/u));
-    const winners = new Map<string, Declaration & { weight: number; order: number }>();
-    const apply = (values: Declaration[], specificity: number, sequence: number) => {
-      for (const declaration of values) {
-        const weight = specificity + (declaration.important ? 10_000 : 0);
-        const prior = winners.get(declaration.name);
-        if (!prior || weight > prior.weight || weight === prior.weight && sequence >= prior.order) {
-          winners.set(declaration.name, { ...declaration, weight, order: sequence });
-        }
-      }
-    };
+    const winners = new Map<string, Winner>();
     const candidates = [...(buckets.get(element.tagName) ?? []), ...[...classes].flatMap(name => buckets.get('.' + name) ?? [])];
     for (const rule of candidates) {
       if ((!rule.tag || rule.tag === element.tagName) && rule.classes.every(name => classes.has(name))) {
-        apply(rule.declarations, rule.specificity, rule.order);
+        apply(winners, rule.declarations, rule.specificity, rule.order);
       }
     }
     const inline = attribute(element, 'style') ?? '';
-    apply(declarations(inline), 1_000, order);
+    apply(winners, declarations(withoutComments(inline)), 1_000, order);
     const value = (name: string) => winners.get(name)?.value;
+    const boundary = pageBreak(winners);
+    if (boundary) breaks.set(element, boundary);
     const align = value('text-align') ?? inherited;
     const dir = attribute(element, 'dir');
     if (dir === 'ltr' || dir === 'rtl') rtl = dir === 'rtl';
@@ -139,12 +164,13 @@ export function applyEPUBStyles(body: Element, sources: readonly string[]) {
         setAttribute(element, 'data-fountain-paragraph-layout', JSON.stringify(layout));
       }
     }
-    const projected = [...winners.values()].map(({ name, value: current }) => name + ':' + current);
+    const projected = [...winners.values()].flatMap(({ name, value: current }) =>
+      breakProperty.test(name) ? [] : [name + ':' + current]);
     if (align && !value('text-align') && paragraph.test(element.tagName)) projected.push('text-align:' + align);
     if (projected.length) setAttribute(element, 'style', [inline, ...projected].filter(Boolean).join(';'));
     for (const child of element.childNodes) if ('tagName' in child) visit(child, align, rtl, depth + 1);
   };
   visit(body, undefined, attribute(body, 'dir') === 'rtl'
     || (body.parentNode && 'tagName' in body.parentNode && attribute(body.parentNode, 'dir') === 'rtl') === true, 0);
-  return true;
+  return (element: Element) => breaks.get(element);
 }

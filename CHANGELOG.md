@@ -4,6 +4,7 @@
 
 - Export verified text corrections and added bold or italic in the original EPUB layout from Book Studio, preserving the remaining package contents.
 - Show explicit page breaks in Book Studio’s scrolling preview.
+- Import explicit EPUB page breaks from embedded and packaged chapter stylesheets.
 - Preserve supported EPUB stylesheet formatting, place recognized illustrated title pages and their cover artwork before the contents, and keep the exact original EPUB in Book Studio projects.
 - Serve schema-validated FountainJS draft snapshots through the local HTTP reference and preserve drafts when a newer revision is already saved.
 - Queue review notification events atomically in the SQLite comments reference and deliver signed webhooks with restart-safe retries.

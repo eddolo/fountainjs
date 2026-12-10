@@ -7,7 +7,6 @@ import type { XMLElement } from '../docx/xml-types';
 import { rasterDataURL, rasterType } from '../core/raster-type';
 import { readParagraphLayout, type ParagraphLayout } from '../core/paragraph-layout';
 import { ServerHTMLImporter } from '../html/server';
-import { splitStyleDeclarations } from '../html/style-declarations';
 import { CONTAINER, DC, MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MIME, OPF } from './profile';
 import { MATHML, mathAttribute, readMathML } from '../mathml/presentation';
 import { collectEPUBNavigation } from './navigation';
@@ -27,22 +26,6 @@ const decoder = new TextDecoder('utf-8', { fatal: true });
 
 const isMathML = (node: DefaultTreeAdapterTypes.ChildNode): node is DefaultTreeAdapterTypes.Element & { tagName: 'math' } =>
   'tagName' in node && node.tagName === 'math' && node.namespaceURI === MATHML;
-
-function inlinePageBreaks(source: string) {
-  const values = new Map<string, { value: string; important: boolean }>();
-  if (!source.includes('/*') && /\b(?:page-)?break-(?:before|after)\b/i.test(source)) {
-    for (const declaration of splitStyleDeclarations(source)) {
-      const match = /^\s*(?:page-)?(break-(?:before|after)|display)\s*:\s*([a-z-]+)\s*(!\s*important)?\s*$/i.exec(declaration);
-      if (!match) continue;
-      const property = match[1]!.toLowerCase(), value = match[2]!.toLowerCase();
-      if (property !== 'display' && !/^(?:always|page|auto|avoid(?:-page|-column|-region)?|left|right|recto|verso|column|region|initial|inherit|unset|revert(?:-layer)?)$/.test(value)) continue;
-      const important = Boolean(match[3]);
-      if (important || !values.get(property)?.important) values.set(property, { value, important });
-    }
-  }
-  const forced = (property: string) => ['always', 'page'].includes(values.get(property)?.value ?? '');
-  return { before: forced('break-before'), after: forced('break-after'), hidden: values.get('display')?.value === 'none' };
-}
 
 export interface EPUBImportIssue {
   readonly code: string;
@@ -212,6 +195,26 @@ function prepareChapter(
     projected.parentNode = parent;
     return projected;
   };
+  const styleSources: string[] = [];
+  const head = body.parentNode?.childNodes.find(node => 'tagName' in node && node.tagName === 'head');
+  if (head && 'tagName' in head && head.childNodes.some(node => 'tagName' in node && excluded.has(node.tagName))) {
+    let length = 0;
+    for (const node of head.childNodes) {
+      if (!('tagName' in node)) continue;
+      const media = mathAttribute(node, 'media')?.trim().toLowerCase();
+      const type = mathAttribute(node, 'type')?.trim().toLowerCase();
+      if (media && media !== 'all' && media !== 'screen' || type && type !== 'text/css') continue;
+      const source = node.tagName === 'style'
+        ? node.childNodes.flatMap(child => 'value' in child ? [child.value] : []).join('')
+        : node.tagName === 'link' && mathAttribute(node, 'rel')?.trim().toLowerCase() === 'stylesheet'
+          ? readStylesheet(mathAttribute(node, 'href') ?? '') : undefined;
+      if (!source || length + source.length > epubStylesheetLimit) continue;
+      styleSources.push(source);
+      length += source.length;
+    }
+    issue('epub-chapter-head-omitted', 'Supported text styles and page breaks were projected. Other chapter styles, scripts and linked resources remain in the source EPUB.');
+  }
+  const styledBreak = applyEPUBStyles(body, styleSources);
   const filter = (parent: DefaultTreeAdapterTypes.Element, depth: number, preserveWhitespace: boolean): void => {
     if (depth > 128) throw new RangeError('EPUB chapter exceeds the allowed nesting depth.');
     parent.childNodes = parent.childNodes.flatMap<DefaultTreeAdapterTypes.ChildNode>(node => {
@@ -230,9 +233,9 @@ function prepareChapter(
       }
       const attr = (name: string) => node.attrs.find(value => value.name === name);
       const ownBreak = node.tagName === 'hr' && attr(pageBreakAttribute)?.value === 'true';
-      const breaks = inlinePageBreaks(attr('style')?.value ?? '');
-      const standalone = node.tagName === 'hr' && (breaks.hidden || attr('hidden') !== undefined);
-      const hasBreak = ownBreak || breaks.before || breaks.after;
+      const breaks = styledBreak(node);
+      const standalone = node.tagName === 'hr' && (breaks?.hidden || attr('hidden') !== undefined);
+      const hasBreak = ownBreak || !!breaks;
       const canInsertBreak = hasBreak && schema.nodes.page_break && blockMathParents.has(parent.tagName) && breakBlocks.has(node.tagName);
       if (canInsertBreak && (ownBreak || standalone)) {
         const marker = pageBreak(parent);
@@ -275,34 +278,13 @@ function prepareChapter(
       if (attr('data-latex') && ((mathKind === 'inline' && schema.nodes.inline_math) || (mathKind === 'block' && schema.nodes.math_block))
         && node.childNodes.some(isMathML)) node.childNodes = node.childNodes.filter(child => !isMathML(child));
       filter(node, depth + 1, preserveWhitespace || node.tagName === 'pre');
-      if (!canInsertBreak || breaks.hidden || attr('hidden')) return [node];
+      if (!canInsertBreak || !breaks || breaks.hidden || attr('hidden')) return [node];
       const layout = breaks.before && /^(?:p|h[1-6]|pre)$/.test(node.tagName)
         ? readParagraphLayout({ getAttribute: name => attr(name)?.value ?? null }).layout as ParagraphLayout | undefined : undefined;
       return [...(breaks.before && !layout?.pageBreakBefore ? [pageBreak(parent)] : []), node,
         ...(breaks.after ? [pageBreak(parent)] : [])];
     });
   };
-  const root = body.parentNode;
-  const head = root?.childNodes.find(node => 'tagName' in node && node.tagName === 'head');
-  if (head && 'tagName' in head && head.childNodes.some(node => 'tagName' in node && excluded.has(node.tagName))) {
-    const sources: string[] = [];
-    let length = 0;
-    for (const node of head.childNodes) {
-      if (!('tagName' in node)) continue;
-      const media = mathAttribute(node, 'media')?.trim().toLowerCase();
-      const type = mathAttribute(node, 'type')?.trim().toLowerCase();
-      if (media && media !== 'all' && media !== 'screen' || type && type !== 'text/css') continue;
-      const source = node.tagName === 'style'
-        ? node.childNodes.flatMap(child => 'value' in child ? [child.value] : []).join('')
-        : node.tagName === 'link' && mathAttribute(node, 'rel')?.trim().toLowerCase() === 'stylesheet'
-          ? readStylesheet(mathAttribute(node, 'href') ?? '') : undefined;
-      if (!source || length + source.length > epubStylesheetLimit) continue;
-      sources.push(source);
-      length += source.length;
-    }
-    applyEPUBStyles(body, sources);
-    issue('epub-chapter-head-omitted', 'Supported text styles were projected. Other chapter styles, scripts and linked resources remain in the source EPUB.');
-  }
   filter(body, 0, false);
   navigation?.mark(chapter, body);
   return serialize(body);
