@@ -1941,7 +1941,10 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
       let chart: FountainNode | undefined;
       try {
         root = parse(path);
-        chart = supportsCharts && root ? readNativeChart(root, schema) : undefined;
+        chart = supportsCharts && root ? readNativeChart(root, schema, () => {
+          issues.push({ code: 'chart-plot-gradient-not-imported', severity: 'warning', sourcePart: path,
+            message: 'The Word plot has a gradient fill without Fountain range metadata. The editable chart opens with its data and labels. Keep the DOCX to retain the original fill.' });
+        }) : undefined;
         if (chart) schema.validate(chart);
       } catch (error) {
         if (error instanceof RangeError) throw error;
@@ -2851,12 +2854,6 @@ function blockXML(node: FountainNode, context: ExportContext, path: readonly num
       if (node.attrs.kind === 'pie' && (node.attrs.categoryAxisTitle || node.attrs.valueAxisTitle)) {
         context.issues.push({ code: 'chart-axis-titles-omitted', severity: 'warning', path, message: 'A Word pie chart has no axes. Fountain JSON and HTML retain the axis titles for switching back.' });
       }
-      const annotations = node.attrs.annotations as readonly { kind: string }[] | undefined;
-      if (annotations?.length && (node.attrs.kind === 'bar' || node.attrs.kind === 'pie' || annotations.some(item => item.kind === 'band'))) {
-        context.issues.push({ code: 'chart-annotation-projection', severity: 'warning', path,
-          message: node.attrs.kind === 'pie' ? 'A Word pie chart has no value axis. Fountain retains its reference lines and ranges in the file for switching back.'
-            : 'The Word title lists reference annotations that have no native overlay. Fountain restores those drawings from the chart metadata.' });
-      }
       if (node.attrs.kind === 'bar' && node.attrs.targetValue != null) context.issues.push({ code: 'chart-target-caption', severity: 'warning', path,
         message: 'The horizontal Word bar chart shows its target in the chart title. The vertical target marker is restored in Fountain.' });
       if (node.attrs.csvURL || node.attrs.jsonURL) context.issues.push({ code: node.attrs.jsonURL ? 'chart-json-link-omitted' : 'chart-csv-link-omitted', severity: 'warning', path,
@@ -2871,6 +2868,14 @@ function blockXML(node: FountainNode, context: ExportContext, path: readonly num
         context.issues.push({ code: 'chart-exported-as-table', severity: 'warning', path, message: chart + ' The editable table is retained.' });
         return table;
       }
+      const annotations = node.attrs.annotations as readonly { kind: string }[] | undefined;
+      if (annotations?.length && (node.attrs.kind === 'pie' || annotations.some(item => item.kind === 'line' ? node.attrs.kind === 'bar' : !chart.shaded))) {
+        context.issues.push({ code: 'chart-annotation-projection', severity: 'warning', path,
+          message: node.attrs.kind === 'pie' ? 'A Word pie chart has no value axis. Fountain retains its reference lines and ranges in the file for switching back.'
+            : 'Reference lines or ranges without a visible drawing are listed in the Word chart title. Fountain restores them from the chart metadata.' });
+      }
+      if (chart.shaded) context.issues.push({ code: 'chart-shaded-range-projection', severity: 'warning', path,
+        message: 'Shaded ranges are drawn behind the editable Word chart using the exported axis limits. Adjust the plot fill if you change those limits in Word. Fountain restores the original numeric ranges.' });
       context.nextDrawingId++;
       context.charts.push({ story: context.sourcePart, xml: chart.xml, workbook: chart.workbook });
       if (linked) {

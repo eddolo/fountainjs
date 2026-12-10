@@ -687,6 +687,8 @@ test('annotates weekly orders with multiple lines and a shaded range, then reope
   const native = strFromU8(unzipSync(await readFile(file))['word/charts/chart1.xml']!);
   expect(native.match(/<a:prstDash val="dash"\/>/g)).toHaveLength(2);
   expect(native).toContain('Planning range · 5 to 14');
+  expect(native).toContain('<a:gradFill>');
+  expect(native).toContain('<a:gs pos="43750"><a:srgbClr val="FFFFFF"/>');
   await input.setInputFiles(file);
   const reopened = page.getByRole('region', { name: 'Conversion workspace: weekly-references.docx', exact: true });
   const reopenedChart = reopened.getByRole('textbox', { name: 'Imported document editor' }).locator('figure[data-fountain-chart="column"]');

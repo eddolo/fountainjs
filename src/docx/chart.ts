@@ -49,6 +49,34 @@ function reference(type: 'str' | 'num', range: string, values: string[]) {
   return `<c:${type}Ref><c:f>Data!${range}</c:f><c:${type}Cache>${type === 'num' ? '<c:formatCode>General</c:formatCode>' : ''}<c:ptCount val="${values.length}"/>${points}</c:${type}Cache></c:${type}Ref>`;
 }
 
+function plotBandFill(layout: Exclude<ReturnType<typeof chartLayout>, string>): string {
+  const horizontal = layout.kind === 'bar';
+  const bands = layout.references.flatMap(({ annotation, visible, from, to, color }) => {
+    if (!visible || annotation.kind !== 'band') return [];
+    const start = Math.round(1000 * (horizontal ? from : 100 - to));
+    const end = Math.round(1000 * (horizontal ? to : 100 - from));
+    return start < end ? [{ start, end, color }] : [];
+  });
+  if (!bands.length) return '';
+  // Place adjacent stops at each band edge. The plot fill sits behind data
+  // series and gridlines, including where multiple shaded ranges overlap.
+  const edges = [...new Set([0, 100000, ...bands.flatMap(({ start, end }) =>
+    [Math.max(0, start - 1), start, end - 1, end])])].sort((a, b) => a - b);
+  const stops = edges.map(pos => {
+    const sample = Math.min(pos, 99999);
+    let channels = [255, 255, 255];
+    for (const band of bands) {
+      if (sample >= band.start && sample < band.end) channels = channels.map((channel, index) => {
+        const color = band.color.slice(1 + 2 * index, 3 + 2 * index);
+        return channel * .8 + Number.parseInt(color, 16) * .2;
+      });
+    }
+    const rgb = channels.map(value => Math.round(value).toString(16).padStart(2, '0')).join('').toUpperCase();
+    return `<a:gs pos="${pos}"><a:srgbClr val="${rgb}"/></a:gs>`;
+  });
+  return `<c:spPr><a:gradFill><a:gsLst>${stops.join('')}</a:gsLst><a:lin ang="${horizontal ? 0 : 5400000}" scaled="0"/></a:gradFill></c:spPr>`;
+}
+
 export function wordChart(node: Node, index: number, drawingId: number, document?: Node) {
   const layout = chartLayout(node, document);
   if (typeof layout === 'string') return layout;
@@ -95,22 +123,27 @@ export function wordChart(node: Node, index: number, drawingId: number, document
   const additionalPlot = combo ? '<c:lineChart><c:grouping val="standard"/>' + seriesXML.slice(series.length).join('') + ids + '</c:lineChart>' : '';
   const targetExtension = node.attrs.targetValue == null ? '' : '<c:ext uri="{CE69F4BE-F8AD-4158-9ED4-6D3E0B80C163}"><f:target xmlns:f="urn:fountainjs:chart" value="' +
     xmlEscape(node.attrs.targetValue) + '"' + (overlay ? ' series="' + series.length + '"' : '') + '>' + xmlEscape(node.attrs.targetLabel ?? '') + '</f:target></c:ext>';
+  const bandFill = plotBandFill(layout);
+  const autoMin = bandFill && node.attrs.axisMin == null ? layout.low : null;
+  const autoMax = bandFill && node.attrs.axisMax == null ? layout.high : null;
+  const projectedBounds = (autoMin === null ? '' : ` autoMin="${autoMin}"`) + (autoMax === null ? '' : ` autoMax="${autoMax}"`);
   const annotationIDs = references.map((_, index) => annotationStart + index).join(',');
-  const annotationExtension = annotations.length ? `<c:ext uri="${WORD_ANNOTATION_EXTENSION}"><f:annotations xmlns:f="urn:fountainjs:chart" series="${annotationIDs}">${xmlEscape(JSON.stringify(annotations))}</f:annotations></c:ext>` : '';
+  const annotationExtension = annotations.length ? `<c:ext uri="${WORD_ANNOTATION_EXTENSION}"><f:annotations xmlns:f="urn:fountainjs:chart" series="${annotationIDs}"${projectedBounds}>${xmlEscape(JSON.stringify(annotations))}</f:annotations></c:ext>` : '';
   const extensions = targetExtension + annotationExtension;
   const displayTitle = title + (kind === 'bar' && target ? '\n' + target.caption : '') + wordAnnotationSuffix(kind, annotations);
   const chartElement = kind === 'column' ? 'bar' : kind;
   const options = chartElement === 'bar' ? `<c:barDir val="${kind === 'column' ? 'col' : 'bar'}"/><c:grouping val="clustered"/>` : kind === 'line' ? '<c:grouping val="standard"/>' : '<c:varyColors val="1"/>';
   const chartTitle = (value: string) => '<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/>' +
     value.split(/\r\n?|\n/).map(line => '<a:p><a:r><a:t>' + xmlEscape(line) + '</a:t></a:r></a:p>').join('') + '</c:rich></c:tx></c:title>';
-  const bounds = (node.attrs.axisMax == null ? '' : `<c:max val="${xmlEscape(node.attrs.axisMax)}"/>`) +
-    (node.attrs.axisMin == null ? '' : `<c:min val="${xmlEscape(node.attrs.axisMin)}"/>`);
+  const min = node.attrs.axisMin ?? autoMin, max = node.attrs.axisMax ?? autoMax;
+  const bounds = (max == null ? '' : `<c:max val="${xmlEscape(max)}"/>`) +
+    (min == null ? '' : `<c:min val="${xmlEscape(min)}"/>`);
   const majorUnit = node.attrs.axisInterval == null ? '' : `<c:majorUnit val="${xmlEscape(node.attrs.axisInterval)}"/>`;
   const gridlines = kind === 'column' || kind === 'line' ? '<c:majorGridlines><c:spPr><a:ln w="9525">' + color('#d4d0df') + '</a:ln></c:spPr></c:majorGridlines>' : '';
   const axis = (type: 'cat' | 'val', id: number, pos: string, label: string) =>
     `<c:${type}Ax><c:axId val="${id}"/><c:scaling><c:orientation val="${type === 'cat' && kind === 'bar' ? 'maxMin' : 'minMax'}"/>${type === 'val' ? bounds : ''}</c:scaling><c:axPos val="${pos}"/>${type === 'val' ? gridlines : ''}${label ? chartTitle(label) : ''}<c:tickLblPos val="low"/><c:crossAx val="${3 - id}"/><c:crosses val="autoZero"/>${type === 'val' ? majorUnit : ''}</c:${type}Ax>`;
   const axes = kind === 'pie' ? '' : axis('cat', 1, kind === 'bar' ? 'l' : 'b', String(node.attrs.categoryAxisTitle ?? '')) + axis('val', 2, kind === 'bar' ? 'b' : 'l', String(node.attrs.valueAxisTitle ?? ''));
-  const xml = `<c:chartSpace xmlns:c="${chartNS}" xmlns:a="${drawingNS}" xmlns:r="${OFFICE_REL_NS}"><c:chart>${chartTitle(displayTitle)}<c:plotArea><c:layout/><c:${chartElement}Chart>${options}${data}${smooth}${axes ? ids : ''}</c:${chartElement}Chart>${additionalPlot}${axes}</c:plotArea>${kind === 'pie' || workbookSeries.length > 1 ? '<c:legend><c:legendPos val="b"/></c:legend>' : ''}<c:plotVisOnly val="1"/></c:chart><c:externalData r:id="rIdData"><c:autoUpdate val="0"/></c:externalData>${extensions ? '<c:extLst>' + extensions + '</c:extLst>' : ''}</c:chartSpace>`;
+  const xml = `<c:chartSpace xmlns:c="${chartNS}" xmlns:a="${drawingNS}" xmlns:r="${OFFICE_REL_NS}"><c:chart>${chartTitle(displayTitle)}<c:plotArea><c:layout/><c:${chartElement}Chart>${options}${data}${smooth}${axes ? ids : ''}</c:${chartElement}Chart>${additionalPlot}${axes}${bandFill}</c:plotArea>${kind === 'pie' || workbookSeries.length > 1 ? '<c:legend><c:legendPos val="b"/></c:legend>' : ''}<c:plotVisOnly val="1"/></c:chart><c:externalData r:id="rIdData"><c:autoUpdate val="0"/></c:externalData>${extensions ? '<c:extLst>' + extensions + '</c:extLst>' : ''}</c:chartSpace>`;
   const drawing = `<w:p><w:r><w:drawing><wp:inline><wp:extent cx="5029200" cy="2834640"/><wp:docPr id="${drawingId}" name="Chart ${index}" descr="${xmlEscape(title)}"/><a:graphic><a:graphicData uri="${chartNS}"><c:chart xmlns:c="${chartNS}" r:id="rIdChart${index}"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
-  return { xml, drawing, workbook: workbook(workbookSeries, category) };
+  return { xml, drawing, workbook: workbook(workbookSeries, category), shaded: Boolean(bandFill) };
 }

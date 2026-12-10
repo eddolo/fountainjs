@@ -41,7 +41,7 @@ export function referenceColor(index: number) {
 
 export const WORD_ANNOTATION_EXTENSION = '{9F8D2460-239B-4CB2-91E9-88B04E193BCD}';
 
-/** Caption for annotations that Word cannot display as a native overlay. */
+/** Value labels carried in Word chart titles, including shaded range labels. */
 export function wordAnnotationSuffix(kind: string, annotations: readonly ChartAnnotation[]) {
   if (kind === 'pie') return '';
   return annotations.filter(item => kind === 'bar' || item.kind === 'band').map(item => '\n' + annotationCaption(item)).join('');

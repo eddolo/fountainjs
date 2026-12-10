@@ -48,7 +48,7 @@ function chartTitle(parent?: XMLElement): string {
     || values(one(one(titleTx, 'strRef'), 'strCache'))?.[0] || '';
 }
 
-export function readNativeChart(root: XMLElement, schema: Schema): Node | undefined {
+export function readNativeChart(root: XMLElement, schema: Schema, onUnmappedGradient: () => void): Node | undefined {
   const space = one(root, 'chartSpace');
   const chart = one(space, 'chart');
   const extensions = children(one(space, 'extLst'), 'ext');
@@ -156,12 +156,22 @@ export function readNativeChart(root: XMLElement, schema: Schema): Node | undefi
     const raw = one(parent, name)?.attrs.val;
     return raw === undefined ? null : raw.trim() ? Number(raw) : NaN;
   };
-  const axisMin = bound('min'), axisMax = bound('max'), axisInterval = bound('majorUnit', valueAxis);
+  const restoreBound = (name: 'min' | 'max', saved: string | undefined) => {
+    const value = bound(name);
+    return saved && annotations.some(annotation => annotation.kind === 'band') && value === Number(saved) ? null : value;
+  };
+  const axisMin = restoreBound('min', annotationElement?.attrs.autoMin);
+  const axisMax = restoreBound('max', annotationElement?.attrs.autoMax);
+  const axisInterval = bound('majorUnit', valueAxis);
   if (axisInterval !== null && (!Number.isFinite(axisInterval) || axisInterval <= 0)) return;
   if ([axisMin, axisMax].some(value => value !== null && !Number.isFinite(value))) return;
   const result = schema.node('bar_chart', { kind, targetValue, targetLabel, annotations: restoredAnnotations, axisMin, axisMax, axisInterval, categoryAxisTitle: chartTitle(one(area, 'catAx')),
     valueAxisTitle: chartTitle(one(area, 'valAx')) }, title ? [paragraph(title), table] : [table]);
-  return typeof chartLayout(result) === 'string' ? undefined : result;
+  if (typeof chartLayout(result) === 'string') return;
+  if (one(one(area, 'spPr'), 'gradFill', DRAWING_NS) && !restoredAnnotations.some(item => item.kind === 'band')) {
+    onUnmappedGradient();
+  }
+  return result;
 }
 
 /** Only coalesce a tagged table and chart with equivalent data. Keep independent edits. */

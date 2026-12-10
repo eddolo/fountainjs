@@ -177,5 +177,5 @@ export function chartLayout(node: Node, document?: Node) {
   const rangeLabel = fixed ? 'Value range: ' + low + ' to ' + high : '';
   const interval = node.attrs.axisInterval as number | null;
   const ticks = kind === 'pie' ? [] : axisTicks(low, high, interval, interval == null);
-  return { kind, target, references, ticks, rangeLabel, title, categoryHeading, horizontalTitle, verticalTitle, zero, rows: series[0]!.rows, series };
+  return { kind, target, references, ticks, rangeLabel, low, high, title, categoryHeading, horizontalTitle, verticalTitle, zero, rows: series[0]!.rows, series };
 }

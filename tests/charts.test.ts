@@ -732,10 +732,46 @@ it('keeps multiple reference lines and clipped bands apart from editable chart d
     expect(restored.child(0).textContent).toBe('Weekly orders');
     const cells = (table: typeof originalTable) => table.content.map(row => row.content.map(cell => cell.textContent));
     expect(cells(restored.child(1))).toEqual(cells(originalTable));
-    expect(output.report.issues.some(issue => issue.code === 'chart-annotation-projection')).toBe(true);
+    expect(output.report.issues.some(issue => issue.code === 'chart-annotation-projection')).toBe(kind === 'bar' || kind === 'pie');
+    expect(output.report.issues.some(issue => issue.code === 'chart-shaded-range-projection')).toBe(kind !== 'pie');
     const xml = strFromU8(unzipSync(output.bytes)['word/charts/chart1.xml']!);
+    if (kind === 'pie') expect(xml).not.toContain('<a:gradFill>');
+    else {
+      expect(xml).toContain('<a:lin ang="' + (kind === 'bar' ? 0 : 5400000) + '"');
+      expect(xml).toContain('<a:gs pos="' + (kind === 'bar' ? 41667 : 58333) + '">');
+    }
     expect(xml.match(/<a:prstDash val="dash"\/>/g) ?? []).toHaveLength(kind === 'column' || kind === 'line' ? 3 : 0);
   }
+  editor.destroy();
+});
+
+it('restores automatic shaded-chart bounds and retains a bound changed in an external editor', () => {
+  const editor = createEditor({ schema: kit.schema });
+  insertBarChart(editor, 'Orders', [['Monday', 12], ['Tuesday', -4]]);
+  setChartType(editor, 'column');
+  setChartValueRange(editor, null, 16);
+  const annotations: ChartAnnotation[] = [
+    { kind: 'band', from: -6, to: 2, label: 'Review' },
+    { kind: 'band', from: 0, to: 8, label: 'Planning' },
+  ];
+  setChartAnnotations(editor, annotations);
+  const parts = unzipSync(exportDOCX(editor.state.doc).bytes);
+  const file = 'word/charts/chart1.xml';
+  const chart = strFromU8(parts[file]!);
+  expect(chart).toContain('<c:max val="16"/><c:min val="-6"/>');
+  expect(chart).toContain('autoMin="-6"');
+  expect(chart).not.toContain('autoMax=');
+  expect(chart).toContain('<a:gs pos="63636"><a:srgbClr val="CCBDD0"/>');
+  const reopen = () => importDOCX(zipSync(parts), editor.state.schema).document.content.find(node => node.type.name === 'bar_chart')!;
+  expect(reopen().attrs).toMatchObject({ axisMin: null, axisMax: 16, annotations });
+  parts[file] = strToU8(chart.replace('<c:min val="-6"/>', '<c:min val="-8"/>'));
+  expect(reopen().attrs).toMatchObject({ axisMin: -8, axisMax: 16, annotations });
+  parts[file] = strToU8(chart.replace(/<c:extLst>[\s\S]*?<\/c:extLst>/u, ''));
+  const imported = importDOCX(zipSync(parts), editor.state.schema);
+  expect(imported.report.issues).toContainEqual(expect.objectContaining({ code: 'chart-plot-gradient-not-imported', sourcePart: file }));
+  const savedChart = imported.document.content.find(node => node.type.name === 'bar_chart')!;
+  expect(savedChart.attrs).toMatchObject({ axisMin: -6, axisMax: 16, annotations: [] });
+  expect(savedChart.child(1).textContent).toBe('CategoryValueMonday12Tuesday-4');
   editor.destroy();
 });
 

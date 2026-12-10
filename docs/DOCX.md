@@ -176,11 +176,19 @@ Column and line charts with a target export an additional dashed line series. It
 Additional value-axis reference lines use the same native series in column
 and line charts. Each line has a separate worksheet column. Fountain reopens
 constant series using their saved identities and reads edits to their values
-and labels. A shaded range, or a reference line in horizontal bars, appears
-in the Word chart title and is reported as a caption projection. Fountain
-restores its drawing from chart metadata. A pie chart keeps the metadata for
-switching back to a chart with axes. Word or Writer saves may discard custom
-chart metadata.
+and labels. Visible shaded ranges appear as a native plot-area fill behind the
+editable bars, columns or lines. Overlaps and clipping follow the exported
+scale. Range labels and endpoints also appear in the title. With automatic
+bounds, the export sets the visible limits so the fill stays aligned. Fountain
+restores each automatic bound when reopening if its exported value is still
+present, and honors a bound edited in Word. The export report flags that
+changing the limits in Word requires adjusting the fill there.
+
+Horizontal reference lines are listed in the title. A pie chart keeps the
+annotations for switching back to a chart with axes. Fountain restores the
+annotations from chart metadata. In LibreOffice Writer 24.2 a DOCX save kept
+the visible fill and stripped the range metadata. Reimport reports that loss
+when a plot gradient arrives without readable range metadata.
 
 With the charts extension installed, Fountain reopens horizontal bars, vertical columns and
 lines with one or more named series on a shared category axis. Each series occupies its own
