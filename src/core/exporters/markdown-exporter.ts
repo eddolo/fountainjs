@@ -3,7 +3,7 @@ import type { Mark, Node } from '../schema';
 import { fontFamilyCSS } from '../../text-style/values';
 import { MarkdownSourceSnapshot, type MarkdownLineEnding } from '../importers/markdown-importer';
 import { escapeMarkdownEntityOpeners } from '../markdown-entities';
-import { markdownHardBreak } from '../markdown-html';
+import { markdownHardBreak, markdownStrikeBoundary } from '../markdown-html';
 import { HTMLExporter } from './html-exporter';
 import { literalLinkAttributes } from '../link-destination';
 import { TableMap } from '../table-map';
@@ -405,6 +405,10 @@ function schemaHTML(node: Node, context: RenderContext, path: readonly number[])
   return encodeTextNewlines(HTMLExporter.export(node, { document: false }));
 }
 
+function hasStrike(node: Node): boolean {
+  return node.marks.some(mark => mark.type.name === 'strike');
+}
+
 function inline(node: Node, context: RenderContext, path: readonly number[], preserveMarkBoundary = false): string {
   if (node.marks.some(mark => mark.type.name === 'link' && mark.attrs.htmlHref !== undefined)) {
     report(context, 'attribute', 'link', path, 'HTML-source link navigation uses a safe HTML carrier and requires an HTML-enabled Markdown reader with the matching link schema.');
@@ -419,13 +423,14 @@ function inline(node: Node, context: RenderContext, path: readonly number[], pre
     }
   }
   if (node.type.spec.markdown === 'html') return schemaHTML(node, context, path);
-  if (!node.isText && node.type.isInline && node.marks.length) {
+  if (node.type.name === 'hard_break' && (context.inlineHTMLBreaks || hasStrike(node)))
+    return markdownMarks(node, markdownHardBreak, context, path);
+  if (!node.isText && node.type.isInline && node.marks.length)
     return markdownMarks(node, inline(node.withMarks([]), context, path, preserveMarkBoundary), context, path);
-  }
   reportNodeAttributes(node, context, path);
   if (!node.isText) {
     if (node.type.name === 'html_comment') return HTMLExporter.export(node, { document: false });
-    if (node.type.name === 'hard_break') return context.inlineHTMLBreaks ? markdownHardBreak : '  \n';
+    if (node.type.name === 'hard_break') return '  \n';
     if (node.type.name === 'footnote_reference') return `[^${String(node.attrs.id)}]`;
     if (node.type.name === 'inline_math') return `$${String(node.attrs.latex ?? '')}$`;
     if (node.type.name === 'inline_image') {
@@ -495,10 +500,21 @@ function hardBreakMarkRunEnd(content: readonly Node[], start: number): number {
   return containsHardBreak && end - start > 1 ? end : start;
 }
 
+function protectStrikeBoundary(value: string, before: Node | undefined, after: Node | undefined): string {
+  // Delimiters next to word characters need punctuation on both sides of their
+  // boundary when the wrapped syntax begins or ends with punctuation.
+  if (/^~~[\p{P}\p{S}]/u.test(value) && /[^\p{P}\p{S}\s]$/u.test(before?.text ?? '')) value = markdownStrikeBoundary + value;
+  if (/[\p{P}\p{S}]~~$/u.test(value) && /^[^\p{P}\p{S}\s]/u.test(after?.text ?? '')) value += markdownStrikeBoundary;
+  return value;
+}
+
+const encodeWhitespace = (value: string) => Array.from(value, character => `&#${character.charCodeAt(0)};`).join('');
+
 function inlineContent(node: Node, context: RenderContext, path: readonly number[], indexOffset = 0): string {
   const result: string[] = [];
   for (let index = 0; index < node.content.length;) {
     const child = node.content[index]!;
+    const childPath = [...path, indexOffset + index];
     const outer = child.marks[0];
     const writer = outer && markWriter(context, outer);
     if (writer && (child.isText || child.type.name === 'hard_break')) {
@@ -527,37 +543,40 @@ function inlineContent(node: Node, context: RenderContext, path: readonly number
     if (outerLink && linkEnd > index + 1) {
       const inner = node.copy(node.content.slice(index, linkEnd).map(item => item.withMarks(item.marks.slice(1))));
       const value = inlineContent(inner, context, path, indexOffset + index);
-      result.push(markdownMarks(child.withMarks([outerLink]), value, context, [...path, indexOffset + index], true));
+      result.push(markdownMarks(child.withMarks([outerLink]), value, context, childPath, true));
       index = linkEnd;
       continue;
     }
+    const previous = node.content[index - 1];
     const runEnd = hardBreakMarkRunEnd(node.content, index);
     if (runEnd > index) {
-      const value = node.content
-        .slice(index, runEnd)
-        .map((item, offset) => inline(item.withMarks([]), context, [...path, indexOffset + index + offset]))
-        .join('');
-      result.push(markdownMarks(child, value, context, [...path, indexOffset + index]));
+      const strike = hasStrike(child);
+      const value = node.content.slice(index, runEnd).map((item, offset) => {
+        const rendered = inline(item.withMarks([]), context, [...path, indexOffset + index + offset]);
+        if (!strike) return rendered;
+        return item.isText ? rendered.replace(/^\s+|\s+$/gu, encodeWhitespace) : markdownHardBreak;
+      }).join('');
+      const wrapped = markdownMarks(child, value, context, childPath);
+      result.push(strike ? protectStrikeBoundary(wrapped, previous, node.content[runEnd]) : wrapped);
       index = runEnd;
       continue;
     }
+    const next = node.content[index + 1];
     const marked = child.isText && child.marks.some((mark) => DELIMITED_MARKS.has(mark.type.name));
     const preserve = marked && (
       /^\s|\s$/u.test(child.text ?? '')
-      || sharedDelimitedMark(node.content[index - 1], child)
-      || sharedDelimitedMark(child, node.content[index + 1])
+      || sharedDelimitedMark(previous, child)
+      || sharedDelimitedMark(child, next)
       || child.marks.some((mark, markIndex) => child.marks.findIndex((candidate) => candidate.type === mark.type) < markIndex)
     );
-    const previous = node.content[index - 1];
-    const next = node.content[index + 1];
     // Shift+Enter at the end of a block also leaves an editable text position.
     const trailingCaret = !next && previous?.type.name === 'hard_break' && child.isText && child.text === '';
-    let rendered = inline(child, context, [...path, indexOffset + index], preserve || trailingCaret);
-    if (!context.inlineHTMLBreaks && child.type.name === 'hard_break' && previous?.type.name === 'hard_break') rendered = '\\\n';
+    let rendered = inline(child, context, childPath, preserve || trailingCaret);
+    if (hasStrike(child)) rendered = protectStrikeBoundary(rendered, previous, next);
+    if (child.type.name === 'hard_break' && rendered === '  \n' && previous?.type.name === 'hard_break') rendered = '\\\n';
     if (child.isText && !child.marks.length) {
       // A literal bang immediately before a link label would turn the link into an image.
       if (next?.marks[0]?.type.name === 'link') rendered = rendered.replace(/!$/u, '\\!');
-      const encodeWhitespace = (value: string) => Array.from(value, character => `&#${character.charCodeAt(0)};`).join('');
       if (!previous || previous.type.name === 'hard_break') rendered = rendered
         .replace(/^[\t ]+/u, encodeWhitespace)
         .replace(/^([#+=-]|\$(?=\$))/u, '\\$1')

@@ -692,7 +692,8 @@ const limits = Object.freeze({
   // EPUB cover interchange measures 1,975,881 ESM bytes across all entries.
   // Word bookmark interchange measures 1,978,967 ESM bytes across all entries.
   // Canonical Markdown reopen and table alignment measure 1,979,846 ESM bytes.
-  'all ESM runtime code': 1933.75 * kibibyte,
+  // Shared GFM strike delimiters and lossless Markdown export measure 1,980,203 ESM bytes.
+  'all ESM runtime code': 1934 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -891,7 +892,8 @@ const limits = Object.freeze({
   // EPUB cover interchange measures 1,734,931 CommonJS bytes across all entries.
   // Word bookmark interchange measures 1,737,332 CommonJS bytes across all entries.
   // Canonical Markdown reopen and table alignment measure 1,738,056 CommonJS bytes.
-  'all CommonJS runtime code': 1697.5 * kibibyte,
+  // Shared GFM strike delimiters and lossless Markdown export measure 1,738,426 CommonJS bytes.
+  'all CommonJS runtime code': 1697.75 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

@@ -1,0 +1,125 @@
+{
+  "reference": "cmarkgfm 2025.10.22, GFM extensions enabled",
+  "cases": [
+    {
+      "markdown": "~~Hi~~ Hello, ~there~ world!",
+      "html": "<p><del>Hi</del> Hello, <del>there</del> world!</p>\n"
+    },
+    {
+      "markdown": "This ~~has a\n\nnew paragraph~~.",
+      "html": "<p>This ~~has a</p>\n<p>new paragraph~~.</p>\n"
+    },
+    {
+      "markdown": "This will ~~~not~~~ strike.",
+      "html": "<p>This will ~~~not~~~ strike.</p>\n"
+    },
+    {
+      "markdown": "~~ leading~~ and ~~trailing ~~",
+      "html": "<p>~~ leading~~ and ~~trailing ~~</p>\n"
+    },
+    {
+      "markdown": "~~ a ~~ then ~~b~~",
+      "html": "<p>~~ a ~~ then <del>b</del></p>\n"
+    },
+    {
+      "markdown": "~~\u00a0a~~",
+      "html": "<p>~~\u00a0a~~</p>\n"
+    },
+    {
+      "markdown": "x~y~z",
+      "html": "<p>x<del>y</del>z</p>\n"
+    },
+    {
+      "markdown": "a~~.~~b",
+      "html": "<p>a~~.~~b</p>\n"
+    },
+    {
+      "markdown": "a ~~.~~ b",
+      "html": "<p>a <del>.</del> b</p>\n"
+    },
+    {
+      "markdown": "*one ~~two* three~~",
+      "html": "<p><em>one ~~two</em> three~~</p>\n"
+    },
+    {
+      "markdown": "~~one *two~~ three*",
+      "html": "<p><del>one *two</del> three*</p>\n"
+    },
+    {
+      "markdown": "_one ~two_ three~",
+      "html": "<p><em>one ~two</em> three~</p>\n"
+    },
+    {
+      "markdown": "~one _two~ three_",
+      "html": "<p><del>one _two</del> three_</p>\n"
+    },
+    {
+      "markdown": "~~one **two** three~~",
+      "html": "<p><del>one <strong>two</strong> three</del></p>\n"
+    },
+    {
+      "markdown": "**one ~~two~~ three**",
+      "html": "<p><strong>one <del>two</del> three</strong></p>\n"
+    },
+    {
+      "markdown": "~~one ~two~ three~~",
+      "html": "<p><del>one <del>two</del> three</del></p>\n"
+    },
+    {
+      "markdown": "~one ~~two~~ three~",
+      "html": "<p><del>one <del>two</del> three</del></p>\n"
+    },
+    {
+      "markdown": "~~outer ~inner~~ final~",
+      "html": "<p>~~outer ~inner~~ final~</p>\n"
+    },
+    {
+      "markdown": "~outer ~~inner~ final~~",
+      "html": "<p>~outer ~~inner~ final~~</p>\n"
+    },
+    {
+      "markdown": "~~a~ then ~~b~~",
+      "html": "<p>~~a~ then <del>b</del></p>\n"
+    },
+    {
+      "markdown": "~word~~~~tail~",
+      "html": "<p><del>word~~~~tail</del></p>\n"
+    },
+    {
+      "markdown": "~~x\\~y~~",
+      "html": "<p><del>x~y</del></p>\n"
+    },
+    {
+      "markdown": "~~\\~what\\~~~",
+      "html": "<p><del>~what~</del></p>\n"
+    },
+    {
+      "markdown": "\\~~~Edit~~",
+      "html": "<p>~<del>Edit</del></p>\n"
+    },
+    {
+      "markdown": "~~first  \nsecond~~",
+      "html": "<p><del>first<br />\nsecond</del></p>\n"
+    },
+    {
+      "markdown": "~~one `~` two~~",
+      "html": "<p><del>one <code>~</code> two</del></p>\n"
+    },
+    {
+      "markdown": "~~[one *two*](https://example.com) three~~",
+      "html": "<p><del><a href=\"https://example.com\">one <em>two</em></a> three</del></p>\n"
+    },
+    {
+      "markdown": "[one ~~two~~](https://example.com)",
+      "html": "<p><a href=\"https://example.com\">one <del>two</del></a></p>\n"
+    },
+    {
+      "markdown": "~~[one~](https://example.com) two~~",
+      "html": "<p><del><a href=\"https://example.com\">one~</a> two</del></p>\n"
+    },
+    {
+      "markdown": "~~normal~~, ~~second~~",
+      "html": "<p><del>normal</del>, <del>second</del></p>\n"
+    }
+  ]
+}

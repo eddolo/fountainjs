@@ -8,6 +8,7 @@ export interface MarkdownHTMLBlock {
 const BLOCK_TAGS = new Set(('address article aside base basefont blockquote body caption center col colgroup dd details dialog dir div dl dt fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link main menu menuitem nav noframes ol optgroup option p param search section summary table tbody td tfoot th thead title tr track ul').split(' '));
 
 // Used where a physical Markdown newline would split a block or be discarded.
+export const markdownStrikeBoundary = '<!--fountain-strike-boundary-->';
 export const markdownHardBreak = '<br data-fountain-hard-break>';
 
 // CommonMark HTML whitespace is ASCII space/tab plus at most one line ending

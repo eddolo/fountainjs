@@ -11,7 +11,7 @@ import { unicodeCaseFold } from '../unicode-case-fold';
 import { texMathBlock, texMathStart, texMathCloses, texTableBlock, texTableStart } from '../markdown-tex';
 import { projectTeXTableSource } from '../tex-table';
 import { markMarkdownCaretContainer } from '../editing-provenance';
-import { markdownHardBreak, markdownHTMLBlock, markdownHTMLBlockEnd, markdownEmptyParagraph, markdownHTMLTokenEnd as inlineHTMLTokenEnd, type MarkdownHTMLBlock } from '../markdown-html';
+import { markdownHardBreak, markdownStrikeBoundary, markdownHTMLBlock, markdownHTMLBlockEnd, markdownEmptyParagraph, markdownHTMLTokenEnd as inlineHTMLTokenEnd, type MarkdownHTMLBlock } from '../markdown-html';
 
 const MAX_MARKDOWN_SOURCE_BLOCKS = 10_000;
 const MAX_MARKDOWN_REFERENCE_LINES = 32;
@@ -964,7 +964,6 @@ function matchingDelimiter(
   value: string,
   start: number,
   delimiter: string,
-  exactRun = false,
   references?: References,
 ): number {
   for (let index = start; index <= value.length - delimiter.length; index++) {
@@ -977,9 +976,7 @@ function matchingDelimiter(
         if (linkEnd > index) { index = linkEnd - 1; continue; }
       }
     }
-    if (value.startsWith(delimiter, index)
-      && (!exactRun || ((value[index - 1] !== delimiter[0] || isEscapedMarkdownCharacter(value, index - 1))
-        && value[index + delimiter.length] !== delimiter[0]))) return index;
+    if (value.startsWith(delimiter, index)) return index;
   }
   return -1;
 }
@@ -990,7 +987,9 @@ function isEscapedMarkdownCharacter(value: string, index: number): boolean {
   return slashes % 2 === 1;
 }
 
-function emphasisFlanking(value: string, start: number, length: number, marker: '*' | '_') {
+type EmphasisMarker = '*' | '_' | '~';
+
+function emphasisFlanking(value: string, start: number, length: number, marker: EmphasisMarker) {
   const before = Array.from(value.slice(Math.max(0, start - 2), start)).at(-1) ?? ' ';
   const after = String.fromCodePoint(value.codePointAt(start + length) ?? 32);
   const beforeWhitespace = UNICODE_WHITESPACE.test(before);
@@ -1013,12 +1012,11 @@ function opaqueInlineEnd(value: string, start: number): number {
       : -1;
 }
 
-// Resolve CommonMark delimiter runs against native Fountain nodes. The existing
-// lexer owns opaque tokens and extension syntax; no reference AST is introduced.
+// Resolve emphasis and GFM strikethrough in one stack so their spans cannot cross.
 interface EmphasisDelimiter {
   node: Node;
   index: number;
-  marker: '*' | '_';
+  marker: EmphasisMarker;
   count: number;
   remaining: number;
   flanking: number;
@@ -1065,21 +1063,26 @@ function resolveEmphasisDelimiters(
         break;
       }
       const open = delimiters[openIndex];
-      const consumed = open.remaining >= 2 && close.remaining >= 2 ? 2 : 1;
-      const type = schema.marks[consumed === 2 ? 'strong' : 'em'];
-      open.remaining -= consumed;
-      close.remaining -= consumed;
-      close.left += consumed;
-      spans.push({ start: open.index, end: close.index,
-        mark: type?.create(), literal: type ? '' : open.marker.repeat(consumed) });
+      const strike = close.marker === '~';
+      // Unequal tilde runs cancel each other as delimiter candidates but stay literal.
+      const consumed = strike ? (open.count === close.count ? open.count : 0)
+        : open.remaining >= 2 && close.remaining >= 2 ? 2 : 1;
+      if (consumed) {
+        const type = schema.marks[strike ? 'strike' : consumed === 2 ? 'strong' : 'em'];
+        open.remaining -= consumed;
+        close.remaining -= consumed;
+        close.left += consumed;
+        spans.push({ start: open.index, end: close.index,
+          mark: type?.create(), literal: type ? '' : open.marker.repeat(consumed) });
+      }
       let nested = open.next;
       while (nested >= 0 && nested !== closeIndex) {
         const next = delimiters[nested].next;
         remove(nested);
         nested = next;
       }
-      if (!open.remaining) remove(openIndex);
-      if (!close.remaining) remove(closeIndex);
+      if (strike || !open.remaining) remove(openIndex);
+      if (strike || !close.remaining) remove(closeIndex);
     }
   }
   // Outer marks precede inner marks, including repeated emphasis depth. Matches
@@ -1354,7 +1357,7 @@ function generatedStyledNodes(
       const hasRequiredAttributes = tag !== 'a' || /\shref\s*=/iu.test(token);
       let next = current;
       if (type && hasRequiredAttributes && (
-        tag === 'em' || tag === 'strong' || !current.some((mark) => mark.type === type)
+        tag === 'em' || tag === 'strong' || tag === 's' || !current.some((mark) => mark.type === type)
       )) {
         try {
           const visibleHref = generatedAttribute(token, 'href');
@@ -1637,6 +1640,10 @@ function inline(
       continue;
     }
     if (text[index] === '<') {
+      if (text.startsWith(markdownStrikeBoundary, index)) {
+        index += markdownStrikeBoundary.length;
+        continue;
+      }
       if (schema.nodes.hard_break && text.startsWith(markdownHardBreak, index)) {
         flush();
         result.push(schema.node('hard_break', {}, [], undefined, inheritedMarks));
@@ -1747,49 +1754,38 @@ function inline(
         continue;
       }
     }
-    let handled = false;
-    const marker = text[index] === '*' || text[index] === '_'
-      ? text[index] as '*' | '_'
-      : null;
-    if (marker && (text[index - 1] !== marker || isEscapedMarkdownCharacter(text, index - 1))) {
+    const marker = text[index];
+    if ((marker === '*' || marker === '_' || marker === '~')
+      && (text[index - 1] !== marker || isEscapedMarkdownCharacter(text, index - 1))) {
       let openingEnd = index;
       while (text[openingEnd] === marker) openingEnd++;
       const count = openingEnd - index;
-      const flanking = emphasisFlanking(text, index, count, marker);
-      flush();
-      const node = schema.text(marker.repeat(count), inheritedMarks);
-      result.push(node);
-      emphasisDelimiters.push({
-        node, index: result.length - 1, marker, count, remaining: count, flanking, alive: true,
-        left: 0, previous: -1, next: -1,
-      });
+      if (marker === '~' && (count > 2 || !schema.marks.strike)) plain += text.slice(index, openingEnd);
+      else {
+        const flanking = emphasisFlanking(text, index, count, marker);
+        flush();
+        const node = schema.text(marker.repeat(count), inheritedMarks);
+        result.push(node);
+        emphasisDelimiters.push({
+          node, index: result.length - 1, marker, count, remaining: count, flanking, alive: true,
+          left: 0, previous: -1, next: -1,
+        });
+      }
       index = openingEnd;
       continue;
     }
 
-    const delimiters: readonly [string, readonly string[]][] = [
-      ['~~', ['strike']],
-      ['~', ['strike']],
-      ['==', ['highlight']],
-    ];
-    for (const [delimiter, markNames] of delimiters) {
-      if (!text.startsWith(delimiter, index)) continue;
-      const exactRun = delimiter[0] === '~';
-      if (exactRun && ((text[index - 1] === '~' && !isEscapedMarkdownCharacter(text, index - 1))
-        || text[index + delimiter.length] === '~')) continue;
-      const end = matchingDelimiter(text, index + delimiter.length, delimiter, exactRun, references);
-      const types = markNames.map((markName) => schema.marks[markName]);
-      if (end <= index + delimiter.length || types.some((type) => !type)) continue;
-      flush();
-      result.push(...inline(text.slice(index + delimiter.length, end), schema, references, [
-        ...inheritedMarks,
-        ...types.map((type) => type.create()),
-      ], htmlTokens, options, softBreaks));
-      index = end + delimiter.length;
-      handled = true;
-      break;
+    if (schema.marks.highlight && text.startsWith('==', index)) {
+      const start = index + 2;
+      const end = matchingDelimiter(text, start, '==', references);
+      if (end > start) {
+        flush();
+        result.push(...inline(text.slice(start, end), schema, references,
+          [...inheritedMarks, schema.marks.highlight.create()], htmlTokens, options, softBreaks));
+        index = end + 2;
+        continue;
+      }
     }
-    if (handled) continue;
     if (text[index] === '`' && schema.marks.code) {
       const codeSpan = codeSpanToken(text, index);
       if (codeSpan?.text) {

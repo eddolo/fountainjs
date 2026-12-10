@@ -1793,7 +1793,7 @@ conformance. Important remaining work includes:
 - all HTML block/inline precedence and safe unknown-HTML policy;
 - HTML-comment/list interactions;
 - raw-HTML interactions with links, emphasis, escapes, and line breaks;
-- additional strikethrough delimiter-stack cases;
+- full coverage of GFM delimiter combinations outside the targeted reference cases below;
 - configurable handling for CommonMark's arbitrary URI schemes without
   weakening Fountain's default safe-URL policy;
 - promotion of the remaining explicitly classified oracle cases as their
@@ -2047,6 +2047,16 @@ round trips and targeted boundary cases. Ten checked-in GitHub Markdown API
 responses provide a GFM semantic reference (`github-escape-interactions-v1.json`),
 compared through Fountain's server HTML importer rather than literal foreign-AST
 equality. This is a targeted GFM check, not a full GFM/CommonMark certification.
+
+
+Strikethrough shares the inline delimiter stack with emphasis. Tilde runs
+must flank their content, stop at paragraph boundaries, and match in length
+to strike text. Unequal runs stay literal. The checked-in
+`gfm-strikethrough-v1.json` cases use cmark-gfm as a semantic reference.
+The tests also verify exact source retention and canonical reopening for LF
+and CRLF. Fountain uses its inline HTML carriers when ordinary tildes cannot
+preserve author-applied strike on punctuation, marked line breaks, or inline
+objects in surrounding prose.
 
 ## Security and collaboration
 

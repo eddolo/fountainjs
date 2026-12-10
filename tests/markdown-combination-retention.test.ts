@@ -1,11 +1,55 @@
 import { describe, expect, it } from 'vitest';
-import { CoreExtension, Schema, composeExtensions, MarkdownExporter, MarkdownImporter } from '../src';
+import { CoreExtension, Schema, composeExtensions, HTMLExporter, MarkdownExporter, MarkdownImporter } from '../src';
 import { ServerHTMLImporter } from '../src/html/server';
 import githubEscapes from './fixtures/markdown/github-escape-interactions-v1.json';
+import gfmStrikethrough from './fixtures/markdown/gfm-strikethrough-v1.json';
 
 const schema = new Schema(composeExtensions([CoreExtension]).schema);
 
 describe('Markdown content/format/container combinations', () => {
+  it.each(gfmStrikethrough.cases)('matches GFM strikethrough and reopens canonically: $markdown', ({ markdown, html }) => {
+    // A line ending after cmark's rendered <br> adds no visible whitespace.
+    const expected = ServerHTMLImporter.parse(html.replace(/(<br\s*\/?>)\n/gu, '$1'), schema);
+    for (const source of [markdown, markdown.replace(/\n/g, '\r\n')]) {
+      const parsed = MarkdownImporter.parseWithSource(source, schema);
+      const semantic = ServerHTMLImporter.parse(HTMLExporter.export(parsed.document, { document: false }), schema);
+      expect(semantic.toJSON()).toEqual(expected.toJSON());
+      const original = MarkdownExporter.exportWithSource(parsed.document, parsed.source);
+      expect(original.markdown).toBe(source);
+      const output = MarkdownExporter.exportWithReport(parsed.document);
+      expect(output.losses).toEqual([]);
+      expect(MarkdownImporter.parse(output.markdown, schema).toJSON(), output.markdown)
+        .toEqual(parsed.document.toJSON());
+    }
+  });
+
+  it('round-trips authored strike across punctuation, whitespace and hard breaks', () => {
+    const strike = schema.mark('strike');
+    const struck = (value: string) => schema.text(value, [strike]);
+    const plain = (value: string) => schema.text(value);
+    const line = () => schema.node('hard_break').withMarks([strike]);
+    for (const content of [
+      [plain('A'), struck('.'), plain('B')],
+      [plain('A'), struck('!yes'), plain('B')],
+      [plain('A'), struck('yes!'), plain('B')],
+      [plain('A'), struck(' first '), plain('B')],
+      [plain('A'), struck('😄'), plain('B')],
+      [plain('A'), schema.text('code', [strike, schema.mark('code')]), plain('B')],
+      [plain('A'), schema.text('em', [strike, schema.mark('em')]), plain('B')],
+      [plain('A'), line(), plain('B')],
+      [plain('A'), schema.node('inline_image', { src: 'https://example.com/image.png', alt: 'Example' }).withMarks([strike]), plain('B')],
+      [struck('First'), line(), struck('second')],
+      [plain('A'), struck(' leading '), line(), struck(' trailing '), plain('B')],
+      [plain('Before'), line(), struck('first'), plain(' after')],
+      [plain('Before '), struck('first'), line(), plain('after')],
+    ]) {
+      const doc = schema.node('doc', {}, [schema.node('paragraph', {}, content)]);
+      const output = MarkdownExporter.exportWithReport(doc);
+      expect(output.losses, output.markdown).toEqual([]);
+      expect(MarkdownImporter.parse(output.markdown, schema).toJSON(), output.markdown).toEqual(doc.toJSON());
+    }
+  });
+
   it.each(githubEscapes.cases)('matches captured GitHub content and structure: $markdown', ({ markdown, html }) => {
     // Both paths project into Fountain's schema. GitHub's accessibility wrapper,
     // role and code class are presentation metadata, not document semantics.
