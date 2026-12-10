@@ -1,3 +1,5 @@
+import { encodeBase64 } from './base64';
+
 /** Identify a raster format by its byte signature. */
 export function rasterType(bytes: Uint8Array) {
   if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
@@ -13,7 +15,7 @@ export function rasterType(bytes: Uint8Array) {
 export function rasterDataURL(bytes: Uint8Array, mime: string): string {
   let source = `data:${mime};base64,`;
   for (let offset = 0; offset < bytes.length; offset += 24_576) {
-    source += btoa(String.fromCharCode(...bytes.subarray(offset, offset + 24_576)));
+    source += encodeBase64(bytes.subarray(offset, offset + 24_576));
   }
   return source;
 }
