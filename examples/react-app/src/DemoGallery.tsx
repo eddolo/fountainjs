@@ -17,7 +17,13 @@ function DemoGallery() {
       <section className="workflow-discovery" aria-label="Real-world workflow demos"><div><h2>FountainJS in real products</h2><p>Compare saved issues and wikis in GitLab, HTML fields in Directus, and collaborative documents in Outline.</p></div><div className="workflow-discovery-actions"><a href="./gitlab.html">Explore the GitLab integration ↗</a><a href="./workflows.html">Explore product workflows ↗</a></div></section>
 
       <section className="demos-hero">
-        <div className="workflow-discovery"><div><h2>Try your own documents.</h2><p>Import files locally, inspect conversion warnings, edit and reopen an export.</p></div><a href="./conversion-lab.html">Open the conversion lab ↗</a></div>
+        <div className="workflow-discovery">
+          <div><h2>Try your own documents.</h2><p>Test document conversion or open a PDF to sign, annotate and fill forms on its original pages.</p></div>
+          <div className="workflow-discovery-actions">
+            <a href="./conversion-lab.html">Open the conversion lab ↗</a>
+            <a href="./pdf-workspace.html">Open PDF Workspace ↗</a>
+          </div>
+        </div>
         <p>TEN WORKING INTEGRATIONS</p>
         <h1>Different products.<br />Different stacks.<br /><em>One document core.</em></h1>
         <div className="demos-hero__foot"><span>Every card opens a dedicated interactive page built in this repository.</span><a href="#gallery">Explore all ten ↓</a></div>

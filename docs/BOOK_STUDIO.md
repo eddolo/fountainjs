@@ -37,11 +37,13 @@ To work without a connection, open **Library → Make Studio available offline**
 
 **Save project file** downloads an editable `.fbook` with the manuscript, its metadata and its embedded illustrations. Opening it creates a separate local copy and keeps the book's publication identifier. Use the file to move between devices, browser profiles or the hosted and local versions. Large illustrated backups can take longer to open and need enough device memory. You can cancel while Studio reads the file. Clearing the site's storage removes browser drafts. Linked online resources still need their original hosts.
 
+When a newer offline copy finishes downloading, it takes over after you close all Book Studio tabs. An open manuscript can keep using the editor and exporters it started with.
+
+## Work with PDFs
+
 Drop a PDF on Studio or choose it with the file picker. Select **Open in PDF Workspace** to open the selected file in a separate browser tab and keep the manuscript and its undo history. **Open PDF** in the header opens the workspace's own file picker page.
 
 Use **Draw signature**, **Add text**, or **Highlight** on the original pages. **Add image** places a scanned signature or stamp. Drag the image to position it and use its handles to resize it. Image annotations require browser support for canvas in a web worker. Fill existing AcroForm fields in **Read** mode. **Download PDF** saves a new copy with those annotations and field values. The original page text and graphics stay in place. Signatures added here are visual marks. PDFs with certificate signatures or editing restrictions open in read-only mode. PDF Workspace handles files locally.
-
-When a newer offline copy finishes downloading, it takes over after you close all Book Studio tabs. An open manuscript can keep using the editor and exporters it started with.
 
 ## Run locally
 

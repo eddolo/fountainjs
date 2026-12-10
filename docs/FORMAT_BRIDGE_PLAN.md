@@ -467,10 +467,17 @@ documents, and advanced Writer layout and revisions remain open.
 The Conversion Lab also bridges supported [Word range and point comments](DOCX.md#review-comments)
 and [pending text revisions](DOCX.md#tracked-text-edits) between DOCX and ODT.
 
-Distinguish full TeX documents from equation blocks, PDF export from PDF structural
-import, and stored chart images from editable chart objects. Source and destination
-capabilities differ: never imply a destination acquired a behaviour it cannot
-represent. Make the supported conversion policy and any fallback explicit.
+The [PDF Workspace](BOOK_STUDIO.md#work-with-pdfs) opens the original fixed-layout
+pages and saves supported annotations and form values to a separate PDF copy.
+Check a modified copy in an independent PDF renderer. Page geometry and unedited
+content should match the source, with visible differences confined to the marks
+or fields that changed. Text already drawn on the page stays fixed. Reconstructing
+that text as editable content and applying certificate signatures require separate
+capabilities and their own verification.
+
+Distinguish full TeX documents from equation blocks and stored chart images from
+editable chart objects. Make the supported conversion policy and any fallback
+explicit.
 
 All new intake must retain resource limits, local/private processing by default,
 safe asset handling and inert untrusted content. No automatic macro/code execution,
