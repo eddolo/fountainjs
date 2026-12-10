@@ -15,7 +15,9 @@ interface SourceRange {
   from: number;
   to: number;
 }
-type RangeEdit = SourceRange & ({ insert: string } | { tags: readonly EmphasisTag[] });
+type SourcePiece = string | readonly [from: number, to: number];
+interface StyledRun { tags: readonly EmphasisTag[]; pieces: readonly SourcePiece[] }
+type RangeEdit = SourceRange & ({ insert: string } | { tags: readonly EmphasisTag[] } | { runs: readonly StyledRun[] });
 interface Patch { path: string; from: number; to: number; insert: string }
 
 function same(left: unknown, right: unknown): boolean {
@@ -59,18 +61,38 @@ function range(before: string, from: number, to: number): SourceRange {
     : { lookup: before, from, to };
 }
 
-function replaceText(before: string, after: string): RangeEdit {
+function textChange(before: string, after: string) {
   const a = Array.from(before), b = Array.from(after);
   let prefix = 0, suffix = 0;
   while (prefix < Math.min(a.length, b.length) && a[prefix] === b[prefix]) prefix++;
   while (suffix < Math.min(a.length, b.length) - prefix && a[a.length - 1 - suffix] === b[b.length - 1 - suffix]) suffix++;
   const from = a.slice(0, prefix).join('').length;
-  const to = before.length - a.slice(a.length - suffix).join('').length;
-  const insert = b.slice(prefix, b.length - suffix).join('');
-  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\uD800-\uDFFF\uFFFE\uFFFF]/u.test(insert)) {
+  const tail = a.slice(a.length - suffix).join('').length;
+  return { from, to: before.length - tail, updatedTo: after.length - tail };
+}
+
+function escapeText(text: string) {
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\uD800-\uDFFF\uFFFE\uFFFF]/u.test(text)) {
     throw Error('A text edit cannot be written to the original XHTML.');
   }
-  return { ...range(before, from, to), insert: insert.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;') };
+  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
+
+function replaceText(before: string, after: string): RangeEdit {
+  const { from, to, updatedTo } = textChange(before, after);
+  return { ...range(before, from, to), insert: escapeText(after.slice(from, updatedTo)) };
+}
+
+function addedEmphasis(before: NodeJSON, after: NodeJSON): EmphasisTag[] | undefined {
+  const previous = before.marks ?? [], current = after.marks ?? [];
+  const additions = current.slice(previous.length);
+  if (!same(before.attrs, after.attrs) || !same(previous, current.slice(0, previous.length))
+    || additions.some(mark => mark.attrs !== undefined || mark.type !== 'strong' && mark.type !== 'em')) return;
+  return additions.map(mark => mark.type as EmphasisTag);
+}
+
+function wrapEmphasis(text: string, tags: readonly EmphasisTag[]) {
+  return tags.reduceRight((inner, tag) => `<${tag}>${inner}</${tag}>`, text);
 }
 
 function childGroups(children: readonly NodeJSON[]) {
@@ -91,29 +113,17 @@ function addEdit(edits: RangeEdit[], edit: RangeEdit) {
   edits.push(edit);
 }
 
-function compareRuns(before: NodeJSON[], after: NodeJSON[], edits: RangeEdit[]): boolean {
-  if (before.map(node => node.text).join('') !== after.map(node => node.text).join('')) {
-    return before.length === after.length && before.every((oldNode, index) => {
-      const { text: oldText, ...oldProps } = oldNode;
-      const { text: newText, ...newProps } = after[index];
-      if (!same(oldProps, newProps)) return false;
-      if (oldText !== newText) addEdit(edits, replaceText(oldText!, newText!));
-      return true;
-    });
-  }
+const runText = (runs: readonly NodeJSON[]) => runs.map(node => node.text).join('');
+
+function compareEmphasis(before: NodeJSON[], after: NodeJSON[], edits: RangeEdit[]): boolean {
   let oldIndex = 0, newIndex = 0, from = 0, newFrom = 0;
   while (oldIndex < before.length && newIndex < after.length) {
     const oldRun = before[oldIndex], newRun = after[newIndex];
     const length = Math.min(oldRun.text!.length - from, newRun.text!.length - newFrom);
     if (length > 0) {
-      const previous = oldRun.marks ?? [], current = newRun.marks ?? [];
-      const additions = current.slice(previous.length);
-      if (!same(oldRun.attrs, newRun.attrs) || !same(previous, current.slice(0, previous.length))
-        || additions.some(mark => mark.attrs !== undefined || mark.type !== 'strong' && mark.type !== 'em')) return false;
-      if (additions.length) {
-        const tags = additions.map(mark => mark.type as EmphasisTag);
-        addEdit(edits, { ...range(oldRun.text!, from, from + length), tags });
-      }
+      const tags = addedEmphasis(oldRun, newRun);
+      if (!tags) return false;
+      if (tags.length) addEdit(edits, { ...range(oldRun.text!, from, from + length), tags });
     }
     from += length;
     newFrom += length;
@@ -121,6 +131,77 @@ function compareRuns(before: NodeJSON[], after: NodeJSON[], edits: RangeEdit[]):
     if (newFrom === newRun.text!.length) { newIndex++; newFrom = 0; }
   }
   return true;
+}
+
+function compareEditedRun(before: NodeJSON, after: NodeJSON[], edits: RangeEdit[]) {
+  const original = before.text!, updated = runText(after);
+  if (original === updated) return compareEmphasis([before], after, edits);
+  const { from, to, updatedTo } = textChange(original, updated);
+  const shift = to - updatedTo;
+  const runs: StyledRun[] = [];
+  let start = 0;
+  for (const node of after) {
+    const tags = addedEmphasis(before, node);
+    if (!tags) return false;
+    const end = start + node.text!.length;
+    const pieces: SourcePiece[] = [];
+    if (start < from) pieces.push([start, Math.min(end, from)]);
+    const insertStart = Math.max(start, from), insertEnd = Math.min(end, updatedTo);
+    if (insertStart < insertEnd) pieces.push(escapeText(updated.slice(insertStart, insertEnd)));
+    if (end > updatedTo) pieces.push([Math.max(start, updatedTo) + shift, end + shift]);
+    runs.push({ tags, pieces });
+    start = end;
+  }
+  // Preserve the original spelling of unchanged entities even inside the new markup.
+  addEdit(edits, { ...range(original, 0, original.length), runs });
+  return true;
+}
+
+function compareRuns(before: NodeJSON[], after: NodeJSON[], edits: RangeEdit[]): boolean {
+  const original = runText(before), updated = runText(after);
+  if (original === updated) return compareEmphasis(before, after, edits);
+  if (before.length === after.length && before.every((node, index) => {
+    const { text: _before, ...oldProps } = node;
+    const { text: _after, ...newProps } = after[index];
+    return same(oldProps, newProps);
+  })) {
+    before.forEach((node, index) => {
+      if (node.text !== after[index].text) addEdit(edits, replaceText(node.text!, after[index].text!));
+    });
+    return true;
+  }
+
+  // Preserve the original style boundaries when the change belongs to one
+  // source run. At a shared boundary, prefer keeping the existing emphasis.
+  const { from, to } = textChange(original, updated);
+  let start = 0;
+  const candidates = before.flatMap((node, index) => {
+    const end = start + node.text!.length;
+    const contains = from >= start && to <= end;
+    start = end;
+    return contains ? [{ index, marks: node.marks?.length ?? 0 }] : [];
+  });
+  candidates.sort((left, right) => right.marks - left.marks);
+  return candidates.some(({ index: changedIndex }) => {
+    const trial: RangeEdit[] = [];
+    let index = 0, offset = 0;
+    const matched = before.every((node, oldIndex) => {
+      let remaining = node.text!.length + (oldIndex === changedIndex ? updated.length - original.length : 0);
+      const segments: NodeJSON[] = [];
+      while (remaining > 0 && index < after.length) {
+        const current = after[index], text = current.text!;
+        const count = Math.min(remaining, text.length - offset);
+        if (count) segments.push({ ...current, text: text.slice(offset, offset + count) });
+        offset += count;
+        remaining -= count;
+        if (offset === text.length) { index++; offset = 0; }
+      }
+      return remaining === 0 && compareEditedRun(node, segments, trial);
+    });
+    if (!matched) return false;
+    trial.forEach(edit => addEdit(edits, edit));
+    return true;
+  });
 }
 
 function collect(before: NodeJSON, after: NodeJSON, edits: RangeEdit[]): boolean {
@@ -163,19 +244,34 @@ function findPatches(chapters: ReadonlyMap<string, string>, edits: readonly Rang
       if ('value' in node && node.sourceCodeLocation) {
         const text = collapse(node.value);
         const { startOffset, endOffset } = node.sourceCodeLocation;
+        let raw: ReturnType<typeof sourceText> | undefined;
         for (const [index, edit] of edits.entries()) {
           const start = text.indexOf(edit.lookup);
           if (start < 0 || found[index].length > 1) continue;
           if (text.indexOf(edit.lookup, start + 1) >= 0) throw Error('A text edit occurs more than once in the original XHTML.');
-          const raw = sourceText(source.slice(startOffset, endOffset));
-          if (raw.text !== text) continue;
-          const from = raw.offsets[start + edit.from], to = raw.offsets[start + edit.to];
+          const { text: normalized, offsets } = (raw ??= sourceText(source.slice(startOffset, endOffset)));
+          if (normalized !== text) continue;
+          const from = offsets[start + edit.from], to = offsets[start + edit.to];
           if (from === undefined || to === undefined) continue;
           const startXML = startOffset + from, endXML = startOffset + to;
-          const existing = source.slice(startXML, endXML);
-          const insert = 'tags' in edit
-            ? edit.tags.reduceRight((inner, tag) => `<${tag}>${inner}</${tag}>`, existing)
-            : edit.insert;
+          let insert: string;
+          if ('runs' in edit) {
+            const groups = edit.runs.map(run => {
+              const pieces = run.pieces.map(piece => {
+                if (typeof piece === 'string') return piece;
+                const first = offsets[start + edit.from + piece[0]];
+                const last = offsets[start + edit.from + piece[1]];
+                if (first !== undefined && last !== undefined) {
+                  return source.slice(startOffset + first, startOffset + last);
+                }
+              });
+              if (!pieces.includes(undefined)) return wrapEmphasis(pieces.join(''), run.tags);
+            });
+            if (groups.includes(undefined)) continue;
+            insert = groups.join('');
+          } else {
+            insert = 'tags' in edit ? wrapEmphasis(source.slice(startXML, endXML), edit.tags) : edit.insert;
+          }
           found[index].push({ path, from: startXML, to: endXML, insert });
         }
       }

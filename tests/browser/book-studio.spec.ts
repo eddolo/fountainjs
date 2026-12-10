@@ -86,6 +86,25 @@ test('saves a text edit and added emphasis in the original EPUB and retains ever
   await page.keyboard.press('End');
   await page.keyboard.insertText(' Review <twice>.');
   await expect(paragraph).toHaveText('Hold the "original" sample & log. Review <twice>.');
+  await paragraph.evaluate(element => {
+    const phrase = 'Review <twice>.';
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    const selection = getSelection()!;
+    element.closest<HTMLElement>('[contenteditable]')?.focus();
+    while (walker.nextNode()) {
+      const offset = walker.currentNode.textContent!.indexOf(phrase);
+      if (offset < 0) continue;
+      const selected = document.createRange();
+      selected.setStart(walker.currentNode, offset);
+      selected.setEnd(walker.currentNode, offset + phrase.length);
+      selection.removeAllRanges();
+      selection.addRange(selected);
+      return;
+    }
+    throw Error('The inserted phrase could not be selected.');
+  });
+  await page.getByRole('button', { name: 'Bold', exact: true }).click();
+  await expect(paragraph.locator('strong')).toHaveText('Review <twice>.');
   const emphasis = manuscript.locator('strong').filter({ hasText: 'rising discharge' });
   await emphasis.evaluate(element => {
     const text = element.firstChild!;
@@ -112,7 +131,7 @@ test('saves a text edit and added emphasis in the original EPUB and retains ever
   for (const path of Object.keys(input)) {
     if (path !== firstChapter) expect(output[path], path).toEqual(input[path]);
   }
-  expect(strFromU8(output[firstChapter]!)).toBe(styled.replace(originalLine, originalLine + ' Review &lt;twice&gt;.')
+  expect(strFromU8(output[firstChapter]!)).toBe(styled.replace(originalLine, originalLine + ' <strong>Review &lt;twice&gt;.</strong>')
     .replace('<strong>rising discharge</strong>', '<strong><em>rising</em> discharge</strong>'));
   await page.screenshot({ path: info.outputPath('original-layout-saved.png') });
 
@@ -126,10 +145,11 @@ test('saves a text edit and added emphasis in the original EPUB and retains ever
   await expect(page.getByRole('button', { name: 'Export EPUB ↓', exact: true })).toBeEnabled();
 
   await picker.setInputFiles(result);
-  await expect(manuscript.getByText('Hold the "original" sample & log. Review <twice>.', { exact: true })).toBeVisible();
+  await expect(paragraph).toHaveText('Hold the "original" sample & log. Review <twice>.');
+  await expect(paragraph.locator('strong')).toHaveText('Review <twice>.');
   await page.getByRole('button', { name: 'Book preview', exact: true }).click();
   const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
-  await expect(preview.getByText('Hold the "original" sample & log. Review <twice>.', { exact: true })).toBeVisible();
+  await expect(preview.getByText('Review <twice>.', { exact: true })).toBeVisible();
   await expect(preview.locator('strong em, em strong').filter({ hasText: /^rising$/ })).toBeVisible();
 });
 

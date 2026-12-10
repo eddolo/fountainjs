@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Export verified text corrections and added bold or italic in the original EPUB layout from Book Studio, preserving the remaining package contents.
+- Export verified text corrections and added bold or italic in the original EPUB layout from Book Studio, including combined edits within one source run.
 - Show explicit page breaks in Book Studio’s scrolling preview.
 - Import explicit EPUB page breaks from embedded and packaged chapter stylesheets.
 - Preserve supported EPUB stylesheet formatting, place recognized illustrated title pages and their cover artwork before the contents, and keep the exact original EPUB in Book Studio projects.

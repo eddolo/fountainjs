@@ -52,6 +52,41 @@ it('wraps the exact source entity when adding bold and italic to only one charac
     .replace('Read A &#38; B together.', 'Read A <strong><em>&#38;</em></strong> B together.'));
 });
 
+it('corrects and marks the same source run without re-encoding unchanged entities', async () => {
+  const original = 'Read A &#38; B with <strong>carefully chosen values</strong>.';
+  const source = makeEPUB({ extraMarkup: '<p>' + original + '</p>' });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text === 'Read A & B with ')!;
+  const [first, ...rest] = paragraph.content!;
+  paragraph.content = [
+    { ...first, text: 'Review A & B', marks: [{ type: 'em' }] },
+    { ...first, text: ' with ' },
+    ...rest,
+  ];
+  const output = unzipSync(await exportOriginalLayoutEPUB(book));
+  const initial = unzipSync(source);
+  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(initial[firstChapter]!)
+    .replace(original, '<em>Review A &#38; B</em> with <strong>carefully chosen values</strong>.'));
+});
+
+it('keeps newly emphasized text inside its existing source wrapper at a style boundary', async () => {
+  const original = 'Consider <strong class="voice">the measurements</strong>.';
+  const source = makeEPUB({ extraMarkup: '<p>' + original + '</p>' });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text === 'Consider ')!;
+  const [leading, emphasis, trailing] = paragraph.content!;
+  paragraph.content = [
+    leading,
+    { ...emphasis, text: 'all', marks: [...emphasis.marks!, { type: 'em' }] },
+    { ...emphasis, text: ' the measurements' },
+    trailing,
+  ];
+  const output = unzipSync(await exportOriginalLayoutEPUB(book));
+  const initial = unzipSync(source);
+  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(initial[firstChapter]!)
+    .replace(original, 'Consider <strong class="voice"><em>all</em> the measurements</strong>.'));
+});
+
 it('keeps a removed source mark in the draft and declines the original-layout export', async () => {
   const book = await project(makeEPUB({ extraMarkup: '<p><em>' + line + '</em></p>' }));
   const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text === line)!;
