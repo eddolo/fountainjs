@@ -401,6 +401,29 @@ The focused suites passed 216 tests. Nine SQLite-backed browser runs across
 Chromium, Firefox, and WebKit verified the freeze between load and bind, catch-up
 during binding, and preservation of peer text during local undo and redo.
 
+### Avoiding a second wire check on an untouched checkpoint
+
+A profile of the 5,000-paragraph join on `60bbb817` sampled substantial time
+in Yjs encoding and decoding, including a second full wire scan and encoding
+of the isolated checkpoint. Checksum verification and the first full wire
+check still precede admission. A read-only stage can retain that result when
+it uses the verified copy without additional roots or a host overlay. Stages
+with extra roots, merged updates, or a structured attribute overlay retain
+their full post-projection check. The live client still receives a complete
+wire and root comparison immediately before installation.
+
+The same checkpoint and checks as the preceding benchmark produced these
+headless Node medians. Each fresh median uses three observations.
+
+| Build order | `60bbb817` | Candidate | Reduction |
+| --- | ---: | ---: | ---: |
+| Baseline, then candidate | 746.2 ms | 730.9 ms | 2.0% |
+| Candidate, then baseline | 779.9 ms | 690.4 ms | 11.5% |
+
+The small sample and spread limit the precision of the speedup. The run
+with an extra empty host root checked retention and continued editing.
+[Raw timings and package fingerprints](checkpoint-wire-cost-results.json).
+
 ## Verification and experiment decision
 
 A native Chromium writer typed 24 characters into the first or last paragraph. Each engine generated its own seed and incremental updates. Within an engine, every receiver in the four ordered comparisons consumed byte-identical inputs. The first three updates in each receiver warmed it up. The runner checks every mounted DOM edit, every live editor model edit, complete final JSON equality and exact Yjs state-vector equality. It attaches a full editor to the raw Yjs receiver after timing to verify that the resulting state can be opened.

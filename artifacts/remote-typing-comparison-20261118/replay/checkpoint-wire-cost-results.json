@@ -1,0 +1,142 @@
+{
+  "baselineSource": "60bbb817",
+  "candidate": "Reuse the completed full-wire check for an untouched isolated checkpoint",
+  "scenario": "Fresh headless 5,000-paragraph checkpoint joins in opposite package order",
+  "samplesPerFreshMedian": 3,
+  "checkpointBytes": 6383878,
+  "node": "v24.22.3",
+  "pairs": [
+    {
+      "baseline": "60bbb817-baseline-before",
+      "candidate": "candidate-after-baseline",
+      "baselineMs": 746.1709999999998,
+      "candidateMs": 730.9378999999999,
+      "reductionPct": 2.0415025510238216
+    },
+    {
+      "baseline": "baseline-after",
+      "candidate": "candidate-before-baseline",
+      "baselineMs": 779.9279999999999,
+      "candidateMs": 690.3690999999999,
+      "reductionPct": 11.482970222892375
+    }
+  ],
+  "reports": [
+    {
+      "label": "60bbb817-baseline-before",
+      "bundleSha256": "b69611827007c46f060822a6bf5500fd538a669da9bdf8a4c6840525a7bb99d7",
+      "node": "v24.22.3",
+      "bytes": 6383878,
+      "sourceCheckpointSha256": "88ff13d75c9fbdce994734886124742fa21b43815e0038e0902ff490c089f9e9",
+      "runs": [
+        {
+          "extraRoot": false,
+          "providerMs": 819.4036,
+          "readyMs": 819.5678999999999
+        },
+        {
+          "extraRoot": true,
+          "providerMs": 800.1359,
+          "readyMs": 800.3317
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 746.0048999999999,
+          "readyMs": 746.1709999999998
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 744.4353999999998,
+          "readyMs": 744.5598
+        }
+      ]
+    },
+    {
+      "label": "candidate-after-baseline",
+      "bundleSha256": "8b8511b9bc20875809694fd2665b3326e39cad27c79d963bc3fd01c46adf161e",
+      "node": "v24.22.3",
+      "bytes": 6383878,
+      "sourceCheckpointSha256": "88ff13d75c9fbdce994734886124742fa21b43815e0038e0902ff490c089f9e9",
+      "runs": [
+        {
+          "extraRoot": false,
+          "providerMs": 730.7677000000001,
+          "readyMs": 730.9378999999999
+        },
+        {
+          "extraRoot": true,
+          "providerMs": 858.9147,
+          "readyMs": 859.0437
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 733.4423000000002,
+          "readyMs": 733.6151
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 714.6894000000002,
+          "readyMs": 714.8448000000003
+        }
+      ]
+    },
+    {
+      "label": "candidate-before-baseline",
+      "bundleSha256": "8b8511b9bc20875809694fd2665b3326e39cad27c79d963bc3fd01c46adf161e",
+      "node": "v24.22.3",
+      "bytes": 6383878,
+      "sourceCheckpointSha256": "88ff13d75c9fbdce994734886124742fa21b43815e0038e0902ff490c089f9e9",
+      "runs": [
+        {
+          "extraRoot": false,
+          "providerMs": 729.8320000000001,
+          "readyMs": 730.0065
+        },
+        {
+          "extraRoot": true,
+          "providerMs": 783.8501999999999,
+          "readyMs": 783.9629
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 670.1613000000002,
+          "readyMs": 670.3277000000003
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 690.2516,
+          "readyMs": 690.3690999999999
+        }
+      ]
+    },
+    {
+      "label": "baseline-after",
+      "bundleSha256": "b69611827007c46f060822a6bf5500fd538a669da9bdf8a4c6840525a7bb99d7",
+      "node": "v24.22.3",
+      "bytes": 6383878,
+      "sourceCheckpointSha256": "88ff13d75c9fbdce994734886124742fa21b43815e0038e0902ff490c089f9e9",
+      "runs": [
+        {
+          "extraRoot": false,
+          "providerMs": 779.7543000000001,
+          "readyMs": 779.9279999999999
+        },
+        {
+          "extraRoot": true,
+          "providerMs": 773.3589999999999,
+          "readyMs": 773.4834000000001
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 881.8652999999999,
+          "readyMs": 882.0410999999999
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 760.7294999999999,
+          "readyMs": 760.8545999999997
+        }
+      ]
+    }
+  ]
+}

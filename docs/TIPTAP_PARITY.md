@@ -110,6 +110,12 @@ checkpoint measured 958 to 805 ms and 862 to 785 ms in opposite build orders.
 The timings cover admission with the checkpoint already in memory.
 [Measurements and reproduction](../artifacts/remote-typing-comparison-20261118/replay/README.md#reusing-the-verified-document-model-for-admission).
 
+When a verified checkpoint stays untouched during admission, Fountain skips the
+second full wire scan and encoding of that copy. On the same fixture, opposite
+build orders measured 746 to 731 ms and 780 to 690 ms. The checkpoint contents
+and the live client's pre-installation state still receive full checks.
+[Wire-check measurements](../artifacts/remote-typing-comparison-20261118/replay/README.md#avoiding-a-second-wire-check-on-an-untouched-checkpoint).
+
 Direct byte comparison reduced the median verified SQLite checkpoint write
 from 1.79 seconds to 1.53 seconds in the 5,000-paragraph fixture. The two
 builds produced the same checkpoint hash at every revision and restored

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Reuse the verified document model when a collaboration client opens a checkpoint with matching wire state and root types.
+- Reuse the verified document model when a collaboration client opens a checkpoint with matching wire state and root types. Skip the repeated wire check when the staged checkpoint has only been read.
 - Keep React outline navigation in its own editor when a separate view contains the same heading anchor.
 - Keep imported EPUB chapter languages and reading directions in Book Studio, saved projects, and EPUB exports.
 - Fill and save protected PDF forms when the file permits form filling, with annotation tools disabled.

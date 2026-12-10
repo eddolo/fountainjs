@@ -63,10 +63,11 @@ export async function prepareRetainedAdmission(document:Y.Doc,checkpoint:Retaine
     const mergedRoots=wire.copyRoots([...inventory.values()]);
     const sameRootTypes=manifest.roots.every(root=>inventory.get(root.name)?.kind===root.kind);
     const reuse=sameRootTypes&&!document.store.pendingStructs&&!document.store.pendingDs&&(before.length===2||wire.sameBytes(before,update));
+    const hasLocalRoots = mergedRoots.length !== manifest.roots.length;
     let stagedUpdate=update;
     if(reuse){
       // Keep local declarations even when they contributed no wire records.
-      wire.declare(staged,mergedRoots);
+      if (hasLocalRoots) wire.declare(staged,mergedRoots);
     }else{
       staged.destroy();staged=undefined;
       staged=wire.load(before,mergedRoots,guid);
@@ -86,7 +87,9 @@ export async function prepareRetainedAdmission(document:Y.Doc,checkpoint:Retaine
       // Identical wire bytes and root types preserve the verified base model.
       // Apply the overlay against the merged inventory, including local roots.
       value=project(staged,restored.baseDocument);
-      wire.assertUnchanged(staged,stagedUpdate,mergedRoots);
+      // With no additional roots or host overlay, the isolated checkpoint
+      // has only been read since verification and needs no second encoding.
+      if (!reuse || hasLocalRoots || structured) wire.assertUnchanged(staged,stagedUpdate,mergedRoots);
     }
     let installed=false;
     return Object.freeze({document:value,identity:manifest.roomId,install(origin:unknown){
