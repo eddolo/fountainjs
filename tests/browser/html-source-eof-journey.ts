@@ -1,4 +1,5 @@
 import { expect, type Page, type TestInfo } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 
 export async function htmlSourceEOFJourney(page: Page, info: TestInfo) {
   const errors: string[] = [];
@@ -37,6 +38,25 @@ export async function htmlSourceEOFJourney(page: Page, info: TestInfo) {
     expect(await json.inputValue()).toBe(edited);
   }
   await inspect.click(); await expect(source).toHaveValue(/reviewed <still literal/);
+  const exportResult = workshop.getByRole('region', { name: 'HTML source export result' });
+  await expect(exportResult).toContainText('Fountain document data also reopens unchanged');
+  const pending = page.waitForEvent('download');
+  await exportResult.getByRole('button', { name: 'Download reconstructed HTML source' }).click();
+  const downloadPath = info.outputPath('reconstructed-source.html');
+  await (await pending).saveAs(downloadPath);
+  const raw = await readFile(downloadPath, 'utf8');
+  expect(raw).toBe(await source.inputValue());
+  expect(raw).toMatch(/reviewed <still literal\nliteral & <not active$/u);
+  await workshop.getByLabel('Inert input format').selectOption('HTML');
+  await workshop.getByLabel('Inert source input', { exact: true }).fill(raw);
+  await workshop.getByRole('button', { name: 'Import inert source', exact: true }).click();
+  await expect(workshop.getByRole('status')).toContainText('Imported HTML.');
+  expect(await json.inputValue()).toBe(edited);
+  await expect(code).toContainText('reviewed <still literal');
+  await expect(workshop.getByRole('button', { name: 'Export Markdown and reopen' })).toBeEnabled();
+  await inspect.click();
+  await exportResult.screenshot({ path: info.outputPath('eof-source-reopened.png') });
+
   await workshop.getByRole('button', { name: 'Add paragraph after EOF source', exact: true }).click();
   const paragraph = editor.locator(':scope > p').last();
   await paragraph.click(); await page.keyboard.type('Must survive.');

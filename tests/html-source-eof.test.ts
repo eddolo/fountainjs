@@ -22,10 +22,11 @@ describe('explicit unfinished tag source at EOF', () => {
       expect(result.ok, JSON.stringify(result.issues)).toBe(true);
       if (!result.ok) continue;
       expect(result.sourceHTML.endsWith(tail)).toBe(true);
+      expect(result.modelRoundTrip).toBe('equal-except-source-tokens');
       const parsed = parse(result.sourceHTML);
       const html = parsed.childNodes.find(node => 'tagName' in node && node.tagName === 'html') as any;
       expect(html.childNodes.find((node: any) => node.tagName === 'body').childNodes).toEqual([]);
-      expect(eofNodes(importHTMLSourceDocument(result.sourceHTML, schema).document)[0].textContent).toBe(tail);
+      expect(importHTMLSourceDocument(result.sourceHTML, schema).document.toJSON()).toEqual(captured.document.toJSON());
       expect(new ServerHTMLImporter().parse(HTMLExporter.export(captured.document), schema).toJSON()).toEqual(captured.document.toJSON());
     }
   });
@@ -78,9 +79,25 @@ describe('explicit unfinished tag source at EOF', () => {
   it('preserves direct complete-document EOF source and envelope', () => {
     const raw = '<!doctype html><html><head></head><body><p>Evidence</p><div data-x="unfinished';
     const doc = importHTMLSourceDocument(raw, schema).document;
+    expect(doc.attrs.htmlSourceEnvelope).toEqual({ version: 1, doctype: '<!doctype html>', mode: 'no-quirks' });
     expect(eofNodes(doc)).toHaveLength(1); expect(doc.child(0).textContent).toBe('Evidence');
     const result = exportHTMLSource(doc); expect(result.ok, JSON.stringify(result.issues)).toBe(true);
     if (result.ok) expect(importHTMLSourceDocument(result.sourceHTML, schema).document.toJSON()).toEqual(doc.toJSON());
+  });
+
+  it('does not invent a retained doctype when reopening a generated document shell', () => {
+    const document = MarkdownImporter.parse('Before **evidence**.', schema, options);
+    const output = exportHTMLSource(document);
+    if (!output.ok) throw Error(JSON.stringify(output.issues));
+    expect(importHTMLSourceDocument(output.sourceHTML, schema).document.toJSON()).toEqual(document.toJSON());
+    const editedDeclaration = output.sourceHTML.replace('<!doctype html>', '<!DOCTYPE html SYSTEM "about:legacy-compat">');
+    expect(importHTMLSourceDocument(editedDeclaration, schema).document.attrs.htmlSourceEnvelope).toEqual({
+      version: 1, doctype: '<!DOCTYPE html SYSTEM "about:legacy-compat">', mode: 'no-quirks',
+    });
+    const removedDeclaration = output.sourceHTML.replace('<!doctype html>', '');
+    expect(importHTMLSourceDocument(removedDeclaration, schema).document.attrs.htmlSourceEnvelope).toEqual({
+      version: 1, doctype: null, mode: 'quirks',
+    });
   });
 
   it('keeps byte limits and the default literal fallback', () => {

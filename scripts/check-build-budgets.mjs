@@ -707,7 +707,8 @@ const limits = Object.freeze({
   // Checkpoint projections without editor indexes total 1,990,146 ESM bytes.
   // Explicit EPUB page breaks bring the aggregate to 1,992,270 ESM bytes.
   // Complete-source text-run compaction brings the aggregate to 1,992,775 ESM bytes.
-  'all ESM runtime code': 1946.125 * kibibyte,
+  // Generated source envelope metadata brings the aggregate to 1,992,890 ESM bytes.
+  'all ESM runtime code': 1946.1875 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -916,7 +917,8 @@ const limits = Object.freeze({
   // Checkpoint projections without editor indexes total 1,747,308 CommonJS bytes.
   // Explicit EPUB page breaks bring the aggregate to 1,749,229 CommonJS bytes.
   // Complete-source text-run compaction brings the aggregate to 1,749,646 CommonJS bytes.
-  'all CommonJS runtime code': 1708.6875 * kibibyte,
+  // Generated source envelope metadata brings the aggregate to 1,749,799 CommonJS bytes.
+  'all CommonJS runtime code': 1708.8125 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

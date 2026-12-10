@@ -103,6 +103,12 @@ adding following content refuses raw-source output without returning partial
 source or modifying the editor. Reimport completed syntax through the host's
 explicit conversion path. Native JSON/safe HTML can still save the document.
 
+For a document without a source declaration, raw source export marks its generated
+HTML5 wrapper. Reimporting it leaves the source declaration absent. An authored
+declaration stays verbatim. If the generated doctype is removed or replaced with
+a non-default declaration, import reads the updated markup. This applies to
+complete HTML documents.
+
 The initial location experiment found that parse5 text spans can extend through
 discarded EOF markup. Structural token locations now provide only a lower bound;
 up to sixteen tag-like candidates are checked by parsing both prefix and tail.

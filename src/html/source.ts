@@ -7,6 +7,8 @@ import { ServerHTMLImporter, type ServerHTMLImporterOptions, type ServerHTMLImpo
 import type { MarkdownImportOptions } from '../core/importers/markdown-importer';
 import { unfinishedHTMLTail } from './eof';
 
+const generatedEnvelopeAttribute = 'data-fountain-generated-html-envelope';
+
 function sourceEOF(schema: Schema, tail: string): Node | undefined {
   const type = schema.nodes.html_source_eof;
   if (!type) return undefined;
@@ -111,15 +113,20 @@ export function importHTMLSourceDocument(html: string, schema: Schema, options?:
   if (retainedEnvelope && !eof) return imported;
   const declaration = parsed.childNodes.find(node => node.nodeName === '#documentType') as DefaultTreeAdapterMap['documentType'] | undefined;
   const location = declaration?.sourceCodeLocation;
-  const envelope: HTMLDocumentEnvelope = retainedEnvelope ?? { version: 1,
-    doctype: location ? html.slice(location.startOffset, location.endOffset) : null, mode: parsed.mode };
-  if (!isHTMLDocumentEnvelope(envelope)) throw new RangeError('HTML source doctype exceeds the bounded envelope contract.');
   const htmlElement = parsed.childNodes.find(node => 'tagName' in node && node.tagName === 'html') as DefaultTreeAdapterMap['element'];
   const body = htmlElement.childNodes.find(node => 'tagName' in node && node.tagName === 'body') as DefaultTreeAdapterMap['element'];
+  // A shell generated for a document without source metadata is only a wrapper.
+  // Keep a changed declaration or separately retained authored metadata.
+  const generated = parsed.mode === 'no-quirks' && declaration?.name === 'html' && !declaration.publicId && !declaration.systemId
+    && body.attrs.some(attr => attr.name === generatedEnvelopeAttribute && attr.value === 'v1');
+  const envelope: HTMLDocumentEnvelope | undefined = retainedEnvelope ?? (generated ? undefined : { version: 1,
+    doctype: location ? html.slice(location.startOffset, location.endOffset) : null, mode: parsed.mode });
+  if (envelope && !isHTMLDocumentEnvelope(envelope)) throw new RangeError('HTML source doctype exceeds the bounded envelope contract.');
   const empty = !body.childNodes.length ? sourceEmptyBody(schema) : undefined;
   const retained = eof ? sourceEOF(schema, eof.tail) : undefined;
   const content = retained ? [...(body.childNodes.length ? imported.document.content : []), retained] : empty;
-  const document = (content ? imported.document.copy(content) : imported.document).withAttrs({ ...imported.document.attrs, htmlSourceEnvelope: envelope });
+  const model = content ? imported.document.copy(content) : imported.document;
+  const document = envelope ? model.withAttrs({ ...model.attrs, htmlSourceEnvelope: envelope }) : model;
   schema.validate(document);
   return Object.freeze({ ...imported, document });
 }
@@ -258,17 +265,19 @@ export function exportHTMLSource(document: Node, options: { readonly document?: 
     // body context is explicit. Validate the actual downloadable document.
     const settings = readDocumentPageSettings(document);
     const pageAttribute = settings ? ` data-fountain-page-settings="${escape(JSON.stringify(settings))}"` : '';
-    const declaration = document.attrs.htmlSourceEnvelope === undefined ? '<!doctype html>' : sourceDoctype(document.attrs.htmlSourceEnvelope);
+    const authoredEnvelope = document.attrs.htmlSourceEnvelope;
+    const declaration = authoredEnvelope === undefined ? '<!doctype html>' : sourceDoctype(authoredEnvelope);
+    const bodyAttributes = pageAttribute + (authoredEnvelope === undefined ? ` ${generatedEnvelopeAttribute}="v1"` : '');
     if (options.document === false && document.attrs.htmlSourceEnvelope !== undefined) {
       return { ok: false, issues: [{ code: 'unrepresentable-source', message: 'Source document-envelope data requires complete-document export; a body fragment cannot retain its declaration or compatibility mode.' }] };
     }
-    const complete = `${declaration}<html><head><meta charset="utf-8"></head><body${pageAttribute}>${fragment}${eofNode ? '' : '</body></html>'}`;
+    const complete = `${declaration}<html><head><meta charset="utf-8"></head><body${bodyAttributes}>${fragment}${eofNode ? '' : '</body></html>'}`;
     if (complete.length > 4_194_304) return { ok: false, issues: [{ code: 'limit', message: 'Source export exceeds 4 MiB.' }] };
     if (issues.length) return { ok: false, issues };
     // The ordinary exporter surrounds block documents with formatting LF. Our
     // source envelope owns no added whitespace: compare its fragment in the same
     // explicit body context, without removing authored text or empty nodes.
-    const intended = bodyTree(`${declaration}<html><head></head><body${pageAttribute}>${HTMLExporter.export(document, { document: false, omitMarkdownCaretHosts: options.omitMarkdownCaretHosts })}</body></html>`);
+    const intended = bodyTree(`${declaration}<html><head></head><body${bodyAttributes}>${HTMLExporter.export(document, { document: false, omitMarkdownCaretHosts: options.omitMarkdownCaretHosts })}</body></html>`);
     projectCarriers(intended);
     if (eofNode) {
       const carrier = intended.childNodes.at(-1);
@@ -303,8 +312,7 @@ export function exportHTMLSource(document: Node, options: { readonly document?: 
     if (JSON.stringify(htmlMeaning(bodyTree(complete))) !== JSON.stringify(htmlMeaning(intended))) {
       return { ok: false, issues: [{ code: 'source-reopen-mismatch', message: 'Reconstructed HTML changes source content or structure when parsed. No source was returned.' }] };
     }
-    const reopened = document.attrs.htmlSourceEnvelope === undefined && !eofNode ? new ServerHTMLImporter().parse(complete, document.type.schema)
-      : importHTMLSourceDocument(complete, document.type.schema).document;
+    const reopened = importHTMLSourceDocument(complete, document.type.schema).document;
     // Lexical tokens describe the earlier input, not edited canonical source.
     // Report other model differences separately from HTML structure/content.
     const comparable = (node: Node): unknown => ({

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Distinguish the generated HTML5 wrapper from an authored declaration when reopening reconstructed HTML source, including documents that end in an unfinished tag.
 - Keep text runs consistent when a complete-source Markdown document is exported to safe HTML and reopened, including multiline links and formatted preformatted text.
 - Undo and redo PDF annotations from the workspace toolbar. The controls show when there is an edit to undo or redo.
 - Keep explicit EPUB page breaks editable in Book Studio and retain them in the exported reading copy.

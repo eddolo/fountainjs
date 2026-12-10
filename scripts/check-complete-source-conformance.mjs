@@ -13,11 +13,13 @@ export function inspectCompleteSource(document, html) {
   if (!body) throw Error('Complete source has no parsed body.');
   const doctype = parsed.childNodes.find(node => node.nodeName === '#documentType');
   const envelope = document.attrs.htmlSourceEnvelope;
+  const generatedShell = body.attrs.some(attr => attr.name === 'data-fountain-generated-html-envelope' && attr.value === 'v1');
   if (envelope !== undefined) {
+    if (generatedShell) throw Error('An authored declaration was marked as a generated HTML5 envelope.');
     if (parsed.mode !== envelope.mode) throw Error('Complete source changed the stored compatibility mode.');
     const spelling = doctype?.sourceCodeLocation ? html.slice(doctype.sourceCodeLocation.startOffset, doctype.sourceCodeLocation.endOffset) : null;
     if (spelling !== envelope.doctype) throw Error('Complete source changed or lost the stored declaration.');
-  } else if (!doctype || doctype.name !== 'html' || doctype.publicId || doctype.systemId || parsed.mode !== 'no-quirks') {
+  } else if (!generatedShell || !doctype || doctype.name !== 'html' || doctype.publicId || doctype.systemId || parsed.mode !== 'no-quirks') {
     throw Error('Complete source changed the declared default HTML5 envelope policy.');
   }
   const eof = [];
@@ -95,6 +97,7 @@ function checkOracleSensitivity(engine, schema, options, projectBodyNodes, refer
   check('valid generated HTML5 shell', () => assert.equal(inspectCompleteSource(plain, plainHTML).declarationChecked, false));
   check('unowned EOF', () => assert.throws(() => inspectCompleteSource(plain, plainHTML + '<div title="unfinished'), /unowned EOF/));
   check('default envelope policy', () => assert.throws(() => inspectCompleteSource(plain, plainHTML.replace(/<!doctype html>/iu, '')), /HTML5 envelope/));
+  check('generated envelope marker', () => assert.throws(() => inspectCompleteSource(plain, plainHTML.replace(' data-fountain-generated-html-envelope="v1"', '')), /HTML5 envelope/));
   const declaration = '<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">';
   const declared = engine.MarkdownImporter.parse(declaration + '\n', schema, options), declaredHTML = output(declared);
   check('valid authored quirks declaration', () => {
@@ -107,6 +110,8 @@ function checkOracleSensitivity(engine, schema, options, projectBodyNodes, refer
     ['changed declaration spelling', declaration.replace('DOCTYPE', 'doctype')],
     ['changed compatibility mode', '<!doctype html>'],
   ]) check(name, () => assert.throws(() => inspectCompleteSource(declared, declaredHTML.replace(declaration, replacement)), /declaration|compatibility mode/));
+  check('authored envelope cannot be marked as generated', () => assert.throws(() => inspectCompleteSource(declared,
+    declaredHTML.replace('<body>', '<body data-fountain-generated-html-envelope="v1">')), /authored declaration/));
   console.log(`Complete-source oracle sensitivity: ${checks} positive/negative controls; body, declaration and EOF data stay independent.`);
   return checks;
 }
@@ -223,6 +228,8 @@ export function checkCompleteSourceConformance({ engine, examples, referenceProj
     const failures = records.filter(record => !record.safeHTMLMatch).map(record => `${record.number}/${JSON.stringify(record.ending)}`);
     throw Error(`Safe HTML reopening changed the complete-source model in examples ${failures.join(', ')}.`);
   }
+  const sourceFailures = records.filter(record => record.modelRoundTrip !== 'equal-except-source-tokens');
+  if (sourceFailures.length) throw Error(`Raw source reopening changed the complete-source model in examples ${sourceFailures.map(record => `${record.number}/${JSON.stringify(record.ending)}`).join(', ')}.`);
   if (gains.length && !reportOnly) throw Error(`Review complete source gains before promotion: ${gains.join(',')}`);
   return report;
 }
