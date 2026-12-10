@@ -47,6 +47,50 @@ test('opens the lazy collaboration demo after a slow module load and shares typi
   } finally { release(); }
 });
 
+test('reports offline status through undo and merges both pending drafts on resume', async ({ page }, info) => {
+  await page.goto('/#collaboration');
+  const demo = page.locator('#collaboration');
+  const ada = demo.getByRole('textbox', { name: 'Ada collaborative editor' });
+  const grace = demo.getByRole('textbox', { name: 'Grace collaborative editor' });
+  const statuses = demo.locator('[data-collaboration-editor] header code');
+  await expect(statuses).toHaveText(['connected', 'connected']);
+  await demo.getByRole('button', { name: 'Pause document sync' }).click();
+  await expect(statuses).toHaveText(['disconnected', 'disconnected']);
+
+  await ada.getByText('Shared launch note', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' temporary');
+  await expect(ada).toContainText('temporary');
+  await demo.getByRole('button', { name: 'Undo Ada' }).click();
+  await expect(ada).not.toContainText('temporary');
+  await expect(statuses).toHaveText(['disconnected', 'disconnected']);
+
+  await ada.getByText('Shared launch note', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' from Ada');
+  await grace.locator('p').first().click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' from Grace');
+  await expect(ada).toContainText('from Ada');
+  await expect(grace).toContainText('from Grace');
+  await expect(ada).not.toContainText('from Grace');
+  await expect(grace).not.toContainText('from Ada');
+  await expect(statuses).toHaveText(['disconnected', 'disconnected']);
+  await demo.screenshot({ path: info.outputPath('collaboration-disconnected.png') });
+
+  await demo.getByRole('button', { name: 'Resume document sync' }).click();
+  await expect(statuses).toHaveText(['connected', 'connected']);
+  for (const editor of [ada, grace]) {
+    await expect(editor).toContainText('from Ada');
+    await expect(editor).toContainText('from Grace');
+  }
+  await demo.getByRole('button', { name: 'Undo Ada' }).click();
+  for (const editor of [ada, grace]) {
+    await expect(editor).not.toContainText('from Ada');
+    await expect(editor).toContainText('from Grace');
+  }
+});
+
 test('recovers a failed collaboration load in a new tab without losing the current draft', async ({ page }, info) => {
   let failedModule = '';
   await page.route('**/*CollaborationDemo*', route => {

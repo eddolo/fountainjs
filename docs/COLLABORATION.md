@@ -140,6 +140,13 @@ checkpoint and stages the merge before applying it to the live Yjs document.
 Local updates remain in the merge. The provider still owns revision ordering,
 retry, and write acknowledgements.
 
+For a provider that reports status, `connecting`, `reconnecting` and
+`disconnected` stay in effect until the provider reports a change. Local edits,
+undo and incoming Yjs updates can apply while the transport is offline or
+reconnecting. `connected` describes the connection. The provider's write
+acknowledgement confirms persistence. With a provider that supplies no startup
+status, FountainJS uses successful connection setup as its readiness signal.
+
 The `api` methods and provider are application code. Existing initialized retained
 documents remain usable with a host-managed provider, but the host must ensure
 its native identity matches the remote room. Preseeding an unrelated local

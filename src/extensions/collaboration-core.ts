@@ -357,6 +357,7 @@ function createContext(
   runtime: CollaborationRuntime,
   adapter: CollaborationAdapter,
   generation: number,
+  onStatus: () => void,
 ): CollaborationAdapterContext {
   let context!: CollaborationAdapterContext;
   const active = () => !runtime.destroyed
@@ -384,6 +385,7 @@ function createContext(
     },
     setStatus: (status: CollaborationStatus, error?: CollaborationError | string) => {
       if (!active()) return;
+      onStatus();
       const current = collaborationKey.get(runtime.editor.state) ?? disconnected;
       if (current.status === status && !current.error && !error) return;
       setState(runtime.editor, snapshot(status, current.presences, immutableError(error)));
@@ -403,7 +405,8 @@ function start(runtime: CollaborationRuntime, reconnecting = false): boolean {
   runtime.connected = true;
   const generation = ++runtime.generation;
   const adapter = runtime.adapter;
-  const context = createContext(runtime, adapter, generation);
+  let reportedStatus = false;
+  const context = createContext(runtime, adapter, generation, () => { reportedStatus = true; });
   const current = () => !runtime.destroyed && runtime.generation === generation;
   const publishSelection = () => {
     if (runtime.context === context) {
@@ -428,10 +431,10 @@ function start(runtime: CollaborationRuntime, reconnecting = false): boolean {
     if (result && typeof result.then === 'function') {
       void result.then(() => {
         if (runtime.context !== context || collaborationKey.get(runtime.editor.state)?.status === 'error') return;
-        context.setStatus('connected');
+        if (!reportedStatus) context.setStatus('connected');
         publishSelection();
       }).catch(fail);
-    } else if (runtime.context === context && collaborationKey.get(runtime.editor.state)?.status !== 'error') {
+    } else if (!reportedStatus && runtime.context === context && collaborationKey.get(runtime.editor.state)?.status !== 'error') {
       context.setStatus('connected');
     }
     publishSelection();

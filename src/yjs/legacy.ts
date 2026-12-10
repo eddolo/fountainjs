@@ -454,7 +454,6 @@ export class YjsCollaborationAdapter implements CollaborationAdapter {
       return;
     }
     if (this.context !== context || this.initializationConflict) return;
-    context.setStatus('connected');
     this.onAwarenessChange();
   };
 

@@ -3,11 +3,11 @@ import * as Y from 'yjs';
 import {
   COLLABORATION_REMOTE_META, CoreExtension, Selection, canRedoCollaboration, canUndoCollaboration, composeExtensions, createEditor,
   defineExtension, getCollaborationState, replaceCollaborationAdapter, selectText, toggleList, toggleMark, toggleQuote,
-  type EditorState,
+  type CollaborationStatus, type EditorState,
 } from 'fountainjs-editor';
 import { InMemoryCommentsStore, connectComments, createCommentAnchor, createCommentsExtension, disconnectComments, getCommentsState, replaceCommentsAdapter } from 'fountainjs-editor/comments';
 import {
-  createYjsCollaborationExtension, YjsCollaborationAdapter, type YjsAwareness,
+  createYjsCollaborationExtension, YjsCollaborationAdapter, type YjsAwareness, type YjsProvider,
 } from 'fountainjs-editor/yjs';
 import { FountainComposer, useFountain, useFountainState } from 'fountainjs-editor/react';
 import { FountainComments } from 'fountainjs-editor/react/comments';
@@ -182,37 +182,54 @@ function createSession(room: DemoRoom) {
   const sendRight = (update: Uint8Array, origin: unknown) => {
     if (origin !== leftDocument) Y.applyUpdate(leftDocument, update, rightDocument);
   };
+  let transportStatus: CollaborationStatus = 'disconnected';
+  const statusListeners = new Set<Parameters<NonNullable<YjsProvider['on']>>[1]>();
+  const reportTransportStatus = (status: CollaborationStatus) => {
+    transportStatus = status;
+    for (const listener of [...statusListeners]) listener(status);
+  };
+  const provider: YjsProvider = {
+    on(_event, listener) { statusListeners.add(listener); listener(transportStatus); },
+    off(_event, listener) { statusListeners.delete(listener); },
+  };
   let connected = false;
-  const connectTransport = () => {
+  const startForwarding = () => {
     if (connected) return;
     connected = true;
     leftDocument.on('update', sendLeft);
     rightDocument.on('update', sendRight);
+  };
+  const connectTransport = () => {
+    startForwarding();
+    reportTransportStatus('connected');
   };
   const disconnectTransport = () => {
     if (!connected) return;
     connected = false;
     leftDocument.off('update', sendLeft);
     rightDocument.off('update', sendRight);
+    reportTransportStatus('disconnected');
   };
   const resume = () => {
+    reportTransportStatus('reconnecting');
     // Keep live forwarding off until both peers have the offline edits and
     // the repairs they depend on. An early repair can otherwise deliver a
     // deletion before the edit that supplies its replacement.
     Y.applyUpdate(rightDocument, Y.encodeStateAsUpdate(leftDocument, Y.encodeStateVector(rightDocument)), leftDocument);
     Y.applyUpdate(leftDocument, Y.encodeStateAsUpdate(rightDocument, Y.encodeStateVector(leftDocument)), rightDocument);
-    connectTransport();
+    startForwarding();
     Y.applyUpdate(rightDocument, Y.encodeStateAsUpdate(leftDocument, Y.encodeStateVector(rightDocument)), leftDocument);
     awareness.setPaused(false);
+    reportTransportStatus('connected');
   };
 
   return { leftDocument, rightDocument, awareness, content, settingsId: content.content[2].attrs.nodeId,
-    comments, connectTransport, disconnectTransport, resume };
+    comments, provider, connectTransport, disconnectTransport, resume };
 }
 
 function authorOptions(session: ReturnType<typeof createSession>, user: typeof ada | typeof grace) {
   const document = user === ada ? session.leftDocument : session.rightDocument;
-  return { document, user, awareness: session.awareness.create(document.clientID), structuredAttributes: collaborationStructuredAttributes };
+  return { document, user, provider: session.provider, awareness: session.awareness.create(document.clientID), structuredAttributes: collaborationStructuredAttributes };
 }
 
 export default function CollaborationDemo() {
@@ -362,7 +379,9 @@ export default function CollaborationDemo() {
       </div>
       <div className="collaboration-demo__editors">
         <article data-collaboration-editor="ada">
-          <header><span><i style={{ background: '#6d4aff' }} />Ada</span><code>{leftCollaboration?.status === 'error' ? 'local draft' : paused ? 'sync paused' : leftCollaboration?.status ?? 'connecting'}</code></header>
+          <header><span><i style={{ background: '#6d4aff' }} />Ada</span>
+            <code data-status={leftCollaboration?.status}>{leftCollaboration?.status === 'error' ? 'local draft' : leftCollaboration?.status ?? 'connecting'}</code>
+          </header>
           <FountainComposer editor={left} showToolbar={false} ariaLabel="Ada collaborative editor" placeholder="Ada writes here…" />
           <div className="collaboration-demo__editor-footer collaboration-demo__formatting" role="group" aria-label="Ada formatting">
             <button aria-label="Toggle quote for Ada" onMouseDown={(event) => event.preventDefault()} onClick={() => toggleQuote(left)}>Toggle quote</button>
@@ -373,7 +392,9 @@ export default function CollaborationDemo() {
           </div>
         </article>
         <article data-collaboration-editor="grace">
-          <header><span><i style={{ background: '#d23877' }} />Grace</span><code>{rightCollaboration?.status === 'error' ? 'local draft' : paused ? 'sync paused' : rightCollaboration?.status ?? 'connecting'}</code></header>
+          <header><span><i style={{ background: '#d23877' }} />Grace</span>
+            <code data-status={rightCollaboration?.status}>{rightCollaboration?.status === 'error' ? 'local draft' : rightCollaboration?.status ?? 'connecting'}</code>
+          </header>
           {selectionReady && <FountainComposer editor={right} showToolbar={false} ariaLabel="Grace collaborative editor" placeholder="Grace writes here…" />}
           <div className="collaboration-demo__editor-footer collaboration-demo__formatting" role="group" aria-label="Grace formatting">
             <button onMouseDown={(event) => event.preventDefault()} onClick={() => toggleQuote(right)}>Toggle quote</button>

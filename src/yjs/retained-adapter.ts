@@ -207,7 +207,6 @@ export class RetainedYjsCollaborationAdapter implements CollaborationAdapter {
       return;
     }
     if (this.context !== context || this.roomConflict) return;
-    context.setStatus('connected');
     this.awarenessChanged();
   };
 

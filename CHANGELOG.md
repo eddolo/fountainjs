@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep collaboration status tied to the provider during connection setup, offline undo, and replay of shared edits.
 - Keep heading, quote, and list prefixes typed on the checkbox line as checklist text. Authored nested blocks survive Markdown export and reopen.
 - Preserve GFM `mailto:` and `xmpp:` contact links, including XMPP resources, when importing and reopening Markdown.
 - Preserve edits that arrive while a version restore is saving its backup. Restore and Delete use keyboard-accessible confirmation dialogs with explicit cancellation.

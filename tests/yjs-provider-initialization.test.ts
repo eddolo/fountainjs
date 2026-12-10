@@ -5,7 +5,7 @@ import * as Y from 'yjs';
 import { CoreExtension, canRedoCollaboration, canUndoCollaboration, composeExtensions, connectCollaboration,
   createEditor, disconnectCollaboration, getCollaborationState, insertText, reconnectCollaboration,
   redoCollaboration, undoCollaboration, type NodeJSON } from '../src';
-import { createYjsCollaborationExtension } from '../src/yjs';
+import { createYjsCollaborationExtension, type YjsProvider } from '../src/yjs';
 import { createYjsCollaborationExtension as legacy } from '../src/yjs/legacy';
 import { createRetainedYjsCollaborationExtension } from '../src/yjs/retained-adapter';
 import { captureRetainedCheckpoint } from '../src/yjs/retained-checkpoint';
@@ -93,6 +93,63 @@ it('keeps host-managed initialized retained rooms usable with a disconnected pro
   expect(getCollaborationState(opened)?.status).toBe('connected');
   expect(provider.connect).toHaveBeenCalledOnce();
   expect(opened.getJSON()).toEqual(source.getJSON());
+});
+
+const providerAdapters = [
+  { name: 'retained', factory: createYjsCollaborationExtension },
+  { name: 'legacy', factory: legacy },
+];
+type ProviderListener = Parameters<NonNullable<YjsProvider['on']>>[1];
+
+it.each(providerAdapters.flatMap(adapter => [false, true].map(asyncConnect => ({ ...adapter, asyncConnect }))))(
+  '$name honors a provider handshake after connect returns (async=$asyncConnect)', async ({ factory, asyncConnect }) => {
+    const remote = doc(), local = doc();
+    editor(remote, 'Shared notes', factory);
+    Y.applyUpdate(local, Y.encodeStateAsUpdate(remote));
+    let receiveStatus!: ProviderListener;
+    const complete = Promise.resolve();
+    const provider: YjsProvider = {
+      on(_event, listener) { receiveStatus = listener; },
+      connect() {
+        receiveStatus({ status: 'connecting' });
+        if (asyncConnect) return complete;
+      },
+    };
+    const opened = editor(local, 'Unused template', factory, { provider });
+    if (asyncConnect) await complete;
+    expect(getCollaborationState(opened)?.status).toBe('connecting');
+    receiveStatus('connected');
+    expect(getCollaborationState(opened)?.status).toBe('connected');
+  },
+);
+
+it.each(providerAdapters)('$name keeps transport status during offline undo and replay', ({ factory }) => {
+  const remote = doc(), peer = editor(remote, 'Shared notes', factory), local = doc();
+  Y.applyUpdate(local, Y.encodeStateAsUpdate(remote));
+  let receiveStatus!: ProviderListener;
+  const provider: YjsProvider = { on(_event, listener) { receiveStatus = listener; } };
+  const opened = editor(local, 'Unused template', factory, { provider });
+  receiveStatus('disconnected');
+  expect(insertText(opened, 'Local ')).toBe(true);
+  expect(undoCollaboration(opened)).toBe(true);
+  expect(opened.getText()).toBe('Shared notes');
+  expect(getCollaborationState(opened)?.status).toBe('disconnected');
+  expect(redoCollaboration(opened)).toBe(true);
+  expect(getCollaborationState(opened)?.status).toBe('disconnected');
+  expect(peer.getText()).toBe('Shared notes');
+
+  expect(insertText(peer, 'Remote ')).toBe(true);
+  receiveStatus({ status: 'reconnecting' });
+  Y.applyUpdate(local, Y.encodeStateAsUpdate(remote, Y.encodeStateVector(local)));
+  Y.applyUpdate(remote, Y.encodeStateAsUpdate(local, Y.encodeStateVector(remote)));
+  expect(getCollaborationState(opened)?.status).toBe('reconnecting');
+  expect(opened.getText()).toContain('Local ');
+  expect(opened.getText()).toContain('Remote ');
+  expect(opened.getJSON()).toEqual(peer.getJSON());
+  receiveStatus('connected');
+  expect(getCollaborationState(opened)?.status).toBe('connected');
+  expect(undoCollaboration(opened)).toBe(true);
+  expect(opened.getText()).toBe('Remote Shared notes');
 });
 
 it.each(['Local draft', 'Stored room'])('cancels a retained provider from connecting with "%s" open', (draft) => {

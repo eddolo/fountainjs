@@ -191,7 +191,9 @@ kbd { padding: 2px 4px; color: #5e43cc; background: #eee9ff; border-radius: 4px;
 .collaboration-demo__editors article > header { display: flex; align-items: center; justify-content: space-between; padding: 13px 16px; border-bottom: 1px solid #e5e1f4; }
 .collaboration-demo__editors header span { display: flex; gap: 8px; align-items: center; font-size: 12px; font-weight: 800; }
 .collaboration-demo__editors header i { width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 0 4px rgb(109 74 255 / 10%); }
-.collaboration-demo__editors header code { color: #277455; font: 10px DM Mono, monospace; }
+.collaboration-demo__editors header code { color: #5b546a; font: 10px DM Mono, monospace; }
+.collaboration-demo__editors header code[data-status="connected"] { color: #277455; }
+.collaboration-demo__editors header code:is([data-status="disconnected"], [data-status="error"]) { color: #865023; }
 .collaboration-demo__editors .fountain-composer { border: 0; border-radius: 0; }
 .collaboration-demo__editors .fountain-editor { min-height: 250px; padding: 28px; }
 .collaboration-demo__editors [data-template-binding] { padding: .5rem .75rem; border: 1px solid #bfb3ed; border-radius: .5rem; background: #f8f5ff; }
