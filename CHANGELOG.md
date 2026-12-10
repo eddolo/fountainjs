@@ -5,6 +5,7 @@
 - Export verified text corrections and added bold or italic in the original EPUB layout from Book Studio, including combined edits within one source run.
 - Save supported title, author, language, and description changes in the original EPUB package while preserving its reading files.
 - Insert new paragraphs at uniquely matched locations when exporting an EPUB with its original layout.
+- Remove identifiable blank paragraphs when exporting an EPUB with its original layout, including when other paragraphs were inserted.
 - Expose the archive-relative package path on EPUB import results.
 - Show explicit page breaks in Book Studio’s scrolling preview.
 - Preview and print full-size Book Studio sheets with saved paper size, margins and page breaks.

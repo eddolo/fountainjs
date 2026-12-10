@@ -132,6 +132,42 @@ it('keeps a paragraph insertion in the draft if the source boundary is repeated'
   expect(blocks[at].content?.[0]?.text).toBe('The new paragraph.');
 });
 
+it('removes an identified blank line and adds a separator while preserving adjacent markup', async () => {
+  const before = '<p class="keep">The opening.</p>';
+  const blankToKeep = '<p class="keep-spacing" style="text-align:left"></p>';
+  const blankToRemove = '<p class="extra-spacing" style="text-align:center"><span></span></p>';
+  const lineOne = '<p class="quote">Some jokes are just jokes.</p>';
+  const lineTwo = '<p class="quote">History is written by the victors.</p>';
+  const original = before + blankToKeep + '<!-- keep me -->' + blankToRemove + lineOne + lineTwo;
+  const source = makeEPUB({ extraMarkup: original });
+  const book = await project(source);
+  const body = book.sections[0].body;
+  const blocks = [...body.content!];
+  const first = blocks.findIndex(node => node.content?.[0]?.text === 'Some jokes are just jokes.');
+  blocks.splice(first - 1, 1);
+  blocks.splice(first, 0, { type: 'paragraph', attrs: { align: 'center' }, content: [{ type: 'text', text: '—' }] });
+  body.content = blocks;
+
+  const input = unzipSync(source), output = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(input[firstChapter]!)
+    .replace(original, before + blankToKeep + '<!-- keep me -->' + lineOne + '<p style="text-align:center">—</p>' + lineTwo));
+  for (const path of Object.keys(input)) {
+    if (path !== firstChapter) expect(output[path], path).toEqual(input[path]);
+  }
+});
+
+it('keeps the draft when a blank source paragraph carries a bookmark or hidden markup', async () => {
+  const first = 'Before the blank.';
+  for (const blank of ['<p id="bookmark"></p>', '<p><!-- editor note --></p>']) {
+    const book = await project(makeEPUB({ extraMarkup: '<p>' + first + '</p>' + blank + '<p>After the blank.</p>' }));
+    const body = book.sections[0].body;
+    const blocks = [...body.content!];
+    blocks.splice(blocks.findIndex(node => node.content?.[0]?.text === first) + 1, 1);
+    body.content = blocks;
+    await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('could not be removed uniquely');
+  }
+});
+
 it('edits only the intended package fields and preserves creator refinements and other entries', async () => {
   const { mimetype, ...files } = unzipSync(makeEPUB());
   const original = strFromU8(files[packagePath]!).replaceAll('dc:', 'bib:').replace('xmlns:dc', 'xmlns:bib')

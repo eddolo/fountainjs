@@ -162,15 +162,25 @@ test('saves a text edit and added emphasis alongside book details in the origina
   await expect(preview.locator('strong em, em strong').filter({ hasText: /^rising$/ })).toBeVisible();
 });
 
-test('inserts and reopens a separator without rebuilding the original EPUB chapters', async ({ page }, info) => {
+test('trims a blank line and reopens a separator in the original EPUB layout', async ({ page }, info) => {
   const first = 'Some jokes are just jokes.';
   const second = 'History is written by the victors.';
+  const blank = '<p class="trim" style="text-align:center"></p>';
   const boundary = `<p class="opening">${first}</p>\n    <p id="history">`;
-  const source = makeEPUB({ extraMarkup: boundary + second + '</p>' });
+  const source = makeEPUB({ extraMarkup: '<p>A preface.</p><p class="keep"></p>' + blank + boundary + second + '</p>' });
   await page.goto('book-studio.html');
   const picker = page.getByLabel('Open book project file');
   await picker.setInputFiles({ name: 'opening.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(source) });
   const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await writer.getByText(first, { exact: true }).locator('xpath=ancestor-or-self::p[1]/preceding-sibling::p[1]').evaluate(element => {
+    element.closest<HTMLElement>('[contenteditable]')?.focus();
+    const cursor = document.createRange();
+    cursor.selectNodeContents(element);
+    cursor.collapse(true);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(cursor);
+  });
+  await page.keyboard.press('Backspace');
   await writer.getByText(first, { exact: true }).click();
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
@@ -188,6 +198,7 @@ test('inserts and reopens a separator without rebuilding the original EPUB chapt
     if (path !== firstChapter) expect(output[path], path).toEqual(input[path]);
   }
   expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(input[firstChapter]!)
+    .replace(blank, '')
     .replace(boundary, boundary.replace('<p id="history">', '<p style="text-align:center">—</p>\n    <p id="history">')));
   await picker.setInputFiles(file);
   await expect(writer.getByText('—', { exact: true })).toBeVisible();

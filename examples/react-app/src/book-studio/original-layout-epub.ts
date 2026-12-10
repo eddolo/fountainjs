@@ -21,6 +21,7 @@ type SourcePiece = string | readonly [from: number, to: number];
 interface StyledRun { tags: readonly EmphasisTag[]; pieces: readonly SourcePiece[] }
 type RangeEdit = SourceRange & ({ insert: string } | { tags: readonly EmphasisTag[] } | { runs: readonly StyledRun[] });
 interface ParagraphAddition { previous?: string; next?: string; markup: string }
+interface BlankRemoval { previous?: string; next?: string; count: number; remove: readonly number[] }
 interface Patch { path: string; from: number; to: number; insert: string }
 
 function same(left: unknown, right: unknown): boolean {
@@ -220,6 +221,8 @@ function collect(before: NodeJSON, after: NodeJSON, edits: RangeEdit[]): boolean
 }
 
 const paragraphTag = /^(?:p|h[1-6])$/u;
+const whiteText = /^[\t\n\f\r ]*$/u;
+const paragraphContainer = /^(?:body|div|main|article|section|aside)$/u;
 
 function paragraphKey(tag: string, text: string) {
   const visible = collapse(text).replace(/^ | $/gu, '');
@@ -245,6 +248,56 @@ function paragraphAddition(nodes: NodeJSON[], previous: NodeJSON | undefined, ne
     .trim().replaceAll('<br>', '<br/>');
   if (invalidXMLText.test(markup)) throw Error('An added paragraph cannot be written to the original XHTML.');
   return { previous: left, next: right, markup };
+}
+
+const isBlankParagraph = (node?: NodeJSON): boolean => node?.type === 'paragraph'
+  && (node.content ?? []).every(child => child.type === 'text' && whiteText.test(child.text ?? ''));
+
+function planBlankRemovals(before: NodeJSON, after: NodeJSON, removals: BlankRemoval[]): NodeJSON {
+  const original = before.content ?? [], updated = after.content ?? [];
+  const byKey = new Map<string, number[]>();
+  updated.forEach((node, index) => {
+    const key = modelParagraphKey(node);
+    if (!key) return;
+    const indices = byKey.get(key) ?? [];
+    indices.push(index);
+    byKey.set(key, indices);
+  });
+  const removed = new Set<number>();
+  let start = 0;
+  while (start < original.length) {
+    if (!isBlankParagraph(original[start])) { start++; continue; }
+    let end = start + 1;
+    while (isBlankParagraph(original[end])) end++;
+    const previous = modelParagraphKey(original[start - 1]);
+    const next = modelParagraphKey(original[end]);
+    const candidates = ((next ? byKey.get(next) : previous && byKey.get(previous)) || []).flatMap(index => {
+      let from = next ? index : index + 1;
+      let to = from;
+      if (next) while (isBlankParagraph(updated[from - 1])) from--;
+      else while (isBlankParagraph(updated[to])) to++;
+      if (previous && modelParagraphKey(updated[from - 1]) !== previous) return [];
+      return [{ from, to }];
+    });
+    if (candidates.length === 1) {
+      const { from, to } = candidates[0];
+      if (to - from < end - start) {
+        const remove: number[] = [];
+        let retained = from;
+        for (let i = start; i < end; i++) {
+          if (retained < to && same(original[i], updated[retained])) retained++;
+          else remove.push(i - start);
+        }
+        if (retained === to) {
+          removals.push({ previous, next, count: end - start, remove });
+          for (const ordinal of remove) removed.add(start + ordinal);
+          if (removed.size > 64) throw Error('There are too many removed paragraphs for one original-layout export.');
+        }
+      }
+    }
+    start = end;
+  }
+  return removed.size ? { ...before, content: original.filter((_, index) => !removed.has(index)) } : before;
 }
 
 function collectSection(before: NodeJSON, after: NodeJSON, edits: RangeEdit[], additions: ParagraphAddition[]) {
@@ -288,12 +341,53 @@ function sourceParagraphKey(node: HTML.Element) {
   return paragraphKey(node.tagName, content(node));
 }
 
-function locateAdditions(
-  parent: HTML.Element, path: string, source: string, additions: readonly ParagraphAddition[], found: Patch[][],
+function sourceBlank(node: HTML.Node | undefined): node is HTML.Element {
+  if (!node || !('tagName' in node) || node.tagName !== 'p') return false;
+  const blank = (child: HTML.ChildNode): boolean => 'value' in child ? whiteText.test(child.value)
+    : 'tagName' in child && /^(?:span|b|strong|i|em|u|s|strike|sub|sup)$/u.test(child.tagName)
+      && child.childNodes.every(blank);
+  return node.childNodes.every(blank);
+}
+
+function removableBlank(node: HTML.Element): boolean {
+  // IDs, links, annotations, and other host data can be significant even if
+  // the paragraph has no visible text in the imported manuscript.
+  return node.attrs.every(attr => /^(?:class|style|lang|dir|data-fountain-(?:empty|paragraph-layout))$/u.test(attr.name))
+    && node.childNodes.every(child => !('tagName' in child) || removableBlank(child));
+}
+
+function locateBlankRemovals(
+  siblings: HTML.ChildNode[], keys: (string | undefined)[], path: string,
+  removals: readonly BlankRemoval[], found: (Patch[] | null)[][],
 ) {
-  if (!/^(?:body|div|main|article|section|aside)$/u.test(parent.tagName)) return;
-  const siblings = parent.childNodes.filter(node => 'tagName' in node || 'value' in node && node.value.trim());
-  const keys = siblings.map(node => 'tagName' in node ? sourceParagraphKey(node) : undefined);
+  for (const [index, { previous, next, count, remove }] of removals.entries()) {
+    if (found[index].length > 1) continue;
+    keys.forEach((key, position) => {
+      if (key !== (next ?? previous)) return;
+      let from = next ? position : position + 1;
+      let to = from;
+      if (next) while (sourceBlank(siblings[from - 1])) from--;
+      else while (sourceBlank(siblings[to])) to++;
+      if (to - from !== count || (previous && keys[from - 1] !== previous)) return;
+      const patches: Patch[] = [];
+      for (const ordinal of remove) {
+        const node = siblings[from + ordinal];
+        const location = sourceBlank(node) && removableBlank(node) ? node.sourceCodeLocation : undefined;
+        if (!location?.startTag || !location.endTag) {
+          found[index].push(null);
+          return;
+        }
+        patches.push({ path, from: location.startOffset, to: location.endOffset, insert: '' });
+      }
+      found[index].push(patches);
+    });
+  }
+}
+
+function locateAdditions(
+  siblings: HTML.ChildNode[], keys: (string | undefined)[], path: string, source: string,
+  additions: readonly ParagraphAddition[], found: Patch[][],
+) {
   for (const [index, { previous, next, markup }] of additions.entries()) {
     if (found[index].length > 1) continue;
     keys.forEach((key, position) => {
@@ -330,13 +424,22 @@ function sourceText(raw: string) {
   return { text, offsets };
 }
 
-function findPatches(chapters: ReadonlyMap<string, string>, edits: readonly RangeEdit[], additions: readonly ParagraphAddition[]): Patch[] {
+function findPatches(
+  chapters: ReadonlyMap<string, string>, edits: readonly RangeEdit[],
+  additions: readonly ParagraphAddition[], removals: readonly BlankRemoval[],
+): Patch[] {
   const found = edits.map(() => [] as Patch[]);
   const added = additions.map(() => [] as Patch[]);
+  const removed = removals.map(() => [] as (Patch[] | null)[]);
   for (const [path, source] of chapters) {
     const visit = (node: HTML.Node) => {
       if ('tagName' in node && ignored.has(node.tagName)) return;
-      if (additions.length && 'tagName' in node) locateAdditions(node, path, source, additions, added);
+      if ((additions.length || removals.length) && 'tagName' in node && paragraphContainer.test(node.tagName)) {
+        const siblings = node.childNodes.filter(child => 'tagName' in child || 'value' in child && child.value.trim());
+        const keys = siblings.map(child => 'tagName' in child ? sourceParagraphKey(child) : undefined);
+        if (additions.length) locateAdditions(siblings, keys, path, source, additions, added);
+        if (removals.length) locateBlankRemovals(siblings, keys, path, removals, removed);
+      }
       if ('value' in node && node.sourceCodeLocation) {
         const text = collapse(node.value);
         const { startOffset, endOffset } = node.sourceCodeLocation;
@@ -380,7 +483,8 @@ function findPatches(chapters: ReadonlyMap<string, string>, edits: readonly Rang
   }
   if (found.some(matches => matches.length !== 1)) throw Error('A text edit could not be matched uniquely to the original XHTML.');
   if (added.some(matches => matches.length !== 1)) throw Error('An added paragraph could not be placed uniquely in the original XHTML.');
-  return [...found.flat(), ...added.flat()];
+  if (removed.some(matches => matches.length !== 1 || !matches[0])) throw Error('A blank paragraph could not be removed uniquely from the original XHTML.');
+  return [...found.flat(), ...added.flat(), ...removed.flatMap(matches => matches[0] ?? [])];
 }
 
 /** Patch identifiable text and added emphasis in the original archive and reopen it
@@ -409,11 +513,12 @@ export async function exportOriginalLayoutEPUB(book: Book): Promise<Uint8Array<A
   }
   const edits: RangeEdit[] = [];
   const additions: ParagraphAddition[] = [];
+  const removals: BlankRemoval[] = [];
   if (!same(source.state.settings, current.settings) || source.state.sections.length !== current.sections.length
     || !source.state.sections.every(({ body, ...section }, index) => {
       const { body: updated, ...props } = current.sections[index];
-      return same(section, props) && collectSection(body, updated, edits, additions);
-    })) throw Error('Original-layout export supports text corrections and added bold or italic, paragraphs between uniquely matched passages, and book details. Use Export EPUB for other changes.');
+      return same(section, props) && collectSection(planBlankRemovals(body, updated, removals), updated, edits, additions);
+    })) throw Error('Original-layout export supports text corrections and added bold or italic, paragraph additions and blank-line removals at uniquely matched locations, and book details. Use Export EPUB for other changes.');
 
   let expanded = 0;
   const archive = unzipSync(bytes, { filter: file => {
@@ -428,8 +533,8 @@ export async function exportOriginalLayoutEPUB(book: Book): Promise<Uint8Array<A
     const opf = decoder.decode(archive[source.packagePath]);
     archive[source.packagePath] = strToU8(replaceEPUBBookDetails(opf, detailEdits));
   }
-  const chapters = new Map(edits.length || additions.length ? source.chapters.map(path => [path, decoder.decode(archive[path])]) : []);
-  const changes = findPatches(chapters, edits, additions).sort((a, b) => b.from - a.from);
+  const chapters = new Map(edits.length || additions.length || removals.length ? source.chapters.map(path => [path, decoder.decode(archive[path])]) : []);
+  const changes = findPatches(chapters, edits, additions, removals).sort((a, b) => b.from - a.from);
   const limits = new Map<string, number>();
   for (const patch of changes) {
     const limit = limits.get(patch.path);
