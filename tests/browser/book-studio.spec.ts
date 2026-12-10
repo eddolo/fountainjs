@@ -6,7 +6,78 @@ import { importDOCX } from 'fountainjs-editor/docx';
 import { importEPUB, readEPUBContents } from 'fountainjs-editor/epub';
 import { createLabContext } from '../../examples/react-app/src/conversion-lab';
 import type { Book } from '../../examples/react-app/src/book-studio/project';
-import { chartAlt, imagePath, makeEPUB, makeLegacyEPUB } from '../fixtures/epub-fixture';
+import { chartAlt, imagePath, makeEPUB, makeLegacyEPUB, secondChapter } from '../fixtures/epub-fixture';
+
+test('retains chapter language and reading direction through editing and EPUB export', async ({ page }, info) => {
+  const { mimetype, ...source } = unzipSync(makeEPUB());
+  const chapterTitle = 'طريقة أخذ العينات';
+  const arabic = 'سجّلوا قياسات المياه قبل مراجعة النتائج.';
+  source[secondChapter] = strToU8(strFromU8(source[secondChapter]!)
+    .replace('lang="en" xml:lang="en"', 'lang="ar" xml:lang="ar" dir="rtl"')
+    .replace('<title>Method</title>', '<title>' + chapterTitle + '</title>')
+    .replace('Sampling method', 'إجراءات القياس')
+    .replace('Record the water depth.', 'سجّلوا عمق المياه.')
+    .replace('Check the upstream gauge.', 'تحقّقوا من مقياس المياه أعلى المجرى.')
+    .replace('The readings are ready for review.', arabic)
+    .replace('</body>', '<p dir="ltr">Station ID: A-17.</p></body>'));
+  const bilingual = zipSync({ mimetype: [mimetype!, { level: 0 }], ...source });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto('book-studio.html');
+  const picker = page.getByLabel('Open book project file');
+  await picker.setInputFiles({ name: 'bilingual-field-report.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(bilingual) });
+
+  const expectLanguage = async (element: ReturnType<typeof page.locator>, lang: string, direction: string) => {
+    await expect.poll(() => element.evaluate(node => node.closest('[lang]')?.getAttribute('lang'))).toBe(lang);
+    await expect(element).toHaveCSS('direction', direction);
+  };
+  const manuscript = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expectLanguage(manuscript.getByText('Five readings show', { exact: false }), 'en', 'ltr');
+  const openArabicChapter = async () => {
+    await page.getByRole('navigation', { name: 'Manuscript sections' })
+      .getByRole('button', { name: chapterTitle, exact: true }).click();
+    await expectLanguage(manuscript.getByText(arabic, { exact: false }), 'ar', 'rtl');
+    await expect(manuscript.getByText('Station ID: A-17.')).toHaveCSS('direction', 'ltr');
+  };
+  await openArabicChapter();
+  await manuscript.getByText('Station ID: A-17.', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Recorded.');
+  await expect(manuscript).toContainText('Recorded.');
+  await page.getByLabel('Author', { exact: true }).fill('Field team');
+
+  const projectDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save project file', exact: true }).click();
+  const projectPath = info.outputPath('bilingual-field-report.fbook');
+  await (await projectDownload).saveAs(projectPath);
+  await picker.setInputFiles(projectPath);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report', exact: true })).toHaveCount(2);
+  await openArabicChapter();
+  await expect(manuscript).toContainText('Recorded.');
+
+  await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+  const frame = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  const previewParagraph = frame.getByText(arabic, { exact: false });
+  await expectLanguage(previewParagraph, 'ar', 'rtl');
+  await expect(frame.getByText('Station ID: A-17.', { exact: false })).toHaveCSS('direction', 'ltr');
+  await previewParagraph.scrollIntoViewIfNeeded();
+  await page.locator('iframe[title="Manuscript reading preview"]').screenshot({ path: info.outputPath('arabic-chapter.png') });
+
+  const epubDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  const epubPath = info.outputPath('bilingual-field-report.epub');
+  await (await epubDownload).saveAs(epubPath);
+  const exported = unzipSync(await readFile(epubPath));
+  const chapter = strFromU8(exported['EPUB/chapter-3.xhtml']!);
+  expect(chapter).toMatch(/<html[^>]* xml:lang="ar"[^>]* lang="ar"[^>]* dir="rtl"/u);
+  expect(chapter).toMatch(/<p[^>]+dir="ltr"[^>]*>Station ID: A-17\. Recorded\.<\/p>/u);
+  expect(strFromU8(exported['EPUB/package.opf']!)).toContain('<dc:language>en</dc:language>');
+  await picker.setInputFiles(epubPath);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report', exact: true })).toHaveCount(3);
+  await openArabicChapter();
+  await expect(manuscript).toContainText('Recorded.');
+});
 
 test('keeps legacy EPUB contents links after editing and reordering chapters', async ({ page }, info) => {
   await page.goto('book-studio.html');

@@ -420,7 +420,7 @@ function Workspace({ session, open, updateTab, close }: {
           onClick={() => go(s.id)}
         >
           <span aria-hidden="true">{kind === 'chapter' ? String(i + 1).padStart(2, '0') : '§'}</span>
-          {s.title || 'Untitled section'}
+          <bdi lang={s.title ? s.language : undefined} dir={s.direction}>{s.title || 'Untitled section'}</bdi>
         </button>
       ));
   return (
@@ -597,8 +597,8 @@ function Workspace({ session, open, updateTab, close }: {
             )}
           </div>
           {mode === 'write' ? (
-            <article className="sheet">
-              <div className="section-kind">
+            <article className="sheet" lang={active.language || book.language || undefined} dir={active.direction}>
+              <div className="section-kind" lang="en" dir="ltr">
                 {active.kind === 'chapter' ? 'Chapter ' + (position + 1) : 'Front matter'}
               </div>
               {!usesBodyHeading(active) && (
@@ -625,6 +625,8 @@ function Workspace({ session, open, updateTab, close }: {
                   ariaLabel="Manuscript text"
                   placeholder="Start writing…"
                   toolbarProps={{
+                    lang: 'en',
+                    dir: 'ltr',
                     groups: ['history', 'block-types', 'marks', 'alignment', 'insert', 'table'],
                     extraActions: <FountainToolbarButton actionId="insert-page-break" label="Insert page break"
                       title="Insert a page break after this block" onAction={() => insertPageBreak(editor)} />,

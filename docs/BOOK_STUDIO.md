@@ -23,6 +23,8 @@ You can also drop a manuscript directly on the writing surface. EPUB chapters fo
 
 An imported EPUB can link several contents entries to headings within the same reading file. Studio reads EPUB 3 navigation documents and older EPUB 2 NCX contents. Open **Imported contents** in the sidebar and select an entry to move the writing cursor to its bookmark. **Book preview** also displays the nested links. The tree travels with the saved project and EPUB 3 export. Word exports include the indented contents and use native links to the relevant headings.
 
+Studio keeps each imported EPUB chapter's declared language and reading direction in the writing view, **Book preview**, saved `.fbook` projects, and EPUB export. A chapter can use a different language from the main publication. Explicit direction on a supported paragraph or other block still applies within that chapter.
+
 Use **Insert page break** to start the next block on a new page. The writing view shows a dashed marker. EPUB import keeps supported explicit page breaks editable, and EPUB, Word, and print exports carry those boundaries into the output. The scrolling preview hides the markers until printing.
 
 Amazon Kindle Previewer 4.0.5 converted the Studio test book *Coastal records* (a preface and 585 chapters) to KPF with Enhanced Typesetting and zero errors. Its tablet view opened at the first chapter and showed the title page and preface in the contents. For *The Tidal Atlas*, the same converter processed a Studio EPUB with an embedded JPEG cover and reported zero errors and zero notices. KDP submission is a separate step.

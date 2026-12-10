@@ -10,6 +10,8 @@ export interface BookSection {
   kind: 'front' | 'chapter';
   title: string;
   body: NodeJSON;
+  language?: string;
+  direction?: 'ltr' | 'rtl' | 'auto';
   /** The original editable Heading 1 supplies both the title and its formatting. */
   titleFromHeading?: boolean;
 }
@@ -17,6 +19,14 @@ export interface BookSection {
 export function usesBodyHeading(section: BookSection) {
   const first = section.body.content?.[0];
   return section.titleFromHeading === true && first?.type === 'heading' && first.attrs?.level === 1;
+}
+
+export function isSectionLanguage(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= 64 && /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/u.test(value);
+}
+
+export function isSectionDirection(value: unknown): value is NonNullable<BookSection['direction']> {
+  return value === 'ltr' || value === 'rtl' || value === 'auto';
 }
 export interface Book {
   format: 'fountain-book';
@@ -101,6 +111,8 @@ export function readBook(input: unknown): Book {
       !item ||
       !['front', 'chapter'].includes(item.kind) ||
       typeof item.title !== 'string' ||
+      (item.language !== undefined && !isSectionLanguage(item.language)) ||
+      (item.direction !== undefined && !isSectionDirection(item.direction)) ||
       (item.titleFromHeading !== undefined && typeof item.titleFromHeading !== 'boolean') ||
       typeof item.id !== 'string' ||
       !item.id ||

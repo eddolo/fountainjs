@@ -2,18 +2,20 @@ import { HTMLExporter, Schema, composeExtensions } from 'fountainjs-editor';
 import type { NodeJSON } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { bookContents } from './book-contents';
-import { bookExtensions, inReadingOrder, schema, usesBodyHeading, type Book } from './project';
+import { bookExtensions, inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
 
 const textBlock = (type: string, text: string): NodeJSON => ({
   type,
   ...(type === 'heading' ? { attrs: { level: 1 } } : {}),
   content: [{ type: 'text', text }],
 });
-function parts(book: Book) {
+function parts(book: Book): Array<Pick<BookSection, 'title' | 'language' | 'direction'> & { content: readonly NodeJSON[] }> {
   return [
     { title: 'Title page', content: [textBlock('heading', book.title), textBlock('paragraph', book.author)] },
     ...inReadingOrder(book).map((s) => ({
       title: s.title,
+      language: s.language,
+      direction: s.direction,
       content: usesBodyHeading(s)
         ? s.body.content!
         : [textBlock('heading', s.title), ...(s.body.content ?? [])],
@@ -152,8 +154,9 @@ export function previewHTML(book: Book) {
     .map(
       (s, i) =>
         '<section id="section-' +
-        i +
-        '">' +
+        i + '"' +
+        (s.language ? ' lang="' + escape(s.language) + '"' : '') +
+        (s.direction ? ' dir="' + s.direction + '"' : '') + '>' +
         (usesBodyHeading(s) ? '' : '<h1>' + escape(s.title) + '</h1>') +
         HTMLExporter.export(schema.nodeFromJSON(s.body), { document: false }) +
         '</section>'
@@ -237,7 +240,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
     ...(authored && { attrs: { epubContents: { title: authored.title, entries: authored.entries } } }),
     content: sections.map((s) => ({
       type: 'epub_chapter',
-      attrs: { title: s.title },
+      attrs: { title: s.title, language: s.language ?? '', direction: s.direction ?? '' },
       content: s.content,
     })),
   });

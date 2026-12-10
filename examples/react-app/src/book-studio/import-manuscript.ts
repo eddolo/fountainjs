@@ -1,5 +1,5 @@
 import { composeExtensions, MarkdownImporter, Schema } from 'fountainjs-editor';
-import { bookExtensions, isBookCover, newBook, schema, section, type Book } from './project';
+import { bookExtensions, isBookCover, isSectionDirection, isSectionLanguage, newBook, schema, section, type Book } from './project';
 import { openProjectFile } from './project-file';
 import { readChapter } from './WordChapterImport';
 import { addReadingLandmarks } from './publication';
@@ -69,7 +69,12 @@ async function readEPUB(file: File, book: Book) {
   }
   if (identifier) book.publicationId = identifier;
   const chapters = result.document.content;
-  const front = await generatedFrontMatter(bytes, result.chapters, chapters.map(n => String(n.attrs.title)), title, creator);
+  const defaultLanguage = book.language.toLowerCase();
+  const defaultFrontMatter = chapters.slice(0, 2).every(({ attrs }) => !attrs.direction
+    && (!attrs.language || String(attrs.language).toLowerCase() === defaultLanguage));
+  const front = defaultFrontMatter
+    ? await generatedFrontMatter(bytes, result.chapters, chapters.map(n => String(n.attrs.title)), title, creator)
+    : undefined;
   const { start, mainText } = front ?? { start: 0, mainText: 0 };
   if (!front || front.authored) book.contents = readEPUBContents(result.document);
   book.sections = chapters.slice(start).map((node, i) => {
@@ -77,6 +82,8 @@ async function readEPUB(file: File, book: Book) {
     const label = String(node.attrs.title || heading?.textContent || 'Chapter ' + (i + 1));
     const item = section(i + start < mainText ? 'front' : 'chapter', label);
     item.body = { type: 'doc', content: node.content.map(block => block.toJSON()) };
+    if (isSectionLanguage(node.attrs.language)) item.language = node.attrs.language;
+    if (isSectionDirection(node.attrs.direction)) item.direction = node.attrs.direction;
     if (heading?.type.name === 'heading' && heading.attrs.level === 1 && heading.textContent === label) item.titleFromHeading = true;
     return item;
   });
