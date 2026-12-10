@@ -21,6 +21,8 @@ concurrency:
 
 jobs:
   verify:
+    outputs:
+      archive_name: ${{ steps.archive_name.outputs.value }}
     permissions:
       contents: read
       actions: read
@@ -37,17 +39,28 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm exec vite build --base /fountainjs/
+      - name: Identify this attempt's Pages archive
+        id: archive_name
+        run: echo "value=github-pages-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@v4
         id: archive
         with:
+          name: ${{ steps.archive_name.outputs.value }}
           path: examples/react-app/dist
       - name: Download the uploaded Pages archive by ID
         env:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT_ID: ${{ steps.archive.outputs.artifact_id }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/pages-upload.zip"
-          unzip -q "$RUNNER_TEMP/pages-upload.zip" -d "$RUNNER_TEMP/pages-upload"
+          for delay in 0 2 5 10; do
+            sleep "$delay"
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/pages-upload.zip"; then
+              unzip -q "$RUNNER_TEMP/pages-upload.zip" -d "$RUNNER_TEMP/pages-upload"
+              exit 0
+            fi
+          done
+          echo "Could not download Pages archive $ARTIFACT_ID" >&2
+          exit 1
       - name: Extract the uploaded Pages archive
         run: |
           mkdir -p "$RUNNER_TEMP/pages-preview/fountainjs"
@@ -83,3 +96,5 @@ jobs:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: ${{ needs.verify.outputs.archive_name }}
