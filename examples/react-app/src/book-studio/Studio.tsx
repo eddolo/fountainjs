@@ -4,7 +4,7 @@ import { createEditor, nodeRangeAtPath, selectionAtPosition, type Editor } from 
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { FountainComposer, type FountainEditorHandle } from 'fountainjs-editor/react';
 import { bookContents } from './book-contents';
-import { DraftWriter, drafts, openLibrary, type Draft } from './library';
+import { DraftConflict, DraftWriter, drafts, openLibrary, type Draft } from './library';
 import {
   downloadFile,
   bookKit,
@@ -27,6 +27,8 @@ import { importManuscript, manuscriptFiles } from './import-manuscript';
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 type SessionData = { db: IDBDatabase | null; draft: Draft; error?: string; notes?: string[] };
+type ManuscriptTab = { key: string; id: string; session: SessionData; title: string };
+type SaveStatus = 'saving' | 'saved' | 'conflict' | 'failed';
 const fresh = (book = newBook()): Draft => ({ book, revision: 0, updated: Date.now() });
 async function resume(): Promise<SessionData> {
   try {
@@ -45,12 +47,13 @@ async function resume(): Promise<SessionData> {
 }
 export function Studio() {
   useLayoutEffect(restoreColumnWidths, []);
-  const [tabs, setTabs] = useState<{ session: SessionData; title: string }[]>([]);
+  const [tabs, setTabs] = useState<ManuscriptTab[]>([]);
   const [active, activate] = useState('');
   const outlet = useRef<HTMLDivElement>(null);
   const open = useCallback((session: SessionData) => {
     const { id, title } = session.draft.book;
-    setTabs(current => current.some(tab => tab.session.draft.book.id === id) ? current : [...current, { session, title }]);
+    const tab = { key: crypto.randomUUID(), id, session, title };
+    setTabs(current => current.some(item => item.id === id) ? current : [...current, tab]);
     activate(id);
   }, []);
   useEffect(() => {
@@ -59,20 +62,21 @@ export function Studio() {
   useEffect(() => {
     if (active) try { localStorage.setItem('book-studio-current', active); } catch { /* Optional preference. */ }
   }, [active]);
-  const rename = useCallback((id: string, title: string) => {
-    setTabs(current => current.map(tab => tab.session.draft.book.id === id ? { ...tab, title } : tab));
+  const updateTab = useCallback((previousId: string, { id, title }: Book) => {
+    setTabs(current => current.map(tab => tab.id === previousId ? { ...tab, id, title } : tab));
+    if (id !== previousId) activate(current => current === previousId ? id : current);
   }, []);
   return <>
     {tabs.length > 1 && <nav className="manuscript-tabs" aria-label="Open manuscripts">
-      {tabs.map(({ session, title }) => <button key={session.draft.book.id} aria-current={session.draft.book.id === active ? 'page' : undefined}
-        onClick={() => activate(session.draft.book.id)}>{title || 'Untitled manuscript'}</button>)}
+      {tabs.map(({ key, id, title }) => <button key={key} aria-current={id === active ? 'page' : undefined}
+        onClick={() => activate(id)}>{title || 'Untitled manuscript'}</button>)}
     </nav>}
     {!tabs.length && <p>Opening your manuscript…</p>}
     <div ref={outlet} />
-    {tabs.map(({ session }, i) => <ManuscriptPane key={session.draft.book.id} active={session.draft.book.id === active} outlet={outlet}>
-      <Workspace session={session} open={open} rename={rename} close={tabs.length > 1 ? () => {
-        activate(tabs[i > 0 ? i - 1 : 1].session.draft.book.id);
-        setTabs(current => current.filter(tab => tab.session !== session));
+    {tabs.map(({ key, id, session }, i) => <ManuscriptPane key={key} active={id === active} outlet={outlet}>
+      <Workspace session={session} open={open} updateTab={updateTab} close={tabs.length > 1 ? () => {
+        activate(tabs[i > 0 ? i - 1 : 1].id);
+        setTabs(current => current.filter(tab => tab.key !== key));
       } : undefined} />
     </ManuscriptPane>)}
   </>;
@@ -88,8 +92,8 @@ function ManuscriptPane({ active, outlet, children }: {
   }, [active, outlet, pane]);
   return createPortal(children, pane);
 }
-function Workspace({ session, open, rename, close }: {
-  session: SessionData; open: (s: SessionData) => void; rename: (id: string, title: string) => void; close?: () => void;
+function Workspace({ session, open, updateTab, close }: {
+  session: SessionData; open: (s: SessionData) => void; updateTab: (id: string, book: Book) => void; close?: () => void;
 }) {
   const [book, setBook] = useState(session.draft.book);
   const current = useRef(book);
@@ -127,19 +131,19 @@ function Workspace({ session, open, rename, close }: {
     };
   }, [active.id, book.title, outlineOpen]);
   const [mode, setMode] = useState<'write' | 'preview'>('write');
-  const [status, setStatus] = useState(session.draft.revision ? 'Saved locally' : 'Saving…');
+  const [status, setStatus] = useState<SaveStatus>(session.draft.revision ? 'saved' : 'saving');
   const [notice, setNotice] = useState(session.error ?? '');
   const [library, setLibrary] = useState<Draft[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [prepared, setPrepared] = useState<{ blob: Blob; name: string; warnings: string[] } | null>(null);
   const editors = useRef(new Map<string, Editor>());
   const dirty = useRef(false);
-  const [writer] = useState(() => new DraftWriter(session.db, session.draft.revision));
+  const writer = useRef<DraftWriter>(null);
+  writer.current ??= new DraftWriter(session.db, session.draft.revision);
   const input = useRef<HTMLInputElement>(null);
   const projectRead = useRef<AbortController | null>(null);
   const [openingFile, setOpeningFile] = useState('');
   const [dragging, setDragging] = useState(false);
-  useEffect(() => rename(book.id, book.title), [book.id, book.title, rename]);
   const preview = useRef<HTMLIFrameElement>(null);
   const [previewURL, setPreviewURL] = useState<string>();
   useEffect(() => {
@@ -155,30 +159,34 @@ function Workspace({ session, open, rename, close }: {
   const save = useCallback(
     (next: Book) => {
       dirty.current = true;
-      setStatus('Saving…');
-      void writer.save(next).then(
+      setStatus('saving');
+      void writer.current!.save(next).then(
         () => {
           if (current.current === next) {
             dirty.current = false;
-            setStatus('Saved locally');
+            setStatus('saved');
           }
         },
         (error) => {
-          setStatus('Local save failed');
-          setNotice(errorText(error));
+          if (current.current === next) {
+            setStatus(error instanceof DraftConflict ? 'conflict' : 'failed');
+            setNotice(errorText(error));
+          }
         }
       );
     },
-    [writer]
+    []
   );
   const change = useCallback(
     (next: Book) => {
+      const prior = current.current;
+      if (prior.id !== next.id || prior.title !== next.title) updateTab(prior.id, next);
       current.current = next;
       setBook(next);
       setPrepared(null);
       save(next);
     },
-    [save]
+    [save, updateTab]
   );
   const [mounted, setMounted] = useState<{ id: string; editor: Editor }>();
   const editor = mounted?.id === active.id ? mounted.editor : undefined;
@@ -353,6 +361,13 @@ function Workspace({ session, open, rename, close }: {
       setNotice('Could not create the project file. ' + errorText(e));
     }
   };
+  const saveLocalCopy = () => {
+    if (status !== 'conflict') return;
+    const original = current.current;
+    writer.current = new DraftWriter(session.db, 0);
+    change({ ...original, id: crypto.randomUUID(), publicationId: original.publicationId ?? original.id });
+    setNotice('Your edits are in a separate manuscript. The newer draft is available in Library.');
+  };
   const exportBook = async (kind: 'epub' | 'docx') => {
     const snapshot = current.current;
     setBusy(true);
@@ -417,13 +432,14 @@ function Workspace({ session, open, rename, close }: {
         <span className="brand-rule">/</span>
         <strong>Book Studio</strong>
         <div className="file-bar">
-          <span role="status" className="save-state" data-error={status === 'Local save failed'}>
-            {status}
+          <span role="status" className="save-state" data-error={status === 'conflict' || status === 'failed'}>
+            {status === 'saved' ? 'Saved locally' : status === 'saving' ? 'Saving…' : 'Local save failed'}
           </span>
           <button onClick={listing}>Library</button>
           <a href="./pdf-workspace.html" target="_blank" rel="noopener">Open PDF</a>
           <button onClick={saveProject}>Save project file</button>
-          {close && <button disabled={status !== 'Saved locally'} onClick={close}>Close tab</button>}
+          {status === 'conflict' && <button onClick={saveLocalCopy}>Save as local copy</button>}
+          {close && <button disabled={status !== 'saved'} onClick={close}>Close tab</button>}
         </div>
         <input
           hidden

@@ -192,6 +192,45 @@ test('resize both sidebars and keep a usable writing area after reopening', asyn
   await expect.poll(() => width('.inspector')).toBe(initialRight + 44);
 });
 
+test('recover edits from a stale browser tab as a separate local manuscript', async ({ page, context }) => {
+  const editor = (tab: typeof page) => tab.locator('.sheet [contenteditable=true]').first();
+  const saved = (tab: typeof page) => expect(tab.locator('.save-state')).toHaveText('Saved locally');
+  await page.goto('book-studio.html');
+  await page.getByLabel('Book title', { exact: true }).fill('Shore notes');
+  await editor(page).fill('The first draft.');
+  await saved(page);
+
+  const stale = await context.newPage();
+  await stale.goto('book-studio.html');
+  await expect(editor(stale)).toHaveText('The first draft.');
+  await editor(page).fill('The newer saved draft.');
+  await saved(page);
+
+  await editor(stale).press('End');
+  await stale.keyboard.insertText(' A separate ending.');
+  await expect(editor(stale)).toHaveText('The first draft. A separate ending.');
+  const recover = stale.getByRole('button', { name: 'Save as local copy' });
+  await expect(recover).toBeVisible();
+  await recover.click();
+  await saved(stale);
+  await expect(editor(stale)).toHaveText('The first draft. A separate ending.');
+  await stale.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(editor(stale)).toHaveText('The first draft.');
+  await stale.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(editor(stale)).toHaveText('The first draft. A separate ending.');
+  await stale.getByLabel('Book title', { exact: true }).fill('Shore notes recovered');
+  await saved(stale);
+
+  await stale.reload();
+  await expect(editor(stale)).toHaveText('The first draft. A separate ending.');
+  await stale.getByRole('button', { name: 'Library', exact: true }).click();
+  await stale.getByRole('region', { name: 'Manuscript library' }).getByText('Shore notes', { exact: true }).click();
+  await expect(editor(stale)).toHaveText('The newer saved draft.');
+  const tabs = stale.getByRole('navigation', { name: 'Open manuscripts' });
+  await tabs.getByRole('button', { name: 'Shore notes recovered', exact: true }).click();
+  await expect(editor(stale)).toHaveText('The first draft. A separate ending.');
+});
+
 test('carry the cover from authoring through project and EPUB reopening', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const cover = await page.evaluate(() => {

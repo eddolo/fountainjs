@@ -5,6 +5,8 @@ export interface Draft {
   revision: number;
   updated: number;
 }
+export class DraftConflict extends Error {}
+
 export function openLibrary(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open('fountain-book-studio', 1);
@@ -36,7 +38,7 @@ function persist(db: IDBDatabase, book: Book, revision: number): Promise<void> {
     tx.onabort = () =>
       reject(
         conflict
-          ? Error('A newer draft exists in another tab. Save a project file to keep your edits.')
+          ? new DraftConflict('A newer draft exists in another tab. Save your edits as a local copy or download a project file.')
           : Error('Browser storage could not save your edits. Save a project file to keep a copy.')
       );
   });
