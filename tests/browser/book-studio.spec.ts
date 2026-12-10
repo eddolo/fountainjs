@@ -8,6 +8,60 @@ import { createLabContext } from '../../examples/react-app/src/conversion-lab';
 import type { Book } from '../../examples/react-app/src/book-studio/project';
 import { chartAlt, imagePath, makeEPUB, makeLegacyEPUB, secondChapter } from '../fixtures/epub-fixture';
 
+for (const width of [1280, 390]) {
+  test(`keeps keyboard focus when opening and switching manuscripts at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('book-studio.html');
+    const trigger = page.getByRole('button', { name: 'Library', exact: true });
+    const library = page.getByRole('region', { name: 'Manuscript library' });
+    const close = library.getByRole('button', { name: 'Close', exact: true });
+    const title = page.getByRole('textbox', { name: 'Section title', exact: true });
+    const text = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+    await page.getByLabel('Book title', { exact: true }).fill('Field guide');
+    await title.fill('Introduction');
+    await text.pressSequentially('The original draft remains open.');
+    await expect(page.getByText('Saved locally', { exact: true })).toBeVisible();
+
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    await expect(close).toBeFocused();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Escape');
+    await expect(library).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+    await page.keyboard.press('Enter');
+    await expect(close).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(trigger).toBeFocused();
+    await expect(library).toBeHidden();
+
+    await page.keyboard.press('Enter');
+    await expect(close).toBeFocused();
+    await page.keyboard.press('Tab');
+    const existing = library.getByRole('button', { name: /^Field guide/ });
+    await expect(existing).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(library.getByRole('button', { name: 'New manuscript', exact: true })).toBeFocused();
+    await page.screenshot({ path: info.outputPath('keyboard-library.png') });
+    await page.keyboard.press('Enter');
+
+    const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
+    const selected = tabs.locator('[aria-current="page"]');
+    await expect(selected).toHaveText('Untitled manuscript');
+    await expect(selected).toBeFocused();
+    await expect(title).toHaveValue('Chapter 1');
+    await expect(library).toBeHidden();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Enter');
+    await expect(selected).toHaveText('Field guide');
+    await expect(title).toHaveValue('Introduction');
+    await expect(text).toHaveText('The original draft remains open.');
+    await expect(selected).toBeFocused();
+  });
+}
+
 test('retains chapter language and reading direction through editing and EPUB export', async ({ page }, info) => {
   const { mimetype, ...source } = unzipSync(makeEPUB());
   const chapterTitle = 'طريقة أخذ العينات';

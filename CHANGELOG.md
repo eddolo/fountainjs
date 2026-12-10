@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep keyboard focus when opening or dismissing the Book Studio Library and when selecting a manuscript from it.
 - Open password-protected PDFs with their password and retain encryption when saving permitted form and annotation edits.
 - Send smaller checkpoint deltas during saves and catch-up in the local shared whiteboard and checklist.
 - Apply the missing Yjs operations, including deletions, when an existing collaboration client catches up from a verified checkpoint.

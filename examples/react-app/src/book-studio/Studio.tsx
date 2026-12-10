@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { createEditor, nodeRangeAtPath, selectionAtPosition, type Editor } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
@@ -52,12 +52,20 @@ export function Studio() {
   const [tabs, setTabs] = useState<ManuscriptTab[]>([]);
   const [active, activate] = useState('');
   const outlet = useRef<HTMLDivElement>(null);
-  const open = useCallback((session: SessionData) => {
+  const activeTab = useRef<HTMLButtonElement>(null);
+  const requestedTabFocus = useRef('');
+  const open = useCallback((session: SessionData, focusTab = false) => {
     const { id, title } = session.draft.book;
+    if (focusTab) requestedTabFocus.current = id;
     const tab = { key: crypto.randomUUID(), id, session, title };
     setTabs(current => current.some(item => item.id === id) ? current : [...current, tab]);
     activate(id);
   }, []);
+  useLayoutEffect(() => {
+    if (!active || active !== requestedTabFocus.current) return;
+    requestedTabFocus.current = '';
+    activeTab.current?.focus();
+  }, [active]);
   useEffect(() => {
     void resume().then(open);
   }, [open]);
@@ -70,7 +78,8 @@ export function Studio() {
   }, []);
   return <>
     {tabs.length > 1 && <nav className="manuscript-tabs" aria-label="Open manuscripts">
-      {tabs.map(({ key, id, title }) => <button key={key} aria-current={id === active ? 'page' : undefined}
+      {tabs.map(({ key, id, title }) => <button key={key} ref={id === active ? activeTab : undefined}
+        aria-current={id === active ? 'page' : undefined}
         onClick={() => activate(id)}>{title || 'Untitled manuscript'}</button>)}
     </nav>}
     {!tabs.length && <p>Opening your manuscript…</p>}
@@ -95,7 +104,8 @@ function ManuscriptPane({ active, outlet, children }: {
   return createPortal(children, pane);
 }
 function Workspace({ session, open, updateTab, close }: {
-  session: SessionData; open: (s: SessionData) => void; updateTab: (id: string, book: Book) => void; close?: () => void;
+  session: SessionData; open: (s: SessionData, focusTab?: boolean) => void;
+  updateTab: (id: string, book: Book) => void; close?: () => void;
 }) {
   const [book, setBook] = useState(session.draft.book);
   const current = useRef(book);
@@ -136,6 +146,12 @@ function Workspace({ session, open, updateTab, close }: {
   const [status, setStatus] = useState<SaveStatus>(session.draft.revision ? 'saved' : 'saving');
   const [notice, setNotice] = useState(session.error ?? '');
   const [library, setLibrary] = useState<Draft[] | null>(null);
+  const libraryId = useId();
+  const libraryTrigger = useRef<HTMLButtonElement>(null);
+  const libraryClose = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (library && document.activeElement === libraryTrigger.current) libraryClose.current?.focus();
+  }, [library]);
   const [busy, setBusy] = useState(false);
   const [prepared, setPrepared] = useState<{ blob: Blob; name: string; warnings: string[] } | null>(null);
   const editors = useRef(new Map<string, Editor>());
@@ -329,10 +345,17 @@ function Workspace({ session, open, updateTab, close }: {
     change({ ...book, sections: remaining });
     go(remaining[0].id);
   };
+  const closeLibrary = () => {
+    setLibrary(null);
+    libraryTrigger.current?.focus();
+  };
   const switchBook = (draft: Draft) => {
     projectRead.current?.abort();
-    if (draft.book.id !== book.id) open({ db: session.db, draft });
-    setLibrary(null);
+    if (draft.book.id === book.id) closeLibrary();
+    else {
+      setLibrary(null);
+      open({ db: session.db, draft }, true);
+    }
   };
   const openFile = async (file?: File) => {
     if (!file) return;
@@ -403,6 +426,11 @@ function Workspace({ session, open, updateTab, close }: {
     }
   };
   const listing = async () => {
+    if (library) {
+      closeLibrary();
+      return;
+    }
+    libraryTrigger.current?.focus({ preventScroll: true });
     try {
       setLibrary(session.db ? await drafts(session.db) : []);
     } catch (e) {
@@ -447,7 +475,8 @@ function Workspace({ session, open, updateTab, close }: {
           <span role="status" className="save-state" data-error={status === 'conflict' || status === 'failed'}>
             {status === 'saved' ? 'Saved locally' : status === 'saving' ? 'Saving…' : 'Local save failed'}
           </span>
-          <button onClick={listing}>Library</button>
+          <button ref={libraryTrigger} aria-expanded={!!library} aria-controls={library ? libraryId : undefined}
+            onClick={listing}>Library</button>
           <a href="./pdf-workspace.html" target="_blank" rel="noopener">Open PDF</a>
           <button onClick={saveProject}>Save project file</button>
           {status === 'conflict' && <button onClick={saveLocalCopy}>Save as local copy</button>}
@@ -486,10 +515,14 @@ function Workspace({ session, open, updateTab, close }: {
         </div>
       )}
       {library && (
-        <section className="library" aria-label="Manuscript library">
+        <section id={libraryId} className="library" aria-label="Manuscript library" onKeyDown={event => {
+          if (event.key !== 'Escape' || event.defaultPrevented) return;
+          event.preventDefault();
+          closeLibrary();
+        }}>
           <div className="row">
             <h2>Your manuscripts</h2>
-            <button onClick={() => setLibrary(null)}>Close</button>
+            <button ref={libraryClose} onClick={closeLibrary}>Close</button>
           </div>
           {library.map((d) => (
             <button className="library-entry" key={d.book.id} onClick={() => void switchBook(d)}>
