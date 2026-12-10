@@ -197,6 +197,25 @@ describe('Markdown interchange', () => {
     }
   });
 
+  it.each([
+    ['mailto:reviewer+docs@team.example', 'mailto:reviewer+docs@team.example'],
+    ['mailto:reviewer@team.example./', 'mailto:reviewer@team.example'],
+    ['mailto:reviewer@team.example-/', ''],
+    ['mailto:reviewer@team.example_', ''],
+    ['xmpp:reviewer@chat.example.', 'xmpp:reviewer@chat.example'],
+    ['xmpp:reviewer@chat.example/desktop', 'xmpp:reviewer@chat.example/desktop'],
+    ['xmpp:reviewer@chat.example/room@org.example/suffix', 'xmpp:reviewer@chat.example/room@org.example'],
+    ['xmpp:reviewer@chat.example/room.', 'xmpp:reviewer@chat.example/room'],
+  ])('recognizes GFM contact protocols without changing the visible text: %s', (source, linkedText) => {
+    const schema = new Schema(CoreSchemaSpec);
+    const document = MarkdownImporter.parse(source, schema);
+    const links = document.child(0).content.flatMap(node => node.marks.filter(mark => mark.type.name === 'link')
+      .map(mark => [node.textContent, mark.attrs.href]));
+    expect(document.textContent).toBe(source);
+    expect(links).toEqual(linkedText ? [[linkedText, linkedText]] : []);
+    expect(MarkdownImporter.parse(MarkdownExporter.export(document), schema).toJSON()).toEqual(document.toJSON());
+  });
+
   it('imports safe CommonMark protocol autolinks while keeping blocked schemes literal', () => {
     const schema = new Schema(CoreSchemaSpec);
     const source = [

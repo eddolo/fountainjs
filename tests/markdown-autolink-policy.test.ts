@@ -15,6 +15,7 @@ const links = (document: Node): string[] => {
 describe('Markdown literal autolink policy', () => {
   it.each([
     'https://example.com', 'www.example.com', 'writer@example.com',
+    'mailto:writer@example.com', 'xmpp:writer@chat.example/desktop',
     '**https://example.com**', '*writer@example.com*', '~~www.example.com~~',
     '# https://example.com', '> writer@example.com', '- www.example.com',
     '| URL |\n| --- |\n| https://example.com |',
@@ -25,8 +26,9 @@ describe('Markdown literal autolink policy', () => {
     expect(links(literal)).toEqual([]);
     expect(literal.textContent).toBe(standard.textContent);
     schema.validate(literal);
-    expect(MarkdownImporter.parse(MarkdownExporter.export(literal), schema, { autolinkLiterals: false }).toJSON())
-      .toEqual(literal.toJSON());
+    const saved = MarkdownExporter.export(literal);
+    expect(MarkdownImporter.parse(saved, schema, { autolinkLiterals: false }).toJSON()).toEqual(literal.toJSON());
+    expect(MarkdownImporter.parse(saved, schema).toJSON()).toEqual(literal.toJSON());
     expect(MarkdownImporter.parse(source, schema).toJSON()).toEqual(standard.toJSON());
   });
 

@@ -2058,6 +2058,15 @@ and CRLF. Fountain uses its inline HTML carriers when ordinary tildes cannot
 preserve author-applied strike on punctuation, marked line breaks, or inline
 objects in surrounding prose.
 
+## GFM contact autolinks
+
+Default Markdown import recognizes bare `mailto:` and `xmpp:` contact links,
+including one optional XMPP resource. The scheme remains part of the visible
+label, and its original destination passes the same URL validation as explicit
+links. Use `autolinkLiterals: false` to keep bare contact addresses as authored
+text. Source-aware export can preserve the original spelling through edits to
+other blocks. [GFM examples 633–635](https://github.github.com/gfm/#autolinks-extension-)
+
 ## Security and collaboration
 
 Raw Markdown and frontmatter are untrusted input. The snapshot does not execute

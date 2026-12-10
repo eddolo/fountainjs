@@ -1570,17 +1570,22 @@ function extendedWebAutolinkToken(
   return label && isSafeURL(href) ? { href, title: '', label, end } : null;
 }
 
-function extendedEmailAutolinkToken(
+function extendedContactAutolinkToken(
   value: string,
   start: number,
 ): (ReferenceDefinition & { readonly label: string; readonly end: number }) | null {
   if (/[A-Za-z0-9._+-]/u.test(value[start - 1] ?? '')) return null;
-  const match = /^[A-Za-z0-9._+-]+@[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+/u.exec(value.slice(start));
+  const match = /^(mailto:|xmpp:)?[A-Za-z0-9._+-]+@[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+/u.exec(value.slice(start));
   if (!match || !/[A-Za-z0-9]$/u.test(match[0])) return null;
-  const end = start + match[0].length;
+  const protocol = match[1];
+  let end = start + match[0].length;
   if (value[end] === '+' || value[end] === '\\') return null;
-  const label = decodeMarkdownText(match[0]);
-  const href = `mailto:${label}`;
+  if (protocol === 'xmpp:' && value[end] === '/') {
+    const resource = /^\/[A-Za-z0-9@.]*[A-Za-z0-9@]/u.exec(value.slice(end));
+    end += resource?.[0].length ?? 0;
+  }
+  const label = value.slice(start, end);
+  const href = protocol ? label : `mailto:${label}`;
   return isSafeURL(href) ? { href, title: '', label, end } : null;
 }
 
@@ -1743,7 +1748,7 @@ function inline(
       }
     }
     if (options.autolinkLiterals !== false && schema.marks.link && !inheritedMarks.some((mark) => mark.type.name === 'link')) {
-      const extended = extendedWebAutolinkToken(text, index) ?? extendedEmailAutolinkToken(text, index);
+      const extended = extendedWebAutolinkToken(text, index) ?? extendedContactAutolinkToken(text, index);
       if (extended) {
         flush();
         result.push(...textNodes(extended.label, schema, [

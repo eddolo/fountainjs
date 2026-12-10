@@ -2,6 +2,45 @@ import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { chartAlt, makeEPUB } from '../fixtures/epub-fixture';
 
+test('retains Markdown contact links when editing, downloading and reopening a draft', async ({ page }, info) => {
+  const email = 'mailto:reviewer+docs@team.example';
+  const chat = 'xmpp:reviewer@chat.example/room@org.example';
+  const source = `# Review contacts\r\n\r\nEmail ${email}.\r\n\r\nChat ${chat}/notes.\r\n\r\nSchedule pending.\r\n`;
+  const workspace = (name: string) => page.getByRole('region', { name: `Conversion workspace: ${name}`, exact: true });
+  const editor = (name: string) => workspace(name).getByRole('textbox', { name: 'Imported document editor', exact: true });
+  await page.goto('/conversion-lab.html');
+  const chooser = page.getByLabel('Choose documents');
+  const upload = (name: string) => chooser.setInputFiles({ name, mimeType: 'text/markdown', buffer: Buffer.from(source) });
+
+  await upload('review-contacts.md');
+  const draft = editor('review-contacts.md');
+  await expect(draft.getByRole('link', { name: email, exact: true })).toHaveAttribute('href', email);
+  await expect(draft.getByRole('link', { name: chat, exact: true })).toHaveAttribute('href', chat);
+  await expect(draft.getByRole('link')).toHaveCount(2);
+  await draft.getByText('Schedule pending.', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Thursday confirmed.');
+  const active = workspace('review-contacts.md');
+  await active.getByLabel('Export format').selectOption('markdown');
+  const pending = page.waitForEvent('download');
+  await active.getByRole('button', { name: 'Download export', exact: true }).click();
+  const output = info.outputPath('review-contacts.md');
+  await (await pending).saveAs(output);
+  expect(await readFile(output, 'utf8')).toBe(source.replace('Schedule pending.', 'Schedule pending. Thursday confirmed.'));
+  const preview = active.getByRole('textbox', { name: 'Reopened export preview', exact: true });
+  await expect(active.getByLabel('Round-trip result')).toContainText('Exact Fountain document equality after reopening.');
+  await expect(preview.getByRole('link', { name: chat, exact: true })).toHaveAttribute('href', chat);
+  await expect(preview.getByRole('link', { name: email, exact: true })).toHaveAttribute('href', email);
+  await expect(preview).toContainText('Thursday confirmed.');
+  if (info.project.name === 'chromium') await preview.screenshot({ path: info.outputPath('reopened-contacts.png') });
+
+  await page.getByRole('checkbox', { name: 'Use CommonMark rules for delimiters and bare addresses', exact: true }).check();
+  await upload('literal-contacts.md');
+  const literal = editor('literal-contacts.md');
+  await expect(literal).toContainText(chat + '/notes.');
+  await expect(literal.getByRole('link')).toHaveCount(0);
+});
+
 test('Word, Writer and EPUB drafts stay independent in one Conversion Lab session', async ({ page }, info) => {
   test.setTimeout(90_000);
   const docs = [
