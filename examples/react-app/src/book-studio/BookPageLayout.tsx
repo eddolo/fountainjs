@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Editor, EditorState, EditorView } from 'fountainjs-editor';
+import { Editor, EditorState, EditorView, type NodeJSON, type ParagraphLayout } from 'fountainjs-editor';
 import { createPageGeometry } from 'fountainjs-editor/pages';
 import { layoutDOMPages } from 'fountainjs-editor/pages/dom';
 import { renderDOMPagePreview } from 'fountainjs-editor/pages/preview';
@@ -72,6 +72,26 @@ async function waitForImages(root: HTMLElement, signal: AbortSignal) {
     return images.filter(image => !image.complete || !image.naturalWidth);
   } finally {
     clearTimeout(timer);
+  }
+}
+
+function applyImportedParagraphFont(element: HTMLElement, node: NodeJSON) {
+  const layout = node.attrs?.layout as ParagraphLayout | undefined;
+  if (node.type !== 'paragraph' || layout?.lineHeightUnit !== 'multiple') return;
+  // EPUB import can carry a paragraph's uniform font on its text runs. Match
+  // the source line box before measuring the sheet without changing the draft.
+  const runs = node.content?.filter(run => run.type === 'text') ?? [];
+  const textRuns = runs.filter(run => run.text?.trim());
+  const sample = textRuns.length ? textRuns : runs;
+  for (const [mark, attribute, style] of [
+    ['font_size', 'size', 'fontSize'], ['font_family', 'family', 'fontFamily'],
+  ] as const) {
+    if (layout[style] !== undefined) continue;
+    const value = sample[0]?.marks?.find(item => item.type === mark)?.attrs?.[attribute];
+    if (typeof value === 'string' && (style === 'fontFamily' || /^\d+(?:\.\d+)?(?:pt|px)$/u.test(value))
+      && sample.every(run => run.marks?.find(item => item.type === mark)?.attrs?.[attribute] === value)) {
+      element.style[style] = value;
+    }
   }
 }
 
@@ -154,6 +174,7 @@ export function BookPageLayout({ book, activeSection, changeSize, live = false }
           if (item?.section) block.dataset.bookPrintSection = item.section;
           if (item?.lang && !block.lang) block.lang = item.lang;
           if (item?.dir && !block.dir) block.dir = item.dir;
+          if (item && layoutBook.originalEPUB) applyImportedParagraphFont(block, item.node);
         }
         const unavailable = await waitForImages(rendered, signal);
         if (signal.aborted) return;

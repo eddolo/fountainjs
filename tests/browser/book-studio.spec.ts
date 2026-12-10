@@ -703,6 +703,31 @@ test('carry the cover from authoring through project and EPUB reopening', async 
   }
 });
 
+test('paginates uniformly styled EPUB paragraphs with their imported font metrics', async ({ page }) => {
+  const { mimetype, ...files } = unzipSync(makeEPUB({ extraMarkup: `
+    <p class="verse">An opening line from the source.</p>
+    <p class="verse">A line with <span style="font-size: 18pt">larger type</span> within it.</p>` }));
+  files[firstChapter] = strToU8(strFromU8(files[firstChapter]!).replace('</head>',
+    '<style>.verse{font-family:Arial;font-size:11pt;line-height:1.15;padding:0;padding-top:12pt;padding-bottom:12pt}</style></head>'));
+  const input = zipSync({ mimetype: [mimetype!, { level: 0 }], ...files });
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'styled-metrics.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(input),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('Creek discharge field report');
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  await page.getByLabel('Paper size').selectOption('a5');
+  await expect(page.getByRole('status').filter({ hasText: 'pages · A5' })).toBeVisible();
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const paragraphs = frame.locator('[data-fountain-page] p');
+  const uniform = paragraphs.filter({ hasText: 'An opening line from the source.' });
+  await expect(uniform).toHaveCSS('font-family', 'Arial');
+  expect(await uniform.evaluate(element => parseFloat(getComputedStyle(element).lineHeight))).toBeCloseTo(16.867, 2);
+  const mixed = paragraphs.filter({ hasText: 'A line with larger type within it.' });
+  await expect(mixed).toHaveCSS('font-size', '17px');
+  await expect(mixed.getByText('larger type', { exact: true })).toBeVisible();
+});
+
 test('keeps printed pages open while writing and refreshes them through undo', async ({ page }, info) => {
   await page.setViewportSize({ width: 1600, height: 960 });
   await page.goto('book-studio.html');

@@ -8,6 +8,7 @@
 - Show explicit page breaks in Book Studio’s scrolling preview.
 - Preview and print full-size Book Studio sheets with saved paper size, margins and page breaks.
 - Keep the print preview open while writing in Book Studio and refresh it after edits.
+- Preserve the line spacing of EPUB paragraphs with a uniform imported font in Book Studio’s print layout.
 - Import explicit EPUB page breaks from embedded and packaged chapter stylesheets.
 - Preserve supported EPUB stylesheet formatting, place recognized illustrated title pages and their cover artwork before the contents, and keep the exact original EPUB in Book Studio projects.
 - Serve schema-validated FountainJS draft snapshots through the local HTTP reference and preserve drafts when a newer revision is already saved.
