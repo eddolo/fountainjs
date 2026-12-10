@@ -9,18 +9,19 @@ export async function issueTableHandoffJourney(page: Page, info: TestInfo): Prom
   await editor.evaluate(element => {
     const event = new Event('paste', { bubbles: true, cancelable: true });
     Object.defineProperty(event, 'clipboardData', { value: { files: [], getData: (type: string) => type === 'text/html'
-      ? '<h1>Incident owners</h1><table><tr><td><strong>Ada</strong></td><td>Ready</td></tr><tr><th scope="row">Notes</th><td><p>First check</p><p>Second check</p></td></tr><tr><td colspan="2">Shared action</td></tr></table><p>Closing note</p>' : '' } });
+      ? '<h1>Incident owners</h1><table><tr><td colspan="2">Review status</td></tr><tr><td><strong>Ada</strong></td><td>Ready</td></tr><tr><th scope="row">Notes</th><td><p>First check</p><p>Second check</p></td></tr><tr><td colspan="2">Shared action</td></tr></table><p>Closing note</p>' : '' } });
     element.dispatchEvent(event);
   });
   const verify = async (surface: typeof editor) => {
     const rows = surface.locator('table tr');
-    await expect(rows).toHaveCount(3);
-    await expect(rows.nth(0).locator('td')).toHaveCount(2);
+    await expect(rows).toHaveCount(4);
+    await expect(rows.nth(0).locator('td')).toHaveAttribute('colspan', '2');
     await expect(rows.nth(0).locator('th')).toHaveCount(0);
+    await expect(rows.nth(1).locator('td')).toHaveCount(2);
     await expect(surface.getByText('Ada', { exact: true })).toHaveCSS('font-weight', '700');
-    await expect(rows.nth(1).locator('th')).toHaveText('Notes');
-    await expect(rows.nth(1).locator('td p')).toHaveCount(2);
-    await expect(rows.nth(2).locator('td')).toHaveAttribute('colspan', '2');
+    await expect(rows.nth(2).locator('th')).toHaveText('Notes');
+    await expect(rows.nth(2).locator('td p')).toHaveCount(2);
+    await expect(rows.nth(3).locator('td')).toHaveAttribute('colspan', '2');
   };
   const capture = async (name: string) => {
     await page.evaluate(async () => { await document.fonts.ready; window.scrollTo({ top: 0, behavior: 'instant' }); await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); });
@@ -30,6 +31,10 @@ export async function issueTableHandoffJourney(page: Page, info: TestInfo): Prom
   await expect(page.getByLabel('Markdown export warnings')).toHaveCount(0);
   await page.getByRole('button', { name: 'Check Markdown export', exact: true }).click();
   await expect(page.getByLabel('Markdown export warnings')).toContainText('first row column headers');
+  const pipeDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download Markdown draft', exact: true }).click();
+  const pipePath = info.outputPath('incident-owners-pipe.md');
+  await (await pipeDownload).saveAs(pipePath);
   await page.getByLabel('Table export', { exact: true }).selectOption('html');
   await expect(page.getByLabel('Markdown export warnings')).toHaveCount(0);
   await page.getByRole('button', { name: 'Check Markdown export', exact: true }).click();
@@ -63,4 +68,14 @@ export async function issueTableHandoffJourney(page: Page, info: TestInfo): Prom
   await page.setViewportSize({ width: 390, height: 844 });
   await verify(reader);
   await capture('table-reopened-mobile.png');
+  await page.getByRole('button', { name: 'Visual editor', exact: true }).click();
+  await page.getByLabel('Open Markdown draft file', { exact: true }).setInputFiles(pipePath);
+  await page.getByRole('button', { name: 'Reader preview', exact: true }).click();
+  const rows = reader.locator('table tr');
+  await expect(rows).toHaveCount(4);
+  await expect(rows.nth(0).locator('th')).toHaveText(['Review status', '']);
+  await expect(rows.nth(1).locator('td')).toHaveText(['Ada', 'Ready']);
+  await expect(rows.nth(2).locator('td')).toHaveText(['Notes', 'First check Second check']);
+  await expect(rows.nth(3).locator('td')).toHaveText(['Shared action', '']);
+  await reader.locator('table').screenshot({ path: info.outputPath('pipe-table-reader.png') });
 }

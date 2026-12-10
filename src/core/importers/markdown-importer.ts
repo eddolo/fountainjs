@@ -11,7 +11,7 @@ import { unicodeCaseFold } from '../unicode-case-fold';
 import { texMathBlock, texMathStart, texMathCloses, texTableBlock, texTableStart } from '../markdown-tex';
 import { projectTeXTableSource } from '../tex-table';
 import { markMarkdownCaretContainer } from '../editing-provenance';
-import { markdownHTMLBlock, markdownHTMLBlockEnd, markdownEmptyParagraph, markdownHTMLTokenEnd as inlineHTMLTokenEnd, type MarkdownHTMLBlock } from '../markdown-html';
+import { markdownHardBreak, markdownHTMLBlock, markdownHTMLBlockEnd, markdownEmptyParagraph, markdownHTMLTokenEnd as inlineHTMLTokenEnd, type MarkdownHTMLBlock } from '../markdown-html';
 
 const MAX_MARKDOWN_SOURCE_BLOCKS = 10_000;
 const MAX_MARKDOWN_REFERENCE_LINES = 32;
@@ -1637,6 +1637,12 @@ function inline(
       continue;
     }
     if (text[index] === '<') {
+      if (schema.nodes.hard_break && text.startsWith(markdownHardBreak, index)) {
+        flush();
+        result.push(schema.node('hard_break', {}, [], undefined, inheritedMarks));
+        index += markdownHardBreak.length;
+        continue;
+      }
       const styled = styledTextToken(text, index, schema, inheritedMarks);
       if (styled) {
         flush();

@@ -7,6 +7,9 @@ export interface MarkdownHTMLBlock {
 
 const BLOCK_TAGS = new Set(('address article aside base basefont blockquote body caption center col colgroup dd details dialog dir div dl dt fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link main menu menuitem nav noframes ol optgroup option p param search section summary table tbody td tfoot th thead title tr track ul').split(' '));
 
+// Used where a physical Markdown newline would split a block or be discarded.
+export const markdownHardBreak = '<br data-fountain-hard-break>';
+
 // CommonMark HTML whitespace is ASCII space/tab plus at most one line ending
 // per separator, not JavaScript's broader Unicode \s class.
 function htmlSpaceEnd(value: string, start: number): number {
@@ -81,6 +84,9 @@ export function markdownHTMLBlock(line: string, interruptParagraph = false): Mar
   const prefix = /^ {0,3}(?=<)/u.exec(line);
   if (!prefix) return null;
   const value = line.slice(prefix[0].length);
+  // Let a break-only paragraph reach the inline parser. Ordinary HTML blocks
+  // (including a plain <br> on its own line) keep their existing policy.
+  if (value.startsWith(markdownHardBreak) && /^[\t ]*$/u.test(value.slice(markdownHardBreak.length))) return null;
   if (/^<(?:pre|script|style|textarea)(?=[\t >]|$)/iu.test(value)) return { kind: 1, closing: /<\/(?:pre|script|style|textarea)>/iu };
   if (value.startsWith('<!--')) return { kind: 2, closing: /-->/u };
   if (value.startsWith('<?')) return { kind: 3, closing: /\?>/u };

@@ -54,6 +54,42 @@ describe('inert CommonMark HTML block boundaries', () => {
     expect(MarkdownImporter.parse(MarkdownExporter.export(doc), schema).toJSON()).toEqual(doc.toJSON());
   });
 
+  it('retains leading, trailing and break-only paragraphs, including the editable caret after Shift+Enter', () => {
+    const schema = new Schema(CoreSchemaSpec);
+    for (const marks of [[], [schema.mark('em')]]) {
+      const br = schema.node('hard_break', {}, [], undefined, marks);
+      const text = schema.text('Notes', marks);
+      const caret = schema.text('', marks);
+      for (const children of [[br], [br, br], [br, text], [text, br], [br, text, br],
+        [br, caret], [text, br, br, caret]]) {
+        const paragraph = schema.node('paragraph', {}, children);
+        const next = schema.node('paragraph', {}, [schema.text('Next entry')]);
+        for (const block of [paragraph, schema.node('blockquote', {}, [paragraph])]) {
+          const document = schema.node('doc', {}, [block, next]);
+          const output = MarkdownExporter.exportWithReport(document);
+          expect(output.losses).toEqual([]);
+          expect(MarkdownImporter.parse(output.markdown, schema).toJSON(), output.markdown).toEqual(document.toJSON());
+        }
+      }
+    }
+    expect(MarkdownImporter.parse('<br>', schema).textContent).toBe('<br>');
+  });
+
+  it('keeps hard breaks inside pipe-table cells on the same Markdown row', () => {
+    const schema = new Schema(CoreSchemaSpec);
+    const parsed = MarkdownImporter.parse('| A | B |\n| --- | --- |\n| one | two |', schema);
+    const table = parsed.child(0);
+    const row = table.child(1);
+    const cell = row.child(0);
+    const paragraph = cell.child(0);
+    const multiline = paragraph.copy([paragraph.child(0), schema.node('hard_break'), schema.text('continued')]);
+    const doc = parsed.copy([table.copy([table.child(0), row.copy([cell.copy([multiline]), row.child(1)])])]);
+    const output = MarkdownExporter.exportWithReport(doc);
+    expect(output.losses).toEqual([]);
+    expect(output.markdown.split('\n')).toHaveLength(3);
+    expect(MarkdownImporter.parse(output.markdown, schema).toJSON()).toEqual(doc.toJSON());
+  });
+
   it.each(['- ', '12. ', '> - ', '- > '])('keeps nested HTML and fenced definitions opaque in %s containers', prefix => {
     const schema = new Schema(CoreSchemaSpec);
     const continuation = prefix.replace(/[^>]/g, ' ');

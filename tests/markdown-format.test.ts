@@ -383,6 +383,34 @@ describe('Markdown interchange', () => {
     )))).toBe(false);
   });
 
+  it.each(['inline', 'reference'] as const)('retains link and image titles when reopening %s Markdown', linkStyle => {
+    const schema = new Schema(CoreSchemaSpec);
+    const source = '[Guide](/guide "A&#13;&#10;B&#10;&#10;C \\&#10;") with ![Plot](/plot.png "First&#10;Second")';
+    const parsed = MarkdownImporter.parseWithSource(source, schema);
+    expect(parsed.document.child(0).child(0).marks[0].attrs.title).toBe('A\r\nB\n\nC &#10;');
+    expect(parsed.document.child(0).child(2).attrs.title).toBe('First\nSecond');
+    expect(MarkdownExporter.exportWithSource(parsed.document, parsed.source).markdown).toBe(source);
+    const exported = MarkdownExporter.exportWithReport(parsed.document, { linkStyle });
+    expect(exported.losses).toEqual([]);
+    expect(MarkdownImporter.parse(exported.markdown, schema).toJSON()).toEqual(parsed.document.toJSON());
+  });
+
+  it.each(['inline', 'reference'] as const)('keeps a titled same-page link destination empty in %s Markdown', linkStyle => {
+    const schema = new Schema(CoreSchemaSpec);
+    const document = MarkdownImporter.parse('[Here](<> "Overview")', schema);
+    expect(document.child(0).child(0).marks[0].attrs).toMatchObject({ href: '', title: 'Overview' });
+    const markdown = MarkdownExporter.export(document, { linkStyle });
+    expect(MarkdownImporter.parse(markdown, schema).toJSON()).toEqual(document.toJSON());
+  });
+
+  it.each(['inline', 'reference'] as const)('keeps a literal exclamation before a link in %s Markdown', linkStyle => {
+    const schema = new Schema(CoreSchemaSpec);
+    const document = MarkdownImporter.parse('Important\\![Read **this**](/guide "Details")', schema);
+    expect(document.child(0).child(0).text).toBe('Important!');
+    const markdown = MarkdownExporter.export(document, { linkStyle });
+    expect(MarkdownImporter.parse(markdown, schema).toJSON()).toEqual(document.toJSON());
+  });
+
   it('keeps brackets inside code, autolinks, and inline HTML opaque to link labels', () => {
     const schema = new Schema(CoreSchemaSpec);
     const document = MarkdownImporter.parse([
@@ -876,6 +904,26 @@ describe('Markdown interchange', () => {
       expect(MarkdownImporter.parse(exported, schema).toJSON()).toEqual(document.toJSON());
       expect(HTMLExporter.export(document, { document: false })).toBe('<p><em>foo<br>bar</em></p>');
     }
+  });
+
+  it('reopens hard breaks inside one heading at every level', () => {
+    const schema = new Schema(CoreSchemaSpec);
+    const source = '*Release  \nnotes*\n-----';
+    const captured = MarkdownImporter.parseWithSource(source, schema);
+    expect(MarkdownExporter.exportWithSource(captured.document, captured.source).markdown).toBe(source);
+    const markedContent = captured.document.child(0).content;
+    expect(markedContent.map(node => node.type.name)).toEqual(['text', 'hard_break', 'text']);
+    for (const level of [1, 2, 3, 4, 5, 6]) {
+      const br = schema.node('hard_break');
+      const heading = schema.node('heading', { level }, [br, ...markedContent, br, br]);
+      const doc = schema.node('doc', {}, [heading]);
+      const result = MarkdownExporter.exportWithReport(doc);
+      expect(result.markdown).not.toContain('\n');
+      expect(result.losses).toEqual([]);
+      expect(MarkdownImporter.parse(result.markdown, schema).toJSON()).toEqual(doc.toJSON());
+    }
+    const literal = schema.node('doc', {}, [schema.node('heading', {}, [schema.text('<br data-fountain-hard-break>')])]);
+    expect(MarkdownImporter.parse(MarkdownExporter.export(literal), schema).toJSON()).toEqual(literal.toJSON());
   });
 
   it('exports nested inline marks in their outer-to-inner document order', () => {

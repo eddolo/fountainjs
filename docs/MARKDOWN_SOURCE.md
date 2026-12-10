@@ -1289,6 +1289,9 @@ All consumer entry ceilings and performance limits remain unchanged.
 
 Pipe tables remain the portable default, with loss reports for merged cells,
 column widths, multiple/non-paragraph cell blocks, or cell-role changes.
+When flattening a merged cell, Fountain writes its content once at the top left
+and leaves the covered positions empty. This keeps values in their original
+columns on reopen, even when the first row spans multiple columns.
 Pipe Markdown always makes the first row column headers and later rows data
 cells; it cannot preserve a headerless table or headers in later rows. Choose HTML explicitly
 when the receiving Markdown reader supports it:
@@ -1481,7 +1484,20 @@ new reference-style output falls back if it would collide with source-owned
 definitions. Fountain does not use fuzzy matching or
 silently attach raw source to the wrong node.
 
+Canonical export writes `<br data-fountain-hard-break>` for Shift+Enter in
+headings, pipe-table cells and paragraphs that start or end with a break.
+This keeps a break-only paragraph editable and keeps a multiline cell in its
+original row. Other Markdown readers need inline HTML enabled to display these
+breaks. An ordinary break between two lines of prose uses Markdown's two-space
+line ending. Untouched Setext headings retain their original Markdown when
+exported with their source snapshot.
+
 ## Current semantic baseline
+
+The default Fountain model survives import, canonical export and reopen on all
+652 pinned CommonMark fixtures. This round-trip check compares the Fountain
+documents before and after export. The reference-rendering comparison below
+measures a separate property.
 
 The importer currently covers Fountain's documented Markdown projections plus
 an initial standards-oriented set of behaviors:

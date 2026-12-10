@@ -3,8 +3,10 @@ import type { Mark, Node } from '../schema';
 import { fontFamilyCSS } from '../../text-style/values';
 import { MarkdownSourceSnapshot, type MarkdownLineEnding } from '../importers/markdown-importer';
 import { escapeMarkdownEntityOpeners } from '../markdown-entities';
+import { markdownHardBreak } from '../markdown-html';
 import { HTMLExporter } from './html-exporter';
 import { literalLinkAttributes } from '../link-destination';
+import { TableMap } from '../table-map';
 import { hasMarkdownSourceProjection, markdownReferenceFooterValid, markdownSourceProjectionMatches, markdownSourceProjectionWithReferences, markdownSourceSeparator, rewriteMarkdownReferenceLabel, rewriteMarkdownProjection, tailSourceSeparator } from '../markdown-source-boundary';
 import { draftMarkdownNestedSource, hasMarkdownNestedSource, renderMarkdownNestedSource } from '../markdown-nested-source';
 import { isAutomaticTrailingParagraph } from '../editing-provenance';
@@ -74,6 +76,7 @@ interface ReferenceDefinition {
 }
 
 interface RenderContext {
+  readonly inlineHTMLBreaks?: boolean;
   readonly options: MarkdownExportOptions;
   readonly losses: MarkdownExportLoss[];
   readonly references: Map<string, ReferenceDefinition>;
@@ -114,8 +117,8 @@ function escapeHTML(text: unknown): string {
 }
 
 function escapeTitle(value: unknown): string {
-  const escaped = String(value ?? '').replace(/([\\"])/g, '\\$1').replace(/[\r\n]+/g, ' ');
-  return escapeMarkdownEntityOpeners(escaped);
+  const escaped = String(value ?? '').replace(/([\\"])/g, '\\$1');
+  return encodeTextNewlines(escapeMarkdownEntityOpeners(escaped));
 }
 
 function destination(value: unknown): string {
@@ -173,7 +176,8 @@ function link(
     return `${prefix}[${label}][${reference(context, href, title)}]`;
   }
   const suffix = title ? ` "${escapeTitle(title)}"` : '';
-  return `${prefix}[${label}](${destination(href)}${suffix})`;
+  const target = destination(href) || (suffix ? '<>' : '');
+  return `${prefix}[${label}](${target}${suffix})`;
 }
 
 function HTMLLinkAttributes(href: unknown, htmlSource?: unknown): string {
@@ -421,7 +425,7 @@ function inline(node: Node, context: RenderContext, path: readonly number[], pre
   reportNodeAttributes(node, context, path);
   if (!node.isText) {
     if (node.type.name === 'html_comment') return HTMLExporter.export(node, { document: false });
-    if (node.type.name === 'hard_break') return '  \n';
+    if (node.type.name === 'hard_break') return context.inlineHTMLBreaks ? markdownHardBreak : '  \n';
     if (node.type.name === 'footnote_reference') return `[^${String(node.attrs.id)}]`;
     if (node.type.name === 'inline_math') return `$${String(node.attrs.latex ?? '')}$`;
     if (node.type.name === 'inline_image') {
@@ -484,7 +488,7 @@ function hardBreakMarkRunEnd(content: readonly Node[], start: number): number {
   let containsHardBreak = false;
   while (end < content.length) {
     const candidate = content[end]!;
-    if ((!candidate.isText && candidate.type.name !== 'hard_break') || !sameOrderedMarks(first, candidate)) break;
+    if ((candidate.isText ? !candidate.text : candidate.type.name !== 'hard_break') || !sameOrderedMarks(first, candidate)) break;
     containsHardBreak ||= candidate.type.name === 'hard_break';
     end += 1;
   }
@@ -544,11 +548,15 @@ function inlineContent(node: Node, context: RenderContext, path: readonly number
       || sharedDelimitedMark(child, node.content[index + 1])
       || child.marks.some((mark, markIndex) => child.marks.findIndex((candidate) => candidate.type === mark.type) < markIndex)
     );
-    let rendered = inline(child, context, [...path, indexOffset + index], preserve);
     const previous = node.content[index - 1];
     const next = node.content[index + 1];
-    if (child.type.name === 'hard_break' && previous?.type.name === 'hard_break') rendered = '\\\n';
+    // Shift+Enter at the end of a block also leaves an editable text position.
+    const trailingCaret = !next && previous?.type.name === 'hard_break' && child.isText && child.text === '';
+    let rendered = inline(child, context, [...path, indexOffset + index], preserve || trailingCaret);
+    if (!context.inlineHTMLBreaks && child.type.name === 'hard_break' && previous?.type.name === 'hard_break') rendered = '\\\n';
     if (child.isText && !child.marks.length) {
+      // A literal bang immediately before a link label would turn the link into an image.
+      if (next?.marks[0]?.type.name === 'link') rendered = rendered.replace(/!$/u, '\\!');
       const encodeWhitespace = (value: string) => Array.from(value, character => `&#${character.charCodeAt(0)};`).join('');
       if (!previous || previous.type.name === 'hard_break') rendered = rendered
         .replace(/^[\t ]+/u, encodeWhitespace)
@@ -679,7 +687,11 @@ function render(
       if (node.content.some(child => child.type.name === 'html_comment' || child.type.spec.markdown === 'html')) {
         return schemaHTML(node, context, path);
       }
-      const value = inlineContent(node, context, path);
+      const first = node.content[0];
+      const last = node.content.at(-1);
+      const edgeBreak = first?.type.name === 'hard_break' || last?.type.name === 'hard_break'
+        || (last?.isText && last.text === '' && node.content.at(-2)?.type.name === 'hard_break');
+      const value = inlineContent(node, tableAlignmentRepresented || edgeBreak ? { ...context, inlineHTMLBreaks: true } : context, path);
       if (!tableAlignmentRepresented && context.options.emptyParagraphs === 'omit'
         && (!value || node.content.every(child => child.isText && !child.text
           && !child.marks.some(mark => mark.type.name === 'link')))) {
@@ -691,9 +703,14 @@ function render(
       if (node.childCount > 1) report(context, 'node', 'paragraph', path, 'Multiple empty text nodes are canonicalized to one caret text node.');
       return `<p data-fountain-empty="${node.childCount ? 'text' : 'block'}"></p>`;
     }
-    case 'heading': return node.content.some(child => child.type.name === 'html_comment' || child.type.spec.markdown === 'html')
-      ? schemaHTML(node, context, path)
-      : `${'#'.repeat(Number(node.attrs.level) || 1)} ${inlineContent(node, context, path)}`;
+    case 'heading': {
+      if (node.content.some(child => child.type.name === 'html_comment' || child.type.spec.markdown === 'html')) {
+        return schemaHTML(node, context, path);
+      }
+      // A final hash run after whitespace would be read as the ATX closing delimiter.
+      const content = inlineContent(node, { ...context, inlineHTMLBreaks: true }, path).replace(/(^|[\t ])(#+)$/u, '$1\\$2');
+      return `${'#'.repeat(Number(node.attrs.level) || 1)} ${content}`;
+    }
     case 'blockquote': return renderBlockSequence(node.content, context, path, depth)
       .split('\n')
       .map((line) => `> ${line}`)
@@ -783,14 +800,21 @@ function render(
         // code/text newlines as HTML character references, not block terminators.
         return schemaHTML(node, context, path);
       }
-      const firstRow = node.content[0];
-      const alignments = firstRow?.content.map(cell => tableAlignment(cell.content[0])) ?? [];
+      const grid = TableMap.create(node, path);
+      const alignments = Array.from({ length: grid.width }, (_, column) =>
+        tableAlignment(grid.cellAt(0, column)?.node.content[0]));
       return node.content.map((row, rowIndex) => {
         reportNodeAttributes(row, context, [...path, rowIndex]);
         if (row.content.some(cell => cell.type.name !== (rowIndex === 0 ? 'table_header' : 'table_cell'))) {
           report(context, 'node', 'table_row', [...path, rowIndex], 'Pipe Markdown makes the first row column headers and later rows data cells. Use HTML tables to preserve different cell roles.');
         }
-        const cells = row.content.map((cell, cellIndex) => tableCell(cell, context, [...path, rowIndex, cellIndex], depth, alignments[cellIndex] ?? 'default'));
+        // Pipe readers take their column count from the header. Emit a slot for
+        // every logical column and write a spanning cell only at its origin.
+        const cells = alignments.map((alignment, column) => {
+          const cell = grid.cellAt(rowIndex, column);
+          return cell?.row === rowIndex && cell.column === column
+            ? tableCell(cell.node, context, cell.path, depth, alignment) : '';
+        });
         const line = `| ${cells.join(' | ')} |`;
         if (rowIndex !== 0) return line;
         if (context.options.tableDelimiterStyle === 'header-width') {

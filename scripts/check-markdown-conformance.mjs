@@ -797,14 +797,17 @@ for (const example of commonmarkSpec.tests) {
   const rendered = referenceOutput(referenceRenderer, reference);
   if (rendered.html !== materializeTabs(example.html)) referenceFailures.push(example.number);
   const expected = rendered.projection;
+  const document = MarkdownImporter.parse(source, schema);
+  const restored = MarkdownImporter.parse(MarkdownExporter.export(document), schema);
+  if (!document.eq(restored)) {
+    throw new Error(`Canonical Markdown export changed the Fountain document on reopen in CommonMark example ${example.number}.`);
+  }
   let actual;
   let error = null;
   try {
-    const document = MarkdownImporter.parse(source, schema);
     if (htmlPolicyExamples.has(example.number)) {
-      const restored = MarkdownImporter.parse(MarkdownExporter.export(document), schema);
       const captured = MarkdownImporter.parseWithSource(source, schema);
-      if (!document.eq(restored) || !captured.document.eq(document)
+      if (!captured.document.eq(document)
         || MarkdownExporter.exportWithSource(captured.document, captured.source).markdown !== source) roundTripFailures.push(example.number);
     }
     actual = semanticProjection(HTMLExporter.export(document, { document: false }));
@@ -829,6 +832,7 @@ for (const example of commonmarkSpec.tests) {
 }
 
 if (referenceFailures.length) throw new Error(`The reference parser did not reproduce the pinned official HTML fixtures: ${compressRanges(referenceFailures)}`);
+console.log(`Canonical Markdown export and reopen preserved Fountain's default document model for all ${commonmarkSpec.tests.length} CommonMark examples.`);
 const generatedCases = generatedHTMLPolicyCases();
 const generatedFailures = [];
 for (const test of generatedCases) {

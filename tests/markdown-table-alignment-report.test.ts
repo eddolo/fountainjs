@@ -6,6 +6,22 @@ const schema = new Schema(StarterKit.schema);
 const parse = (html: string) => new ServerHTMLImporter().parse(html, schema);
 const table = (header: string | undefined, body?: string) => parse(`<table><thead><tr><th${header ? ` style="text-align:${header}"` : ''}>Header</th></tr></thead><tbody><tr><td${body ? ` style="text-align:${body}"` : ''}>Value</td></tr></tbody></table>`);
 
+it('keeps data under its logical column when pipe export flattens row and column spans', () => {
+  const document = parse('<table><tr><th colspan="2">Results</th><th style="text-align:right">Decision</th></tr>'
+    + '<tr><td rowspan="2">Trial</td><td>First</td><td style="text-align:right"><strong>Approved</strong></td></tr>'
+    + '<tr><td>Second</td><td style="text-align:right">Pending</td></tr></table>');
+  for (const tableDelimiterStyle of ['compact', 'header-width'] as const) {
+    const result = MarkdownExporter.exportWithReport(document, { tableDelimiterStyle });
+    const rows = MarkdownImporter.parse(result.markdown, schema).child(0).content;
+    expect(rows.map(row => row.content.map(cell => cell.textContent))).toEqual([
+      ['Results', '', 'Decision'], ['Trial', 'First', 'Approved'], ['', 'Second', 'Pending'],
+    ]);
+    expect(rows[1].child(2).child(0).child(0).marks[0].type.name).toBe('strong');
+    expect(rows.every(row => row.child(2).child(0).attrs.align === 'right')).toBe(true);
+    expect(result.losses.map(loss => loss.path)).toEqual([[0, 0, 0], [0, 1, 0]]);
+  }
+});
+
 it('retains uniform physical column alignment in pipe Markdown without reporting false paragraph losses', () => {
   const document = parse('<table><thead><tr><th style="text-align:left">L</th><th style="text-align:center">C</th><th style="text-align:right">R</th></tr></thead><tbody><tr><td style="text-align:left">a</td><td style="text-align:center">b</td><td style="text-align:right">c</td></tr></tbody></table>');
   const result = new MarkdownExporter().exportWithReport(document);

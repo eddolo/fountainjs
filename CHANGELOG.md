@@ -6,6 +6,8 @@
 - EPUB import returns the declared raster cover in the optional `coverImage` field. Pass it to EPUB export to retain the book's cover when the image is outside the reading order.
 - Word import and export preserve supported body bookmarks and their internal text links when the editor uses `HTMLAnchorExtension`. Book Studio writes the nested contents as links to the corresponding headings.
 - Keep oversized illustrations together on one page when printing or saving a PDF from Book Studio.
+- Retain hard breaks in Markdown headings and table cells, literal closing hashes in headings, and title text on links and images when exporting and reopening a document.
+- Keep values in their original columns when pipe-table export flattens merged cells. The export report identifies where the merge was flattened.
 
 ## 0.5.0-beta.9 — 2026-11-30
 
