@@ -14,12 +14,18 @@ When the outer quote marker is absent, a deeply indented `>`, heading marker,
 or dash underline can remain part of the current item’s paragraph. Explicitly
 marked quotes and correctly indented headings still create their own blocks.
 
-Forty-six LF/CRLF checks compare these cases with the CommonMark reference
-and verify exact untouched source. The Conversion Lab journey imports a
-quote followed by a list starting at two and a separate checklist containing
-a quote. It edits another paragraph, verifies the Markdown download, and
-opens and reimports the downloaded HTML. These cases supplement the 652
-official examples.
+When a line of `=` or `--` lacks a prefix or indentation required by the open
+paragraph, it stays literal. Following lazy continuation text stays in the
+same paragraph. A marked, correctly indented underline still creates a Setext
+heading in its own container. A short marker can also start a paragraph after
+an already completed block.
+
+Sixty-eight LF/CRLF checks compare these cases with the CommonMark reference
+and verify exact untouched source. The Conversion Lab journey checks a quote
+followed by a list starting at two, plus a quote inside a list item where a
+literal `--` is followed by an unindented sentence. It edits another paragraph,
+verifies the Markdown download, then opens and reimports the downloaded HTML.
+These cases supplement the 652 official examples.
 
 ## Link destination and title boundaries
 

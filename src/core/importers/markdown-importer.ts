@@ -2029,6 +2029,37 @@ function taskTextStartsParagraph(lines: readonly string[], schema: Schema, optio
     && !referenceDefinitionAt(lines, 0) && !footnoteDefinitionAt(lines, 0, schema);
 }
 
+// A null prefix is a quote marker; a number is a list's content indentation.
+function innerContainerLine(line: string, previous: readonly (number | null)[], options: MarkdownImportOptions) {
+  let value = line;
+  let matched = 0;
+  for (const prefix of previous) {
+    if (prefix === null) {
+      const quote = BLOCKQUOTE.exec(value);
+      if (!quote) break;
+      value = value.slice(quote[0].length);
+    } else {
+      if (indentationColumns(value) < prefix) break;
+      value = stripIndentation(value, prefix);
+    }
+    matched++;
+  }
+  const prefixes = previous.slice(0, matched);
+  for (;;) {
+    const quote = BLOCKQUOTE.exec(value);
+    if (quote) {
+      value = value.slice(quote[0].length);
+      prefixes.push(null);
+      continue;
+    }
+    const list = listMarker(value);
+    if (!list || list.indent >= 4 || thematicBreak(value)) break;
+    value = listContinuationText(list, options);
+    prefixes.push(list.contentIndent);
+  }
+  return { value, prefixes, missing: matched < previous.length, opened: prefixes.length > matched };
+}
+
 /** Shared item boundaries for rendering and definition discovery. */
 function collectListItem(
   lines: readonly string[],
@@ -2041,35 +2072,33 @@ function collectListItem(
   let index = startIndex;
   const itemLines = [marker.value];
   let paragraphOpen = false;
+  let prefixes: readonly (number | null)[] = [];
   let fence: MarkdownFence | null = null;
   let html: MarkdownHTMLBlock | null = null;
   let tex: string | null = null;
   const trackLine = (line: string) => {
-    let value = line;
     if (tex) {
-      if (texMathCloses(value, tex)) tex = null;
+      if (texMathCloses(line, tex)) tex = null;
       paragraphOpen = false;
       return;
     }
     if (html) {
-      if (html.closing ? html.closing.test(value) : !value.trim()) html = null;
+      if (html.closing ? html.closing.test(line) : !line.trim()) html = null;
       paragraphOpen = false;
       return;
     }
     if (fence) {
-      if (closesMarkdownFence(value, fence)) fence = null;
+      if (closesMarkdownFence(line, fence)) fence = null;
       paragraphOpen = false;
       return;
     }
-    // Track the paragraph at the innermost container so lazy continuation
-    // remains possible through combinations of quotes and nested lists.
-    for (;;) {
-      const quote = BLOCKQUOTE.exec(value);
-      const nested = listMarker(value);
-      if (quote) value = value.slice(quote[0].length);
-      else if (nested && nested.indent < 4) value = listContinuationText(nested, options);
-      else break;
-      paragraphOpen = false;
+    const inner = innerContainerLine(line, prefixes, options);
+    const value = inner.value;
+    const continuing = paragraphOpen && !inner.opened;
+    if (!continuing || !inner.missing) prefixes = inner.prefixes;
+    if (LAZY_SETEXT_UNDERLINE.test(value)) {
+      paragraphOpen = !continuing || inner.missing;
+      return;
     }
     if (schema.nodes.paragraph && markdownEmptyParagraph(value)) {
       paragraphOpen = false;
@@ -2085,11 +2114,11 @@ function collectListItem(
       }
     }
     const disclosure = schema.nodes.details && /^\s*<\/?(?:details|summary)(?=[\t >])/iu.test(value);
-    html = !fence && !disclosure ? markdownHTMLBlock(value, paragraphOpen) : null;
+    html = !fence && !disclosure ? markdownHTMLBlock(value, continuing) : null;
     const opaque = Boolean(html);
     if (html?.closing?.test(value)) html = null;
     paragraphOpen = !fence && !opaque && Boolean(value.trim())
-      && (paragraphOpen || indentedCodeLine(value) === null)
+      && (continuing || indentedCodeLine(value) === null)
       && !startsBlock([value], 0, references, schema, options);
   };
   trackLine(listContinuationText(marker, options));
@@ -2621,6 +2650,7 @@ function parseBlocks(lines: readonly string[], schema: Schema, references: Refer
     if (BLOCKQUOTE.test(line)) {
       const quote: string[] = [];
       let paragraphOpen = false;
+      let prefixes: readonly (number | null)[] = [];
       let fence: MarkdownFence | null = null;
       let html: MarkdownHTMLBlock | null = null;
       let tex: string | null = null;
@@ -2629,14 +2659,10 @@ function parseBlocks(lines: readonly string[], schema: Schema, references: Refer
         if (marked) {
           const content = lines[index].slice(marked[0].length);
           quote.push(content);
-          let deepest = content;
-          for (;;) {
-            const quotePrefix = BLOCKQUOTE.exec(deepest);
-            const listPrefix = listMarker(deepest);
-            if (quotePrefix) deepest = deepest.slice(quotePrefix[0].length);
-            else if (listPrefix && listPrefix.indent < 4) deepest = listContinuationText(listPrefix, options);
-            else break;
-          }
+          const inner = innerContainerLine(content, prefixes, options);
+          const deepest = inner.value;
+          const continuing: boolean = paragraphOpen && !inner.opened;
+          if (!continuing || !inner.missing) prefixes = inner.prefixes;
           if (tex) {
             if (texMathCloses(deepest, tex)) tex = null;
             paragraphOpen = false;
@@ -2648,6 +2674,8 @@ function parseBlocks(lines: readonly string[], schema: Schema, references: Refer
             paragraphOpen = false;
           } else if (schema.nodes.paragraph && markdownEmptyParagraph(deepest)) {
             paragraphOpen = false;
+          } else if (LAZY_SETEXT_UNDERLINE.test(deepest)) {
+            paragraphOpen = !continuing || inner.missing;
           } else {
             fence = markdownFence(deepest);
             if (!fence) {
@@ -2660,12 +2688,12 @@ function parseBlocks(lines: readonly string[], schema: Schema, references: Refer
               }
             }
             const disclosure = schema.nodes.details && /^\s*<\/?(?:details|summary)(?=[\t >])/iu.test(deepest);
-            html = !fence && !disclosure ? markdownHTMLBlock(deepest, paragraphOpen) : null;
+            html = !fence && !disclosure ? markdownHTMLBlock(deepest, continuing) : null;
             const opaque: boolean = Boolean(html);
             if (html?.closing?.test(deepest)) html = null;
             paragraphOpen = !fence && !opaque
               && Boolean(deepest.trim())
-              && (paragraphOpen || indentedCodeLine(deepest) === null)
+              && (continuing || indentedCodeLine(deepest) === null)
               && !startsBlock([deepest], 0, references, schema, options);
           }
           index++;
