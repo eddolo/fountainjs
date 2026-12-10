@@ -45,6 +45,8 @@ Drop a PDF on Studio or choose it with the file picker. Select **Open in PDF Wor
 
 Use **Draw signature**, **Add text**, or **Highlight** on the original pages. **Add image** places a scanned signature or stamp. Drag the image to position it and use its handles to resize it. Image annotations require browser support for canvas in a web worker. Fill existing AcroForm fields in **Read** mode. **Download PDF** saves a new copy with those annotations and field values. The original page text and graphics stay in place. Signatures added here are visual marks. PDFs with certificate signatures or editing restrictions open in read-only mode. PDF Workspace handles files locally.
 
+Use **Undo** and **Redo** to step through annotation edits in the open PDF. Each file starts a fresh editing history when opened.
+
 ## Run locally
 
 From the repository, install dependencies with `pnpm install --frozen-lockfile`, then run `pnpm dev` and open `/book-studio.html` at the displayed address. Use the same hostname and port on subsequent visits. The site also builds as static files with `pnpm build` followed by `pnpm exec vite build`.

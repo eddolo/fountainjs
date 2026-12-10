@@ -1,6 +1,66 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
+test('undo, redo and save a text highlight on the original PDF page', async ({ page }, info) => {
+  const inputFile = 'tests/fixtures/pdf-workspace-agreement.pdf';
+  const source = await readFile(inputFile);
+  await page.setViewportSize({ width: 1260, height: 920 });
+  await page.goto('pdf-workspace.html');
+  const picker = page.getByLabel('Choose PDF file');
+  await picker.setInputFiles(inputFile);
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  const redo = page.getByRole('button', { name: 'Redo', exact: true });
+  const download = page.getByRole('button', { name: 'Download PDF', exact: true });
+  const firstPage = page.locator('.pdfViewer .page').first();
+  const sentence = firstPage.locator('.textLayer').getByText('Review the equipment list before signing this form.', { exact: true });
+  await expect(sentence).toBeVisible();
+  await expect(undo).toBeDisabled();
+  await expect(redo).toBeDisabled();
+
+  await page.getByRole('button', { name: 'Highlight', exact: true }).click();
+  await expect(firstPage.locator('.annotationEditorLayer')).toHaveClass(/highlightEditing/);
+  const word = await sentence.evaluate(element => {
+    const range = document.createRange();
+    range.setStart(element.firstChild!, 0);
+    range.setEnd(element.firstChild!, 'Review'.length);
+    const { left, right, top, height } = range.getBoundingClientRect();
+    return { left, right, middle: top + height / 2 };
+  });
+  await page.mouse.move(word.left + 1, word.middle);
+  await page.mouse.down();
+  await page.mouse.move(word.right - 1, word.middle, { steps: 8 });
+  await page.mouse.up();
+  const mark = firstPage.locator('.highlightEditor[role="mark"]');
+  await expect(mark).toBeVisible();
+  await expect(undo).toBeEnabled();
+
+  await undo.focus();
+  await page.keyboard.press('Enter');
+  await expect(mark).toHaveCount(0);
+  await expect(undo).toBeDisabled();
+  await expect(undo).toBeFocused();
+  await expect(redo).toBeEnabled();
+  const originalDownload = page.waitForEvent('download');
+  await download.click();
+  expect(await readFile(await (await originalDownload).path())).toEqual(source);
+
+  await page.getByRole('button', { name: 'Read', exact: true }).click();
+  await redo.click();
+  await expect(undo).toBeEnabled();
+  await expect(redo).toBeDisabled();
+  const editedDownload = page.waitForEvent('download');
+  await download.click();
+  const output = info.outputPath('highlighted-agreement.pdf');
+  await (await editedDownload).saveAs(output);
+  const edited = await readFile(output);
+  expect(edited.length).toBeGreaterThan(source.length);
+  expect(edited.subarray(0, source.length)).toEqual(source);
+  await picker.setInputFiles(output);
+  await expect(firstPage.locator('.highlightAnnotation')).toBeVisible();
+  await expect(undo).toBeDisabled();
+  await expect(redo).toBeDisabled();
+});
+
 test('add a drawn signature and fill a native field without replacing the original PDF pages', async ({ page }, info) => {
   const inputFile = 'tests/fixtures/pdf-workspace-agreement.pdf';
   const source = await readFile(inputFile);

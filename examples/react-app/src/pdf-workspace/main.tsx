@@ -25,6 +25,7 @@ const tools = {
 } as const;
 type Tool = keyof typeof tools;
 type OpenPDF = { file: File; pdf: PDFDocumentProxy; readOnly: string };
+const emptyHistory = { hasSomethingToUndo: false, hasSomethingToRedo: false };
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 function hasUnsavedChanges(opened: OpenPDF, annotations: AnnotationEditorUIManager | undefined, savedHash: string) {
@@ -48,6 +49,7 @@ function Workspace() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [tool, setTool] = useState<Tool>('Read');
+  const [history, setHistory] = useState(emptyHistory);
   const [page, setPage] = useState(1);
   const [imageExport, setImageExport] = useState<boolean>();
 
@@ -88,6 +90,11 @@ function Workspace() {
     controller.current = session;
     events.on('annotationeditoruimanager', ({ uiManager }: { uiManager: AnnotationEditorUIManager }) => {
       session.annotations = uiManager;
+    }, { signal });
+    events.on('editingstateschanged', ({ details }: { details: typeof emptyHistory }) => {
+      const { hasSomethingToUndo, hasSomethingToRedo } = details;
+      setHistory(previous => previous.hasSomethingToUndo === hasSomethingToUndo && previous.hasSomethingToRedo === hasSomethingToRedo
+        ? previous : { hasSomethingToUndo, hasSomethingToRedo });
     }, { signal });
     events.on('pagesinit', () => {
       viewer.currentScaleValue = window.matchMedia('(max-width: 560px)').matches ? 'page-width' : 'page-fit';
@@ -158,6 +165,7 @@ function Workspace() {
       if (pdf.isPureXfa) throw Error('This PDF uses an XFA form. Open it in a reader that supports XFA.');
       setReady(false);
       setTool('Read');
+      setHistory(emptyHistory);
       setPage(1);
       savedHash.current = '';
       setOpened({ file, pdf, readOnly });
@@ -225,6 +233,12 @@ function Workspace() {
     setNotice('');
   }
 
+  function changeHistory(name: 'undo' | 'redo', available: boolean) {
+    if (!available) return;
+    controller.current?.events.dispatch('editingaction', { name });
+    setNotice('');
+  }
+
   async function download() {
     if (!opened || saving) return;
     if (container.current?.querySelector('.annotationEditorLayer.waiting')) {
@@ -271,7 +285,10 @@ function Workspace() {
         <legend>Editing tools</legend>
         {(Object.keys(tools) as Tool[]).map(name => <button type="button" key={name} aria-pressed={tool === name}
           disabled={name === 'Add image' && imageExport === undefined} onClick={() => selectTool(name)}>{name}</button>)}
-        <button type="button" onClick={() => controller.current?.events.dispatch('editingaction', { name: 'undo' })}>Undo</button>
+        <button type="button" aria-disabled={!history.hasSomethingToUndo}
+          onClick={() => changeHistory('undo', history.hasSomethingToUndo)}>Undo</button>
+        <button type="button" aria-disabled={!history.hasSomethingToRedo}
+          onClick={() => changeHistory('redo', history.hasSomethingToRedo)}>Redo</button>
       </fieldset>}
       <fieldset disabled={unavailable}>
         <legend>Page view</legend>

@@ -15,7 +15,7 @@ body:has(.pdf-workspace) { display: flex; flex-direction: column; height: 100dvh
   border-radius: 5px;
   padding: 5px 10px;
 }
-:is(.workspace-heading, .pdf-tools, .pdf-empty) button:disabled { opacity: .55; cursor: default; }
+:is(.workspace-heading, .pdf-tools, .pdf-empty) button:is(:disabled, [aria-disabled=true]) { opacity: .55; cursor: default; }
 .pdf-tools button[aria-pressed=true] { background: #dfeade; border-color: #879e89; }
 .pdf-workspace .download-pdf, .pdf-empty > button { color: #fff; background: #224c3d; border-color: #224c3d; }
 .pdf-tools { padding-block: 4px 8px; }
