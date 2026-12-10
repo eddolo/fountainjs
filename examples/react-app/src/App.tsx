@@ -83,7 +83,7 @@ import { FountainIntegrityInspector } from 'fountainjs-editor/react/integrity';
 import { downloadDocumentFile } from './math-document-files';
 import { ChartTextControls, EditChartSource } from './ChartTextControls';
 import { ChartCSVControls } from './ChartCSVControls';
-import { chartInputPlugin, ChartExtension, exportChartImage, insertBarChart, selectedChart, setChartAxisTitle, setChartType, setChartTarget, setChartValueRange, tableChartAction, toggleTableChart, type ChartImageFormat, type ChartType } from 'fountainjs-editor/charts';
+import { chartInputPlugin, ChartExtension, exportChartImage, insertBarChart, insertLinkedChart, selectChartSourceTable, selectedChart, setChartAxisTitle, setChartType, setChartTarget, setChartValueRange, tableChartAction, toggleTableChart, type ChartImageFormat, type ChartType } from 'fountainjs-editor/charts';
 import { ChartAnnotationControls } from './ChartAnnotationControls';
 import { DetailsExtension, insertDetails } from 'fountainjs-editor/details';
 import { RubyExtension, setRuby } from 'fountainjs-editor/ruby';
@@ -632,6 +632,7 @@ function App() {
   const document = state?.doc;
   const chartAction = tableChartAction(editor);
   const chart = selectedChart(editor);
+  const linkedToTable = typeof chart?.attrs.sourceTableId === 'string';
   const [chartFormat, setChartFormat] = useState<ChartImageFormat>('png');
   const [chartExportError, setChartExportError] = useState('');
   const downloadChart = async (owner: Document) => {
@@ -639,7 +640,7 @@ function App() {
     if (!chart) return;
     setChartExportError('');
     try {
-      const blob = await exportChartImage(chart, chartFormat, owner);
+      const blob = await exportChartImage(chart, chartFormat, owner, editor.state.doc);
       downloadDocumentFile(owner, 'chart.' + chartFormat, blob, blob.type);
     } catch (error) {
       setChartExportError(error instanceof Error ? error.message : 'Chart download failed.');
@@ -786,9 +787,15 @@ function App() {
               <button onMouseDown={event => event.preventDefault()} onClick={() => addBlock('mermaid')}>Mermaid diagram</button>
               <button onMouseDown={event => event.preventDefault()} onClick={() => addBlock('bpmn')}>BPMN process</button>
               <BpmnCanvasButton editor={editor} />
-              {chartAction && <button onMouseDown={event => event.preventDefault()} onClick={() => {
+              {chartAction && !linkedToTable && <button onMouseDown={event => event.preventDefault()} onClick={() => {
                 if (toggleTableChart(editor)) editorHandle.current?.focus();
               }}>{chartAction === 'wrap' ? 'Chart this table' : 'Keep as table'}</button>}
+              {chartAction === 'wrap' && <button onMouseDown={event => event.preventDefault()} onClick={() => {
+                if (insertLinkedChart(editor, 'Chart from document table')) editorHandle.current?.focus();
+              }}>Insert linked chart from table</button>}
+              {linkedToTable && <button onMouseDown={event => event.preventDefault()} onClick={() => {
+                if (selectChartSourceTable(editor)) editorHandle.current?.focus();
+              }}>Select source table</button>}
               <button onClick={() => addBlock('details')}>▸ Details</button>
               <button onClick={() => setRuby(editor, 'reading')}>あ Ruby</button>
               <button onClick={() => addBlock('callout')}>✦ Callout</button>
@@ -804,7 +811,7 @@ function App() {
             </div>}
             <ChartTextControls editor={editor} focusEditor={() => editorHandle.current?.focus()} />
             <ChartCSVControls editor={editor} />
-            <EditChartSource editor={editor} chart={chart} focusEditor={() => editorHandle.current?.focus()} />
+            <EditChartSource editor={editor} chart={linkedToTable ? null : chart} focusEditor={() => editorHandle.current?.focus()} />
             {chartAction === 'unwrap' && <div className="quick-insert" role="group" aria-label="Chart export">
               <label>Chart type <select value={String(chart?.attrs.kind ?? 'bar')} onChange={event => {
                 setChartType(editor, event.target.value as ChartType);

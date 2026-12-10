@@ -2241,6 +2241,7 @@ interface ExportedMedia {
 }
 
 interface ExportContext {
+  readonly document: FountainNode;
   readonly comments?: ReturnType<typeof writeWordComments>;
   readonly revisions?: ReturnType<typeof writeWordRevisions>;
   readonly charts: Array<{ story: string; xml: string; workbook: Uint8Array }>;
@@ -2860,13 +2861,23 @@ function blockXML(node: FountainNode, context: ExportContext, path: readonly num
         message: 'The horizontal Word bar chart shows its target in the chart title. The vertical target marker is restored in Fountain.' });
       if (node.attrs.csvURL || node.attrs.jsonURL) context.issues.push({ code: node.attrs.jsonURL ? 'chart-json-link-omitted' : 'chart-csv-link-omitted', severity: 'warning', path,
         message: 'The chart values are saved in the DOCX. Refreshing them from the original feed address requires the Fountain document.' });
-      const chart = wordChart(node, context.charts.length + 1, context.nextDrawingId);
+      const linked = Boolean(node.attrs.sourceTableId);
+      const chart = wordChart(node, context.charts.length + 1, context.nextDrawingId, context.document);
       if (typeof chart === 'string') {
+        if (linked) {
+          context.issues.push({ code: 'chart-source-table-unavailable', severity: 'warning', path, message: chart });
+          return table + `<w:p><w:r><w:t>${xmlEscape(chart)}</w:t></w:r></w:p>`;
+        }
         context.issues.push({ code: 'chart-exported-as-table', severity: 'warning', path, message: chart + ' The editable table is retained.' });
         return table;
       }
       context.nextDrawingId++;
       context.charts.push({ story: context.sourcePart, xml: chart.xml, workbook: chart.workbook });
+      if (linked) {
+        context.issues.push({ code: 'chart-table-link-snapshot', severity: 'warning', path,
+          message: 'Word stores a chart snapshot in an embedded workbook. The separate table no longer updates the chart in Word.' });
+        return chart.drawing;
+      }
       context.issues.push({ code: 'chart-workbook-projection', severity: 'warning', path,
         message: 'Word stores the chart data in an embedded Excel workbook. The accompanying table preserves the source cells. Edits to one do not update the other.' });
       return `<w:sdt><w:sdtPr><w:tag w:val="${CHART_GROUP}"/><w:id w:val="${context.nextControlId++}"/></w:sdtPr><w:sdtContent>${table}${chart.drawing}</w:sdtContent></w:sdt>`;
@@ -3047,7 +3058,7 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
     issues.push({ code: 'footnote-definition-position-normalized', severity: 'info', message: 'DOCX stores notes separately from body blocks; reimport places definitions after the body rather than retaining their editor block positions.' });
   }
   const context: ExportContext = {
-    charts: [], paragraphBridge: createParagraphBridge(), sourcePart: 'word/document.xml',
+    document: node, charts: [], paragraphBridge: createParagraphBridge(), sourcePart: 'word/document.xml',
     comments: options.comments?.length ? writeWordComments(node, options.comments, issues, (marks, projected) => {
       const formattingIssues: DOCXIssue[] = [];
       const { xml, unsupported } = runProperties(marks, formattingIssues);

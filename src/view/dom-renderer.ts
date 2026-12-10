@@ -447,8 +447,11 @@ export function reconcileDocument(
       return;
     }
 
+    // A contextual block can need fresh DOM even when the model node is shared.
+    // Remove its previous element before positioning the replacement.
+    if (prior?.dom.parentNode === root) root.removeChild(prior.dom);
     const dom = renderNode(child, [index], renderContext, position);
-    if (currentDOM !== dom) root.insertBefore(dom, root.childNodes[index] ?? null);
+    root.insertBefore(dom, root.childNodes[index] ?? null);
     mounted.push({ node: child, dom, index });
     position += child.nodeSize;
   });

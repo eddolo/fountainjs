@@ -3,8 +3,8 @@ import { unzipSync, strFromU8, strToU8, zipSync } from 'fflate';
 import * as Y from 'yjs';
 import { exportDOCX, importDOCX } from '../src/docx';
 import { createYjsCollaborationExtension } from '../src/yjs';
-import { CellSelection, NodeSelection, RangeSelection, Schema, Selection, nodeRangeAtPath, textPointToPosition, CoreExtension, HTMLExporter, HistoryExtension, Plugin, composeExtensions, createEditor, redo, undo } from '../src';
-import { detachChartSource, reconnectChartSource, insertChartFromJSON, refreshChartFromSource, refreshChartSnapshotFromSource, chartInputPlugin, chartInputStatus, drawChartInput, isChartInput, BarChartExtension, chartFromText, chartToText, previewChartText, updateChartFromText, insertChartFromText, exportBarChartSVG, selectedBarChart, insertChartFromCSV, refreshChartFromCSV, refreshChartSnapshotFromCSV, insertChart, insertBarChart, setChartType, setChartAnnotations, setChartAxisTitle, setChartTarget, setChartValueRange, tableChartAction, toggleTableChart, type ChartAnnotation } from '../src/charts';
+import { CellSelection, NodeSelection, RangeSelection, Schema, Selection, nodeRangeAtPath, textPointToPosition, CoreExtension, HTMLExporter, MarkdownImporter, HistoryExtension, Plugin, composeExtensions, createEditor, redo, undo } from '../src';
+import { detachChartSource, reconnectChartSource, insertChartFromJSON, refreshChartFromSource, refreshChartSnapshotFromSource, chartInputPlugin, chartInputStatus, drawChartInput, isChartInput, BarChartExtension, chartFromText, chartToText, previewChartText, updateChartFromText, insertChartFromText, exportBarChartSVG, selectedBarChart, insertChartFromCSV, refreshChartFromCSV, refreshChartSnapshotFromCSV, insertChart, insertBarChart, setChartType, setChartAnnotations, setChartAxisTitle, setChartTarget, setChartValueRange, tableChartAction, toggleTableChart, insertLinkedChart, selectChartSourceTable, type ChartAnnotation } from '../src/charts';
 import { PagesExtension } from '../src/pages';
 import { ServerHTMLImporter } from '../src/html/server';
 
@@ -1165,4 +1165,117 @@ it('discards late reads across detach/undo and edits during reconnection', async
   expect(selectedBarChart(editor)?.attrs.feedDetached).toBe(true);
   expect(chartToText(selectedBarChart(editor)!)).toContain('Monday,15');
   editor.destroy();
+});
+
+it('keeps a document table as the source for independent charts and exports the latest values', () => {
+  const schema = new Schema(kit.schema);
+  const paragraph = (text: string) => schema.node('paragraph', {}, [schema.text(text)]);
+  const row = (category: string, value: string, heading = false) => schema.node('table_row', {}, [category, value].map(text =>
+    schema.node(heading ? 'table_header' : 'table_cell', {}, [paragraph(text)])));
+  const original = schema.node('doc', {}, [
+    paragraph('Before'), schema.node('table', {}, [row('Team', 'Orders', true), row('North', '6')]), paragraph('After'),
+  ]);
+  const editor = createEditor({ schema: kit.schema, content: original.toJSON(), plugins: kit.plugins });
+  const selectCell = () => editor.dispatch(editor.createTransaction().setSelection(Selection.cursor([1, 1, 1, 0, 0], 0)));
+  const chartSource = () => editor.state.doc.child(1);
+  const render = (document = editor.state.doc) => HTMLExporter.export(document, { document: false });
+  try {
+    const initial = chartSource();
+    selectCell();
+    expect(insertLinkedChart(editor, 'Weekly orders')).toBe(true);
+    const linked = editor.getJSON();
+    const firstChart = selectedBarChart(editor)!;
+    expect(firstChart.content.map(child => child.type.name)).toEqual(['paragraph']);
+    expect(firstChart.attrs.sourceTableId).toBe(chartSource().attrs.nodeId);
+    expect(chartSource().child(1)).toBe(initial.child(1));
+    expect(toggleTableChart(editor)).toBe(false);
+    expect(updateChartFromText(editor, 'Team,Orders\nNorth,72')).toBe(false);
+    expect(selectChartSourceTable(editor)).toBe(true);
+    expect(editor.state.selection).toBeInstanceOf(NodeSelection);
+    expect((editor.state.selection as NodeSelection).nodePath).toEqual([1]);
+    expect(undo(editor)).toBe(true);
+    expect(editor.getJSON()).toEqual(original.toJSON());
+    expect(redo(editor)).toBe(true);
+    expect(editor.getJSON()).toEqual(linked);
+
+    selectCell();
+    expect(insertLinkedChart(editor)).toBe(true);
+    expect(setChartType(editor, 'column')).toBe(true);
+    expect(editor.state.doc.child(2).attrs.sourceTableId).toBe(firstChart.attrs.sourceTableId);
+    expect(editor.state.doc.child(3).eq(firstChart)).toBe(true);
+    editor.dispatch(editor.createTransaction().replaceText([1, 1, 1, 0, 0], 0, 1, '13'));
+    const saved = editor.state.doc;
+    expect(render()).toContain('North · 13');
+    expect(render().match(/North · 13/g)).toHaveLength(2);
+    expect(render()).toContain('<p>After</p>');
+    expect(exportBarChartSVG(firstChart, saved)).toContain('North · 13');
+    expect(() => exportBarChartSVG(firstChart)).toThrow(/source table is unavailable/i);
+    expect(schema.nodeFromJSON(saved.toJSON()).toJSON()).toEqual(saved.toJSON());
+    expect(ServerHTMLImporter.parse(render(), schema).toJSON()).toEqual(saved.toJSON());
+
+    const word = exportDOCX(saved);
+    expect(word.report.issues.filter(issue => issue.code === 'chart-table-link-snapshot')).toHaveLength(2);
+    const parts = unzipSync(word.bytes);
+    expect(strFromU8(parts['word/document.xml']).match(/<w:tbl>/g)).toHaveLength(1);
+    for (const part of Object.keys(parts).filter(name => /^word\/embeddings\/.+\.xlsx$/u.test(name))) {
+      const sheet = strFromU8(unzipSync(parts[part])['xl/worksheets/sheet1.xml']);
+      expect(sheet).toContain('>Team<');
+      expect(sheet).toContain('<v>13</v>');
+    }
+    expect(Object.keys(parts).filter(name => /^word\/embeddings\/.+\.xlsx$/u.test(name))).toHaveLength(2);
+    const reopened = importDOCX(word.bytes, schema).document;
+    expect(reopened.content.filter(child => child.type.name === 'table')).toHaveLength(1);
+    expect(reopened.content.filter(child => child.type.name === 'bar_chart')).toHaveLength(2);
+    expect(reopened.textContent).toContain('After');
+
+    const moved = saved.copy([...saved.content.filter(child => child !== chartSource()), chartSource()]);
+    expect(render(moved).match(/North · 13/g)).toHaveLength(2);
+
+    const duplicate = saved.copy([...saved.content, chartSource()]);
+    const missing = saved.copy(saved.content.filter(child => child !== chartSource()));
+    for (const unresolved of [duplicate, missing]) {
+      expect(render(unresolved)).toContain('The chart’s source table is unavailable');
+      expect(render(unresolved)).not.toContain('North · 13');
+      const output = exportDOCX(unresolved);
+      expect(output.report.issues.filter(issue => issue.code === 'chart-source-table-unavailable')).toHaveLength(2);
+      expect(Object.keys(unzipSync(output.bytes)).filter(name => /^word\/charts\/chart\d+\.xml$/u.test(name))).toHaveLength(0);
+    }
+  } finally { editor.destroy(); }
+});
+
+it('keeps a linked chart current when offline peers edit separate source cells', () => {
+  const leftRoom = new Y.Doc(), rightRoom = new Y.Doc();
+  const schema = new Schema(kit.schema);
+  const source = MarkdownImporter.parse('| Team | Orders |\n| --- | --- |\n| North | 6 |\n| South | 9 |', schema);
+  const mount = (room: Y.Doc, id: string, content = source.toJSON()) => {
+    const shared = createYjsCollaborationExtension({ document: room, user: { id, name: id, color: '#5071a8' } });
+    const setup = composeExtensions([CoreExtension, BarChartExtension, shared]);
+    return createEditor({ schema: setup.schema, plugins: setup.plugins, content });
+  };
+  const left = mount(leftRoom, 'left');
+  let right: ReturnType<typeof mount> | undefined;
+  try {
+    left.dispatch(left.createTransaction().setSelection(Selection.cursor([0, 1, 1, 0, 0], 0)));
+    expect(insertLinkedChart(left)).toBe(true);
+    Y.applyUpdate(rightRoom, Y.encodeStateAsUpdate(leftRoom));
+    right = mount(rightRoom, 'right');
+    left.dispatch(left.createTransaction().replaceText([0, 1, 1, 0, 0], 0, 1, '7'));
+    right.dispatch(right.createTransaction().replaceText([0, 2, 1, 0, 0], 0, 1, '10'));
+    const leftUpdate = Y.encodeStateAsUpdate(leftRoom, Y.encodeStateVector(rightRoom));
+    const rightUpdate = Y.encodeStateAsUpdate(rightRoom, Y.encodeStateVector(leftRoom));
+    Y.applyUpdate(leftRoom, rightUpdate);
+    Y.applyUpdate(rightRoom, leftUpdate);
+    expect(right.getJSON()).toEqual(left.getJSON());
+    for (const editor of [left, right]) {
+      expect(editor.state.doc.child(1).attrs.sourceTableId).toBe(editor.state.doc.child(0).attrs.nodeId);
+      const svg = exportBarChartSVG(editor.state.doc.child(1), editor.state.doc);
+      expect(svg).toContain('North · 7');
+      expect(svg).toContain('South · 10');
+    }
+  } finally {
+    left.destroy();
+    right?.destroy();
+    leftRoom.destroy();
+    rightRoom.destroy();
+  }
 });

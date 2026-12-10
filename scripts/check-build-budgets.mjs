@@ -97,7 +97,8 @@ const limits = Object.freeze({
   // Explicit comment typography measures 180,622 CommonJS bytes.
   // Named comment paragraph styles measure 181,087 CommonJS bytes.
   // Reference-line series and range captions measure 182,050 CommonJS bytes.
-  'dist/docx.cjs': 180.25 * kibibyte,
+  // Linked document-table chart export measures 184,743 CommonJS bytes.
+  'dist/docx.cjs': 180.5 * kibibyte,
   'dist/epub.js': 37.25 * kibibyte,
   'dist/epub.cjs': 33.5 * kibibyte,
   // Formatted Writer annotations measure 61,830 ESM and 56,840 CommonJS bytes.
@@ -693,7 +694,8 @@ const limits = Object.freeze({
   // Word bookmark interchange measures 1,978,967 ESM bytes across all entries.
   // Canonical Markdown reopen and table alignment measure 1,979,846 ESM bytes.
   // Shared GFM strike delimiters and lossless Markdown export measure 1,980,203 ESM bytes.
-  'all ESM runtime code': 1934 * kibibyte,
+  // Linked document-table chart support measures 1,982,992 ESM bytes.
+  'all ESM runtime code': 1936.75 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -893,7 +895,8 @@ const limits = Object.freeze({
   // Word bookmark interchange measures 1,737,332 CommonJS bytes across all entries.
   // Canonical Markdown reopen and table alignment measure 1,738,056 CommonJS bytes.
   // Shared GFM strike delimiters and lossless Markdown export measure 1,738,426 CommonJS bytes.
-  'all CommonJS runtime code': 1697.75 * kibibyte,
+  // Linked document-table chart support measures 1,741,004 CommonJS bytes.
+  'all CommonJS runtime code': 1700.25 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

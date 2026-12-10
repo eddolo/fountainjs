@@ -49,13 +49,11 @@ function reference(type: 'str' | 'num', range: string, values: string[]) {
   return `<c:${type}Ref><c:f>Data!${range}</c:f><c:${type}Cache>${type === 'num' ? '<c:formatCode>General</c:formatCode>' : ''}<c:ptCount val="${values.length}"/>${points}</c:${type}Cache></c:${type}Ref>`;
 }
 
-export function wordChart(node: Node, index: number, drawingId: number) {
-  const layout = chartLayout(node);
+export function wordChart(node: Node, index: number, drawingId: number, document?: Node) {
+  const layout = chartLayout(node, document);
   if (typeof layout === 'string') return layout;
   const { rows, kind, series } = layout;
-  const table = node.child(node.childCount - 1);
-  const header = table.child(0).content.every(cell => cell.type.name === 'table_header') ? table.child(0) : null;
-  const category = header?.child(0).textContent || 'Category';
+  const category = layout.categoryHeading || 'Category';
   const title = layout.title || (series.length === 1 ? series[0]!.name : 'Chart');
   const target = layout.target;
   const nativeLines = kind === 'column' || kind === 'line';

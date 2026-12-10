@@ -972,3 +972,67 @@ test('detaches a live chart, edits the snapshot and reconnects without losing th
     await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
   }
 });
+
+test('updates a chart linked to a separate document table and exports its current values', async ({ page }, info) => {
+  await page.goto('index.html#playground');
+  const demo = page.locator('#playground');
+  await demo.getByRole('button', { name: '▦ Table', exact: true }).click();
+  const table = demo.locator('[contenteditable=true] table').last();
+  const cells = table.locator('td p');
+  const replace = async (index: number, value: string) => {
+    await cells.nth(index).click();
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Shift+End');
+    await page.keyboard.insertText(value);
+  };
+  for (const [index, value] of ['North', '12', 'South', '9'].entries()) await replace(index, value);
+  await demo.getByRole('button', { name: 'Insert linked chart from table', exact: true }).click();
+  const chart = demo.locator('figure[data-fountain-source-table-id]');
+  const plot = chart.locator('[data-fountain-chart-plot]');
+  await expect(chart).toHaveCount(1);
+  await expect(chart.locator('table')).toHaveCount(0);
+  await expect(plot).toContainText('South · 9');
+  const id = await chart.getAttribute('data-fountain-source-table-id');
+  await expect(table).toHaveAttribute('data-fountain-node-id', id!);
+  const following = await chart.evaluate(figure => figure.nextElementSibling?.textContent ?? '');
+  await demo.getByRole('button', { name: 'Select source table', exact: true }).click();
+  await expect(table).toHaveAttribute('data-fountain-selected-node', 'true');
+  await replace(3, '23');
+  await expect(plot).toContainText('South · 23');
+  await expect(chart).toHaveCount(1);
+  expect(await chart.evaluate(figure => figure.nextElementSibling?.textContent ?? '')).toBe(following);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(plot).toContainText('South · 9');
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(plot).toContainText('South · 23');
+  await chart.locator('[data-fountain-chart-source] p').click();
+  const controls = demo.getByRole('group', { name: 'Chart export' });
+  await controls.getByRole('combobox', { name: 'Chart image format' }).selectOption('svg');
+  const pending = page.waitForEvent('download');
+  await controls.getByRole('button', { name: 'Download chart', exact: true }).click();
+  const vector = await pending;
+  const svgPath = info.outputPath('linked-chart.svg');
+  await vector.saveAs(svgPath);
+  expect(await readFile(svgPath, 'utf8')).toContain('South · 23');
+  await demo.getByRole('button', { name: 'html', exact: true }).click();
+  const html = await demo.locator('pre').filter({ hasText: 'data-fountain-source-table-id' }).innerText();
+  await plot.screenshot({ path: info.outputPath('linked-table-chart.png') });
+
+  await page.goto('conversion-lab.html');
+  const choose = page.getByLabel('Choose documents');
+  await choose.setInputFiles({ name: 'linked.html', mimeType: 'text/html', buffer: Buffer.from(html) });
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: linked.html', exact: true });
+  const imported = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  await expect(imported.locator('figure[data-fountain-source-table-id] [data-fountain-chart-plot]')).toContainText('South · 23');
+  await workspace.getByRole('combobox', { name: 'Export format', exact: true }).selectOption('docx');
+  await workspace.getByRole('button', { name: 'Check round trip', exact: true }).click();
+  await expect(workspace.getByText(/Word stores a chart snapshot/).first()).toBeVisible();
+  const pendingWord = page.waitForEvent('download');
+  await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+  const savedWord = info.outputPath('linked-chart.docx');
+  await (await pendingWord).saveAs(savedWord);
+  const packageParts = unzipSync(await readFile(savedWord));
+  expect(strFromU8(packageParts['word/document.xml']).match(/<w:tbl>/g)).toHaveLength(1);
+  const workbook = unzipSync(packageParts['word/embeddings/chart1.xlsx']);
+  expect(strFromU8(workbook['xl/worksheets/sheet1.xml'])).toContain('<c r="B3"><v>23</v></c>');
+});

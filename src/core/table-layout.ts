@@ -3,6 +3,7 @@ import { TableMap } from './table-map';
 import { tableAppearanceDOMAttributes } from './table-appearance';
 import { isTablePreferredWidth, readTablePreferredWidth, tablePreferredWidthDOMAttributes } from './table-width';
 import { textDirectionDOMAttributes } from './text-direction';
+import { isStableNodeId } from './schema/stable-node-id';
 
 export const tableLayoutAttribute = {
   default: undefined,
@@ -116,7 +117,9 @@ export function repeatedDOMTableRows<T extends {
 
 export function readTableLayout(element: { getAttribute(name: string): string | null; style: { tableLayout?: string } }, supportsBlockSpacing: boolean): Attributes {
   const value = element.getAttribute('data-fountain-table-layout') || element.style.tableLayout;
+  const nodeId = element.getAttribute('data-fountain-node-id');
   return { ...readTablePreferredWidth(element), ...(value === 'auto' || value === 'fixed' ? { layout: value } : {}),
+    ...(isStableNodeId(nodeId) ? { nodeId } : {}),
     ...(supportsBlockSpacing && element.getAttribute(TABLE_SPACING_DATA) === 'none' ? { blockSpacing: 'none' } : {}) };
 }
 
@@ -133,6 +136,7 @@ export function tableDOMSpec(node: Node): DOMOutputSpec {
   const flush = node.attrs.blockSpacing === 'none';
   const combinedStyle = [paint.style, preferred.style, margins, flush && 'margin-block:0'].filter(Boolean).join(';');
   const appearance = { ...paint, ...preferred, ...textDirectionDOMAttributes(node.attrs),
+    ...(isStableNodeId(node.attrs.nodeId) ? { 'data-fountain-node-id': node.attrs.nodeId } : {}),
     ...(flush ? { [TABLE_SPACING_DATA]: 'none' } : {}),
     ...(isTableIndent(indent) ? { [TABLE_INDENT_DATA]: String(indent) } : {}),
     ...(placed ? { [TABLE_PLACEMENT_DATA]: placement } : {}), ...(combinedStyle ? { style: combinedStyle } : {}) };

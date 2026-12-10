@@ -2,7 +2,10 @@ import type { Node } from '../core/schema';
 import { createSubtreeMatcher } from '../core/schema/subtree-match';
 import type { MountedDocumentNode } from './dom-renderer';
 
-export const hasContextualDOM = createSubtreeMatcher(node => Boolean(node.type.spec.contextualDOM));
+export const hasContextualDOM = createSubtreeMatcher(node => {
+  const contextual = node.type.spec.contextualDOM;
+  return typeof contextual === 'function' ? contextual(node) : contextual === true;
+});
 
 export function isolatedReplacement(content: readonly Node[], previous: readonly MountedDocumentNode[]): number | undefined {
   if (content.length !== previous.length) return undefined;

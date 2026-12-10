@@ -172,7 +172,7 @@ export interface NodeSpec {
    */
   markdown?: 'html';
   /** Re-evaluate otherwise unchanged ancestors when model context affects their DOM. */
-  contextualDOM?: boolean;
+  contextualDOM?: boolean | ((node: Node) => boolean);
   toDOM?: (node: Node, context?: NodeDOMContext) => DOMOutputSpec;
   nodeView?: NodeViewConstructor;
 }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Insert a chart linked to an existing document table. One table can supply several charts. JSON and HTML preserve the link, and Word exports the current values in an editable chart workbook.
+
 - EPUB import exposes the first Dublin Core creator and description, when present, as optional strings on `result.metadata`. Book Studio uses them to restore the author and description when opening a manuscript.
 - EPUB import returns the declared raster cover in the optional `coverImage` field. Pass it to EPUB export to retain the book's cover when the image is outside the reading order.
 - Word import and export preserve supported body bookmarks and their internal text links when the editor uses `HTMLAnchorExtension`. Book Studio writes the nested contents as links to the corresponding headings.

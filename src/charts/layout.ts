@@ -1,5 +1,6 @@
 import type { Node } from '../core/schema';
 import { annotationCaption, chartAnnotations, referenceColor } from './annotations';
+import { resolveChartTable } from './table-source';
 
 function cellText(cell: Node): string | null {
   if (Number(cell.attrs.colspan) > 1 || Number(cell.attrs.rowspan) > 1 || cell.childCount !== 1) return null;
@@ -71,12 +72,14 @@ export function chartNumber(source: string) {
   return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(source) ? Number(source) : NaN;
 }
 
-export function chartLayout(node: Node) {
+export function chartLayout(node: Node, document?: Node) {
   if (node.type.name !== 'bar_chart') return 'Select a chart to export.';
-  const table = node.child(node.childCount - 1);
+  const table = resolveChartTable(node, document);
+  if (!table) return 'The chart’s source table is unavailable. Restore the original table to update the chart.';
   const first = table.child(0);
   const count = first.childCount - 1;
   const hasHeader = first.content.every(cell => cell.type.name === 'table_header');
+  const categoryHeading = hasHeader ? first.child(0).textContent : '';
   if (count < 1) return 'Use a category column and at least one value column.';
   const kind = (node.attrs.kind ?? 'bar') as ChartType;
   if (kind === 'pie' && count !== 1) return 'Pie charts need one value column. Choose a bar, column or line chart to compare series.';
@@ -142,7 +145,7 @@ export function chartLayout(node: Node) {
     return { annotation, from: position(from), to: position(to), visible, color: referenceColor(index),
       caption: annotationCaption(annotation) + (clipped ? ' (partly outside axis range)' : visible ? '' : ' (outside axis range)') };
   });
-  const title = node.childCount === 2 ? node.child(0).textContent : '';
+  const title = node.content[0]?.type.name === 'paragraph' ? node.child(0).textContent : '';
   const series = columns.map(({ name, values }, j) => {
     const sum = kind === 'pie' ? values.reduce((total, row) => total + row.value / magnitude, 0) : 1;
     let cumulative = 0;
@@ -174,5 +177,5 @@ export function chartLayout(node: Node) {
   const rangeLabel = fixed ? 'Value range: ' + low + ' to ' + high : '';
   const interval = node.attrs.axisInterval as number | null;
   const ticks = kind === 'pie' ? [] : axisTicks(low, high, interval, interval == null);
-  return { kind, target, references, ticks, rangeLabel, title, horizontalTitle, verticalTitle, zero, rows: series[0]!.rows, series };
+  return { kind, target, references, ticks, rangeLabel, title, categoryHeading, horizontalTitle, verticalTitle, zero, rows: series[0]!.rows, series };
 }

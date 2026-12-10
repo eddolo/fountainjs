@@ -11,8 +11,8 @@ function escapeText(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
-function drawChart(node: Node) {
-  const layout = chartLayout(node);
+function drawChart(node: Node, document?: Node) {
+  const layout = chartLayout(node, document);
   if (typeof layout === 'string') throw new Error(layout);
   const title = layout.title || layout.kind[0].toUpperCase() + layout.kind.slice(1) + ' chart';
   const width = 800, inset = 24;
@@ -146,13 +146,13 @@ function drawChart(node: Node) {
 }
 
 /** Standalone vector image of the chart's current data. Works in a server runtime. */
-export function exportChartSVG(node: Node): string {
-  return drawChart(node).svg;
+export function exportChartSVG(node: Node, document?: Node): string {
+  return drawChart(node, document).svg;
 }
 
 /** Encodes the same drawing in the requested browser image format. */
-export async function exportChartImage(node: Node, format: ChartImageFormat, owner: Document): Promise<Blob> {
-  const { svg, height } = drawChart(node);
+export async function exportChartImage(node: Node, format: ChartImageFormat, owner: Document, document?: Node): Promise<Blob> {
+  const { svg, height } = drawChart(node, document);
   const source = new Blob([svg], { type: 'image/svg+xml' });
   if (format === 'svg') return source;
   if (format !== 'png' && format !== 'jpeg' && format !== 'webp') throw new Error('Unknown chart image format.');

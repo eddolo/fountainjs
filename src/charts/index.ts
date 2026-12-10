@@ -5,6 +5,8 @@ import { RestructureChildrenStep } from '../core/transaction/restructure-childre
 import { defineExtension } from '../extensions/extension';
 import { chartAnnotations, parseChartAnnotations, validChartAnnotations, type ChartAnnotation } from './annotations';
 import { chartLayout, chartNumber, columnBounds, chartTypes, type ChartType } from './layout';
+import { isStableNodeId } from '../core/schema/stable-node-id';
+import { findChartTableSource } from './table-source';
 export { CHART_ANNOTATION_LIMIT, type ChartAnnotation } from './annotations';
 export type { ChartType } from './layout';
 export { exportChartSVG, exportChartImage, exportChartSVG as exportBarChartSVG, exportChartImage as exportBarChartImage, type ChartImageFormat } from './image';
@@ -13,8 +15,8 @@ function percent(value: number): string {
   return Number(value.toFixed(5)) + '%';
 }
 
-function plot(node: Node): DOMOutputSpec {
-  const layout = chartLayout(node);
+function plot(node: Node, document?: Node): DOMOutputSpec {
+  const layout = chartLayout(node, document);
   if (typeof layout === 'string') return ['p', layout];
   const { title, zero, kind, series, target, references } = layout;
   const multiple = series.length > 1;
@@ -124,6 +126,7 @@ function validSourceURL(value: unknown): value is string {
 const chartHTMLFields = {
   targetValue: 'data-axis-target', targetLabel: 'data-target-label',
   annotations: 'data-chart-annotations',
+  sourceTableId: 'data-fountain-source-table-id',
   axisMin: 'data-axis-min', axisMax: 'data-axis-max', axisInterval: 'data-axis-interval',
   categoryAxisTitle: 'data-category-axis-title', valueAxisTitle: 'data-value-axis-title',
   jsonURL: 'data-fountain-json-url', csvURL: 'data-fountain-csv-url', feedDetached: 'data-fountain-feed-detached',
@@ -132,6 +135,7 @@ const chartHTMLFields = {
 function readChartField(key: string, value: string | null) {
   if (key === 'annotations') return parseChartAnnotations(value);
   if (key === 'feedDetached') return value === 'true';
+  if (key === 'sourceTableId') return isStableNodeId(value) ? value : undefined;
   if (key.endsWith('URL')) return validSourceURL(value) ? value : null;
   if (key.startsWith('axis') || key === 'targetValue') {
     const number = value?.trim() ? Number(value) : NaN;
@@ -173,15 +177,19 @@ const feedURL = { default: null, validate: (value: unknown) => value === null ||
 const barChartNode: NodeSpec = {
   group: 'block',
   attrs: { targetValue: axisBound, targetLabel: axisTitle, annotations: { default: chartAnnotations(null), validate: validChartAnnotations },
-    axisInterval: { default: null, validate: validInterval }, axisMin: axisBound, axisMax: axisBound, categoryAxisTitle: axisTitle, valueAxisTitle: axisTitle, kind: { default: 'bar', validate: value => chartTypes.includes(value as ChartType) }, csvURL: feedURL, jsonURL: feedURL, feedDetached: { default: false, validate: value => typeof value === 'boolean' } },
-  content: 'paragraph? table',
+    axisInterval: { default: null, validate: validInterval }, axisMin: axisBound, axisMax: axisBound, categoryAxisTitle: axisTitle, valueAxisTitle: axisTitle, kind: { default: 'bar', validate: value => chartTypes.includes(value as ChartType) }, csvURL: feedURL, jsonURL: feedURL, feedDetached: { default: false, validate: value => typeof value === 'boolean' },
+    sourceTableId: { default: undefined, validate: value => value == null || isStableNodeId(value) } },
+  content: 'paragraph? table?',
+  validate: node => node.attrs.sourceTableId ? !node.content.some(child => child.type.name === 'table')
+    && !node.attrs.csvURL && !node.attrs.jsonURL && !node.attrs.feedDetached : node.content.at(-1)?.type.name === 'table',
   selectable: true,
+  contextualDOM: node => Boolean(node.attrs.sourceTableId),
   parseHTML: parseRules,
   parseDOM: parseRules,
   markdown: 'html',
-  toDOM: node => ['figure', chartHTMLAttrs(node),
+  toDOM: (node, context) => ['figure', chartHTMLAttrs(node),
     ['div', { 'data-fountain-chart-source': 'true' }, 0],
-    ['div', { contenteditable: 'false', 'data-fountain-chart-plot': 'true' }, plot(node)],
+    ['div', { contenteditable: 'false', 'data-fountain-chart-plot': 'true' }, plot(node, context?.document)],
   ],
 };
 
@@ -423,6 +431,7 @@ function updateCellText(prior: Node, cell: Node, sourceEdit: boolean) {
 
 function simpleChartTable(chart: Node) {
   if (chart.type.name !== 'bar_chart') throw new Error('Select an editable chart.');
+  if (chart.attrs.sourceTableId) throw new Error('Edit the linked source table to change this chart’s values.');
   const table = chart.child(chart.childCount - 1);
   if (table.content.some(row => row.content.some(cell => Number(cell.attrs.colspan) > 1 || Number(cell.attrs.rowspan) > 1 ||
     cell.childCount !== 1 || cell.child(0).type.name !== 'paragraph' || cell.child(0).content.some(child => !child.isText)))) {
@@ -487,7 +496,7 @@ export function previewChartText(chart: Node, source: string): Node {
 /** Apply to the selected chart. Supply the chart that was opened to reject stale edits. */
 export function updateChartFromText(editor: Editor, source: string, expected?: Node): boolean {
   const target = editableChartTarget(editor);
-  if (!target || (expected && target.node !== expected)) return false;
+  if (!target || target.node.attrs.sourceTableId || (expected && target.node !== expected)) return false;
   const chart = target.node;
   const result = previewChartText(chart, source);
   if (result === chart) return true;
@@ -637,10 +646,49 @@ export function tableChartAction(editor: Editor): 'wrap' | 'unwrap' | null {
   return target ? (target.node.type.name === 'bar_chart' ? 'unwrap' : 'wrap') : null;
 }
 
+/** Insert a chart next to the selected table without moving or duplicating its cells. */
+export function insertLinkedChart(editor: Editor, title = ''): boolean {
+  const target = chartTarget(editor);
+  if (!editor.editable || target?.node.type.name !== 'table') return false;
+  const { schema, doc } = editor.state;
+  const { node, path } = target;
+  const index = path.at(-1)!;
+  const parent = path.slice(0, -1);
+  const previous = node.attrs.nodeId;
+  let id: string;
+  if (isStableNodeId(previous)) {
+    if (!findChartTableSource(doc, previous)) return false;
+    id = previous;
+  } else {
+    if (!globalThis.crypto?.getRandomValues) return false;
+    const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+    id = 'table-' + Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    if (findChartTableSource(doc, id) !== undefined) return false;
+  }
+  try {
+    const content = title ? [schema.node('paragraph', {}, [schema.text(title)])] : [];
+    const chart = schema.node('bar_chart', { sourceTableId: id }, content);
+    const transaction = editor.createTransaction();
+    if (id !== previous) transaction.setNodeAttrs(path, { ...node.attrs, nodeId: id });
+    transaction.step(new RestructureChildrenStep(parent, index + 1, [], [chart]));
+    transaction.setSelection(new NodeSelection(transaction.doc, [...parent, index + 1]));
+    schema.validate(transaction.doc);
+    return editor.dispatch(transaction);
+  } catch { return false; }
+}
+
+/** Select the table supplying data to the current linked chart. */
+export function selectChartSourceTable(editor: Editor): boolean {
+  const id = selectedBarChart(editor)?.attrs.sourceTableId;
+  if (!isStableNodeId(id)) return false;
+  const source = findChartTableSource(editor.state.doc, id);
+  return !!source && editor.dispatch(editor.createTransaction().setSelection(new NodeSelection(editor.state.doc, source.path)));
+}
+
 /** Wraps the selected table or lifts a chart's title and table in one undoable change. */
 export function toggleTableChart(editor: Editor): boolean {
   const target = chartTarget(editor);
-  if (!editor.editable || !target) return false;
+  if (!editor.editable || !target || target.node.attrs.sourceTableId) return false;
   const { node, path } = target;
   const { schema, selection } = editor.state;
   const unwrap = node.type.name === 'bar_chart';
@@ -791,7 +839,7 @@ export const chartInputPlugin = new Plugin<string>({
 export const BarChartExtension = defineExtension({
   name: 'bar-chart',
   nodes: { bar_chart: barChartNode },
-  commands: { detachChartSource, updateChartFromText, insertChartFromText, insertChartFromCSV, insertChartFromJSON, insertChart, insertBarChart, toggleTableChart, setChartType, setChartAxisTitle, setChartTarget, setChartAnnotations, setChartValueRange },
+  commands: { detachChartSource, updateChartFromText, insertChartFromText, insertChartFromCSV, insertChartFromJSON, insertChart, insertBarChart, insertLinkedChart, selectChartSourceTable, toggleTableChart, setChartType, setChartAxisTitle, setChartTarget, setChartAnnotations, setChartValueRange },
 });
 
 export { BarChartExtension as ChartExtension, selectedBarChart as selectedChart };

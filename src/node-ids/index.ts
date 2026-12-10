@@ -14,10 +14,10 @@ import {
 } from '../core';
 import { COLLABORATION_REMOTE_META } from '../extensions/collaboration-core';
 import { defineExtension, type FountainExtension } from '../extensions/extension';
+import { DEFAULT_STABLE_NODE_ID_ATTRIBUTE, isStableNodeId as validId } from '../core/schema/stable-node-id';
 
-export const DEFAULT_STABLE_NODE_ID_ATTRIBUTE = 'nodeId';
+export { DEFAULT_STABLE_NODE_ID_ATTRIBUTE, STABLE_NODE_ID_PATTERN } from '../core/schema/stable-node-id';
 export const STABLE_NODE_ID_REPAIR_META = 'fountain$stableNodeIdRepair';
-export const STABLE_NODE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/;
 
 const ATTRIBUTE_PATTERN = /^[A-Za-z_][A-Za-z0-9_.:-]{0,63}$/;
 const MAXIMUM_GENERATION_ATTEMPTS = 100;
@@ -134,10 +134,6 @@ function snapshotOptions(options: StableNodeIdOptions): StableNodeIdOptions {
     ...(resolved.filter ? { filter: resolved.filter } : {}),
     ...(resolved.generateId ? { generateId: resolved.generateId } : {}),
   });
-}
-
-function validId(value: unknown): value is string {
-  return typeof value === 'string' && STABLE_NODE_ID_PATTERN.test(value);
 }
 
 function canonicalValue(value: unknown, omittedAttribute: string, key?: string): string {
