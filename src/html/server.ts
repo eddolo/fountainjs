@@ -15,7 +15,7 @@ import {
   type HTMLSourceTokens,
   type Schema,
 } from '../core/schema';
-import { textNodes, explicitHTMLEmphasis, mergeHTMLBlockMarks, mergeHTMLMarks, relativeHTMLContent, projectHTMLFormatting, projectHTMLLink, type HTMLLinkProjectionIssue } from '../core/importers/html-marks';
+import { textNodes, explicitHTMLEmphasis, inheritedHTMLBlockMarks, mergeHTMLBlockMarks, mergeHTMLMarks, relativeHTMLContent, projectHTMLFormatting, projectHTMLLink, type HTMLLinkProjectionIssue } from '../core/importers/html-marks';
 import { projectHTMLInlineAtom, projectHTMLMath } from '../core/importers/html-inline-atoms';
 import { embedNode, fileNode, playbackNode, projectImage, projectMediaFigure } from '../core/importers/html-media';
 import { importHTMLComment } from '../core/html-comment';
@@ -866,7 +866,8 @@ function listItemContent(element: SourceElement, schema: Schema, context: Import
   return inheritElementMarks(element, result, schema, context);
 }
 
-function inheritBlockMarks(node: FountainNode, marks: readonly Mark[], slots?: ImportContext['blockSlots'], inlineSlots?: ImportContext['inlineSlots'], commentOrigins?: ImportContext['commentOrigins'], tag = '', seen?: WeakSet<FountainNode>): FountainNode {
+function inheritBlockMarks(node: FountainNode, surrounding: readonly Mark[], slots?: ImportContext['blockSlots'], inlineSlots?: ImportContext['inlineSlots'], commentOrigins?: ImportContext['commentOrigins'], tag = '', seen?: WeakSet<FountainNode>): FountainNode {
+  const marks = inheritedHTMLBlockMarks(node, surrounding);
   if (!marks.length) return node;
   if (inlineSlots?.atomNodes.has(node) && node.type.name === 'image_super') {
     throw new Error('HTML formatting or links around a Markdown block image require an inline-image projection; literal source retained.');

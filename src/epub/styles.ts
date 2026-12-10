@@ -25,6 +25,8 @@ const supported: Readonly<Record<string, RegExp>> = {
 };
 const paragraph = /^(?:p|h[1-6])$/;
 const breakProperty = /^(?:break-before|break-after|display)$/u;
+const inheritedProperty = /^(?:text-align|line-height|text-indent)$/u;
+const inheritValue = /^(?:inherit|unset)$/i;
 const withoutComments = (source: string) => source.replace(/\/\*[\s\S]*?\*\//gu, '');
 
 interface Declaration { name: string; value: string; important: boolean }
@@ -43,13 +45,16 @@ interface Rule {
   order: number;
 }
 interface MatchElement { tag: string; id?: string; classes: Set<string> }
+interface InheritedLayout { align?: string; lineHeight?: string; indent?: string }
 
 function declarations(source: string): Declaration[] {
   return splitStyleDeclarations(source).flatMap(item => {
     const match = /^\s*([a-z-]+)\s*:\s*(.*?)\s*(!\s*important)?\s*$/iu.exec(item);
     if (!match) return [];
     const name = match[1].toLowerCase().replace(/^page-(?=break-(?:before|after)$)/u, ''), value = match[2];
-    return Object.hasOwn(supported, name) && supported[name].test(value)
+    return Object.hasOwn(supported, name) && (supported[name].test(value)
+      || inheritedProperty.test(name) && (inheritValue.test(value) || /^initial$/i.test(value))
+      || name === 'line-height' && /^normal$/i.test(value))
       ? [{ name, value, important: !!match[3] }] : [];
   });
 }
@@ -103,12 +108,9 @@ function pageBreak(winners: ReadonlyMap<string, Declaration>): PageBreak | undef
   if (before || after) return { before, after, hidden: winners.get('display')?.value.toLowerCase() === 'none' };
 }
 
-function inlinePageBreak(element: Element) {
-  const style = attribute(element, 'style') ?? '';
-  if (!/\bbreak-(?:before|after)\b/i.test(style)) return;
-  const winners = new Map<string, Winner>();
-  apply(winners, declarations(withoutComments(style)), 0, 0);
-  return pageBreak(winners);
+function inherited(value: string | undefined, parent: string | undefined, initial: string) {
+  if (!value || inheritValue.test(value)) return parent;
+  return value.toLowerCase() === 'initial' ? initial : value;
 }
 
 function parseSelector(source: string): Compound[] | undefined {
@@ -172,36 +174,42 @@ export function applyEPUBStyles(body: Element, sources: readonly string[]) {
       buckets.set(key, bucket);
     }
   });
-  if (!order) return inlinePageBreak;
   const breaks = new WeakMap<Element, PageBreak>();
-  const ancestors = body.parentNode && 'tagName' in body.parentNode ? [matchElement(body.parentNode)] : [];
-  const visit = (element: Element, inherited: string | undefined, rtl: boolean, depth: number): void => {
+  const ancestors: MatchElement[] = [];
+  const root = body.parentNode && 'tagName' in body.parentNode ? body.parentNode : body;
+  const visit = (element: Element, parent: InheritedLayout, rtl: boolean, depth: number): void => {
     if (depth > 128) throw new RangeError('EPUB chapter exceeds the allowed nesting depth.');
-    const subject = matchElement(element);
+    const subject = order ? matchElement(element) : undefined;
     const winners = new Map<string, Winner>();
-    const candidates = [...(buckets.get(subject.tag) ?? []), ...(subject.id ? buckets.get('#' + subject.id) ?? [] : []),
-      ...[...subject.classes].flatMap(name => buckets.get('.' + name) ?? [])];
-    for (const rule of candidates) {
-      const selector = rule.selector;
-      if (matchesPart(selector[selector.length - 1], subject) && (selector.length === 1 || matchesScope(selector, ancestors))) {
-        apply(winners, rule.declarations, rule.specificity, rule.order);
+    if (subject) {
+      const candidates = [...(buckets.get(subject.tag) ?? []), ...(subject.id ? buckets.get('#' + subject.id) ?? [] : []),
+        ...[...subject.classes].flatMap(name => buckets.get('.' + name) ?? [])];
+      for (const rule of candidates) {
+        const selector = rule.selector;
+        if (matchesPart(selector[selector.length - 1], subject) && (selector.length === 1 || matchesScope(selector, ancestors))) {
+          apply(winners, rule.declarations, rule.specificity, rule.order);
+        }
       }
     }
     const inline = attribute(element, 'style') ?? '';
-    apply(winners, declarations(withoutComments(inline)), 100_000, order);
+    if (inline) apply(winners, declarations(withoutComments(inline)), 100_000, order);
     const value = (name: string) => winners.get(name)?.value;
     const boundary = pageBreak(winners);
     if (boundary) breaks.set(element, boundary);
-    const align = value('text-align') ?? inherited;
+    const scope = {
+      align: inherited(value('text-align'), parent.align, 'start'),
+      lineHeight: inherited(value('line-height'), parent.lineHeight, 'normal'),
+      indent: inherited(value('text-indent'), parent.indent, '0'),
+    };
     const dir = attribute(element, 'dir');
     if (dir === 'ltr' || dir === 'rtl') rtl = dir === 'rtl';
     if (paragraph.test(element.tagName) && !attribute(element, 'data-fountain-paragraph-layout')) {
-      const scalar = value('line-height');
+      const scalar = scope.lineHeight;
       const before = points(value('padding-top')) ?? points(value('margin-top'));
       const after = points(value('padding-bottom')) ?? points(value('margin-bottom'));
       const start = points(value(rtl ? 'margin-right' : 'margin-left'));
       const end = points(value(rtl ? 'margin-left' : 'margin-right'));
-      const indent = points(value('text-indent'));
+      const indent = points(scope.indent);
       const line = scalar ? points(scalar) ?? Number(scalar) : undefined;
       const layout: ParagraphLayout = {
         unit: 'pt',
@@ -212,6 +220,7 @@ export function applyEPUBStyles(body: Element, sources: readonly string[]) {
         ...(indent !== undefined && (indent < 0 ? { hangingIndent: -indent } : { firstLineIndent: indent })),
         ...(line && (/[a-z]$/i.test(scalar!) ? { lineHeight: line, lineHeightUnit: 'pt', lineHeightRule: 'exact' }
           : { lineHeight: line, lineHeightUnit: 'multiple', lineHeightRule: 'auto' })),
+        ...(scalar?.toLowerCase() === 'normal' && { lineHeightRule: 'normal' }),
       };
       if (Object.keys(layout).length > 1 && isParagraphLayout(layout)) {
         setAttribute(element, 'data-fountain-paragraph-layout', JSON.stringify(layout));
@@ -219,13 +228,13 @@ export function applyEPUBStyles(body: Element, sources: readonly string[]) {
     }
     const projected = [...winners.values()].flatMap(({ name, value: current }) =>
       breakProperty.test(name) ? [] : [name + ':' + current]);
-    if (align && !value('text-align') && paragraph.test(element.tagName)) projected.push('text-align:' + align);
+    if (scope.align && scope.align !== value('text-align') && paragraph.test(element.tagName)) projected.push('text-align:' + scope.align);
     if (projected.length) setAttribute(element, 'style', [inline, ...projected].filter(Boolean).join(';'));
-    ancestors.push(subject);
-    for (const child of element.childNodes) if ('tagName' in child) visit(child, align, rtl, depth + 1);
-    ancestors.pop();
+    if (subject) ancestors.push(subject);
+    if (element === root && root !== body) visit(body, scope, rtl, 0);
+    else for (const child of element.childNodes) if ('tagName' in child) visit(child, scope, rtl, depth + 1);
+    if (subject) ancestors.pop();
   };
-  visit(body, undefined, attribute(body, 'dir') === 'rtl'
-    || (body.parentNode && 'tagName' in body.parentNode && attribute(body.parentNode, 'dir') === 'rtl') === true, 0);
+  visit(root, {}, false, 0);
   return (element: Element) => breaks.get(element);
 }

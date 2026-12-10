@@ -33,6 +33,20 @@ for (const [name, importer] of [['browser', HTMLImporter], ['server', ServerHTML
       expect(textNodes(doc).map(node => node.marks.find(mark => mark.type.name === 'text_color')?.attrs.color ?? null)).toEqual(['#123456', '#654321', '#abcdef', '#123456', null]);
     });
 
+    it('lets explicit paragraph line height replace surrounding line-height marks only', () => {
+      const doc = importer.parse(`<blockquote style="line-height:1.25;color:#123456">
+        <p data-fountain-paragraph-layout='{"unit":"pt","lineHeightRule":"normal"}'>Reset <span style="line-height:1.7">inline</span></p>
+        <p data-fountain-paragraph-layout='{"unit":"pt","firstLineIndent":10}'>Inherited</p>
+      </blockquote>`, schema);
+      const runs = textNodes(doc).filter(node => node.text?.trim());
+      expect(runs.map(node => node.marks.find(mark => mark.type.name === 'line_height')?.attrs.lineHeight))
+        .toEqual([undefined, '1.7', '1.25']);
+      expect(runs.every(node => node.marks.some(mark => mark.type.name === 'text_color'))).toBe(true);
+      const html = HTMLExporter.export(doc);
+      expect(html).toContain('line-height:normal');
+      expect(importer.parse(html, schema).toJSON()).toEqual(doc.toJSON());
+    });
+
     it('honors item, row-group, row and cell formatting with nearest color overrides', () => {
       const doc = importer.parse('<ul><li style="color:#123456">Item</li></ul><table><tbody style="color:#123456"><tr><td>Group</td></tr><tr style="color:#654321"><td>Row</td><td style="color:#abcdef">Cell</td></tr></tbody></table>', schema);
       expect(textNodes(doc).map(node => node.text)).toEqual(['Item', 'Group', 'Row', 'Cell']);

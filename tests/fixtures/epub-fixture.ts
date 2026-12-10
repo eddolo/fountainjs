@@ -117,6 +117,21 @@ export function makeScopedStyleEPUB() {
   return zipSync({ mimetype: [mimetype!, { level: 0 }], ...files });
 }
 
+export function makeInheritedTypographyEPUB() {
+  const { mimetype, ...files } = unzipSync(makeEPUB({ extraMarkup: `
+    <blockquote class="reading" style="margin-left:28pt">
+      <p>The river leaves a record.</p>
+      <div><p style="line-height:inherit">The record belongs to everyone.</p></div>
+      <p style="line-height:normal;text-indent:0">Only this line resets the spacing.</p>
+    </blockquote>
+    <p>Here the field notes begin.</p>` }));
+  files[firstChapter] = strToU8(strFromU8(files[firstChapter]!)
+    .replace('<html ', '<html style="line-height:22pt" ')
+    .replace('<body>', '<body style="text-indent:15pt">')
+    .replace('</head>', '<style>.reading{line-height:1.25;text-align:center}</style></head>'));
+  return zipSync({ mimetype: [mimetype!, { level: 0 }], ...files });
+}
+
 export const legacyContentsPath = 'OEBPS/Navigation/index.ncx';
 export const legacyNCXSource = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE ncx PUBLIC "-//NISO//DTD ncx 2005-1//EN" "http://www.daisy.org/z3986/2005/ncx-2005-1.dtd">

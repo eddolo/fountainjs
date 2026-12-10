@@ -30,7 +30,7 @@ export interface ParagraphLayout {
   readonly contextualSpacing?: boolean;
   readonly lineHeight?: number;
   readonly lineHeightUnit?: 'multiple' | 'pt';
-  readonly lineHeightRule?: 'auto' | 'exact' | 'atLeast';
+  readonly lineHeightRule?: 'auto' | 'exact' | 'atLeast' | 'normal';
   readonly indentStart?: number;
   readonly indentEnd?: number;
   readonly firstLineIndent?: number;
@@ -80,8 +80,8 @@ export function isParagraphLayout(value: unknown): value is ParagraphLayout {
   if (layout.background !== undefined && !color(layout.background)) return false;
   if (layout.lineHeight !== undefined && (!finiteLength(layout.lineHeight) || layout.lineHeight === 0)) return false;
   if (layout.lineHeightUnit !== undefined && !['multiple', 'pt'].includes(String(layout.lineHeightUnit))) return false;
-  if (layout.lineHeightRule !== undefined && !['auto', 'exact', 'atLeast'].includes(String(layout.lineHeightRule))) return false;
-  if (layout.lineHeight === undefined && (layout.lineHeightUnit !== undefined || layout.lineHeightRule !== undefined)) return false;
+  if (layout.lineHeight === undefined && (layout.lineHeightUnit !== undefined
+    || layout.lineHeightRule !== undefined && layout.lineHeightRule !== 'normal')) return false;
   if (layout.lineHeight !== undefined) {
     if (!layout.lineHeightUnit || !layout.lineHeightRule) return false;
     if (layout.lineHeightUnit === 'multiple' && layout.lineHeightRule !== 'auto') return false;
@@ -117,6 +117,7 @@ export function paragraphLayoutDOMAttributes(value: unknown): Attributes {
   if (value.spacingBefore !== undefined) styles.push(`margin-block-start:${points(value.spacingBefore)}`);
   if (value.spacingAfter !== undefined) styles.push(`margin-block-end:${points(value.spacingAfter)}`);
   if (value.lineHeight !== undefined) styles.push(`line-height:${value.lineHeightUnit === 'multiple' ? Number(value.lineHeight.toFixed(6)) : points(value.lineHeight)}`);
+  else if (value.lineHeightRule === 'normal') styles.push('line-height:normal');
   if (value.indentStart !== undefined) styles.push(`margin-inline-start:${points(value.indentStart)}`);
   if (value.indentEnd !== undefined) styles.push(`margin-inline-end:${points(value.indentEnd)}`);
   if (value.firstLineIndent !== undefined) styles.push(`text-indent:${points(value.firstLineIndent)}`, `--fountain-paragraph-first-line:${points(value.firstLineIndent)}`);

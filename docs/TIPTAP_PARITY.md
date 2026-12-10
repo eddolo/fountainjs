@@ -1022,8 +1022,10 @@ profile with editable chapter boundaries, reading-order XHTML, packaged raster
 images, authored EPUB 3 contents hierarchy, supported links between chapter
 files, and editable MathML with native export. Supported paragraph and quote
 styles project from scoped EPUB selectors into editable formatting. Book Studio
-tests editing an imported quote and reopening the exported EPUB. Full stylesheet
-projection and fixed layout remain open. [EPUB](EPUB.md). Local ODT import and export preserve
+tests editing an imported quote and reopening the exported EPUB. Its A5 preview
+also preserves inherited line heights and first-line indents with paragraph-level
+resets. Full stylesheet projection and fixed layout remain open. [EPUB](EPUB.md).
+Local ODT import and export preserve
 supported body content, basic paper geometry, running page templates, embedded
 raster assets, native footnotes, anchored Writer comments, and supported editable Writer formulas.
 Writer range and point annotations retain authors and anchors through native save and reopen. Direct replies, the resolved flag, supported comment emphasis and web citations survive DOCX/ODT conversion and a native Writer reopen and save. Differently styled citation runs keep their full label in Writer and combine into one keyboard stop in the browser. Supported pending text insertions and deletions remain reviewable in Fountain and LibreOffice, including manual line breaks and independent list-item and table-cell paragraphs through DOCX and ODT conversion. Native splits and joins between compatible ordinary body paragraphs also remain reviewable, with later text edits preserved after either decision. Advanced layout, other structural revisions, comment typography and embedded objects, reactions and broader formula fidelity remain open. [ODT](ODT.md).

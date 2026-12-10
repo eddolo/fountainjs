@@ -5,7 +5,7 @@ import {
   type Attributes,
   type Schema,
 } from '../schema';
-import { textNodes, explicitHTMLEmphasis, mergeHTMLBlockMarks, mergeHTMLMarks, relativeHTMLContent, projectHTMLFormatting, projectHTMLLink } from './html-marks';
+import { textNodes, explicitHTMLEmphasis, inheritedHTMLBlockMarks, mergeHTMLBlockMarks, mergeHTMLMarks, relativeHTMLContent, projectHTMLFormatting, projectHTMLLink } from './html-marks';
 import { projectHTMLInlineAtom, projectHTMLMath } from './html-inline-atoms';
 import { embedNode, fileNode, playbackNode, projectImage, projectMediaFigure } from './html-media';
 import { importHTMLComment } from '../html-comment';
@@ -271,19 +271,21 @@ function inheritElementMarks(element: Element, nodes: FountainNode[], schema: Sc
   const tag = element.tagName.toLowerCase();
   let seen = explicitHTMLEmphasis(tag) ? blockEmphasis.get(element) : undefined;
   if (explicitHTMLEmphasis(tag) && !seen) blockEmphasis.set(element, seen = new WeakSet());
-  const inherit = (node: FountainNode): FountainNode => {
+  const inherit = (node: FountainNode, surrounding: readonly Mark[]): FountainNode => {
+    const current = inheritedHTMLBlockMarks(node, surrounding);
+    if (!current.length) return node;
     // An inline container owns the enclosing scope; its children already own
     // their local scopes. Applying the same wrapper to both doubles emphasis.
-    const children = node.type.isInline ? relativeHTMLContent(node.content, marks, true) : node.content.map(inherit);
+    const children = node.type.isInline ? relativeHTMLContent(node.content, current, true) : node.content.map(child => inherit(child, current));
     let result = children.some((child, index) => child !== node.content[index]) ? node.copy(children) : node;
     if (node.type.isInline) {
-      const combined = seen?.has(node) ? node.marks : mergeHTMLBlockMarks(node.marks, marks, tag);
+      const combined = seen?.has(node) ? node.marks : mergeHTMLBlockMarks(node.marks, current, tag);
       if (combined.length !== node.marks.length || combined.some((mark, index) => !mark.eq(node.marks[index]))) result = result.withMarks(combined);
       seen?.add(result);
     }
     return result;
   };
-  return marks.length ? nodes.map(inherit) : nodes;
+  return marks.length ? nodes.map(node => inherit(node, marks)) : nodes;
 }
 
 function projectBlock(element: Element, schema: Schema): FountainNode[] {

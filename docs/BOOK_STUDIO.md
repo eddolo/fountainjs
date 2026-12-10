@@ -35,6 +35,8 @@ Studio keeps each imported EPUB chapter's declared language and reading directio
 
 Use **Insert page break** to start the next block on a new page. **Page layout** shows the remaining blank area before the break. The writing view and scrolling **Book preview** show a labeled marker. Book preview also previews the linked contents and continuous reading flow. EPUB import keeps supported explicit page breaks editable, and EPUB, Word, and print exports carry those boundaries into the output. A reflowable EPUB’s page count depends on the reader’s screen and text settings.
 
+**Page layout** uses the supported line heights and first-line indents inherited from EPUB chapter containers. A paragraph with its own spacing can override the chapter style.
+
 Amazon Kindle Previewer 4.0.5 converted the Studio test book *Coastal records* (a preface and 585 chapters) to KPF with Enhanced Typesetting and zero errors. Its tablet view opened at the first chapter and showed the title page and preface in the contents. For *The Tidal Atlas*, the same converter processed a Studio EPUB with an embedded JPEG cover and reported zero errors and zero notices. KDP submission is a separate step.
 
 **Import Word chapter** brings a `.docx` into the current manuscript. The default adds the document body as one chapter. If the file uses top-level **Heading 1** paragraphs, select **Split at Heading 1** to see the proposed chapters in reading order. Opening material before the first heading gets its own chapter. Lower-level headings, lists, tables and supported images stay with their chapter. Review the conversion notes and choose **Add to manuscript**.

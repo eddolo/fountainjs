@@ -6,7 +6,7 @@ import { importDOCX } from 'fountainjs-editor/docx';
 import { importEPUB, readEPUBContents } from 'fountainjs-editor/epub';
 import { createLabContext } from '../../examples/react-app/src/conversion-lab';
 import type { Book } from '../../examples/react-app/src/book-studio/project';
-import { chartAlt, firstChapter, imagePath, makeEPUB, makeLegacyEPUB, makeScopedStyleEPUB, secondChapter } from '../fixtures/epub-fixture';
+import { chartAlt, firstChapter, imagePath, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, secondChapter } from '../fixtures/epub-fixture';
 
 for (const width of [1280, 390]) {
   test(`keeps keyboard focus when opening and switching manuscripts at ${width}px`, async ({ page }, info) => {
@@ -808,6 +808,41 @@ test('paginates uniformly styled EPUB paragraphs with their imported font metric
   const mixed = paragraphs.filter({ hasText: 'A line with larger type within it.' });
   await expect(mixed).toHaveCSS('font-size', '17px');
   await expect(mixed.getByText('larger type', { exact: true })).toBeVisible();
+});
+
+test('prints EPUB paragraphs with line spacing and indents inherited from chapter containers', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'inherited-spacing.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(makeInheritedTypographyEPUB()),
+  });
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(writer.getByText('The river leaves a record.')).toHaveCSS('text-indent', '20px');
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  await page.getByLabel('Paper size').selectOption('a5');
+  await expect(page.getByRole('status').filter({ hasText: 'pages · A5' })).toBeVisible();
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const paragraphs = frame.locator('[data-fountain-page] p');
+  const quote = paragraphs.filter({ hasText: 'The river leaves a record.' });
+  const nested = paragraphs.filter({ hasText: 'The record belongs to everyone.' });
+  for (const line of [quote, nested]) {
+    await expect(line).toHaveCSS('text-indent', '20px');
+    await expect(line).toHaveCSS('text-align', 'center');
+    const ratio = await line.evaluate(element => {
+      const style = getComputedStyle(element);
+      return parseFloat(style.lineHeight) / parseFloat(style.fontSize);
+    });
+    expect(ratio).toBeCloseTo(1.25, 2);
+  }
+  const reset = paragraphs.filter({ hasText: 'Only this line resets the spacing.' });
+  await expect(reset).toHaveCSS('text-indent', '0px');
+  await expect(reset).toHaveCSS('line-height', 'normal');
+  const after = paragraphs.filter({ hasText: 'Here the field notes begin.' });
+  await expect(after).toHaveCSS('text-indent', '20px');
+  const absolute = await after.evaluate(element => parseFloat(getComputedStyle(element).lineHeight));
+  expect(Math.abs(absolute - 22 * 4 / 3)).toBeLessThan(0.02);
+  const sheet = quote.locator('xpath=ancestor::*[@data-fountain-page][1]');
+  await sheet.screenshot({ path: info.outputPath('inherited-epub-spacing-a5.png') });
 });
 
 test('keeps printed pages open while writing and refreshes them through undo', async ({ page }, info) => {

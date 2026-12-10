@@ -1,5 +1,5 @@
 import { needsHTMLLinkSource, renderedLinkDestination, restoredHTMLLinkSource, restoredLinkDestination } from '../link-destination';
-import { readParagraphLayout } from '../paragraph-layout';
+import { readParagraphLayout, type ParagraphLayout } from '../paragraph-layout';
 import type { Attributes, Mark, Node, Schema } from '../schema';
 import { importedHTMLLinkURL } from './html-link-url';
 
@@ -37,6 +37,13 @@ export function mergeHTMLMarks(local: readonly Mark[], inherited: readonly Mark[
 export function mergeHTMLBlockMarks(inner: readonly Mark[], outer: readonly Mark[], tag: string): Mark[] {
   const stacked = explicitHTMLEmphasis(tag);
   return [...outer.filter(mark => mark.type.name === stacked || !inner.some(own => own.type === mark.type)), ...inner];
+}
+
+/** A paragraph that specifies its own line height replaces only the surrounding
+ * line-height mark. Authored inline line heights inside it still apply. */
+export function inheritedHTMLBlockMarks(node: Node, marks: readonly Mark[]): readonly Mark[] {
+  return (node.attrs.layout as ParagraphLayout | undefined)?.lineHeightRule
+    ? marks.filter(mark => mark.type.name !== 'line_height') : marks;
 }
 
 /** Resolve CSS with the full inherited context, then move that exact scope to
