@@ -22,9 +22,11 @@ The diagnostic report records `reopened: false` and leaves equality undetermined
 
 Drop or select a PDF, then choose **Open in PDF Workspace (new tab)**. The
 workspace opens the original pages and lets you fill existing form fields,
-add text or highlights, and draw a signature. Download a PDF copy to keep
-the changes. Documents open in the Conversion Lab stay available in their
-own tabs within the lab. PDF files are handled on your device.
+add text or highlights, and draw a signature. Choose **Add image** to place a
+scanned signature or stamp on the page. Download a PDF copy to keep the
+annotations and field values on the original page content. Documents open in
+the Conversion Lab stay available in their own tabs within the lab. PDF files
+are handled on your device.
 
 ### Word and Writer review
 

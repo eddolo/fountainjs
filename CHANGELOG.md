@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Open a PDF selected in the Conversion Lab in a separate PDF Workspace tab. The original pages and the lab’s existing drafts stay available.
+- Place and resize an image, such as a scanned signature, on an original PDF page. The edited copy saves the image as a PDF stamp annotation.
 
 - Insert a chart linked to an existing document table. One table can supply several charts. JSON and HTML preserve the link, and Word exports the current values in an editable chart workbook.
 

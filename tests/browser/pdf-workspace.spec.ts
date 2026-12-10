@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
-test('add a drawn signature and fill a native field without replacing the original PDF pages', async ({ page }) => {
+test('add a drawn signature and fill a native field without replacing the original PDF pages', async ({ page }, info) => {
   const inputFile = 'tests/fixtures/pdf-workspace-agreement.pdf';
   const source = await readFile(inputFile);
   await page.setViewportSize({ width: 1260, height: 920 });
@@ -31,7 +31,9 @@ test('add a drawn signature and fill a native field without replacing the origin
   await page.getByRole('button', { name: 'Read', exact: true }).click();
   const pending = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download PDF' }).click();
-  const edited = await readFile(await (await pending).path());
+  const output = info.outputPath('signed-agreement.pdf');
+  await (await pending).saveAs(output);
+  const edited = await readFile(output);
   expect(edited.length).toBeGreaterThan(source.length);
   expect(edited.subarray(0, source.length).equals(source)).toBe(true);
   await expect(page.getByRole('button', { name: 'Open PDF', exact: true })).toBeEnabled();
@@ -46,6 +48,114 @@ test('add a drawn signature and fill a native field without replacing the origin
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await page.getByRole('button', { name: 'Next page' }).click();
   await expect(page.getByText('Equipment inventory', { exact: true })).toBeInViewport();
+});
+
+test('place a scanned signature on an original page and reopen it from the downloaded PDF', async ({ page }, info) => {
+  const inputFile = 'tests/fixtures/pdf-workspace-agreement.pdf';
+  const source = await readFile(inputFile);
+  await page.setViewportSize({ width: 1260, height: 920 });
+  await page.goto('pdf-workspace.html');
+  const picker = page.getByLabel('Choose PDF file');
+  await picker.setInputFiles(inputFile);
+  const downloadPDF = page.getByRole('button', { name: 'Download PDF', exact: true });
+  await expect(page.getByRole('textbox', { name: /reviewer/i })).toHaveValue('Pending');
+  const untouched = page.waitForEvent('download');
+  await downloadPDF.click();
+  expect(await readFile(await (await untouched).path())).toEqual(source);
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await expect(page.getByText('Equipment inventory', { exact: true })).toBeInViewport();
+
+  const hasWorkerCanvas = await page.evaluate(async () => {
+    const url = URL.createObjectURL(new Blob([
+      'self.postMessage(typeof OffscreenCanvas !== "undefined" && !!new OffscreenCanvas(1, 1).getContext("2d"))',
+    ], { type: 'text/javascript' }));
+    const worker = new Worker(url);
+    try {
+      return await new Promise<boolean>((resolve, reject) => {
+        worker.onmessage = event => resolve(event.data);
+        worker.onerror = reject;
+      });
+    } finally {
+      worker.terminate();
+      URL.revokeObjectURL(url);
+    }
+  });
+  const addImage = page.getByRole('button', { name: 'Add image', exact: true });
+  if (!hasWorkerCanvas) {
+    await addImage.click();
+    await expect(page.getByRole('alert')).toHaveText('This browser cannot save PDF image annotations. Use Draw signature to sign here.');
+    await page.getByRole('button', { name: 'Draw signature', exact: true }).click();
+    await expect(page.locator('.pdfViewer .page').last().locator('.annotationEditorLayer')).toHaveClass(/inkEditing/);
+    await page.getByLabel('PDF pages').evaluate(element => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([], 'stamp.png', { type: 'image/png' }));
+      element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer }));
+    });
+    await expect(page.getByRole('alert')).toHaveText('This browser cannot save PDF image annotations. Use Draw signature to sign here.');
+    await expect(page.locator('.stampEditor')).toHaveCount(0);
+    return;
+  }
+
+  const image = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 144;
+    canvas.height = 48;
+    const ctx = canvas.getContext('2d')!;
+    ctx.strokeStyle = '#134681';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(8, 40);
+    ctx.bezierCurveTo(27, 35, 24, 3, 43, 10);
+    ctx.bezierCurveTo(57, 14, 22, 55, 64, 23);
+    ctx.bezierCurveTo(79, 50, 78, 5, 89, 28);
+    ctx.bezierCurveTo(98, 42, 125, 18, 137, 26);
+    ctx.stroke();
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  const chosen = page.waitForEvent('filechooser');
+  await addImage.click();
+  await (await chosen).setFiles({ name: 'signature.png', mimeType: 'image/png', buffer: Buffer.from(image, 'base64') });
+  const stampPage = page.locator('.pdfViewer .page').last();
+  const stamp = stampPage.locator('.stampEditor');
+  await expect(stamp.getByRole('img')).toBeVisible();
+  const before = (await stamp.boundingBox())!;
+  const pageBounds = (await stampPage.boundingBox())!;
+  const start = { x: before.x + before.width / 2, y: before.y + before.height / 2 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(pageBounds.x + pageBounds.width * .35, pageBounds.y + pageBounds.height * .72, { steps: 12 });
+  await page.mouse.up();
+  await expect.poll(async () => (await stamp.boundingBox())?.y ?? 0).toBeGreaterThan(before.y + 75);
+
+  await stamp.click();
+  const handle = stamp.locator('.resizer.bottomRight');
+  await expect(handle).toBeVisible();
+  const placed = (await stamp.boundingBox())!;
+  const corner = (await handle.boundingBox())!;
+  const cornerX = corner.x + corner.width / 2;
+  const cornerY = corner.y + corner.height / 2;
+  await page.mouse.move(cornerX, cornerY);
+  await page.mouse.down();
+  await page.mouse.move(cornerX + (cornerX - placed.x - placed.width / 2) / 3,
+    cornerY + (cornerY - placed.y - placed.height / 2) / 3, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => (await stamp.boundingBox())?.width ?? 0).toBeGreaterThan(placed.width + 10);
+  await page.getByRole('button', { name: 'Read', exact: true }).click();
+
+  const pending = page.waitForEvent('download');
+  await downloadPDF.click();
+  await expect(page.getByRole('status').filter({ hasText: 'Downloaded' })).toBeVisible();
+  const output = info.outputPath('image-signed-agreement.pdf');
+  await (await pending).saveAs(output);
+  const edited = await readFile(output);
+  expect(edited.length).toBeGreaterThan(source.length);
+  expect(edited.subarray(0, source.length)).toEqual(source);
+  await expect(page.getByRole('button', { name: 'Open PDF', exact: true })).toBeEnabled();
+  await picker.setInputFiles(output);
+  await expect(page.getByRole('textbox', { name: /reviewer/i })).toHaveValue('Pending');
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await expect(stampPage.locator('.stampAnnotation')).toHaveCount(1);
+  await page.screenshot({ path: info.outputPath('image-signature-reopened.png') });
 });
 
 test('protect a PDF annotation from replacement before blur and after a previous download', async ({ page }) => {

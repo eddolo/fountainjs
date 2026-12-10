@@ -1,24 +1,27 @@
 /// <reference types="vite/client" />
-import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  AnnotationEditorType, AnnotationMode, getDocument, GlobalWorkerOptions, PermissionFlag,
+  AnnotationEditorParamsType, AnnotationEditorType, AnnotationMode, getDocument, GlobalWorkerOptions, PermissionFlag,
   type PDFDocumentProxy, type AnnotationEditorUIManager,
 } from 'pdfjs-dist';
 import { EventBus, PDFLinkService, PDFViewer } from 'pdfjs-dist/web/pdf_viewer.mjs';
 import workerURL from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import ImageExportProbe from './image-export.worker?worker';
 import 'pdfjs-dist/web/pdf_viewer.css';
 import './workspace.css';
 import { isPDFName, pdfFileLimit, pdfFileLimitMessage, receivePDFHandoff } from './file-handoff';
 
 GlobalWorkerOptions.workerSrc = workerURL;
 const pdfAssets = new URL(import.meta.env.BASE_URL + 'pdfjs/', location.href).href;
+const imageUnavailable = 'This browser cannot save PDF image annotations. Use Draw signature to sign here.';
 
 const tools = {
   Read: { mode: AnnotationEditorType.NONE, hint: 'Select text or fill existing form fields.' },
   'Add text': { mode: AnnotationEditorType.FREETEXT, hint: 'Click the page and type. Click outside the text to finish.' },
   Highlight: { mode: AnnotationEditorType.HIGHLIGHT, hint: 'Select text on the page to highlight it.' },
   'Draw signature': { mode: AnnotationEditorType.INK, hint: 'Write directly on the page with a mouse, touch or stylus. This adds a visible signature.' },
+  'Add image': { mode: AnnotationEditorType.STAMP, hint: 'Choose an image, such as a scanned signature. Drag it into place or resize it on the page.' },
 } as const;
 type Tool = keyof typeof tools;
 type OpenPDF = { file: File; pdf: PDFDocumentProxy; readOnly: string };
@@ -35,7 +38,7 @@ function hasUnsavedChanges(opened: OpenPDF, annotations: AnnotationEditorUIManag
 function Workspace() {
   const container = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const controller = useRef<{ viewer: PDFViewer; events: EventBus; annotations?: AnnotationEditorUIManager }>(null);
+  const controller = useRef<{ viewer: PDFViewer; events: EventBus; signal: AbortSignal; annotations?: AnnotationEditorUIManager }>(null);
   const loading = useRef(false);
   const savedHash = useRef('');
   const [opened, setOpened] = useState<OpenPDF>();
@@ -46,6 +49,24 @@ function Workspace() {
   const [notice, setNotice] = useState('');
   const [tool, setTool] = useState<Tool>('Read');
   const [page, setPage] = useState(1);
+  const [imageExport, setImageExport] = useState<boolean>();
+
+  useEffect(() => {
+    let probe: Worker;
+    try {
+      probe = new ImageExportProbe();
+    } catch {
+      setImageExport(false);
+      return;
+    }
+    const finish = (supported: boolean) => {
+      setImageExport(supported);
+      probe.terminate();
+    };
+    probe.onmessage = ({ data }) => finish(data === true);
+    probe.onerror = () => finish(false);
+    return () => probe.terminate();
+  }, []);
 
   useEffect(() => {
     if (!opened || !container.current) return;
@@ -63,7 +84,7 @@ function Workspace() {
       // PDF.js also supports these viewer options before its declarations list them.
       ...{ abortSignal: signal, enableAutoLinking: false },
     });
-    const session = { viewer, events, annotations: undefined as AnnotationEditorUIManager | undefined };
+    const session = { viewer, events, signal, annotations: undefined as AnnotationEditorUIManager | undefined };
     controller.current = session;
     events.on('annotationeditoruimanager', ({ uiManager }: { uiManager: AnnotationEditorUIManager }) => {
       session.annotations = uiManager;
@@ -107,6 +128,10 @@ function Workspace() {
 
   async function open(source?: File | Promise<File>) {
     if (!source || loading.current || saving) return;
+    if (container.current?.querySelector('.annotationEditorLayer.waiting')) {
+      setError('Wait for the image to finish loading before opening another PDF.');
+      return;
+    }
     if (opened && hasUnsavedChanges(opened, controller.current?.annotations, savedHash.current)
       && !window.confirm('Open another PDF and discard the unsaved changes?')) return;
     loading.current = true;
@@ -162,22 +187,56 @@ function Workspace() {
     else void open(event.dataTransfer.files[0]);
   }
 
+  function blockUnsupportedImage(event: ClipboardEvent | DragEvent) {
+    if (imageExport || !opened || opened.readOnly) return;
+    const transfer = 'clipboardData' in event ? event.clipboardData : event.dataTransfer;
+    if (!Array.from(transfer.items).some(item => item.type.startsWith('image/'))) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setError(imageUnavailable);
+  }
+
   function selectTool(next: Tool) {
     const session = controller.current;
     if (!session || opened?.readOnly) return;
-    session.viewer.annotationEditorMode = { mode: tools[next].mode };
+    setError('');
+    const { mode } = tools[next];
+    if (next === 'Add image') {
+      if (!imageExport) {
+        setError(imageUnavailable);
+        return;
+      }
+      if (container.current?.querySelector('.annotationEditorLayer.waiting, .stampEditor[hidden]')) return;
+      const chooseImage = () => {
+        if (!session.annotations?.currentLayer) {
+          setError('Wait for the page to finish loading before adding an image.');
+          return;
+        }
+        // PDF.js opens its local image picker and creates a native stamp on this page.
+        session.annotations.updateParams(AnnotationEditorParamsType.CREATE, undefined);
+      };
+      if (session.annotations?.getMode() === mode) chooseImage();
+      else session.events.on('annotationeditormodechanged', ({ mode: activeMode }: { mode: number }) => {
+        if (activeMode === mode) chooseImage();
+      }, { once: true, signal: session.signal });
+    }
+    session.viewer.annotationEditorMode = { mode };
     setTool(next);
     setNotice('');
   }
 
   async function download() {
     if (!opened || saving) return;
+    if (container.current?.querySelector('.annotationEditorLayer.waiting')) {
+      setError('Wait for the image to finish loading before downloading.');
+      return;
+    }
     setSaving(true);
     setError('');
     try {
       controller.current?.annotations?.commitOrRemove();
       const hash = opened.pdf.annotationStorage.serializable.hash;
-      const saved = opened.readOnly ? opened.file : new Blob([await opened.pdf.saveDocument()], { type: 'application/pdf' });
+      const saved = opened.readOnly || !hash ? opened.file : new Blob([await opened.pdf.saveDocument()], { type: 'application/pdf' });
       const url = URL.createObjectURL(saved);
       const link = document.createElement('a');
       link.href = url;
@@ -194,7 +253,7 @@ function Workspace() {
   }
 
   const unavailable = !ready || saving || fileBusy;
-  return <main className="pdf-workspace" onDragOver={event => {
+  return <main className="pdf-workspace" onPasteCapture={blockUnsupportedImage} onDropCapture={blockUnsupportedImage} onDragOver={event => {
     if (event.dataTransfer.types.includes('Files')) event.preventDefault();
   }} onDrop={drop}>
     <header className="workspace-heading">
@@ -210,7 +269,8 @@ function Workspace() {
     {opened && <div className="pdf-tools" aria-label="PDF tools">
       {!opened.readOnly && <fieldset disabled={unavailable}>
         <legend>Editing tools</legend>
-        {(Object.keys(tools) as Tool[]).map(name => <button type="button" key={name} aria-pressed={tool === name} onClick={() => selectTool(name)}>{name}</button>)}
+        {(Object.keys(tools) as Tool[]).map(name => <button type="button" key={name} aria-pressed={tool === name}
+          disabled={name === 'Add image' && imageExport === undefined} onClick={() => selectTool(name)}>{name}</button>)}
         <button type="button" onClick={() => controller.current?.events.dispatch('editingaction', { name: 'undo' })}>Undo</button>
       </fieldset>}
       <fieldset disabled={unavailable}>
@@ -228,7 +288,7 @@ function Workspace() {
     <div className="pdf-stage">
       {!opened && <div className="pdf-empty">
         <h2>Drop a PDF here</h2>
-        <p>Add text, highlights, or a drawn signature to the original pages. Files stay on this device.</p>
+        <p>Fill form fields, add text or highlights, or place a signature on the original pages. Files stay on this device.</p>
         <button type="button" disabled={fileBusy} onClick={() => input.current?.click()}>Choose a PDF</button>
       </div>}
       <div className="pdf-scroll" ref={container} hidden={!opened} aria-label="PDF pages" tabIndex={0} inert={saving || fileBusy}>
