@@ -1,10 +1,10 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { strToU8, zipSync, unzipSync } from 'fflate';
+import { strFromU8, strToU8, zipSync, unzipSync } from 'fflate';
 import { readEPUB } from '../examples/react-app/src/book-studio/import-manuscript';
 import { exportOriginalLayoutEPUB } from '../examples/react-app/src/book-studio/original-layout-epub';
 import { newBook } from '../examples/react-app/src/book-studio/project';
-import { makeEPUB } from './fixtures/epub-fixture';
+import { firstChapter, makeEPUB } from './fixtures/epub-fixture';
 
 const line = 'Check the reading.';
 const edited = 'Check the latest reading.';
@@ -34,4 +34,28 @@ it('keeps an ambiguous text correction in the draft without choosing a duplicate
   const text = JSON.stringify(book.sections[0].body);
   expect(text).toContain(edited);
   expect(text).toContain(line);
+});
+
+it('wraps the exact source entity when adding bold and italic to only one character', async () => {
+  const source = makeEPUB({ extraMarkup: '<p>Read A &#38; B together.</p>' });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text === 'Read A & B together.')!;
+  const originalRun = paragraph.content![0];
+  paragraph.content = [
+    { ...originalRun, text: 'Read A ' },
+    { ...originalRun, text: '&', marks: [{ type: 'strong' }, { type: 'em' }] },
+    { ...originalRun, text: ' B together.' },
+  ];
+  const output = unzipSync(await exportOriginalLayoutEPUB(book));
+  const initial = unzipSync(source);
+  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(initial[firstChapter]!)
+    .replace('Read A &#38; B together.', 'Read A <strong><em>&#38;</em></strong> B together.'));
+});
+
+it('keeps a removed source mark in the draft and declines the original-layout export', async () => {
+  const book = await project(makeEPUB({ extraMarkup: '<p><em>' + line + '</em></p>' }));
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text === line)!;
+  delete paragraph.content![0].marks;
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('added bold or italic');
+  expect(paragraph.content![0].marks).toBeUndefined();
 });

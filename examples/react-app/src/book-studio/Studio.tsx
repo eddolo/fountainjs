@@ -644,6 +644,9 @@ function Workspace({ session, open, updateTab, close }: {
               <button onClick={() => preview.current?.contentWindow?.print()}>Print / Save PDF</button>
             )}
           </div>
+          {mode === 'preview' && (
+            <p className="preview-note">Text flows to fit the window. Print / Save PDF uses the selected paper size.</p>
+          )}
           {mode === 'write' ? (
             <article className="sheet" lang={active.language || book.language || undefined} dir={active.direction}>
               <div className="section-kind" lang="en" dir="ltr">

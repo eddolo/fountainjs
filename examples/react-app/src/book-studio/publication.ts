@@ -102,7 +102,21 @@ const previewStyles = `
   td, th { border: 1px solid #aaa; padding: .4em; }
   pre { white-space: pre-wrap; }
   a { color: #245947; }
-  hr[data-fountain-page-break] { display: none; }
+  @media screen {
+    hr[data-fountain-page-break] {
+      border: 0;
+      border-top: 1px dashed #87998c;
+      margin: 2.25em 0;
+      color: #496052;
+      text-align: center;
+    }
+    hr[data-fountain-page-break]::after {
+      content: 'Page break';
+      display: block;
+      padding-top: .35em;
+      font: 12px/1.5 system-ui, sans-serif;
+    }
+  }
   @media print {
     body { max-width: none; margin: 0; padding: 0; }
     nav, section:not(.title-page) { break-before: page; }
@@ -190,6 +204,7 @@ export function previewHTML(book: Book) {
     '</body></html>'
   );
 }
+
 export async function publication(book: Book, kind: 'epub' | 'docx') {
   validatePublication(book);
   const sections = parts(book);

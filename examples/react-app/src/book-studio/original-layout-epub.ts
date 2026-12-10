@@ -9,7 +9,13 @@ const mime = 'application/epub+zip';
 const ignored = new Set(['script', 'style', 'template', 'svg', 'math', 'select', 'textarea', 'title']);
 const collapse = (text: string) => text.replace(/[\t\n\f\r ]+/gu, ' ');
 
-interface TextEdit { before: string; after: string }
+type EmphasisTag = 'strong' | 'em';
+interface SourceRange {
+  lookup: string;
+  from: number;
+  to: number;
+}
+type RangeEdit = SourceRange & ({ insert: string } | { tags: readonly EmphasisTag[] });
 interface Patch { path: string; from: number; to: number; insert: string }
 
 function same(left: unknown, right: unknown): boolean {
@@ -44,31 +50,89 @@ function snapshot(book: Book) {
   };
 }
 
-function collect(before: NodeJSON, after: NodeJSON, edits: TextEdit[]): boolean {
-  const { content: oldChildren = [], text: oldText, ...oldProps } = before;
-  const { content: newChildren = [], text: newText, ...newProps } = after;
-  if (!same(oldProps, newProps) || oldChildren.length !== newChildren.length) return false;
-  if (oldText !== newText) {
-    if (typeof oldText !== 'string' || typeof newText !== 'string' || edits.length >= 64) return false;
-    edits.push({ before: oldText, after: newText });
-  }
-  return oldChildren.every((node, index) => collect(node, newChildren[index], edits));
+function range(before: string, from: number, to: number): SourceRange {
+  const lead = /^[\t\n\f\r ]*/u.exec(before)![0].length;
+  const core = before.slice(lead).replace(/[\t\n\f\r ]+$/u, '');
+  if (!core) throw Error('A text change needs a readable match in the original XHTML.');
+  return from >= lead && to <= lead + core.length
+    ? { lookup: core, from: from - lead, to: to - lead }
+    : { lookup: before, from, to };
 }
 
-function change({ before, after }: TextEdit) {
+function replaceText(before: string, after: string): RangeEdit {
   const a = Array.from(before), b = Array.from(after);
   let prefix = 0, suffix = 0;
   while (prefix < Math.min(a.length, b.length) && a[prefix] === b[prefix]) prefix++;
   while (suffix < Math.min(a.length, b.length) - prefix && a[a.length - 1 - suffix] === b[b.length - 1 - suffix]) suffix++;
-  const lead = /^[\t\n\f\r ]*/u.exec(before)![0].length;
-  const lookup = before.slice(lead).replace(/[\t\n\f\r ]+$/u, '');
-  const from = a.slice(0, prefix).join('').length - lead;
-  const to = before.length - a.slice(a.length - suffix).join('').length - lead;
+  const from = a.slice(0, prefix).join('').length;
+  const to = before.length - a.slice(a.length - suffix).join('').length;
   const insert = b.slice(prefix, b.length - suffix).join('');
-  if (!lookup || from < 0 || to > lookup.length || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\uD800-\uDFFF\uFFFE\uFFFF]/u.test(insert)) {
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\uD800-\uDFFF\uFFFE\uFFFF]/u.test(insert)) {
     throw Error('A text edit cannot be written to the original XHTML.');
   }
-  return { lookup, from, to, insert: insert.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;') };
+  return { ...range(before, from, to), insert: insert.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;') };
+}
+
+function childGroups(children: readonly NodeJSON[]) {
+  const groups: (NodeJSON | NodeJSON[])[] = [];
+  for (const node of children) {
+    if (node.type !== 'text') groups.push(node);
+    else {
+      const previous = groups.at(-1);
+      if (Array.isArray(previous)) previous.push(node);
+      else groups.push([node]);
+    }
+  }
+  return groups;
+}
+
+function addEdit(edits: RangeEdit[], edit: RangeEdit) {
+  if (edits.length >= 64) throw Error('There are too many separate text changes for one original-layout export.');
+  edits.push(edit);
+}
+
+function compareRuns(before: NodeJSON[], after: NodeJSON[], edits: RangeEdit[]): boolean {
+  if (before.map(node => node.text).join('') !== after.map(node => node.text).join('')) {
+    return before.length === after.length && before.every((oldNode, index) => {
+      const { text: oldText, ...oldProps } = oldNode;
+      const { text: newText, ...newProps } = after[index];
+      if (!same(oldProps, newProps)) return false;
+      if (oldText !== newText) addEdit(edits, replaceText(oldText!, newText!));
+      return true;
+    });
+  }
+  let oldIndex = 0, newIndex = 0, from = 0, newFrom = 0;
+  while (oldIndex < before.length && newIndex < after.length) {
+    const oldRun = before[oldIndex], newRun = after[newIndex];
+    const length = Math.min(oldRun.text!.length - from, newRun.text!.length - newFrom);
+    if (length > 0) {
+      const previous = oldRun.marks ?? [], current = newRun.marks ?? [];
+      const additions = current.slice(previous.length);
+      if (!same(oldRun.attrs, newRun.attrs) || !same(previous, current.slice(0, previous.length))
+        || additions.some(mark => mark.attrs !== undefined || mark.type !== 'strong' && mark.type !== 'em')) return false;
+      if (additions.length) {
+        const tags = additions.map(mark => mark.type as EmphasisTag);
+        addEdit(edits, { ...range(oldRun.text!, from, from + length), tags });
+      }
+    }
+    from += length;
+    newFrom += length;
+    if (from === oldRun.text!.length) { oldIndex++; from = 0; }
+    if (newFrom === newRun.text!.length) { newIndex++; newFrom = 0; }
+  }
+  return true;
+}
+
+function collect(before: NodeJSON, after: NodeJSON, edits: RangeEdit[]): boolean {
+  const { content: oldChildren = [], ...oldProps } = before;
+  const { content: newChildren = [], ...newProps } = after;
+  if (!same(oldProps, newProps)) return false;
+  const oldGroups = childGroups(oldChildren), newGroups = childGroups(newChildren);
+  return oldGroups.length === newGroups.length && oldGroups.every((group, index) => {
+    const updated = newGroups[index];
+    if (Array.isArray(group)) return Array.isArray(updated) && compareRuns(group, updated, edits);
+    return !Array.isArray(updated) && collect(group, updated, edits);
+  });
 }
 
 // Map the normalized text seen by Fountain back to raw XML boundaries. An
@@ -91,23 +155,28 @@ function sourceText(raw: string) {
   return { text, offsets };
 }
 
-function findPatches(chapters: ReadonlyMap<string, string>, edits: readonly TextEdit[]): Patch[] {
-  const changes = edits.map(change);
-  const found = changes.map(() => [] as Patch[]);
+function findPatches(chapters: ReadonlyMap<string, string>, edits: readonly RangeEdit[]): Patch[] {
+  const found = edits.map(() => [] as Patch[]);
   for (const [path, source] of chapters) {
     const visit = (node: HTML.Node) => {
       if ('tagName' in node && ignored.has(node.tagName)) return;
       if ('value' in node && node.sourceCodeLocation) {
         const text = collapse(node.value);
         const { startOffset, endOffset } = node.sourceCodeLocation;
-        for (const [index, edit] of changes.entries()) {
+        for (const [index, edit] of edits.entries()) {
           const start = text.indexOf(edit.lookup);
           if (start < 0 || found[index].length > 1) continue;
           if (text.indexOf(edit.lookup, start + 1) >= 0) throw Error('A text edit occurs more than once in the original XHTML.');
           const raw = sourceText(source.slice(startOffset, endOffset));
           if (raw.text !== text) continue;
           const from = raw.offsets[start + edit.from], to = raw.offsets[start + edit.to];
-          if (from !== undefined && to !== undefined) found[index].push({ path, from: startOffset + from, to: startOffset + to, insert: edit.insert });
+          if (from === undefined || to === undefined) continue;
+          const startXML = startOffset + from, endXML = startOffset + to;
+          const existing = source.slice(startXML, endXML);
+          const insert = 'tags' in edit
+            ? edit.tags.reduceRight((inner, tag) => `<${tag}>${inner}</${tag}>`, existing)
+            : edit.insert;
+          found[index].push({ path, from: startXML, to: endXML, insert });
         }
       }
       if ('childNodes' in node) node.childNodes.forEach(visit);
@@ -121,7 +190,7 @@ function findPatches(chapters: ReadonlyMap<string, string>, edits: readonly Text
   return found.flat();
 }
 
-/** Patch identifiable text in the original archive and independently reopen it
+/** Patch identifiable text and added emphasis in the original archive and reopen it
  * before returning any output. The original source stays attached to the book. */
 export async function exportOriginalLayoutEPUB(book: Book): Promise<Uint8Array<ArrayBuffer>> {
   const original = book.originalEPUB;
@@ -136,12 +205,12 @@ export async function exportOriginalLayoutEPUB(book: Book): Promise<Uint8Array<A
   const source = await read(bytes);
   const current = snapshot(book);
   if (same(source.state, current)) return bytes;
-  const edits: TextEdit[] = [];
+  const edits: RangeEdit[] = [];
   if (!same(source.state.settings, current.settings) || source.state.sections.length !== current.sections.length
     || !source.state.sections.every(({ body, ...section }, index) => {
       const { body: updated, ...props } = current.sections[index];
       return same(section, props) && collect(body, updated, edits);
-    })) throw Error('This export supports text edits within the original formatting. Use Export EPUB for formatting, metadata or structure changes.');
+    })) throw Error('Original-layout export supports text corrections and added bold or italic where the source can be matched. Use Export EPUB for other changes.');
 
   let expanded = 0;
   const archive = unzipSync(bytes, { filter: file => {

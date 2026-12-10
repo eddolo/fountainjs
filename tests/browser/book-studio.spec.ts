@@ -62,7 +62,7 @@ for (const width of [1280, 390]) {
   });
 }
 
-test('saves a text edit in the original EPUB layout and retains every untouched archive part', async ({ page }, info) => {
+test('saves a text edit and added emphasis in the original EPUB and retains every untouched archive part', async ({ page }, info) => {
   const { mimetype, ...files } = unzipSync(makeEPUB());
   const packagePath = 'OEBPS/book.opf';
   const originalLine = 'Hold the &quot;original&quot; sample &amp; log.';
@@ -86,6 +86,19 @@ test('saves a text edit in the original EPUB layout and retains every untouched 
   await page.keyboard.press('End');
   await page.keyboard.insertText(' Review <twice>.');
   await expect(paragraph).toHaveText('Hold the "original" sample & log. Review <twice>.');
+  const emphasis = manuscript.locator('strong').filter({ hasText: 'rising discharge' });
+  await emphasis.evaluate(element => {
+    const text = element.firstChild!;
+    element.closest<HTMLElement>('[contenteditable]')?.focus();
+    const range = document.createRange();
+    range.setStart(text, 0);
+    range.setEnd(text, 'rising'.length);
+    const selection = getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
+  await page.getByRole('button', { name: 'Italic', exact: true }).click();
+  await expect(manuscript.locator('strong em, em strong').filter({ hasText: /^rising$/ })).toBeVisible();
 
   const originalLayout = page.getByRole('button', { name: 'Export EPUB with original layout', exact: true });
   const pending = page.waitForEvent('download');
@@ -99,7 +112,8 @@ test('saves a text edit in the original EPUB layout and retains every untouched 
   for (const path of Object.keys(input)) {
     if (path !== firstChapter) expect(output[path], path).toEqual(input[path]);
   }
-  expect(strFromU8(output[firstChapter]!)).toBe(styled.replace(originalLine, originalLine + ' Review &lt;twice&gt;.'));
+  expect(strFromU8(output[firstChapter]!)).toBe(styled.replace(originalLine, originalLine + ' Review &lt;twice&gt;.')
+    .replace('<strong>rising discharge</strong>', '<strong><em>rising</em> discharge</strong>'));
   await page.screenshot({ path: info.outputPath('original-layout-saved.png') });
 
   await paragraph.click();
@@ -107,7 +121,7 @@ test('saves a text edit in the original EPUB layout and retains every untouched 
   await page.keyboard.press('Enter');
   await page.keyboard.insertText('A new paragraph changes the structure.');
   await originalLayout.click();
-  await expect(page.getByRole('status').filter({ hasText: 'This export supports text edits within the original formatting.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Original-layout export supports text corrections and added bold or italic' })).toBeVisible();
   await expect(manuscript.getByText('A new paragraph changes the structure.', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Export EPUB ↓', exact: true })).toBeEnabled();
 
@@ -116,6 +130,7 @@ test('saves a text edit in the original EPUB layout and retains every untouched 
   await page.getByRole('button', { name: 'Book preview', exact: true }).click();
   const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
   await expect(preview.getByText('Hold the "original" sample & log. Review <twice>.', { exact: true })).toBeVisible();
+  await expect(preview.locator('strong em, em strong').filter({ hasText: /^rising$/ })).toBeVisible();
 });
 
 test('keeps a styled illustrated title page ahead of the contents through EPUB export and reopen', async ({ page }, info) => {
@@ -333,8 +348,11 @@ test('keeps imported page breaks editable and exports an authored break in the E
   await page.getByLabel('Author', { exact: true }).fill('Field team');
   await page.getByRole('button', { name: 'Book preview', exact: true }).click();
   const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
-  await expect(preview.locator('hr[data-fountain-page-break="true"]')).toHaveCount(2);
-  await expect(preview.locator('hr[data-fountain-page-break="true"]').first()).toBeHidden();
+  const previewBreaks = preview.getByRole('separator', { name: 'Page break', exact: true });
+  await expect(previewBreaks).toHaveCount(2);
+  await expect(previewBreaks.first()).toBeVisible();
+  await expect(previewBreaks.first().locator('+ p')).toHaveText('After the boundary.');
+  expect(await previewBreaks.first().evaluate(marker => getComputedStyle(marker, '::after').content)).toBe('"Page break"');
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export EPUB ↓' }).click();
   const output = info.outputPath('page-breaks.epub');
