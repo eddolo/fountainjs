@@ -55,6 +55,7 @@ test('undo, redo and save a text highlight on the original PDF page', async ({ p
   const edited = await readFile(output);
   expect(edited.length).toBeGreaterThan(source.length);
   expect(edited.subarray(0, source.length)).toEqual(source);
+  await expect(page.getByRole('button', { name: 'Open PDF', exact: true })).toBeEnabled();
   await picker.setInputFiles(output);
   await expect(firstPage.locator('.highlightAnnotation')).toBeVisible();
   await expect(undo).toBeDisabled();
@@ -108,6 +109,36 @@ test('add a drawn signature and fill a native field without replacing the origin
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await page.getByRole('button', { name: 'Next page' }).click();
   await expect(page.getByText('Equipment inventory', { exact: true })).toBeInViewport();
+});
+
+test('fill a protected PDF when its permissions allow forms only', async ({ page }, info) => {
+  const inputFile = 'tests/fixtures/pdf-workspace-fill-only.pdf';
+  const source = await readFile(inputFile);
+  await page.setViewportSize({ width: 1260, height: 920 });
+  await page.goto('pdf-workspace.html');
+  const picker = page.getByLabel('Choose PDF file');
+  await picker.setInputFiles(inputFile);
+  const field = page.getByRole('textbox', { name: /reviewer/i });
+  await expect(field).toHaveValue('Pending');
+  await expect(page.getByRole('status').filter({ hasText: 'You can fill existing form fields' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Editing tools' })).toHaveCount(0);
+  await expect(page.locator('.annotationEditorLayer')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('form-before.png') });
+  await field.fill('Field inspection complete');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download PDF', exact: true }).click();
+  const output = info.outputPath('protected-form-filled.pdf');
+  await (await pending).saveAs(output);
+  const edited = await readFile(output);
+  expect(edited.length).toBeGreaterThan(source.length);
+  expect(edited.subarray(0, source.length)).toEqual(source);
+
+  await expect(page.getByRole('button', { name: 'Open PDF', exact: true })).toBeEnabled();
+  await picker.setInputFiles(output);
+  await expect(page.locator('.pdf-name')).toHaveText('protected-form-filled.pdf');
+  await expect(field).toHaveValue('Field inspection complete');
+  await expect(page.getByRole('group', { name: 'Editing tools' })).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('form-reopened.png') });
 });
 
 test('place a scanned signature on an original page and reopen it from the downloaded PDF', async ({ page }, info) => {

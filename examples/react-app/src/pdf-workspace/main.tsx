@@ -24,12 +24,17 @@ const tools = {
   'Add image': { mode: AnnotationEditorType.STAMP, hint: 'Choose an image, such as a scanned signature. Drag it into place or resize it on the page.' },
 } as const;
 type Tool = keyof typeof tools;
-type OpenPDF = { file: File; pdf: PDFDocumentProxy; readOnly: string };
+type OpenPDF = {
+  file: File;
+  pdf: PDFDocumentProxy;
+  access: 'read-only' | 'fill-forms' | 'annotate';
+  accessMessage: string;
+};
 const emptyHistory = { hasSomethingToUndo: false, hasSomethingToRedo: false };
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 function hasUnsavedChanges(opened: OpenPDF, annotations: AnnotationEditorUIManager | undefined, savedHash: string) {
-  if (opened.readOnly) return false;
+  if (opened.access === 'read-only') return false;
   const active = annotations?.getActive();
   if (active?.isInEditMode() && !active.isEmpty()) return true;
   // Saved annotations can be edited in place without another storage event.
@@ -78,8 +83,8 @@ function Workspace() {
     const links = new PDFLinkService({ eventBus: events, externalLinkTarget: 2 });
     const viewer = new PDFViewer({
       container: container.current, eventBus: events, linkService: links,
-      annotationMode: opened.readOnly ? AnnotationMode.ENABLE : AnnotationMode.ENABLE_FORMS,
-      annotationEditorMode: opened.readOnly ? AnnotationEditorType.DISABLE : AnnotationEditorType.NONE,
+      annotationMode: opened.access === 'read-only' ? AnnotationMode.ENABLE : AnnotationMode.ENABLE_FORMS,
+      annotationEditorMode: opened.access === 'annotate' ? AnnotationEditorType.NONE : AnnotationEditorType.DISABLE,
       annotationEditorHighlightColors: 'yellow=#FFFF98,green=#53FFBC,blue=#80EBFF,pink=#FFCBE6,red=#FF4F5F',
       imageResourcesPath: pdfAssets + 'web/images/',
       enablePermissions: true,
@@ -103,7 +108,7 @@ function Workspace() {
     events.on('pagechanging', ({ pageNumber }: { pageNumber: number }) => setPage(pageNumber), { signal });
     events.on('switchannotationeditormode', ({ mode }: { mode: number }) => {
       const next = (Object.keys(tools) as Tool[]).find(name => tools[name].mode === mode);
-      if (!next || opened.readOnly) return;
+      if (!next || opened.access !== 'annotate') return;
       viewer.annotationEditorMode = { mode };
       setTool(next);
     }, { signal });
@@ -117,7 +122,7 @@ function Workspace() {
         if (name) field.setAttribute('aria-label', name);
       }
     }, { signal });
-    if (!opened.readOnly) window.addEventListener('beforeunload', event => {
+    if (opened.access !== 'read-only') window.addEventListener('beforeunload', event => {
       if (hasUnsavedChanges(opened, session.annotations, savedHash.current)) event.preventDefault();
     }, { signal });
     links.setViewer(viewer);
@@ -158,9 +163,19 @@ function Workspace() {
       });
       const pdf = await task.promise;
       const [signatures, permissions] = await Promise.all([pdf.getSignatures(), pdf.getPermissions()]);
-      let readOnly = signatures?.length ? 'This PDF contains a certificate signature. It is open for reading.' : '';
-      if (permissions && (!permissions.has(PermissionFlag.MODIFY_ANNOTATIONS) || !permissions.has(PermissionFlag.MODIFY_CONTENTS))) {
-        readOnly ||= 'This PDF restricts changes to annotations. It is open for reading.';
+      let access: OpenPDF['access'] = 'annotate';
+      let accessMessage = '';
+      if (signatures?.length) {
+        access = 'read-only';
+        accessMessage = 'This PDF contains a certificate signature. It is open for reading.';
+      } else if (permissions && !(permissions.has(PermissionFlag.MODIFY_ANNOTATIONS) && permissions.has(PermissionFlag.MODIFY_CONTENTS))) {
+        if (permissions.has(PermissionFlag.MODIFY_ANNOTATIONS) || permissions.has(PermissionFlag.FILL_INTERACTIVE_FORMS)) {
+          access = 'fill-forms';
+          accessMessage = 'You can fill existing form fields. Annotation tools are unavailable for this protected PDF.';
+        } else {
+          access = 'read-only';
+          accessMessage = 'This PDF restricts changes to annotations. It is open for reading.';
+        }
       }
       if (pdf.isPureXfa) throw Error('This PDF uses an XFA form. Open it in a reader that supports XFA.');
       setReady(false);
@@ -168,7 +183,7 @@ function Workspace() {
       setHistory(emptyHistory);
       setPage(1);
       savedHash.current = '';
-      setOpened({ file, pdf, readOnly });
+      setOpened({ file, pdf, access, accessMessage });
     } catch (failure) {
       await task?.destroy();
       setError(errorText(failure));
@@ -196,7 +211,7 @@ function Workspace() {
   }
 
   function blockUnsupportedImage(event: ClipboardEvent | DragEvent) {
-    if (imageExport || !opened || opened.readOnly) return;
+    if (imageExport || opened?.access !== 'annotate') return;
     const transfer = 'clipboardData' in event ? event.clipboardData : event.dataTransfer;
     if (!Array.from(transfer.items).some(item => item.type.startsWith('image/'))) return;
     event.preventDefault();
@@ -206,7 +221,7 @@ function Workspace() {
 
   function selectTool(next: Tool) {
     const session = controller.current;
-    if (!session || opened?.readOnly) return;
+    if (!session || opened?.access !== 'annotate') return;
     setError('');
     const { mode } = tools[next];
     if (next === 'Add image') {
@@ -250,11 +265,12 @@ function Workspace() {
     try {
       controller.current?.annotations?.commitOrRemove();
       const hash = opened.pdf.annotationStorage.serializable.hash;
-      const saved = opened.readOnly || !hash ? opened.file : new Blob([await opened.pdf.saveDocument()], { type: 'application/pdf' });
+      const keepOriginal = opened.access === 'read-only' || !hash;
+      const saved = keepOriginal ? opened.file : new Blob([await opened.pdf.saveDocument()], { type: 'application/pdf' });
       const url = URL.createObjectURL(saved);
       const link = document.createElement('a');
       link.href = url;
-      link.download = opened.readOnly ? opened.file.name : opened.file.name.replace(/\.pdf$/i, '') + ' - edited.pdf';
+      link.download = keepOriginal ? opened.file.name : opened.file.name.replace(/\.pdf$/i, '') + ' - edited.pdf';
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
       savedHash.current = hash;
@@ -277,11 +293,11 @@ function Workspace() {
       <input ref={input} type="file" accept="application/pdf,.pdf" aria-label="Choose PDF file" hidden onChange={choose} />
       <span className="pdf-name">{opened?.file.name}</span>
       {opened && <button type="button" className="download-pdf" disabled={unavailable} onClick={() => void download()}>
-        {saving ? 'Saving…' : opened.readOnly ? 'Download original' : 'Download PDF'}
+        {saving ? 'Saving…' : opened.access === 'read-only' ? 'Download original' : 'Download PDF'}
       </button>}
     </header>
     {opened && <div className="pdf-tools" aria-label="PDF tools">
-      {!opened.readOnly && <fieldset disabled={unavailable}>
+      {opened.access === 'annotate' && <fieldset disabled={unavailable}>
         <legend>Editing tools</legend>
         {(Object.keys(tools) as Tool[]).map(name => <button type="button" key={name} aria-pressed={tool === name}
           disabled={name === 'Add image' && imageExport === undefined} onClick={() => selectTool(name)}>{name}</button>)}
@@ -300,7 +316,7 @@ function Workspace() {
       </fieldset>
     </div>}
     <div className="pdf-status" role={error ? 'alert' : 'status'}>
-      {error || (fileBusy ? 'Opening PDF…' : notice || (opened && (opened.readOnly || tools[tool].hint)))}
+      {error || (fileBusy ? 'Opening PDF…' : notice || (opened && (opened.accessMessage || tools[tool].hint)))}
     </div>
     <div className="pdf-stage">
       {!opened && <div className="pdf-empty">

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fill and save protected PDF forms when the file permits form filling, with annotation tools disabled.
 - Preserve EPUB 2 nested NCX contents and bookmarks and carry them into EPUB 3 exports.
 - Keep numbered lists and indented code out of adjacent Markdown tables while preserving short rows and reference-like cell text.
 - Keep Markdown continuation text inside nested lists and quotes when `--` or `=` is literal rather than a heading underline.
