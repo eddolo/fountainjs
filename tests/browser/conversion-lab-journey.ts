@@ -593,6 +593,15 @@ export async function conversionPagePreviewJourney(page: Page, info: TestInfo) {
   expect(await mobilePreview.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
   await mobilePreview.screenshot({ path: info.outputPath('conversion-page-preview-mobile.png') });
+  await page.setViewportSize({ width: 320, height: 800 });
+  expect(await mobilePreview.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  const nav = page.getByRole('navigation', { name: 'Primary navigation' });
+  expect(await nav.getByRole('link').evaluateAll(links => links.every(link => {
+    const bounds = link.getBoundingClientRect();
+    return bounds.left >= 0 && bounds.right <= document.documentElement.clientWidth + 1;
+  }))).toBe(true);
+  await page.screenshot({ path: info.outputPath('conversion-page-preview-narrow.png') });
   await files.getByRole('button', { name: 'pagination.docx' }).click();
   await expect(editor).toContainText('Added in the lab.');
   await expect(print).toBeDisabled();
