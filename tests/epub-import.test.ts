@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { createLabContext, labImages, labSchema, detectLabFormat, exportLab, importLab } from '../examples/react-app/src/conversion-lab';
 import { exportEPUB, importEPUB, readEPUBContents } from 'fountainjs-editor/epub';
-import { chartAlt, firstChapter, imagePath, legacyContentsPath, legacyNCXSource, makeEPUB, makeLegacyEPUB, nativeMath, secondChapter } from './fixtures/epub-fixture';
+import { chartAlt, firstChapter, imagePath, legacyContentsPath, legacyNCXSource, makeEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeMath, secondChapter } from './fixtures/epub-fixture';
 
 describe('reflowable EPUB import', () => {
   it('upgrades the nested NCX contents of a legacy book to working EPUB 3 links', () => {
@@ -42,6 +42,22 @@ describe('reflowable EPUB import', () => {
     expect(readEPUBContents(unsupported.document)).toBeUndefined();
     expect(unsupported.issues).toContainEqual(expect.objectContaining({ code: 'epub-contents-omitted', sourcePart: legacyContentsPath }));
     expect(unsupported.chapters).toEqual([firstChapter, secondChapter]);
+  });
+
+  it('projects scoped quote styles with the original cascade and without styling other passages', () => {
+    const { document } = importEPUB(makeScopedStyleEPUB(), labSchema);
+    const styles: unknown[] = [];
+    document.descendants(node => {
+      if (node.type.name !== 'paragraph' || !/^(?:The river leaves|The record belongs|Here the field|Ordinary text)/u.test(node.textContent)) return;
+      styles.push([node.attrs.align, (node.attrs.layout as { indentStart?: number } | undefined)?.indentStart,
+        node.child(0).marks.some(mark => mark.type.name === 'em')]);
+    });
+    expect(styles).toEqual([
+      ['center', 24, true],
+      ['center', 0, true],
+      ['justify', undefined, false],
+      ['left', undefined, false],
+    ]);
   });
 
   it('retains explicit page boundaries alongside visible thematic rules on import and export', () => {

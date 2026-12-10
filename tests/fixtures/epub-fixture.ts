@@ -91,6 +91,32 @@ export function makeEPUB({
   });
 }
 
+export function makeScopedStyleEPUB() {
+  const { mimetype, ...files } = unzipSync(makeEPUB({ extraMarkup: `
+    <section id="opening">
+      <blockquote class="epigraph">
+        <p class="line" style="text-align:right">The river leaves a record.</p>
+        <div class="epigraph"><p class="line">The record belongs to everyone.</p></div>
+      </blockquote>
+      <p class="line" style="text-align:justify">Here the field notes begin.</p>
+    </section>
+    <p class="line">Ordinary text outside the opening.</p>` }));
+  files['OEBPS/book.opf'] = strToU8(strFromU8(files['OEBPS/book.opf']!).replace('</manifest>',
+    '<item id="opening-style" href="opening.css" media-type="text/css"/></manifest>'));
+  files['OEBPS/opening.css'] = strToU8(`
+    html body .line { text-align:left; }
+    #opening > .epigraph p { text-align:center !important; font-style:italic; }
+    .epigraph > p { margin-left:18pt; }
+    .epigraph > div > p { margin-left:0; }
+    #opening > blockquote > p { margin-left:22pt; }
+    #opening > blockquote > p { margin-left:24pt; }
+    #opening .line { text-align:center; }
+    #opening + p.line { text-align:right; }
+  `);
+  files[firstChapter] = strToU8(strFromU8(files[firstChapter]!).replace('</head>', '<link rel="stylesheet" href="../opening.css"/></head>'));
+  return zipSync({ mimetype: [mimetype!, { level: 0 }], ...files });
+}
+
 export const legacyContentsPath = 'OEBPS/Navigation/index.ncx';
 export const legacyNCXSource = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE ncx PUBLIC "-//NISO//DTD ncx 2005-1//EN" "http://www.daisy.org/z3986/2005/ncx-2005-1.dtd">

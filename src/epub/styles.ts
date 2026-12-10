@@ -30,13 +30,19 @@ const withoutComments = (source: string) => source.replace(/\/\*[\s\S]*?\*\//gu,
 interface Declaration { name: string; value: string; important: boolean }
 interface Winner extends Declaration { weight: number; order: number }
 interface PageBreak { before: boolean; after: boolean; hidden: boolean }
-interface Rule {
+interface Compound {
   tag: string;
   classes: string[];
+  ids: string[];
+  direct: boolean;
+}
+interface Rule {
+  selector: Compound[];
   declarations: Declaration[];
   specificity: number;
   order: number;
 }
+interface MatchElement { tag: string; id?: string; classes: Set<string> }
 
 function declarations(source: string): Declaration[] {
   return splitStyleDeclarations(source).flatMap(item => {
@@ -83,7 +89,7 @@ function points(value: string | undefined) {
 
 function apply(winners: Map<string, Winner>, values: Declaration[], specificity: number, order: number) {
   for (const declaration of values) {
-    const weight = specificity + (declaration.important ? 10_000 : 0);
+    const weight = specificity + (declaration.important ? 1_000_000 : 0);
     const prior = winners.get(declaration.name);
     if (!prior || weight > prior.weight || weight === prior.weight && order >= prior.order) {
       winners.set(declaration.name, { ...declaration, weight, order });
@@ -105,6 +111,49 @@ function inlinePageBreak(element: Element) {
   return pageBreak(winners);
 }
 
+function parseSelector(source: string): Compound[] | undefined {
+  const parts = source.replace(/\s*>\s*/gu, ' >').trim().split(/\s+/u);
+  if (parts.length > 4) return;
+  const selector: Compound[] = [];
+  for (const part of parts) {
+    const match = /^(>?)([a-z][\w-]*)?((?:[.#][\w-]+){0,4})$/iu.exec(part);
+    if (!match || !match[2] && !match[3] || match[1] && !selector.length) return;
+    const compound: Compound = { tag: match[2]?.toLowerCase() ?? '', classes: [], ids: [], direct: !!match[1] };
+    for (const [, prefix, name] of match[3].matchAll(/([.#])([\w-]+)/gu)) {
+      (prefix === '.' ? compound.classes : compound.ids).push(name);
+    }
+    selector.push(compound);
+  }
+  return selector;
+}
+
+function matchElement(element: Element): MatchElement {
+  return { tag: element.tagName, id: attribute(element, 'id'), classes: new Set((attribute(element, 'class') ?? '').split(/\s+/u)) };
+}
+
+function matchesPart(part: Compound, element: MatchElement) {
+  return (!part.tag || part.tag === element.tag) && part.ids.every(id => id === element.id)
+    && part.classes.every(name => element.classes.has(name));
+}
+
+function matchesScope(selector: Compound[], ancestors: readonly MatchElement[]) {
+  // Each bit represents a matched selector prefix. Keeping all prefixes allows
+  // a descendant to match through a farther ancestor when a nearer one fails.
+  const last = selector.length - 1;
+  let parentMatches = 0, ancestorMatches = 0;
+  for (const ancestor of ancestors) {
+    let current = 0;
+    for (let index = 0; index < last; index++) {
+      const part = selector[index];
+      const earlier = part.direct ? parentMatches : ancestorMatches;
+      if ((index === 0 || earlier & (1 << (index - 1))) && matchesPart(part, ancestor)) current |= 1 << index;
+    }
+    parentMatches = current;
+    ancestorMatches |= current;
+  }
+  return (selector[last].direct ? parentMatches : ancestorMatches) & (1 << (last - 1));
+}
+
 export function applyEPUBStyles(body: Element, sources: readonly string[]) {
   const buckets = new Map<string, Rule[]>();
   let order = 0;
@@ -112,30 +161,34 @@ export function applyEPUBStyles(body: Element, sources: readonly string[]) {
     const group = declarations(text);
     if (!group.length) return;
     for (const name of selectors.trim().split(/\s*,\s*/u)) {
-      const match = /^([a-z][\w-]*)?((?:\.[\w-]+){0,4})$/i.exec(name);
-      if (!match || !name || order >= 2_000) continue;
-      const tag = match[1]?.toLowerCase() || '';
-      const classes = match[2].split('.').slice(1);
-      const key = classes[0] ? '.' + classes[0] : tag;
+      if (order >= 2_000) break;
+      const selector = parseSelector(name);
+      if (!selector) continue;
+      const { tag, classes, ids } = selector[selector.length - 1];
+      const key = ids[0] ? '#' + ids[0] : classes[0] ? '.' + classes[0] : tag;
       const bucket = buckets.get(key) ?? [];
-      bucket.push({ tag, classes, declarations: group, order: order++, specificity: 10 * classes.length + Number(!!tag) });
+      const specificity = selector.reduce((sum, part) => sum + part.ids.length * 1_000 + 10 * part.classes.length + Number(!!part.tag), 0);
+      bucket.push({ selector, declarations: group, order: order++, specificity });
       buckets.set(key, bucket);
     }
   });
   if (!order) return inlinePageBreak;
   const breaks = new WeakMap<Element, PageBreak>();
+  const ancestors = body.parentNode && 'tagName' in body.parentNode ? [matchElement(body.parentNode)] : [];
   const visit = (element: Element, inherited: string | undefined, rtl: boolean, depth: number): void => {
     if (depth > 128) throw new RangeError('EPUB chapter exceeds the allowed nesting depth.');
-    const classes = new Set((attribute(element, 'class') ?? '').split(/\s+/u));
+    const subject = matchElement(element);
     const winners = new Map<string, Winner>();
-    const candidates = [...(buckets.get(element.tagName) ?? []), ...[...classes].flatMap(name => buckets.get('.' + name) ?? [])];
+    const candidates = [...(buckets.get(subject.tag) ?? []), ...(subject.id ? buckets.get('#' + subject.id) ?? [] : []),
+      ...[...subject.classes].flatMap(name => buckets.get('.' + name) ?? [])];
     for (const rule of candidates) {
-      if ((!rule.tag || rule.tag === element.tagName) && rule.classes.every(name => classes.has(name))) {
+      const selector = rule.selector;
+      if (matchesPart(selector[selector.length - 1], subject) && (selector.length === 1 || matchesScope(selector, ancestors))) {
         apply(winners, rule.declarations, rule.specificity, rule.order);
       }
     }
     const inline = attribute(element, 'style') ?? '';
-    apply(winners, declarations(withoutComments(inline)), 1_000, order);
+    apply(winners, declarations(withoutComments(inline)), 100_000, order);
     const value = (name: string) => winners.get(name)?.value;
     const boundary = pageBreak(winners);
     if (boundary) breaks.set(element, boundary);
@@ -168,7 +221,9 @@ export function applyEPUBStyles(body: Element, sources: readonly string[]) {
       breakProperty.test(name) ? [] : [name + ':' + current]);
     if (align && !value('text-align') && paragraph.test(element.tagName)) projected.push('text-align:' + align);
     if (projected.length) setAttribute(element, 'style', [inline, ...projected].filter(Boolean).join(';'));
+    ancestors.push(subject);
     for (const child of element.childNodes) if ('tagName' in child) visit(child, align, rtl, depth + 1);
+    ancestors.pop();
   };
   visit(body, undefined, attribute(body, 'dir') === 'rtl'
     || (body.parentNode && 'tagName' in body.parentNode && attribute(body.parentNode, 'dir') === 'rtl') === true, 0);

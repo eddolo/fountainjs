@@ -6,7 +6,7 @@ import { importDOCX } from 'fountainjs-editor/docx';
 import { importEPUB, readEPUBContents } from 'fountainjs-editor/epub';
 import { createLabContext } from '../../examples/react-app/src/conversion-lab';
 import type { Book } from '../../examples/react-app/src/book-studio/project';
-import { chartAlt, firstChapter, imagePath, makeEPUB, makeLegacyEPUB, secondChapter } from '../fixtures/epub-fixture';
+import { chartAlt, firstChapter, imagePath, makeEPUB, makeLegacyEPUB, makeScopedStyleEPUB, secondChapter } from '../fixtures/epub-fixture';
 
 for (const width of [1280, 390]) {
   test(`keeps keyboard focus when opening and switching manuscripts at ${width}px`, async ({ page }, info) => {
@@ -399,6 +399,42 @@ test('keeps legacy EPUB contents links after editing and reordering chapters', a
   await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
   await checkPreview();
   await page.locator('iframe[title="Manuscript reading preview"]').screenshot({ path: info.outputPath('legacy-contents-reopened.png') });
+});
+
+test('keeps scoped EPUB quote styling in the writer, preview and reopened export', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('book-studio.html');
+  const picker = page.getByLabel('Open book project file');
+  await picker.setInputFiles({ name: 'field-notes.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(makeScopedStyleEPUB()) });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const paragraph = editor.getByText('The river leaves a record.', { exact: true });
+  await expect(editor.locator('blockquote p').filter({ hasText: 'The river leaves a record.' })).toHaveCSS('text-align', 'center');
+  await expect(paragraph).toHaveCSS('font-style', 'italic');
+  await paragraph.click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Read it carefully.');
+  await expect(editor.getByText('The river leaves a record. Read it carefully.', { exact: true })).toBeVisible();
+  await page.getByLabel('Author', { exact: true }).fill('Field team');
+
+  const reader = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  const quote = reader.locator('blockquote p').filter({ hasText: 'The river leaves a record. Read it carefully.' });
+  const checkPreview = async () => {
+    await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+    await expect(quote).toHaveCSS('text-align', 'center');
+    await expect(quote).toHaveCSS('margin-inline-start', '32px');
+    await expect(quote.locator('em')).toHaveText('The river leaves a record. Read it carefully.');
+    await expect(reader.getByText('Ordinary text outside the opening.', { exact: true })).toHaveCSS('text-align', 'left');
+  };
+  await checkPreview();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓' }).click();
+  const path = info.outputPath('scoped-styles.epub');
+  await (await download).saveAs(path);
+  await picker.setInputFiles(path);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await checkPreview();
+  await quote.scrollIntoViewIfNeeded();
+  await page.locator('iframe[title="Manuscript reading preview"]').screenshot({ path: info.outputPath('scoped-styles-reopened.png') });
 });
 
 test('keeps imported page breaks editable and exports an authored break in the EPUB', async ({ page }, info) => {
