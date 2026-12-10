@@ -1,6 +1,9 @@
-import { Schema, StarterKit, type NodeJSON } from 'fountainjs-editor';
+import { composeExtensions, HTMLAnchorExtension, Schema, StarterKit, type NodeJSON } from 'fountainjs-editor';
+import type { EPUBContents } from 'fountainjs-editor/epub';
 
-export const schema = new Schema(StarterKit.schema);
+export const bookExtensions = [...StarterKit.extensions, HTMLAnchorExtension];
+export const bookKit = composeExtensions(bookExtensions);
+export const schema = new Schema(bookKit.schema);
 export interface BookSection {
   id: string;
   kind: 'front' | 'chapter';
@@ -23,6 +26,7 @@ export interface Book {
   publicationId?: string;
   language: string;
   description: string;
+  contents?: EPUBContents;
   sections: BookSection[];
 }
 function blankBody(): NodeJSON {
@@ -74,6 +78,7 @@ export function readBook(input: unknown): Book {
   )
     throw Error('The project is missing manuscript data.');
   const ids = new Set<string>();
+  if (book.contents !== undefined && !validContents(book.contents)) throw Error('Invalid imported book contents.');
   if (book.publicationId !== undefined && typeof book.publicationId !== 'string')
     throw Error('Invalid publication identifier.');
   for (const item of book.sections) {
@@ -94,6 +99,16 @@ export function readBook(input: unknown): Book {
   if (!book.sections.some((item) => item.kind === 'chapter'))
     throw Error('The manuscript needs at least one chapter.');
   return book;
+}
+
+function validContents(contents: EPUBContents): boolean {
+  let remaining = 1200;
+  const label = (value: unknown) => typeof value === 'string' && !!value.trim() && value.length <= 512;
+  const entries = (items: unknown, depth: number): boolean => Array.isArray(items)
+    && (depth < 16 || !items.length) && items.every(item => item && --remaining >= 0 && label(item.label)
+      && (item.target === undefined || typeof item.target === 'string' && /^epub-bookmark-[1-9]\d{0,5}$/u.test(item.target))
+      && entries(item.children, depth + 1));
+  return !!contents && label(contents.title) && entries(contents.entries, 0);
 }
 export function inReadingOrder(book: Book) {
   return [

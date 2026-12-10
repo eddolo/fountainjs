@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { strFromU8, unzipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { Schema, StarterKit } from 'fountainjs-editor';
 import { importDOCX } from 'fountainjs-editor/docx';
 import { importEPUB, readEPUBContents } from 'fountainjs-editor/epub';
@@ -95,6 +95,56 @@ test('open text, Markdown and Word as independent manuscripts and recover from a
   await expect(tabs.getByRole('button', { name: 'Outline' })).toHaveAttribute('aria-current','page');
   await tabs.getByRole('button', { name: 'Current work' }).click();
   await expect(body).toHaveText('Keep my draft.');
+});
+
+test('preserve an EPUB contents tree targeting headings in one reading file', async ({ page }) => {
+  const { mimetype, ...parts } = unzipSync(makeEPUB({
+    contents: '<nav epub:type="toc"><h1>Field guide</h1><ol><li><a href="Text/observations.xhtml">The collection</a>' +
+      '<ol><li><a href="Text/observations.xhtml#first">Part one</a></li>' +
+      '<li><a href="Text/observations.xhtml#later">Part two</a></li></ol></li></ol></nav>',
+    extraMarkup: '<h2 id="first">First entry</h2><p>Text of the first entry.</p>' +
+      '<h2 id="later">Later entry</h2><p>Text of the later entry.</p>',
+  }));
+  parts['OEBPS/book.opf'] = strToU8(strFromU8(parts['OEBPS/book.opf']!).replace('<itemref idref="method"/>', ''));
+  const source = zipSync({ mimetype: [mimetype!, { level: 0 }], ...parts });
+  await page.goto('book-studio.html');
+  const picker = page.getByLabel('Open book project file');
+  const input = { name: 'collection.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(source) };
+  await picker.setInputFiles(input);
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('Creek discharge field report');
+  await page.getByLabel('Author', { exact: true }).fill('Field editor');
+  await expect(page.getByText('Saved locally', { exact: true })).toBeVisible();
+  await page.reload();
+  const verifyPreview = async () => {
+    await page.getByRole('button', { name: 'Book preview' }).click();
+    const preview = page.frameLocator('iframe');
+    const contents = preview.getByRole('navigation', { name: 'Contents' });
+    await expect(contents.getByRole('heading')).toHaveText('Field guide');
+    await expect(contents.locator('ol ol a')).toHaveText(['Part one', 'Part two']);
+    await contents.getByRole('link', { name: 'Part two' }).click();
+    await expect(preview.getByRole('heading', { name: 'Later entry' })).toBeInViewport();
+  };
+  await verifyPreview();
+  const backup = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save project file' }).click();
+  await picker.setInputFiles({
+    name: 'collection.fbook', mimeType: 'application/json', buffer: await readFile(await (await backup).path()),
+  });
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', {
+    name: 'Creek discharge field report',
+  })).toHaveCount(2);
+  await verifyPreview();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓' }).click();
+  const path = await (await download).path();
+  const bytes = await readFile(path);
+  const exported = importEPUB(bytes, createLabContext({ epubNavigation: true }).schema);
+  const contents = readEPUBContents(exported.document)!;
+  expect(contents.entries[0].children.map(entry => entry.label)).toEqual(['Part one', 'Part two']);
+  expect(contents.entries[0].children.every(entry => !!entry.target)).toBe(true);
+  await picker.setInputFiles({ ...input, buffer: bytes });
+  await expect(page.locator('.book-outline .section-link')).toHaveCount(2); // Generated title page and the one imported section.
+  await verifyPreview();
 });
 
 test('resize both sidebars and keep a usable writing area after reopening', async ({ page }, info) => {

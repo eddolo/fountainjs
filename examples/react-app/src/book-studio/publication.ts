@@ -1,6 +1,8 @@
-import { HTMLExporter, Schema, StarterKit, composeExtensions } from 'fountainjs-editor';
+import { HTMLExporter, Schema, composeExtensions } from 'fountainjs-editor';
 import type { NodeJSON } from 'fountainjs-editor';
-import { inReadingOrder, schema, usesBodyHeading, type Book } from './project';
+import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
+import { bookContents } from './book-contents';
+import { bookExtensions, inReadingOrder, schema, usesBodyHeading, type Book } from './project';
 
 const textBlock = (type: string, text: string): NodeJSON => ({
   type,
@@ -58,9 +60,20 @@ export function addReadingLandmarks(nav: Document, firstChapter: string) {
 }
 export function previewHTML(book: Book) {
   const sections = inReadingOrder(book);
+  const authored = bookContents(book);
+  const item = (label: string, href: string) => '<li><a href="' + href + '">' + escape(label) + '</a></li>';
+  const entries = (nodes: readonly EPUBContentsEntry[]): string => nodes.map(entry => {
+    const label = entry.target ? '<a href="#' + escape(entry.target) + '">' + escape(entry.label) + '</a>' : '<span>' + escape(entry.label) + '</span>';
+    return '<li>' + label + (entry.children.length ? '<ol>' + entries(entry.children) + '</ol>' : '') + '</li>';
+  }).join('');
+  const authoredItems = authored && [
+    ...authored.entries.map(entry => ({ index: authored.indexOf(entry), html: entries([entry]) })),
+    ...authored.added.map(s => ({ index: s.index, html: item(s.label, '#section-' + s.index) })),
+  ].sort((a, b) => a.index - b.index);
   const toc =
-    '<nav aria-label="Contents"><h2>Contents</h2><ol>' +
-    sections.map((s, i) => '<li><a href="#section-' + i + '">' + escape(s.title) + '</a></li>').join('') +
+    '<nav aria-label="Contents"><h2>' + escape(authored?.title ?? 'Contents') + '</h2><ol>' +
+    (authoredItems ? authoredItems.map(entry => entry.html).join('')
+      : sections.map((s, i) => item(s.title, '#section-' + i)).join('')) +
     '</ol></nav>';
   const body = sections
     .map(
@@ -143,10 +156,12 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
   }
   const { EPUBChapterExtension, exportEPUB } = await import('fountainjs-editor/epub');
   const { strFromU8, strToU8, unzipSync, zipSync } = await import('fflate');
-  const kit = composeExtensions([...StarterKit.extensions, EPUBChapterExtension]);
+  const kit = composeExtensions([...bookExtensions, EPUBChapterExtension]);
   const bookSchema = new Schema(kit.schema);
+  const authored = bookContents(book);
   const doc = bookSchema.nodeFromJSON({
     type: 'doc',
+    ...(authored && { attrs: { epubContents: { title: authored.title, entries: authored.entries } } }),
     content: sections.map((s) => ({
       type: 'epub_chapter',
       attrs: { title: s.title },
@@ -182,7 +197,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
   chapters[0].after(navRef);
   const nav = parse('EPUB/nav.xhtml');
   const list = nav.getElementsByTagName('ol')[0];
-  list.replaceChildren();
+  if (!authored) list.replaceChildren();
   const manifestFiles = new Map(Array.from(opf.getElementsByTagName('item'), (item) => [
     item.getAttribute('id'), item.getAttribute('href'),
   ]));
@@ -190,14 +205,25 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
     const manifestId = chapters[i].getAttribute('idref');
     const file = manifestFiles.get(manifestId);
     if (!file) throw Error('A chapter is missing from the EPUB manifest.');
-    const li = nav.createElementNS(list.namespaceURI, 'li'),
-      a = nav.createElementNS(list.namespaceURI, 'a');
-    a.setAttribute('href', file);
-    a.textContent = s.title;
-    li.append(a);
-    list.append(li);
     return file;
   });
+  const appendEntry = (label: string, href: string) => {
+    const li = nav.createElementNS(list.namespaceURI, 'li');
+    const a = nav.createElementNS(list.namespaceURI, 'a');
+    a.setAttribute('href', href);
+    a.textContent = label;
+    li.append(a);
+    list.append(li);
+  };
+  if (authored) {
+    list.parentElement!.setAttribute('data-fountain-book-contents', 'authored');
+    const positions = new Map(chapterFiles.map((file, index) => [file, index]));
+    for (const s of authored.added) appendEntry(s.label, chapterFiles[s.index + 1]);
+    if (authored.added.length) {
+      const position = (entry: Element) => positions.get(entry.querySelector('a')?.getAttribute('href')?.split('#')[0] ?? '') ?? Infinity;
+      list.replaceChildren(...Array.from(list.children).sort((a, b) => position(a) - position(b)));
+    }
+  } else sections.forEach((s, i) => appendEntry(s.title, chapterFiles[i]));
   // The title page precedes the author's sections in the package.
   const firstChapter = inReadingOrder(book).findIndex((section) => section.kind === 'chapter');
   if (firstChapter < 0) throw Error('The manuscript needs a chapter to mark the start of its main text.');

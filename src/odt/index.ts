@@ -3,7 +3,7 @@ import type { Node, Schema } from '../core/schema';
 import { isTableColumnWidth } from '../core/table-column-width';
 import { isSafeURL } from '../core/url';
 import { xmlEscape } from '../docx/opc';
-import { rasterType } from '../core/raster-type';
+import { rasterDataURL, rasterType } from '../core/raster-type';
 import type { XMLElement } from '../docx/xml-types';
 import { ServerHTMLImporter } from '../html/server';
 import { readAnnotations } from './annotations';
@@ -54,14 +54,6 @@ function repeatCount(value: string | undefined, maximum: number): number {
 function repeatMarkup(value: string, count: number): string {
   if (value.length * count > MAX_HTML) throw new RangeError('ODT editable projection exceeds 2 MiB.');
   return value.repeat(count);
-}
-
-function dataURL(bytes: Uint8Array, mime: string): string {
-  const chunks: string[] = [];
-  for (let offset = 0; offset < bytes.length; offset += 24_576) {
-    chunks.push(btoa(String.fromCharCode(...bytes.subarray(offset, offset + 24_576))));
-  }
-  return `data:${mime};base64,${chunks.join('')}`;
 }
 
 function formatted(text: string, style: Appearance): string {
@@ -174,7 +166,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
     if (!bytes || !type || type !== declaredImages.get(path)) continue;
     const key = `https://odt.invalid/asset/${media.size}`;
     byPath.set(path, key);
-    media.set(key, { url: dataURL(bytes, type), size: bytes.length });
+    media.set(key, { url: rasterDataURL(bytes, type), size: bytes.length });
   }
   if (declaredImages.size > media.size) warn('odt-archive-images-unrepresented', 'Some raster parts in the original archive were unused or could not be recovered.', 'META-INF/manifest.xml');
 

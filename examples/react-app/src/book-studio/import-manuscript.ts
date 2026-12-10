@@ -1,5 +1,5 @@
-import { composeExtensions, MarkdownImporter, Schema, StarterKit } from 'fountainjs-editor';
-import { newBook, schema, section, type Book } from './project';
+import { composeExtensions, MarkdownImporter, Schema } from 'fountainjs-editor';
+import { bookExtensions, newBook, schema, section, type Book } from './project';
 import { openProjectFile } from './project-file';
 import { readChapter } from './WordChapterImport';
 import { addReadingLandmarks } from './publication';
@@ -41,24 +41,33 @@ async function generatedFrontMatter(bytes: Uint8Array, paths: readonly string[],
   const mainIndex = firstChapter ? paths.indexOf('EPUB/' + firstChapter) : 2;
   if (mainIndex < 2) return;
   if (firstChapter) addReadingLandmarks(expected, firstChapter);
-  if (expected.body.isEqualNode(actual.body)) return { start: 2, mainText: mainIndex };
+  if (expected.body.isEqualNode(actual.body)) return { start: 2, mainText: mainIndex, authored: false };
+  const toc = actual.body?.firstElementChild;
+  if (toc?.getAttribute('data-fountain-book-contents') === 'authored') {
+    // Generated nav files may carry arbitrary contents trees. Require the
+    // rest of the page to match the generated landmarks before removing it.
+    expected.body.firstElementChild?.replaceWith(toc.cloneNode(true));
+    if (expected.body.isEqualNode(actual.body)) return { start: 2, mainText: mainIndex, authored: true };
+  }
 }
 
 async function readEPUB(file: File, book: Book) {
   if (file.size > 8 * 1024 * 1024) throw Error('Choose an EPUB of 8 MiB or smaller.');
-  const { EPUBChapterExtension, importEPUB } = await import('fountainjs-editor/epub');
+  const { EPUBChapterExtension, importEPUB, readEPUBContents } = await import('fountainjs-editor/epub');
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const kit = composeExtensions([...StarterKit.extensions, EPUBChapterExtension]);
+  const kit = composeExtensions([...bookExtensions, EPUBChapterExtension]);
   const result = importEPUB(bytes, new Schema(kit.schema));
   const { title, creator, description, language, identifier } = result.metadata;
   book.title = title || book.title;
   book.author = creator ?? '';
   book.language = language || book.language;
   book.description = description ?? '';
+  const notes = new Set(result.issues.map(issue => issue.message));
   if (identifier) book.publicationId = identifier;
   const chapters = result.document.content;
   const front = await generatedFrontMatter(bytes, result.chapters, chapters.map(n => String(n.attrs.title)), title, creator);
   const { start, mainText } = front ?? { start: 0, mainText: 0 };
+  if (!front || front.authored) book.contents = readEPUBContents(result.document);
   book.sections = chapters.slice(start).map((node, i) => {
     const heading = node.content[0];
     const label = String(node.attrs.title || heading?.textContent || 'Chapter ' + (i + 1));
@@ -67,7 +76,7 @@ async function readEPUB(file: File, book: Book) {
     if (heading?.type.name === 'heading' && heading.attrs.level === 1 && heading.textContent === label) item.titleFromHeading = true;
     return item;
   });
-  return [...new Set(result.issues.map(issue => issue.message))];
+  return [...notes];
 }
 
 export async function importManuscript(file: File, signal: AbortSignal): Promise<{ book: Book; notes: string[] }> {

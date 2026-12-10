@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- EPUB import exposes the first Dublin Core creator and description, when present, as optional strings on `result.metadata`. Book Studio uses them to restore the author and description when opening a manuscript.
+
 ## 0.5.0-beta.9 — 2026-11-30
 
 - Preserve relative comment anchors when a tracked insertion splits a text run in a shared document, including paginated lists and tables.

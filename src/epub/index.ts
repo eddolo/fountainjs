@@ -4,7 +4,7 @@ import type { Node, Schema } from '../core/schema';
 import { expandedXMLName } from '../docx/xml-names';
 import { parseDOCXXML } from '../docx/xml-parser';
 import type { XMLElement } from '../docx/xml-types';
-import { rasterType } from '../core/raster-type';
+import { rasterDataURL, rasterType } from '../core/raster-type';
 import { ServerHTMLImporter } from '../html/server';
 import { CONTAINER, DC, MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MIME, OPF } from './profile';
 import { MATHML, mathAttribute, readMathML } from '../mathml/presentation';
@@ -115,16 +115,6 @@ function children(node: XMLElement, namespace: string, local: string): XMLElemen
     typeof element !== 'string' && expandedXMLName(element) === `${namespace}|${local}`);
 }
 
-type Image = { bytes: Uint8Array; mime: string };
-
-function imageDataURL({ bytes, mime }: Image): string {
-  const pieces: string[] = [];
-  // Each chunk except the last holds a whole number of base64 groups.
-  for (let cursor = 0; cursor < bytes.length; cursor += 24_576) {
-    pieces.push(btoa(String.fromCharCode(...bytes.subarray(cursor, cursor + 24_576))));
-  }
-  return `data:${mime};base64,${pieces.join('')}`;
-}
 
 function chapterBody(html: string): DefaultTreeAdapterTypes.Element | undefined {
   const tree = parse(html, { scriptingEnabled: false });
@@ -381,7 +371,7 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
         }
         const key = `https://epub.invalid/asset/${assets.size}`;
         assetKeys.set(path, key);
-        assets.set(key, { source: imageDataURL({ bytes: media, mime }), byteLength: media.length });
+        assets.set(key, { source: rasterDataURL(media, mime), byteLength: media.length });
       }
       return source => {
         const path = paths.get(source);

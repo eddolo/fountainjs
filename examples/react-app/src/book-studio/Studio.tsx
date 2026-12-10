@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { createEditor, StarterKit, type Editor } from 'fountainjs-editor';
+import { createEditor, type Editor } from 'fountainjs-editor';
 import { FountainComposer } from 'fountainjs-editor/react';
 import { DraftWriter, drafts, openLibrary, type Draft } from './library';
 import {
   downloadFile,
+  bookKit,
   filename,
   hasEmptyStarter,
   inReadingOrder,
@@ -182,8 +183,8 @@ function Workspace({ session, open, rename, close }: {
     let selected = editors.current.get(active.id);
     if (!selected) {
       selected = createEditor({
-        schema: StarterKit.schema,
-        plugins: StarterKit.plugins,
+        schema: bookKit.schema,
+        plugins: bookKit.plugins,
         content: active.body,
       });
       editors.current.set(active.id, selected);
