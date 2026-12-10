@@ -21,10 +21,16 @@
   import { CoreExtension, composeExtensions, createEditor } from 'fountainjs-editor';
   import { InMemoryCommentsStore, createCommentsExtension } from 'fountainjs-editor/comments';
   import { FountainComments } from 'fountainjs-editor/react/comments';
+  import { createHttpCommentsAdapter } from '../backends/comments-http-client.ts';
   import 'fountainjs-editor/styles.css';
 
   const store = new InMemoryCommentsStore(), adapter = store.createAdapter();
-  const reorder = new URLSearchParams(location.search).has('reorder');
+  const params = new URLSearchParams(location.search);
+  const reorder = params.has('reorder');
+  const remotePort = import.meta.env.DEV && location.hostname === '127.0.0.1' ? Number(params.get('reviewPort')) : 0;
+  const remote = Number.isInteger(remotePort) && remotePort > 0 && remotePort <= 65535;
+  const reviewer = params.get('reviewer') === 'grace' ? { id: 'grace', name: 'Grace' } : { id: 'ada', name: 'Ada' };
+  const reviewing = params.get('mode') !== 'reader';
   const requests = document.querySelector('#requests');
   const accept = document.querySelector('#accept'), reject = document.querySelector('#reject');
   const latest = document.querySelector('#latest');
@@ -39,20 +45,28 @@
   accept.onclick = () => { queue.shift()?.accept(); report(); };
   latest.onclick = () => { queue.pop()?.accept(); report(); };
   reject.onclick = () => { queue.shift()?.reject(new Error('The provider declined this comment.')); report(); };
+  const local = {
+    ...adapter,
+    connect: reorder ? context => context.replaceThreads(store.snapshot) : adapter.connect,
+    apply(operation) {
+      sent++;
+      const receipt = reorder ? adapter.apply(operation) : undefined;
+      return new Promise((resolve, reject) => {
+        queue.push({ accept: () => resolve(receipt ?? Promise.resolve().then(() => adapter.apply(operation))), reject });
+        report();
+      });
+    },
+  };
+  if (remote) document.querySelector('#transport').hidden = true;
   const kit = composeExtensions([CoreExtension, createCommentsExtension({
-    user: { id: 'ada', name: 'Ada' },
-    adapter: () => ({
-      ...adapter,
-      connect: reorder ? context => context.replaceThreads(store.snapshot) : adapter.connect,
-      apply(operation) {
-        sent++;
-        const receipt = reorder ? adapter.apply(operation) : undefined;
-        return new Promise((resolve, reject) => {
-          queue.push({ accept: () => resolve(receipt ?? Promise.resolve().then(() => adapter.apply(operation))), reject });
-          report();
-        });
-      },
-    }),
+    user: reviewer,
+    adapter: () => remote
+      ? createHttpCommentsAdapter(`http://127.0.0.1:${remotePort}/documents/field-guide/comments`, sessionStorage.getItem('fountain-review-token') ?? '')
+      : local,
+    ...(!reviewing ? { permissions: {
+      createThread: () => false, reply: () => false, editComment: () => false, deleteComment: () => false,
+      resolveThread: () => false, archiveThread: () => false, deleteThread: () => false, reattachThread: () => false, react: () => false,
+    } } : {}),
   })]);
   const editor = createEditor({ schema: kit.schema, plugins: kit.plugins, content: {
     type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Review this paragraph.' }] }],

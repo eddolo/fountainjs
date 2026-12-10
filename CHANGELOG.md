@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add a local HTTP and SQLite comments reference with document-scoped permissions, retry-safe writes, and a browser adapter.
 - Keep keyboard focus when opening or dismissing the Book Studio Library and when selecting a manuscript from it.
 - Open password-protected PDFs with their password and retain encryption when saving permitted form and annotation edits.
 - Send smaller checkpoint deltas during saves and catch-up in the local shared whiteboard and checklist.

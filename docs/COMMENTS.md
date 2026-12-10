@@ -29,7 +29,9 @@ content through a FountainJS service.
 
 The package does not include a hosted comments backend. `InMemoryCommentsStore`
 does not persist across a page reload. A production application supplies an
-adapter backed by its own authenticated service or local persistence.
+adapter backed by its own authenticated service or local persistence. The
+[local HTTP reference](#local-http-and-sqlite-reference) shows a complete
+connection, storage and retry flow through the discussion panel.
 
 ## Install and compose
 
@@ -253,6 +255,43 @@ The server should:
 `reduceCommentOperation(threads, operation)` is a pure reference reducer useful
 inside a trusted local adapter, worker, test, or server implementation. It is
 not authentication or access control.
+
+### Local HTTP and SQLite reference
+
+The [Node/SQLite service](../examples/backends/comments-http-server.ts) runs on
+Node 24 and listens on loopback. Supply a private SQLite filename, the allowed
+browser origin, and a host callback that maps a validated session token and
+document ID to a stable author and a role. The separate
+[browser adapter](../examples/backends/comments-http-client.ts) connects the
+comment panel to the service, polls for updates, and retries one failed
+transport request with the same operation bytes.
+
+| Request | Response |
+| --- | --- |
+| `GET /documents/:id/comments` | Current document revision and thread snapshot. |
+| `POST /documents/:id/comments/operations` with a JSON `CommentOperation` | Committed revision and the authoritative thread or removed thread ID. |
+
+Both routes require a document-scoped bearer credential. Readers can view
+threads. Reviewers can start threads, reply, react, edit their own messages and
+manage their own threads. Moderators can also manage other threads, remove other
+messages, and write anchor mappings when their integration edits the document.
+The service supplies author identities and timestamps from its own session and
+clock. The HTTP example stores comment anchors as metadata. Hosts that edit the
+shared document should validate anchor updates against their own document model.
+
+SQLite commits the revised snapshot and the operation receipt together.
+Repeating the same request bytes returns its stored receipt for that document
+and actor. Reusing the operation ID with different bytes returns HTTP 409.
+The service bounds incoming requests, snapshots and retained receipts. It
+reports exhausted storage rather than silently evicting retry records. Receipts
+can contain earlier comment text, so include them in the host's data retention
+and erasure policy.
+
+Run `pnpm exec playwright test tests/browser/comment-provider.spec.ts --project=chromium --grep "shares HTTP comments"`
+to launch the reference and walk the review panel in separate browser sessions.
+The test checks a lost acknowledgement, authorship, permissions, and reopening
+committed threads after a restart. Deployment, identity, document retention,
+notification delivery and webhook processing remain with the application.
 
 ## Permissions and trust
 

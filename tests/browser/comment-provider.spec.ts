@@ -1,4 +1,109 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { startCommentsServer, type CommentAccess } from '../../examples/backends/comments-http-server';
+
+test('shares HTTP comments and preserves an acknowledged retry across a restart', async ({ page, browser, baseURL, request }, info) => {
+  const filename = info.outputPath('comments.sqlite');
+  await mkdir(dirname(filename), { recursive: true });
+  const origin = new URL(baseURL!).origin;
+  const ada = { id: 'ada', name: 'Ada' }, grace = { id: 'grace', name: 'Grace' };
+  const adaToken = randomUUID(), graceToken = randomUUID(), readerToken = randomUUID();
+  const access = new Map<string, CommentAccess>([
+    [adaToken, { user: ada, role: 'moderator' }], [graceToken, { user: grace, role: 'reviewer' }],
+    [readerToken, { user: grace, role: 'reader' }],
+  ]);
+  const authorize = (token: string, room: string) => room === 'field-guide' ? access.get(token) : undefined;
+  let service: Awaited<ReturnType<typeof startCommentsServer>> | undefined =
+    await startCommentsServer({ filename, origin, authorize });
+  const port = service.port;
+  const endpoint = `http://127.0.0.1:${port}/documents/field-guide/comments`;
+  const link = `/comment-send-test.html?reviewPort=${port}`;
+  const options = (token: string) => ({ headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' } });
+  const other = await browser.newContext();
+  try {
+    await page.addInitScript(token => sessionStorage.setItem('fountain-review-token', token), adaToken);
+    const peer = await other.newPage();
+    await peer.addInitScript(token => sessionStorage.setItem('fountain-review-token', token), graceToken);
+    await Promise.all([page.goto(link), peer.goto(link + '&reviewer=grace')]);
+    const panel = page.getByLabel('Shared review');
+    const peerPanel = peer.getByLabel('Shared review');
+    const create = panel.getByRole('button', { name: 'Create thread', exact: true });
+    const receiptBodies: string[] = [];
+    await page.route(endpoint + '/operations', async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      receiptBodies.push(route.request().postData()!);
+      if (receiptBodies.length > 1) return route.continue();
+      // Let SQLite commit the first request, then drop its response to the author.
+      expect((await route.fetch()).status()).toBe(200);
+      await route.abort('connectionreset');
+    });
+    await panel.getByRole('button', { name: 'New comment', exact: true }).click();
+    await panel.getByLabel('Comment target').selectOption('document');
+    await panel.getByRole('textbox', { name: 'New comment', exact: true }).fill('Check the seasonal reading.');
+    await create.click();
+    const discussion = peerPanel.getByRole('region', { name: 'Thread by Ada' });
+    await expect(discussion).toContainText('Check the seasonal reading.');
+    await expect(panel.getByRole('region', { name: 'Thread by Ada' })).toHaveCount(1);
+    expect(receiptBodies).toHaveLength(2);
+    expect(receiptBodies[1]).toBe(receiptBodies[0]);
+
+    await discussion.getByRole('button', { name: 'document Whole document' }).click();
+    const reply = discussion.getByRole('textbox', { name: 'Reply to thread by Ada' });
+    const sendReply = discussion.getByRole('button', { name: 'Reply', exact: true });
+    await reply.fill('Checked against the original field log.');
+    access.set(graceToken, { user: grace, role: 'reader' });
+    await sendReply.click();
+    const rejection = peerPanel.getByRole('alert');
+    await expect(rejection).toContainText('This session cannot perform that comment operation.');
+    await peer.waitForResponse(response => response.url() === endpoint && response.request().method() === 'GET' && response.ok());
+    await expect(rejection).toBeVisible();
+    await expect(reply).toHaveValue('Checked against the original field log.');
+    access.set(graceToken, { user: grace, role: 'reviewer' });
+    await sendReply.click();
+    await expect(panel.getByText('Checked against the original field log.')).toBeVisible();
+    const current = await (await request.get(endpoint, options(readerToken))).json();
+    expect(current.revision).toBe(2);
+    const [thread] = current.threads;
+    expect(thread.comments.map((comment: { author: { id: string } }) => comment.author.id)).toEqual(['ada', 'grace']);
+
+    const forged = { type: 'update-comment', operationId: randomUUID(), actor: ada, at: '2000-01-01T00:00:00.000Z',
+      threadId: thread.id, commentId: thread.comments[0].id, content: 'Changed by someone else.' };
+    const post = (token: string, data: object | string) => request.post(endpoint + '/operations', { ...options(token), data });
+    expect((await post(graceToken, forged)).status()).toBe(403);
+    expect((await post(readerToken, forged)).status()).toBe(403);
+    expect((await request.get(endpoint.replace('field-guide', 'another-document'), options(adaToken))).status()).toBe(403);
+    expect((await post(adaToken, 'x'.repeat(256 * 1024 + 1))).status()).toBe(413);
+    const resolve = { type: 'set-resolved', operationId: randomUUID(), actor: grace, at: forged.at, threadId: thread.id, resolved: true };
+    const result = await (await post(adaToken, resolve)).json();
+    expect(result.result.thread.resolvedBy).toEqual(ada);
+    expect(result.result.thread.resolvedAt).not.toBe(forged.at);
+    expect((await post(adaToken, { ...resolve, resolved: false })).status()).toBe(409);
+
+    await service.close();
+    service = undefined;
+    await expect(panel.getByText('1 thread · reconnecting', { exact: true })).toBeVisible();
+    service = await startCommentsServer({ filename, origin, authorize, port });
+    const duplicate = await (await post(adaToken, receiptBodies[0])).json();
+    expect(duplicate.revision).toBe(1);
+    const saved = await (await request.get(endpoint, options(readerToken))).json();
+    expect(saved.revision).toBe(3);
+    expect(saved.threads[0].comments).toHaveLength(2);
+    await expect(panel.getByText('1 thread · connected', { exact: true })).toBeVisible();
+
+    const reader = await other.newPage();
+    await reader.addInitScript(token => sessionStorage.setItem('fountain-review-token', token), readerToken);
+    await reader.goto(link + '&reviewer=grace&mode=reader');
+    const readPanel = reader.getByLabel('Shared review');
+    await expect(readPanel.getByText('Checked against the original field log.')).toBeVisible();
+    await expect(readPanel.getByRole('button', { name: 'New comment', exact: true })).toBeDisabled();
+    await readPanel.screenshot({ path: info.outputPath('restored-review-thread.png') });
+  } finally {
+    await other.close();
+    await service?.close();
+  }
+});
 
 test('posts formatted threads and replies with isolated drafts and a retry', async ({ page }, info) => {
   await page.goto('/comment-send-test.html');
