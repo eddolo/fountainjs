@@ -1,0 +1,190 @@
+import { useEffect, useRef, useState } from 'react';
+import { Editor, EditorState, EditorView } from 'fountainjs-editor';
+import { createPageGeometry } from 'fountainjs-editor/pages';
+import { layoutDOMPages } from 'fountainjs-editor/pages/dom';
+import { renderDOMPagePreview } from 'fountainjs-editor/pages/preview';
+import editorStyles from 'fountainjs-editor/styles.css?inline';
+import { bookPrintFlow } from './publication';
+import { bookPaper, schema, type Book, type BookPaper } from './project';
+
+const unitsPerMillimetre = 96 / 25.4;
+const previewDocument = `<!doctype html><html><head><meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: blob: https: http:; media-src data: blob: https: http:">
+  <style>${editorStyles}</style>
+  <style>
+    body { margin: 0; color: #202822; background: #e9ebe5; font: 17px/1.65 Georgia, serif; }
+    #book-page-measure { position: absolute; left: -100000px; top: 0; visibility: hidden; }
+    #book-page-measure > .fountain-editor, #book-page-output.fountain-editor {
+      min-height: 0; padding: 0; color: inherit; font: inherit; box-shadow: none; overflow-wrap: anywhere;
+    }
+    #book-page-measure > .fountain-editor, .fountain-page-preview__content {
+      display: flex; flex-direction: column; align-items: stretch; min-width: 0;
+    }
+    #book-page-measure > .fountain-editor > *, .fountain-page-preview__content > * { flex-shrink: 0; }
+    #book-page-output.fountain-editor { padding: 12px; gap: 14px; background: transparent; }
+    #book-page-output .fountain-page-preview__sheet { background: white; color: inherit; box-shadow: 0 1px 12px #19251c29; }
+    #book-page-output :is(.fountain-page-preview__header, .fountain-page-preview__body, .fountain-page-preview__footer) {
+      font: inherit; color: inherit;
+    }
+    :is(#book-page-measure, #book-page-output) h1 { font-size: 2em; }
+    :is(#book-page-measure, #book-page-output) :is(h1, h2, h3, h4, h5, h6) { margin-block: 0 .75em; }
+    :is(#book-page-measure, #book-page-output) :is(p, ul, ol) { margin-block: 0 .75em; }
+    :is(#book-page-measure, #book-page-output) a { padding-block: 0; color: #245947; }
+    :is(#book-page-measure, #book-page-output) .book-print-text-run { white-space: pre-wrap; }
+    :is(#book-page-measure, #book-page-output) img {
+      max-width: 100%; max-height: var(--book-image-height); object-fit: contain;
+    }
+    :is(#book-page-measure, #book-page-output) [data-book-page-kind="title"] img {
+      width: auto !important; height: auto !important; max-height: var(--book-title-image-height);
+    }
+    :is(#book-page-measure, #book-page-output) [data-book-page-kind="cover"] img {
+      display: block; margin: auto; width: auto !important; height: auto !important;
+    }
+    :is(#book-page-measure, #book-page-output) :is(figure, .fountain-image) { margin: .7em 0; }
+    :is(#book-page-measure, #book-page-output) figure img { display: block; }
+    :is(#book-page-measure, #book-page-output) :is(pre, pre code) { white-space: pre-wrap; min-width: 0; }
+    :is(#book-page-measure, #book-page-output) .fountain-page-break { display: none; }
+    @media screen {
+      #book-page-output { zoom: var(--book-fit-page, 1); }
+      html[data-book-zoom="width"] #book-page-output { zoom: var(--book-fit-width, 1); }
+    }
+    @media print {
+      body { background: white; }
+      #book-page-measure { display: none; }
+      #book-page-output.fountain-editor { padding: 0; }
+      #book-page-output .fountain-page-preview__sheet { box-shadow: none; }
+    }
+  </style></head><body>
+    <div id="book-page-measure" aria-hidden="true" inert></div>
+    <main id="book-page-output" class="fountain-editor"></main>
+  </body></html>`;
+
+async function waitForImages(root: HTMLElement, signal: AbortSignal) {
+  const images = Array.from(root.querySelectorAll('img'));
+  images.forEach(image => { image.loading = 'eager'; });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<void>(resolve => {
+    timer = setTimeout(resolve, 2_500);
+    signal.addEventListener('abort', () => resolve(), { once: true });
+  });
+  try {
+    await Promise.race([Promise.all([root.ownerDocument.fonts.ready, ...images.map(image => image.decode().catch(() => undefined))]), deadline]);
+    return images.filter(image => !image.complete || !image.naturalWidth);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function BookPageLayout({ book, activeSection, changeSize }: { book: Book; activeSection: string; changeSize: (size: BookPaper) => void }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [owner, setOwner] = useState<Document>();
+  const [zoom, setZoom] = useState('page');
+  const [result, setResult] = useState<{ book: Book; owner: Document; pages: number; notice: string; canPrint: boolean }>();
+  const size = book.printSize ?? 'a4';
+  const current = result?.book === book && result.owner === owner ? result : undefined;
+  useEffect(() => {
+    if (owner) owner.documentElement.dataset.bookZoom = zoom;
+  }, [owner, zoom]);
+  useEffect(() => {
+    if (!current?.pages) return;
+    const win = current.owner.defaultView;
+    const start = current.owner.querySelector(`[data-fountain-page] [data-book-print-section="${CSS.escape(activeSection)}"]`);
+    const sheet = start?.closest('[data-fountain-page]');
+    if (win && sheet) win.scrollTo({ top: win.scrollY + sheet.getBoundingClientRect().top - 8 });
+  }, [current, activeSection]);
+
+  useEffect(() => {
+    const source = owner?.getElementById('book-page-measure');
+    const target = owner?.getElementById('book-page-output');
+    const iframe = frame.current;
+    if (!owner || !source || !target || !iframe) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const geometry = createPageGeometry({ size: bookPaper[size], margins: 22, unitsPerMillimetre });
+    const width = geometry.size.width - geometry.margins.left - geometry.margins.right;
+    owner.documentElement.lang = book.language;
+    owner.body.style.setProperty('--book-image-height', `${geometry.bodyHeight - 44}px`);
+    owner.body.style.setProperty('--book-title-image-height', `${geometry.bodyHeight * .56}px`);
+    source.style.width = `${width}px`;
+    const fit = () => {
+      const widthScale = Math.max(.1, Math.min(1, (iframe.clientWidth - 40) / geometry.size.width));
+      const heightScale = Math.max(.1, (iframe.clientHeight - 32) / geometry.size.height);
+      target.style.setProperty('--book-fit-width', String(widthScale));
+      target.style.setProperty('--book-fit-page', String(Math.min(widthScale, heightScale)));
+    };
+    fit();
+    const resize = new ResizeObserver(fit);
+    resize.observe(iframe);
+
+    void (async () => {
+      try {
+        const { document, flow } = bookPrintFlow(book);
+        const editor = new Editor(EditorState.create({ schema, doc: document }), undefined, false);
+        let view: EditorView | undefined;
+        let rendered: HTMLElement;
+        try {
+          view = new EditorView(source, editor, { dropCursor: false });
+          rendered = view.dom.cloneNode(true) as HTMLElement;
+        } finally {
+          view?.destroy();
+          editor.destroy();
+        }
+        source.replaceChildren(rendered);
+        for (const textRun of rendered.querySelectorAll('[data-fountain-text-path]')) {
+          if (!textRun.closest('[data-fountain-html-flow]')) textRun.classList.add('book-print-text-run');
+        }
+        for (const child of rendered.children) {
+          const block = child as HTMLElement;
+          const item = flow[Number(block.dataset.fountainPath ?? -1)];
+          if (item?.kind) block.dataset.bookPageKind = item.kind;
+          if (item?.section) block.dataset.bookPrintSection = item.section;
+          if (item?.lang && !block.lang) block.lang = item.lang;
+          if (item?.dir && !block.dir) block.dir = item.dir;
+        }
+        const unavailable = await waitForImages(rendered, signal);
+        if (signal.aborted) return;
+        for (const image of unavailable) {
+          const fallback = owner.createElement('span');
+          fallback.textContent = image.alt ? `Image unavailable: ${image.alt}` : 'Image unavailable';
+          image.replaceWith(fallback);
+        }
+        const layout = layoutDOMPages(rendered, document, geometry, { omitTrailingCaret: true });
+        const preview = renderDOMPagePreview(rendered, target, geometry, layout, { ariaLabel: 'Printed book pages' });
+        const incomplete = preview.pages.some(page => page.dataset.fountainPageOverflow === 'true') || layout.measurement.warnings.length > 0;
+        const notice = incomplete
+          ? 'Some content could not fit on the selected paper. Choose a larger size or revise the affected content before printing.'
+          : unavailable.length ? 'Unavailable images are shown with their alternative text.' : '';
+        setResult({ book, owner, pages: preview.pages.length, notice, canPrint: !incomplete });
+      } catch (error) {
+        if (!signal.aborted) setResult({ book, owner, pages: 0, canPrint: false,
+          notice: error instanceof Error ? error.message : 'Could not lay out this manuscript.' });
+      } finally {
+        if (!signal.aborted) source.replaceChildren();
+      }
+    })();
+    return () => {
+      controller.abort();
+      resize.disconnect();
+      source.replaceChildren();
+      target.replaceChildren();
+    };
+  }, [book, owner, size]);
+
+  return <>
+    <div className="print-layout-controls">
+      <label>Paper size <select value={size} onChange={event => changeSize(event.target.value as BookPaper)}>
+        {(Object.keys(bookPaper) as BookPaper[]).map(key => <option key={key} value={key}>{bookPaper[key].label}</option>)}
+      </select></label>
+      <label>Zoom <select value={zoom} onChange={event => setZoom(event.target.value)}>
+        <option value="page">Fit page</option>
+        <option value="width">Fit width</option>
+      </select></label>
+      <button disabled={!current?.canPrint} onClick={() => frame.current?.contentWindow?.print()}>Print / Save PDF</button>
+    </div>
+    <p className="preview-note" role="status">{current
+      ? [current.pages ? `${current.pages} ${current.pages === 1 ? 'page' : 'pages'} · ${bookPaper[size].label}` : '', current.notice].filter(Boolean).join('. ')
+      : 'Laying out pages…'}</p>
+    <iframe ref={frame} className="preview" title="Manuscript page layout" sandbox="allow-same-origin allow-modals"
+      srcDoc={previewDocument} onLoad={event => setOwner(event.currentTarget.contentDocument ?? undefined)} />
+  </>;
+}

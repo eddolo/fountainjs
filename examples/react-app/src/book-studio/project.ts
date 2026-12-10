@@ -32,6 +32,14 @@ export function isSectionLanguage(value: unknown): value is string {
 export function isSectionDirection(value: unknown): value is NonNullable<BookSection['direction']> {
   return value === 'ltr' || value === 'rtl' || value === 'auto';
 }
+export const bookPaper = {
+  a4: { label: 'A4', width: 210, height: 297 },
+  a5: { label: 'A5', width: 148, height: 210 },
+  letter: { label: 'Letter', width: 215.9, height: 279.4 },
+  '6x9': { label: '6 × 9 in', width: 152.4, height: 228.6 },
+} as const;
+export type BookPaper = keyof typeof bookPaper;
+
 export interface Book {
   format: 'fountain-book';
   version: 1;
@@ -41,6 +49,7 @@ export interface Book {
   publicationId?: string;
   language: string;
   description: string;
+  printSize?: BookPaper;
   coverImage?: string;
   originalEPUB?: { name: string; base64: string };
   contents?: EPUBContents;
@@ -140,6 +149,7 @@ export function readBook(input: unknown): Book {
     throw Error('The project is missing manuscript data.');
   const ids = new Set<string>();
   if (book.coverImage !== undefined && !isBookCover(book.coverImage)) throw Error('Invalid embedded book cover.');
+  if (book.printSize !== undefined && !Object.hasOwn(bookPaper, book.printSize)) throw Error('Invalid paper size.');
   if (book.originalEPUB !== undefined && !isOriginalEPUB(book.originalEPUB)) throw Error('Invalid retained EPUB file.');
   if (book.contents !== undefined && !validContents(book.contents)) throw Error('Invalid imported book contents.');
   if (book.publicationId !== undefined && typeof book.publicationId !== 'string')

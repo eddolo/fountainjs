@@ -703,8 +703,7 @@ test('carry the cover from authoring through project and EPUB reopening', async 
   }
 });
 
-test('print a tall illustration on one page and keep the cover separate', async ({ page, context, browserName }, info) => {
-  test.skip(browserName !== 'chromium', 'Chromium provides the browser PDF output in Playwright.');
+test('page layout previews full sheets and prints the same illustration, cover and page breaks', async ({ page, context, browserName }, info) => {
   await page.goto('book-studio.html');
   const illustration = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
@@ -726,38 +725,78 @@ test('print a tall illustration on one page and keep the cover separate', async 
     language: 'en', description: '', coverImage: cover,
     sections: [{
       id: 'survey', kind: 'chapter', title: 'Water column', body: { type: 'doc', content: [
+        paragraph('The opening quote uses only a small part of this page.'),
+        { type: 'page_break' },
+        { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Introduction' }] },
         paragraph('Read the depth profile below.'),
         { type: 'image_super', attrs: { src: illustration, alt: 'Full depth profile' } },
         paragraph('The survey ends at the seabed.'),
       ] },
-    }],
+    }, { id: 'afterword', kind: 'chapter', title: 'Afterword to the survey',
+      body: { type: 'doc', content: [paragraph('The final observations are recorded here.')] } }],
   };
   await page.getByLabel('Open book project file').setInputFiles({
     name: 'depth-survey.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
   });
   await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
-  await page.getByRole('button', { name: 'Book preview' }).click();
-  const frame = page.frameLocator('iframe');
-  await expect(frame.getByRole('img', { name: 'Full depth profile' })).toHaveJSProperty('naturalHeight', 2200);
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const layout = frame.locator('#book-page-output');
+  const sheets = layout.locator('[data-fountain-page]');
+  const printButton = page.getByRole('button', { name: 'Print / Save PDF', exact: true });
+  const quotes = sheets.filter({ hasText: 'The opening quote uses only a small part of this page.' }).first();
+  const introduction = sheets.filter({ hasText: 'Introduction' }).first();
+  await expect(printButton).toBeEnabled();
+  await expect(sheets.locator('img[alt="Full depth profile"]')).toHaveJSProperty('naturalHeight', 2200);
+  await expect(quotes).toHaveAttribute('data-fountain-page', '4');
+  await expect(introduction).toHaveAttribute('data-fountain-page', '5');
+  expect(await quotes.evaluate(sheet => {
+    const box = sheet.getBoundingClientRect();
+    const paragraph = sheet.querySelector('p')!.getBoundingClientRect();
+    return (box.bottom - paragraph.bottom) / box.height;
+  })).toBeGreaterThan(.7);
+  const desktop = page.viewportSize()!;
+  const outline = page.getByRole('navigation', { name: 'Manuscript sections' });
+  await outline.getByRole('button', { name: /Afterword to the survey/ }).click();
+  await expect(page.getByRole('button', { name: 'Page layout', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => sheets.filter({ hasText: 'The final observations are recorded here.' }).evaluate(sheet =>
+    sheet.getBoundingClientRect().top)).toBeLessThan(30);
+  await outline.getByRole('button', { name: /Water column/ }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => quotes.evaluate(sheet => {
+    const root = sheet.ownerDocument.documentElement;
+    const box = sheet.getBoundingClientRect();
+    return box.width <= root.clientWidth && box.height <= root.clientHeight;
+  })).toBe(true);
+  await page.getByLabel('Zoom').selectOption('width');
+  await expect(frame.locator('html')).toHaveAttribute('data-book-zoom', 'width');
+  await page.setViewportSize(desktop);
   const printDocument = frame.locator('html');
   await printDocument.evaluate(root => {
     root.ownerDocument.defaultView!.print = () => { root.dataset.studioPrint = 'requested'; };
   });
-  await page.getByRole('button', { name: 'Print / Save PDF' }).click();
+  await printButton.click();
   await expect(printDocument).toHaveAttribute('data-studio-print', 'requested');
+  if (browserName !== 'chromium') return;
   const print = await context.newPage();
   try {
-    await print.goto((await page.locator('iframe').getAttribute('src'))!);
     const { getDocument, OPS } = await import('pdfjs-dist/legacy/build/pdf.mjs');
-    for (const format of ['Letter', 'A5']) {
-      const bytes = await print.pdf({ format, preferCSSPageSize: true, path: info.outputPath('depth-survey-' + format + '.pdf') });
+    for (const [size, label, width, height] of [['letter', 'Letter', 612, 792], ['a5', 'A5', 419.53, 595.28]] as const) {
+      await page.getByLabel('Paper size').selectOption(size);
+      await expect(page.getByRole('status').filter({ hasText: new RegExp('pages · ' + label) })).toBeVisible();
+      const expectedPages = await sheets.count();
+      await print.setContent(await printDocument.evaluate(root => '<!doctype html>' + root.outerHTML));
+      const bytes = await print.pdf({ preferCSSPageSize: true, path: info.outputPath('depth-survey-' + label + '.pdf') });
       const task = getDocument({ data: new Uint8Array(bytes) });
       try {
         const pdf = await task.promise;
+        expect(pdf.numPages).toBe(expectedPages);
         const text: string[] = [];
         const imagePages: number[] = [];
         for (let number = 1; number <= pdf.numPages; number++) {
           const sheet = await pdf.getPage(number);
+          expect(Math.abs(sheet.view[2] - width)).toBeLessThan(1.5);
+          expect(Math.abs(sheet.view[3] - height)).toBeLessThan(1.5);
           const content = await sheet.getTextContent();
           text.push(content.items.flatMap(item => 'str' in item ? [item.str] : []).join(' ').trim());
           const ops = await sheet.getOperatorList();
@@ -767,6 +806,8 @@ test('print a tall illustration on one page and keep the cover separate', async 
         expect(imagePages[0]).toBe(1);
         expect(text[0]).toBe('');
         expect(text[1]).toContain('Depth survey');
+        expect(text[3]).toContain('The opening quote uses only a small part of this page.');
+        expect(text[4]).toContain('Introduction');
         expect(text.join(' ')).toContain('The survey ends at the seabed.');
       } finally {
         await task.destroy();

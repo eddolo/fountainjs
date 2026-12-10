@@ -292,6 +292,7 @@ button:disabled {
 .mode-bar > div {
   display: flex;
   gap: 4px;
+  flex-wrap: wrap;
 }
 .studio-app .mode-bar button {
   border-color: transparent;
@@ -307,6 +308,29 @@ button:disabled {
   margin: 0 auto 12px;
   color: var(--muted);
   font-size: 13px;
+}
+.print-layout-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 900px;
+  margin: 0 auto 8px;
+}
+.print-layout-controls label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.print-layout-controls select {
+  font: inherit;
+  color: inherit;
+  background: #fffefa;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 5px 8px;
 }
 .sheet,
 .preview {

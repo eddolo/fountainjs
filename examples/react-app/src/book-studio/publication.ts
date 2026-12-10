@@ -15,11 +15,12 @@ function separateCover(book: Book, titlePage = originalTitlePage(book)) {
     && node.attrs?.src === book.coverImage) || node.content?.some(matches) === true;
   return book.coverImage && (!titlePage || !matches(titlePage.body)) ? book.coverImage : undefined;
 }
-function parts(book: Book): Array<Pick<BookSection, 'title' | 'language' | 'direction'> & { content: readonly NodeJSON[] }> {
+function parts(book: Book): Array<Pick<BookSection, 'title' | 'language' | 'direction'> & { id?: string; content: readonly NodeJSON[] }> {
   const originalTitle = originalTitlePage(book);
   return [
     ...(!originalTitle ? [{ title: 'Title page', content: [textBlock('heading', book.title), textBlock('paragraph', book.author)] }] : []),
     ...inReadingOrder(book).map((s) => ({
+      id: s.id,
       title: s.titlePage ? 'Title page' : s.title,
       language: s.language,
       direction: s.direction,
@@ -70,6 +71,29 @@ function wordContents(book: Book, chapters: ReturnType<typeof parts>) {
       ].sort((a, b) => a.index - b.index).flatMap(item => item.nodes)
     : chapters.map((chapter, index) => entry(chapter.title, destinations[index], 0));
   return { title: 'Contents', content: [textBlock('heading', authored?.title ?? 'Contents'), ...entries] };
+}
+
+export function bookPrintFlow(book: Book) {
+  const [title, ...chapters] = parts(book);
+  const contents = wordContents(book, chapters);
+  const image = separateCover(book);
+  const cover = image ? [{
+    title: 'Cover', content: [{ type: 'image_super', attrs: { src: image, alt: book.title + ' cover' } }],
+  }] : [];
+  const sections: ReturnType<typeof parts> = [...cover, title, contents, ...chapters];
+  const flow: { node: NodeJSON; kind?: 'cover' | 'title'; section?: string; lang?: string; dir?: BookSection['direction'] }[] = [];
+  for (const [index, section] of sections.entries()) {
+    const first = section.content[0];
+    if (index && flow.at(-1)?.node.type !== 'page_break' && first?.type !== 'page_break') {
+      flow.push({ node: { type: 'page_break' } });
+    }
+    const firstContent = section.content.find(node => node.type !== 'page_break');
+    for (const node of section.content) flow.push({
+      node, kind: section === title ? 'title' : section === cover[0] ? 'cover' : undefined,
+      section: node === firstContent ? section.id : undefined, lang: section.language, dir: section.direction,
+    });
+  }
+  return { document: schema.nodeFromJSON({ type: 'doc', content: flow.map(item => item.node) }), flow };
 }
 
 export function validatePublication(book: Book) {

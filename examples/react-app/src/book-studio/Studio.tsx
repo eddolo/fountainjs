@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { createEditor, nodeRangeAtPath, selectionAtPosition, type Editor } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
@@ -29,6 +29,7 @@ import { importManuscript, manuscriptFiles } from './import-manuscript';
 import { isPDFName, openPDFWorkspace, pdfFileLimit, pdfFileLimitMessage } from '../pdf-workspace/file-handoff';
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const BookPageLayout = lazy(() => import('./BookPageLayout').then(module => ({ default: module.BookPageLayout })));
 type SessionData = { db: IDBDatabase | null; draft: Draft; error?: string; notes?: string[] };
 type ManuscriptTab = { key: string; id: string; session: SessionData; title: string };
 type SaveStatus = 'saving' | 'saved' | 'conflict' | 'failed';
@@ -152,7 +153,7 @@ function Workspace({ session, open, updateTab, close }: {
       window.removeEventListener('resize', schedule);
     };
   }, [active.id, book.title, outlineOpen]);
-  const [mode, setMode] = useState<'write' | 'preview'>('write');
+  const [mode, setMode] = useState<'write' | 'pages' | 'preview'>('write');
   const [status, setStatus] = useState<SaveStatus>(session.draft.revision ? 'saved' : 'saving');
   const [notice, setNotice] = useState(session.error ?? '');
   const [library, setLibrary] = useState<Draft[] | null>(null);
@@ -173,7 +174,6 @@ function Workspace({ session, open, updateTab, close }: {
   const [openingFile, setOpeningFile] = useState('');
   const [dragging, setDragging] = useState(false);
   const [selectedPDF, setSelectedPDF] = useState<File>();
-  const preview = useRef<HTMLIFrameElement>(null);
   const [previewURL, setPreviewURL] = useState<string>();
   useEffect(() => {
     if (mode !== 'preview') {
@@ -297,11 +297,11 @@ function Workspace({ session, open, updateTab, close }: {
       /* Optional preference. */
     }
   }, [book.id, active.id]);
-  const go = (id: string) => {
+  const go = (id: string, openWriter = mode !== 'pages') => {
     if (outlineOpen) outlineToggle.current?.focus({ preventScroll: true });
     setOutlineOpen(false);
     select(id);
-    setMode('write');
+    if (openWriter) setMode('write');
   };
   const field = (key: 'title' | 'author' | 'description' | 'language', value: string) =>
     change({ ...current.current, [key]: value });
@@ -311,7 +311,7 @@ function Workspace({ session, open, updateTab, close }: {
   const goToEntry = (entry: EPUBContentsEntry) => {
     if (!imported || !entry.target) return;
     const section = ordered[imported.indexOf(entry)];
-    go(section.id);
+    go(section.id, true);
     setJump({ section: section.id, bookmark: entry.target });
   };
   const contentsList = (entries: readonly EPUBContentsEntry[]) => (
@@ -636,16 +636,16 @@ function Workspace({ session, open, updateTab, close }: {
               <button aria-pressed={mode === 'write'} onClick={() => setMode('write')}>
                 Write
               </button>
+              <button aria-pressed={mode === 'pages'} onClick={() => setMode('pages')}>
+                Page layout
+              </button>
               <button aria-pressed={mode === 'preview'} onClick={() => setMode('preview')}>
                 Book preview
               </button>
             </div>
-            {mode === 'preview' && (
-              <button onClick={() => preview.current?.contentWindow?.print()}>Print / Save PDF</button>
-            )}
           </div>
           {mode === 'preview' && (
-            <p className="preview-note">Text flows to fit the window. Print / Save PDF uses the selected paper size.</p>
+            <p className="preview-note">Text flows to fit the window. Open Page layout to see the printed pages.</p>
           )}
           {mode === 'write' ? (
             <article className="sheet" lang={active.language || book.language || undefined} dir={active.direction}>
@@ -685,9 +685,12 @@ function Workspace({ session, open, updateTab, close }: {
                 />
               )}
             </article>
+          ) : mode === 'pages' ? (
+            <Suspense fallback={<p className="preview-note" role="status">Opening page layout…</p>}>
+              <BookPageLayout book={book} activeSection={active.id} changeSize={printSize => change({ ...current.current, printSize })} />
+            </Suspense>
           ) : (
             <iframe
-              ref={preview}
               className="preview"
               title="Manuscript reading preview"
               sandbox="allow-same-origin allow-modals"
