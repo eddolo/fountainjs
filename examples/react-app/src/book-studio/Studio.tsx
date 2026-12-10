@@ -2,7 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from 'react-dom';
 import { createEditor, nodeRangeAtPath, selectionAtPosition, type Editor } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
-import { FountainComposer, type FountainEditorHandle } from 'fountainjs-editor/react';
+import { insertPageBreak } from 'fountainjs-editor/pages';
+import { FountainComposer, FountainToolbarButton, type FountainEditorHandle } from 'fountainjs-editor/react';
 import { bookContents } from './book-contents';
 import { DraftConflict, DraftWriter, drafts, openLibrary, type Draft } from './library';
 import {
@@ -625,6 +626,8 @@ function Workspace({ session, open, updateTab, close }: {
                   placeholder="Start writing…"
                   toolbarProps={{
                     groups: ['history', 'block-types', 'marks', 'alignment', 'insert', 'table'],
+                    extraActions: <FountainToolbarButton actionId="insert-page-break" label="Insert page break"
+                      title="Insert a page break after this block" onAction={() => insertPageBreak(editor)} />,
                   }}
                 />
               )}

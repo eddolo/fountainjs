@@ -5,7 +5,9 @@ import { expandedXMLName } from '../docx/xml-names';
 import { parseDOCXXML } from '../docx/xml-parser';
 import type { XMLElement } from '../docx/xml-types';
 import { rasterDataURL, rasterType } from '../core/raster-type';
+import { readParagraphLayout, type ParagraphLayout } from '../core/paragraph-layout';
 import { ServerHTMLImporter } from '../html/server';
+import { splitStyleDeclarations } from '../html/style-declarations';
 import { CONTAINER, DC, MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MIME, OPF } from './profile';
 import { MATHML, mathAttribute, readMathML } from '../mathml/presentation';
 import { collectEPUBNavigation } from './navigation';
@@ -18,10 +20,28 @@ export { readEPUBContents, type EPUBContents, type EPUBContentsEntry } from './c
 
 const excluded = new Set(['audio', 'video', 'iframe', 'embed', 'object', 'script', 'style', 'svg', 'link', 'source', 'base', 'template']);
 const blockMathParents = new Set(['article', 'aside', 'blockquote', 'body', 'dd', 'div', 'footer', 'header', 'li', 'main', 'section', 'td', 'th']);
+const breakBlocks = new Set(['article', 'aside', 'blockquote', 'div', 'figure', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'ol', 'p', 'pre', 'section', 'table', 'ul']);
+const pageBreakAttribute = 'data-fountain-page-break';
 const decoder = new TextDecoder('utf-8', { fatal: true });
 
 const isMathML = (node: DefaultTreeAdapterTypes.ChildNode): node is DefaultTreeAdapterTypes.Element & { tagName: 'math' } =>
   'tagName' in node && node.tagName === 'math' && node.namespaceURI === MATHML;
+
+function inlinePageBreaks(source: string) {
+  const values = new Map<string, { value: string; important: boolean }>();
+  if (!source.includes('/*') && /\b(?:page-)?break-(?:before|after)\b/i.test(source)) {
+    for (const declaration of splitStyleDeclarations(source)) {
+      const match = /^\s*(?:page-)?(break-(?:before|after)|display)\s*:\s*([a-z-]+)\s*(!\s*important)?\s*$/i.exec(declaration);
+      if (!match) continue;
+      const property = match[1]!.toLowerCase(), value = match[2]!.toLowerCase();
+      if (property !== 'display' && !/^(?:always|page|auto|avoid(?:-page|-column|-region)?|left|right|recto|verso|column|region|initial|inherit|unset|revert(?:-layer)?)$/.test(value)) continue;
+      const important = Boolean(match[3]);
+      if (important || !values.get(property)?.important) values.set(property, { value, important });
+    }
+  }
+  const forced = (property: string) => ['always', 'page'].includes(values.get(property)?.value ?? '');
+  return { before: forced('break-before'), after: forced('break-after'), hidden: values.get('display')?.value === 'none' };
+}
 
 export interface EPUBImportIssue {
   readonly code: string;
@@ -161,6 +181,11 @@ function prepareChapter(
     }
   }
   const readImage = readImages(sources);
+  const pageBreak = (parent: DefaultTreeAdapterTypes.Element) => {
+    const separator = defaultTreeAdapter.createElement('hr', htmlNames.NS.HTML, [{ name: pageBreakAttribute, value: 'true' }]);
+    separator.parentNode = parent;
+    return separator;
+  };
   const projectMath = (node: DefaultTreeAdapterTypes.Element, parent: DefaultTreeAdapterTypes.Element, paragraph = false): DefaultTreeAdapterTypes.ChildNode => {
     const display = mathAttribute(node, 'display') === 'block';
     const block = display && blockMathParents.has(parent.tagName);
@@ -199,6 +224,17 @@ function prepareChapter(
         return [];
       }
       const attr = (name: string) => node.attrs.find(value => value.name === name);
+      const ownBreak = node.tagName === 'hr' && attr(pageBreakAttribute)?.value === 'true';
+      const breaks = inlinePageBreaks(attr('style')?.value ?? '');
+      const standalone = node.tagName === 'hr' && (breaks.hidden || attr('hidden') !== undefined);
+      const hasBreak = ownBreak || breaks.before || breaks.after;
+      const canInsertBreak = hasBreak && schema.nodes.page_break && blockMathParents.has(parent.tagName) && breakBlocks.has(node.tagName);
+      if (canInsertBreak && (ownBreak || standalone)) {
+        const marker = pageBreak(parent);
+        marker.attrs.push(...node.attrs.filter(value => value.name === 'id' || value.name === 'name'));
+        return [marker];
+      }
+      if (hasBreak && !canInsertBreak) issue('epub-page-break-omitted', 'An explicit page break could not be applied in the receiving schema or block position.');
       if (node.tagName === 'img') {
         const src = attr('src');
         const local = src && readImage(src.value);
@@ -234,7 +270,11 @@ function prepareChapter(
       if (attr('data-latex') && ((mathKind === 'inline' && schema.nodes.inline_math) || (mathKind === 'block' && schema.nodes.math_block))
         && node.childNodes.some(isMathML)) node.childNodes = node.childNodes.filter(child => !isMathML(child));
       filter(node, depth + 1, preserveWhitespace || node.tagName === 'pre');
-      return [node];
+      if (!canInsertBreak || breaks.hidden || attr('hidden')) return [node];
+      const layout = breaks.before && /^(?:p|h[1-6]|pre)$/.test(node.tagName)
+        ? readParagraphLayout({ getAttribute: name => attr(name)?.value ?? null }).layout as ParagraphLayout | undefined : undefined;
+      return [...(breaks.before && !layout?.pageBreakBefore ? [pageBreak(parent)] : []), node,
+        ...(breaks.after ? [pageBreak(parent)] : [])];
     });
   };
   const root = body.parentNode;

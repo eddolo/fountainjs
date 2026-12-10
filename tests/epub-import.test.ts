@@ -6,6 +6,29 @@ import { exportEPUB, importEPUB, readEPUBContents } from 'fountainjs-editor/epub
 import { chartAlt, firstChapter, imagePath, makeEPUB, nativeMath, secondChapter } from './fixtures/epub-fixture';
 
 describe('reflowable EPUB import', () => {
+  it('retains explicit page boundaries alongside visible thematic rules on import and export', () => {
+    const file = makeEPUB({ extraMarkup: `<p>Before the break.</p>
+      <hr style="page-break-before:always;display:none;" />
+      <p>After the break.</p>
+      <hr />
+      <h2 style="break-before:page">Next part</h2>
+      <p style="page-break-after: always">End of the page.</p>
+      <p style="break-before:auto!important;page-break-before:always">No forced break here.</p>` });
+    const context = createLabContext({ epubNavigation: true });
+    const original = importEPUB(file, context.schema);
+    const tail = original.document.child(0).content.slice(-9);
+    expect(tail.map(node => node.type.name)).toEqual([
+      'paragraph', 'page_break', 'paragraph', 'horizontal_rule',
+      'page_break', 'heading', 'paragraph', 'page_break', 'paragraph',
+    ]);
+    const output = exportEPUB(original.document, original.metadata);
+    const chapter = strFromU8(unzipSync(output.bytes)['EPUB/chapter-1.xhtml']!);
+    expect(chapter.match(/data-fountain-page-break="true"/g)).toHaveLength(3);
+    expect(chapter).toContain('page-break-after:always;break-after:page');
+    expect(importEPUB(output.bytes, context.schema).document.child(0).content.slice(-9).map(node => node.type.name))
+      .toEqual(tail.map(node => node.type.name));
+  });
+
   it('resolves legacy covers against their package and reports a missing image without losing chapters', () => {
     const legacy = makeEPUB({ layout: '<meta name="cover" content="chart"/>' });
     const { mimetype, ...files } = unzipSync(legacy);

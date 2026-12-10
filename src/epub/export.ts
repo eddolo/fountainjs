@@ -222,6 +222,9 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
     const output: string[] = [];
     const id = elementIDs.get(node);
     if (id) output.push(` id="${escape(id)}"`);
+    if (tag === 'hr' && getAttribute(node, 'data-fountain-page-break') === 'true') {
+      return `<hr${output.join('')} data-fountain-page-break="true" aria-hidden="true" style="display:block;border:0;height:0;margin:0;page-break-after:always;break-after:page"/>`;
+    }
     for (const { name, value } of node.attrs) {
       if (name === 'srcset') report('epub-image-variants-omitted', 'Responsive image candidates were omitted.');
       if ((!attributes.has(name) && !fountainAttribute.test(name)) || value.length > 65_536) continue;

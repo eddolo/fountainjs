@@ -705,7 +705,8 @@ const limits = Object.freeze({
   // Native shaded chart ranges and gradient import reporting total 1,987,036 ESM bytes.
   // Recovery after Writer saves totals 1,989,997 ESM bytes.
   // Checkpoint projections without editor indexes total 1,990,146 ESM bytes.
-  'all ESM runtime code': 1943.5625 * kibibyte,
+  // Explicit EPUB page breaks bring the aggregate to 1,992,270 ESM bytes.
+  'all ESM runtime code': 1945.625 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -912,7 +913,8 @@ const limits = Object.freeze({
   // Native shaded chart ranges and gradient import reporting total 1,744,647 CommonJS bytes.
   // Recovery after Writer saves totals 1,747,192 CommonJS bytes.
   // Checkpoint projections without editor indexes total 1,747,308 CommonJS bytes.
-  'all CommonJS runtime code': 1706.375 * kibibyte,
+  // Explicit EPUB page breaks bring the aggregate to 1,749,229 CommonJS bytes.
+  'all CommonJS runtime code': 1708.25 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

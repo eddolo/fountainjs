@@ -8,6 +8,42 @@ import { createLabContext } from '../../examples/react-app/src/conversion-lab';
 import type { Book } from '../../examples/react-app/src/book-studio/project';
 import { chartAlt, imagePath, makeEPUB } from '../fixtures/epub-fixture';
 
+test('keeps imported page breaks editable and exports an authored break in the EPUB', async ({ page }, info) => {
+  const input = makeEPUB({ extraMarkup: '<p>Before the boundary.</p><hr style="page-break-before:always;display:none;"/>' +
+    '<p>After the boundary.</p><p>Final passage.</p>' });
+  await page.goto('book-studio.html');
+  const picker = page.getByLabel('Open book project file');
+  await picker.setInputFiles({ name: 'field-report.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(input) });
+  const manuscript = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const breaks = manuscript.locator('hr[data-fountain-page-break="true"]');
+  await expect(breaks).toHaveCount(1);
+  await expect(breaks.first()).toHaveAccessibleName('Page break');
+  await manuscript.getByText('After the boundary.', { exact: true }).click();
+  await page.getByRole('button', { name: 'Insert page break' }).click();
+  await expect(breaks).toHaveCount(2);
+  await expect(breaks.last().locator('+ p')).toHaveText('Final passage.');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(breaks).toHaveCount(1);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(breaks).toHaveCount(2);
+  await page.getByLabel('Author', { exact: true }).fill('Field team');
+  await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+  const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  await expect(preview.locator('hr[data-fountain-page-break="true"]')).toHaveCount(2);
+  await expect(preview.locator('hr[data-fountain-page-break="true"]').first()).toBeHidden();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓' }).click();
+  const output = info.outputPath('page-breaks.epub');
+  await (await download).saveAs(output);
+  const archive = unzipSync(await readFile(output));
+  const chapter = strFromU8(archive['EPUB/chapter-2.xhtml']!);
+  expect(chapter.match(/page-break-after:always;break-after:page/g)).toHaveLength(2);
+  await picker.setInputFiles(output);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Write', exact: true }).click();
+  await expect(breaks).toHaveCount(2);
+});
+
 test('publish and reopen a long book with every chapter and contents link in order', async ({ page }, info) => {
   const sections: Book['sections'] = Array.from({ length: 586 }, (_, i) => ({
     id: 'station-' + i,

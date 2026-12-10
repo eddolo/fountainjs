@@ -326,9 +326,21 @@ function footnoteContent(editor: Editor, value: InsertFootnoteOptions['content']
 /** Inserts a persisted manual page break after the current top-level block. */
 export function insertPageBreak(editor: Editor): boolean {
   const type = editor.state.schema.nodes.page_break;
-  if (!type) return false;
-  try { return insertNode(editor, type.create()); }
-  catch { return false; }
+  if (!type || !editor.editable) return false;
+  try {
+    const rule = type.create(), { doc, selection } = editor.state;
+    if (selection.kind === 'text') {
+      const index = (selection.endPath[0] ?? doc.childCount - 1) + 1;
+      const following = doc.content[index];
+      const leaf = following && getTextLeaves(following)[0];
+      if (leaf) {
+        return editor.dispatch(editor.state.createTransaction()
+          .replace(index, index, [rule])
+          .setSelection(Selection.cursor([index + 1, ...leaf.path], 0)));
+      }
+    }
+    return insertNode(editor, rule);
+  } catch { return false; }
 }
 
 function insertFootnoteWithFactory(

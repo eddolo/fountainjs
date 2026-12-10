@@ -87,6 +87,7 @@ const previewStyles = `
   td, th { border: 1px solid #aaa; padding: .4em; }
   pre { white-space: pre-wrap; }
   a { color: #245947; }
+  hr[data-fountain-page-break] { display: none; }
   @media print {
     body { max-width: none; margin: 0; padding: 0; }
     nav, section { break-before: page; }
@@ -95,6 +96,14 @@ const previewStyles = `
     h1, h2, h3 { break-after: avoid; }
     img { max-height: 80vh; object-fit: contain; }
     figure, img, tr { break-inside: avoid; }
+    hr[data-fountain-page-break] {
+      display: block;
+      border: 0;
+      height: 0;
+      margin: 0;
+      page-break-after: always;
+      break-after: page;
+    }
   }
 `;
 

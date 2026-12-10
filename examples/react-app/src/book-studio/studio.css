@@ -356,6 +356,19 @@ button:disabled {
   outline: 1px solid #99b1a1;
   outline-offset: 4px;
 }
+.sheet .fountain-page-break {
+  border: 0;
+  border-top: 1px dashed #698477;
+  margin: 1.6em 0 1em;
+  min-height: 1.25em;
+}
+.sheet .fountain-page-break::after {
+  content: 'Page break';
+  display: block;
+  color: #496052;
+  font: 12px/1.5 'Segoe UI', sans-serif;
+  padding-top: 3px;
+}
 .preview {
   display: block;
   width: 100%;

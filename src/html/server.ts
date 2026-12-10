@@ -1,4 +1,5 @@
 import { readListLayout } from '../core/list-layout';
+import { splitStyleDeclarations } from './style-declarations';
 import { compile as compileSelector, selectAll } from 'css-select';
 import { parse as parseDocument, parseFragment, type ParserError } from 'parse5';
 import {
@@ -235,29 +236,6 @@ function utf8Length(value: string): number {
 
 function camelCaseDataName(name: string): string {
   return name.replace(/-([a-z])/g, (_match, letter: string) => letter.toUpperCase());
-}
-
-function splitStyleDeclarations(source: string): string[] {
-  const declarations: string[] = [];
-  let start = 0;
-  let quote = '';
-  let parentheses = 0;
-  for (let index = 0; index < source.length; index += 1) {
-    const character = source[index] ?? '';
-    if (quote) {
-      if (character === quote && source[index - 1] !== '\\') quote = '';
-      continue;
-    }
-    if (character === '"' || character === "'") { quote = character; continue; }
-    if (character === '(') { parentheses += 1; continue; }
-    if (character === ')') { parentheses = Math.max(0, parentheses - 1); continue; }
-    if (character === ';' && parentheses === 0) {
-      declarations.push(source.slice(start, index));
-      start = index + 1;
-    }
-  }
-  declarations.push(source.slice(start));
-  return declarations;
 }
 
 const STYLE_NAMES: Readonly<Record<string, string>> = Object.freeze({

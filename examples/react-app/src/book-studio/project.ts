@@ -1,7 +1,8 @@
 import { composeExtensions, HTMLAnchorExtension, Schema, StarterKit, type NodeJSON } from 'fountainjs-editor';
+import { PagesExtension } from 'fountainjs-editor/pages';
 import type { EPUBContents } from 'fountainjs-editor/epub';
 
-export const bookExtensions = [...StarterKit.extensions, HTMLAnchorExtension];
+export const bookExtensions = [...StarterKit.extensions, HTMLAnchorExtension, PagesExtension];
 export const bookKit = composeExtensions(bookExtensions);
 export const schema = new Schema(bookKit.schema);
 export interface BookSection {

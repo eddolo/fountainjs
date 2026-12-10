@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep explicit EPUB page breaks editable in Book Studio and retain them in the exported reading copy.
 - Open large collaboration checkpoints faster by skipping editor-only indexes on temporary validation copies.
 - Render shaded chart ranges on the exported DOCX plot while retaining the editable chart and embedded workbook.
 - Recover editable shaded ranges from DOCX files saved by LibreOffice Writer when the chart’s original extension metadata has been dropped.
