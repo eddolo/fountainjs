@@ -111,6 +111,66 @@ test('add a drawn signature and fill a native field without replacing the origin
   await expect(page.getByText('Equipment inventory', { exact: true })).toBeInViewport();
 });
 
+test('unlock a password-protected PDF, sign and reopen the encrypted copy', async ({ page }, info) => {
+  const inputFile = 'tests/fixtures/pdf-workspace-password.pdf';
+  const source = await readFile(inputFile);
+  const correctPassword = 'field-station';
+  await page.setViewportSize({ width: 1260, height: 920 });
+  await page.goto('pdf-workspace.html');
+  const picker = page.getByLabel('Choose PDF file');
+  const open = page.getByRole('button', { name: 'Open PDF', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Unlock PDF' });
+  const password = dialog.getByLabel('Password', { exact: true });
+  const field = page.getByRole('textbox', { name: /reviewer/i });
+  await picker.setInputFiles('tests/fixtures/pdf-workspace-agreement.pdf');
+  await expect(field).toHaveValue('Pending');
+
+  await picker.setInputFiles(inputFile);
+  await expect(password).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(open).toBeEnabled();
+  await expect(page.locator('.pdf-name')).toHaveText('pdf-workspace-agreement.pdf');
+
+  await picker.setInputFiles(inputFile);
+  await password.fill('incorrect');
+  await password.press('Enter');
+  await expect(dialog.getByText('The password was incorrect. Try again.')).toBeVisible();
+  await expect(password).toHaveValue('');
+  await password.fill(correctPassword);
+  await dialog.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.locator('.pdf-name')).toHaveText('pdf-workspace-password.pdf');
+  await expect(field).toHaveValue('Pending');
+  await field.fill('Jordan Rivera');
+  await page.getByRole('button', { name: 'Draw signature', exact: true }).click();
+  const first = page.locator('.pdfViewer .page').first();
+  const layer = first.locator('.annotationEditorLayer');
+  await expect(layer).toHaveClass(/inkEditing/);
+  const bounds = (await layer.boundingBox())!;
+  const move = (x: number, y: number) => page.mouse.move(bounds.x + x * bounds.width, bounds.y + y * bounds.height, { steps: 5 });
+  await move(.26, .76);
+  await page.mouse.down();
+  for (const [x, y] of [[.30, .68], [.31, .77], [.36, .70], [.39, .75], [.45, .73], [.51, .74]]) await move(x, y);
+  await page.mouse.up();
+  await page.getByRole('button', { name: 'Read', exact: true }).click();
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download PDF', exact: true }).click();
+  const output = info.outputPath('signed-password-protected.pdf');
+  await (await pending).saveAs(output);
+  const edited = await readFile(output);
+  expect(edited.length).toBeGreaterThan(source.length);
+  expect(edited.subarray(0, source.length)).toEqual(source);
+
+  await expect(open).toBeEnabled();
+  await picker.setInputFiles(output);
+  await expect(dialog.getByText('Enter the password for this PDF.')).toBeVisible();
+  await password.fill(correctPassword);
+  await password.press('Enter');
+  await expect(field).toHaveValue('Jordan Rivera');
+  await expect(first.locator('.inkAnnotation')).toHaveCount(1);
+  await page.screenshot({ path: info.outputPath('signed-pdf-reopened.png') });
+});
+
 test('fill a protected PDF when its permissions allow forms only', async ({ page }, info) => {
   const inputFile = 'tests/fixtures/pdf-workspace-fill-only.pdf';
   const source = await readFile(inputFile);

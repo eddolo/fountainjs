@@ -6,7 +6,7 @@ body:has(.pdf-workspace) { display: flex; flex-direction: column; height: 100dvh
 .workspace-heading h1 { font-size: 18px; margin: 0 8px 0 0; }
 .workspace-heading a { color: #345b48; }
 .pdf-name { flex: 1; min-width: 9rem; color: #4b5c51; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-:is(.workspace-heading, .pdf-tools, .pdf-empty) button {
+:is(.workspace-heading, .pdf-tools, .pdf-empty, .pdf-password) button {
   font: inherit;
   cursor: pointer;
   background: #fffefa;
@@ -17,7 +17,14 @@ body:has(.pdf-workspace) { display: flex; flex-direction: column; height: 100dvh
 }
 :is(.workspace-heading, .pdf-tools, .pdf-empty) button:is(:disabled, [aria-disabled=true]) { opacity: .55; cursor: default; }
 .pdf-tools button[aria-pressed=true] { background: #dfeade; border-color: #879e89; }
-.pdf-workspace .download-pdf, .pdf-empty > button { color: #fff; background: #224c3d; border-color: #224c3d; }
+.pdf-workspace :is(.download-pdf, .pdf-primary), .pdf-empty > button { color: #fff; background: #224c3d; border-color: #224c3d; }
+.pdf-password { width: min(22rem, calc(100% - 4rem)); padding: 20px; border: 1px solid #c1cbbf; border-radius: 8px; color: inherit; background: #fffefa; }
+.pdf-password::backdrop { background: rgb(25 44 33 / 45%); }
+.pdf-password h2 { margin: 0; font-size: 20px; }
+.pdf-password p { margin: 6px 0 14px; }
+.pdf-password label { display: grid; gap: 4px; }
+.pdf-password input { min-width: 0; padding: 6px 8px; font: inherit; border: 1px solid #879e89; border-radius: 4px; }
+.pdf-password-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .pdf-tools { padding-block: 4px 8px; }
 .pdf-tools fieldset { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin: 0; padding: 0; border: 0; }
 .pdf-tools legend { font-size: 12px; color: #4b5c51; }

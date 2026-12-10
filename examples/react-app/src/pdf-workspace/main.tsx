@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  AnnotationEditorParamsType, AnnotationEditorType, AnnotationMode, getDocument, GlobalWorkerOptions, PermissionFlag,
+  AnnotationEditorParamsType, AnnotationEditorType, AnnotationMode, getDocument, GlobalWorkerOptions, PasswordResponses, PermissionFlag,
   type PDFDocumentProxy, type AnnotationEditorUIManager,
 } from 'pdfjs-dist';
 import { EventBus, PDFLinkService, PDFViewer } from 'pdfjs-dist/web/pdf_viewer.mjs';
@@ -44,6 +44,8 @@ function hasUnsavedChanges(opened: OpenPDF, annotations: AnnotationEditorUIManag
 function Workspace() {
   const container = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const passwordDialog = useRef<HTMLDialogElement>(null);
+  const passwordRequest = useRef<(password: string | null) => void>(null);
   const controller = useRef<{ viewer: PDFViewer; events: EventBus; signal: AbortSignal; annotations?: AnnotationEditorUIManager }>(null);
   const loading = useRef(false);
   const savedHash = useRef('');
@@ -52,6 +54,7 @@ function Workspace() {
   const [saving, setSaving] = useState(false);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
+  const [passwordIncorrect, setPasswordIncorrect] = useState(false);
   const [notice, setNotice] = useState('');
   const [tool, setTool] = useState<Tool>('Read');
   const [history, setHistory] = useState(emptyHistory);
@@ -151,6 +154,7 @@ function Workspace() {
     setNotice('');
     setFileBusy(true);
     let task: ReturnType<typeof getDocument> | undefined;
+    let cancelled = false;
     try {
       const file = await source;
       if (!isPDFName(file.name) || file.size > pdfFileLimit) throw Error(pdfFileLimitMessage);
@@ -161,6 +165,14 @@ function Workspace() {
         wasmUrl: pdfAssets + 'wasm/',
         iccUrl: pdfAssets + 'iccs/',
       });
+      task.onPassword = (update: (password: string | Error) => void, reason: number) => {
+        passwordRequest.current = password => {
+          cancelled = password === null;
+          update(password ?? new Error('PDF opening canceled.'));
+        };
+        setPasswordIncorrect(reason === PasswordResponses.INCORRECT_PASSWORD);
+        passwordDialog.current?.showModal();
+      };
       const pdf = await task.promise;
       const [signatures, permissions] = await Promise.all([pdf.getSignatures(), pdf.getPermissions()]);
       let access: OpenPDF['access'] = 'annotate';
@@ -186,11 +198,20 @@ function Workspace() {
       setOpened({ file, pdf, access, accessMessage });
     } catch (failure) {
       await task?.destroy();
-      setError(errorText(failure));
+      if (!cancelled) setError(errorText(failure));
     } finally {
       loading.current = false;
       setFileBusy(false);
     }
+  }
+
+  function answerPassword(password: string | null) {
+    const answer = passwordRequest.current;
+    passwordRequest.current = null;
+    const dialog = passwordDialog.current;
+    dialog?.querySelector('form')?.reset();
+    dialog?.close();
+    answer?.(password);
   }
 
   useEffect(() => {
@@ -296,6 +317,24 @@ function Workspace() {
         {saving ? 'Saving…' : opened.access === 'read-only' ? 'Download original' : 'Download PDF'}
       </button>}
     </header>
+    <dialog ref={passwordDialog} className="pdf-password" aria-labelledby="pdf-password-title"
+      aria-describedby="pdf-password-message" onCancel={event => { event.preventDefault(); answerPassword(null); }}>
+      <form onSubmit={event => {
+        event.preventDefault();
+        const password = new FormData(event.currentTarget).get('password');
+        if (typeof password === 'string' && password) answerPassword(password);
+      }}>
+        <h2 id="pdf-password-title">Unlock PDF</h2>
+        <p id="pdf-password-message" aria-live="polite">
+          {passwordIncorrect ? 'The password was incorrect. Try again.' : 'Enter the password for this PDF.'}
+        </p>
+        <label>Password <input name="password" type="password" required autoFocus autoComplete="off" /></label>
+        <div className="pdf-password-actions">
+          <button type="button" onClick={() => answerPassword(null)}>Cancel</button>
+          <button type="submit" className="pdf-primary">Unlock</button>
+        </div>
+      </form>
+    </dialog>
     {opened && <div className="pdf-tools" aria-label="PDF tools">
       {opened.access === 'annotate' && <fieldset disabled={unavailable}>
         <legend>Editing tools</legend>
