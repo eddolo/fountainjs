@@ -154,6 +154,7 @@ function Workspace({ session, open, updateTab, close }: {
     };
   }, [active.id, book.title, outlineOpen]);
   const [mode, setMode] = useState<'write' | 'pages' | 'preview'>('write');
+  const [showPages, setShowPages] = useState(false);
   const [status, setStatus] = useState<SaveStatus>(session.draft.revision ? 'saved' : 'saving');
   const [notice, setNotice] = useState(session.error ?? '');
   const [library, setLibrary] = useState<Draft[] | null>(null);
@@ -643,48 +644,56 @@ function Workspace({ session, open, updateTab, close }: {
                 Book preview
               </button>
             </div>
+            {mode === 'write' && <button aria-pressed={showPages} onClick={() => setShowPages(open => !open)}>Show pages</button>}
           </div>
           {mode === 'preview' && (
             <p className="preview-note">Text flows to fit the window. Open Page layout to see the printed pages.</p>
           )}
           {mode === 'write' ? (
-            <article className="sheet" lang={active.language || book.language || undefined} dir={active.direction}>
-              <div className="section-kind" lang="en" dir="ltr">
-                {active.titlePage ? 'Title page' : active.kind === 'chapter' ? 'Chapter ' + (position + 1) : 'Front matter'}
-              </div>
-              {!usesBodyHeading(active) && (
-                <input
-                  className="chapter-title"
-                  aria-label="Section title"
-                  value={active.title}
-                  maxLength={512}
-                  onChange={(e) =>
-                    change({
-                      ...book,
-                      sections: book.sections.map((s) =>
-                        s.id === active.id ? { ...s, title: e.target.value } : s
-                      ),
-                    })
-                  }
-                />
-              )}
-              {editor && (
-                <FountainComposer
-                  key={active.id}
-                  ref={composer}
-                  editor={editor}
-                  ariaLabel="Manuscript text"
-                  placeholder="Start writing…"
-                  toolbarProps={{
-                    lang: 'en',
-                    dir: 'ltr',
-                    groups: ['history', 'block-types', 'marks', 'alignment', 'insert', 'table'],
-                    extraActions: <FountainToolbarButton actionId="insert-page-break" label="Insert page break"
-                      title="Insert a page break after this block" onAction={() => insertPageBreak(editor)} />,
-                  }}
-                />
-              )}
-            </article>
+            <div className="writing-layout" data-pages={showPages}>
+              <article className="sheet" lang={active.language || book.language || undefined} dir={active.direction}>
+                <div className="section-kind" lang="en" dir="ltr">
+                  {active.titlePage ? 'Title page' : active.kind === 'chapter' ? 'Chapter ' + (position + 1) : 'Front matter'}
+                </div>
+                {!usesBodyHeading(active) && (
+                  <input
+                    className="chapter-title"
+                    aria-label="Section title"
+                    value={active.title}
+                    maxLength={512}
+                    onChange={(e) =>
+                      change({
+                        ...book,
+                        sections: book.sections.map((s) =>
+                          s.id === active.id ? { ...s, title: e.target.value } : s
+                        ),
+                      })
+                    }
+                  />
+                )}
+                {editor && (
+                  <FountainComposer
+                    key={active.id}
+                    ref={composer}
+                    editor={editor}
+                    ariaLabel="Manuscript text"
+                    placeholder="Start writing…"
+                    toolbarProps={{
+                      lang: 'en',
+                      dir: 'ltr',
+                      groups: ['history', 'block-types', 'marks', 'alignment', 'insert', 'table'],
+                      extraActions: <FountainToolbarButton actionId="insert-page-break" label="Insert page break"
+                        title="Insert a page break after this block" onAction={() => insertPageBreak(editor)} />,
+                    }}
+                  />
+                )}
+              </article>
+              {showPages && <aside className="writing-pages" aria-label="Live page preview">
+                <Suspense fallback={<p className="preview-note" role="status">Opening page layout…</p>}>
+                  <BookPageLayout live book={book} activeSection={active.id} changeSize={printSize => change({ ...current.current, printSize })} />
+                </Suspense>
+              </aside>}
+            </div>
           ) : mode === 'pages' ? (
             <Suspense fallback={<p className="preview-note" role="status">Opening page layout…</p>}>
               <BookPageLayout book={book} activeSection={active.id} changeSize={printSize => change({ ...current.current, printSize })} />

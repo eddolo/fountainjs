@@ -75,23 +75,37 @@ async function waitForImages(root: HTMLElement, signal: AbortSignal) {
   }
 }
 
-export function BookPageLayout({ book, activeSection, changeSize }: { book: Book; activeSection: string; changeSize: (size: BookPaper) => void }) {
+export function BookPageLayout({ book, activeSection, changeSize, live = false }: {
+  book: Book; activeSection: string; changeSize: (size: BookPaper) => void; live?: boolean;
+}) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [owner, setOwner] = useState<Document>();
   const [zoom, setZoom] = useState('page');
+  const [settledBook, setSettledBook] = useState(book);
+  const lastJump = useRef<{ owner: Document; section: string } | undefined>(undefined);
   const [result, setResult] = useState<{ book: Book; owner: Document; pages: number; notice: string; canPrint: boolean }>();
+  const layoutBook = live ? settledBook : book;
   const size = book.printSize ?? 'a4';
-  const current = result?.book === book && result.owner === owner ? result : undefined;
+  const shown = result?.owner === owner ? result : undefined;
+  const current = shown?.book === book ? shown : undefined;
+  useEffect(() => {
+    if (!live || book === settledBook) return;
+    const timer = setTimeout(() => setSettledBook(book), 350);
+    return () => clearTimeout(timer);
+  }, [book, live, settledBook]);
   useEffect(() => {
     if (owner) owner.documentElement.dataset.bookZoom = zoom;
   }, [owner, zoom]);
   useEffect(() => {
-    if (!current?.pages) return;
-    const win = current.owner.defaultView;
-    const start = current.owner.querySelector(`[data-fountain-page] [data-book-print-section="${CSS.escape(activeSection)}"]`);
+    if (!shown?.pages || (live && lastJump.current?.owner === shown.owner && lastJump.current.section === activeSection)) return;
+    const win = shown.owner.defaultView;
+    const start = shown.owner.querySelector(`[data-fountain-page] [data-book-print-section="${CSS.escape(activeSection)}"]`);
     const sheet = start?.closest('[data-fountain-page]');
-    if (win && sheet) win.scrollTo({ top: win.scrollY + sheet.getBoundingClientRect().top - 8 });
-  }, [current, activeSection]);
+    if (win && sheet) {
+      win.scrollTo({ top: win.scrollY + sheet.getBoundingClientRect().top - 8 });
+      lastJump.current = { owner: shown.owner, section: activeSection };
+    }
+  }, [shown, activeSection, live]);
 
   useEffect(() => {
     const source = owner?.getElementById('book-page-measure');
@@ -100,9 +114,9 @@ export function BookPageLayout({ book, activeSection, changeSize }: { book: Book
     if (!owner || !source || !target || !iframe) return;
     const controller = new AbortController();
     const { signal } = controller;
-    const geometry = createPageGeometry({ size: bookPaper[size], margins: 22, unitsPerMillimetre });
+    const geometry = createPageGeometry({ size: bookPaper[layoutBook.printSize ?? 'a4'], margins: 22, unitsPerMillimetre });
     const width = geometry.size.width - geometry.margins.left - geometry.margins.right;
-    owner.documentElement.lang = book.language;
+    owner.documentElement.lang = layoutBook.language;
     owner.body.style.setProperty('--book-image-height', `${geometry.bodyHeight - 44}px`);
     owner.body.style.setProperty('--book-title-image-height', `${geometry.bodyHeight * .56}px`);
     source.style.width = `${width}px`;
@@ -118,7 +132,7 @@ export function BookPageLayout({ book, activeSection, changeSize }: { book: Book
 
     void (async () => {
       try {
-        const { document, flow } = bookPrintFlow(book);
+        const { document, flow } = bookPrintFlow(layoutBook);
         const editor = new Editor(EditorState.create({ schema, doc: document }), undefined, false);
         let view: EditorView | undefined;
         let rendered: HTMLElement;
@@ -149,15 +163,22 @@ export function BookPageLayout({ book, activeSection, changeSize }: { book: Book
           image.replaceWith(fallback);
         }
         const layout = layoutDOMPages(rendered, document, geometry, { omitTrailingCaret: true });
+        const win = owner.defaultView;
+        const priorScroll = win?.scrollY ?? 0;
         const preview = renderDOMPagePreview(rendered, target, geometry, layout, { ariaLabel: 'Printed book pages' });
+        if (live && priorScroll) win?.scrollTo({ top: priorScroll });
         const incomplete = preview.pages.some(page => page.dataset.fountainPageOverflow === 'true') || layout.measurement.warnings.length > 0;
         const notice = incomplete
           ? 'Some content could not fit on the selected paper. Choose a larger size or revise the affected content before printing.'
           : unavailable.length ? 'Unavailable images are shown with their alternative text.' : '';
-        setResult({ book, owner, pages: preview.pages.length, notice, canPrint: !incomplete });
+        setResult({ book: layoutBook, owner, pages: preview.pages.length, notice, canPrint: !incomplete });
       } catch (error) {
-        if (!signal.aborted) setResult({ book, owner, pages: 0, canPrint: false,
-          notice: error instanceof Error ? error.message : 'Could not lay out this manuscript.' });
+        if (!signal.aborted) {
+          target.replaceChildren();
+          lastJump.current = undefined;
+          setResult({ book: layoutBook, owner, pages: 0, canPrint: false,
+            notice: error instanceof Error ? error.message : 'Could not lay out this manuscript.' });
+        }
       } finally {
         if (!signal.aborted) source.replaceChildren();
       }
@@ -166,9 +187,8 @@ export function BookPageLayout({ book, activeSection, changeSize }: { book: Book
       controller.abort();
       resize.disconnect();
       source.replaceChildren();
-      target.replaceChildren();
     };
-  }, [book, owner, size]);
+  }, [layoutBook, owner, live]);
 
   return <>
     <div className="print-layout-controls">
@@ -183,7 +203,7 @@ export function BookPageLayout({ book, activeSection, changeSize }: { book: Book
     </div>
     <p className="preview-note" role="status">{current
       ? [current.pages ? `${current.pages} ${current.pages === 1 ? 'page' : 'pages'} · ${bookPaper[size].label}` : '', current.notice].filter(Boolean).join('. ')
-      : 'Laying out pages…'}</p>
+      : shown?.pages ? 'Updating pages…' : 'Laying out pages…'}</p>
     <iframe ref={frame} className="preview" title="Manuscript page layout" sandbox="allow-same-origin allow-modals"
       srcDoc={previewDocument} onLoad={event => setOwner(event.currentTarget.contentDocument ?? undefined)} />
   </>;

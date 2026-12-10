@@ -703,6 +703,75 @@ test('carry the cover from authoring through project and EPUB reopening', async 
   }
 });
 
+test('keeps printed pages open while writing and refreshes them through undo', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1600, height: 960 });
+  await page.goto('book-studio.html');
+  const draft: Book = {
+    format: 'fountain-book', version: 1, id: 'live-pages', title: 'Editing the field guide', author: 'Field team',
+    language: 'en', description: '', printSize: 'a5',
+    sections: [{ id: 'field-guide', kind: 'chapter', title: 'Field notes', body: { type: 'doc', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'One finding.' }] },
+      { type: 'page_break' },
+      { type: 'paragraph', content: [{ type: 'text', text: 'The next printed page.' }] },
+    ] } }],
+  };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'field-guide.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(draft)),
+  });
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const first = writer.getByText('One finding.', { exact: true });
+  await expect(first).toBeVisible();
+  const toggle = page.getByRole('button', { name: 'Show pages', exact: true });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  const panel = page.getByRole('complementary', { name: 'Live page preview' });
+  const frame = panel.frameLocator('iframe[title="Manuscript page layout"]');
+  const sheet = frame.locator('[data-fountain-page]').filter({ hasText: 'One finding.' });
+  const next = frame.locator('[data-fountain-page]').filter({ hasText: 'The next printed page.' });
+  const print = panel.getByRole('button', { name: 'Print / Save PDF', exact: true });
+  await expect(print).toBeEnabled();
+  await expect(sheet).toHaveAttribute('data-fountain-page', '3');
+  await expect(next).toHaveAttribute('data-fountain-page', '4');
+  expect((await panel.boundingBox())!.x).toBeGreaterThan((await writer.boundingBox())!.x);
+
+  await first.click();
+  await page.keyboard.press('End');
+  await Promise.all([
+    expect(print).toBeDisabled(),
+    page.keyboard.insertText(' A second finding.'),
+  ]);
+  await expect(sheet.locator('p').filter({ hasText: 'One finding.' })).toHaveText('One finding.');
+  await expect(sheet.getByText('One finding. A second finding.', { exact: true })).toBeVisible();
+  await expect(print).toBeEnabled();
+  await expect(writer).toBeFocused();
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(writer.getByText('One finding.', { exact: true })).toBeVisible();
+  await expect(sheet.getByText('One finding.', { exact: true })).toBeVisible();
+  await expect(next).toHaveAttribute('data-fountain-page', '4');
+  await expect(print).toBeEnabled();
+  await page.screenshot({ path: info.outputPath('writer-with-live-pages.png') });
+
+  const pageSize = await sheet.evaluate(element => {
+    const style = (element as HTMLElement).style;
+    return [style.inlineSize, style.blockSize];
+  });
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const full = page.frameLocator('iframe[title="Manuscript page layout"]').locator('[data-fountain-page="3"]');
+  await expect(full.getByText('One finding.', { exact: true })).toBeVisible();
+  expect(await full.evaluate(element => {
+    const style = (element as HTMLElement).style;
+    return [style.inlineSize, style.blockSize];
+  })).toEqual(pageSize);
+  await page.getByRole('button', { name: 'Write', exact: true }).click();
+  await expect(panel).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect((await panel.boundingBox())!.y).toBeGreaterThan((await writer.boundingBox())!.y);
+  await toggle.click();
+  await expect(panel).toHaveCount(0);
+  await expect(first).toBeVisible();
+});
+
 test('page layout previews full sheets and prints the same illustration, cover and page breaks', async ({ page, context, browserName }, info) => {
   await page.goto('book-studio.html');
   const illustration = await page.evaluate(() => {

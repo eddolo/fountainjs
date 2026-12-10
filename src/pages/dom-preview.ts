@@ -4,7 +4,6 @@ import type { PagePresentationPage, ProjectedPageTemplate } from './presentation
 import type {
   DOMPageContentPlacement,
   DOMPageFootnoteFragmentSource,
-  DOMPageFragmentSource,
   DOMPageLayoutSnapshot,
 } from './dom';
 
@@ -49,12 +48,10 @@ function finitePositive(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }
 
-function renderedTopLevel(root: HTMLElement, path: readonly number[]): HTMLElement | null {
-  if (path.length < 1) return null;
-  const key = String(path[0]);
-  return Array.from(root.children).find((element) => (
-    (element as HTMLElement).dataset.fountainPath === key
-  )) as HTMLElement | undefined ?? null;
+type RenderedBlocks = ReadonlyMap<string, HTMLElement>;
+
+function renderedTopLevel(blocks: RenderedBlocks, path: readonly number[]): HTMLElement | undefined {
+  return path.length ? blocks.get(String(path[0])) : undefined;
 }
 
 function elementsIncluding(root: HTMLElement): readonly HTMLElement[] {
@@ -276,9 +273,9 @@ function structuralClone(
 }
 
 function clonedPlacement(
-  sourceRoot: HTMLElement,
+  blocks: RenderedBlocks,
   placement: DOMPageContentPlacement,
-  allSources: readonly DOMPageFragmentSource[],
+  fragmentCounts: ReadonlyMap<string, number>,
   pageNumber: number,
   cloneIndex: number,
   references: PreviewReferences,
@@ -286,15 +283,15 @@ function clonedPlacement(
 ): HTMLElement | null {
   const first = placement.sources[0];
   if (!first || first.kind === 'manual-break') return null;
-  const source = renderedTopLevel(sourceRoot, first.sourcePath);
+  const source = renderedTopLevel(blocks, first.sourcePath);
   if (!source) throw new Error(`No rendered source exists for page placement ${placement.itemId}.`);
   const rendered = renderPlacement?.(Object.freeze({
-    document: sourceRoot.ownerDocument,
+    document: source.ownerDocument,
     pageNumber,
     placement,
     source,
   }));
-  if (rendered !== undefined && (rendered.nodeType !== 1 || rendered.ownerDocument !== sourceRoot.ownerDocument)) {
+  if (rendered !== undefined && (rendered.nodeType !== 1 || rendered.ownerDocument !== source.ownerDocument)) {
     throw new TypeError('renderPlacement must return a source-document HTMLElement.');
   }
   const clone = prepareClone((rendered ?? source).cloneNode(true) as HTMLElement, pageNumber, cloneIndex, references);
@@ -303,11 +300,10 @@ function clonedPlacement(
   if (first.kind === 'list-item' || first.kind === 'block-child' || first.kind === 'table-row-group') {
     return structuralClone(clone, placement);
   }
-  const itemSources = allSources.filter((candidate) => candidate.itemId === placement.itemId);
-  const complete = placement.fragmentFrom === 0 && placement.fragmentTo === itemSources.length;
+  const complete = placement.fragmentFrom === 0 && placement.fragmentTo === fragmentCounts.get(placement.itemId);
   if (!['text-line', 'custom'].includes(first.kind) || complete) return clone;
 
-  const clip = sourceRoot.ownerDocument.createElement('div');
+  const clip = source.ownerDocument.createElement('div');
   clip.className = 'fountain-page-preview__clip';
   clip.dataset.fountainPageItem = placement.itemId;
   clip.style.display = 'flow-root';
@@ -320,14 +316,14 @@ function clonedPlacement(
 }
 
 function clonedTemplate(
-  sourceRoot: HTMLElement,
+  blocks: RenderedBlocks,
   template: ProjectedPageTemplate | undefined,
   pageNumber: number,
   cloneIndex: number,
   references: PreviewReferences,
 ): HTMLElement | null {
   if (!template) return null;
-  const source = renderedTopLevel(sourceRoot, template.sourcePath);
+  const source = renderedTopLevel(blocks, template.sourcePath);
   if (!source) throw new Error(`No rendered source exists for the ${template.kind} ${template.variant} template.`);
   const clone = prepareClone(source.cloneNode(true) as HTMLElement, pageNumber, cloneIndex, references);
   clone.classList.remove(`fountain-page-${template.kind}`);
@@ -374,7 +370,7 @@ function footnoteDestinationPages(
 }
 
 function appendFootnotes(
-  sourceRoot: HTMLElement,
+  blocks: RenderedBlocks,
   page: PagePresentationPage,
   target: HTMLElement,
   cloneIndex: () => number,
@@ -382,11 +378,11 @@ function appendFootnotes(
   references: PreviewReferences,
 ): void {
   if (!page.footnotes.length) return;
-  const footnotes = sourceRoot.ownerDocument.createElement('section');
+  const footnotes = target.ownerDocument.createElement('section');
   footnotes.className = 'fountain-page-preview__footnotes';
   footnotes.setAttribute('aria-label', `Footnotes for page ${page.number}`);
   page.footnotes.forEach((footnote) => {
-    const source = renderedTopLevel(sourceRoot, footnote.sourcePath);
+    const source = renderedTopLevel(blocks, footnote.sourcePath);
     if (!source) throw new Error(`No rendered source exists for footnote ${footnote.id}.`);
     const sourceClone = source.cloneNode(true) as HTMLElement;
     const complete = footnote.fragmentFrom === undefined
@@ -411,7 +407,7 @@ function appendFootnotes(
       footnotes.appendChild(clone);
       return;
     }
-    const clip = sourceRoot.ownerDocument.createElement('div');
+    const clip = target.ownerDocument.createElement('div');
     clip.className = 'fountain-page-preview__footnote-clip';
     clip.dataset.fountainPageFootnote = footnote.id;
     clip.dataset.fountainFootnoteContinuedBefore = String(Boolean(footnote.continuedBefore));
@@ -501,6 +497,16 @@ export function renderDOMPagePreview(
   const owner = target.ownerDocument;
   const fragment = owner.createDocumentFragment();
   const pages: HTMLElement[] = [];
+  const blocks = new Map<string, HTMLElement>();
+  for (const child of sourceRoot.children) {
+    const element = child as HTMLElement;
+    const path = element.dataset.fountainPath;
+    if (path !== undefined && !blocks.has(path)) blocks.set(path, element);
+  }
+  const fragmentCounts = new Map<string, number>();
+  for (const { itemId } of snapshot.measurement.fragmentSources) {
+    fragmentCounts.set(itemId, (fragmentCounts.get(itemId) ?? 0) + 1);
+  }
   const printPageName = options.includePrintStyles === false ? undefined : physicalPageName(geometry);
   const footnoteDestinations = footnoteDestinationPages(snapshot.presentation.pages);
   const references = new PreviewReferences();
@@ -521,7 +527,7 @@ export function renderDOMPagePreview(
     if (printPageName) sheet.style.setProperty('page', printPageName);
 
     const header = pageRegion(owner, 'fountain-page-preview__header', geometry.headerHeight);
-    const projectedHeader = clonedTemplate(sourceRoot, presentation.header, presentation.number, ++cloneCount, references);
+    const projectedHeader = clonedTemplate(blocks, presentation.header, presentation.number, ++cloneCount, references);
     if (projectedHeader) header.appendChild(projectedHeader);
     sheet.appendChild(header);
 
@@ -530,9 +536,9 @@ export function renderDOMPagePreview(
     content.className = 'fountain-page-preview__content';
     contentPage.placements.forEach((placement) => {
       const clone = clonedPlacement(
-        sourceRoot,
+        blocks,
         placement,
-        snapshot.measurement.fragmentSources,
+        fragmentCounts,
         presentation.number,
         ++cloneCount,
         references,
@@ -542,7 +548,7 @@ export function renderDOMPagePreview(
     });
     body.appendChild(content);
     appendFootnotes(
-      sourceRoot,
+      blocks,
       presentation,
       body,
       () => ++cloneCount,
@@ -552,7 +558,7 @@ export function renderDOMPagePreview(
     sheet.appendChild(body);
 
     const footer = pageRegion(owner, 'fountain-page-preview__footer', geometry.footerHeight);
-    const projectedFooter = clonedTemplate(sourceRoot, presentation.footer, presentation.number, ++cloneCount, references);
+    const projectedFooter = clonedTemplate(blocks, presentation.footer, presentation.number, ++cloneCount, references);
     if (projectedFooter) footer.appendChild(projectedFooter);
     sheet.appendChild(footer);
     if (presentation.usedHeight > presentation.availableHeight) sheet.dataset.fountainPageOverflow = 'true';
