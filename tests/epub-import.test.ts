@@ -3,9 +3,47 @@ import { describe, expect, it } from 'vitest';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { createLabContext, labImages, labSchema, detectLabFormat, exportLab, importLab } from '../examples/react-app/src/conversion-lab';
 import { exportEPUB, importEPUB, readEPUBContents } from 'fountainjs-editor/epub';
-import { chartAlt, firstChapter, imagePath, makeEPUB, nativeMath, secondChapter } from './fixtures/epub-fixture';
+import { chartAlt, firstChapter, imagePath, legacyContentsPath, legacyNCXSource, makeEPUB, makeLegacyEPUB, nativeMath, secondChapter } from './fixtures/epub-fixture';
 
 describe('reflowable EPUB import', () => {
+  it('upgrades the nested NCX contents of a legacy book to working EPUB 3 links', () => {
+    const context = createLabContext({ epubNavigation: true });
+    const original = importEPUB(makeLegacyEPUB(), context.schema);
+    const contents = readEPUBContents(original.document)!;
+    expect(contents.entries).toEqual([
+      { label: 'Field observations', target: expect.stringMatching(/^epub-bookmark-/u), children: [
+        { label: 'Readings & trend', target: expect.stringMatching(/^epub-bookmark-/u), children: [] },
+      ] },
+      { label: 'Field procedure', target: expect.stringMatching(/^epub-bookmark-/u), children: [] },
+    ]);
+    expect(original.issues.map(issue => issue.code)).not.toContain('epub-contents-omitted');
+    const exported = exportEPUB(original.document, original.metadata);
+    const files = unzipSync(exported.bytes);
+    const nav = strFromU8(files['EPUB/nav.xhtml']!);
+    expect(nav).toContain('Readings &amp; trend');
+    expect(nav).toContain(`chapter-2.xhtml#${contents.entries[1].target}`);
+    expect(strFromU8(files['EPUB/chapter-2.xhtml']!)).toContain(`id="${contents.entries[1].target}"`);
+    expect(readEPUBContents(importEPUB(exported.bytes, context.schema).document)).toEqual(contents);
+  });
+
+  it('prefers the modern navigation document when the package also includes an NCX', () => {
+    const context = createLabContext({ epubNavigation: true });
+    const result = importEPUB(makeLegacyEPUB({ modern: true, ncx: '<invalid' }), context.schema);
+    expect(readEPUBContents(result.document)?.entries.map(entry => entry.label)).toEqual(['Observations', 'Sampling method']);
+    expect(result.issues.map(issue => issue.code)).not.toContain('epub-contents-omitted');
+  });
+
+  it('reports unresolved destinations and ignores unsupported declarations without losing chapters', () => {
+    const context = createLabContext({ epubNavigation: true });
+    const missing = importEPUB(makeLegacyEPUB({ ncx: legacyNCXSource.replace('#pr%6Fcedure', '#missing') }), context.schema);
+    expect(readEPUBContents(missing.document)?.entries[1]).toEqual({ label: 'Field procedure', children: [] });
+    expect(missing.issues).toContainEqual(expect.objectContaining({ code: 'epub-contents-target-omitted', sourcePart: legacyContentsPath }));
+    const unsupported = importEPUB(makeLegacyEPUB({ ncx: legacyNCXSource.replace('www.daisy.org', 'example.invalid') }), context.schema);
+    expect(readEPUBContents(unsupported.document)).toBeUndefined();
+    expect(unsupported.issues).toContainEqual(expect.objectContaining({ code: 'epub-contents-omitted', sourcePart: legacyContentsPath }));
+    expect(unsupported.chapters).toEqual([firstChapter, secondChapter]);
+  });
+
   it('retains explicit page boundaries alongside visible thematic rules on import and export', () => {
     const file = makeEPUB({ extraMarkup: `<p>Before the break.</p>
       <hr style="page-break-before:always;display:none;" />

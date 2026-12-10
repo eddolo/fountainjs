@@ -1,5 +1,5 @@
 import { crc32, deflateSync } from 'node:zlib';
-import { strToU8, zipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 
 export const chartAlt = 'Five bars showing rising creek discharge';
 export const imagePath = 'OEBPS/Images/discharge chart.png';
@@ -89,4 +89,44 @@ export function makeEPUB({
     'OEBPS/nav.xhtml': xhtml('Contents', contents),
     ...(encrypted ? { 'META-INF/encryption.xml': strToU8('<encryption/>') } : {}),
   });
+}
+
+export const legacyContentsPath = 'OEBPS/Navigation/index.ncx';
+export const legacyNCXSource = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE ncx PUBLIC "-//NISO//DTD ncx 2005-1//EN" "http://www.daisy.org/z3986/2005/ncx-2005-1.dtd">
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
+  <head><meta name="dtb:uid" content="urn:uuid:287bd87d-bee3-4d7f-9766-f91728d73cca"/>
+  <meta name="dtb:depth" content="2"/><meta name="dtb:totalPageCount" content="0"/><meta name="dtb:maxPageNumber" content="0"/></head>
+  <docTitle><text>Creek discharge field report</text></docTitle>
+  <navMap>
+    <navPoint id="observations" playOrder="1"><navLabel><text>Field observations</text></navLabel>
+      <content src="../Text/observations.xhtml#observations"/>
+      <navPoint id="readings" playOrder="2"><navLabel><text>Readings &amp; trend</text></navLabel>
+        <content src="../Text/observations.xhtml#readings"/></navPoint>
+    </navPoint>
+    <navPoint id="method" playOrder="3"><navLabel><text>Field procedure</text></navLabel>
+      <content src="../Text/method.xhtml#pr%6Fcedure"/></navPoint>
+  </navMap>
+</ncx>`;
+
+export function makeLegacyEPUB({ ncx = legacyNCXSource, modern = false }: { ncx?: string; modern?: boolean } = {}) {
+  const { mimetype, ...files } = unzipSync(makeEPUB({ extraMarkup: '<h2 id="readings">Readings and trend</h2><p>Review these readings.</p>' }));
+  let opf = strFromU8(files['OEBPS/book.opf']!)
+    .replace('</manifest>', '<item id="legacy-contents" href="Navigation/index.ncx" media-type="application/x-dtbncx+xml"/></manifest>')
+    .replace('<spine>', '<spine toc="legacy-contents">')
+    .replace('</metadata>', '<dc:creator>Field team</dc:creator></metadata>');
+  files[firstChapter] = strToU8(strFromU8(files[firstChapter]!).replace('<h1>', '<h1 id="observations">'));
+  if (!modern) {
+    delete files['OEBPS/nav.xhtml'];
+    opf = opf.replace('version="3.0"', 'version="2.0"').replace(/<item id="nav"[^>]+\/>/u, '')
+      .replace(/<meta property="dcterms:modified">[^<]*<\/meta>/u, '');
+    for (const path of [firstChapter, secondChapter]) {
+      files[path] = strToU8(strFromU8(files[path]!).replace('<!DOCTYPE html>',
+        '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">')
+        .replace(/<figure>([\s\S]*?)<figcaption>([^<]*)<\/figcaption><\/figure>/u, '<p>$1</p><p>$2</p>'));
+    }
+  }
+  files['OEBPS/book.opf'] = strToU8(opf);
+  files[legacyContentsPath] = strToU8(ncx);
+  return zipSync({ mimetype: [mimetype!, { level: 0 }], ...files });
 }

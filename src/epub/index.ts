@@ -12,7 +12,7 @@ import { CONTAINER, DC, MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_CHAPTER_BYTE
 import { MATHML, mathAttribute, readMathML } from '../mathml/presentation';
 import { collectEPUBNavigation } from './navigation';
 import { chapterNode } from './chapter';
-import { bindEPUBContents, readSourceContents } from './contents';
+import { bindEPUBContents, readNCXContents, readSourceContents } from './contents';
 
 export { exportEPUB, type EPUBExportOptions, type EPUBExportResult } from './export';
 export { EPUBChapterExtension } from './chapter';
@@ -120,11 +120,14 @@ function openArchive(input: ArrayBuffer | Uint8Array) {
   return { read, get: (name: string) => cached.get(name) };
 }
 
-function xmlPart(value: Uint8Array | undefined): XMLElement {
+function xmlPart(value: Uint8Array | undefined, legacyNCX = false): XMLElement {
   if (!value) throw new Error('EPUB package metadata is missing.');
   if (value.length > MAX_CHAPTER_BYTES) throw new RangeError('EPUB package metadata exceeds 1 MiB.');
   try {
-    const source = decoder.decode(value);
+    const text = decoder.decode(value);
+    // The standard NCX declaration is optional and inert. Strip it without
+    // resolving the DTD; arbitrary declarations remain disallowed.
+    const source = legacyNCX ? text.replace(/^\s*(?:<\?xml[^?]*\?>\s*)?(?:<!--(?:(?!-->)[\s\S])*-->\s*)*<!DOCTYPE\s+ncx\s+(?:PUBLIC\s+("|')-\/\/NISO\/\/DTD ncx 2005-1\/\/EN\1\s+|SYSTEM\s+)("|')https?:\/\/www\.daisy\.org\/z3986\/2005\/ncx-2005-1\.dtd\2\s*>/u, '') : text;
     if (/<!DOCTYPE|<!ENTITY/i.test(source)) throw new Error('XML declarations are disallowed.');
     return parseDOCXXML(source, { maxXmlNodes: 10_000, maxXmlDepth: 64 });
   } catch {
@@ -363,14 +366,23 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
   }
   const readBody = (chapter: string) => chapterBody(decoder.decode(archive.get(chapter)!));
   const supportsNavigation = schema.nodes.html_anchor && schema.marks.link;
+  const legacyNCX = !contentsPath && !!spine.attrs.toc;
+  if (legacyNCX) {
+    const ncx = items.get(spine.attrs.toc!);
+    if (ncx?.mime === 'application/x-dtbncx+xml') contentsPath = ncx.path;
+    if (!contentsPath) report('epub-contents-omitted', 'The EPUB spine did not identify a readable NCX contents file.', packagePath);
+  }
   let authoredContents: ReturnType<typeof readSourceContents>;
   if (contentsPath) {
     if (supportsNavigation) {
       try {
         archive.read(new Set([contentsPath]), false, MAX_CHAPTER_BYTES);
         const bytes = archive.get(contentsPath);
-        const body = bytes && bytes.length <= MAX_CHAPTER_BYTES ? chapterBody(decoder.decode(bytes)) : undefined;
-        if (body) authoredContents = readSourceContents(body);
+        if (legacyNCX) authoredContents = readNCXContents(xmlPart(bytes, true));
+        else {
+          const body = bytes && bytes.length <= MAX_CHAPTER_BYTES ? chapterBody(decoder.decode(bytes)) : undefined;
+          if (body) authoredContents = readSourceContents(body);
+        }
       } catch { /* Keep the readable spine when the optional contents are malformed or oversized. */ }
     }
     if (!authoredContents?.entries.length) report('epub-contents-omitted', 'The authored EPUB contents could not be imported.', contentsPath);

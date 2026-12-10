@@ -1,6 +1,8 @@
 import { html, type DefaultTreeAdapterTypes as Tree } from 'parse5';
 import type { Node } from '../core/schema';
 import { xmlEscape } from '../docx/opc';
+import { expandedXMLName } from '../docx/xml-names';
+import type { XMLElement } from '../docx/xml-types';
 import { MAX_ARCHIVE_ENTRIES } from './profile';
 
 export interface EPUBContentsEntry {
@@ -15,7 +17,9 @@ export interface EPUBContents {
 }
 
 type SourceEntry = { label: string; href?: string; children: SourceEntry[] };
+type SourceContents = { title: string; entries: SourceEntry[]; hrefs: string[]; omitted: boolean };
 const structure = 'http://www.idpf.org/2007/ops';
+const ncx = 'http://www.daisy.org/z3986/2005/ncx/';
 const bookmark = /^epub-bookmark-[1-9]\d{0,5}$/u;
 const badText = /[\u0000-\u001f\u007f\ud800-\udfff\ufffe\uffff]/u;
 const maxDepth = 16;
@@ -29,6 +33,11 @@ function elements(node: Tree.Element): Tree.Element[] {
   return node.childNodes.filter((child): child is Tree.Element => 'tagName' in child && child.namespaceURI === html.NS.HTML);
 }
 
+function normalizeLabel(value: string): string {
+  const result = value.replace(/[\s\u0000-\u001f\u007f]+/gu, ' ').trim();
+  return result.length > 512 || badText.test(result) ? '' : result;
+}
+
 function label(node: Tree.Element): string {
   const pending: Tree.ChildNode[] = [node];
   const text: string[] = [];
@@ -40,9 +49,7 @@ function label(node: Tree.Element): string {
       else for (let index = child.childNodes.length - 1; index >= 0; index--) pending.push(child.childNodes[index]!);
     }
   }
-  const result = text.join('').replace(/[\s\u0000-\u001f\u007f]+/gu, ' ').trim();
-  if (result.length > 512 || badText.test(result)) return '';
-  return result;
+  return normalizeLabel(text.join(''));
 }
 
 function isContentsNav(node: Tree.Element): boolean {
@@ -58,7 +65,7 @@ function isContentsNav(node: Tree.Element): boolean {
 }
 
 /** Read labels and hierarchy from a bounded EPUB 3 navigation document. */
-export function readSourceContents(body: Tree.Element) {
+export function readSourceContents(body: Tree.Element): SourceContents | undefined {
   const stack = [body];
   let nav: Tree.Element | undefined;
   while (stack.length && !nav) {
@@ -106,8 +113,40 @@ export function readSourceContents(body: Tree.Element) {
   return { title: heading && label(heading) || 'Contents', entries, hrefs, omitted };
 }
 
+/** EPUB 2 uses NCX navMap for the same reading navigation that EPUB 3 stores in XHTML. */
+export function readNCXContents(document: XMLElement): SourceContents | undefined {
+  const children = (parent: XMLElement | undefined, name: string) => parent?.children.filter((node): node is XMLElement =>
+    typeof node !== 'string' && expandedXMLName(node) === `${ncx}|${name}`) ?? [];
+  const labelOf = (parent: XMLElement) => normalizeLabel(children(children(parent, 'navLabel')[0], 'text')[0]?.children
+    .filter((part): part is string => typeof part === 'string').join('') ?? '');
+  const map = children(children(document, 'ncx')[0], 'navMap')[0];
+  if (!map) return;
+  const hrefs: string[] = [];
+  let count = 0;
+  let omitted = false;
+  const read = (parent: XMLElement, depth: number): SourceEntry[] => {
+    const points = children(parent, 'navPoint');
+    if (points.length && depth > maxDepth) throw new RangeError('EPUB contents nesting limit exceeded.');
+    return points.flatMap(point => {
+      if (++count > MAX_ARCHIVE_ENTRIES) throw new RangeError('EPUB contents entry limit exceeded.');
+      const nested = read(point, depth + 1);
+      const label = labelOf(point);
+      if (!label) {
+        omitted = true;
+        return nested;
+      }
+      const href = children(point, 'content')[0]?.attrs.src?.trim();
+      if (href) hrefs.push(href);
+      else omitted = true;
+      return [{ label, href, children: nested }];
+    });
+  };
+  const entries = read(map, 1);
+  return { title: labelOf(map) || 'Contents', entries, hrefs, omitted };
+}
+
 export function bindEPUBContents(
-  source: NonNullable<ReturnType<typeof readSourceContents>>,
+  source: SourceContents,
   resolve: (href: string) => string | undefined,
   omitted: () => void,
 ): EPUBContents {

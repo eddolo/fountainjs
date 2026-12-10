@@ -6,7 +6,47 @@ import { importDOCX } from 'fountainjs-editor/docx';
 import { importEPUB, readEPUBContents } from 'fountainjs-editor/epub';
 import { createLabContext } from '../../examples/react-app/src/conversion-lab';
 import type { Book } from '../../examples/react-app/src/book-studio/project';
-import { chartAlt, imagePath, makeEPUB } from '../fixtures/epub-fixture';
+import { chartAlt, imagePath, makeEPUB, makeLegacyEPUB } from '../fixtures/epub-fixture';
+
+test('keeps legacy EPUB contents links after editing and reordering chapters', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const picker = page.getByLabel('Open book project file');
+  await picker.setInputFiles({ name: 'legacy-field-report.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(makeLegacyEPUB()) });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('Creek discharge field report');
+  await page.getByText('Imported contents', { exact: true }).click();
+  await page.getByRole('button', { name: 'Readings & trend', exact: true }).click();
+  const manuscript = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(manuscript).toBeFocused();
+  await page.keyboard.insertText('Updated ');
+  await expect(manuscript.getByRole('heading', { name: 'Updated Readings and trend', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Field procedure', exact: true }).click();
+  await expect(manuscript.getByRole('heading', { name: 'Sampling method', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Move up', exact: true }).click();
+
+  const checkPreview = async () => {
+    await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+    const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+    const contents = preview.getByRole('navigation', { name: 'Contents' });
+    await expect(contents.getByRole('link')).toHaveText(['Field procedure', 'Field observations', 'Readings & trend']);
+    await expect(contents.locator('ol ol a')).toHaveText('Readings & trend');
+    await contents.getByRole('link', { name: 'Readings & trend', exact: true }).click();
+    await expect(preview.getByRole('heading', { name: 'Updated Readings and trend', exact: true })).toBeInViewport();
+  };
+  await checkPreview();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓' }).click();
+  const path = info.outputPath('revised-legacy-book.epub');
+  await (await download).saveAs(path);
+  const bytes = await readFile(path);
+  const archive = unzipSync(bytes);
+  const nav = strFromU8(archive['EPUB/nav.xhtml']!);
+  expect(nav).toMatch(/href="chapter-2\.xhtml#[^"]+">Field procedure/);
+  expect(nav).toMatch(/href="chapter-3\.xhtml#[^"]+">Readings &amp; trend/);
+  await picker.setInputFiles(path);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await checkPreview();
+  await page.locator('iframe[title="Manuscript reading preview"]').screenshot({ path: info.outputPath('legacy-contents-reopened.png') });
+});
 
 test('keeps imported page breaks editable and exports an authored break in the EPUB', async ({ page }, info) => {
   const input = makeEPUB({ extraMarkup: '<p>Before the boundary.</p><hr style="page-break-before:always;display:none;"/>' +
