@@ -96,6 +96,42 @@ it('keeps a removed source mark in the draft and declines the original-layout ex
   expect(paragraph.content![0].marks).toBeUndefined();
 });
 
+it('inserts styled paragraphs between matching source passages while preserving the surrounding XHTML', async () => {
+  const original = '<p class="begin">The opening line.</p>\r\n    <!-- preserve this -->\r\n    <p id="other">A second line &amp; more.</p>';
+  const source = makeEPUB({ extraMarkup: original });
+  const book = await project(source);
+  const body = book.sections[0].body;
+  const blocks = [...body.content!];
+  const at = blocks.findIndex(node => node.content?.some(child => child.text === 'A second line & more.'));
+  blocks.splice(at, 0, { type: 'paragraph', attrs: { align: 'center' }, content: [
+    { type: 'text', text: '—', marks: [{ type: 'strong' }] },
+    { type: 'hard_break' }, { type: 'text', text: 'An added line.' },
+  ] });
+  const opening = blocks[at - 1].content![0];
+  opening.text = 'The revised opening line.';
+  body.content = blocks;
+  const output = unzipSync(await exportOriginalLayoutEPUB(book));
+  const initial = unzipSync(source);
+  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(initial[firstChapter]!)
+    .replace('The opening line.', 'The revised opening line.')
+    .replace('<p id="other">', '<p style="text-align:center"><strong>—</strong><br/>An added line.</p>\r\n    <p id="other">'));
+  for (const entry of Object.keys(initial).filter(path => path !== firstChapter)) {
+    expect(output[entry], entry).toEqual(initial[entry]);
+  }
+});
+
+it('keeps a paragraph insertion in the draft if the source boundary is repeated', async () => {
+  const pair = '<p>A repeated start.</p><p>A repeated end.</p>';
+  const book = await project(makeEPUB({ extraMarkup: pair + pair }));
+  const body = book.sections[0].body;
+  const blocks = [...body.content!];
+  const at = blocks.findIndex(node => node.content?.[0]?.text === 'A repeated end.');
+  blocks.splice(at, 0, { type: 'paragraph', content: [{ type: 'text', text: 'The new paragraph.' }] });
+  body.content = blocks;
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('could not be placed uniquely');
+  expect(blocks[at].content?.[0]?.text).toBe('The new paragraph.');
+});
+
 it('edits only the intended package fields and preserves creator refinements and other entries', async () => {
   const { mimetype, ...files } = unzipSync(makeEPUB());
   const original = strFromU8(files[packagePath]!).replaceAll('dc:', 'bib:').replace('xmlns:dc', 'xmlns:bib')

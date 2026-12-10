@@ -1,14 +1,15 @@
 import { decodeXML } from 'entities/decode';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { parse, type DefaultTreeAdapterTypes as HTML } from 'parse5';
-import type { NodeJSON } from 'fountainjs-editor';
+import { HTMLExporter, type NodeJSON } from 'fountainjs-editor';
 import type { EPUBBookDetail } from './epub-package-metadata';
 import { readEPUB } from './import-manuscript';
-import { inReadingOrder, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, type Book } from './project';
+import { inReadingOrder, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
 
 const mime = 'application/epub+zip';
 const ignored = new Set(['script', 'style', 'template', 'svg', 'math', 'select', 'textarea', 'title']);
 const collapse = (text: string) => text.replace(/[\t\n\f\r ]+/gu, ' ');
+const invalidXMLText = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\uD800-\uDFFF\uFFFE\uFFFF]/u;
 
 type EmphasisTag = 'strong' | 'em';
 interface SourceRange {
@@ -19,6 +20,7 @@ interface SourceRange {
 type SourcePiece = string | readonly [from: number, to: number];
 interface StyledRun { tags: readonly EmphasisTag[]; pieces: readonly SourcePiece[] }
 type RangeEdit = SourceRange & ({ insert: string } | { tags: readonly EmphasisTag[] } | { runs: readonly StyledRun[] });
+interface ParagraphAddition { previous?: string; next?: string; markup: string }
 interface Patch { path: string; from: number; to: number; insert: string }
 
 function same(left: unknown, right: unknown): boolean {
@@ -73,7 +75,7 @@ function textChange(before: string, after: string) {
 }
 
 function escapeText(text: string) {
-  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\uD800-\uDFFF\uFFFE\uFFFF]/u.test(text)) {
+  if (invalidXMLText.test(text)) {
     throw Error('A text edit cannot be written to the original XHTML.');
   }
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
@@ -217,6 +219,97 @@ function collect(before: NodeJSON, after: NodeJSON, edits: RangeEdit[]): boolean
   });
 }
 
+const paragraphTag = /^(?:p|h[1-6])$/u;
+
+function paragraphKey(tag: string, text: string) {
+  const visible = collapse(text).replace(/^ | $/gu, '');
+  return visible ? tag + '\0' + visible : undefined;
+}
+
+function modelParagraphKey(node: NodeJSON | undefined) {
+  if (!node || node.type !== 'paragraph' && node.type !== 'heading') return;
+  const tag = node.type === 'paragraph' ? 'p' : 'h' + node.attrs?.level;
+  if (!paragraphTag.test(tag)) return;
+  const children = node.content ?? [];
+  if (children.some(child => !['text', 'hard_break', 'html_anchor'].includes(child.type))) return;
+  return paragraphKey(tag, children.map(child => child.type === 'hard_break' ? ' ' : child.text ?? '').join(''));
+}
+
+function paragraphAddition(nodes: NodeJSON[], previous: NodeJSON | undefined, next: NodeJSON | undefined) {
+  const left = modelParagraphKey(previous), right = modelParagraphKey(next);
+  if ((!left && !right) || (previous && !left) || (next && !right)) return;
+  if (nodes.some(node => node.type !== 'paragraph'
+    || node.content?.some(child => child.type !== 'text' && child.type !== 'hard_break'))) return;
+  // Use the same formatting as a normal export, and keep the fragment XML-compatible.
+  const markup = HTMLExporter.export(schema.nodeFromJSON({ type: 'doc', content: nodes }), { document: false })
+    .trim().replaceAll('<br>', '<br/>');
+  if (invalidXMLText.test(markup)) throw Error('An added paragraph cannot be written to the original XHTML.');
+  return { previous: left, next: right, markup };
+}
+
+function collectSection(before: NodeJSON, after: NodeJSON, edits: RangeEdit[], additions: ParagraphAddition[]) {
+  const old = before.content ?? [], updated = after.content ?? [];
+  let remaining = updated.length - old.length;
+  if (remaining <= 0) return collect(before, after, edits);
+  if (remaining > 64) throw Error('There are too many added paragraphs for one original-layout export.');
+  const { content: _before, ...oldProps } = before;
+  const { content: _after, ...newProps } = after;
+  if (!same(oldProps, newProps)) return false;
+  let cursor = 0;
+  const add = (from: number, to: number, previous: NodeJSON | undefined, next: NodeJSON | undefined) => {
+    const insertion = paragraphAddition(updated.slice(from, to), previous, next);
+    if (!insertion || additions.length >= 64) return false;
+    additions.push(insertion);
+    remaining -= to - from;
+    return true;
+  };
+  for (const [index, original] of old.entries()) {
+    if (!same(original, updated[cursor])) {
+      const offset = updated.slice(cursor + 1, cursor + remaining + 1).findIndex(block => same(original, block));
+      if (offset >= 0) {
+        const match = cursor + offset + 1;
+        if (!add(cursor, match, old[index - 1], original)) return false;
+        cursor = match;
+      } else if (!collect(original, updated[cursor], edits)) return false;
+    }
+    cursor++;
+  }
+  return cursor === updated.length || add(cursor, updated.length, old.at(-1), undefined);
+}
+
+function sourceParagraphKey(node: HTML.Element) {
+  if (!paragraphTag.test(node.tagName) || !node.sourceCodeLocation?.startTag || !node.sourceCodeLocation.endTag) return;
+  const content = (child: HTML.Node): string => {
+    if ('value' in child) return child.value;
+    if ('tagName' in child && child.tagName === 'br') return ' ';
+    if ('tagName' in child && !ignored.has(child.tagName)) return child.childNodes.map(content).join('');
+    return '';
+  };
+  return paragraphKey(node.tagName, content(node));
+}
+
+function locateAdditions(
+  parent: HTML.Element, path: string, source: string, additions: readonly ParagraphAddition[], found: Patch[][],
+) {
+  if (!/^(?:body|div|main|article|section|aside)$/u.test(parent.tagName)) return;
+  const siblings = parent.childNodes.filter(node => 'tagName' in node || 'value' in node && node.value.trim());
+  const keys = siblings.map(node => 'tagName' in node ? sourceParagraphKey(node) : undefined);
+  for (const [index, { previous, next, markup }] of additions.entries()) {
+    if (found[index].length > 1) continue;
+    keys.forEach((key, position) => {
+      if (!(next ? key === next && (!previous || keys[position - 1] === previous) : key === previous)) return;
+      const location = siblings[position].sourceCodeLocation!;
+      // Match the local indentation around the inserted block without changing
+      // punctuation, comments or any existing source whitespace.
+      const offset = next ? location.startOffset : location.endOffset;
+      const line = source.lastIndexOf('\n', location.startOffset - 1);
+      const indent = source.slice(line + 1, location.startOffset);
+      const gap = line >= 0 && /^[\t ]*$/u.test(indent) ? (source[line - 1] === '\r' ? '\r\n' : '\n') + indent : '';
+      found[index].push({ path, from: offset, to: offset, insert: next ? markup + gap : gap + markup });
+    });
+  }
+}
+
 // Map the normalized text seen by Fountain back to raw XML boundaries. An
 // entity is one source token even if its decoded character spans two units.
 function sourceText(raw: string) {
@@ -237,11 +330,13 @@ function sourceText(raw: string) {
   return { text, offsets };
 }
 
-function findPatches(chapters: ReadonlyMap<string, string>, edits: readonly RangeEdit[]): Patch[] {
+function findPatches(chapters: ReadonlyMap<string, string>, edits: readonly RangeEdit[], additions: readonly ParagraphAddition[]): Patch[] {
   const found = edits.map(() => [] as Patch[]);
+  const added = additions.map(() => [] as Patch[]);
   for (const [path, source] of chapters) {
     const visit = (node: HTML.Node) => {
       if ('tagName' in node && ignored.has(node.tagName)) return;
+      if (additions.length && 'tagName' in node) locateAdditions(node, path, source, additions, added);
       if ('value' in node && node.sourceCodeLocation) {
         const text = collapse(node.value);
         const { startOffset, endOffset } = node.sourceCodeLocation;
@@ -284,7 +379,8 @@ function findPatches(chapters: ReadonlyMap<string, string>, edits: readonly Rang
     if (body) visit(body);
   }
   if (found.some(matches => matches.length !== 1)) throw Error('A text edit could not be matched uniquely to the original XHTML.');
-  return found.flat();
+  if (added.some(matches => matches.length !== 1)) throw Error('An added paragraph could not be placed uniquely in the original XHTML.');
+  return [...found.flat(), ...added.flat()];
 }
 
 /** Patch identifiable text and added emphasis in the original archive and reopen it
@@ -312,11 +408,12 @@ export async function exportOriginalLayoutEPUB(book: Book): Promise<Uint8Array<A
     detailEdits.set(name, escapeText(value));
   }
   const edits: RangeEdit[] = [];
+  const additions: ParagraphAddition[] = [];
   if (!same(source.state.settings, current.settings) || source.state.sections.length !== current.sections.length
     || !source.state.sections.every(({ body, ...section }, index) => {
       const { body: updated, ...props } = current.sections[index];
-      return same(section, props) && collect(body, updated, edits);
-    })) throw Error('Original-layout export supports text corrections and added bold or italic where the source can be matched, plus book details. Use Export EPUB for other changes.');
+      return same(section, props) && collectSection(body, updated, edits, additions);
+    })) throw Error('Original-layout export supports text corrections and added bold or italic, paragraphs between uniquely matched passages, and book details. Use Export EPUB for other changes.');
 
   let expanded = 0;
   const archive = unzipSync(bytes, { filter: file => {
@@ -331,8 +428,8 @@ export async function exportOriginalLayoutEPUB(book: Book): Promise<Uint8Array<A
     const opf = decoder.decode(archive[source.packagePath]);
     archive[source.packagePath] = strToU8(replaceEPUBBookDetails(opf, detailEdits));
   }
-  const chapters = new Map(edits.length ? source.chapters.map(path => [path, decoder.decode(archive[path])]) : []);
-  const changes = findPatches(chapters, edits).sort((a, b) => b.from - a.from);
+  const chapters = new Map(edits.length || additions.length ? source.chapters.map(path => [path, decoder.decode(archive[path])]) : []);
+  const changes = findPatches(chapters, edits, additions).sort((a, b) => b.from - a.from);
   const limits = new Map<string, number>();
   for (const patch of changes) {
     const limit = limits.get(patch.path);

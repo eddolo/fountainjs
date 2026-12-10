@@ -144,10 +144,11 @@ test('saves a text edit and added emphasis alongside book details in the origina
   await paragraph.click();
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
-  await page.keyboard.insertText('A new paragraph changes the structure.');
+  await page.keyboard.insertText('A new heading changes the structure.');
+  await page.getByRole('button', { name: 'H2 — Heading 2', exact: true }).click();
   await originalLayout.click();
   await expect(page.getByRole('status').filter({ hasText: 'Original-layout export supports text corrections and added bold or italic' })).toBeVisible();
-  await expect(manuscript.getByText('A new paragraph changes the structure.', { exact: true })).toBeVisible();
+  await expect(manuscript.getByRole('heading', { name: 'A new heading changes the structure.', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Export EPUB ↓', exact: true })).toBeEnabled();
 
   await picker.setInputFiles(result);
@@ -159,6 +160,40 @@ test('saves a text edit and added emphasis alongside book details in the origina
   const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
   await expect(preview.getByText('Review <twice>.', { exact: true })).toBeVisible();
   await expect(preview.locator('strong em, em strong').filter({ hasText: /^rising$/ })).toBeVisible();
+});
+
+test('inserts and reopens a separator without rebuilding the original EPUB chapters', async ({ page }, info) => {
+  const first = 'Some jokes are just jokes.';
+  const second = 'History is written by the victors.';
+  const boundary = `<p class="opening">${first}</p>\n    <p id="history">`;
+  const source = makeEPUB({ extraMarkup: boundary + second + '</p>' });
+  await page.goto('book-studio.html');
+  const picker = page.getByLabel('Open book project file');
+  await picker.setInputFiles({ name: 'opening.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(source) });
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await writer.getByText(first, { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('—');
+  await page.getByRole('button', { name: 'Align center', exact: true }).click();
+  await expect(writer.getByText('—', { exact: true })).toHaveCSS('text-align', 'center');
+
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const file = info.outputPath('opening-with-separator.epub');
+  await (await pending).saveAs(file);
+  const input = unzipSync(source), output = unzipSync(await readFile(file));
+  for (const path of Object.keys(input)) {
+    if (path !== firstChapter) expect(output[path], path).toEqual(input[path]);
+  }
+  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(input[firstChapter]!)
+    .replace(boundary, boundary.replace('<p id="history">', '<p style="text-align:center">—</p>\n    <p id="history">')));
+  await picker.setInputFiles(file);
+  await expect(writer.getByText('—', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+  const frame = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  await expect(frame.getByText('—', { exact: true })).toHaveCSS('text-align', 'center');
 });
 
 test('keeps a styled illustrated title page ahead of the contents through EPUB export and reopen', async ({ page }, info) => {
