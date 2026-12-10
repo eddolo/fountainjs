@@ -62,6 +62,62 @@ for (const width of [1280, 390]) {
   });
 }
 
+test('saves a text edit in the original EPUB layout and retains every untouched archive part', async ({ page }, info) => {
+  const { mimetype, ...files } = unzipSync(makeEPUB());
+  const packagePath = 'OEBPS/book.opf';
+  const originalLine = 'Hold the &quot;original&quot; sample &amp; log.';
+  files[packagePath] = strToU8(strFromU8(files[packagePath]!).replace('<manifest>',
+    '<manifest><item id="style" media-type="text/css" href="reading.css"/><item id="extra" media-type="application/xhtml+xml" href="extra.xhtml"/>'));
+  files['OEBPS/reading.css'] = strToU8('.instruction{background-color:#f0f2ef}.instruction:first-child{text-indent:40px}');
+  files['OEBPS/extra.xhtml'] = strToU8('<html xmlns="http://www.w3.org/1999/xhtml"><body><p>' + originalLine + '</p></body></html>');
+  const styled = strFromU8(files[firstChapter]!).replace('</head>', '<link rel="stylesheet" href="../reading.css"/></head>')
+    .replace('</body>', '<p class="instruction" data-revision="original" title="Survey note">' + originalLine + '</p></body>');
+  files[firstChapter] = strToU8(styled);
+  const epub = zipSync({ mimetype: [mimetype!, { level: 0 }], ...files });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('book-studio.html');
+  const picker = page.getByLabel('Open book project file');
+  await picker.setInputFiles({ name: 'field-notes.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(epub) });
+  const manuscript = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const paragraph = manuscript.locator('p').filter({ hasText: 'Hold the "original" sample & log.' });
+  await expect(paragraph).toBeVisible();
+  await paragraph.click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Review <twice>.');
+  await expect(paragraph).toHaveText('Hold the "original" sample & log. Review <twice>.');
+
+  const originalLayout = page.getByRole('button', { name: 'Export EPUB with original layout', exact: true });
+  const pending = page.waitForEvent('download');
+  await originalLayout.click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const result = info.outputPath('original-layout.epub');
+  await (await pending).saveAs(result);
+  const output = unzipSync(await readFile(result));
+  const input = unzipSync(epub);
+  expect(Object.keys(output).sort()).toEqual(Object.keys(input).sort());
+  for (const path of Object.keys(input)) {
+    if (path !== firstChapter) expect(output[path], path).toEqual(input[path]);
+  }
+  expect(strFromU8(output[firstChapter]!)).toBe(styled.replace(originalLine, originalLine + ' Review &lt;twice&gt;.'));
+  await page.screenshot({ path: info.outputPath('original-layout-saved.png') });
+
+  await paragraph.click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('A new paragraph changes the structure.');
+  await originalLayout.click();
+  await expect(page.getByRole('status').filter({ hasText: 'This export supports text edits within the original formatting.' })).toBeVisible();
+  await expect(manuscript.getByText('A new paragraph changes the structure.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Export EPUB ↓', exact: true })).toBeEnabled();
+
+  await picker.setInputFiles(result);
+  await expect(manuscript.getByText('Hold the "original" sample & log. Review <twice>.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+  const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  await expect(preview.getByText('Hold the "original" sample & log. Review <twice>.', { exact: true })).toBeVisible();
+});
+
 test('keeps a styled illustrated title page ahead of the contents through EPUB export and reopen', async ({ page }, info) => {
   const { mimetype, ...files } = unzipSync(makeEPUB({
     contents: '<nav epub:type="toc"><h1>Contents</h1><ol><li><a href="Text/observations.xhtml#observations">Observations</a></li><li><a href="Text/observations.xhtml#conclusion">Conclusion</a></li></ol></nav>',

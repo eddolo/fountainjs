@@ -72,8 +72,11 @@ export function retainOriginalEPUB(file: File): Promise<NonNullable<Book['origin
 }
 
 export function downloadOriginalEPUB(source: NonNullable<Book['originalEPUB']>) {
-  const bytes = Uint8Array.from(atob(source.base64), character => character.charCodeAt(0));
-  downloadFile(new Blob([bytes], { type: 'application/epub+zip' }), source.name);
+  downloadFile(new Blob([originalEPUBBytes(source)], { type: 'application/epub+zip' }), source.name);
+}
+
+export function originalEPUBBytes(source: NonNullable<Book['originalEPUB']>) {
+  return Uint8Array.from(atob(source.base64), character => character.charCodeAt(0));
 }
 export const maxCoverBytes = 4 * 1024 * 1024;
 export function isBookCover(source: unknown): source is string {

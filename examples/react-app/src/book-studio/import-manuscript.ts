@@ -96,7 +96,7 @@ function sectionsAtTopHeadings(blocks: readonly Node[]) {
   };
 }
 
-async function readEPUB(file: File, book: Book) {
+export async function readEPUB(file: File, book: Book, retainOriginal = true) {
   if (file.size > maxEPUBBytes) throw Error('Choose an EPUB of 8 MiB or smaller.');
   const { EPUBChapterExtension, importEPUB, readEPUBContents } = await import('fountainjs-editor/epub');
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -161,8 +161,8 @@ async function readEPUB(file: File, book: Book) {
     notes.add('The illustrated title page and its cover artwork were kept before the table of contents.');
     if (split) notes.add('The single reading file was split at its top-level headings.');
   }
-  book.originalEPUB = await retainOriginalEPUB(file);
-  return [...notes];
+  if (retainOriginal) book.originalEPUB = await retainOriginalEPUB(file);
+  return { notes: [...notes], chapters: result.chapters };
 }
 
 export async function importManuscript(file: File, signal: AbortSignal): Promise<{ book: Book; notes: string[] }> {
@@ -174,7 +174,7 @@ export async function importManuscript(file: File, signal: AbortSignal): Promise
     const source = await openProjectFile(file, signal);
     return { book: { ...source, id: book.id, publicationId: source.publicationId ?? source.id }, notes };
   }
-  if (extension === 'epub') notes = await readEPUB(file, book);
+  if (extension === 'epub') ({ notes } = await readEPUB(file, book));
   else if (extension === 'docx') {
     const result = await readChapter(file);
     book.sections = result.byHeading.length ? result.byHeading : [result.chapter];

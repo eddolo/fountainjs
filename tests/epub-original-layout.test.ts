@@ -1,0 +1,37 @@
+// @vitest-environment node
+import { expect, it } from 'vitest';
+import { strToU8, zipSync, unzipSync } from 'fflate';
+import { readEPUB } from '../examples/react-app/src/book-studio/import-manuscript';
+import { exportOriginalLayoutEPUB } from '../examples/react-app/src/book-studio/original-layout-epub';
+import { newBook } from '../examples/react-app/src/book-studio/project';
+import { makeEPUB } from './fixtures/epub-fixture';
+
+const line = 'Check the reading.';
+const edited = 'Check the latest reading.';
+
+async function project(bytes: Uint8Array) {
+  const book = newBook();
+  const file = new File([Uint8Array.from(bytes)], 'notes.epub', { type: 'application/epub+zip' });
+  await readEPUB(file, book, false);
+  book.originalEPUB = { name: file.name, base64: Buffer.from(bytes).toString('base64') };
+  return book;
+}
+
+it('preserves a signed archive exactly when unedited and declines to invalidate its signature', async () => {
+  const { mimetype, ...files } = unzipSync(makeEPUB({ extraMarkup: '<p>' + line + '</p>' }));
+  files['META-INF/signatures.xml'] = strToU8('<signatures/>');
+  const source = zipSync({ mimetype: [mimetype, { level: 0 }], ...files });
+  const book = await project(source);
+  expect(await exportOriginalLayoutEPUB(book)).toEqual(source);
+  book.sections[0].body = JSON.parse(JSON.stringify(book.sections[0].body).replace(line, edited));
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('invalidate its package signature');
+});
+
+it('keeps an ambiguous text correction in the draft without choosing a duplicate source location', async () => {
+  const book = await project(makeEPUB({ extraMarkup: '<p>' + line + '</p><p>' + line + '</p>' }));
+  book.sections[0].body = JSON.parse(JSON.stringify(book.sections[0].body).replace(line, edited));
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('could not be matched uniquely');
+  const text = JSON.stringify(book.sections[0].body);
+  expect(text).toContain(edited);
+  expect(text).toContain(line);
+});

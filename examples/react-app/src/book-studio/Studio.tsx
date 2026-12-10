@@ -125,22 +125,31 @@ function Workspace({ session, open, updateTab, close }: {
     const list = outline.current;
     const selected = list?.querySelector<HTMLElement>('[aria-current="page"]');
     if (!list || !selected) return;
+    let frame = 0;
     const reveal = () => {
       if (!list.clientHeight) return;
       const top = list.getBoundingClientRect().top + window.scrollY;
-      list.style.setProperty('--outline-room', Math.max(120, window.innerHeight - top - 32) + 'px');
+      const room = Math.max(120, window.innerHeight - top - 32) + 'px';
+      if (list.style.getPropertyValue('--outline-room') !== room) list.style.setProperty('--outline-room', room);
       const bounds = list.getBoundingClientRect();
       const entry = selected.getBoundingClientRect();
       if (entry.top < bounds.top) list.scrollTop += entry.top - bounds.top;
       else if (entry.bottom > bounds.bottom) list.scrollTop += entry.bottom - bounds.bottom;
     };
     reveal();
-    const observer = new ResizeObserver(reveal);
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(() => {
+        frame = 0;
+        reveal();
+      });
+    };
+    const observer = new ResizeObserver(schedule);
     observer.observe(list);
-    window.addEventListener('resize', reveal);
+    window.addEventListener('resize', schedule);
     return () => {
       observer.disconnect();
-      window.removeEventListener('resize', reveal);
+      if (frame) cancelAnimationFrame(frame);
+      window.removeEventListener('resize', schedule);
     };
   }, [active.id, book.title, outlineOpen]);
   const [mode, setMode] = useState<'write' | 'preview'>('write');
@@ -404,16 +413,20 @@ function Workspace({ session, open, updateTab, close }: {
     change({ ...original, id: crypto.randomUUID(), publicationId: original.publicationId ?? original.id });
     setNotice('Your edits are in a separate manuscript. The newer draft is available in Library.');
   };
-  const exportBook = async (kind: 'epub' | 'docx') => {
+  const exportBook = async (kind: 'epub' | 'docx' | 'original-layout') => {
     const snapshot = current.current;
     setBusy(true);
     setNotice('');
     setPrepared(null);
     try {
-      const result = await publication(snapshot, kind);
+      const result = kind === 'original-layout'
+        ? await import('./original-layout-epub').then(async ({ exportOriginalLayoutEPUB }) => ({
+          blob: new Blob([await exportOriginalLayoutEPUB(snapshot)], { type: 'application/epub+zip' }), warnings: [],
+        }))
+        : await publication(snapshot, kind);
       if (current.current !== snapshot)
         throw Error('The manuscript changed during export. Export the current draft again.');
-      const name = filename(snapshot) + '.' + kind;
+      const name = filename(snapshot) + (kind === 'original-layout' ? ' - original layout.epub' : '.' + kind);
       if (result.warnings.length) setPrepared({ ...result, name });
       else {
         downloadFile(result.blob, name);
@@ -732,6 +745,9 @@ function Workspace({ session, open, updateTab, close }: {
             <button className="primary" disabled={busy} onClick={() => void exportBook('epub')}>
               Export EPUB ↓
             </button>
+            {book.originalEPUB && <button disabled={busy} onClick={() => void exportBook('original-layout')}>
+              Export EPUB with original layout
+            </button>}
             <button disabled={busy} onClick={() => void exportBook('docx')}>
               Export Word document
             </button>
