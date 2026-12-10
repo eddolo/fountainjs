@@ -293,6 +293,10 @@ The test checks a lost acknowledgement, authorship, permissions, and reopening
 committed threads after a restart. Deployment, identity and document retention
 remain with the application.
 
+The same service can expose [conditional document saves](MIGRATIONS.md#save-a-draft-against-its-current-revision).
+The host decides who may save document content separately from who may
+participate in review.
+
 ### Deliver review notifications and webhooks
 
 The HTTP reference writes review events to its private SQLite outbox in the

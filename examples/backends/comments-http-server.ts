@@ -8,10 +8,12 @@ import {
   type CommentOperation, type CommentThread,
 } from '../../src/comments';
 import { commentNotification, prepareCommentOutbox } from './comments-notifications';
+import { encodeStoredDraft, maxDraftBytes, prepareDraftStore, type DraftSchema } from './draft-sqlite';
 
 export interface CommentAccess {
   readonly user: CommentAuthor;
   readonly role: 'reader' | 'reviewer' | 'moderator';
+  readonly canSaveDocument?: boolean;
 }
 
 const maxRequestBytes = 256 * 1024;
@@ -30,27 +32,41 @@ function send(response: ServerResponse, status: number, value: unknown) {
   response.end(JSON.stringify(value));
 }
 
-async function body(request: IncomingMessage) {
+async function readJSON(request: IncomingMessage, maximum: number, label: string) {
   if (request.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json') {
     throw new RequestError(415, 'Expected an application/json request.');
   }
-  const tooLarge = () => new RequestError(413, 'Comment request is too large.');
-  if (Number(request.headers['content-length']) > maxRequestBytes) throw tooLarge();
+  const tooLarge = () => new RequestError(413, label + ' request is too large.');
+  if (Number(request.headers['content-length']) > maximum) throw tooLarge();
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request.iterator({ destroyOnReturn: false })) {
     size += chunk.length;
-    if (size > maxRequestBytes) throw tooLarge();
+    if (size > maximum) throw tooLarge();
     chunks.push(chunk);
   }
   const bytes = Buffer.concat(chunks);
-  try {
-    const input = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as CommentOperation;
-    if (typeof input?.operationId !== 'string' || !id.test(input.operationId)) throw Error();
-    return { input, fingerprint: createHash('sha256').update(bytes).digest('hex') };
-  } catch {
+  try { return { value: JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as unknown, bytes }; }
+  catch { throw new RequestError(400, 'Expected valid JSON.'); }
+}
+
+async function body(request: IncomingMessage) {
+  const { value, bytes } = await readJSON(request, maxRequestBytes, 'Comment');
+  const input = value as CommentOperation;
+  if (typeof input?.operationId !== 'string' || !id.test(input.operationId)) {
     throw new RequestError(400, 'Expected a valid comment operation and operation ID.');
   }
+  return { input, fingerprint: createHash('sha256').update(bytes).digest('hex') };
+}
+
+function expectedDraftRevision(request: IncomingMessage): number | 'new' {
+  const match = request.headers['if-match'];
+  const none = request.headers['if-none-match'];
+  if (match === undefined && none === undefined) throw new RequestError(428, 'Supply the revision you opened.');
+  if (match === undefined && none === '*') return 'new';
+  const revision = typeof match === 'string' ? Number(/^"draft-([1-9]\d*)"$/u.exec(match)?.[1]) : NaN;
+  if (none !== undefined || !Number.isSafeInteger(revision)) throw new RequestError(400, 'Invalid draft precondition.');
+  return revision;
 }
 
 function authorizeOperation(input: CommentOperation, threads: readonly CommentThread[], access: CommentAccess): CommentOperation {
@@ -120,9 +136,11 @@ export async function startCommentsServer(options: {
   filename: string;
   origin: string;
   authorize(token: string, room: string): CommentAccess | undefined;
+  documents?(documentId: string): DraftSchema | undefined;
   port?: number;
 }) {
   const db = new DatabaseSync(options.filename, { timeout: 1_000, allowExtension: false });
+  let drafts: ReturnType<typeof prepareDraftStore> | undefined;
   try {
     db.exec(`PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;
       CREATE TABLE IF NOT EXISTS comment_rooms (
@@ -133,6 +151,7 @@ export async function startCommentsServer(options: {
         PRIMARY KEY (room, actor, id)
       ) STRICT;`);
     prepareCommentOutbox(db);
+    if (options.documents) drafts = prepareDraftStore(db);
   } catch (error) { db.close(); throw error; }
   const readRoom = db.prepare('SELECT revision, snapshot, receipt_bytes FROM comment_rooms WHERE room = ?');
   const readReceipt = db.prepare('SELECT fingerprint, receipt FROM comment_receipts WHERE room = ? AND actor = ? AND id = ?');
@@ -141,6 +160,36 @@ export async function startCommentsServer(options: {
   const saveReceipt = db.prepare('INSERT INTO comment_receipts VALUES (?, ?, ?, ?, ?)');
   const saveEvent = db.prepare('INSERT INTO comment_events (room, revision, event) VALUES (?, ?, ?)');
   const load = (room: string) => readRoom.get(room) as unknown as RoomRow | undefined;
+
+  async function serveDraft(request: IncomingMessage, response: ServerResponse, token: string, room: string, access: CommentAccess) {
+    const config = options.documents?.(room);
+    if (!drafts || !config) throw new RequestError(404, 'Draft route was not found.');
+    let draft: ReturnType<typeof drafts.read>;
+    let status = 200;
+    if (request.method === 'GET') {
+      draft = drafts.read(room);
+      if (!draft) throw new RequestError(404, 'No draft is saved yet.');
+    } else {
+      if (request.method !== 'PUT') throw new RequestError(405, 'Unsupported method.');
+      if (!access.canSaveDocument) throw forbidden();
+      const expected = expectedDraftRevision(request);
+      const { value } = await readJSON(request, maxDraftBytes, 'Draft');
+      const current = options.authorize(token, room);
+      if (!current?.canSaveDocument || current.user.id !== access.user.id) throw forbidden();
+      let envelope: string;
+      try { envelope = encodeStoredDraft(value, config); }
+      catch { throw new RequestError(422, 'The draft does not match the configured document schema or format version.'); }
+      if (Buffer.byteLength(envelope) > maxDraftBytes) throw new RequestError(413, 'The migrated draft is too large.');
+      draft = drafts.save(room, envelope, expected);
+      if (!draft) throw new RequestError(412, 'A newer draft is saved. Your document was not changed.');
+      if (expected === 'new') status = 201;
+    }
+    response.writeHead(status, {
+      'content-type': 'application/json; charset=utf-8', ETag: `"draft-${draft.revision}"`,
+      'Access-Control-Expose-Headers': 'ETag',
+    });
+    response.end(draft.envelope);
+  }
 
   function apply(room: string, access: CommentAccess, { input, fingerprint }: Awaited<ReturnType<typeof body>>): Receipt {
     db.exec('BEGIN IMMEDIATE');
@@ -187,18 +236,26 @@ export async function startCommentsServer(options: {
     try {
       if (request.headers.origin && request.headers.origin !== options.origin) throw forbidden();
       response.setHeader('Access-Control-Allow-Origin', options.origin);
-      const route = /^\/documents\/([\w-]{1,80})\/comments(\/operations)?$/u.exec(request.url ?? '');
+      const route = /^\/documents\/([\w-]{1,80})\/(draft|comments|comments\/operations)$/u.exec(request.url ?? '');
       if (!route) throw new RequestError(404, 'Review route was not found.');
+      const [, room, resource] = route;
       if (request.method === 'OPTIONS') {
-        response.writeHead(204, { 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Authorization, Content-Type' });
+        const draft = resource === 'draft';
+        response.writeHead(204, {
+          'Access-Control-Allow-Methods': draft ? 'GET, PUT' : 'GET, POST',
+          'Access-Control-Allow-Headers': draft ? 'Authorization, Content-Type, If-Match, If-None-Match' : 'Authorization, Content-Type',
+        });
         response.end();
         return;
       }
-      const [, room, writing] = route;
-      if (request.method !== (writing ? 'POST' : 'GET')) throw new RequestError(405, 'Unsupported method.');
       const token = /^Bearer (\S+)$/u.exec(request.headers.authorization ?? '')?.[1];
-      const access = token && options.authorize(token, room);
-      if (!access || writing && access.role === 'reader') throw forbidden();
+      if (!token) throw forbidden();
+      const access = options.authorize(token, room);
+      if (!access) throw forbidden();
+      if (resource === 'draft') return await serveDraft(request, response, token, room, access);
+      const writing = resource === 'comments/operations';
+      if (request.method !== (writing ? 'POST' : 'GET')) throw new RequestError(405, 'Unsupported method.');
+      if (writing && access.role === 'reader') throw forbidden();
       if (writing) {
         const input = await body(request);
         // Recheck membership after the body arrives. A revoked session may have been uploading.

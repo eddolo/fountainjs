@@ -1,9 +1,104 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { startCommentsServer, type CommentAccess } from '../../examples/backends/comments-http-server';
 import { openCommentDelivery, type CommentNotification } from '../../examples/backends/comments-notifications';
+import { Schema } from '../../src/core';
+import { StarterKit } from '../../src/extensions';
+
+test('preserves a stale draft while reopening the latest authorized version', async ({ page, browser, baseURL, request }, info) => {
+  const filename = info.outputPath('drafts.sqlite');
+  await mkdir(dirname(filename), { recursive: true });
+  const origin = new URL(baseURL!).origin;
+  const token = randomUUID(), readerToken = randomUUID();
+  const user = { id: 'editor', name: 'Editor' };
+  const schema = new Schema(StarterKit.schema);
+  const config = {
+    filename, origin,
+    documents: () => ({ schema }),
+    authorize: (credential: string, documentId: string): CommentAccess | undefined => {
+      if (documentId !== 'field-report') return undefined;
+      if (credential === token) return { user, role: 'reviewer', canSaveDocument: true };
+      if (credential === readerToken) return { user, role: 'reader' };
+    },
+  };
+  let service: Awaited<ReturnType<typeof startCommentsServer>> | undefined = await startCommentsServer(config);
+  const port = service.port;
+  const api = `http://127.0.0.1:${port}/documents/field-report/draft`;
+  const demo = `/draft-storage-test.html?draftPort=${port}`;
+  const initial = { type: 'doc', content: [{ type: 'paragraph', content: [
+    { type: 'text', text: 'Water level', marks: [{ type: 'strong' }] }, { type: 'text', text: ' at noon.' },
+  ] }] };
+  const headers = (credential: string) => ({ Authorization: 'Bearer ' + credential, 'Content-Type': 'application/json' });
+  const saved = await request.put(api, { headers: { ...headers(token), 'If-None-Match': '*' }, data: initial });
+  const other = await browser.newContext();
+  try {
+    expect(saved.status()).toBe(201);
+    expect(saved.headers().etag).toBe('"draft-1"');
+    expect(await saved.json()).toEqual({ format: 'fountainjs', version: 1, document: initial });
+    expect((await request.put(api, { headers: headers(token), data: initial })).status()).toBe(428);
+    expect((await request.put(api, { headers: { ...headers(token), 'If-Match': '*' }, data: initial })).status()).toBe(400);
+    expect((await request.put(api, { headers: { ...headers(token), 'If-None-Match': '*' }, data: initial })).status()).toBe(412);
+    expect((await request.put(api, { headers: { ...headers(readerToken), 'If-Match': '"draft-1"' }, data: initial })).status()).toBe(403);
+    expect((await request.get(api.replace('field-report', 'private-report'), { headers: headers(token) })).status()).toBe(403);
+    const invalid = { ...initial, content: [{ type: 'unregistered_block' }] };
+    expect((await request.put(api, { headers: { ...headers(token), 'If-Match': '"draft-1"' }, data: invalid })).status()).toBe(422);
+
+    await page.addInitScript(value => sessionStorage.setItem('fountain-review-token', value), token);
+    await other.addInitScript(value => sessionStorage.setItem('fountain-review-token', value), token);
+    const stale = await other.newPage();
+    await Promise.all([page.goto(demo), stale.goto(demo)]);
+    const editor = page.getByRole('textbox', { name: 'Field report' });
+    const staleEditor = stale.getByRole('textbox', { name: 'Field report' });
+    await expect(editor).toHaveText('Water level at noon.');
+    await expect(editor.locator('strong')).toHaveText('Water level');
+    await expect(staleEditor).toHaveText('Water level at noon.');
+    await editor.press('End');
+    await page.keyboard.insertText(' Confirmed on the gauge.');
+    await staleEditor.press('End');
+    await stale.keyboard.insertText(' Recheck after lunch.');
+    await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+    await expect(page.getByRole('status')).toHaveText('Draft saved.');
+    await stale.getByRole('button', { name: 'Save draft', exact: true }).click();
+    await expect(stale.getByRole('status')).toContainText('A newer version is saved. Your draft is still open.');
+    await expect(staleEditor).toHaveText('Water level at noon. Recheck after lunch.');
+    await stale.screenshot({ path: info.outputPath('preserved-conflicting-draft.png') });
+    const pending = stale.waitForEvent('download');
+    await stale.getByRole('button', { name: 'Download draft', exact: true }).click();
+    const downloaded = JSON.parse(await readFile(await (await pending).path(), 'utf8'));
+    expect(schema.nodeFromJSON(downloaded.document).textContent).toBe('Water level at noon. Recheck after lunch.');
+
+    await service.close();
+    service = undefined;
+    service = await startCommentsServer({ ...config, port });
+    stale.once('dialog', dialog => void dialog.accept());
+    await stale.getByRole('button', { name: 'Open saved version', exact: true }).click();
+    await expect(staleEditor).toHaveText('Water level at noon. Confirmed on the gauge.');
+    await expect(staleEditor.locator('strong')).toHaveText('Water level');
+    const actual = await request.get(api, { headers: headers(readerToken) });
+    expect(actual.headers().etag).toBe('"draft-2"');
+    expect(schema.nodeFromJSON((await actual.json()).document).textContent).toBe('Water level at noon. Confirmed on the gauge.');
+
+    const secondHost = await startCommentsServer(config);
+    try {
+      const put = (endpoint: string, text: string) => request.put(endpoint, {
+        headers: { ...headers(token), 'If-Match': '"draft-2"' },
+        data: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] },
+      });
+      const outcomes = await Promise.all([
+        put(api, 'First host saved.'), put(api.replace(`:${port}/`, `:${secondHost.port}/`), 'Second host saved.'),
+      ]);
+      expect(outcomes.map(response => response.status()).sort()).toEqual([200, 412]);
+      const latest = await request.get(api, { headers: headers(readerToken) });
+      expect(latest.headers().etag).toBe('"draft-3"');
+      expect(await latest.json()).toEqual(await outcomes.find(response => response.ok())!.json());
+    } finally { await secondHost.close(); }
+  } finally {
+    await other.close();
+    await service?.close();
+  }
+});
 
 test('shares HTTP comments and preserves an acknowledged retry across a restart', async ({ page, browser, baseURL, request }, info) => {
   const filename = info.outputPath('comments.sqlite');

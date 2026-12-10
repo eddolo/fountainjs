@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shared field report</title>
+<style>
+  body { max-width: 44rem; margin: 3rem auto; padding: 0 1rem; background: #f3f5ef; color: #24372f; font: 16px/1.5 system-ui, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: .5rem; }
+  button { padding: .5rem .9rem; font: inherit; background: white; color: inherit; border: 1px solid #72867a; border-radius: .35rem; }
+  button:disabled { opacity: .55; }
+  #save:not(:disabled) { background: #224c3d; color: white; }
+  #editor { background: white; padding: 1.25rem; border: 1px solid #a6b5ab; border-radius: .5rem; }
+  [role="status"] { min-height: 1.5em; }
+</style>
+<main>
+  <h1>Shared field report</h1>
+  <header>
+    <button id="save" type="button" disabled>Save draft</button>
+    <button id="reload" type="button" disabled>Open saved version</button>
+    <button id="download" type="button" disabled>Download draft</button>
+  </header>
+  <p id="status" role="status">Opening the saved draft…</p>
+  <div id="editor"></div>
+</main>
+<script type="module" src="/src/draft-storage-test.ts"></script>
+</html>

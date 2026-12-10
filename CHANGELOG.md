@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Serve schema-validated FountainJS draft snapshots through the local HTTP reference and preserve drafts when a newer revision is already saved.
 - Queue review notification events atomically in the SQLite comments reference and deliver signed webhooks with restart-safe retries.
 - Add a local HTTP and SQLite comments reference with document-scoped permissions, retry-safe writes, and a browser adapter.
 - Keep keyboard focus when opening or dismissing the Book Studio Library and when selecting a manuscript from it.
