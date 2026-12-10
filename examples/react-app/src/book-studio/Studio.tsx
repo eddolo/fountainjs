@@ -420,6 +420,7 @@ function Workspace({ session, open, rename, close }: {
             {status}
           </span>
           <button onClick={listing}>Library</button>
+          <a href="./pdf-workspace.html" target="_blank" rel="noopener">Open PDF</a>
           <button onClick={saveProject}>Save project file</button>
           {close && <button disabled={status !== 'Saved locally'} onClick={close}>Close tab</button>}
         </div>

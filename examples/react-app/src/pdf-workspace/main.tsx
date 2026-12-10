@@ -1,0 +1,230 @@
+/// <reference types="vite/client" />
+import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { createRoot } from 'react-dom/client';
+import {
+  AnnotationEditorType, AnnotationMode, getDocument, GlobalWorkerOptions, PermissionFlag,
+  type PDFDocumentProxy, type AnnotationEditorUIManager,
+} from 'pdfjs-dist';
+import { EventBus, PDFLinkService, PDFViewer } from 'pdfjs-dist/web/pdf_viewer.mjs';
+import workerURL from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import 'pdfjs-dist/web/pdf_viewer.css';
+import './workspace.css';
+
+GlobalWorkerOptions.workerSrc = workerURL;
+const pdfAssets = new URL(import.meta.env.BASE_URL + 'pdfjs/', location.href).href;
+
+const tools = {
+  Read: { mode: AnnotationEditorType.NONE, hint: 'Select text or fill existing form fields.' },
+  'Add text': { mode: AnnotationEditorType.FREETEXT, hint: 'Click the page and type. Click outside the text to finish.' },
+  Highlight: { mode: AnnotationEditorType.HIGHLIGHT, hint: 'Select text on the page to highlight it.' },
+  'Draw signature': { mode: AnnotationEditorType.INK, hint: 'Write directly on the page with a mouse, touch or stylus. This adds a visible signature.' },
+} as const;
+type Tool = keyof typeof tools;
+type OpenPDF = { file: File; pdf: PDFDocumentProxy; readOnly: string };
+const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+function Workspace() {
+  const container = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const controller = useRef<{ viewer: PDFViewer; events: EventBus; annotations?: AnnotationEditorUIManager }>(null);
+  const loading = useRef(false);
+  const [opened, setOpened] = useState<OpenPDF>();
+  const [fileBusy, setFileBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [tool, setTool] = useState<Tool>('Read');
+  const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const guard = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', guard);
+    return () => window.removeEventListener('beforeunload', guard);
+  }, [dirty]);
+
+  useEffect(() => {
+    if (!opened || !container.current) return;
+    const eventsLifetime = new AbortController();
+    const signal = eventsLifetime.signal;
+    const events = new EventBus();
+    const links = new PDFLinkService({ eventBus: events, externalLinkTarget: 2 });
+    const viewer = new PDFViewer({
+      container: container.current, eventBus: events, linkService: links,
+      annotationMode: opened.readOnly ? AnnotationMode.ENABLE : AnnotationMode.ENABLE_FORMS,
+      annotationEditorMode: opened.readOnly ? AnnotationEditorType.DISABLE : AnnotationEditorType.NONE,
+      annotationEditorHighlightColors: 'yellow=#FFFF98,green=#53FFBC,blue=#80EBFF,pink=#FFCBE6,red=#FF4F5F',
+      imageResourcesPath: pdfAssets + 'web/images/',
+      enablePermissions: true,
+      // PDF.js also supports these viewer options before its declarations list them.
+      ...{ abortSignal: signal, enableAutoLinking: false },
+    });
+    const session = { viewer, events, annotations: undefined as AnnotationEditorUIManager | undefined };
+    controller.current = session;
+    events.on('annotationeditoruimanager', ({ uiManager }: { uiManager: AnnotationEditorUIManager }) => {
+      session.annotations = uiManager;
+    }, { signal });
+    events.on('pagesinit', () => {
+      viewer.currentScaleValue = 'page-fit';
+      setReady(true);
+    }, { signal });
+    events.on('pagechanging', ({ pageNumber }: { pageNumber: number }) => setPage(pageNumber), { signal });
+    events.on('switchannotationeditormode', ({ mode }: { mode: number }) => {
+      const next = (Object.keys(tools) as Tool[]).find(name => tools[name].mode === mode);
+      if (!next || opened.readOnly) return;
+      viewer.annotationEditorMode = { mode };
+      setTool(next);
+    }, { signal });
+    events.on('pagerendered', ({ error: failure }: { error?: Error }) => {
+      if (failure) setError('A page could not be rendered. ' + errorText(failure));
+    }, { signal });
+    events.on('annotationlayerrendered', ({ source }: { source: { div: HTMLDivElement } }) => {
+      for (const field of source.div.querySelectorAll<HTMLElement>('.annotationLayer :is(input, select, textarea)[name]')) {
+        if (field.hasAttribute('aria-label') || field.hasAttribute('aria-labelledby')) continue;
+        const name = field.closest('[title]')?.getAttribute('title') || field.getAttribute('name');
+        if (name) field.setAttribute('aria-label', name);
+      }
+    }, { signal });
+    Object.assign(opened.pdf.annotationStorage, { onSetModified: () => setDirty(true) });
+    links.setViewer(viewer);
+    links.setDocument(opened.pdf);
+    viewer.setDocument(opened.pdf);
+    return () => {
+      controller.current = null;
+      viewer.setDocument(null!); // PDFViewer uses null to detach a document.
+      links.setDocument(null);
+      viewer.cleanup();
+      eventsLifetime.abort();
+      void opened.pdf.loadingTask.destroy();
+    };
+  }, [opened]);
+
+  async function open(file?: File) {
+    if (!file || loading.current || saving) return;
+    if (dirty && !window.confirm('Open another PDF and discard the unsaved changes?')) return;
+    loading.current = true;
+    setError('');
+    setNotice('');
+    setFileBusy(true);
+    let task: ReturnType<typeof getDocument> | undefined;
+    try {
+      if (!/\.pdf$/i.test(file.name) || file.size > 100 * 1024 * 1024) throw Error('Choose a PDF of 100 MiB or smaller.');
+      task = getDocument({
+        data: new Uint8Array(await file.arrayBuffer()),
+        cMapUrl: pdfAssets + 'cmaps/',
+        standardFontDataUrl: pdfAssets + 'standard_fonts/',
+        wasmUrl: pdfAssets + 'wasm/',
+        iccUrl: pdfAssets + 'iccs/',
+      });
+      const pdf = await task.promise;
+      const [signatures, permissions] = await Promise.all([pdf.getSignatures(), pdf.getPermissions()]);
+      let readOnly = signatures?.length ? 'This PDF contains a certificate signature. It is open for reading.' : '';
+      if (permissions && (!permissions.has(PermissionFlag.MODIFY_ANNOTATIONS) || !permissions.has(PermissionFlag.MODIFY_CONTENTS))) {
+        readOnly ||= 'This PDF restricts changes to annotations. It is open for reading.';
+      }
+      if (pdf.isPureXfa) throw Error('This PDF uses an XFA form. Open it in a reader that supports XFA.');
+      setReady(false);
+      setTool('Read');
+      setPage(1);
+      setDirty(false);
+      setOpened({ file, pdf, readOnly });
+    } catch (failure) {
+      await task?.destroy();
+      setError(errorText(failure));
+    } finally {
+      loading.current = false;
+      setFileBusy(false);
+    }
+  }
+
+  function choose(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    void open(file);
+  }
+
+  function drop(event: DragEvent) {
+    if (!event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    if (event.dataTransfer.files.length !== 1) setError('Drop one PDF at a time.');
+    else void open(event.dataTransfer.files[0]);
+  }
+
+  function selectTool(next: Tool) {
+    const session = controller.current;
+    if (!session || opened?.readOnly) return;
+    session.viewer.annotationEditorMode = { mode: tools[next].mode };
+    setTool(next);
+    setNotice('');
+  }
+
+  async function download() {
+    if (!opened || saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      controller.current?.annotations?.commitOrRemove();
+      const saved = opened.readOnly ? opened.file : new Blob([await opened.pdf.saveDocument()], { type: 'application/pdf' });
+      const url = URL.createObjectURL(saved);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = opened.readOnly ? opened.file.name : opened.file.name.replace(/\.pdf$/i, '') + ' - edited.pdf';
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      setDirty(false);
+      setNotice('Downloaded ' + link.download);
+    } catch (failure) {
+      setError('Could not save the PDF. ' + errorText(failure));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const unavailable = !ready || saving || fileBusy;
+  return <main className="pdf-workspace" onDragOver={event => {
+    if (event.dataTransfer.types.includes('Files')) event.preventDefault();
+  }} onDrop={drop}>
+    <header className="workspace-heading">
+      <a href="./book-studio.html">← Book Studio</a>
+      <h1>PDF Workspace</h1>
+      <button type="button" disabled={fileBusy || saving} onClick={() => input.current?.click()}>Open PDF</button>
+      <input ref={input} type="file" accept="application/pdf,.pdf" aria-label="Choose PDF file" hidden onChange={choose} />
+      <span className="pdf-name">{opened?.file.name}</span>
+      {opened && <button type="button" className="download-pdf" disabled={unavailable} onClick={() => void download()}>
+        {saving ? 'Saving…' : opened.readOnly ? 'Download original' : 'Download PDF'}
+      </button>}
+    </header>
+    {opened && <div className="pdf-tools" aria-label="PDF tools">
+      {!opened.readOnly && <fieldset disabled={unavailable}>
+        <legend>Editing tools</legend>
+        {(Object.keys(tools) as Tool[]).map(name => <button type="button" key={name} aria-pressed={tool === name} onClick={() => selectTool(name)}>{name}</button>)}
+        <button type="button" onClick={() => controller.current?.events.dispatch('editingaction', { name: 'undo' })}>Undo</button>
+      </fieldset>}
+      <fieldset disabled={unavailable}>
+        <legend>Page view</legend>
+        <button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => controller.current?.viewer.previousPage()}>←</button>
+        <output aria-label="Page number">{page} / {opened.pdf.numPages}</output>
+        <button type="button" aria-label="Next page" disabled={page >= opened.pdf.numPages} onClick={() => controller.current?.viewer.nextPage()}>→</button>
+        <button type="button" onClick={() => { if (controller.current) controller.current.viewer.currentScaleValue = 'page-width'; }}>Fit width</button>
+        <button type="button" onClick={() => { if (controller.current) controller.current.viewer.currentScaleValue = 'page-fit'; }}>Fit page</button>
+      </fieldset>
+    </div>}
+    <div className="pdf-status" role={error ? 'alert' : 'status'}>
+      {error || (fileBusy ? 'Opening PDF…' : notice || (opened && (opened.readOnly || tools[tool].hint)))}
+    </div>
+    <div className="pdf-stage">
+      {!opened && <div className="pdf-empty">
+        <h2>Drop a PDF here</h2>
+        <p>Add text, highlights, or a drawn signature to the original pages. Files stay on this device.</p>
+        <button type="button" disabled={fileBusy} onClick={() => input.current?.click()}>Choose a PDF</button>
+      </div>}
+      <div className="pdf-scroll" ref={container} hidden={!opened} aria-label="PDF pages" tabIndex={0} inert={saving || fileBusy}>
+        <div className="pdfViewer" />
+      </div>
+    </div>
+  </main>;
+}
+
+createRoot(document.getElementById('root')!).render(<Workspace />);

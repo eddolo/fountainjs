@@ -1,0 +1,31 @@
+body { margin: 0; color: #24372f; background: #e7ece7; font: 15px/1.5 'Segoe UI', system-ui, sans-serif; }
+#root { min-height: 0; flex: 1; display: flex; }
+body:has(.pdf-workspace) { display: flex; flex-direction: column; height: 100dvh; }
+.pdf-workspace { display: flex; flex: 1; min-width: 0; min-height: 0; flex-direction: column; background: #fffefa; color-scheme: light; }
+.workspace-heading, .pdf-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px clamp(12px, 3vw, 32px); border-bottom: 1px solid #d7dacf; }
+.workspace-heading h1 { font-size: 18px; margin: 0 8px 0 0; }
+.workspace-heading a { color: #345b48; }
+.pdf-name { flex: 1; min-width: 9rem; color: #4b5c51; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.workspace-heading, .pdf-tools, .pdf-empty) button {
+  font: inherit;
+  cursor: pointer;
+  background: #fffefa;
+  color: inherit;
+  border: 1px solid #c1cbbf;
+  border-radius: 5px;
+  padding: 5px 10px;
+}
+:is(.workspace-heading, .pdf-tools, .pdf-empty) button:disabled { opacity: .55; cursor: default; }
+.pdf-tools button[aria-pressed=true] { background: #dfeade; border-color: #879e89; }
+.pdf-workspace .download-pdf, .pdf-empty > button { color: #fff; background: #224c3d; border-color: #224c3d; }
+.pdf-tools { padding-block: 4px 8px; }
+.pdf-tools fieldset { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin: 0; padding: 0; border: 0; }
+.pdf-tools legend { font-size: 12px; color: #4b5c51; }
+.pdf-tools output { min-width: 3.5em; text-align: center; font-variant-numeric: tabular-nums; }
+.pdf-status { padding: 5px clamp(12px, 3vw, 32px); min-height: 32px; color: #4b5c51; font-size: 13px; }
+.pdf-status[role=alert] { color: #8e302e; }
+.pdf-stage { flex: 1; min-height: 0; position: relative; background: #e7ece7; }
+.pdf-scroll { position: absolute; inset: 0; overflow: auto; }
+.pdf-empty { box-sizing: border-box; display: grid; place-content: center; justify-items: center; text-align: center; padding: 32px; height: 100%; }
+.pdf-empty h2 { margin: 0; font: 35px Georgia, serif; }
+.pdf-empty p { max-width: 32rem; margin-block: 10px 20px; }

@@ -4,6 +4,7 @@
 *.jpeg binary
 *.gif binary
 *.webp binary
+/tests/fixtures/pdf-workspace-agreement.pdf binary
 # Unified diff context prefixes include space-only lines as file-format data.
 /integrations/gitlab/patches/*.patch whitespace=-blank-at-eol
 # Downloaded source fixtures are evidence; preserve their literal CRLF bytes.

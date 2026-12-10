@@ -6,6 +6,7 @@ import { gitlabVue2BridgePlugin } from './tools/gitlab-bridge/vite-plugin.mjs';
 import { angularLinker } from './tools/angular-build/vite-plugin.mjs';
 import { siteBuildInfoPlugin } from './tools/site-build-info';
 import { bookStudioOffline } from './tools/book-studio-offline.ts';
+import { pdfWorkspaceAssets } from './tools/pdf-workspace-assets.ts';
 
 const demoSlugs = [
   'react-article',
@@ -22,8 +23,8 @@ const demoSlugs = [
 
 export default defineConfig({
   root: fileURLToPath(new URL('./examples/react-app', import.meta.url)),
-  plugins: [gitlabVue2BridgePlugin(), angularLinker(), react(), svelte({ configFile: false }), bookStudioOffline(), siteBuildInfoPlugin([
-    '/', '/index.html', '/developers.html', '/demos.html', '/conversion-lab.html', '/book-studio.html',
+  plugins: [gitlabVue2BridgePlugin(), angularLinker(), react(), svelte({ configFile: false }), bookStudioOffline(), pdfWorkspaceAssets(), siteBuildInfoPlugin([
+    '/', '/index.html', '/developers.html', '/demos.html', '/conversion-lab.html', '/book-studio.html', '/pdf-workspace.html',
     '/workflows.html', '/gitlab.html', '/outline.html', '/task-workflow.html', '/issue-editor.html',
     '/math-renderer.html', '/math-references.html', '/block-reordering.html', '/prosemirror-alternative.html', '/whiteboard.html',
     '/whiteboard-collaboration.html',
@@ -58,6 +59,7 @@ export default defineConfig({
       input: {
         main: fileURLToPath(new URL('./examples/react-app/index.html', import.meta.url)),
         bookStudio: fileURLToPath(new URL('./examples/react-app/book-studio.html', import.meta.url)),
+        pdfWorkspace: fileURLToPath(new URL('./examples/react-app/pdf-workspace.html', import.meta.url)),
         developers: fileURLToPath(new URL('./examples/react-app/developers.html', import.meta.url)),
         demos: fileURLToPath(new URL('./examples/react-app/demos.html', import.meta.url)),
         conversionLab: fileURLToPath(new URL('./examples/react-app/conversion-lab.html', import.meta.url)),
