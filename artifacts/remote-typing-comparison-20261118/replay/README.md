@@ -424,6 +424,37 @@ The small sample and spread limit the precision of the speedup. The run
 with an extra empty host root checked retention and continued editing.
 [Raw timings and package fingerprints](checkpoint-wire-cost-results.json).
 
+### Applying missing operations on cached reconnect
+
+After verifying the checkpoint, admission derives a native Yjs update from a
+cached client's state vector when root types match and the client has no
+unresolved dependencies. The update includes deletion ranges. The staged
+merge and the live installation both apply those bytes. Admission compares
+complete wire state before reusing the verified model and verifies the live
+client's state again before installation.
+
+The same two 5,000-paragraph checkpoints were used in both build orders. Each
+median uses three local Node runs, with the checkpoint already in memory.
+
+| Cached client | `ab1e2dc2`, baseline first | Candidate | `ab1e2dc2`, candidate first | Candidate |
+| --- | ---: | ---: | ---: | ---: |
+| Current with the saved checkpoint | 1,018.5 ms | 715.9 ms | 836.7 ms | 722.6 ms |
+| One server edit behind | 1,361.1 ms | 952.3 ms | 1,162.4 ms | 957.1 ms |
+
+The cached client applied a 2-byte empty update or a 384-byte catch-up update
+after receiving and verifying the full 6.38 MB checkpoint.
+
+The runner checks every paragraph, the state vector, and the first local edit
+after connecting. It also exercises an offline draft and preservation of an
+empty host root. A separate regression verifies that a deletion-only update
+catches up a client with the same state vector and that an already-current
+client still receives the remote transaction callback. [Raw timings, package
+fingerprints and update sizes](checkpoint-reconnect-delta-results.json).
+
+All 217 focused tests and nine SQLite-backed Chromium, Firefox, and WebKit
+checks passed. The browser checks covered a freeze during binding, catch-up
+before connecting, and peer edits surviving an author's undo and redo.
+
 ## Verification and experiment decision
 
 A native Chromium writer typed 24 characters into the first or last paragraph. Each engine generated its own seed and incremental updates. Within an engine, every receiver in the four ordered comparisons consumed byte-identical inputs. The first three updates in each receiver warmed it up. The runner checks every mounted DOM edit, every live editor model edit, complete final JSON equality and exact Yjs state-vector equality. It attaches a full editor to the raw Yjs receiver after timing to verify that the resulting state can be opened.

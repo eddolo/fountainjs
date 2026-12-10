@@ -116,6 +116,12 @@ build orders measured 746 to 731 ms and 780 to 690 ms. The checkpoint contents
 and the live client's pre-installation state still receive full checks.
 [Wire-check measurements](../artifacts/remote-typing-comparison-20261118/replay/README.md#avoiding-a-second-wire-check-on-an-untouched-checkpoint).
 
+A cached collaboration client now applies the missing operations after full
+checkpoint verification. In two headless 5,000-paragraph comparisons, a client
+one server edit behind connected in 952–957 ms, down from 1,162–1,361 ms.
+A deletion-only regression verifies catch-up with equal state vectors.
+[Reconnect measurements](../artifacts/remote-typing-comparison-20261118/replay/README.md#applying-missing-operations-on-cached-reconnect).
+
 Direct byte comparison reduced the median verified SQLite checkpoint write
 from 1.79 seconds to 1.53 seconds in the 5,000-paragraph fixture. The two
 builds produced the same checkpoint hash at every revision and restored

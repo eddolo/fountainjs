@@ -62,7 +62,11 @@ export async function prepareRetainedAdmission(document:Y.Doc,checkpoint:Retaine
     for(const root of manifest.roots){const local=inventory.get(root.name);if(local&&local.kind!==root.kind&&local.kind!=='unresolved'&&root.kind!=='unresolved')throw new Error('Admission shared-root types conflict.');if(!local||local.kind==='unresolved')inventory.set(root.name,root);}
     const mergedRoots=wire.copyRoots([...inventory.values()]);
     const sameRootTypes=manifest.roots.every(root=>inventory.get(root.name)?.kind===root.kind);
-    const reuse=sameRootTypes&&!document.store.pendingStructs&&!document.store.pendingDs&&(before.length===2||wire.sameBytes(before,update));
+    const canUseDelta = sameRootTypes && !document.store.pendingStructs && !document.store.pendingDs;
+    const empty = before.length === 2;
+    const reuse = canUseDelta && (empty || wire.sameBytes(before,update));
+    // Yjs includes deletion ranges even when the client and checkpoint vectors match.
+    const incoming = canUseDelta && !empty ? Y.encodeStateAsUpdate(staged,Y.encodeStateVector(document)) : update;
     const hasLocalRoots = mergedRoots.length !== manifest.roots.length;
     let stagedUpdate=update;
     if(reuse){
@@ -71,7 +75,7 @@ export async function prepareRetainedAdmission(document:Y.Doc,checkpoint:Retaine
     }else{
       staged.destroy();staged=undefined;
       staged=wire.load(before,mergedRoots,guid);
-      Y.applyUpdate(staged,update);
+      Y.applyUpdate(staged,incoming);
       if(staged.store.pendingStructs||staged.store.pendingDs)throw new Error('Admission has unresolved shared dependencies.');
       stagedUpdate=Y.encodeStateAsUpdate(staged);
     }
@@ -96,7 +100,7 @@ export async function prepareRetainedAdmission(document:Y.Doc,checkpoint:Retaine
       if(installed)throw new Error('Admission candidate already installed.');
       wire.assertUnchanged(document,before,roots);
       if(document.guid!==guid||document.gc!==gc)throw new Error('Admission client options changed during validation.');
-      installed=true;wire.declare(document,mergedRoots);Y.applyUpdate(document,update,origin);
+      installed=true;wire.declare(document,mergedRoots);Y.applyUpdate(document,incoming,origin);
     }});
   }finally{staged?.destroy();}
 }

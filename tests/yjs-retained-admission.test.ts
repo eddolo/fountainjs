@@ -300,6 +300,37 @@ it('includes an offline deletion even when the client and checkpoint state vecto
   expect(make(client).getText()).toBe('uthoritative paper');
 });
 
+it('preserves the remote transaction on a current client and receives deletion-only catch-up', async () => {
+  const server = await source(), client = doc();
+  Y.applyUpdate(client, server.checkpoint.update);
+  const before = Y.encodeStateAsUpdate(client);
+  const transactions = vi.fn<(transaction: Y.Transaction) => void>(), updates = vi.fn();
+  client.on('afterTransaction', transactions);
+  client.on('update', updates);
+
+  const current = await prepareRetainedAdmission(client, server.checkpoint, server.editor.state.schema, version, 'fountain');
+  expect(current.document.toJSON()).toEqual(server.editor.getJSON());
+  current.install('unchanged checkpoint');
+  const admissionTransactions = transactions.mock.calls.filter(([transaction]) => transaction.origin === 'unchanged checkpoint');
+  expect(admissionTransactions).toHaveLength(1);
+  expect(admissionTransactions[0]?.[0].local).toBe(false);
+  expect(updates).not.toHaveBeenCalled();
+  expect(Y.encodeStateAsUpdate(client)).toEqual(before);
+
+  const text = [...server.document.getMap<Y.Text>('fountain-text:texts').values()][0]!;
+  text.delete(1, 1);
+  const deleted = await captureRetainedCheckpoint(server.document, server.editor.state.schema, version);
+  expect(Y.encodeStateVector(client)).toEqual(Y.encodeStateVector(server.document));
+  expect(deleted.update).not.toEqual(before);
+  const catchUp = await prepareRetainedAdmission(client, deleted, server.editor.state.schema, version, 'fountain');
+  expect(catchUp.document.textContent).toBe('uthoritative paper');
+  expect(Y.encodeStateAsUpdate(client)).toEqual(before);
+  catchUp.install('deletion catch-up');
+  expect(updates).toHaveBeenCalledOnce();
+  expect(Y.encodeStateAsUpdate(client)).toEqual(deleted.update);
+  expect(make(client).getText()).toBe('uthoritative paper');
+});
+
 it('stages a pending local delta together with its missing checkpoint dependencies', async () => {
   const server = await source(), client = doc(), base = Y.encodeStateVector(server.document);
   server.editor.dispatch(server.editor.createTransaction().insertText([0, 0], 0, 'PENDING '));

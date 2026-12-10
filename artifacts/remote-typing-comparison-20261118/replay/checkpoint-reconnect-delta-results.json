@@ -1,0 +1,293 @@
+{
+  "baselineSource": "ab1e2dc2",
+  "candidate": "Apply only the verified checkpoint operations missing from a cached client",
+  "scenario": "5,000-paragraph cached checkpoint admission in headless Node",
+  "samplesPerReconnectMedian": 3,
+  "node": "v24.22.3",
+  "pairs": [
+    {
+      "scenario": "acknowledged",
+      "baseline": "ab1e2dc2-baseline-first",
+      "candidate": "candidate-after-baseline",
+      "baselineMs": 1018.5378000000001,
+      "candidateMs": 715.9305000000004,
+      "reductionPct": 29.709972472302905
+    },
+    {
+      "scenario": "behind",
+      "baseline": "ab1e2dc2-baseline-first",
+      "candidate": "candidate-after-baseline",
+      "baselineMs": 1361.1303000000007,
+      "candidateMs": 952.2871999999998,
+      "reductionPct": 30.03702878409221
+    },
+    {
+      "scenario": "acknowledged",
+      "baseline": "baseline-second",
+      "candidate": "candidate-before-baseline",
+      "baselineMs": 836.7428,
+      "candidateMs": 722.6129000000001,
+      "reductionPct": 13.639782738495022
+    },
+    {
+      "scenario": "behind",
+      "baseline": "baseline-second",
+      "candidate": "candidate-before-baseline",
+      "baselineMs": 1162.3827999999999,
+      "candidateMs": 957.0786000000007,
+      "reductionPct": 17.662357013541417
+    }
+  ],
+  "localUpdate": {
+    "acknowledged": {
+      "checkpointBytes": 6383878,
+      "applicationBytes": 2
+    },
+    "behind": {
+      "checkpointBytes": 6384260,
+      "applicationBytes": 384
+    }
+  },
+  "reports": [
+    {
+      "label": "ab1e2dc2-baseline-first",
+      "bundleSha256": "8b8511b9bc20875809694fd2665b3326e39cad27c79d963bc3fd01c46adf161e",
+      "node": "v24.22.3",
+      "bytes": 6383878,
+      "sourceCheckpointSha256": "88ff13d75c9fbdce994734886124742fa21b43815e0038e0902ff490c089f9e9",
+      "advancedCheckpointSha256": "a0e8e50b32b594b69075933812e9e8b09db9f36cb0c383e588889c2af19006a5",
+      "runs": [
+        {
+          "scenario": "empty application root",
+          "providerMs": 989.3617000000002,
+          "readyMs": 989.614
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 910.1677,
+          "readyMs": 910.7191000000003
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 1302.1464,
+          "readyMs": 1302.5422999999996
+        },
+        {
+          "scenario": "offline draft",
+          "providerMs": 1890.7929000000004,
+          "readyMs": 1890.9321
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 1526.0626000000002,
+          "readyMs": 1526.2711000000008
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 1022.5671000000002,
+          "readyMs": 1022.7924000000003
+        },
+        {
+          "scenario": "empty application root",
+          "providerMs": 881.1654999999992,
+          "readyMs": 881.3238000000001
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 1360.6515,
+          "readyMs": 1361.1303000000007
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 1018.4105,
+          "readyMs": 1018.5378000000001
+        },
+        {
+          "scenario": "empty application root",
+          "providerMs": 989.4318999999996,
+          "readyMs": 989.5861999999997
+        }
+      ]
+    },
+    {
+      "label": "candidate-after-baseline",
+      "bundleSha256": "895a1c42bd7f8a7e8d363bd554365c3c520381fc98e69439ac176ce9b85afd6f",
+      "node": "v24.22.3",
+      "bytes": 6383878,
+      "sourceCheckpointSha256": "88ff13d75c9fbdce994734886124742fa21b43815e0038e0902ff490c089f9e9",
+      "advancedCheckpointSha256": "a0e8e50b32b594b69075933812e9e8b09db9f36cb0c383e588889c2af19006a5",
+      "runs": [
+        {
+          "scenario": "empty application root",
+          "providerMs": 802.5063,
+          "readyMs": 802.6877
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 715.7809000000002,
+          "readyMs": 715.9117000000001
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 952.1129000000001,
+          "readyMs": 952.2871999999998
+        },
+        {
+          "scenario": "offline draft",
+          "providerMs": 1591.7489,
+          "readyMs": 1592.5922000000005
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 950.2743,
+          "readyMs": 950.4011
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 775.3171000000002,
+          "readyMs": 775.4979999999996
+        },
+        {
+          "scenario": "empty application root",
+          "providerMs": 798.794100000001,
+          "readyMs": 798.924500000001
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 965.2291999999998,
+          "readyMs": 965.3505999999998
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 715.7325000000001,
+          "readyMs": 715.9305000000004
+        },
+        {
+          "scenario": "empty application root",
+          "providerMs": 775.8233,
+          "readyMs": 776.4717999999993
+        }
+      ]
+    },
+    {
+      "label": "candidate-before-baseline",
+      "bundleSha256": "895a1c42bd7f8a7e8d363bd554365c3c520381fc98e69439ac176ce9b85afd6f",
+      "node": "v24.22.3",
+      "bytes": 6383878,
+      "sourceCheckpointSha256": "88ff13d75c9fbdce994734886124742fa21b43815e0038e0902ff490c089f9e9",
+      "advancedCheckpointSha256": "a0e8e50b32b594b69075933812e9e8b09db9f36cb0c383e588889c2af19006a5",
+      "runs": [
+        {
+          "scenario": "empty application root",
+          "providerMs": 850.0873,
+          "readyMs": 850.305
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 764.768,
+          "readyMs": 764.9614999999999
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 1028.0316000000003,
+          "readyMs": 1028.1494000000002
+        },
+        {
+          "scenario": "offline draft",
+          "providerMs": 1322.3220999999999,
+          "readyMs": 1322.4787000000001
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 926.5995000000003,
+          "readyMs": 926.8415000000005
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 714.3905999999997,
+          "readyMs": 714.5788000000002
+        },
+        {
+          "scenario": "empty application root",
+          "providerMs": 774.7329,
+          "readyMs": 774.8586999999998
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 956.9427000000014,
+          "readyMs": 957.0786000000007
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 722.4915999999994,
+          "readyMs": 722.6129000000001
+        },
+        {
+          "scenario": "empty application root",
+          "providerMs": 969.616,
+          "readyMs": 969.7479999999996
+        }
+      ]
+    },
+    {
+      "label": "baseline-second",
+      "bundleSha256": "8b8511b9bc20875809694fd2665b3326e39cad27c79d963bc3fd01c46adf161e",
+      "node": "v24.22.3",
+      "bytes": 6383878,
+      "sourceCheckpointSha256": "88ff13d75c9fbdce994734886124742fa21b43815e0038e0902ff490c089f9e9",
+      "advancedCheckpointSha256": "a0e8e50b32b594b69075933812e9e8b09db9f36cb0c383e588889c2af19006a5",
+      "runs": [
+        {
+          "scenario": "empty application root",
+          "providerMs": 837.807,
+          "readyMs": 837.9667000000002
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 826.8697,
+          "readyMs": 826.9871
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 1162.2684,
+          "readyMs": 1162.3827999999999
+        },
+        {
+          "scenario": "offline draft",
+          "providerMs": 1481.3705,
+          "readyMs": 1481.4865
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 1162.9637999999995,
+          "readyMs": 1163.1868000000004
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 836.5248000000001,
+          "readyMs": 836.7428
+        },
+        {
+          "scenario": "empty application root",
+          "providerMs": 739.6540000000005,
+          "readyMs": 739.8289999999997
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 1124.3024999999998,
+          "readyMs": 1124.7371000000003
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 862.7057000000004,
+          "readyMs": 862.9241000000002
+        },
+        {
+          "scenario": "empty application root",
+          "providerMs": 792.2518999999993,
+          "readyMs": 792.3737999999994
+        }
+      ]
+    }
+  ]
+}
