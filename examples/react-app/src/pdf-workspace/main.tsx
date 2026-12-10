@@ -23,27 +23,28 @@ type Tool = keyof typeof tools;
 type OpenPDF = { file: File; pdf: PDFDocumentProxy; readOnly: string };
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 
+function hasUnsavedChanges(opened: OpenPDF, annotations: AnnotationEditorUIManager | undefined, savedHash: string) {
+  if (opened.readOnly) return false;
+  const active = annotations?.getActive();
+  if (active?.isInEditMode() && !active.isEmpty()) return true;
+  // Saved annotations can be edited in place without another storage event.
+  return opened.pdf.annotationStorage.serializable.hash !== savedHash;
+}
+
 function Workspace() {
   const container = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const controller = useRef<{ viewer: PDFViewer; events: EventBus; annotations?: AnnotationEditorUIManager }>(null);
   const loading = useRef(false);
+  const savedHash = useRef('');
   const [opened, setOpened] = useState<OpenPDF>();
   const [fileBusy, setFileBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [ready, setReady] = useState(false);
-  const [dirty, setDirty] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [tool, setTool] = useState<Tool>('Read');
   const [page, setPage] = useState(1);
-
-  useEffect(() => {
-    if (!dirty) return;
-    const guard = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener('beforeunload', guard);
-    return () => window.removeEventListener('beforeunload', guard);
-  }, [dirty]);
 
   useEffect(() => {
     if (!opened || !container.current) return;
@@ -87,7 +88,9 @@ function Workspace() {
         if (name) field.setAttribute('aria-label', name);
       }
     }, { signal });
-    Object.assign(opened.pdf.annotationStorage, { onSetModified: () => setDirty(true) });
+    if (!opened.readOnly) window.addEventListener('beforeunload', event => {
+      if (hasUnsavedChanges(opened, session.annotations, savedHash.current)) event.preventDefault();
+    }, { signal });
     links.setViewer(viewer);
     links.setDocument(opened.pdf);
     viewer.setDocument(opened.pdf);
@@ -103,7 +106,8 @@ function Workspace() {
 
   async function open(file?: File) {
     if (!file || loading.current || saving) return;
-    if (dirty && !window.confirm('Open another PDF and discard the unsaved changes?')) return;
+    if (opened && hasUnsavedChanges(opened, controller.current?.annotations, savedHash.current)
+      && !window.confirm('Open another PDF and discard the unsaved changes?')) return;
     loading.current = true;
     setError('');
     setNotice('');
@@ -128,7 +132,7 @@ function Workspace() {
       setReady(false);
       setTool('Read');
       setPage(1);
-      setDirty(false);
+      savedHash.current = '';
       setOpened({ file, pdf, readOnly });
     } catch (failure) {
       await task?.destroy();
@@ -166,6 +170,7 @@ function Workspace() {
     setError('');
     try {
       controller.current?.annotations?.commitOrRemove();
+      const hash = opened.pdf.annotationStorage.serializable.hash;
       const saved = opened.readOnly ? opened.file : new Blob([await opened.pdf.saveDocument()], { type: 'application/pdf' });
       const url = URL.createObjectURL(saved);
       const link = document.createElement('a');
@@ -173,7 +178,7 @@ function Workspace() {
       link.download = opened.readOnly ? opened.file.name : opened.file.name.replace(/\.pdf$/i, '') + ' - edited.pdf';
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
-      setDirty(false);
+      savedHash.current = hash;
       setNotice('Downloaded ' + link.download);
     } catch (failure) {
       setError('Could not save the PDF. ' + errorText(failure));

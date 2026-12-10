@@ -47,3 +47,63 @@ test('add a drawn signature and fill a native field without replacing the origin
   await page.getByRole('button', { name: 'Next page' }).click();
   await expect(page.getByText('Equipment inventory', { exact: true })).toBeInViewport();
 });
+
+test('protect a PDF annotation from replacement before blur and after a previous download', async ({ page }) => {
+  const inputFile = 'tests/fixtures/pdf-workspace-agreement.pdf';
+  const source = await readFile(inputFile);
+  await page.setViewportSize({ width: 1260, height: 920 });
+  await page.goto('pdf-workspace.html');
+  const picker = page.getByLabel('Choose PDF file');
+  await picker.setInputFiles(inputFile);
+  await page.getByRole('button', { name: 'Add text' }).click();
+  const layer = page.locator('.annotationEditorLayer').first();
+  await expect(layer).toHaveClass(/freetextEditing/);
+  const bounds = (await layer.boundingBox())!;
+  await page.mouse.click(bounds.x + bounds.width * .4, bounds.y + bounds.height * .55);
+  const editor = page.getByRole('textbox', { name: 'Text Editor' });
+  await expect(editor).toBeFocused();
+  await page.keyboard.type('Pending review');
+
+  const transfer = await page.evaluateHandle(bytes => {
+    const data = new DataTransfer();
+    const file = new File([new Uint8Array(bytes)], 'Replacement.pdf', { type: 'application/pdf' });
+    data.items.add(file);
+    return data;
+  }, [...source]);
+  const drop = () => page.locator('.pdf-workspace').dispatchEvent('drop', { dataTransfer: transfer });
+  const cancelReplacement = async () => {
+    const messages: string[] = [];
+    page.once('dialog', async dialog => {
+      messages.push(dialog.message());
+      await dialog.dismiss();
+    });
+    await drop();
+    expect(messages).toEqual(['Open another PDF and discard the unsaved changes?']);
+    await expect(page.locator('.pdf-name')).toHaveText('pdf-workspace-agreement.pdf');
+  };
+  await cancelReplacement();
+  await expect(editor).toHaveText('Pending review');
+
+  const download = async () => {
+    const pending = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download PDF' }).click();
+    const bytes = await readFile(await (await pending).path());
+    await expect(page.getByRole('button', { name: 'Open PDF', exact: true })).toBeEnabled();
+    return bytes;
+  };
+  expect((await download()).subarray(0, source.length).equals(source)).toBe(true);
+
+  const annotation = layer.locator('.freeTextEditor');
+  await annotation.dblclick();
+  await expect(editor).toBeFocused();
+  await editor.fill('Review complete');
+  await page.getByRole('heading', { name: 'PDF Workspace' }).click();
+  await expect(editor).toHaveAttribute('contenteditable', 'false');
+  await cancelReplacement();
+  await expect(editor).toHaveText('Review complete');
+  const edited = await download();
+  expect(edited.subarray(0, source.length).equals(source)).toBe(true);
+  await picker.setInputFiles({ name: 'Saved review.pdf', mimeType: 'application/pdf', buffer: edited });
+  await expect(page.locator('.pdf-name')).toHaveText('Saved review.pdf');
+  await expect(page.locator('.freeTextAnnotation')).toHaveCount(1);
+});
