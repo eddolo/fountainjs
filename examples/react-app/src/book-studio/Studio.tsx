@@ -24,6 +24,7 @@ import { OfflineAccess } from './OfflineAccess';
 import { ColumnDivider, restoreColumnWidths } from './ColumnDivider';
 import { BookCover } from './BookCover';
 import { importManuscript, manuscriptFiles } from './import-manuscript';
+import { isPDFName, openPDFWorkspace, pdfFileLimit, pdfFileLimitMessage } from '../pdf-workspace/file-handoff';
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 type SessionData = { db: IDBDatabase | null; draft: Draft; error?: string; notes?: string[] };
@@ -144,6 +145,7 @@ function Workspace({ session, open, updateTab, close }: {
   const projectRead = useRef<AbortController | null>(null);
   const [openingFile, setOpeningFile] = useState('');
   const [dragging, setDragging] = useState(false);
+  const [selectedPDF, setSelectedPDF] = useState<File>();
   const preview = useRef<HTMLIFrameElement>(null);
   const [previewURL, setPreviewURL] = useState<string>();
   useEffect(() => {
@@ -333,6 +335,15 @@ function Workspace({ session, open, updateTab, close }: {
   };
   const openFile = async (file?: File) => {
     if (!file) return;
+    setSelectedPDF(undefined);
+    if (isPDFName(file.name)) {
+      if (file.size > pdfFileLimit) setNotice(pdfFileLimitMessage);
+      else {
+        setNotice('');
+        setSelectedPDF(file);
+      }
+      return;
+    }
     projectRead.current?.abort();
     const reader = new AbortController();
     projectRead.current = reader;
@@ -416,12 +427,12 @@ function Workspace({ session, open, updateTab, close }: {
       if (event.dataTransfer.types.includes('Files')) event.preventDefault();
     }} onDropCapture={event => {
       const files = Array.from(event.dataTransfer.files);
-      if (!files.some(file => manuscriptFiles.split(',').includes('.' + file.name.split('.').pop()?.toLowerCase()))) return;
+      if (!files.some(file => isPDFName(file.name) || manuscriptFiles.split(',').includes('.' + file.name.split('.').pop()?.toLowerCase()))) return;
       event.preventDefault();
       event.stopPropagation();
       setDragging(false);
       if (files.length === 1) void openFile(files[0]);
-      else setNotice('Drop one manuscript at a time.');
+      else setNotice('Drop one file at a time.');
     }} onDrop={event => {
       if (event.dataTransfer.types.includes('Files')) event.preventDefault();
     }}>
@@ -444,7 +455,7 @@ function Workspace({ session, open, updateTab, close }: {
         <input
           hidden
           type="file"
-          accept={manuscriptFiles}
+          accept={manuscriptFiles + ',.pdf,application/pdf'}
           ref={input}
           aria-label="Open book project file"
           onChange={(e) => {
@@ -456,6 +467,13 @@ function Workspace({ session, open, updateTab, close }: {
       {openingFile && (
         <div className="notice" role="status">
           Opening {openingFile}… <button onClick={() => projectRead.current?.abort()}>Cancel opening</button>
+        </div>
+      )}
+      {selectedPDF && (
+        <div className="notice pdf-selection">
+          <span role="status">PDF selected <strong>{selectedPDF.name}</strong></span>
+          <button type="button" onClick={() => openPDFWorkspace(selectedPDF)}>Open in PDF Workspace</button>
+          <button type="button" onClick={() => setSelectedPDF(undefined)} aria-label="Clear selected PDF">×</button>
         </div>
       )}
       {notice && (
@@ -495,11 +513,11 @@ function Workspace({ session, open, updateTab, close }: {
               onDragLeave={() => setDragging(false)}
               onDrop={event => {
                 event.preventDefault(); setDragging(false);
-                if (event.dataTransfer.files.length !== 1) { setNotice('Drop one manuscript at a time.'); return; }
+                if (event.dataTransfer.files.length !== 1) { setNotice('Drop one file at a time.'); return; }
                 void openFile(event.dataTransfer.files[0]);
               }}>
-              <strong>Drop or open a manuscript</strong>
-              <small>EPUB, DOCX, FBOOK, Markdown or TXT · opens in a new tab</small>
+              <strong>Drop or open a manuscript or PDF</strong>
+              <small>EPUB, DOCX, FBOOK, Markdown, TXT or PDF</small>
             </button>
             {!!session.notes?.length && <details className="import-notes"><summary>Import notes</summary>
               <ul>{session.notes.map(note => <li key={note}>{note}</li>)}</ul>

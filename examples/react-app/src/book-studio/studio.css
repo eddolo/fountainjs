@@ -431,6 +431,19 @@ button:disabled {
 .notice button {
   float: right;
 }
+.pdf-selection {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pdf-selection span {
+  margin-inline-end: auto;
+  overflow-wrap: anywhere;
+}
 .row {
   justify-content: space-between;
 }

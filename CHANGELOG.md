@@ -6,6 +6,7 @@
 - Preserve GFM `mailto:` and `xmpp:` contact links, including XMPP resources, when importing and reopening Markdown.
 - Preserve edits that arrive while a version restore is saving its backup. Restore and Delete use keyboard-accessible confirmation dialogs with explicit cancellation.
 - Open a PDF selected in the Conversion Lab in a separate PDF Workspace tab. The original pages and the lab’s existing drafts stay available.
+- Open a PDF dropped or chosen in Book Studio in a separate workspace and keep the manuscript and its undo history.
 - Place and resize an image, such as a scanned signature, on an original PDF page. The edited copy saves the image as a PDF stamp annotation.
 
 - Insert a chart linked to an existing document table. One table can supply several charts. JSON and HTML preserve the link, and Word exports the current values in an editable chart workbook.

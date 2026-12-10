@@ -265,6 +265,56 @@ test('passes a dropped PDF to its original-page workspace and keeps the existing
   await expect(draft).toHaveText('Original project note.');
 });
 
+test('opens a Book Studio PDF in its own workspace while preserving the manuscript and undo', async ({ page, context }, info) => {
+  const source = await readFile('tests/fixtures/pdf-workspace-agreement.pdf');
+  await page.goto('book-studio.html');
+  const manuscript = page.locator('.sheet [contenteditable=true]').first();
+  await manuscript.click();
+  await page.keyboard.insertText('Manuscript draft');
+  await expect(manuscript).toHaveText('Manuscript draft');
+
+  const fileName = 'Book agreement #2.PDF';
+  await expect(page.getByLabel('Open book project file')).toHaveAttribute('accept', /\.pdf/);
+  const transfer = await page.evaluateHandle(({ bytes, name }) => {
+    const data = new DataTransfer();
+    data.items.add(new File([new Uint8Array(bytes)], name, { type: 'application/pdf' }));
+    return data;
+  }, { bytes: [...source], name: fileName });
+  await manuscript.dispatchEvent('drop', { dataTransfer: transfer });
+
+  const openInWorkspace = page.getByRole('button', { name: 'Open in PDF Workspace', exact: true });
+  await expect(page.getByText(fileName, { exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(openInWorkspace).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath('book-studio-pdf-selected.png') });
+  const nextPage = context.waitForEvent('page');
+  await openInWorkspace.click();
+  const pdf = await nextPage;
+  await expect(pdf.locator('.pdf-name')).toHaveText(fileName);
+  const field = pdf.getByRole('textbox', { name: /reviewer/i });
+  await expect(field).toHaveValue('Pending');
+  await field.fill('Reviewed from Book Studio');
+  const saved = pdf.waitForEvent('download');
+  await pdf.getByRole('button', { name: 'Download PDF' }).click();
+  const edited = await readFile(await (await saved).path());
+  expect(edited.length).toBeGreaterThan(source.length);
+  expect(edited.subarray(0, source.length)).toEqual(source);
+  await pdf.close();
+
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: /Drop or open a manuscript or PDF/ }).click();
+  await (await chooser).setFiles({ name: 'Saved agreement.pdf', mimeType: 'application/pdf', buffer: edited });
+  await expect(page.getByText('Saved agreement.pdf', { exact: true })).toBeVisible();
+  const reopenedPage = context.waitForEvent('page');
+  await openInWorkspace.click();
+  const reopened = await reopenedPage;
+  await expect(reopened.getByRole('textbox', { name: /reviewer/i })).toHaveValue('Reviewed from Book Studio');
+  await reopened.close();
+
+  await expect(manuscript).toHaveText('Manuscript draft');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(manuscript).toHaveText('');
+});
+
 test('rejects remote PDF handoff links and keeps the local file picker available', async ({ page }) => {
   let attempted = false;
   await page.route('https://example.test/**', route => {
