@@ -9,6 +9,7 @@ import { EventBus, PDFLinkService, PDFViewer } from 'pdfjs-dist/web/pdf_viewer.m
 import workerURL from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import 'pdfjs-dist/web/pdf_viewer.css';
 import './workspace.css';
+import { isPDFName, pdfFileLimit, pdfFileLimitMessage, receivePDFHandoff } from './file-handoff';
 
 GlobalWorkerOptions.workerSrc = workerURL;
 const pdfAssets = new URL(import.meta.env.BASE_URL + 'pdfjs/', location.href).href;
@@ -104,8 +105,8 @@ function Workspace() {
     };
   }, [opened]);
 
-  async function open(file?: File) {
-    if (!file || loading.current || saving) return;
+  async function open(source?: File | Promise<File>) {
+    if (!source || loading.current || saving) return;
     if (opened && hasUnsavedChanges(opened, controller.current?.annotations, savedHash.current)
       && !window.confirm('Open another PDF and discard the unsaved changes?')) return;
     loading.current = true;
@@ -114,7 +115,8 @@ function Workspace() {
     setFileBusy(true);
     let task: ReturnType<typeof getDocument> | undefined;
     try {
-      if (!/\.pdf$/i.test(file.name) || file.size > 100 * 1024 * 1024) throw Error('Choose a PDF of 100 MiB or smaller.');
+      const file = await source;
+      if (!isPDFName(file.name) || file.size > pdfFileLimit) throw Error(pdfFileLimitMessage);
       task = getDocument({
         data: new Uint8Array(await file.arrayBuffer()),
         cMapUrl: pdfAssets + 'cmaps/',
@@ -142,6 +144,10 @@ function Workspace() {
       setFileBusy(false);
     }
   }
+
+  useEffect(() => {
+    void open(receivePDFHandoff());
+  }, []);
 
   function choose(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];

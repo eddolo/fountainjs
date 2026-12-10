@@ -18,6 +18,14 @@ input limit. The result shows the exported byte count and why reopening failed.
 The diagnostic report records `reopened: false` and leaves equality undetermined.
 **Check round trip** runs the same check in memory without starting a download.
 
+### PDFs
+
+Drop or select a PDF, then choose **Open in PDF Workspace (new tab)**. The
+workspace opens the original pages and lets you fill existing form fields,
+add text or highlights, and draw a signature. Download a PDF copy to keep
+the changes. Documents open in the Conversion Lab stay available in their
+own tabs within the lab. PDF files are handled on your device.
+
 ### Word and Writer review
 
 Open a DOCX or ODT to view and reply to comments. The anchors follow edits to the

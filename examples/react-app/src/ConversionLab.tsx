@@ -14,9 +14,10 @@ import { bpmnPlugin } from './bpmn-preview';
 import { diagramPlugin } from './mermaid-preview';
 import { SiteHeader } from './SiteHeader';
 import { ConversionPagePreview } from './ConversionPagePreview';
+import { isPDFName, openPDFWorkspace, pdfFileLimit, pdfFileLimitMessage } from './pdf-workspace/file-handoff';
 import packageInfo from '../../../package.json';
 
-type Entry = { id: string; file: File; context: LabContext; format?: LabFormat; result?: ReturnType<typeof importLab>; error?: string; sourceText?: string };
+type Entry = { id: string; file: File; context: LabContext; pdf?: true; format?: LabFormat; result?: ReturnType<typeof importLab>; error?: string; sourceText?: string };
 type RoundTripCheck = {
   format: LabExportFormat;
   revision: Node;
@@ -344,7 +345,7 @@ export function ConversionLab() {
   function removeSelectedFile() {
     const index = entries.findIndex(entry => entry.id === active);
     const selected = entries[index];
-    if (!selected || !window.confirm('Remove this file and its edited draft?')) return;
+    if (!selected || !window.confirm(selected.pdf ? 'Remove this PDF from the lab?' : 'Remove this file and its edited draft?')) return;
     const remaining = entries.filter(entry => entry.id !== selected.id);
     const next = remaining[index] ?? remaining.at(-1);
     restoreFileFocus.current = true;
@@ -362,9 +363,11 @@ export function ConversionLab() {
   }
 
   async function open(files: File[]) {
-    if (importing.current) return;
+    if (!files.length || importing.current) return;
     if (files.length + entries.length > 8) { setMessage('Keep up to 8 files in this lab. Remove files or clear the session first.'); return; }
-    if ([...entries.map(entry => entry.file), ...files].reduce((sum, file) => sum + file.size, 0) > 16 * 1024 * 1024) { setMessage('Session limit: 16 MiB total. Try fewer or smaller files.'); return; }
+    const conversionBytes = [...entries.map(entry => entry.file), ...files]
+      .reduce((sum, file) => sum + (isPDFName(file.name) ? 0 : file.size), 0);
+    if (conversionBytes > 16 * 1024 * 1024) { setMessage('Session limit: 16 MiB total. Try fewer or smaller files.'); return; }
     importing.current = true; setBusy(true); setMessage('Reading files locally…');
     const added: Entry[] = [];
     try {
@@ -373,6 +376,12 @@ export function ConversionLab() {
       let epubContext: LabContext | undefined;
       for (const file of files) {
         const entry: Entry = { id: crypto.randomUUID(), file, context };
+        if (isPDFName(file.name)) {
+          entry.pdf = true;
+          if (file.size > pdfFileLimit) entry.error = pdfFileLimitMessage;
+          added.push(entry);
+          continue;
+        }
         try {
           entry.format = detectLabFormat(file.name);
           const archive = isLabArchive(entry.format);
@@ -386,13 +395,19 @@ export function ConversionLab() {
         added.push(entry);
       }
       setEntries(current => [...current, ...added]); setActive(added[0]?.id ?? active);
-      setMessage(`${added.filter(entry => entry.result).length} imported; ${added.filter(entry => entry.error).length} could not be imported. No files were uploaded.`);
+      const pdfCount = added.filter(entry => entry.pdf && !entry.error).length;
+      const parts: string[] = [];
+      const failures = added.filter(entry => entry.error).length;
+      if (pdfCount !== added.length) parts.push(`${added.filter(entry => entry.result).length} imported; ${failures} could not be imported.`);
+      if (pdfCount) parts.push(`${pdfCount} ${pdfCount === 1 ? 'PDF' : 'PDFs'} ready to open in PDF Workspace.`);
+      setMessage(parts.join(' ') + ' No files were uploaded.');
     } finally { importing.current = false; setBusy(false); }
   }
   return <main className="conversion-lab">
     <SiteHeader page="Demos" />
     <div className="lab-shell"><nav className="lab-breadcrumb" aria-label="Breadcrumb"><a href="./">Home</a><span> / </span><a href="./demos.html">Demos</a><span> / Conversion lab</span></nav><a href="./demos.html">← Back to demos</a><h1>Try your own documents.</h1><p className="lab-intro">Import, inspect, edit and reopen an export. A working conversion lab—not a guarantee of identical output.</p>
-    <section className="lab-drop" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); void open(Array.from(event.dataTransfer.files)); }} aria-label="Local file import"><label>Drop files here, or choose files<input ref={fileChooser} aria-label="Choose documents" type="file" multiple disabled={busy} onChange={event => { void open(Array.from(event.target.files ?? [])); event.target.value = ''; }} /></label><p>Markdown · HTML · DOCX · EPUB · ODT · BPMN · Fountain JSON.</p><div className="lab-actions"><button disabled={busy || entries.length >= 8} onClick={() => void open([new File(['# Conversion check\n\nA paragraph with **bold text**.\n\n- [ ] Verify the export\n- [x] Keep the original\n'], 'sample.md', { type: 'text/markdown' })])}>Try a sample</button><button disabled={busy || !entries.length} onClick={clearSession}>Clear session</button></div></section>
+    <section className="lab-drop" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); void open(Array.from(event.dataTransfer.files)); }} aria-label="Local file import"><label>Drop files here, or choose files<input ref={fileChooser} aria-label="Choose documents" type="file" multiple disabled={busy} onChange={event => { void open(Array.from(event.target.files ?? [])); event.target.value = ''; }} /></label><p>Markdown · HTML · DOCX · EPUB · ODT · BPMN · Fountain JSON · PDF.</p><div className="lab-actions"><button disabled={busy || entries.length >= 8} onClick={() => void open([new File(['# Conversion check\n\nA paragraph with **bold text**.\n\n- [ ] Verify the export\n- [x] Keep the original\n'], 'sample.md', { type: 'text/markdown' })])}>Try a sample</button><button disabled={busy || !entries.length} onClick={clearSession}>Clear session</button></div></section>
+    <p><a href="./pdf-workspace.html" target="_blank" rel="noopener">Open PDF Workspace</a> to add text, highlights or a signature to original PDF pages.</p>
     <fieldset className="lab-import-options" disabled={busy}>
       <legend>Options for the next files</legend>
       <label className="lab-checkbox"><input type="checkbox" checked={commonMarkSourceReview} onChange={event => setCommonMarkSourceReview(event.target.checked)} /> Use CommonMark source review for Markdown, HTML and Fountain JSON</label>
@@ -403,9 +418,18 @@ export function ConversionLab() {
       <label className="lab-checkbox"><input type="checkbox" checked={commonMarkText} onChange={event => setCommonMarkText(event.target.checked)} /> Use CommonMark rules for delimiters and bare addresses</label>
       <p>Parse leading --- lines as Markdown and leave bare URLs and email addresses as text. Existing drafts keep their original settings.</p>
     </fieldset>
-    <p className="lab-privacy">Local processing only. No uploads or automatic storage. External images, media and embedded pages are blocked; their addresses may remain in the document. Following a link is your choice. Reloading or leaving clears these drafts. Up to 8 files / 16 MiB total.</p><p role="status">{message}</p>
+    <p className="lab-privacy">Local processing only. No uploads or automatic storage. External images, media and embedded pages are blocked; their addresses may remain in the document. Following a link is your choice. Reloading or leaving clears these drafts. Up to 8 files. Document conversions share a 16 MiB limit. Each PDF can be up to 100 MiB.</p><p role="status">{message}</p>
     {entries.length > 0 && <nav className="lab-files" aria-label="Imported files">{entries.map(entry => <button key={entry.id} ref={active === entry.id ? selectedFileButton : undefined} aria-pressed={active === entry.id} onClick={() => setActive(entry.id)} title={entry.file.name}>{entry.file.name}{entry.error ? ' — not imported' : ''}</button>)}</nav>}
-    {entries.map(entry => entry.result ? <FileWorkspace key={entry.id} entry={entry} active={active === entry.id} /> : <section key={entry.id} hidden={active !== entry.id} className="lab-notice"><h2>{entry.file.name}</h2><p role="alert">{entry.error}</p><button onClick={() => download(entry.file, entry.file.name)}>Download untouched original</button></section>)}
+    {entries.map(entry => entry.result
+      ? <FileWorkspace key={entry.id} entry={entry} active={active === entry.id} />
+      : <section key={entry.id} hidden={active !== entry.id} className="lab-notice">
+        <h2>{entry.file.name}</h2>
+        {entry.error ? <p role="alert">{entry.error}</p> : <p>View the original pages and save your changes as a PDF copy.</p>}
+        <div className="lab-actions">
+          {entry.pdf && !entry.error && <button type="button" onClick={() => openPDFWorkspace(entry.file)}>Open in PDF Workspace (new tab)</button>}
+          <button type="button" onClick={() => download(entry.file, entry.file.name)}>Download untouched original</button>
+        </div>
+      </section>)}
     {entries.length > 0 && <button disabled={busy} onClick={removeSelectedFile}>Remove selected file</button>}
     <footer><p>Experimental lab · FountainJS {packageInfo.version} · StarterKit + Pages schema</p><a href="https://github.com/eddolo/fountainjs/blob/master/docs/CONVERSION_LAB.md">How this lab works ↗</a></footer></div>
   </main>;

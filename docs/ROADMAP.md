@@ -1,6 +1,6 @@
 # FountainJS roadmap
 
-Updated 2026-11-27.
+Updated 2026-12-10.
 
 **GitLab has passed local qualification.** The six gates passed on `1f16e1b0`, including two-node deployment and rollback. Physical mobile devices and hosted staging still need verification when those environments become available. [Final acceptance ledger](../integrations/gitlab/COMPATIBILITY_SUITE_PLAN.md#frozen-release-decision-for-gitlab-ce-1953).
 
@@ -20,11 +20,12 @@ An installed Directus rich-text extension and Fountain can share a configured in
 Keep unrelated chart and diagram expansion queued. When an application workflow
 exposes an engine defect, fix it, add coverage at the engine or public editor surface, and return to the application workflow for verification. Use the strongest behavior Fountain can deliver as its own product target. Keep host-specific constraints in the adapter and its compatibility report.
 
-On November 26, the npm `latest` tag installed **0.5.0-beta.5**. Its package
-metadata and the GitHub tag both identify commit `530085f6`. The website
-reports its own deployment revision. [npm package](https://www.npmjs.com/package/fountainjs-editor/v/0.5.0-beta.5) ·
-[GitHub tag](https://github.com/eddolo/fountainjs/tree/v0.5.0-beta.5) · [Beta release notes](RELEASE_0_5_0_BETA_5.md) ·
-[Website build](https://eddolo.github.io/fountainjs/build-info.json).
+On November 30, a clean `npm install fountainjs-editor` installed **0.5.0-beta.9**.
+The npm package and GitHub tag identify commit `fe4a99701655`. The November 30
+website deployment used that revision. Subsequent development previews identify
+their own source and published package version in [site build information](https://eddolo.github.io/fountainjs/build-info.json).
+[Release notes](RELEASE_0_5_0_BETA_9.md) · [npm package](https://www.npmjs.com/package/fountainjs-editor/v/0.5.0-beta.9) ·
+[GitHub release](https://github.com/eddolo/fountainjs/releases/tag/v0.5.0-beta.9) · [Pages deployment](https://github.com/eddolo/fountainjs/actions/runs/46533421533).
 
 Native mode retention (2026-11-17): the real GitLab integration keeps the same
 owned model/history across unchanged source mode, with hidden view/listener/menu
@@ -1198,14 +1199,14 @@ also verifies draft recovery against stock GitLab 19.5.3. The [final qualificati
 
 ## Remaining parity work
 
-The [capability ledger](TIPTAP_PARITY.md) records 61 Delivered, ten Partial,
-two Host boundary and one Missing row, including unreleased work on bar charts. The November 11 upstream catalogue
-review added charts/diagrams, template slots and a whiteboard surface to the
-previous 71-row scope. These are capability counts. Release readiness also
-depends on the evidence above; the new outcomes do not expand this beta.
+The [capability ledger](TIPTAP_PARITY.md#baseline) tracks the status and evidence
+for each of the 74 capabilities. Charts and diagrams, authorable template fields
+and the whiteboard each have working implementations and remaining gaps.
+The table below groups the remaining work by area.
 
 | Area | Work still required |
 | --- | --- |
+| Charts, diagrams, templates and whiteboards | Extend editable format interchange, reusable template fields and whiteboard interoperability. See DOC-20, DOC-21 and SURFACE-06 for the verified workflows and their limits. |
 | Collaboration | Current release validation, sustained storage/history growth, realistic input responsiveness, and production adoption. |
 | Formats and layout | Deeper DOCX/Word fidelity; clearer adoption of the distinct Markdown profiles, broader GFM coverage and exact model reopening; gradual ODT/EPUB support with independent fixtures. |
 | Browser behavior | Extend native interaction coverage and investigate intermittent failures. The tagged beta completed its hosted browser matrix with 18 skips. |
@@ -1226,11 +1227,13 @@ stack on the 5,000-paragraph workload. Physical presentation latency, remote
 network conditions and long-running collaboration remain open.
 The [endurance diagnostic](YJS_ENDURANCE_DIAGNOSTIC.md) covers storage and history growth.
 
-Markdown's default profile has 563/652 CommonMark fixture matches; the ordinary
-complete-file profile has 635/652, with 17 documented policy differences. An
-explicit source-data profile reaches 652/652 using inactive URI capture and
-other declared options. That does not establish default editor, safe HTML,
-GFM or exact model-reopening parity. Keep these contracts separate.
+Markdown's default profile matches CommonMark semantics on 563/652 fixtures.
+Across all 652, exporting the imported Fountain document to canonical Markdown
+and reopening it preserves the model produced by that first import, including
+literal trailing hashes in headings. The ordinary complete-file profile matches
+635/652 reference outputs, with 17 documented policy differences. An explicit
+source-data profile reaches 652/652 using inactive URI capture and other
+declared options. Safe HTML reopening and GFM have separate coverage.
 [Profile evidence and remaining boundaries](MARKDOWN_DOCUMENT_FLOW.md).
 
 ## Future work retained

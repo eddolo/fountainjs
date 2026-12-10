@@ -107,3 +107,62 @@ test('protect a PDF annotation from replacement before blur and after a previous
   await expect(page.locator('.pdf-name')).toHaveText('Saved review.pdf');
   await expect(page.locator('.freeTextAnnotation')).toHaveCount(1);
 });
+
+test('passes a dropped PDF to its original-page workspace and keeps the existing lab draft', async ({ page, context }, info) => {
+  const source = await readFile('tests/fixtures/pdf-workspace-agreement.pdf');
+  await page.goto('conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles({
+    name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('Original project note.'),
+  });
+  const draft = page.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  await draft.locator('p').click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Still editing.');
+  await expect(draft).toHaveText('Original project note. Still editing.');
+
+  const fileName = 'Agreement #2 & notes.PDF';
+  const transfer = await page.evaluateHandle(({ bytes, name }) => {
+    const data = new DataTransfer();
+    data.items.add(new File([new Uint8Array(bytes)], name, { type: 'application/pdf' }));
+    return data;
+  }, { bytes: [...source], name: fileName });
+  await page.getByRole('region', { name: 'Local file import' }).dispatchEvent('drop', { dataTransfer: transfer });
+  await expect(page.getByRole('heading', { name: fileName, exact: true })).toBeVisible();
+
+  const nextPage = context.waitForEvent('page');
+  await page.getByRole('button', { name: 'Open in PDF Workspace (new tab)', exact: true }).click();
+  const pdf = await nextPage;
+  const field = pdf.getByRole('textbox', { name: /reviewer/i });
+  await expect(pdf.locator('.pdf-name')).toHaveText(fileName);
+  await expect(field).toHaveValue('Pending');
+  expect(new URL(pdf.url()).hash).toBe('');
+  expect(await pdf.evaluate(() => window.opener)).toBeNull();
+  await field.fill('Saved from the lab');
+  const pending = pdf.waitForEvent('download');
+  await pdf.getByRole('button', { name: 'Download PDF', exact: true }).click();
+  const output = info.outputPath('agreement-edited.pdf');
+  await (await pending).saveAs(output);
+  const edited = await readFile(output);
+  expect(edited.length).toBeGreaterThan(source.length);
+  expect(edited.subarray(0, source.length).equals(source)).toBe(true);
+  await pdf.screenshot({ path: info.outputPath('pdf-workspace.png') });
+  await pdf.close();
+
+  await page.getByRole('navigation', { name: 'Imported files', exact: true })
+    .getByRole('button', { name: 'notes.md', exact: true }).click();
+  await expect(draft).toHaveText('Original project note. Still editing.');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(draft).toHaveText('Original project note.');
+});
+
+test('rejects remote PDF handoff links and keeps the local file picker available', async ({ page }) => {
+  let attempted = false;
+  await page.route('https://example.test/**', route => {
+    attempted = true;
+    return route.abort();
+  });
+  await page.goto('pdf-workspace.html#pdf=https%3A%2F%2Fexample.test%2Fsample.pdf&name=sample.pdf');
+  await expect(page.getByRole('alert')).toHaveText('The selected PDF is unavailable. Choose the file again.');
+  await expect(page.getByRole('button', { name: 'Choose a PDF', exact: true })).toBeEnabled();
+  expect(attempted).toBe(false);
+});

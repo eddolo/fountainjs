@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Open a PDF selected in the Conversion Lab in a separate PDF Workspace tab. The original pages and the lab’s existing drafts stay available.
+
 - Insert a chart linked to an existing document table. One table can supply several charts. JSON and HTML preserve the link, and Word exports the current values in an editable chart workbook.
 
 - EPUB import exposes the first Dublin Core creator and description, when present, as optional strings on `result.metadata`. Book Studio uses them to restore the author and description when opening a manuscript.
