@@ -84,6 +84,12 @@ fresh full receipt through the same authority fence. A write still needs an
 acknowledgement at a newer revision. Empty replies leave the edit recoverable
 locally. Initial joins, small savings and unsupported bases use full receipts.
 
+The local shared whiteboard and its linked checklist use these receipts.
+In a browser test, a write acknowledgement and a peer poll each returned
+1,822 bytes of uncompressed JSON for the same revision as a 7,247-byte full
+poll response, about 75% smaller. An invalid delta triggered one full read.
+Opening or reloading a page uses a full checkpoint.
+
 In the recorded 49-paragraph fixture, the full checkpoint response body was
 160,496–160,624 bytes. Both the write acknowledgement and the peer's read response were
 1,699 bytes for the same small edit, about 99% smaller. The numbers measure

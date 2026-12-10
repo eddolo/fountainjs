@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Send smaller checkpoint deltas during saves and catch-up in the local shared whiteboard and checklist.
 - Apply the missing Yjs operations, including deletions, when an existing collaboration client catches up from a verified checkpoint.
 - Reuse the verified document model when a collaboration client opens a checkpoint with matching wire state and root types. Skip the repeated wire check when the staged checkpoint has only been read.
 - Keep React outline navigation in its own editor when a separate view contains the same heading anchor.

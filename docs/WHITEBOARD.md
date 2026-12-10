@@ -227,6 +227,12 @@ checklist and a local membership fixture. Hosted deployment remains open.
 [Server example](../examples/backends/whiteboard-room-server.ts) ·
 [Browser journey](../tests/browser/whiteboard-room.spec.ts)
 
+The board and the document frame use the same incremental HTTP receipts for
+saves and catch-up within an open session. Each room retains its own last
+accepted server checkpoint. An incompatible delta triggers one full, fenced
+read through the authority. Opening a new session still fetches a full
+checkpoint. [HTTP transport contract](YJS_LIVE_HTTP_REFERENCE.md#incremental-receipts)
+
 ## Share a board
 
 The [shared launch board](../examples/react-app/whiteboard-collaboration.html)

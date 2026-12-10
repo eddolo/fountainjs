@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import * as Y from 'yjs';
+import { decodeBase64 } from '../../src/core/base64';
 import { createEditor, Schema, type Editor } from '../../src/core';
 import { StarterKit } from '../../src/extensions';
 import { createCoreCollaborationExtension } from '../../src/extensions/collaboration-core';
@@ -10,6 +11,7 @@ import { YjsCollaborationAdapter } from '../../src/yjs';
 import { captureRetainedCheckpoint, type DocumentRoomAdmission, type DocumentRoomSnapshot } from '../../src/yjs/room';
 import { CoordinatedDocumentRoom } from '../../src/yjs/document-room';
 import { SQLiteRetainedRoomRepository } from './retained-sqlite';
+import { maxRetainedDeltaVectorBytes, retainedHttpReceipt, type RetainedDeltaBasis, type RetainedHttpReceiptJSON, type RetainedHttpSnapshotJSON } from './retained-http-delta';
 import { boardRoomKey, boardSchemaVersion, boardUsers, checklistFrame, checklistRoomKey, checklistSchemaVersion, launchBoard, launchChecklist } from './whiteboard-room-sample';
 
 interface Access {
@@ -18,6 +20,7 @@ interface Access {
   documents?: ReadonlyMap<string, 'read' | 'write'>;
 }
 const maxBody = 8 * 1024 * 1024;
+const maxEncodedVectorLength = Math.ceil(maxRetainedDeltaVectorBytes / 3) * 4;
 
 function json(response: ServerResponse, status: number, payload: unknown) {
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
@@ -37,9 +40,22 @@ async function body(request: IncomingMessage): Promise<Record<string, unknown>> 
   return value as Record<string, unknown>;
 }
 
-function snapshotWire(snapshot: DocumentRoomSnapshot) {
+function snapshotWire(snapshot: DocumentRoomSnapshot): RetainedHttpSnapshotJSON {
   const { checkpoint, ...metadata } = snapshot;
   return { ...metadata, checkpoint: { manifest: checkpoint.manifest, update: Buffer.from(checkpoint.update).toString('base64') } };
+}
+
+function receiptWire(snapshot: DocumentRoomSnapshot, basisInput: unknown): RetainedHttpReceiptJSON {
+  let basis: RetainedDeltaBasis | undefined;
+  if (basisInput && typeof basisInput === 'object') {
+    const { updateSha256, vector } = basisInput as Record<string, unknown>;
+    if (typeof updateSha256 === 'string' && typeof vector === 'string' && vector.length <= maxEncodedVectorLength) {
+      const bytes = decodeBase64(vector);
+      if (bytes) basis = { updateSha256, vector: bytes };
+    }
+  }
+  const receipt = retainedHttpReceipt(snapshot, basis);
+  return 'delta' in receipt ? { ...receipt, delta: Buffer.from(receipt.delta).toString('base64') } : snapshotWire(receipt);
 }
 
 /** Node/SQLite loopback reference. The caller supplies membership and a private database. */
@@ -111,12 +127,12 @@ export async function startWhiteboardRoomServer(options: {
       if (operation === 'admit') json(response, 200, snapshotWire(await room.admit(lease)));
       else if (operation === 'poll') {
         const snapshot = await room.pollRetained(lease);
-        json(response, 200, snapshot ? snapshotWire(snapshot) : null);
+        json(response, 200, snapshot ? receiptWire(snapshot, input.basis) : null);
       } else {
         await room.fenceRetainedPresence(lease);
         if (typeof input.update !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/u.test(input.update)) throw new TypeError('Expected a base64 update.');
         const snapshot = await room.write({ epoch: lease.epoch, protocol: lease.protocol, update: Buffer.from(input.update, 'base64') });
-        json(response, 200, snapshotWire(snapshot));
+        json(response, 200, receiptWire(snapshot, input.basis));
       }
     } catch (error) {
       const code = (error as { code?: string }).code ?? 'invalid-request';

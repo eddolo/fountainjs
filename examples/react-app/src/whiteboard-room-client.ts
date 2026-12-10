@@ -1,22 +1,31 @@
 import { createEditor, StarterKit } from 'fountainjs-editor';
 import { EditorState, Schema } from 'fountainjs-editor/core';
 import { createSharedWhiteboardSchema, createWhiteboard, exportWhiteboardJSON } from 'fountainjs-editor/whiteboard';
-import { openYjsRoom, type DocumentRoomAdmission, type DocumentRoomSnapshot, type RetainedCheckpoint } from 'fountainjs-editor/yjs/room';
+import { openYjsRoom, type DocumentRoomAdmission, type DocumentRoomSnapshot } from 'fountainjs-editor/yjs/room';
 import { decodeBase64, encodeBase64 } from '../../../src/core/base64';
 import { createRetainedHttpProvider } from '../../backends/retained-http-provider';
+import type { RetainedDeltaBasis, RetainedHttpReceipt, RetainedHttpReceiptJSON, RetainedHttpSnapshotJSON } from '../../backends/retained-http-delta';
 import { boardRoomKey, boardSchemaVersion, checklistRoomKey, checklistSchemaVersion, type BoardUser } from '../../backends/whiteboard-room-sample';
 import { openRoomRecovery } from './whiteboard-room-recovery';
 
 interface Access { admission: DocumentRoomAdmission; user: BoardUser; editable: boolean }
 type RecoveryStore = Awaited<ReturnType<typeof openRoomRecovery>>;
-type SnapshotWire = Omit<DocumentRoomSnapshot, 'checkpoint'> & {
-  checkpoint: { manifest: RetainedCheckpoint['manifest']; update: string };
-};
+function decodeSnapshot({ checkpoint, ...snapshot }: RetainedHttpSnapshotJSON): DocumentRoomSnapshot {
+  const update = typeof checkpoint?.update === 'string' ? decodeBase64(checkpoint.update) : undefined;
+  const manifest = checkpoint?.manifest;
+  if (!update || manifest?.format !== 'fountain-retained-checkpoint/1') throw new Error('The room sent an invalid checkpoint.');
+  return { ...snapshot, checkpoint: { manifest, update } };
+}
 
-function decodeSnapshot({ checkpoint, ...snapshot }: SnapshotWire): DocumentRoomSnapshot {
-  const update = typeof checkpoint.update === 'string' ? decodeBase64(checkpoint.update) : undefined;
-  if (!update) throw new Error('The room sent an invalid checkpoint.');
-  return { ...snapshot, checkpoint: { manifest: checkpoint.manifest, update } };
+function decodeReceipt(receipt: RetainedHttpReceiptJSON): RetainedHttpReceipt {
+  if (!('delta' in receipt)) return decodeSnapshot(receipt);
+  // Let the provider handle an invalid delta with its one full-receipt fallback.
+  const delta = typeof receipt.delta === 'string' ? decodeBase64(receipt.delta) : undefined;
+  return { ...receipt, delta: delta ?? new Uint8Array() };
+}
+
+function encodeBasis({ updateSha256, vector }: RetainedDeltaBasis) {
+  return { updateSha256, vector: encodeBase64(vector) };
 }
 
 async function recoveryStore(options: Parameters<typeof openRoomRecovery>[0]): Promise<RecoveryStore | undefined> {
@@ -61,7 +70,7 @@ async function joinRoom(options: {
       return access.admission;
     },
     async admit(lease, signal) {
-      admitted = decodeSnapshot(await request<SnapshotWire>('admit', { lease }, signal));
+      admitted = decodeSnapshot(await request<RetainedHttpSnapshotJSON>('admit', { lease }, signal));
       return admitted;
     },
   });
@@ -70,12 +79,15 @@ async function joinRoom(options: {
       ...hooks,
       document: room.document,
       bound: () => ({ lease: { ...room.lease, protocol: 'retained' }, snapshot: admitted, admittedSnapshot: admitted }),
-      async poll(lease, signal) {
-        const value = await request<SnapshotWire | null>('poll', { lease }, signal);
-        return value && decodeSnapshot(value);
+      async poll(lease, signal, basis) {
+        if (!basis) return decodeSnapshot(await request<RetainedHttpSnapshotJSON>('admit', { lease }, signal));
+        const value = await request<RetainedHttpReceiptJSON | null>('poll', { lease, basis: encodeBasis(basis) }, signal);
+        return value && decodeReceipt(value);
       },
-      async write(lease, update, signal) {
-        return decodeSnapshot(await request<SnapshotWire>('write', { lease, update: encodeBase64(update) }, signal));
+      async write(lease, update, signal, basis) {
+        return decodeReceipt(await request<RetainedHttpReceiptJSON>('write', {
+          lease, update: encodeBase64(update), basis: encodeBasis(basis),
+        }, signal));
       },
       merge: room.mergeRetainedCheckpoint,
     });

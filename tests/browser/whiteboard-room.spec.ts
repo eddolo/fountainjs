@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { expect, test as base } from '@playwright/test';
-import type { BrowserContext, Page } from '@playwright/test';
+import type { BrowserContext, Page, Response } from '@playwright/test';
 import { startWhiteboardRoomServer } from '../../examples/backends/whiteboard-room-server';
 import { boardRoomKey, boardUsers, checklistFrame, checklistRoomKey, launchNote } from '../../examples/backends/whiteboard-room-sample';
 import { parseWhiteboard } from '../../src/whiteboard';
@@ -198,6 +198,63 @@ async function addPlease(page: Page) {
   await page.keyboard.insertText('Please c');
   await save(page).click();
 }
+
+test('sends small board receipts and recovers once from a rejected delta', async ({ room, openBoard, request }, info) => {
+  const ada = await openBoard(room.adaToken);
+  const grace = await openBoard(room.graceToken);
+  const headers = { Authorization: `Bearer ${room.readerToken}` };
+  const open = await request.post(`${room.authority}/open`, { headers, data: { protocols: ['retained'] } });
+  expect(open.ok()).toBe(true);
+  const { admission: originalLease } = await open.json();
+  const isReply = (url: string, revision: number) => async (response: Response) => {
+    if (response.url() !== url || response.request().method() !== 'POST' || !response.ok()) return false;
+    const receipt = await response.json();
+    return (receipt?.snapshot?.revision ?? receipt?.revision) === revision;
+  };
+  const watchSaved = ada.waitForResponse(isReply(`${room.authority}/write`, 1));
+  const watchPeer = grace.waitForResponse(isReply(`${room.authority}/poll`, 1));
+  await addLaunch(ada);
+  const [saved, peer] = await Promise.all([watchSaved, watchPeer]);
+  await expect(card(grace)).toHaveText('Check the launch dates.');
+  const [savedBody, peerBody] = await Promise.all([saved.json(), peer.json()]);
+  for (const receipt of [savedBody, peerBody]) {
+    expect(receipt.baseUpdateSha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(receipt.delta).toBeTruthy();
+    expect(receipt).not.toHaveProperty('checkpoint');
+  }
+  const olderClient = await request.post(`${room.authority}/poll`, { headers, data: { lease: originalLease } });
+  expect(await olderClient.json()).toMatchObject({ revision: 1, checkpoint: { update: expect.any(String) } });
+
+  let rejected = 0;
+  let fullReads = 0;
+  grace.on('request', request => {
+    if (request.url() === `${room.authority}/admit` && request.method() === 'POST') fullReads++;
+  });
+  await grace.route(`${room.authority}/poll`, async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const response = await route.fetch();
+    const receipt = await response.json();
+    if (!rejected && receipt?.snapshot?.revision === 2 && receipt.delta) {
+      rejected++;
+      await route.fulfill({ response, json: { ...receipt, baseUpdateSha256: '0'.repeat(64) } });
+    } else await route.fulfill({ response });
+  });
+  const fallback = grace.waitForResponse(isReply(`${room.authority}/admit`, 2));
+  await addPlease(ada);
+  const full = await fallback;
+  const fullBody = await full.json();
+  expect(fullBody.checkpoint?.update).toBeTruthy();
+  expect(rejected).toBe(1);
+  await expect(card(grace)).toHaveText('Please check the launch dates.');
+  await expect(status(grace)).toHaveAttribute('data-revision', '2');
+  expect(fullReads).toBe(1);
+
+  const [writeBytes, pollBytes, fullBytes, fallbackBytes] = await Promise.all([saved.body(), peer.body(), olderClient.body(), full.body()]);
+  expect(writeBytes.length).toBeLessThan(fullBytes.length / 2);
+  expect(pollBytes.length).toBeLessThan(fullBytes.length / 2);
+  await info.attach('receipt-sizes', { body: JSON.stringify({ write: writeBytes.length, poll: pollBytes.length, full: fullBytes.length, fallback: fallbackBytes.length }), contentType: 'application/json' });
+  await grace.screenshot({ path: info.outputPath('restored-after-full-receipt.png'), fullPage: true });
+});
 
 test('recovers independent browser sessions and a pending board edit after the SQLite room restarts', async ({ room, openBoard, request }, info) => {
   test.setTimeout(75_000);

@@ -8,6 +8,8 @@ export interface RetainedDeltaBasis {
   readonly vector: Uint8Array;
 }
 
+export const maxRetainedDeltaVectorBytes = 16_384;
+
 interface DeltaReceipt {
   readonly baseUpdateSha256: string;
   readonly snapshot: Omit<DocumentRoomSnapshot, 'checkpoint'>;
@@ -16,6 +18,12 @@ interface DeltaReceipt {
 }
 
 export type RetainedHttpReceipt = DocumentRoomSnapshot | DeltaReceipt;
+
+export type RetainedHttpSnapshotJSON = Omit<DocumentRoomSnapshot, 'checkpoint'> & {
+  checkpoint: { manifest: DocumentRoomSnapshot['checkpoint']['manifest']; update: string };
+};
+
+export type RetainedHttpReceiptJSON = RetainedHttpSnapshotJSON | (Omit<DeltaReceipt, 'delta'> & { delta: string });
 
 interface BindBasis {
   readonly revision: number;
@@ -55,7 +63,7 @@ export function restoreRetainedHttpBindReceipt(
  * not save enough to pay for the extra envelope fields. */
 export function retainedHttpReceipt(snapshot: DocumentRoomSnapshot, basis?: RetainedDeltaBasis): RetainedHttpReceipt {
   if (snapshot.protocol !== 'retained' || !basis || !(basis.vector instanceof Uint8Array)
-    || basis.vector.length === 0 || basis.vector.length > 16_384
+    || basis.vector.length === 0 || basis.vector.length > maxRetainedDeltaVectorBytes
     || typeof basis.updateSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(basis.updateSha256)) return snapshot;
 
   const { checkpoint, ...metadata } = snapshot;
