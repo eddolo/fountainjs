@@ -83,9 +83,9 @@ export async function prepareRetainedAdmission(document:Y.Doc,checkpoint:Retaine
     if(!reuse&&!(sameRootTypes&&wire.sameBytes(stagedUpdate,update))){
       value=await wire.replay(staged,schema,room,{update:stagedUpdate,identity:manifest.roomId,project});
     }else{
-      // The checksum covered the saved projection. Read against the live
-      // schema and overlay before the caller compares the current draft.
-      value=project(staged,wire.projection(staged,room,schema,false).node);
+      // Identical wire bytes and root types preserve the verified base model.
+      // Apply the overlay against the merged inventory, including local roots.
+      value=project(staged,restored.baseDocument);
       wire.assertUnchanged(staged,stagedUpdate,mergedRoots);
     }
     let installed=false;

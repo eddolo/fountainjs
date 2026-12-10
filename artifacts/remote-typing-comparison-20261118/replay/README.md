@@ -374,6 +374,33 @@ a freeze during admission, catch-up before connection, and author undo and
 redo after a peer edit. The five focused retained collaboration suites
 passed 232 cases.
 
+### Reusing the verified document model for admission
+
+The admission path can use the checkpoint reader's validated document when its
+root types and complete update bytes also describe the staged client. The
+update comparison includes deletions. Structured attributes are still applied
+against the staged inventory, including empty roots declared by the host.
+Divergent clients continue through complete isolated merge validation.
+
+The same 5,000-paragraph update was already in memory for every Node run.
+Each fresh-join median uses three observations, and includes adapter admission
+through connected status. The runner checks all paragraph contents, the state
+vector for clients without pending edits, and the first edit after connecting.
+
+| Build order | `73c5ccf2` | Reused model | Reduction |
+| --- | ---: | ---: | ---: |
+| Baseline, then candidate | 957.5 ms | 805.2 ms | 15.9% |
+| Candidate, then baseline | 862.1 ms | 784.5 ms | 9.0% |
+
+Use `checkpoint-join.mjs` with the same snapshots and both build directories.
+The candidate also passed the acknowledged, one-edit-behind, empty-host-root,
+and offline draft variants with `FOUNTAIN_ADMISSION_RECONNECT=1`. [Raw timings,
+checkpoint digest and package fingerprints](checkpoint-model-reuse-results.json).
+
+The focused suites passed 216 tests. Nine SQLite-backed browser runs across
+Chromium, Firefox, and WebKit verified the freeze between load and bind, catch-up
+during binding, and preservation of peer text during local undo and redo.
+
 ## Verification and experiment decision
 
 A native Chromium writer typed 24 characters into the first or last paragraph. Each engine generated its own seed and incremental updates. Within an engine, every receiver in the four ordered comparisons consumed byte-identical inputs. The first three updates in each receiver warmed it up. The runner checks every mounted DOM edit, every live editor model edit, complete final JSON equality and exact Yjs state-vector equality. It attaches a full editor to the raw Yjs receiver after timing to verify that the resulting state can be opened.

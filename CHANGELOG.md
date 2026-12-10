@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Reuse the verified document model when a collaboration client opens a checkpoint with matching wire state and root types.
 - Keep React outline navigation in its own editor when a separate view contains the same heading anchor.
 - Keep imported EPUB chapter languages and reading directions in Book Studio, saved projects, and EPUB exports.
 - Fill and save protected PDF forms when the file permits form filling, with annotation tools disabled.

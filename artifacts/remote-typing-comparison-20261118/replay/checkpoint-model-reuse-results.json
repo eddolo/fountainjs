@@ -1,0 +1,202 @@
+{
+  "baselineSource": "73c5ccf2",
+  "candidate": "Reuse the verified base model for byte-identical admission",
+  "scenario": "Fresh headless 5,000-paragraph checkpoint joins in opposite package order",
+  "samplesPerFreshMedian": 3,
+  "checkpointBytes": 6383878,
+  "node": "v24.22.3",
+  "pairs": [
+    {
+      "baseline": "73c5ccf2-baseline-first",
+      "candidate": "candidate-after-baseline",
+      "baselineMs": 957.5380999999998,
+      "candidateMs": 805.1732999999999,
+      "reductionPct": 15.912139684050153
+    },
+    {
+      "baseline": "baseline-second",
+      "candidate": "candidate-before-baseline",
+      "baselineMs": 862.0950000000003,
+      "candidateMs": 784.5011000000001,
+      "reductionPct": 9.000620581258467
+    }
+  ],
+  "reports": [
+    {
+      "label": "73c5ccf2-baseline-first",
+      "bundleSha256": "a1ba78ee3a5b6ebbbf627b12317b18f458e58c64f555f4825de6bff0628eaff2",
+      "node": "v24.22.3",
+      "bytes": 6383878,
+      "sourceCheckpointSha256": "88ff13d75c9fbdce994734886124742fa21b43815e0038e0902ff490c089f9e9",
+      "runs": [
+        {
+          "extraRoot": false,
+          "providerMs": 1089.2278999999999,
+          "readyMs": 1089.5271000000002
+        },
+        {
+          "extraRoot": true,
+          "providerMs": 1047.3371,
+          "readyMs": 1047.5101000000002
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 957.4110999999998,
+          "readyMs": 957.5380999999998
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 907.1687999999999,
+          "readyMs": 907.3750000000005
+        }
+      ]
+    },
+    {
+      "label": "candidate-after-baseline",
+      "bundleSha256": "b69611827007c46f060822a6bf5500fd538a669da9bdf8a4c6840525a7bb99d7",
+      "node": "v24.22.3",
+      "bytes": 6383878,
+      "sourceCheckpointSha256": "88ff13d75c9fbdce994734886124742fa21b43815e0038e0902ff490c089f9e9",
+      "runs": [
+        {
+          "extraRoot": false,
+          "providerMs": 804.9873,
+          "readyMs": 805.1732999999999
+        },
+        {
+          "extraRoot": true,
+          "providerMs": 737.8054999999999,
+          "readyMs": 738.0515
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 767.5963999999999,
+          "readyMs": 767.7725
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 818.0448000000001,
+          "readyMs": 818.1809000000003
+        }
+      ]
+    },
+    {
+      "label": "candidate-before-baseline",
+      "bundleSha256": "b69611827007c46f060822a6bf5500fd538a669da9bdf8a4c6840525a7bb99d7",
+      "node": "v24.22.3",
+      "bytes": 6383878,
+      "sourceCheckpointSha256": "88ff13d75c9fbdce994734886124742fa21b43815e0038e0902ff490c089f9e9",
+      "runs": [
+        {
+          "extraRoot": false,
+          "providerMs": 784.3276999999999,
+          "readyMs": 784.5011000000001
+        },
+        {
+          "extraRoot": true,
+          "providerMs": 750.0118,
+          "readyMs": 750.1931
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 763.0967,
+          "readyMs": 763.2981000000004
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 805.7703999999999,
+          "readyMs": 805.9384999999997
+        }
+      ]
+    },
+    {
+      "label": "baseline-second",
+      "bundleSha256": "a1ba78ee3a5b6ebbbf627b12317b18f458e58c64f555f4825de6bff0628eaff2",
+      "node": "v24.22.3",
+      "bytes": 6383878,
+      "sourceCheckpointSha256": "88ff13d75c9fbdce994734886124742fa21b43815e0038e0902ff490c089f9e9",
+      "runs": [
+        {
+          "extraRoot": false,
+          "providerMs": 916.0818,
+          "readyMs": 916.2690000000001
+        },
+        {
+          "extraRoot": true,
+          "providerMs": 887.3970000000002,
+          "readyMs": 887.5273
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 847.7885000000001,
+          "readyMs": 847.9123
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 861.9656000000004,
+          "readyMs": 862.0950000000003
+        }
+      ]
+    },
+    {
+      "label": "candidate-reconnect",
+      "bundleSha256": "b69611827007c46f060822a6bf5500fd538a669da9bdf8a4c6840525a7bb99d7",
+      "node": "v24.22.3",
+      "bytes": 6383878,
+      "sourceCheckpointSha256": "88ff13d75c9fbdce994734886124742fa21b43815e0038e0902ff490c089f9e9",
+      "advancedCheckpointSha256": "a0e8e50b32b594b69075933812e9e8b09db9f36cb0c383e588889c2af19006a5",
+      "runs": [
+        {
+          "scenario": "empty application root",
+          "providerMs": 829.205,
+          "readyMs": 829.3836
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 865.1427999999999,
+          "readyMs": 865.2612000000001
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 1117.3102,
+          "readyMs": 1117.4234999999999
+        },
+        {
+          "scenario": "offline draft",
+          "providerMs": 1474.1922000000004,
+          "readyMs": 1474.3142000000007
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 1106.7386999999999,
+          "readyMs": 1106.9174000000003
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 873.8494000000001,
+          "readyMs": 874.0405000000001
+        },
+        {
+          "scenario": "empty application root",
+          "providerMs": 756.8401000000003,
+          "readyMs": 757.0098000000007
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 1169.6643000000004,
+          "readyMs": 1169.8559000000005
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 878.7209999999995,
+          "readyMs": 878.8945999999996
+        },
+        {
+          "scenario": "empty application root",
+          "providerMs": 725.2914000000001,
+          "readyMs": 725.4201000000012
+        }
+      ]
+    }
+  ]
+}

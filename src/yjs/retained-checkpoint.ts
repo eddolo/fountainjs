@@ -94,9 +94,9 @@ function declare(document: Y.Doc, entries: readonly Root[]): void {
     else document.get(entry.name);
   }
 }
-function projection(document: Y.Doc, room: string, schema: Schema, checkBounds = true): { node: Node; roots: readonly Root[] } {
+function projection(document: Y.Doc, room: string, schema: Schema): { node: Node; roots: readonly Root[] } {
   const reader = new RetainedDocumentStore(document, room, schema, () => { throw new Error('Checkpoint reader cannot allocate identities.'); });
-  try { const declared = roots(document), node = reader.readProjection(); if (checkBounds) validateRetainedDocument(node, schema); return { node, roots: declared }; }
+  try { const declared = roots(document), node = reader.readProjection(); validateRetainedDocument(node, schema); return { node, roots: declared }; }
   finally { reader.destroy(); }
 }
 function load(update: Uint8Array, entries: readonly Root[], guid: string): Y.Doc {
@@ -235,9 +235,9 @@ function manifestCopy(raw: RetainedCheckpointManifest, expected: string): Retain
 
 /** Private wire primitives shared with the legacy migration reader. These do
  * not connect an adapter, normalize content, or make a legacy room retained. */
-export const checkpointWire: Readonly<{ roots: typeof roots; copyRoots: typeof copyRoots; declare: typeof declare; load: typeof load; assertIdle: typeof assertIdle; replay: typeof checkpointReplay; projection: typeof projection;
+export const checkpointWire: Readonly<{ roots: typeof roots; copyRoots: typeof copyRoots; declare: typeof declare; load: typeof load; assertIdle: typeof assertIdle; replay: typeof checkpointReplay;
   assertUnchanged: typeof assertUnchanged; sameBytes: typeof sameBytes; stableJSON: typeof stableJSON; digest: typeof digest; version: typeof version; fields: typeof fields }>
-  = Object.freeze({ roots, copyRoots, declare, load, assertIdle, replay: checkpointReplay, projection, assertUnchanged, sameBytes, stableJSON, digest, version, fields });
+  = Object.freeze({ roots, copyRoots, declare, load, assertIdle, replay: checkpointReplay, assertUnchanged, sameBytes, stableJSON, digest, version, fields });
 export type CheckpointRoot = Root;
 
 /** Restore into an isolated document only. Never merges into a live room. */

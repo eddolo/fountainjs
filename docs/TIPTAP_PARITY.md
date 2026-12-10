@@ -104,6 +104,12 @@ and subsequent transactions. In headless Node, two matched runs with the same
 bytes. Reconnect timings varied between runs. [Checkpoint projection
 measurements](../artifacts/remote-typing-comparison-20261118/replay/README.md#avoiding-editing-indexes-in-temporary-checkpoint-projections).
 
+Fresh joins now reuse the verified checkpoint model when the staged wire state
+and checkpoint root types agree. Local Node runs with the same 5,000-paragraph
+checkpoint measured 958 to 805 ms and 862 to 785 ms in opposite build orders.
+The timings cover admission with the checkpoint already in memory.
+[Measurements and reproduction](../artifacts/remote-typing-comparison-20261118/replay/README.md#reusing-the-verified-document-model-for-admission).
+
 Direct byte comparison reduced the median verified SQLite checkpoint write
 from 1.79 seconds to 1.53 seconds in the 5,000-paragraph fixture. The two
 builds produced the same checkpoint hash at every revision and restored
