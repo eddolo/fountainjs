@@ -624,7 +624,7 @@ function captureSeparatedMarkdownBlocks(source: string, schema: Schema, document
     const lines = physical.map(line => line.replace(/(?:\r\n|\r|\n)$/u, ''));
     let index = 0;
     while (index < lines.length) {
-      if (footnoteDefinitionAt(lines, index, schema)) break;
+      if (footnoteDefinitionAt(lines, index, schema) || tableStart(lines, index)) break;
       const definition = referenceDefinitionAt(lines, index);
       if (!definition) break;
       index += definition.lineCount;
@@ -1936,9 +1936,16 @@ function tableAlignment(value: string): 'left' | 'center' | 'right' | null {
 }
 
 function tableStart(lines: readonly string[], index: number): { headers: string[]; alignments: ('left' | 'center' | 'right')[]; explicitLeft: boolean[] } | null {
-  if (index + 1 >= lines.length || !/(^|[^\\])\|/u.test(lines[index])) return null;
-  const headers = tableCells(lines[index]);
-  const delimiters = tableCells(lines[index + 1]);
+  const header = lines[index];
+  const separator = lines[index + 1];
+  // A bare run of dashes is a Setext underline. A single aligned column
+  // can be unpiped; a pipe in the separator can also disambiguate one column.
+  if (!separator || !/[:|]/u.test(separator) || !header.trim()
+    || indentedCodeLine(header) !== null || indentedCodeLine(separator) !== null
+    || listMarker(header) || listMarker(separator) || thematicBreak(header)
+    || BLOCKQUOTE.test(header) || /^ {0,3}#{1,6}(?:[\t ]|$)/u.test(header)) return null;
+  const headers = tableCells(header);
+  const delimiters = tableCells(separator);
   if (headers.length !== delimiters.length) return null;
   const alignments = delimiters.map(tableAlignment);
   return alignments.every((align): align is 'left' | 'center' | 'right' => Boolean(align))
@@ -2009,8 +2016,8 @@ const LAZY_SETEXT_UNDERLINE = /^ {0,3}(?:=+|--)[\t ]*$/u;
 
 function literalLazyContainerLine(line: string, list: ListMarker | null): string {
   // Some markers become block syntax only after an inner container strips its
-  // indentation. Escape those with no inline meaning so they remain text.
-  const prefix = /^[\t ]*(?=>|#{1,6}(?:[\t ]|$)|(?:=+|-{2,})[\t ]*$)/u.exec(line);
+  // indentation. A lazy line also cannot supply a missing table delimiter.
+  const prefix = /^[\t ]*(?=>|#{1,6}(?:[\t ]|$)|=+[\t ]*$|[|:-][|:\t -]*$)/u.exec(line);
   const marker = list ? line.indexOf(list.m) : prefix?.[0].length;
   return marker === undefined ? line : `${line.slice(0, marker)}\\${line.slice(marker)}`;
 }
@@ -2275,22 +2282,31 @@ function thematicBreak(line: string): boolean {
 
 const BLOCKQUOTE = /^ {0,3}>[ \t]?/u;
 
-function startsBlock(lines: readonly string[], index: number, references: References, schema: Schema, options: MarkdownImportOptions = {}): boolean {
+function startsBlock(lines: readonly string[], index: number, references: References, schema: Schema, options: MarkdownImportOptions = {}, inParagraph = true): boolean {
   const line = lines[index] ?? '';
   const marker = listMarker(line);
   return !!(markdownFence(line)
     || texBlockAt(lines, index, schema, options)
-    || markdownHTMLBlock(line, true)
+    || markdownHTMLBlock(line, inParagraph)
     || /^\$\$/.test(line)
     || /^ {0,3}(#{1,6})(?:[\t ]+|$)/u.test(line)
-    || /^ {0,3}(?:=+|-+)[\t ]*$/u.test(line)
+    || (inParagraph && /^ {0,3}(?:=+|-+)[\t ]*$/u.test(line))
     || thematicBreak(line)
     || BLOCKQUOTE.test(line)
-    || (marker?.value && marker.indent < 4 && marker.start === 1)
+    || (marker && marker.indent < 4 && (!inParagraph || marker.value && marker.start === 1))
+    || (!inParagraph && indentedCodeLine(line) !== null)
     || tableStart(lines, index)
     || blockImage(line, references)
     || footnoteDefinitionAt(lines, index, schema)
     || (schema.nodes.details && schema.nodes.details_summary && detailsStart(line)));
+}
+
+function tableBodyEnd(lines: readonly string[], index: number, references: References, schema: Schema, options: MarkdownImportOptions): number {
+  // A short row can omit every pipe. Use block rules for a table, where
+  // ordered starts and empty items can open lists and Setext headings cannot.
+  while (index < lines.length && lines[index].trim() && !startsBlock([lines[index]], 0, references, schema, options, false)
+    && !texBlockAt(lines, index, schema, options)) index++;
+  return index;
 }
 
 function texStart(line: string, schema: Schema, options: MarkdownImportOptions): string | null {
@@ -2570,7 +2586,8 @@ function parseBlocks(lines: readonly string[], schema: Schema, references: Refer
     }
     const footnote = footnoteDefinitionAt(lines, index, schema);
     if (footnote) { index = footnote.nextIndex; continue; }
-    const definition = referenceDefinitionAt(lines, index);
+    const table = tableStart(lines, index);
+    const definition = table ? null : referenceDefinitionAt(lines, index);
     if (definition) { syntaxBlock = true; index += definition.lineCount; continue; }
     if (schema.nodes.math_block && /^\$\$/.test(line)) {
       const singleLine = /^\$\$(.+)\$\$$/.exec(line);
@@ -2619,7 +2636,6 @@ function parseBlocks(lines: readonly string[], schema: Schema, references: Refer
       index++;
       continue;
     }
-    const table = tableStart(lines, index);
     if (table) {
       const rows: Node[] = [];
       const sourceRows: Extract<PendingHTMLBlockSource, { kind: 'table' }>['rows'][number][] = [];
@@ -2635,10 +2651,8 @@ function parseBlocks(lines: readonly string[], schema: Schema, references: Refer
       };
       rows.push(schema.node('table_row', {}, cells(table.headers, 'table_header')));
       index += 2;
-      // A short body row may omit pipes; a real new block ends the table.
-      // A one-line probe excludes tableStart itself from the termination test.
-      while (index < lines.length && lines[index].trim() && !startsBlock([lines[index]], 0, references, schema, options)
-        && !texBlockAt(lines, index, schema, options)) {
+      const end = tableBodyEnd(lines, index, references, schema, options);
+      while (index < end) {
         rows.push(schema.node('table_row', {}, cells(tableCells(lines[index]), 'table_cell')));
         index++;
       }
@@ -2906,6 +2920,12 @@ function references(markdown: string, schema: Schema, options: MarkdownImportOpt
     if (footnote) {
       lines.push(...sourceLines.slice(index, footnote.nextIndex));
       index = footnote.nextIndex;
+      paragraphOpen = false;
+      continue;
+    }
+    if (tableStart(sourceLines, index) && !startsBlock([line], 0, definitions, schema, options)) {
+      const end = tableBodyEnd(sourceLines, index + 2, definitions, schema, options);
+      while (index < end) lines.push(sourceLines[index++]);
       paragraphOpen = false;
       continue;
     }

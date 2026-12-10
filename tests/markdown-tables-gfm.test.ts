@@ -48,6 +48,59 @@ describe('GFM table structure (spec examples 198–205)', () => {
     expect(doc.child(0).child(2).content.map(cell => cell.textContent)).toEqual(['short', '']);
   });
 
+  it.each([
+    ['2. Review the numbers', 'ordered_list'],
+    ['0) Review the numbers', 'ordered_list'],
+    ['2.', 'ordered_list'],
+    ['+', 'bullet_list'],
+    ['    total | 3', 'code_block'],
+    ['\ttotal | 3', 'code_block'],
+  ])('ends before the next block %j', (after, type) => {
+    const doc = parse('| Status | Count |\n| --- | --- |\n| Open | 3 |\n' + after);
+    expect(doc.content.map(node => node.type.name)).toEqual(['table', type]);
+    expect(doc.child(0).childCount).toBe(2);
+    if (type === 'code_block') expect(doc.child(1).textContent).toBe('total | 3');
+    expect(parse(MarkdownExporter.export(doc)).toJSON()).toEqual(doc.toJSON());
+  });
+
+  it.each(['\n', '\r\n'])('keeps short rows and definition-like text inside the table on %j', ending => {
+    const source = ['| Status | Count |', '| --- | --- |', '--', '=', '[guide]: /manual', '', '[guide]'].join(ending);
+    const parsed = MarkdownImporter.parseWithSource(source, schema);
+    const doc = parsed.document;
+    expect(doc.content.map(node => node.type.name)).toEqual(['table', 'paragraph']);
+    expect(doc.child(0).content.slice(1).map(row => row.content.map(cell => cell.textContent)))
+      .toEqual([['--', ''], ['=', ''], ['[guide]: /manual', '']]);
+    expect(doc.child(1).child(0).text).toBe('[guide]');
+    expect(doc.child(1).child(0).marks).toEqual([]);
+    expect(MarkdownExporter.exportWithSource(doc, parsed.source).markdown).toBe(source);
+    expect(parse(MarkdownExporter.export(doc)).toJSON()).toEqual(doc.toJSON());
+  });
+
+  it('accepts unpiped single-column headings when the separator establishes a table', () => {
+    expect(parse('Status\n:-:\nOpen').child(0).child(0).child(0).child(0).attrs.align).toBe('center');
+    const declared = parse('[guide]: /manual\n| --- |\n\n[guide]');
+    expect(declared.child(0).type.name).toBe('table');
+    expect(declared.child(0).textContent).toBe('[guide]: /manual');
+    expect(declared.child(1).child(0).marks).toEqual([]);
+    expect(parse('| Status |\n---').child(0).type.name).toBe('heading');
+  });
+
+  it.each(['    --- | ---', '\t--- | ---', '- | -'])('respects block precedence for a separator line %j', separator => {
+    const doc = parse('Status | Count\n' + separator);
+    expect(doc.child(0).type.name).toBe('paragraph');
+    expect(doc.content.some(node => node.type.name === 'table')).toBe(false);
+    if (separator === '- | -') expect(doc.child(1).type.name).toBe('bullet_list');
+  });
+
+  it.each([['> ', 'blockquote', '> '], ['- ', 'bullet_list', '  ']])('requires a %s container prefix on the delimiter line', (prefix, type, continuation) => {
+    const lazy = parse(`${prefix}Status | Count\n--- | ---`);
+    expect(lazy.child(0).type.name).toBe(type);
+    expect(lazy.textContent).toBe('Status | Count --- | ---');
+    const marked = parse(`${prefix}Status | Count\n${continuation}--- | ---`);
+    const parent = prefix === '> ' ? marked.child(0) : marked.child(0).child(0);
+    expect(parent.child(0).type.name).toBe('table');
+  });
+
   it('rejects header/delimiter width mismatches and pads/truncates only body rows (203–204)', () => {
     expect(parse('| A | B |\n| --- |\n| one |').child(0).type.name).toBe('paragraph');
     const table = parse('| A | B |\n| --- | --- |\n| one |\n| two | three | excess |').child(0);

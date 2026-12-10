@@ -2073,6 +2073,16 @@ writer saves the checkbox marker with a space after it and puts the block on a
 separate indented line. Source-aware export can update a single checkbox while
 preserving the rest of the authored checklist. [GFM task list rules](https://github.github.com/gfm/#task-list-items-extension-)
 
+## GFM pipe table boundaries
+
+Lists and indented code end a table even when they follow it without a blank
+line. Numbered lists keep their starting number. Bare `--` and `=` can stay as
+short rows, and text that looks like a link definition stays visible inside its
+cell. A single column can omit its pipes when the separator carries an alignment
+colon. In a quote or list item, the separator needs that container's prefix or
+indentation. A bare dash underline still forms a Setext heading.
+[GFM table rules](https://github.github.com/gfm/#tables-extension-)
+
 ## GFM contact autolinks
 
 Default Markdown import recognizes bare `mailto:` and `xmpp:` contact links,

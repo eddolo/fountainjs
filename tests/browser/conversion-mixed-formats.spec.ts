@@ -2,6 +2,41 @@ import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { chartAlt, makeEPUB } from '../fixtures/epub-fixture';
 
+test('keeps GFM table rows separate from adjacent lists and code', async ({ page }, info) => {
+  const source = ['Status | Count', '--- | ---', 'Open | 3', '--', '[guide]: /manual', '2. Review the totals', '',
+    '| Setup |', '| --- |', '    run | verify', '', 'Wrap up.'].join('\r\n') + '\r\n';
+  await page.goto('/conversion-lab.html');
+  const files = page.getByLabel('Choose documents');
+  await files.setInputFiles({ name: 'release-notes.md', mimeType: 'text/markdown', buffer: Buffer.from(source) });
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: release-notes.md', exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  await expect(editor.locator('table').first().locator('tr')).toHaveCount(4);
+  await expect(editor.locator('table').first()).toContainText('[guide]: /manual');
+  await expect(editor.locator('ol')).toHaveAttribute('start', '2');
+  await expect(editor.locator('ol li')).toHaveText('Review the totals');
+  await expect(editor.locator('table').last().locator('tr')).toHaveCount(1);
+  await expect(editor.locator('pre')).toContainText('run | verify');
+  await editor.getByText('Wrap up.', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Confirmed.');
+
+  await workspace.getByLabel('Export format').selectOption('markdown');
+  const pending = page.waitForEvent('download');
+  await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+  const output = info.outputPath('reopened-release-notes.md');
+  await (await pending).saveAs(output);
+  expect(await readFile(output, 'utf8')).toBe(source.replace('Wrap up.', 'Wrap up. Confirmed.'));
+
+  await files.setInputFiles(output);
+  const reopened = page.getByRole('region', { name: 'Conversion workspace: reopened-release-notes.md', exact: true })
+    .getByRole('textbox', { name: 'Imported document editor', exact: true });
+  await expect(reopened.locator('table').first().locator('tr')).toHaveCount(4);
+  await expect(reopened.locator('ol')).toHaveAttribute('start', '2');
+  await expect(reopened.locator('pre')).toContainText('run | verify');
+  await expect(reopened).toContainText('Wrap up. Confirmed.');
+  await reopened.screenshot({ path: info.outputPath('gfm-boundaries-reopened.png') });
+});
+
 test('edits checklist items with literal Markdown prefixes and keeps the downloaded structure', async ({ page }, info) => {
   const source = '# Release checklist\r\n\r\n- [ ] # Check the access rules\r\n  - [ ] Verify guest access\r\n- [X] > Record the approval\r\n';
   await page.goto('/conversion-lab.html');

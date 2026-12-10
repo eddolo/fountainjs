@@ -105,7 +105,10 @@ describe('Markdown content/format/container combinations', () => {
 
   it('does not use a protected pipe as a header cell separator', () => {
     const doc = MarkdownImporter.parse('a\\\\|b\n:---', schema);
-    expect(doc.child(0).type.name).toBe('paragraph');
+    expect(doc.child(0).type.name).toBe('table');
+    expect(doc.child(0).child(0).childCount).toBe(1);
+    expect(doc.child(0).child(0).child(0).textContent).toBe('a|b');
+    expect(MarkdownImporter.parse('a | b\n:---', schema).child(0).type.name).toBe('paragraph');
   });
 
   it.each([

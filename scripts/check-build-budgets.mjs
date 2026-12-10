@@ -709,7 +709,8 @@ const limits = Object.freeze({
   // Complete-source text-run compaction brings the aggregate to 1,992,775 ESM bytes.
   // Generated source envelope metadata brings the aggregate to 1,992,890 ESM bytes.
   // Nested Markdown continuation tracking brings the aggregate to 1,993,287 ESM bytes.
-  'all ESM runtime code': 1946.625 * kibibyte,
+  // GFM table boundary corrections bring the aggregate to 1,993,604 ESM bytes.
+  'all ESM runtime code': 1946.9375 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -920,7 +921,8 @@ const limits = Object.freeze({
   // Complete-source text-run compaction brings the aggregate to 1,749,646 CommonJS bytes.
   // Generated source envelope metadata brings the aggregate to 1,749,799 CommonJS bytes.
   // Nested Markdown continuation tracking brings the aggregate to 1,750,156 CommonJS bytes.
-  'all CommonJS runtime code': 1709.1875 * kibibyte,
+  // GFM table boundary corrections bring the aggregate to 1,750,469 CommonJS bytes.
+  'all CommonJS runtime code': 1709.5 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });
