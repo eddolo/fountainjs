@@ -109,7 +109,9 @@ style active navigation from `activeId` without rebuilding editor content.
 The supplied `Navigator` reads the same plugin state, renders a labelled
 navigation landmark, exposes the active item through `aria-current="location"`,
 indents by normalized depth, preserves complete titles in `title`, and scrolls
-the selected heading into view.
+the selected heading into view within its mounted `FountainEditor`. If the same
+editor has several views in one document, it uses the last focused view, or the
+first mounted view before any has received focus.
 
 ```tsx
 import { FountainEditor, Navigator } from 'fountainjs-editor/react'

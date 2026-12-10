@@ -711,7 +711,8 @@ const limits = Object.freeze({
   // Nested Markdown continuation tracking brings the aggregate to 1,993,287 ESM bytes.
   // GFM table boundary corrections bring the aggregate to 1,993,604 ESM bytes.
   // Legacy EPUB contents import brings the aggregate to 1,994,819 ESM bytes.
-  'all ESM runtime code': 1948.125 * kibibyte,
+  // Editor-scoped outline navigation measures 1,995,028 ESM bytes in total.
+  'all ESM runtime code': 1948.375 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -924,7 +925,8 @@ const limits = Object.freeze({
   // Nested Markdown continuation tracking brings the aggregate to 1,750,156 CommonJS bytes.
   // GFM table boundary corrections bring the aggregate to 1,750,469 CommonJS bytes.
   // Legacy EPUB contents import brings the aggregate to 1,751,521 CommonJS bytes.
-  'all CommonJS runtime code': 1710.5 * kibibyte,
+  // Editor-scoped outline navigation measures 1,751,691 CommonJS bytes in total.
+  'all CommonJS runtime code': 1710.75 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

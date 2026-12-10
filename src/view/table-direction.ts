@@ -42,18 +42,30 @@ export function registerTableDirectionRoot(editor: Editor, root: HTMLElement): (
   };
 }
 
+function findOwnedElement(root: HTMLElement, selector: string): HTMLElement | undefined {
+  return [...root.querySelectorAll<HTMLElement>(selector)].find(element => {
+    let owner = element.parentElement;
+    while (owner && !ownedRoots.has(owner)) owner = owner.parentElement;
+    return owner === root;
+  });
+}
+
+/** Find a document element only within the editor paired with a host control. */
+export function findMountedViewElement(editor: Editor, ownerDocument: Document, selector: string): HTMLElement | undefined {
+  const entry = mountedRoots.get(editor);
+  if (!entry) return undefined;
+  const root = [entry.lastFocused, ...entry.roots].find(root => root?.isConnected && root.ownerDocument === ownerDocument);
+  return root && findOwnedElement(root, selector);
+}
+
 /** CSS/inherited/auto direction belongs to the mounted table, not its text cell. */
 export function getRenderedTableDirection(editor: Editor): Direction | undefined {
   const active = getActiveTableCell(editor), entry = mountedRoots.get(editor);
   if (!active || !entry) return undefined;
   const roots = [...entry.roots].filter(root => root.isConnected);
   const read = (root: HTMLElement): Direction | undefined => {
-    const table = root.querySelector<HTMLElement>(`table[data-fountain-path="${active.tablePath.join('.')}"]`);
-    if (!table) return undefined;
-    let owner: HTMLElement | null = table;
-    while (owner && !ownedRoots.has(owner)) owner = owner.parentElement;
-    if (owner !== root) return undefined;
-    const direction = root.ownerDocument.defaultView?.getComputedStyle(table).direction;
+    const table = findOwnedElement(root, `table[data-fountain-path="${active.tablePath.join('.')}"]`);
+    const direction = table && root.ownerDocument.defaultView?.getComputedStyle(table).direction;
     return direction === 'ltr' || direction === 'rtl' ? direction : undefined;
   };
   const focused = roots.find(root => root.contains(root.ownerDocument.activeElement));

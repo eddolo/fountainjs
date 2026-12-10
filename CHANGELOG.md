@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep React outline navigation in its own editor when a separate view contains the same heading anchor.
 - Keep imported EPUB chapter languages and reading directions in Book Studio, saved projects, and EPUB exports.
 - Fill and save protected PDF forms when the file permits form filling, with annotation tools disabled.
 - Preserve EPUB 2 nested NCX contents and bookmarks and carry them into EPUB 3 exports.

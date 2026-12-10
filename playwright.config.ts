@@ -43,7 +43,7 @@ const desktopTests = [
   '**/starter-downloads.spec.ts', '**/docx-research-workflow.spec.ts', '**/epub-conversion.spec.ts', '**/odt-conversion.spec.ts',
   '**/conversion-mixed-formats.spec.ts',
   '**/html-math-export.spec.ts',
-  '**/site-copy-contrast.spec.ts',
+  '**/site-copy-contrast.spec.ts', '**/homepage-outline.spec.ts',
   '**/homepage-export.spec.ts',
   '**/homepage-paste.spec.ts',
   '**/editability.spec.ts',
