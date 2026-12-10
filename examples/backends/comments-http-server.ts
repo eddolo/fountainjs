@@ -7,6 +7,7 @@ import {
   reduceCommentOperation, type CommentAdapterResult, type CommentAuthor, type CommentMessage,
   type CommentOperation, type CommentThread,
 } from '../../src/comments';
+import { commentNotification, prepareCommentOutbox } from './comments-notifications';
 
 export interface CommentAccess {
   readonly user: CommentAuthor;
@@ -131,12 +132,14 @@ export async function startCommentsServer(options: {
         room TEXT NOT NULL, actor TEXT NOT NULL, id TEXT NOT NULL, fingerprint TEXT NOT NULL, receipt TEXT NOT NULL,
         PRIMARY KEY (room, actor, id)
       ) STRICT;`);
+    prepareCommentOutbox(db);
   } catch (error) { db.close(); throw error; }
   const readRoom = db.prepare('SELECT revision, snapshot, receipt_bytes FROM comment_rooms WHERE room = ?');
   const readReceipt = db.prepare('SELECT fingerprint, receipt FROM comment_receipts WHERE room = ? AND actor = ? AND id = ?');
   const saveRoom = db.prepare(`INSERT INTO comment_rooms VALUES (?, ?, ?, ?)
     ON CONFLICT(room) DO UPDATE SET revision = excluded.revision, snapshot = excluded.snapshot, receipt_bytes = excluded.receipt_bytes`);
   const saveReceipt = db.prepare('INSERT INTO comment_receipts VALUES (?, ?, ?, ?, ?)');
+  const saveEvent = db.prepare('INSERT INTO comment_events (room, revision, event) VALUES (?, ?, ?)');
   const load = (room: string) => readRoom.get(room) as unknown as RoomRow | undefined;
 
   function apply(room: string, access: CommentAccess, { input, fingerprint }: Awaited<ReturnType<typeof body>>): Receipt {
@@ -168,6 +171,8 @@ export async function startCommentsServer(options: {
       }
       saveRoom.run(room, revision, snapshot, receiptBytes);
       saveReceipt.run(room, access.user.id, input.operationId, fingerprint, encoded);
+      const event = commentNotification(room, revision, operation, threads.find(thread => thread.id === changedId));
+      if (event) saveEvent.run(room, revision, JSON.stringify(event));
       db.exec('COMMIT');
       return receipt;
     } catch (error) {

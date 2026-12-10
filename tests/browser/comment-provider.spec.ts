@@ -3,6 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { startCommentsServer, type CommentAccess } from '../../examples/backends/comments-http-server';
+import { openCommentDelivery, type CommentNotification } from '../../examples/backends/comments-notifications';
 
 test('shares HTTP comments and preserves an acknowledged retry across a restart', async ({ page, browser, baseURL, request }, info) => {
   const filename = info.outputPath('comments.sqlite');
@@ -90,6 +91,14 @@ test('shares HTTP comments and preserves an acknowledged retry across a restart'
     const saved = await (await request.get(endpoint, options(readerToken))).json();
     expect(saved.revision).toBe(3);
     expect(saved.threads[0].comments).toHaveLength(2);
+    const delivery = openCommentDelivery(filename);
+    try {
+      const events: CommentNotification[] = [];
+      await delivery.drain({ documentId: 'field-guide', subscriptionId: 'review-audit', deliver: event => { events.push(event); } });
+      expect(events.map(({ type, revision, actorId }) => [type, revision, actorId])).toEqual([
+        ['thread.created', 1, 'ada'], ['reply.created', 2, 'grace'], ['thread.resolved', 3, 'ada'],
+      ]);
+    } finally { delivery.close(); }
     await expect(panel.getByText('1 thread · connected', { exact: true })).toBeVisible();
 
     const reader = await other.newPage();

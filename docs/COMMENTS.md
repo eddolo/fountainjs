@@ -290,8 +290,53 @@ and erasure policy.
 Run `pnpm exec playwright test tests/browser/comment-provider.spec.ts --project=chromium --grep "shares HTTP comments"`
 to launch the reference and walk the review panel in separate browser sessions.
 The test checks a lost acknowledgement, authorship, permissions, and reopening
-committed threads after a restart. Deployment, identity, document retention,
-notification delivery and webhook processing remain with the application.
+committed threads after a restart. Deployment, identity and document retention
+remain with the application.
+
+### Deliver review notifications and webhooks
+
+The HTTP reference writes review events to its private SQLite outbox in the
+same transaction as the comment and retry receipt. Events cover new threads,
+replies, explicit resolve and reopen actions that change state, and thread
+removal. The payload contains document, thread, comment and actor IDs plus
+the revision and timestamp. Comment bodies, anchor quotes and display names
+stay in the discussion. An HTTP retry reuses its original receipt and event.
+
+Use [the delivery worker](../examples/backends/comments-notifications.ts)
+from a host-controlled scheduler. This example drains one subscription using
+the same database file as the comment service:
+
+```ts
+const worker = openCommentDelivery(filename)
+try {
+  await worker.drain({
+    documentId: 'field-guide',
+    subscriptionId: 'editorial-webhook',
+    deliver: createCommentWebhook(config.webhookUrl, config.signingKey),
+  })
+} finally {
+  worker.close()
+}
+```
+
+For an in-app notification, supply a `deliver` callback that selects opted-in
+recipients with current document access and inserts a notification keyed by
+recipient and event ID. A deliberate decision to skip an event can acknowledge
+it by returning successfully. Throw if delivery needs to be retried.
+
+Each drain reads up to 50 events in document revision order. It advances the
+subscription's saved cursor only after delivery succeeds and stops on failure.
+A retry can deliver the same event again if the destination accepted it before
+its response was lost. Receivers should use the stable event ID to avoid applying
+the effect twice. Run one drain at a time per subscription, schedule retries with
+backoff, and set an application retention policy for events and subscriptions.
+
+Configure destinations and signing keys on the server. The sample webhook uses
+HTTPS or loopback HTTP and refuses redirects. It sends `Fountain-Event-Id`,
+`Fountain-Event-Timestamp`, and `Fountain-Event-Signature`. Verify the
+`sha256=` signature over the timestamp, a literal period, and the raw body bytes
+using HMAC-SHA-256 and a constant-time comparison. Check timestamp freshness
+and confirm the header ID matches the signed payload before applying its effect.
 
 ## Permissions and trust
 
