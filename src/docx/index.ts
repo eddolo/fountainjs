@@ -1,5 +1,6 @@
 import { xmlEscape, REL_NS, OFFICE_REL_NS, OFFICE_CONTENT_TYPE, relationshipXML, relationshipsXML } from './opc';
 import { CHART_NS, CHART_GROUP, readNativeChart, reconcileChartGroup } from './chart-reader';
+import { collectWordBookmarks, planWordBookmarks, bookmarkFromFragment } from './bookmarks';
 import { wordChart, CHART_TYPE, WORKBOOK_TYPE } from './chart';
 import { readWordListLayout, WORD_LIST_MARKER_FORMATS } from './list-layout';
 import { isListLayout, listMarkerAffixes, type ListLayout } from '../core/list-layout';
@@ -325,7 +326,7 @@ function runMarks(run: XMLElement, schema: Schema, hyperlink?: string, issues: D
   if (color && /^[\da-f]{6}$/i.test(color)) add(mark(schema, 'text_color', { color: `#${color.toLowerCase()}` }));
   const highlight = attr(child(properties, 'highlight'), 'val');
   if (highlight && WORD_HIGHLIGHTS[highlight]) add(mark(schema, 'highlight', { color: WORD_HIGHLIGHTS[highlight] }));
-  if (hyperlink) add(mark(schema, 'link', { href: hyperlink, title: '', target: '_blank' }));
+  if (hyperlink) add(mark(schema, 'link', { href: hyperlink, title: '', target: hyperlink.startsWith('#') ? '_self' : '_blank' }));
   return result;
 }
 
@@ -342,6 +343,7 @@ interface ImportMediaContext {
   readonly relationships: ReadonlyMap<string, ImportedRelationship>;
   readonly options: DOCXImportOptions;
   readonly restoredMath: ReadonlyMap<XMLElement, FountainNode>;
+  readonly bookmarks?: ReadonlyMap<string, { element: XMLElement; name: string }>;
   readonly importedParts: Set<string>;
   readonly sourcePart?: string;
   readonly footnotes?: ReadonlyMap<string, XMLElement>;
@@ -630,6 +632,11 @@ function inlineContent(container: XMLElement, schema: Schema, media: ImportMedia
   const visit = (element: XMLElement, hyperlink?: string, revision?: WordTextRevision | null) => {
     const name = localName(element.name);
     if ((name === 'commentRangeStart' || name === 'commentRangeEnd') && captureComment(element)) return;
+    if (name === 'bookmarkStart') {
+      const bookmark = media.bookmarks?.get((wordPageAttribute(element, 'name') ?? '').toLowerCase());
+      if (bookmark?.element === element) output.push(schema.node('html_anchor', { id: bookmark.name }));
+      return;
+    }
     if (name === 'fldSimple' && expandedName(element) === `${WORD_NS}|fldSimple`) {
       if (media.hiddenFieldContent?.has(element)) return;
       const kind = media.projectPageFields && unlockedField(element) && pageFieldKind(wordPageAttribute(element, 'instr'));
@@ -674,7 +681,12 @@ function inlineContent(container: XMLElement, schema: Schema, media: ImportMedia
       return;
     }
     if (name === 'hyperlink') {
-      const safeTarget = readHyperlink(attr(element, 'id'), media, issues, path);
+      const relationship = attr(element, 'id');
+      const anchor = wordPageAttribute(element, 'anchor');
+      const bookmark = !relationship && anchor ? media.bookmarks?.get(anchor.toLowerCase()) : undefined;
+      if (anchor && !relationship && !bookmark) issues.push({ code: 'word-bookmark-link-omitted', severity: 'warning',
+        message: 'A Word bookmark destination could not be imported. Its link label remains.', path, sourcePart });
+      const safeTarget = bookmark ? '#' + bookmark.name : readHyperlink(relationship, media, issues, path);
       elements(element).forEach((item) => visit(item, safeTarget, revision));
       return;
     }
@@ -2024,6 +2036,7 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
     }
   }
   const media: ImportMediaContext = { readChartPart, readImagePart: readBinaryPart, relationships, options, restoredMath, importedParts, footnotes, themeFonts, styles, paragraphBridge, comments,
+    bookmarks: schema.nodes.html_anchor ? collectWordBookmarks(body) : undefined,
     textRevisions: readWordTextRevisions(schema, issues), hiddenFieldContent: hiddenComplexFieldContent(body) };
   const blocks = parseBlocks(body, schema, media, numbering, issues, []);
   if (media.textRevisions?.hasUnsupportedStructure(body)) issues.push({ code: 'docx-structural-revisions-not-imported', severity: 'warning', sourcePart: 'word/document.xml',
@@ -2236,6 +2249,9 @@ interface ExportContext {
   readonly footnotes: ReadonlyMap<string, { id: string; node: FountainNode; path: readonly number[] }>;
   readonly numbering: string[];
   readonly numberingDefinitions: string[];
+  readonly bookmarks: ReadonlyMap<string, string>;
+  readonly writtenBookmarks: Set<string>;
+  nextBookmarkId: number;
   readonly hyperlinks: Map<string, string>;
   readonly mediaBySource: Map<string, ExportedMedia>;
   readonly media: ExportedMedia[];
@@ -2268,7 +2284,8 @@ function nativeMath(node: FountainNode, context: ExportContext, path: readonly n
     context.mathSources.push({ id, path: [...path], source, ariaLabel, kind: node.type.name as MathSourceRecord['kind'], omml });
     if (node.marks.length) context.issues.push({ code: 'native-math-marks-omitted', severity: 'warning', message: 'Fountain marks around the math node were not applied; the host expression owns math styling.', path });
     context.issues.push({ code: 'native-math-experimental', severity: 'warning', message: 'Host math was exported as OMML with its original source in customXml/fountainMath.xml. Word rendering and source restoration after external edits are not yet certified.', path });
-    return `<w:bookmarkStart w:id="${index}" w:name="${id}"/>${omml}<w:bookmarkEnd w:id="${index}"/>`;
+    const bookmarkId = context.nextBookmarkId++;
+    return `<w:bookmarkStart w:id="${bookmarkId}" w:name="${id}"/>${omml}<w:bookmarkEnd w:id="${bookmarkId}"/>`;
   } catch (error) {
     context.issues.push({ code: 'math-projection-failed', severity: 'warning', message: `Native math was rejected; source text was retained. ${error instanceof Error ? error.message : String(error)}`, path });
     return undefined;
@@ -2490,7 +2507,20 @@ function textRuns(node: FountainNode, context: ExportContext, path: readonly num
       message: 'Unresolved paragraph fonts use generated Word style defaults. Inline fonts remain; line geometry may change.', path });
   }
   const paragraphFont = paragraphFontProperties(isParagraphLayout(layout) ? layout : undefined, context.issues, path);
-  const render = (inline: FountainNode, index: number, deleted: boolean, formatting?: WordFormattingRevision) => {
+  const render = (inline: FountainNode, index: number, deleted: boolean, formatting?: WordFormattingRevision): string => {
+    if (inline.type.name === 'html_anchor') {
+      const content = inline.content.map(child => render(child, index, deleted, formatting)).join('');
+      const identifier = String(inline.attrs.id || inline.attrs.name || '');
+      const name = !deleted && context.sourcePart === 'word/document.xml' && context.bookmarks.get(identifier);
+      if (!name || context.writtenBookmarks.has(name)) {
+        if (identifier) context.issues.push({ code: 'word-bookmark-omitted', severity: 'warning',
+          message: 'A duplicate or unsupported bookmark was omitted. Its readable content remains.', path: [...path, index] });
+        return content;
+      }
+      context.writtenBookmarks.add(name);
+      const id = context.nextBookmarkId++;
+      return `<w:bookmarkStart w:id="${id}" w:name="${name}"/>${content}<w:bookmarkEnd w:id="${id}"/>`;
+    }
     if (inline.type.name === 'page_field') {
       const props = runProperties(inline.marks, context.issues, [...path, index], node.attrs.emphasis === 'explicit', paragraphFont, defaults);
       if (props.hyperlink || props.unsupported.length) context.issues.push({ code: 'page-field-mark-omitted', severity: 'warning', message: 'Unsupported marks or links on a page field were omitted.', path: [...path, index] });
@@ -2559,6 +2589,14 @@ function textRuns(node: FountainNode, context: ExportContext, path: readonly num
         return `<w:${textTag}${preserve}>${xmlEscape(part)}</w:${textTag}>`;
       }).join('');
     const run = `<w:r>${runStyle}${pieces}</w:r>`;
+    const fragment = hyperlink?.trim();
+    if (fragment?.startsWith('#')) {
+      const name = bookmarkFromFragment(fragment, context.bookmarks);
+      if (name && context.sourcePart === 'word/document.xml') return `<w:hyperlink w:anchor="${name}" w:history="1">${run}</w:hyperlink>`;
+      context.issues.push({ code: 'word-bookmark-link-omitted', severity: 'warning',
+        message: 'A Word bookmark destination was unavailable. Its link label remains.', path: runPath });
+      return run;
+    }
     const id = wordHyperlinkId(hyperlink, context, runPath);
     return id ? `<w:hyperlink r:id="${id}" w:history="1">${run}</w:hyperlink>` : run;
   };
@@ -3018,11 +3056,21 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
     }) : undefined,
     revisions: writeWordRevisions(node, issues),
     footnotes, hyperlinks: new Map(), mediaBySource: new Map(), media: [], issues, options, numbering: [], numberingDefinitions: [],
+    bookmarks: planWordBookmarks(blocks), writtenBookmarks: new Set(), nextBookmarkId: 1,
     maxMediaBytes: exportLimit(options.maxMediaBytes, DEFAULT_LIMITS.maxMediaBytes, 'maxMediaBytes'),
     maxMediaFiles: exportLimit(options.maxMediaFiles, DEFAULT_LIMITS.maxMediaFiles, 'maxMediaFiles'),
     mediaBytes: 0, nextDrawingId: 1, nextControlId: 1, mathSources: [], mathCharacters: 0,
   };
-  const body = blocks.map((block, index) => blockXML(block, context, [index])).join('');
+  let body = blocks.map((block, index) => blockXML(block, context, [index])).join('');
+  if (context.writtenBookmarks.size < context.bookmarks.size) {
+    body = body.replace(/<w:hyperlink w:anchor="([A-Za-z_0-9]+)" w:history="1">(<w:r>[\s\S]*?<\/w:r>)<\/w:hyperlink>/gu,
+      (element, name: string, run: string) => {
+        if (context.writtenBookmarks.has(name)) return element;
+        issues.push({ code: 'word-bookmark-link-omitted', severity: 'warning',
+          message: 'A Word bookmark destination was unavailable. Its link label remains.' });
+        return run;
+      });
+  }
   context.revisions?.verify();
   const commentParts = context.comments?.finish();
   const noteXML = [...footnotes.values()].map(note => {

@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { composeExtensions, HTMLAnchorExtension, Schema, StarterKit } from '../src';
+import { exportDOCX, importDOCX } from '../src/docx';
+
+const schema = new Schema(composeExtensions([...StarterKit.extensions, HTMLAnchorExtension]).schema);
+
+describe('Word body bookmarks', () => {
+  it('writes a local hyperlink and a paired bookmark, retaining unresolved labels and separate external links', () => {
+    const linked = (title: string, href: string) => schema.text(title, [schema.mark('link', { href })]);
+    const paragraph = schema.node('paragraph', {}, [
+      linked('Read the survey', '#Depth%20survey'), schema.text(' then '),
+      linked('Read the missing section', '#missing'), schema.text(' or '),
+      linked('Visit the reference', 'https://example.com/reference'),
+    ]);
+    const heading = schema.node('heading', { level: 2 }, [
+      schema.node('html_anchor', { id: 'Depth survey' }), schema.text('Depth survey'),
+    ]);
+    const exported = exportDOCX(schema.node('doc', {}, [paragraph, heading]));
+    const parts = unzipSync(exported.bytes);
+    const document = strFromU8(parts['word/document.xml']!);
+    const relationships = strFromU8(parts['word/_rels/document.xml.rels']!);
+    expect(document).toContain('w:anchor="FountainBookmark_1"');
+    expect(document).toContain('<w:bookmarkStart w:id="1" w:name="FountainBookmark_1"/><w:bookmarkEnd w:id="1"/>');
+    expect(relationships).not.toContain('Depth%20survey');
+    expect(relationships).toContain('https://example.com/reference');
+    expect(exported.report.issues.map(issue => issue.code)).toContain('word-bookmark-link-omitted');
+
+    const reopened = importDOCX(exported.bytes, schema).document;
+    expect(reopened.child(0).child(0).marks.find(mark => mark.type.name === 'link')?.attrs)
+      .toMatchObject({ href: '#FountainBookmark_1', target: '_self' });
+    expect(reopened.child(0).content.some(inline => inline.textContent.includes('Read the missing section')
+      && !inline.marks.some(mark => mark.type.name === 'link'))).toBe(true);
+    expect(reopened.child(1).child(0).attrs.id).toBe('FountainBookmark_1');
+    expect(reopened.child(1).textContent).toBe('Depth survey');
+
+    parts['word/document.xml'] = strToU8(document.replace('<w:bookmarkEnd w:id="1"/>', ''));
+    const dangling = importDOCX(zipSync(parts), schema);
+    expect(dangling.document.child(0).child(0).marks.some(mark => mark.type.name === 'link')).toBe(false);
+    expect(dangling.document.textContent).toContain('Read the survey');
+    expect(dangling.report.issues.map(issue => issue.code)).toContain('word-bookmark-link-omitted');
+  });
+});

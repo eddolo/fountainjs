@@ -20,6 +20,46 @@ function parts(book: Book) {
     })),
   ];
 }
+
+function wordContents(book: Book, chapters: ReturnType<typeof parts>) {
+  const authored = bookContents(book);
+  const used = new Set<string>();
+  const visit = (node: NodeJSON) => {
+    if (node.type === 'html_anchor') used.add(String(node.attrs?.id || node.attrs?.name || ''));
+    node.content?.forEach(visit);
+  };
+  for (const chapter of chapters) chapter.content.forEach(visit);
+  let sectionNumber = 1;
+  const destinations = chapters.map(chapter => {
+    let id = 'book-section-' + sectionNumber++;
+    while (used.has(id)) id = 'book-section-' + sectionNumber++;
+    used.add(id);
+    const heading = chapter.content[0];
+    chapter.content = [{ ...heading, content: [
+      { type: 'html_anchor', attrs: { id } },
+      ...(heading.content ?? []),
+    ] }, ...chapter.content.slice(1)];
+    return id;
+  });
+  const entry = (label: string, target: string | undefined, depth: number): NodeJSON => ({
+    type: 'paragraph',
+    attrs: { layout: { unit: 'pt', indentStart: depth * 14, fontFamily: 'Georgia', fontSize: 11 } },
+    content: [{ type: 'text', text: label, ...(target && { marks: [
+      { type: 'link', attrs: { href: '#' + target, target: '_self' } }, { type: 'underline' },
+    ] }) }],
+  });
+  const nested = (item: EPUBContentsEntry, depth: number): NodeJSON[] => [
+    entry(item.label, item.target, depth), ...item.children.flatMap(child => nested(child, depth + 1)),
+  ];
+  const entries = authored
+    ? [
+        ...authored.entries.map(item => ({ index: authored.indexOf(item), nodes: nested(item, 0) })),
+        ...authored.added.map(item => ({ index: item.index, nodes: [entry(item.label, destinations[item.index], 0)] })),
+      ].sort((a, b) => a.index - b.index).flatMap(item => item.nodes)
+    : chapters.map((chapter, index) => entry(chapter.title, destinations[index], 0));
+  return { title: 'Contents', content: [textBlock('heading', authored?.title ?? 'Contents'), ...entries] };
+}
+
 export function validatePublication(book: Book) {
   if (!book.title.trim() || !book.author.trim())
     throw Error('Enter a book title and author under Book details before exporting.');
@@ -131,19 +171,15 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
   const sections = parts(book);
   if (kind === 'docx') {
     const { exportDOCX } = await import('fountainjs-editor/docx');
+    const chapters = sections.slice(1);
+    const contents = wordContents(book, chapters);
     const wordParts = [
       ...(book.coverImage ? [{ title: 'Cover', content: [
         { type: 'image_super', attrs: { src: book.coverImage, alt: book.title + ' cover' } },
       ] as NodeJSON[] }] : []),
       sections[0],
-      {
-        title: 'Contents',
-        content: [
-          textBlock('heading', 'Contents'),
-          ...sections.slice(1).map((s) => textBlock('paragraph', s.title)),
-        ],
-      },
-      ...sections.slice(1),
+      contents,
+      ...chapters,
     ];
     const doc = schema.nodeFromJSON({
       type: 'doc',

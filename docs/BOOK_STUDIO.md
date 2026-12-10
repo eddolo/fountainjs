@@ -21,7 +21,7 @@ Drop a file on **Drop or open a manuscript**, or click it to choose a file. EPUB
 
 You can also drop a manuscript directly on the writing surface. EPUB chapters follow the file's reading order. Studio accepts EPUB archives up to 8 MiB. Check **Import notes** for conversion details and keep the original EPUB for its publication-specific styling. Dropping a Word file starts a separate book. Use **Import Word chapter** to add it to the book you already have open.
 
-An imported EPUB can link several contents entries to headings within the same reading file. Open **Imported contents** in the sidebar and select an entry to move the writing cursor to its bookmark. **Book preview** also displays the nested links. The tree travels with the saved project and EPUB export. Several entries can point into the same editable section.
+An imported EPUB can link several contents entries to headings within the same reading file. Open **Imported contents** in the sidebar and select an entry to move the writing cursor to its bookmark. **Book preview** also displays the nested links. The tree travels with the saved project and EPUB export. Word exports include the indented contents and use native links to the relevant headings.
 
 Amazon Kindle Previewer 4.0.5 converted the Studio test book *Coastal records* (a preface and 585 chapters) to KPF with Enhanced Typesetting and zero errors. Its tablet view opened at the first chapter and showed the title page and preface in the contents. For *The Tidal Atlas*, the same converter processed a Studio EPUB with an embedded JPEG cover and reported zero errors and zero notices. KDP submission is a separate step.
 

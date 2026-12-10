@@ -391,7 +391,8 @@ unused duplicate metadata remains uninterpreted but appears in the inventory.
   shading and supported single-line borders resolved through paragraph style
   ancestry and document defaults;
 - bold, italic, underline, strike, code character style, text colour, named
-  Word highlights, safe external hyperlinks, tabs, and hard line breaks;
+  Word highlights, safe external hyperlinks, body bookmark links with the optional
+  `HTMLAnchorExtension`, tabs, and hard line breaks;
 - adjacent and nested numbered or bullet lists, including numbering starts and
   Word's built-in `List Bullet` / `List Number` styles;
 - Quote/Intense Quote and Code paragraph styles;

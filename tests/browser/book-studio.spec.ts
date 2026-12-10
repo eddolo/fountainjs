@@ -97,7 +97,7 @@ test('open text, Markdown and Word as independent manuscripts and recover from a
   await expect(body).toHaveText('Keep my draft.');
 });
 
-test('preserve an EPUB contents tree targeting headings in one reading file', async ({ page }) => {
+test('preserve EPUB and Word contents links targeting headings in one reading file', async ({ page }, info) => {
   const { mimetype, ...parts } = unzipSync(makeEPUB({
     contents: '<nav epub:type="toc"><h1>Field guide</h1><ol><li><a href="Text/observations.xhtml">The collection</a>' +
       '<ol><li><a href="Text/observations.xhtml#first">Part one</a></li>' +
@@ -151,6 +151,33 @@ test('preserve an EPUB contents tree targeting headings in one reading file', as
   const contents = readEPUBContents(exported.document)!;
   expect(contents.entries[0].children.map(entry => entry.label)).toEqual(['Part one', 'Part two']);
   expect(contents.entries[0].children.every(entry => !!entry.target)).toBe(true);
+
+  const wordDownload = page.waitForEvent('download');
+  const exportWord = page.getByRole('button', { name: 'Export Word document', exact: true });
+  await exportWord.click();
+  await expect(exportWord).toBeEnabled();
+  const review = page.getByRole('button', { name: 'Download with these changes' });
+  if (await review.isVisible()) await review.click();
+  const wordPath = info.outputPath('linked-contents.docx');
+  await (await wordDownload).saveAs(wordPath);
+  const word = await readFile(wordPath);
+  const xml = strFromU8(unzipSync(word)['word/document.xml']!);
+  expect(xml).toContain('w:anchor=');
+  const reopenedWord = importDOCX(word, createLabContext({ epubNavigation: true }).schema).document;
+  const destinations = new Map<string, string>();
+  const links = new Map<string, string>();
+  for (const block of reopenedWord.content) {
+    for (const inline of block.content) {
+      if (inline.type.name === 'html_anchor') destinations.set('#' + String(inline.attrs.id), block.textContent);
+      const link = inline.marks.find(mark => mark.type.name === 'link');
+      if (link) links.set(inline.textContent, String(link.attrs.href));
+    }
+  }
+  expect(destinations.get(links.get('Part one')!)).toBe('First entry');
+  expect(destinations.get(links.get('Part two')!)).toBe('Later entry');
+  for (const label of ['Part one', 'Part two']) {
+    expect(reopenedWord.content.find(block => block.textContent === label)?.attrs.layout).toMatchObject({ indentStart: 14 });
+  }
   await picker.setInputFiles({ ...input, buffer: bytes });
   await expect(page.locator('.book-outline .section-link')).toHaveCount(2); // Generated title page and the one imported section.
   await verifyPreview();
