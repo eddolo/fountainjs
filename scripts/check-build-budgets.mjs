@@ -101,8 +101,9 @@ const limits = Object.freeze({
   // Native shaded ranges and gradient import reporting measure 186,359 CommonJS bytes.
   // Recovery after Writer saves measures 188,904 CommonJS bytes.
   'dist/docx.cjs': 184.5 * kibibyte,
-  'dist/epub.js': 37.25 * kibibyte,
-  'dist/epub.cjs': 33.5 * kibibyte,
+  // The bounded EPUB stylesheet projection measures 38.6 KiB ESM and 34.9 KiB CommonJS.
+  'dist/epub.js': 39 * kibibyte,
+  'dist/epub.cjs': 35.25 * kibibyte,
   // Formatted Writer annotations measure 61,830 ESM and 56,840 CommonJS bytes.
   // Writer-compatible citation fields measure 62,310 / 57,132 bytes.
   // Native list-item and table-cell revisions measure 63,123 / 57,664 bytes.
@@ -712,7 +713,8 @@ const limits = Object.freeze({
   // GFM table boundary corrections bring the aggregate to 1,993,604 ESM bytes.
   // Legacy EPUB contents import brings the aggregate to 1,994,819 ESM bytes.
   // Editor-scoped outline navigation measures 1,995,028 ESM bytes in total.
-  'all ESM runtime code': 1948.375 * kibibyte,
+  // EPUB stylesheet projection measures 1952.6 KiB in total.
+  'all ESM runtime code': 1953 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -926,7 +928,8 @@ const limits = Object.freeze({
   // GFM table boundary corrections bring the aggregate to 1,750,469 CommonJS bytes.
   // Legacy EPUB contents import brings the aggregate to 1,751,521 CommonJS bytes.
   // Editor-scoped outline navigation measures 1,751,691 CommonJS bytes in total.
-  'all CommonJS runtime code': 1710.75 * kibibyte,
+  // EPUB stylesheet projection measures 1714.6 KiB in total.
+  'all CommonJS runtime code': 1715 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

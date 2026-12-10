@@ -6,7 +6,7 @@ import { importDOCX } from 'fountainjs-editor/docx';
 import { importEPUB, readEPUBContents } from 'fountainjs-editor/epub';
 import { createLabContext } from '../../examples/react-app/src/conversion-lab';
 import type { Book } from '../../examples/react-app/src/book-studio/project';
-import { chartAlt, imagePath, makeEPUB, makeLegacyEPUB, secondChapter } from '../fixtures/epub-fixture';
+import { chartAlt, firstChapter, imagePath, makeEPUB, makeLegacyEPUB, secondChapter } from '../fixtures/epub-fixture';
 
 for (const width of [1280, 390]) {
   test(`keeps keyboard focus when opening and switching manuscripts at ${width}px`, async ({ page }, info) => {
@@ -61,6 +61,89 @@ for (const width of [1280, 390]) {
     await expect(selected).toBeFocused();
   });
 }
+
+test('keeps a styled illustrated title page ahead of the contents through EPUB export and reopen', async ({ page }, info) => {
+  const { mimetype, ...files } = unzipSync(makeEPUB({
+    contents: '<nav epub:type="toc"><h1>Contents</h1><ol><li><a href="Text/observations.xhtml#observations">Observations</a></li><li><a href="Text/observations.xhtml#conclusion">Conclusion</a></li></ol></nav>',
+  }));
+  const opf = 'OEBPS/book.opf';
+  files[opf] = strToU8(strFromU8(files[opf]!).replace('<manifest>', '<manifest><item id="style" media-type="text/css" href="body.css"/>')
+    .replace('<itemref idref="method"/>', ''));
+  files['OEBPS/body.css'] = strToU8('.opening{ text-align: center; margin-left: 30pt; margin-right: 30pt }');
+  files[firstChapter] = strToU8(strFromU8(files[firstChapter]!).replace(/<\/head>[\s\S]*<\/body>/u, `
+    <link rel="stylesheet" href="../body.css"/>
+    <style>@import url(https://example.test/import.css); .title{text-align:center} .title span{color:red}
+      p.emphasis{font-style:italic} .force{text-align:right !important} @media print{.title{text-align:left}}</style>
+    </head><body>
+      <p class="title"><span>Creek discharge</span></p>
+      <p class="title">Field report</p><p class="title">By</p><p class="title">Field team</p>
+      <p class="title"><span><img src="../Images/discharge%20chart.png" alt="Illustrated cover" width="320" height="480"/></span></p>
+      <hr style="display:none;page-break-before:always;"/>
+      <p class="opening emphasis">“A slow river tells a longer story.”</p>
+      <h2 id="observations">Observations</h2>
+      <p class="force" style="text-align:left">The marker stays on the right.</p>
+      <blockquote><p>The archive report records five readings.</p></blockquote>
+      <h2 id="conclusion">Conclusion</h2><p>The field copy is complete.</p>
+    </body>`));
+  const epub = zipSync({ mimetype: [mimetype!, { level: 0 }], ...files });
+  const external: string[] = [];
+  page.on('request', request => { if (request.url().startsWith('https://example.test')) external.push(request.url()); });
+  await page.goto('book-studio.html');
+  const picker = page.getByLabel('Open book project file');
+  await picker.setInputFiles({ name: 'illustrated-field-report.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(epub) });
+  const manuscript = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(manuscript.locator('h1')).toHaveText('Creek discharge');
+  await expect(manuscript.locator('h1')).toHaveCSS('text-align', 'center');
+  await expect(manuscript.getByRole('img', { name: 'Illustrated cover' })).toBeVisible();
+  await expect(page.getByLabel('Author', { exact: true })).toHaveValue('Field team');
+  const projectDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save project file', exact: true }).click();
+  const project = info.outputPath('with-original.fbook');
+  await (await projectDownload).saveAs(project);
+  await picker.setInputFiles(project);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report', exact: true })).toHaveCount(2);
+  const originalDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download original EPUB', exact: true }).click();
+  expect(await readFile(await (await originalDownload).path())).toEqual(Buffer.from(epub));
+  const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  const checkPreview = async () => {
+    await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+    const cover = preview.getByRole('img', { name: 'Illustrated cover' });
+    const title = preview.locator('section.title-page');
+    await expect(title.locator('h1')).toHaveCSS('text-align', 'center');
+    await expect(cover).toBeVisible();
+    await expect(cover).toHaveJSProperty('complete', true);
+    await expect(preview.locator('body > :first-child')).toHaveClass('title-page');
+    await expect(preview.locator('body > nav').first()).toHaveAccessibleName('Contents');
+    const quote = preview.locator('p').filter({ hasText: 'A slow river tells a longer story.' });
+    await expect(quote).toHaveCSS('text-align', 'center');
+    await expect(quote).toHaveCSS('margin-inline-start', '40px');
+    await expect(quote.locator('em')).toBeVisible();
+    await expect(preview.getByRole('heading', { name: 'Opening pages', exact: true })).toHaveCount(0);
+    await expect(preview.getByText('The marker stays on the right.')).toHaveCSS('text-align', 'right');
+    await expect(preview.locator('blockquote')).toContainText('The archive report records five readings.');
+    await expect(preview.getByRole('img', { name: 'Illustrated cover' })).toHaveCount(1);
+    const toc = preview.getByRole('navigation', { name: 'Contents', exact: true });
+    const conclusion = toc.getByRole('link', { name: 'Conclusion', exact: true });
+    await expect(conclusion).toHaveAttribute('href', /^#epub-bookmark-/u);
+    await conclusion.click();
+    await expect(preview.getByRole('heading', { name: 'Conclusion', exact: true })).toBeInViewport();
+  };
+  await checkPreview();
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  const output = info.outputPath('illustrated-field-report.epub');
+  await (await pending).saveAs(output);
+  const archive = unzipSync(await readFile(output));
+  expect(strFromU8(archive['EPUB/package.opf']!)).toContain('properties="cover-image"');
+  expect(strFromU8(archive['EPUB/chapter-1.xhtml']!)).toContain('data-fountain-book-title-page="true"');
+  await picker.setInputFiles(output);
+  await expect(page.getByRole('button', { name: 'Write', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(manuscript.getByRole('img', { name: 'Illustrated cover' })).toBeVisible();
+  await checkPreview();
+  expect(external).toEqual([]);
+});
 
 test('retains chapter language and reading direction through editing and EPUB export', async ({ page }, info) => {
   const { mimetype, ...source } = unzipSync(makeEPUB());

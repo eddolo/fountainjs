@@ -9,14 +9,21 @@ const textBlock = (type: string, text: string): NodeJSON => ({
   ...(type === 'heading' ? { attrs: { level: 1 } } : {}),
   content: [{ type: 'text', text }],
 });
+const originalTitlePage = (book: Book) => book.sections.find(section => section.titlePage);
+function separateCover(book: Book, titlePage = originalTitlePage(book)) {
+  const matches = (node: NodeJSON): boolean => (['image_super', 'inline_image'].includes(node.type)
+    && node.attrs?.src === book.coverImage) || node.content?.some(matches) === true;
+  return book.coverImage && (!titlePage || !matches(titlePage.body)) ? book.coverImage : undefined;
+}
 function parts(book: Book): Array<Pick<BookSection, 'title' | 'language' | 'direction'> & { content: readonly NodeJSON[] }> {
+  const originalTitle = originalTitlePage(book);
   return [
-    { title: 'Title page', content: [textBlock('heading', book.title), textBlock('paragraph', book.author)] },
+    ...(!originalTitle ? [{ title: 'Title page', content: [textBlock('heading', book.title), textBlock('paragraph', book.author)] }] : []),
     ...inReadingOrder(book).map((s) => ({
-      title: s.title,
+      title: s.titlePage ? 'Title page' : s.title,
       language: s.language,
       direction: s.direction,
-      content: usesBodyHeading(s)
+      content: s.titlePage || s.omitTitle || usesBodyHeading(s)
         ? s.body.content!
         : [textBlock('heading', s.title), ...(s.body.content ?? [])],
     })),
@@ -36,11 +43,11 @@ function wordContents(book: Book, chapters: ReturnType<typeof parts>) {
     let id = 'book-section-' + sectionNumber++;
     while (used.has(id)) id = 'book-section-' + sectionNumber++;
     used.add(id);
-    const heading = chapter.content[0];
-    chapter.content = [{ ...heading, content: [
-      { type: 'html_anchor', attrs: { id } },
-      ...(heading.content ?? []),
-    ] }, ...chapter.content.slice(1)];
+    const first = chapter.content[0];
+    const anchor: NodeJSON = { type: 'html_anchor', attrs: { id } };
+    chapter.content = first && (first.type === 'heading' || first.type === 'paragraph')
+      ? [{ ...first, content: [anchor, ...(first.content ?? [])] }, ...chapter.content.slice(1)]
+      : [{ type: 'paragraph', content: [anchor] }, ...chapter.content];
     return id;
   });
   const entry = (label: string, target: string | undefined, depth: number): NodeJSON => ({
@@ -56,7 +63,10 @@ function wordContents(book: Book, chapters: ReturnType<typeof parts>) {
   const entries = authored
     ? [
         ...authored.entries.map(item => ({ index: authored.indexOf(item), nodes: nested(item, 0) })),
-        ...authored.added.map(item => ({ index: item.index, nodes: [entry(item.label, destinations[item.index], 0)] })),
+        ...authored.added.flatMap(item => {
+          const destination = destinations[item.index - Number(!!originalTitlePage(book))];
+          return destination ? [{ index: item.index, nodes: [entry(item.label, destination, 0)] }] : [];
+        }),
       ].sort((a, b) => a.index - b.index).flatMap(item => item.nodes)
     : chapters.map((chapter, index) => entry(chapter.title, destinations[index], 0));
   return { title: 'Contents', content: [textBlock('heading', authored?.title ?? 'Contents'), ...entries] };
@@ -85,6 +95,9 @@ const previewStyles = `
   h2 { line-height: 1.3; }
   img { max-width: 100%; height: auto; }
   .cover img { display: block; margin: auto; max-height: 80vh; }
+  .title-page { padding-top: 0; }
+  .title-page img { width: auto !important; height: auto !important; max-height: 68vh; object-fit: contain; }
+  blockquote { padding-inline-start: 1em; border-inline-start: 2px solid #87998c; }
   table { border-collapse: collapse; width: 100%; }
   td, th { border: 1px solid #aaa; padding: .4em; }
   pre { white-space: pre-wrap; }
@@ -92,7 +105,7 @@ const previewStyles = `
   hr[data-fountain-page-break] { display: none; }
   @media print {
     body { max-width: none; margin: 0; padding: 0; }
-    nav, section { break-before: page; }
+    nav, section:not(.title-page) { break-before: page; }
     header, section, nav { border: 0; }
     .cover { break-after: page; padding: 0; }
     h1, h2, h3 { break-after: avoid; }
@@ -150,44 +163,46 @@ export function previewHTML(book: Book) {
     (authoredItems ? authoredItems.map(entry => entry.html).join('')
       : sections.map((s, i) => item(s.title, '#section-' + i)).join('')) +
     '</ol></nav>';
-  const body = sections
+  const sectionHTML = sections
     .map(
       (s, i) =>
         '<section id="section-' +
-        i + '"' +
+        i + '"' + (s.titlePage ? ' class="title-page"' : '') +
         (s.language ? ' lang="' + escape(s.language) + '"' : '') +
         (s.direction ? ' dir="' + s.direction + '"' : '') + '>' +
-        (usesBodyHeading(s) ? '' : '<h1>' + escape(s.title) + '</h1>') +
+        (s.titlePage || s.omitTitle || usesBodyHeading(s) ? '' : '<h1>' + escape(s.title) + '</h1>') +
         HTMLExporter.export(schema.nodeFromJSON(s.body), { document: false }) +
         '</section>'
-    )
-    .join('');
+    );
+  const original = originalTitlePage(book);
+  const cover = separateCover(book, original);
+  const title = original ? sectionHTML.shift()! : '<header><h1>' + escape(book.title) + '</h1><p>' + escape(book.author) + '</p></header>';
   return (
     '<!DOCTYPE html><html lang="' +
     escape(book.language) +
     '"><head><meta charset="utf-8"><title>' +
     escape(book.title) +
     '</title><style>' + previewStyles + '</style></head><body>' +
-    (book.coverImage ? '<header class="cover"><img alt="Book cover" src="' + escape(book.coverImage) + '"></header>' : '') + '<header><h1>' +
-    escape(book.title) +
-    '</h1><p>' +
-    escape(book.author) +
-    '</p></header>' +
+    (cover ? '<header class="cover"><img alt="Book cover" src="' + escape(cover) + '"></header>' : '') +
+    title +
     toc +
-    body +
+    sectionHTML.join('') +
     '</body></html>'
   );
 }
 export async function publication(book: Book, kind: 'epub' | 'docx') {
   validatePublication(book);
   const sections = parts(book);
+  const original = originalTitlePage(book);
+  const generatedTitleCount = original ? 0 : 1;
   if (kind === 'docx') {
     const { exportDOCX } = await import('fountainjs-editor/docx');
     const chapters = sections.slice(1);
     const contents = wordContents(book, chapters);
+    const cover = separateCover(book, original);
     const wordParts = [
-      ...(book.coverImage ? [{ title: 'Cover', content: [
-        { type: 'image_super', attrs: { src: book.coverImage, alt: book.title + ' cover' } },
+      ...(cover ? [{ title: 'Cover', content: [
+        { type: 'image_super', attrs: { src: cover, alt: book.title + ' cover' } },
       ] as NodeJSON[] }] : []),
       sections[0],
       contents,
@@ -204,8 +219,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
                   ...node.attrs,
                   layout: {
                     unit: 'pt',
-                    fontFamily: 'Georgia',
-                    fontSize: 26,
+                    ...(node.type === 'heading' && (!original || s !== sections[0]) ? { fontFamily: 'Georgia', fontSize: 26 } : {}),
                     ...(node.attrs?.layout as object),
                     pageBreakBefore: index > 0,
                   },
@@ -295,7 +309,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
   if (authored) {
     list.parentElement!.setAttribute('data-fountain-book-contents', 'authored');
     const positions = new Map(chapterFiles.map((file, index) => [file, index]));
-    for (const s of authored.added) appendEntry(s.label, chapterFiles[s.index + 1]);
+    for (const s of authored.added) appendEntry(s.label, chapterFiles[s.index + generatedTitleCount]);
     if (authored.added.length) {
       const position = (entry: Element) => positions.get(entry.querySelector('a')?.getAttribute('href')?.split('#')[0] ?? '') ?? Infinity;
       list.replaceChildren(...Array.from(list.children).sort((a, b) => position(a) - position(b)));
@@ -304,8 +318,14 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
   // The title page precedes the author's sections in the package.
   const firstChapter = inReadingOrder(book).findIndex((section) => section.kind === 'chapter');
   if (firstChapter < 0) throw Error('The manuscript needs a chapter to mark the start of its main text.');
-  addReadingLandmarks(nav, chapterFiles[1 + firstChapter]);
+  addReadingLandmarks(nav, chapterFiles[generatedTitleCount + firstChapter]);
   const serialize = (document: Document) => strToU8(new XMLSerializer().serializeToString(document));
+  if (original) {
+    const name = 'EPUB/' + chapterFiles[0];
+    const page = parse(name);
+    page.getElementsByTagName('body')[0].setAttribute('data-fountain-book-title-page', 'true');
+    files[name] = serialize(page);
+  }
   files['EPUB/package.opf'] = serialize(opf);
   files['EPUB/nav.xhtml'] = serialize(nav);
   const { mimetype, ...entries } = files;

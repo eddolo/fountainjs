@@ -12,13 +12,17 @@ export interface BookSection {
   body: NodeJSON;
   language?: string;
   direction?: 'ltr' | 'rtl' | 'auto';
-  /** The original editable Heading 1 supplies both the title and its formatting. */
+  /** The original editable heading supplies both the title and its formatting. */
   titleFromHeading?: boolean;
+  /** A source title page that precedes the book's contents. */
+  titlePage?: true;
+  /** This section has an outline label and no extra heading in reader output. */
+  omitTitle?: true;
 }
 
 export function usesBodyHeading(section: BookSection) {
   const first = section.body.content?.[0];
-  return section.titleFromHeading === true && first?.type === 'heading' && first.attrs?.level === 1;
+  return section.titleFromHeading === true && first?.type === 'heading';
 }
 
 export function isSectionLanguage(value: unknown): value is string {
@@ -38,8 +42,38 @@ export interface Book {
   language: string;
   description: string;
   coverImage?: string;
+  originalEPUB?: { name: string; base64: string };
   contents?: EPUBContents;
   sections: BookSection[];
+}
+export const maxEPUBBytes = 8 * 1024 * 1024;
+
+function isOriginalEPUB(value: Book['originalEPUB']): boolean {
+  if (!value || typeof value.name !== 'string' || value.name.length > 255 || !/^[^/\\\u0000-\u001f\u007f]+\.epub$/i.test(value.name)) return false;
+  const data = value.base64;
+  if (typeof data !== 'string' || data.length < 80 || data.length > Math.ceil(maxEPUBBytes / 3) * 4 || data.length % 4 !== 0) return false;
+  const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0;
+  if (data.length / 4 * 3 - padding > maxEPUBBytes || /[^A-Za-z0-9+/]/u.test(data.slice(0, data.length - padding))) return false;
+  const header = atob(data.slice(0, 80));
+  return header.startsWith('PK\x03\x04') && header.slice(30, 58) === 'mimetypeapplication/epub+zip';
+}
+
+export function retainOriginalEPUB(file: File): Promise<NonNullable<Book['originalEPUB']>> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error ?? Error('Could not read the original EPUB.'));
+    reader.onload = () => {
+      const data = String(reader.result);
+      const tail = file.name.replace(/[/\\\u0000-\u001f\u007f]/gu, '_').replace(/\.epub$/i, '');
+      resolve({ name: (tail.slice(0, 250) || 'manuscript') + '.epub', base64: data.slice(data.indexOf(',') + 1) });
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export function downloadOriginalEPUB(source: NonNullable<Book['originalEPUB']>) {
+  const bytes = Uint8Array.from(atob(source.base64), character => character.charCodeAt(0));
+  downloadFile(new Blob([bytes], { type: 'application/epub+zip' }), source.name);
 }
 export const maxCoverBytes = 4 * 1024 * 1024;
 export function isBookCover(source: unknown): source is string {
@@ -103,6 +137,7 @@ export function readBook(input: unknown): Book {
     throw Error('The project is missing manuscript data.');
   const ids = new Set<string>();
   if (book.coverImage !== undefined && !isBookCover(book.coverImage)) throw Error('Invalid embedded book cover.');
+  if (book.originalEPUB !== undefined && !isOriginalEPUB(book.originalEPUB)) throw Error('Invalid retained EPUB file.');
   if (book.contents !== undefined && !validContents(book.contents)) throw Error('Invalid imported book contents.');
   if (book.publicationId !== undefined && typeof book.publicationId !== 'string')
     throw Error('Invalid publication identifier.');
@@ -114,6 +149,8 @@ export function readBook(input: unknown): Book {
       (item.language !== undefined && !isSectionLanguage(item.language)) ||
       (item.direction !== undefined && !isSectionDirection(item.direction)) ||
       (item.titleFromHeading !== undefined && typeof item.titleFromHeading !== 'boolean') ||
+      (item.titlePage !== undefined && (item.titlePage !== true || item.kind !== 'front')) ||
+      (item.omitTitle !== undefined && item.omitTitle !== true) ||
       typeof item.id !== 'string' ||
       !item.id ||
       ids.has(item.id) ||
@@ -125,6 +162,7 @@ export function readBook(input: unknown): Book {
   }
   if (!book.sections.some((item) => item.kind === 'chapter'))
     throw Error('The manuscript needs at least one chapter.');
+  if (book.sections.filter(item => item.titlePage).length > 1) throw Error('The manuscript has more than one title page.');
   return book;
 }
 
@@ -139,7 +177,8 @@ function validContents(contents: EPUBContents): boolean {
 }
 export function inReadingOrder(book: Book) {
   return [
-    ...book.sections.filter((s) => s.kind === 'front'),
+    ...book.sections.filter((s) => s.titlePage),
+    ...book.sections.filter((s) => s.kind === 'front' && !s.titlePage),
     ...book.sections.filter((s) => s.kind === 'chapter'),
   ];
 }

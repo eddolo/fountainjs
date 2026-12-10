@@ -1,5 +1,5 @@
-import { composeExtensions, MarkdownImporter, Schema } from 'fountainjs-editor';
-import { bookExtensions, isBookCover, isSectionDirection, isSectionLanguage, newBook, schema, section, type Book } from './project';
+import { composeExtensions, MarkdownImporter, Schema, type Node, type NodeJSON } from 'fountainjs-editor';
+import { bookExtensions, isBookCover, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, retainOriginalEPUB, schema, section, type Book } from './project';
 import { openProjectFile } from './project-file';
 import { readChapter } from './WordChapterImport';
 import { addReadingLandmarks } from './publication';
@@ -19,10 +19,12 @@ async function generatedFrontMatter(bytes: Uint8Array, paths: readonly string[],
   const parser = new DOMParser();
   const parse = (xml: string) => parser.parseFromString(xml, 'application/xhtml+xml');
   const skeleton = (content: string) => parse('<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body>' + content + '</body></html>');
+  const savedTitle = parse(strFromU8(pages[titlePage])).body;
+  const retained = savedTitle?.getAttribute('data-fountain-book-title-page') === 'true';
   const expectedTitle = skeleton('<h1 id="heading-1"></h1><p></p>');
   expectedTitle.querySelector('h1')!.textContent = title;
   expectedTitle.querySelector('p')!.textContent = author;
-  if (!expectedTitle.body.isEqualNode(parse(strFromU8(pages[titlePage])).body)) return;
+  if (!retained && !expectedTitle.body.isEqualNode(savedTitle)) return;
 
   const actual = parse(strFromU8(pages[contentsPage]));
   const expected = skeleton('<nav epub:type="toc" id="toc"><h1>Contents</h1><ol></ol></nav>');
@@ -41,18 +43,61 @@ async function generatedFrontMatter(bytes: Uint8Array, paths: readonly string[],
   const mainIndex = firstChapter ? paths.indexOf('EPUB/' + firstChapter) : 2;
   if (mainIndex < 2) return;
   if (firstChapter) addReadingLandmarks(expected, firstChapter);
-  if (expected.body.isEqualNode(actual.body)) return { start: 2, mainText: mainIndex, authored: false };
+  if (expected.body.isEqualNode(actual.body)) return { start: 2, mainText: mainIndex, authored: false, retained };
   const toc = actual.body?.firstElementChild;
   if (toc?.getAttribute('data-fountain-book-contents') === 'authored') {
     // Generated nav files may carry arbitrary contents trees. Require the
     // rest of the page to match the generated landmarks before removing it.
     expected.body.firstElementChild?.replaceWith(toc.cloneNode(true));
-    if (expected.body.isEqualNode(actual.body)) return { start: 2, mainText: mainIndex, authored: true };
+    if (expected.body.isEqualNode(actual.body)) return { start: 2, mainText: mainIndex, authored: true, retained };
   }
 }
 
+// Some reflowable exports put an illustrated title page before the first
+// explicit break in one XHTML file and omit cover metadata entirely.
+function illustratedTitle(blocks: readonly Node[], title: string) {
+  const boundary = blocks.findIndex(block => block.type.name === 'page_break');
+  if (boundary < 2 || boundary > 14 || boundary >= blocks.length - 1) return;
+  const page = blocks.slice(0, boundary);
+  const first = page.findIndex(block => block.textContent.trim());
+  const initial = page[first]?.textContent.trim() ?? '';
+  if (initial.length < 5 || !title.toLowerCase().startsWith(initial.toLowerCase())
+      || page[first].attrs.align !== 'center' || !['paragraph', 'heading'].includes(page[first].type.name)) return;
+  const picture = page.at(-1)!;
+  const media = picture.type.name === 'image_super' ? picture
+    : picture.attrs.align === 'center' && picture.content.every(node =>
+      ['inline_image', 'html_anchor', 'hard_break'].includes(node.type.name) || node.isText && !node.text?.trim())
+      ? picture.content.find(node => node.type.name === 'inline_image') : undefined;
+  if (!media || !isBookCover(media.attrs.src)) return;
+  const cover = media.attrs.src;
+  const width = Number.parseFloat(String(media.attrs.width)), height = Number.parseFloat(String(media.attrs.height));
+  if (!(height > width && width >= 100)) return;
+  const byline = page.findIndex(block => /^by$/i.test(block.textContent.trim()));
+  const author = byline > first ? page[byline + 1]?.textContent.trim() : undefined;
+  const describe = (node: NodeJSON): NodeJSON => ['image_super', 'inline_image'].includes(node.type)
+    && node.attrs?.src === cover && !node.attrs.alt ? { ...node, attrs: { ...node.attrs, alt: initial + ' cover' } } : node;
+  const body = page.map((node, index): NodeJSON => {
+    const json = node.toJSON();
+    if (node === picture) return node === media ? describe(json) : { ...json, content: json.content!.map(describe) };
+    return index === first ? { ...json, type: 'heading', attrs: { ...json.attrs, level: 1 } } : json;
+  });
+  return { boundary, title: initial, body, cover, author: author && author.length <= 200 ? author : undefined };
+}
+
+function sectionsAtTopHeadings(blocks: readonly Node[]) {
+  const headings = blocks.flatMap((node, index) => node.type.name === 'heading' && node.textContent.trim()
+    ? [{ level: Number(node.attrs.level), index, title: node.textContent.trim().slice(0, 512) }] : []);
+  const top = Math.min(...headings.map(node => node.level));
+  const starts = headings.filter(node => node.level === top);
+  if (starts.length < 2) return;
+  return {
+    opening: blocks.slice(0, starts[0].index),
+    chapters: starts.map(({ index, title }, next) => ({ title, blocks: blocks.slice(index, starts[next + 1]?.index) })),
+  };
+}
+
 async function readEPUB(file: File, book: Book) {
-  if (file.size > 8 * 1024 * 1024) throw Error('Choose an EPUB of 8 MiB or smaller.');
+  if (file.size > maxEPUBBytes) throw Error('Choose an EPUB of 8 MiB or smaller.');
   const { EPUBChapterExtension, importEPUB, readEPUBContents } = await import('fountainjs-editor/epub');
   const bytes = new Uint8Array(await file.arrayBuffer());
   const kit = composeExtensions([...bookExtensions, EPUBChapterExtension]);
@@ -77,16 +122,46 @@ async function readEPUB(file: File, book: Book) {
     : undefined;
   const { start, mainText } = front ?? { start: 0, mainText: 0 };
   if (!front || front.authored) book.contents = readEPUBContents(result.document);
-  book.sections = chapters.slice(start).map((node, i) => {
-    const heading = node.content[0];
-    const label = String(node.attrs.title || heading?.textContent || 'Chapter ' + (i + 1));
-    const item = section(i + start < mainText ? 'front' : 'chapter', label);
-    item.body = { type: 'doc', content: node.content.map(block => block.toJSON()) };
+  const makeSection = (node: Node, i: number, body = node.content, defaultTitle?: string) => {
+    const heading = body[0];
+    const label = defaultTitle ?? String(node.attrs.title || heading?.textContent || 'Chapter ' + (i - start + 1));
+    const titlePage = front?.retained && i === 0;
+    const item = section(titlePage || i < mainText ? 'front' : 'chapter', label);
+    if (titlePage) item.titlePage = true;
+    if (front?.retained && i >= start && i < mainText && heading?.type.name !== 'heading') item.omitTitle = true;
+    item.body = { type: 'doc', content: body.map(block => block.toJSON()) };
     if (isSectionLanguage(node.attrs.language)) item.language = node.attrs.language;
     if (isSectionDirection(node.attrs.direction)) item.direction = node.attrs.direction;
-    if (heading?.type.name === 'heading' && heading.attrs.level === 1 && heading.textContent === label) item.titleFromHeading = true;
+    if (heading?.type.name === 'heading' && (titlePage || heading.textContent.trim() === label)) item.titleFromHeading = true;
     return item;
-  });
+  };
+  book.sections = chapters.flatMap((node, index) => index >= start || index === 0 && front?.retained
+    ? [makeSection(node, index)] : []);
+  const first = chapters[0];
+  const original = !front && first && title ? illustratedTitle(first.content, title) : undefined;
+  if (original) {
+    const titlePage = makeSection(first, 0, [], original.title);
+    titlePage.kind = 'front';
+    titlePage.titlePage = true;
+    titlePage.titleFromHeading = original.body[0]?.type === 'heading';
+    titlePage.body = { type: 'doc', content: original.body };
+    const manuscript = first.content.slice(original.boundary + 1);
+    const split = result.chapters.length === 1 ? sectionsAtTopHeadings(manuscript) : undefined;
+    const sections = split ? split.chapters.map(chapter => makeSection(first, 0, chapter.blocks, chapter.title))
+      : [makeSection(first, 0, manuscript, 'Manuscript')];
+    if (split?.opening.length) {
+      const opening = makeSection(first, 0, split.opening, 'Opening pages');
+      opening.kind = 'front';
+      opening.omitTitle = true;
+      sections.unshift(opening);
+    }
+    book.sections.splice(0, 1, titlePage, ...sections);
+    book.coverImage ??= original.cover;
+    if (!book.author && original.author) book.author = original.author;
+    notes.add('The illustrated title page and its cover artwork were kept before the table of contents.');
+    if (split) notes.add('The single reading file was split at its top-level headings.');
+  }
+  book.originalEPUB = await retainOriginalEPUB(file);
   return [...notes];
 }
 

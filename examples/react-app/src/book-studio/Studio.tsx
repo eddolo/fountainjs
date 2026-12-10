@@ -8,6 +8,7 @@ import { bookContents } from './book-contents';
 import { DraftConflict, DraftWriter, drafts, openLibrary, type Draft } from './library';
 import {
   downloadFile,
+  downloadOriginalEPUB,
   bookKit,
   filename,
   hasEmptyStarter,
@@ -316,7 +317,7 @@ function Workspace({ session, open, updateTab, close }: {
       ))}
     </ul>
   );
-  const peers = ordered.filter((s) => s.kind === active.kind);
+  const peers = active.titlePage ? [active] : ordered.filter((s) => s.kind === active.kind && !s.titlePage);
   const position = peers.findIndex((s) => s.id === active.id);
   const move = (step: number) => {
     const destination = peers[position + step];
@@ -479,6 +480,7 @@ function Workspace({ session, open, updateTab, close }: {
             onClick={listing}>Library</button>
           <a href="./pdf-workspace.html" target="_blank" rel="noopener">Open PDF</a>
           <button onClick={saveProject}>Save project file</button>
+          {book.originalEPUB && <button onClick={() => downloadOriginalEPUB(book.originalEPUB!)}>Download original EPUB</button>}
           {status === 'conflict' && <button onClick={saveLocalCopy}>Save as local copy</button>}
           {close && <button disabled={status !== 'saved'} onClick={close}>Close tab</button>}
         </div>
@@ -584,7 +586,7 @@ function Workspace({ session, open, updateTab, close }: {
                   ＋
                 </button>
               </div>
-              <button
+              {!book.sections.some(s => s.titlePage) && <button
                 className="section-link title-page"
                 onClick={() => {
                   if (metadata.current) {
@@ -595,7 +597,7 @@ function Workspace({ session, open, updateTab, close }: {
                 }}
               >
                 <span>▤</span>Title page
-              </button>
+              </button>}
               {buttons('front')}
               <div className="binder-label">
                 <h2>Chapters</h2>
@@ -632,7 +634,7 @@ function Workspace({ session, open, updateTab, close }: {
           {mode === 'write' ? (
             <article className="sheet" lang={active.language || book.language || undefined} dir={active.direction}>
               <div className="section-kind" lang="en" dir="ltr">
-                {active.kind === 'chapter' ? 'Chapter ' + (position + 1) : 'Front matter'}
+                {active.titlePage ? 'Title page' : active.kind === 'chapter' ? 'Chapter ' + (position + 1) : 'Front matter'}
               </div>
               {!usesBodyHeading(active) && (
                 <input

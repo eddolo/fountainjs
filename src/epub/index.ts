@@ -13,6 +13,7 @@ import { MATHML, mathAttribute, readMathML } from '../mathml/presentation';
 import { collectEPUBNavigation } from './navigation';
 import { chapterNode } from './chapter';
 import { bindEPUBContents, readNCXContents, readSourceContents } from './contents';
+import { applyEPUBStyles, epubStylesheetLimit } from './styles';
 
 export { exportEPUB, type EPUBExportOptions, type EPUBExportResult } from './export';
 export { EPUBChapterExtension } from './chapter';
@@ -167,6 +168,7 @@ function prepareChapter(
   body: DefaultTreeAdapterTypes.Element | undefined,
   schema: Schema,
   readImages: (sources: ReadonlySet<string>) => (source: string) => string | undefined,
+  readStylesheet: (href: string) => string | undefined,
   issue: (code: string, message: string) => void,
   chapter: string,
   navigation?: ReturnType<typeof collectEPUBNavigation>,
@@ -283,7 +285,23 @@ function prepareChapter(
   const root = body.parentNode;
   const head = root?.childNodes.find(node => 'tagName' in node && node.tagName === 'head');
   if (head && 'tagName' in head && head.childNodes.some(node => 'tagName' in node && excluded.has(node.tagName))) {
-    issue('epub-chapter-head-omitted', 'Chapter styles, scripts and linked resources in the head were not applied.');
+    const sources: string[] = [];
+    let length = 0;
+    for (const node of head.childNodes) {
+      if (!('tagName' in node)) continue;
+      const media = mathAttribute(node, 'media')?.trim().toLowerCase();
+      const type = mathAttribute(node, 'type')?.trim().toLowerCase();
+      if (media && media !== 'all' && media !== 'screen' || type && type !== 'text/css') continue;
+      const source = node.tagName === 'style'
+        ? node.childNodes.flatMap(child => 'value' in child ? [child.value] : []).join('')
+        : node.tagName === 'link' && mathAttribute(node, 'rel')?.trim().toLowerCase() === 'stylesheet'
+          ? readStylesheet(mathAttribute(node, 'href') ?? '') : undefined;
+      if (!source || length + source.length > epubStylesheetLimit) continue;
+      sources.push(source);
+      length += source.length;
+    }
+    applyEPUBStyles(body, sources);
+    issue('epub-chapter-head-omitted', 'Supported text styles were projected. Other chapter styles, scripts and linked resources remain in the source EPUB.');
   }
   filter(body, 0, false);
   navigation?.mark(chapter, body);
@@ -321,7 +339,7 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
     seenIssues.add(key);
     issues.push(Object.freeze({ code, message, sourcePart }));
   };
-  report('epub-reflow-projection', 'The editable document follows the linear spine. Stylesheets and page appearance remain in the source EPUB.', packagePath);
+  report('epub-reflow-projection', 'The editable document follows the linear spine. The complete stylesheets and fixed page appearance remain in the source EPUB.', packagePath);
   if (packagePaths.length > 1) report('epub-other-rendition-omitted', 'Only the first publication rendition was imported.', packagePath);
   const items = new Map<string, { path?: string; mime?: string }>();
   let contentsPath: string | undefined;
@@ -393,6 +411,8 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
     : undefined;
   const images = new Map([...items.values()].filter(item => item.path && /^image\/(png|jpeg|gif|webp)$/.test(item.mime ?? ''))
     .map(item => [item.path!, item.mime!]));
+  const stylesheetPaths = new Set([...items.values()]
+    .flatMap(item => item.path && item.mime === 'text/css' ? [item.path] : []));
   const assetKeys = new Map<string, string | undefined>();
   const assets = new Map<string, { source: string; byteLength: number }>();
   const loadAsset = (path: string) => {
@@ -435,6 +455,14 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
         const path = paths.get(source);
         return path === undefined ? undefined : assetKeys.get(path);
       };
+    }, href => {
+      const path = partPath(chapter, href);
+      if (!path || !stylesheetPaths.has(path)) return;
+      try {
+        archive.read(new Set([path]), false, epubStylesheetLimit);
+        const source = archive.get(path);
+        if (source && source.length <= epubStylesheetLimit) return decoder.decode(source);
+      } catch { /* Optional or unreadable styling must not prevent editable import. */ }
     }, (code, message) => report(code, message, chapter), chapter, navigation);
     const parsed = ServerHTMLImporter.parseFragmentWithReport(html, schema, { maxInputBytes: 2 * MAX_CHAPTER_BYTES });
     for (const issue of parsed.issues) report(issue.code, issue.message, chapter);
