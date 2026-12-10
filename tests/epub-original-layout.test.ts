@@ -8,6 +8,7 @@ import { firstChapter, makeEPUB } from './fixtures/epub-fixture';
 
 const line = 'Check the reading.';
 const edited = 'Check the latest reading.';
+const packagePath = 'OEBPS/book.opf';
 
 async function project(bytes: Uint8Array) {
   const book = newBook();
@@ -93,4 +94,41 @@ it('keeps a removed source mark in the draft and declines the original-layout ex
   delete paragraph.content![0].marks;
   await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('added bold or italic');
   expect(paragraph.content![0].marks).toBeUndefined();
+});
+
+it('edits only the intended package fields and preserves creator refinements and other entries', async () => {
+  const { mimetype, ...files } = unzipSync(makeEPUB());
+  const original = strFromU8(files[packagePath]!).replaceAll('dc:', 'bib:').replace('xmlns:dc', 'xmlns:bib')
+    .replace('</metadata>', '<bib:creator id="author-primary">  Original author </bib:creator>'
+      + '<bib:creator>Coauthor</bib:creator><meta refines="#author-primary" property="role">aut</meta></metadata>');
+  files[packagePath] = strToU8(original);
+  const source = zipSync({ mimetype: [mimetype!, { level: 0 }], ...files });
+  const book = await project(source);
+  book.title = 'Field guide <2026>';
+  book.author = 'Smith & Mensah';
+  book.description = 'New <reader> edition';
+  book.language = 'en-GB';
+  const output = unzipSync(await exportOriginalLayoutEPUB(book));
+  const initial = unzipSync(source);
+  expect(Object.keys(output).sort()).toEqual(Object.keys(initial).sort());
+  for (const path of Object.keys(initial)) {
+    if (path !== packagePath) expect(output[path], path).toEqual(initial[path]);
+  }
+  expect(strFromU8(output[packagePath]!)).toBe(original
+    .replace('Creek discharge field report', 'Field guide &lt;2026&gt;')
+    .replace('  Original author ', '  Smith &amp; Mensah ')
+    .replace('<bib:language>en</bib:language>', '<bib:language>en-GB</bib:language>')
+    .replace('</metadata>', '<dc:description xmlns:dc="http://purl.org/dc/elements/1.1/">New &lt;reader&gt; edition</dc:description></metadata>'));
+});
+
+it('removes plain optional package metadata and refuses to erase embedded source markup', async () => {
+  const source = makeEPUB({ layout: '<dc:description>Old description</dc:description><dc:creator>Some<!-- editor note -->body</dc:creator>' });
+  const book = await project(source);
+  book.description = '';
+  const output = unzipSync(await exportOriginalLayoutEPUB(book));
+  const initial = unzipSync(source);
+  expect(strFromU8(output[packagePath]!)).toBe(strFromU8(initial[packagePath]!).replace('<dc:description>Old description</dc:description>', ''));
+  book.author = 'Another author';
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('metadata contains markup');
+  expect(book.author).toBe('Another author');
 });

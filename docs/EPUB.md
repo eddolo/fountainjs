@@ -15,7 +15,7 @@ const { bytes, issues: exportIssues } = exportEPUB(document, { ...metadata, cove
 await writeFile('field-report-edited.epub', bytes);
 ```
 
-- The importer assembles supported linear XHTML chapters in their reading order. It exposes the title, language, publication identifier, and imported chapter paths separately from the editable document. [EPUB 3.3 specification](https://www.w3.org/TR/epub-33/)
+- The importer assembles supported linear XHTML chapters in their reading order. It exposes the title, language, publication identifier, the archive-relative `packagePath`, and imported chapter paths separately from the editable document. [EPUB 3.3 specification](https://www.w3.org/TR/epub-33/)
 - Compose `EPUBChapterExtension` from `fountainjs-editor/epub` into the editor schema to keep chapters as editable blocks. Each chapter carries its XHTML title, language, and direction when available. The Conversion Lab enables the extension for EPUB uploads. Schemas that omit the extension receive a continuous document.
 - Referenced PNG, JPEG, GIF and WebP files are embedded when the archive contains them and their signatures match the declared media type. Unavailable image sources fall back to their alternative text where supplied.
 - A supported raster cover declared by the EPUB 3 manifest or EPUB 2 metadata is returned as `coverImage`, even when the image is outside the reading order. Passing it to `exportEPUB` packages the original image and marks it as the cover. The Conversion Lab carries this field on EPUB-to-EPUB exports.

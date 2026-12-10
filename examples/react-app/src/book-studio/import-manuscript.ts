@@ -55,13 +55,13 @@ async function generatedFrontMatter(bytes: Uint8Array, paths: readonly string[],
 
 // Some reflowable exports put an illustrated title page before the first
 // explicit break in one XHTML file and omit cover metadata entirely.
-function illustratedTitle(blocks: readonly Node[], title: string) {
+function illustratedTitle(blocks: readonly Node[], titles: readonly string[]) {
   const boundary = blocks.findIndex(block => block.type.name === 'page_break');
   if (boundary < 2 || boundary > 14 || boundary >= blocks.length - 1) return;
   const page = blocks.slice(0, boundary);
   const first = page.findIndex(block => block.textContent.trim());
   const initial = page[first]?.textContent.trim() ?? '';
-  if (initial.length < 5 || !title.toLowerCase().startsWith(initial.toLowerCase())
+  if (initial.length < 5 || !titles.some(title => title.toLowerCase().startsWith(initial.toLowerCase()))
       || page[first].attrs.align !== 'center' || !['paragraph', 'heading'].includes(page[first].type.name)) return;
   const picture = page.at(-1)!;
   const media = picture.type.name === 'image_super' ? picture
@@ -138,7 +138,7 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
   book.sections = chapters.flatMap((node, index) => index >= start || index === 0 && front?.retained
     ? [makeSection(node, index)] : []);
   const first = chapters[0];
-  const original = !front && first && title ? illustratedTitle(first.content, title) : undefined;
+  const original = !front && first ? illustratedTitle(first.content, [title ?? '', String(first.attrs.title ?? '')]) : undefined;
   if (original) {
     const titlePage = makeSection(first, 0, [], original.title);
     titlePage.kind = 'front';
@@ -162,7 +162,7 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
     if (split) notes.add('The single reading file was split at its top-level headings.');
   }
   if (retainOriginal) book.originalEPUB = await retainOriginalEPUB(file);
-  return { notes: [...notes], chapters: result.chapters };
+  return { notes: [...notes], packagePath: result.packagePath, chapters: result.chapters };
 }
 
 export async function importManuscript(file: File, signal: AbortSignal): Promise<{ book: Book; notes: string[] }> {

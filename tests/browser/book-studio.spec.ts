@@ -62,7 +62,7 @@ for (const width of [1280, 390]) {
   });
 }
 
-test('saves a text edit and added emphasis in the original EPUB and retains every untouched archive part', async ({ page }, info) => {
+test('saves a text edit and added emphasis alongside book details in the original EPUB', async ({ page }, info) => {
   const { mimetype, ...files } = unzipSync(makeEPUB());
   const packagePath = 'OEBPS/book.opf';
   const originalLine = 'Hold the &quot;original&quot; sample &amp; log.';
@@ -118,6 +118,9 @@ test('saves a text edit and added emphasis in the original EPUB and retains ever
   });
   await page.getByRole('button', { name: 'Italic', exact: true }).click();
   await expect(manuscript.locator('strong em, em strong').filter({ hasText: /^rising$/ })).toBeVisible();
+  await page.getByLabel('Book title', { exact: true }).fill('Amended & annotated field notes');
+  const description = page.getByRole('textbox', { name: 'Description', exact: true });
+  await description.fill('An updated <field> edition.');
 
   const originalLayout = page.getByRole('button', { name: 'Export EPUB with original layout', exact: true });
   const pending = page.waitForEvent('download');
@@ -129,8 +132,11 @@ test('saves a text edit and added emphasis in the original EPUB and retains ever
   const input = unzipSync(epub);
   expect(Object.keys(output).sort()).toEqual(Object.keys(input).sort());
   for (const path of Object.keys(input)) {
-    if (path !== firstChapter) expect(output[path], path).toEqual(input[path]);
+    if (path !== firstChapter && path !== packagePath) expect(output[path], path).toEqual(input[path]);
   }
+  expect(strFromU8(output[packagePath]!)).toBe(strFromU8(input[packagePath]!)
+    .replace('Creek discharge field report', 'Amended &amp; annotated field notes')
+    .replace('</metadata>', '<dc:description xmlns:dc="http://purl.org/dc/elements/1.1/">An updated &lt;field&gt; edition.</dc:description></metadata>'));
   expect(strFromU8(output[firstChapter]!)).toBe(styled.replace(originalLine, originalLine + ' <strong>Review &lt;twice&gt;.</strong>')
     .replace('<strong>rising discharge</strong>', '<strong><em>rising</em> discharge</strong>'));
   await page.screenshot({ path: info.outputPath('original-layout-saved.png') });
@@ -145,6 +151,8 @@ test('saves a text edit and added emphasis in the original EPUB and retains ever
   await expect(page.getByRole('button', { name: 'Export EPUB ↓', exact: true })).toBeEnabled();
 
   await picker.setInputFiles(result);
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('Amended & annotated field notes');
+  await expect(description).toHaveValue('An updated <field> edition.');
   await expect(paragraph).toHaveText('Hold the "original" sample & log. Review <twice>.');
   await expect(paragraph.locator('strong')).toHaveText('Review <twice>.');
   await page.getByRole('button', { name: 'Book preview', exact: true }).click();

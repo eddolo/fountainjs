@@ -36,6 +36,7 @@ export interface EPUBImportIssue {
 export interface EPUBImportResult {
   readonly document: Node;
   readonly metadata: Readonly<{ title?: string; language?: string; identifier?: string; creator?: string; description?: string }>;
+  readonly packagePath: string;
   readonly chapters: readonly string[];
   /** Original supported raster cover, including covers outside the reading order. */
   readonly coverImage?: string;
@@ -482,6 +483,6 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
     ...(coverImage && { coverImage }),
     document, metadata: Object.freeze({ title: meta('title'), language: meta('language'), identifier: meta('identifier', packageNode.attrs['unique-identifier']),
       ...(creator && { creator }), ...(description && { description }) }),
-    chapters: Object.freeze(chapters), issues: Object.freeze(issues),
+    packagePath, chapters: Object.freeze(chapters), issues: Object.freeze(issues),
   });
 }

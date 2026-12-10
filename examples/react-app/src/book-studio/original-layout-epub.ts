@@ -2,8 +2,9 @@ import { decodeXML } from 'entities/decode';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { parse, type DefaultTreeAdapterTypes as HTML } from 'parse5';
 import type { NodeJSON } from 'fountainjs-editor';
+import type { EPUBBookDetail } from './epub-package-metadata';
 import { readEPUB } from './import-manuscript';
-import { inReadingOrder, maxEPUBBytes, newBook, originalEPUBBytes, type Book } from './project';
+import { inReadingOrder, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, type Book } from './project';
 
 const mime = 'application/epub+zip';
 const ignored = new Set(['script', 'style', 'template', 'svg', 'math', 'select', 'textarea', 'title']);
@@ -45,9 +46,9 @@ function canonical(node: NodeJSON): NodeJSON {
 }
 
 function snapshot(book: Book) {
-  const { id: _id, originalEPUB: _source, sections: _sections, ...settings } = book;
+  const { id: _id, originalEPUB: _source, sections: _sections, title, author, description, language, ...settings } = book;
   return {
-    settings,
+    settings, details: { title, creator: author, description, language },
     sections: inReadingOrder(book).map(({ id: _sectionId, body, ...props }) => ({ ...props, body: canonical(body) })),
   };
 }
@@ -294,19 +295,28 @@ export async function exportOriginalLayoutEPUB(book: Book): Promise<Uint8Array<A
   const read = async (bytes: Uint8Array<ArrayBuffer>) => {
     const copy = newBook();
     copy.title = original.name.replace(/\.epub$/i, '');
-    const { chapters } = await readEPUB(new File([bytes], original.name, { type: mime }), copy, false);
-    return { state: snapshot(copy), chapters };
+    const { chapters, packagePath } = await readEPUB(new File([bytes], original.name, { type: mime }), copy, false);
+    return { state: snapshot(copy), chapters, packagePath };
   };
   const bytes = originalEPUBBytes(original);
   const source = await read(bytes);
   const current = snapshot(book);
   if (same(source.state, current)) return bytes;
+  const detailEdits = new Map<EPUBBookDetail, string>();
+  for (const name of Object.keys(current.details) as EPUBBookDetail[]) {
+    const value = current.details[name];
+    if (source.state.details[name] === value) continue;
+    if (value !== value.trim() || name === 'title' && !value || name === 'language' && !isSectionLanguage(value)) {
+      throw Error('Use a nonempty title, a valid publication language, and book details without surrounding whitespace.');
+    }
+    detailEdits.set(name, escapeText(value));
+  }
   const edits: RangeEdit[] = [];
   if (!same(source.state.settings, current.settings) || source.state.sections.length !== current.sections.length
     || !source.state.sections.every(({ body, ...section }, index) => {
       const { body: updated, ...props } = current.sections[index];
       return same(section, props) && collect(body, updated, edits);
-    })) throw Error('Original-layout export supports text corrections and added bold or italic where the source can be matched. Use Export EPUB for other changes.');
+    })) throw Error('Original-layout export supports text corrections and added bold or italic where the source can be matched, plus book details. Use Export EPUB for other changes.');
 
   let expanded = 0;
   const archive = unzipSync(bytes, { filter: file => {
@@ -316,7 +326,12 @@ export async function exportOriginalLayoutEPUB(book: Book): Promise<Uint8Array<A
   } });
   if (archive['META-INF/signatures.xml']) throw Error('Editing this EPUB would invalidate its package signature.');
   const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-  const chapters = new Map(source.chapters.map(path => [path, decoder.decode(archive[path])]));
+  if (detailEdits.size) {
+    const { replaceEPUBBookDetails } = await import('./epub-package-metadata');
+    const opf = decoder.decode(archive[source.packagePath]);
+    archive[source.packagePath] = strToU8(replaceEPUBBookDetails(opf, detailEdits));
+  }
+  const chapters = new Map(edits.length ? source.chapters.map(path => [path, decoder.decode(archive[path])]) : []);
   const changes = findPatches(chapters, edits).sort((a, b) => b.from - a.from);
   const limits = new Map<string, number>();
   for (const patch of changes) {

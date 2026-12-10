@@ -138,6 +138,7 @@ describe('reflowable EPUB import', () => {
     const input = makeEPUB();
     const result = importEPUB(input, labSchema);
     expect(result.metadata).toEqual({ title: 'Creek discharge field report', language: 'en', identifier: 'urn:uuid:287bd87d-bee3-4d7f-9766-f91728d73cca' });
+    expect(result.packagePath).toBe('OEBPS/book.opf');
     expect(result.chapters).toEqual([firstChapter, secondChapter]);
     expect(result.document.child(0).textContent).toBe('Creek discharge observations');
     expect(result.document.textContent.indexOf('Creek discharge observations'))
