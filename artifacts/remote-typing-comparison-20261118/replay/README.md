@@ -345,6 +345,35 @@ The expanded draft archive exceeded the ad hoc 1,100-pixel fixture height on
 both builds. The recovery journey passed at the canonical harness's existing
 1,200-pixel height. Type checking and the existing package size checks passed.
 
+### Avoiding editing indexes in temporary checkpoint projections
+
+The checkpoint reader normalizes and validates the same document without
+building the node, text, and selection indexes used by a live editor. The
+live editor still constructs its own indexes when it mounts. Both builds
+reopened the 5,000-paragraph checkpoint through the public room API and
+recaptured its exact manifest and Yjs bytes.
+
+With the same checkpoint already in memory, Node 24.22.3 produced these
+median times. Fresh joins use three clients per run. Direct room opens use
+four runs per build with alternating order.
+
+| 5,000-paragraph workflow | Baseline `cb9267aa` | Candidate |
+| --- | ---: | ---: |
+| Fresh join, candidate run first | 1,273.3 ms | 1,168.2 ms |
+| Fresh join, baseline run first | 1,234.7 ms | 1,123.4 ms |
+| Open the verified room directly | 458.3 ms | 440.2 ms |
+
+Reconnect results varied and do not establish a performance gain. These
+samples exclude DOM mounting and network delivery. [Raw timings, input digests
+and build fingerprints](checkpoint-projection-results.json). For fresh joins
+and reconnects, use the earlier `checkpoint-join.mjs` commands with builds
+from both revisions and generate the inputs once against the baseline.
+
+Nine SQLite-backed browser checks in Chromium, Firefox, and WebKit exercised
+a freeze during admission, catch-up before connection, and author undo and
+redo after a peer edit. The five focused retained collaboration suites
+passed 232 cases.
+
 ## Verification and experiment decision
 
 A native Chromium writer typed 24 characters into the first or last paragraph. Each engine generated its own seed and incremental updates. Within an engine, every receiver in the four ordered comparisons consumed byte-identical inputs. The first three updates in each receiver warmed it up. The runner checks every mounted DOM edit, every live editor model edit, complete final JSON equality and exact Yjs state-vector equality. It attaches a full editor to the raw Yjs receiver after timing to verify that the resulting state can be opened.

@@ -1,0 +1,406 @@
+{
+  "baselineCommit": "cb9267aa",
+  "benchmarkOrder": [
+    "candidate-a",
+    "baseline-a",
+    "baseline-b",
+    "candidate-b"
+  ],
+  "admissionRuns": {
+    "fresh-baseline-a": {
+      "label": "cb9267aa-baseline-a",
+      "bundleSha256": "de6a8f521af86d89d566de2942e12625cb3e96ab631a360227f19973580e288c",
+      "node": "v24.22.3",
+      "bytes": 6383878,
+      "sourceCheckpointSha256": "88ff13d75c9fbdce994734886124742fa21b43815e0038e0902ff490c089f9e9",
+      "runs": [
+        {
+          "extraRoot": false,
+          "providerMs": 1324.303,
+          "readyMs": 1324.5585
+        },
+        {
+          "extraRoot": true,
+          "providerMs": 1327.262,
+          "readyMs": 1327.5978000000002
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 1273.0871000000002,
+          "readyMs": 1273.3219000000004
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 1121.4039000000002,
+          "readyMs": 1121.7034000000003
+        }
+      ]
+    },
+    "fresh-baseline-b": {
+      "label": "cb9267aa-baseline-b",
+      "bundleSha256": "de6a8f521af86d89d566de2942e12625cb3e96ab631a360227f19973580e288c",
+      "node": "v24.22.3",
+      "bytes": 6383878,
+      "sourceCheckpointSha256": "88ff13d75c9fbdce994734886124742fa21b43815e0038e0902ff490c089f9e9",
+      "runs": [
+        {
+          "extraRoot": false,
+          "providerMs": 1539.1219,
+          "readyMs": 1539.4103999999998
+        },
+        {
+          "extraRoot": true,
+          "providerMs": 1122.6322,
+          "readyMs": 1122.7864
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 1170.2842999999993,
+          "readyMs": 1170.5356999999995
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 1234.3851999999997,
+          "readyMs": 1234.6624000000002
+        }
+      ]
+    },
+    "fresh-candidate-a": {
+      "label": "cb9267aa-candidate-a",
+      "bundleSha256": "0c824c9e57d0326674c9052df7cb6a69249289cc7c4e10a874bdef4a3af72e62",
+      "node": "v24.22.3",
+      "bytes": 6383878,
+      "sourceCheckpointSha256": "88ff13d75c9fbdce994734886124742fa21b43815e0038e0902ff490c089f9e9",
+      "runs": [
+        {
+          "extraRoot": false,
+          "providerMs": 1218.9569,
+          "readyMs": 1219.1873
+        },
+        {
+          "extraRoot": true,
+          "providerMs": 1355.9140999999997,
+          "readyMs": 1356.1247
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 1068.7269999999999,
+          "readyMs": 1068.9188000000004
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 1168.0397000000003,
+          "readyMs": 1168.2066999999997
+        }
+      ]
+    },
+    "fresh-candidate-b": {
+      "label": "cb9267aa-candidate-b",
+      "bundleSha256": "0c824c9e57d0326674c9052df7cb6a69249289cc7c4e10a874bdef4a3af72e62",
+      "node": "v24.22.3",
+      "bytes": 6383878,
+      "sourceCheckpointSha256": "88ff13d75c9fbdce994734886124742fa21b43815e0038e0902ff490c089f9e9",
+      "runs": [
+        {
+          "extraRoot": false,
+          "providerMs": 1125.5426,
+          "readyMs": 1125.7895999999998
+        },
+        {
+          "extraRoot": true,
+          "providerMs": 1230.3057000000001,
+          "readyMs": 1230.5004000000001
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 1123.1570000000002,
+          "readyMs": 1123.4198999999999
+        },
+        {
+          "extraRoot": false,
+          "providerMs": 1121.5418,
+          "readyMs": 1121.7080999999998
+        }
+      ]
+    },
+    "reconnect-baseline-a": {
+      "label": "cb9267aa-baseline-a",
+      "bundleSha256": "de6a8f521af86d89d566de2942e12625cb3e96ab631a360227f19973580e288c",
+      "node": "v24.22.3",
+      "bytes": 6383878,
+      "sourceCheckpointSha256": "88ff13d75c9fbdce994734886124742fa21b43815e0038e0902ff490c089f9e9",
+      "advancedCheckpointSha256": "a0e8e50b32b594b69075933812e9e8b09db9f36cb0c383e588889c2af19006a5",
+      "runs": [
+        {
+          "scenario": "empty application root",
+          "providerMs": 1495.5711000000001,
+          "readyMs": 1496.2476000000001
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 1220.2780000000002,
+          "readyMs": 1220.4348
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 1548.2665999999995,
+          "readyMs": 1548.4761999999996
+        },
+        {
+          "scenario": "offline draft",
+          "providerMs": 2205.7677999999996,
+          "readyMs": 2205.9542999999994
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 2036.698699999999,
+          "readyMs": 2037.8166999999994
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 1269.2518,
+          "readyMs": 1269.4352999999992
+        },
+        {
+          "scenario": "empty application root",
+          "providerMs": 976.3444,
+          "readyMs": 976.4961999999996
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 1570.089,
+          "readyMs": 1570.3871999999992
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 1186.8292999999976,
+          "readyMs": 1187.1185000000005
+        },
+        {
+          "scenario": "empty application root",
+          "providerMs": 1055.0479999999989,
+          "readyMs": 1055.2163
+        }
+      ]
+    },
+    "reconnect-baseline-b": {
+      "label": "cb9267aa-baseline-b",
+      "bundleSha256": "de6a8f521af86d89d566de2942e12625cb3e96ab631a360227f19973580e288c",
+      "node": "v24.22.3",
+      "bytes": 6383878,
+      "sourceCheckpointSha256": "88ff13d75c9fbdce994734886124742fa21b43815e0038e0902ff490c089f9e9",
+      "advancedCheckpointSha256": "a0e8e50b32b594b69075933812e9e8b09db9f36cb0c383e588889c2af19006a5",
+      "runs": [
+        {
+          "scenario": "empty application root",
+          "providerMs": 1042.6626,
+          "readyMs": 1042.8424
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 1132.0208,
+          "readyMs": 1132.1719
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 1361.2667000000001,
+          "readyMs": 1361.3949999999995
+        },
+        {
+          "scenario": "offline draft",
+          "providerMs": 1678.7740000000003,
+          "readyMs": 1678.9989999999998
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 1360.6608999999999,
+          "readyMs": 1360.9196000000002
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 1088.1159000000007,
+          "readyMs": 1088.3411000000015
+        },
+        {
+          "scenario": "empty application root",
+          "providerMs": 971.5517999999993,
+          "readyMs": 971.8966999999993
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 1391.4375,
+          "readyMs": 1391.6564999999991
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 1113.0375999999997,
+          "readyMs": 1113.2536
+        },
+        {
+          "scenario": "empty application root",
+          "providerMs": 968.7433000000001,
+          "readyMs": 968.8826000000008
+        }
+      ]
+    },
+    "reconnect-candidate-a": {
+      "label": "cb9267aa-candidate-a",
+      "bundleSha256": "0c824c9e57d0326674c9052df7cb6a69249289cc7c4e10a874bdef4a3af72e62",
+      "node": "v24.22.3",
+      "bytes": 6383878,
+      "sourceCheckpointSha256": "88ff13d75c9fbdce994734886124742fa21b43815e0038e0902ff490c089f9e9",
+      "advancedCheckpointSha256": "a0e8e50b32b594b69075933812e9e8b09db9f36cb0c383e588889c2af19006a5",
+      "runs": [
+        {
+          "scenario": "empty application root",
+          "providerMs": 1230.9901,
+          "readyMs": 1231.4027999999998
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 1762.7436999999998,
+          "readyMs": 1763.0123
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 1793.1978000000004,
+          "readyMs": 1793.3691000000003
+        },
+        {
+          "scenario": "offline draft",
+          "providerMs": 2005.4654,
+          "readyMs": 2005.7333000000008
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 1630.6581999999999,
+          "readyMs": 1631.315999999999
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 1508.3721999999998,
+          "readyMs": 1508.6136999999999
+        },
+        {
+          "scenario": "empty application root",
+          "providerMs": 1147.1645000000008,
+          "readyMs": 1147.3666000000012
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 1575.628200000001,
+          "readyMs": 1575.9243999999999
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 1333.2709999999988,
+          "readyMs": 1333.4164
+        },
+        {
+          "scenario": "empty application root",
+          "providerMs": 1094.562399999999,
+          "readyMs": 1094.7152999999998
+        }
+      ]
+    },
+    "reconnect-candidate-b": {
+      "label": "cb9267aa-candidate-b",
+      "bundleSha256": "0c824c9e57d0326674c9052df7cb6a69249289cc7c4e10a874bdef4a3af72e62",
+      "node": "v24.22.3",
+      "bytes": 6383878,
+      "sourceCheckpointSha256": "88ff13d75c9fbdce994734886124742fa21b43815e0038e0902ff490c089f9e9",
+      "advancedCheckpointSha256": "a0e8e50b32b594b69075933812e9e8b09db9f36cb0c383e588889c2af19006a5",
+      "runs": [
+        {
+          "scenario": "empty application root",
+          "providerMs": 1004.3619,
+          "readyMs": 1004.6036
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 1207.1523000000002,
+          "readyMs": 1207.2860999999998
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 1331.4433,
+          "readyMs": 1331.6449000000002
+        },
+        {
+          "scenario": "offline draft",
+          "providerMs": 1571.4655999999995,
+          "readyMs": 1571.6030999999994
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 1371.9736000000003,
+          "readyMs": 1372.1103000000003
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 1087.2564000000002,
+          "readyMs": 1087.5378
+        },
+        {
+          "scenario": "empty application root",
+          "providerMs": 976.1911,
+          "readyMs": 976.4579000000012
+        },
+        {
+          "scenario": "behind",
+          "providerMs": 1389.2353000000003,
+          "readyMs": 1389.4449000000004
+        },
+        {
+          "scenario": "acknowledged",
+          "providerMs": 1098.4880000000012,
+          "readyMs": 1098.6449000000011
+        },
+        {
+          "scenario": "empty application root",
+          "providerMs": 948.3924000000006,
+          "readyMs": 948.5452000000005
+        }
+      ]
+    }
+  },
+  "publicRoomOpen": {
+    "node": "v24.22.3",
+    "checkpointSha256": "88ff13d75c9fbdce994734886124742fa21b43815e0038e0902ff490c089f9e9",
+    "wireSha256": "c629305c0fbe39fddbba1563da640158e2b2552001edddc7920bc9f220f7868d",
+    "observations": [
+      {
+        "label": "baseline",
+        "ms": 447.24559999999974
+      },
+      {
+        "label": "candidate",
+        "ms": 441.1468
+      },
+      {
+        "label": "candidate",
+        "ms": 439.2876000000001
+      },
+      {
+        "label": "baseline",
+        "ms": 449.7611999999999
+      },
+      {
+        "label": "baseline",
+        "ms": 471.1302999999998
+      },
+      {
+        "label": "candidate",
+        "ms": 451.58170000000064
+      },
+      {
+        "label": "candidate",
+        "ms": 438.5028999999995
+      },
+      {
+        "label": "baseline",
+        "ms": 466.8181999999997
+      }
+    ]
+  }
+}

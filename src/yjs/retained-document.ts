@@ -481,7 +481,8 @@ export class RetainedDocumentStore {
     return { leaf, attrs, marks: [...new Set([...order as string[], ...marks.keys()])].filter(key => marks.has(key)).map(key => marks.get(key)!) };
   }
 
-  private acquireFrame(): ProjectionFrame {
+  private acquireFrame(keepIndexes: boolean): ProjectionFrame {
+    if (this.metadata.get('version') !== VERSION || this.metadata.get('seeded') !== true) throw new Error('Retained document is not initialized.');
     const projection = this.nodes.project();
     if (projection.issues.some(issue => issue.kind === 'unattached')) throw new Error('Retained document has unattached records.');
     const fields = new Set<string>(), placements = new Map<string, SplitPlacement>();
@@ -516,15 +517,21 @@ export class RetainedDocumentStore {
     const root = this.placeJoinedTails(collect(projection.root)!, placements);
     const partitions = this.text.projectMany([...fields]);
     const visibleStreams = new Map<string, number>();
-    for (const { streamId } of partitions.values()) visibleStreams.set(streamId, (visibleStreams.get(streamId) ?? 0) + 1);
+    if (keepIndexes) {
+      for (const { streamId } of partitions.values()) visibleStreams.set(streamId, (visibleStreams.get(streamId) ?? 0) + 1);
+    }
     return { projection: { ...projection, root }, partitions, placements, visibleStreams };
+  }
+
+  /** Normalize and validate an isolated snapshot without building editing indexes. */
+  readProjection(): Node {
+    return this.normalizeFrame(this.acquireFrame(false), true, 'projection');
   }
 
   read(validate = true): Node {
     this.clearFrame();
     const revision = this.sharedRevision;
-    if (this.metadata.get('version') !== VERSION || this.metadata.get('seeded') !== true) throw new Error('Retained document is not initialized.');
-    const frame = this.acquireFrame(), result = this.normalizeFrame(frame, validate);
+    const frame = this.acquireFrame(true), result = this.normalizeFrame(frame, validate);
     this.frame = frame; this.frameCurrent = revision === this.sharedRevision;
     return result;
   }
@@ -647,17 +654,18 @@ export class RetainedDocumentStore {
   }
 
   private normalizeFrame({ projection, partitions, placements }: ProjectionFrame, validate: boolean,
-    indexEdit?: TextIndexEdit): Node {
+    indexEdit?: TextIndexEdit | 'projection'): Node {
     // Candidates come only from this store's existing model/bindings. Shared
     // data was checked by acquisition or the guarded native-write proof.
     const previousModel = this.model, previousIdentities = this.identityPaths, previousTexts = this.textCandidates;
     const previousBindings = this.partitionPaths;
-    const indexes = indexEdit ? { model: previousModel, nodes: this.nodePaths, identities: previousIdentities,
+    const indexes = indexEdit && indexEdit !== 'projection' ? { model: previousModel, nodes: this.nodePaths, identities: previousIdentities,
       paths: this.textPaths, candidates: previousTexts, partitions: previousBindings } : undefined;
     const used = new Set<Node>();
     // The checked graph fixes text ownership. Without split ordering, it
     // also fixes the iteration order used by subsequent local reconciliation.
-    const newGroups = projection.root === this.graph && !placements.size ? undefined : new Map<string, GroupState>();
+    const newGroups = indexEdit === 'projection' || projection.root === this.graph && !placements.size
+      ? undefined : new Map<string, GroupState>();
     const groupStates = newGroups ?? this.groups;
     const previousPartitions = indexEdit === 'remote' ? this.frame?.partitions : undefined;
     // Record the factory rules while building a one-to-one plain projection.
@@ -770,6 +778,7 @@ export class RetainedDocumentStore {
     };
     const result = visit(projection.root);
     if (validate) this.schema.validate(result.node);
+    if (indexEdit === 'projection') return result.node;
     this.textProjection = factories ? { model: result.node, factories } : undefined;
     if (indexes && indexEdit && (indexEdit === 'remote' || result.node.eq(indexEdit.after))
       && this.reuseTextIndexes(result, indexEdit, indexes)) {

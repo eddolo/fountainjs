@@ -96,7 +96,7 @@ function declare(document: Y.Doc, entries: readonly Root[]): void {
 }
 function projection(document: Y.Doc, room: string, schema: Schema, checkBounds = true): { node: Node; roots: readonly Root[] } {
   const reader = new RetainedDocumentStore(document, room, schema, () => { throw new Error('Checkpoint reader cannot allocate identities.'); });
-  try { const declared = roots(document), node = reader.read(); if (checkBounds) validateRetainedDocument(node, schema); return { node, roots: declared }; }
+  try { const declared = roots(document), node = reader.readProjection(); if (checkBounds) validateRetainedDocument(node, schema); return { node, roots: declared }; }
   finally { reader.destroy(); }
 }
 function load(update: Uint8Array, entries: readonly Root[], guid: string): Y.Doc {

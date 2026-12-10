@@ -97,6 +97,13 @@ boundary. In opposite run orders, median fresh admission for the saved
 first local edit. This is a local admission measurement.
 [Checkpoint restore evidence](../artifacts/remote-typing-comparison-20261118/replay/README.md#checking-the-isolated-replay-once).
 
+Temporary checkpoint projections now skip indexes used for editor selections
+and subsequent transactions. In headless Node, two matched runs with the same
+5,000-paragraph checkpoint measured fresh joins at 1,273 to 1,168 ms and
+1,235 to 1,123 ms. The candidate and baseline produced identical checkpoint
+bytes. Reconnect timings varied between runs. [Checkpoint projection
+measurements](../artifacts/remote-typing-comparison-20261118/replay/README.md#avoiding-editing-indexes-in-temporary-checkpoint-projections).
+
 Direct byte comparison reduced the median verified SQLite checkpoint write
 from 1.79 seconds to 1.53 seconds in the 5,000-paragraph fixture. The two
 builds produced the same checkpoint hash at every revision and restored
