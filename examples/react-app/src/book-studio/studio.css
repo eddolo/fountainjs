@@ -124,6 +124,8 @@ button:disabled {
 }
 .column-divider:is(:hover, :focus-visible, :active) { background: #94ae99; }
 .column-divider:focus-visible { outline: 2px solid var(--pine); outline-offset: -2px; }
+.book-cover input { max-width: 100%; }
+.book-cover img { display: block; max-width: 100%; max-height: 12rem; margin: 8px 0; }
 .chapter-import { margin-top: 12px; }
 .chapter-import dialog {
   width: min(34rem, calc(100% - 2rem));

@@ -192,6 +192,59 @@ test('resize both sidebars and keep a usable writing area after reopening', asyn
   await expect.poll(() => width('.inspector')).toBe(initialRight + 44);
 });
 
+test('carry the cover from authoring through project and EPUB reopening', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const cover = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1600;
+    canvas.height = 2560;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#173a40'; ctx.fillRect(0,0,1600,2560);
+    ctx.fillStyle = '#fff1dc'; ctx.font = '128px Georgia'; ctx.fillText('The Tidal Atlas',120,650);
+    ctx.font = '64px Georgia'; ctx.fillText('Field editor',120,2240);
+    return canvas.toDataURL('image/jpeg');
+  });
+  await page.getByLabel('Book title', { exact: true }).fill('The Tidal Atlas');
+  await page.getByLabel('Author', { exact: true }).fill('Field editor');
+  await page.locator('.sheet [contenteditable=true]').first().fill('A record of the evening tide.');
+  await page.getByLabel('Book cover', { exact: true }).setInputFiles({
+    name: 'atlas.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(cover.split(',')[1], 'base64'),
+  });
+  const thumbnail = page.getByRole('img', { name: 'Manuscript cover' });
+  await expect(thumbnail).toHaveAttribute('src', cover);
+  await expect(page.getByText('Saved locally', {exact:true})).toBeVisible();
+  await page.reload();
+  await expect(thumbnail).toHaveAttribute('src', cover);
+  await page.getByRole('button', { name: 'Book preview' }).click();
+  const previewCover = page.frameLocator('iframe').getByRole('img', { name: 'Book cover' });
+  await expect(previewCover).toHaveAttribute('src', cover);
+  await expect(previewCover).toHaveJSProperty('naturalWidth', 1600);
+  await previewCover.screenshot({ path: info.outputPath('book-preview-cover.png') });
+  const save = async (label: string, file: string) => {
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', {name:label, exact:true}).click();
+    const path = info.outputPath(file);
+    await (await download).saveAs(path);
+    return path;
+  };
+  const project = await save('Save project file', 'covered.fbook');
+  const word = await save('Export Word document', 'covered.docx');
+  const wordParts = unzipSync(await readFile(word));
+  expect(Object.entries(wordParts).some(([path, bytes]) =>
+    path.startsWith('word/media/') && Buffer.from(bytes).toString('base64') === cover.split(',')[1])).toBe(true);
+  const epub = await save('Export EPUB ↓', 'covered.epub');
+  const files = unzipSync(await readFile(epub));
+  expect(strFromU8(files['EPUB/package.opf']).match(/properties="cover-image"/g)).toHaveLength(1);
+  expect(importEPUB(await readFile(epub), new Schema(StarterKit.schema)).coverImage).toBe(cover);
+  await page.getByRole('button', { name: 'Remove cover' }).click();
+  await expect(thumbnail).toHaveCount(0);
+  for (const path of [project, epub]) {
+    await page.getByLabel('Open book project file').setInputFiles(path);
+    await expect(thumbnail).toHaveAttribute('src', cover);
+    await page.getByRole('button', { name: 'Remove cover' }).click();
+  }
+});
+
 test('navigate a long manuscript without scrolling past its editor', async ({ page }, info) => {
   const book: Book = {
     format: 'fountain-book', version: 1, id: 'coastal-survey', title: 'Coastal survey',

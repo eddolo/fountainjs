@@ -26,8 +26,21 @@ export interface Book {
   publicationId?: string;
   language: string;
   description: string;
+  coverImage?: string;
   contents?: EPUBContents;
   sections: BookSection[];
+}
+export const maxCoverBytes = 4 * 1024 * 1024;
+export function isBookCover(source: unknown): source is string {
+  if (typeof source !== 'string' || source.length > 4 * Math.ceil(maxCoverBytes / 3) + 32) return false;
+  const match = /^data:image\/(jpeg|png);base64,([a-zA-Z0-9+/]+={0,2})$/.exec(source);
+  if (!match) return false;
+  try {
+    const raw = atob(match[2]);
+    return raw.length <= maxCoverBytes && (match[1] === 'png'
+      ? raw.startsWith('\x89PNG\r\n\x1a\n')
+      : raw.startsWith('\xff\xd8\xff'));
+  } catch { return false; }
 }
 function blankBody(): NodeJSON {
   return { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '' }] }] };
@@ -78,6 +91,7 @@ export function readBook(input: unknown): Book {
   )
     throw Error('The project is missing manuscript data.');
   const ids = new Set<string>();
+  if (book.coverImage !== undefined && !isBookCover(book.coverImage)) throw Error('Invalid embedded book cover.');
   if (book.contents !== undefined && !validContents(book.contents)) throw Error('Invalid imported book contents.');
   if (book.publicationId !== undefined && typeof book.publicationId !== 'string')
     throw Error('Invalid publication identifier.');

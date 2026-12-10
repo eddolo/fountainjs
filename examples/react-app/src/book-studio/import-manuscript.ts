@@ -1,5 +1,5 @@
 import { composeExtensions, MarkdownImporter, Schema } from 'fountainjs-editor';
-import { bookExtensions, newBook, schema, section, type Book } from './project';
+import { bookExtensions, isBookCover, newBook, schema, section, type Book } from './project';
 import { openProjectFile } from './project-file';
 import { readChapter } from './WordChapterImport';
 import { addReadingLandmarks } from './publication';
@@ -63,6 +63,10 @@ async function readEPUB(file: File, book: Book) {
   book.language = language || book.language;
   book.description = description ?? '';
   const notes = new Set(result.issues.map(issue => issue.message));
+  if (result.coverImage) {
+    if (isBookCover(result.coverImage)) book.coverImage = result.coverImage;
+    else notes.add('Studio supports JPEG and PNG covers. The original cover remains in your EPUB.');
+  }
   if (identifier) book.publicationId = identifier;
   const chapters = result.document.content;
   const front = await generatedFrontMatter(bytes, result.chapters, chapters.map(n => String(n.attrs.title)), title, creator);

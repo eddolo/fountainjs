@@ -33,6 +33,8 @@ export interface EPUBImportResult {
   readonly document: Node;
   readonly metadata: Readonly<{ title?: string; language?: string; identifier?: string; creator?: string; description?: string }>;
   readonly chapters: readonly string[];
+  /** Original supported raster cover, including covers outside the reading order. */
+  readonly coverImage?: string;
   readonly issues: readonly EPUBImportIssue[];
 }
 
@@ -280,13 +282,16 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
   if (packagePaths.length > 1) report('epub-other-rendition-omitted', 'Only the first publication rendition was imported.', packagePath);
   const items = new Map<string, { path?: string; mime?: string }>();
   let contentsPath: string | undefined;
+  let coverId = metadata && children(metadata, OPF, 'meta').find(el => el.attrs.name === 'cover')?.attrs.content;
   for (const item of children(manifest, OPF, 'item')) {
     const id = item.attrs.id;
     if (!id || items.has(id)) throw new Error('EPUB has an invalid or duplicate manifest id.');
     const path = partPath(packagePath, item.attrs.href ?? '');
     const mime = item.attrs['media-type'];
     items.set(id, { path, mime });
-    if (path && mime === 'application/xhtml+xml' && item.attrs.properties?.split(/\s+/u).includes('nav')) contentsPath ??= path;
+    const properties = item.attrs.properties?.split(/\s+/u);
+    if (properties?.includes('cover-image')) coverId = id;
+    if (path && mime === 'application/xhtml+xml' && properties?.includes('nav')) contentsPath ??= path;
   }
   const chapters: string[] = [];
   const refs = children(spine, OPF, 'itemref');
@@ -338,6 +343,12 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
     .map(item => [item.path!, item.mime!]));
   const assetKeys = new Map<string, string | undefined>();
   const assets = new Map<string, { source: string; byteLength: number }>();
+  const loadAsset = (path: string) => {
+    const bytes = archive.get(path);
+    if (!bytes) return;
+    const mime = rasterType(bytes);
+    if (mime && mime === images.get(path)) return { source: rasterDataURL(bytes, mime), byteLength: bytes.length };
+  };
   let projectedImageBytes = 0;
   const restoreImages = (node: Node): Node => {
     const content = node.content.map(restoreImages);
@@ -363,15 +374,10 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
       }
       if (wanted.size) archive.read(wanted);
       for (const path of wanted) {
-        const media = archive.get(path);
-        const mime = media && rasterType(media);
-        if (!media || !mime || mime !== images.get(path)) {
-          assetKeys.set(path, undefined);
-          continue;
-        }
-        const key = `https://epub.invalid/asset/${assets.size}`;
+        const asset = loadAsset(path);
+        const key = asset ? `https://epub.invalid/asset/${assets.size}` : undefined;
         assetKeys.set(path, key);
-        assets.set(key, { source: rasterDataURL(media, mime), byteLength: media.length });
+        if (asset && key) assets.set(key, asset);
       }
       return source => {
         const path = paths.get(source);
@@ -395,7 +401,23 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
   schema.validate(document);
   const creator = meta('creator');
   const description = meta('description');
+  let coverImage: string | undefined;
+  if (coverId) {
+    const path = items.get(coverId)?.path;
+    if (path && images.has(path)) {
+      try {
+        const key = assetKeys.get(path);
+        if (key) coverImage = assets.get(key)?.source;
+        else {
+          archive.read(new Set([path]));
+          coverImage = loadAsset(path)?.source;
+        }
+      } catch { /* The optional cover must not prevent reopening the chapters. */ }
+    }
+    if (!coverImage) report('epub-cover-omitted', 'The declared cover could not be imported. Its image remains in the original EPUB.', packagePath);
+  }
   return Object.freeze({
+    ...(coverImage && { coverImage }),
     document, metadata: Object.freeze({ title: meta('title'), language: meta('language'), identifier: meta('identifier', packageNode.attrs['unique-identifier']),
       ...(creator && { creator }), ...(description && { description }) }),
     chapters: Object.freeze(chapters), issues: Object.freeze(issues),

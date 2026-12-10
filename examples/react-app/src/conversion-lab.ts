@@ -106,7 +106,9 @@ function boundedJSON(text: string) {
   return value;
 }
 export function importLab(bytes: Uint8Array, format: LabFormat, context: LabContext = defaultLabContext): {
-  document: Node; issues: LabIssue[]; source?: MarkdownSourceSnapshot; markdownBOM?: boolean; packageParts?: readonly DOCXPackagePart[]; chartWorkbooks?: readonly DOCXChartWorkbook[]; epubMetadata?: EPUBImportResult['metadata']; comments?: readonly CommentThread[];
+  document: Node; issues: LabIssue[]; source?: MarkdownSourceSnapshot; markdownBOM?: boolean; packageParts?: readonly DOCXPackagePart[]; chartWorkbooks?: readonly DOCXChartWorkbook[];
+  epubMetadata?: EPUBImportResult['metadata'] & Pick<EPUBImportResult, 'coverImage'>;
+  comments?: readonly CommentThread[];
 } {
   const labSchema = context.schema;
   if (bytes.byteLength > labFileLimit(format)) throw new Error(labFileLimitMessage);
@@ -116,7 +118,7 @@ export function importLab(bytes: Uint8Array, format: LabFormat, context: LabCont
   }
   if (format === 'epub') {
     const result = importEPUB(bytes, labSchema);
-    return { document: result.document, issues: [...result.issues], epubMetadata: result.metadata };
+    return { document: result.document, issues: [...result.issues], epubMetadata: { ...result.metadata, coverImage: result.coverImage } };
   }
   if (format === 'docx') {
     const result = importDOCX(bytes, labSchema, { includeChartWorkbooks: true, maxArchiveBytes: 4 * 1024 * 1024, maxExpandedBytes: 24 * 1024 * 1024 });

@@ -8,16 +8,17 @@ Applications can use the optional `fountainjs-editor/epub` entry in Node.js or i
 import { readFile, writeFile } from 'node:fs/promises';
 import { exportEPUB, importEPUB } from 'fountainjs-editor/epub';
 
-const { document, metadata, issues: importIssues } =
+const { document, metadata, coverImage, issues: importIssues } =
   importEPUB(await readFile('field-report.epub'), editorSchema);
 
-const { bytes, issues: exportIssues } = exportEPUB(document, metadata);
+const { bytes, issues: exportIssues } = exportEPUB(document, { ...metadata, coverImage });
 await writeFile('field-report-edited.epub', bytes);
 ```
 
 - The importer assembles supported linear XHTML chapters in their reading order. It exposes the title, language, publication identifier, and imported chapter paths separately from the editable document. [EPUB 3.3 specification](https://www.w3.org/TR/epub-33/)
 - Compose `EPUBChapterExtension` from `fountainjs-editor/epub` into the editor schema to keep chapters as editable blocks. Each chapter carries its XHTML title, language, and direction when available. The Conversion Lab enables the extension for EPUB uploads. Schemas that omit the extension receive a continuous document.
 - Referenced PNG, JPEG, GIF and WebP files are embedded when the archive contains them and their signatures match the declared media type. Unavailable image sources fall back to their alternative text where supplied.
+- A supported raster cover declared by the EPUB 3 manifest or EPUB 2 metadata is returned as `coverImage`, even when the image is outside the reading order. Passing it to `exportEPUB` packages the original image and marks it as the cover. The Conversion Lab carries this field on EPUB-to-EPUB exports.
 - Math-enabled schemas import supported presentation MathML as inline or block equations. Supported structures include fractions, roots, scripts, limits, and rectangular matrices. The importer uses a TeX annotation when present or derives editable TeX for supported structures. Unsupported presentation keeps available TeX or readable text with a report.
 - With `HTMLAnchorExtension` and the link mark in the supplied schema, links to supported targets in the imported chapters remain clickable. Fountain gives the bookmarks unique IDs, including when the originals use the same ID in different files. Unresolved destinations keep their readable link labels with an import warning. The Conversion Lab enables this schema for EPUB uploads.
 - EPUB 3 contents labels and nested groups are retained as portable document data when bookmarks are enabled. The Conversion Lab shows them in the reopened preview. Missing destinations keep their labels in Fountain JSON, with an import warning. Developers can inspect the model using `readEPUBContents(document)`.

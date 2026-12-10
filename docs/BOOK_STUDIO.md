@@ -15,13 +15,15 @@ Each chapter and front-matter section gets its own reading file in the EPUB. The
 
 On a wide screen, drag either divider to resize the chapter outline or book details. Focus a divider and use the arrow keys to resize by keyboard. Double-click a divider to restore its default width. Studio remembers the widths on this browser and stacks the panels on phones.
 
+Choose a JPEG or PNG of up to 4 MiB under **Book details → Book cover**. The image travels with the project and appears in book preview. The EPUB identifies it as the internal cover in the package manifest. KDP collects the store listing cover separately. [Amazon’s cover guidelines](https://kdp.amazon.com/en_US/help/topic/G6GTK3T3NUHKLEFX)
+
 Drop a file on **Drop or open a manuscript**, or click it to choose a file. EPUB, DOCX, Book Studio projects, Markdown and plain text open in their own manuscript tabs. Switch back using the manuscript titles above the editor. Each tab keeps its draft and chapter undo history while open. **Close tab** becomes available after local saving finishes. The Library keeps saved manuscripts after you close a tab or reload.
 
 You can also drop a manuscript directly on the writing surface. EPUB chapters follow the file's reading order. Studio accepts EPUB archives up to 8 MiB. Check **Import notes** for conversion details and keep the original EPUB for its publication-specific styling. Dropping a Word file starts a separate book. Use **Import Word chapter** to add it to the book you already have open.
 
 An imported EPUB can link several contents entries to headings within the same reading file. Open **Imported contents** in the sidebar and select an entry to move the writing cursor to its bookmark. **Book preview** also displays the nested links. The tree travels with the saved project and EPUB export. Several entries can point into the same editable section.
 
-Amazon Kindle Previewer 4.0.5 converted the Studio test book *Coastal records* (a preface and 585 chapters) to KPF with Enhanced Typesetting and zero errors. Its tablet view opened at the first chapter and showed the title page and preface in the contents. The test manuscript had no cover, which Previewer flagged as a notice. KDP submission is a separate step.
+Amazon Kindle Previewer 4.0.5 converted the Studio test book *Coastal records* (a preface and 585 chapters) to KPF with Enhanced Typesetting and zero errors. Its tablet view opened at the first chapter and showed the title page and preface in the contents. For *The Tidal Atlas*, the same converter processed a Studio EPUB with an embedded JPEG cover and reported zero errors and zero notices. KDP submission is a separate step.
 
 **Import Word chapter** brings a `.docx` into the current manuscript. The default adds the document body as one chapter. If the file uses top-level **Heading 1** paragraphs, select **Split at Heading 1** to see the proposed chapters in reading order. Opening material before the first heading gets its own chapter. Lower-level headings, lists, tables and supported images stay with their chapter. Review the conversion notes and choose **Add to manuscript**.
 

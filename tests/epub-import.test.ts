@@ -6,6 +6,29 @@ import { exportEPUB, importEPUB, readEPUBContents } from 'fountainjs-editor/epub
 import { chartAlt, firstChapter, imagePath, makeEPUB, nativeMath, secondChapter } from './fixtures/epub-fixture';
 
 describe('reflowable EPUB import', () => {
+  it('resolves legacy covers against their package and reports a missing image without losing chapters', () => {
+    const legacy = makeEPUB({ layout: '<meta name="cover" content="chart"/>' });
+    const { mimetype, ...files } = unzipSync(legacy);
+    expect(importEPUB(legacy, labSchema).coverImage).toBe('data:image/png;base64,' + Buffer.from(files[imagePath]!).toString('base64'));
+    delete files[imagePath];
+    const result = importEPUB(zipSync({ mimetype: [mimetype!, { level: 0 }], ...files }), labSchema);
+    expect(result.coverImage).toBeUndefined();
+    expect(result.issues.map(i => i.code)).toContain('epub-cover-omitted');
+    expect(result.chapters).toEqual([firstChapter, secondChapter]);
+  });
+  it('preserves a cover outside the reading order through the Conversion Lab', () => {
+    const { mimetype, ...files } = unzipSync(makeEPUB({ layout: '<meta name="cover" content="chart"/>' }));
+    files[firstChapter] = strToU8(strFromU8(files[firstChapter]!).replace(/<figure>[\s\S]*?<\/figure>/u, ''));
+    const archive = zipSync({ mimetype: [mimetype!, { level: 0 }], ...files });
+    const context = createLabContext({ epubNavigation: true });
+    const imported = importLab(archive, 'epub', context);
+    expect(labImages(imported.document)).toHaveLength(0);
+    const exported = exportLab(imported.document, 'epub', undefined, context, { epubMetadata: imported.epubMetadata });
+    const reopened = importEPUB(exported.bytes, labSchema);
+    expect(reopened.coverImage).toBe('data:image/png;base64,' + Buffer.from(files[imagePath]!).toString('base64'));
+    expect(labImages(reopened.document)).toHaveLength(0);
+    expect(reopened.chapters).toHaveLength(2);
+  });
   it('bounds repeated chapter placements by their total reading size', () => {
     const { mimetype, ...files } = unzipSync(makeEPUB({ extraMarkup: '<p>' + 'a'.repeat(250_000) + '</p>' }));
     const opf = strFromU8(files['OEBPS/book.opf']!);

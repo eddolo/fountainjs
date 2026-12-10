@@ -22,6 +22,7 @@ import { previewHTML, publication } from './publication';
 import { WordChapterImport } from './WordChapterImport';
 import { OfflineAccess } from './OfflineAccess';
 import { ColumnDivider, restoreColumnWidths } from './ColumnDivider';
+import { BookCover } from './BookCover';
 import { importManuscript, manuscriptFiles } from './import-manuscript';
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -632,6 +633,7 @@ function Workspace({ session, open, rename, close }: {
                 onChange={(e) => field('description', e.target.value)}
               />
             </label>
+            <BookCover image={book.coverImage} change={coverImage => change({ ...current.current, coverImage })} />
           </details>
           <section>
             <h2>Section order</h2>

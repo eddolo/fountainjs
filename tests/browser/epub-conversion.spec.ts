@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
-import { unzipSync } from 'fflate';
-import { chartAlt, firstChapter, makeEPUB, nativeMath } from '../fixtures/epub-fixture';
+import { strFromU8, unzipSync } from 'fflate';
+import { chartAlt, firstChapter, imagePath, makeEPUB, nativeMath } from '../fixtures/epub-fixture';
 
 async function serveBook(page: Page, prefix: string, parts: Record<string, Uint8Array>) {
   await page.route(`**${prefix}**`, async route => {
@@ -14,7 +14,7 @@ async function serveBook(page: Page, prefix: string, parts: Record<string, Uint8
 }
 
 test('reads, edits and exports the chapters and embedded chart of a real EPUB file', async ({ page }, info) => {
-  const source = Buffer.from(makeEPUB({ contents: `<nav epub:type="toc"><h1>Field guide</h1>
+  const source = Buffer.from(makeEPUB({ layout: '<meta name="cover" content="chart"/>', contents: `<nav epub:type="toc"><h1>Field guide</h1>
     <ol><li><span>Field report</span><ol><li><a href="Text/observations.xhtml">Observations</a></li>
     <li><a href="Text/method.xhtml#procedure">Reading the gauges</a></li></ol></li></ol></nav>` }));
   const parts = unzipSync(source);
@@ -82,6 +82,11 @@ test('reads, edits and exports the chapters and embedded chart of a real EPUB fi
   await expect(preview.getByRole('heading', { name: 'Sampling method', exact: true })).toBeInViewport();
 
   const output = unzipSync(await readFile(exportPath));
+  const opf = strFromU8(output['EPUB/package.opf']!);
+  const coverPath = /href="([^"]+)"[^>]+properties="cover-image"/u.exec(opf)?.[1];
+  expect(coverPath).toBeTruthy();
+  expect(output['EPUB/' + coverPath]).toEqual(parts[imagePath]);
+  expect(Object.keys(output).filter(path => path.startsWith('EPUB/images/'))).toHaveLength(1);
   const exportedPrefix = '/epub-export-reference/';
   await serveBook(page, exportedPrefix, output);
   await page.goto(exportedPrefix + 'EPUB/nav.xhtml');

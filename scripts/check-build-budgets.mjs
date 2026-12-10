@@ -689,7 +689,8 @@ const limits = Object.freeze({
   // Optional custom artwork export totals 1,968,705 ESM bytes.
   // Custom control and document focus total 1,970,016 ESM bytes.
   // Chart annotations and Word interoperability total 1,975,220 ESM bytes.
-  'all ESM runtime code': 1929.25 * kibibyte,
+  // EPUB cover interchange measures 1,975,881 ESM bytes across all entries.
+  'all ESM runtime code': 1929.75 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -885,7 +886,8 @@ const limits = Object.freeze({
   // Optional custom artwork export totals 1,728,353 CommonJS bytes.
   // Custom control and document focus total 1,729,411 CommonJS bytes.
   // Chart annotations and Word interoperability total 1,734,400 CommonJS bytes.
-  'all CommonJS runtime code': 1694 * kibibyte,
+  // EPUB cover interchange measures 1,734,931 CommonJS bytes across all entries.
+  'all CommonJS runtime code': 1694.5 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

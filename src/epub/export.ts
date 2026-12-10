@@ -17,6 +17,8 @@ export interface EPUBExportOptions {
   readonly language?: string;
   readonly identifier?: string;
   readonly modified?: Date;
+  /** Embedded raster image to identify as the publication cover. */
+  readonly coverImage?: string;
   /** Optional host compiler for TeX equations that do not carry a semantic tree. */
   readonly resolveMath?: (latex: string, display: boolean) => MathExpression;
 }
@@ -302,7 +304,9 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
   const navHeading = authoredLinks ? escape(authored!.title) : 'Contents';
   const nav = strToU8(xhtml(title, language, `<nav epub:type="toc" id="toc"><h1>${navHeading}</h1><ol>${authoredLinks || links.join('')}</ol></nav>`, true));
   if (nav.length > MAX_CHAPTER_BYTES) throw new RangeError('EPUB XHTML exceeds the 1 MiB per-part limit.');
-  const manifest = [...assets.values()].map(({ href, mime }, index) => `<item id="image-${index + 1}" href="${href}" media-type="${mime}"/>`).join('');
+  const cover = options.coverImage === undefined ? undefined : packageImage(options.coverImage);
+  if (options.coverImage !== undefined && !cover) throw new TypeError('Invalid embedded EPUB cover image.');
+  const manifest = [...assets.values()].map(({ href, mime }, index) => `<item id="image-${index + 1}" href="${href}" media-type="${mime}"${href === cover ? ' properties="cover-image"' : ''}/>`).join('');
   const chapterManifest = reading.map(part => `<item id="${part.id}" href="${part.file}" media-type="application/xhtml+xml"${part.nativeMath ? ' properties="mathml"' : ''}/>`).join('');
   const spine = reading.map(part => `<itemref idref="${part.id}"/>`).join('');
   const opf = strToU8(`${XML}<package xmlns="${OPF}" version="3.0" unique-identifier="book-id"><metadata xmlns:dc="${DC}"><dc:identifier id="book-id">${identifier}</dc:identifier><dc:title>${title}</dc:title><dc:language>${language}</dc:language><meta property="dcterms:modified">${modified}</meta></metadata><manifest>${chapterManifest}<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="style" href="book.css" media-type="text/css"/>${manifest}</manifest><spine>${spine}</spine></package>`);
