@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Preserve edits that arrive while a version restore is saving its backup. Restore and Delete use keyboard-accessible confirmation dialogs with explicit cancellation.
 - Open a PDF selected in the Conversion Lab in a separate PDF Workspace tab. The original pages and the lab’s existing drafts stay available.
 - Place and resize an image, such as a scanned signature, on an original PDF page. The edited copy saves the image as a PDF stamp annotation.
 

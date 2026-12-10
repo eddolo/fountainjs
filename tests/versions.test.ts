@@ -387,6 +387,62 @@ describe('portable document versions', () => {
     expect(errors).not.toHaveBeenCalled();
   });
 
+  it('keeps edits made while the restore backup is being saved', async () => {
+    const memory = new InMemoryVersionProvider();
+    let holdOnce = true;
+    let entered!: () => void;
+    let finish!: () => void;
+    const waitingForBackup = new Promise<void>(resolve => { entered = resolve; });
+    const giveBackBackup = new Promise<void>(resolve => { finish = resolve; });
+    const provider: VersionProvider = {
+      list: request => memory.list(request),
+      load: request => memory.load(request),
+      save: async input => {
+        if (input.kind === 'backup' && holdOnce) {
+          holdOnce = false;
+          entered();
+          await giveBackBackup;
+        }
+        return memory.save(input);
+      },
+    };
+    const editor = createEditor({ schema: CoreSchemaSpec, content: document('Saved source') });
+    const controller = new VersionController({
+      editor, provider, documentId: 'document-1', user: { id: 'ada', name: 'Ada Lovelace' }, idFactory: ids(), autoLoad: false,
+    });
+    const update = (text: string) => editor.dispatch(editor.state.createTransaction()
+      .replaceText([0, 0], 0, editor.getText().length, text));
+
+    try {
+      const source = await controller.save();
+      update('First pending edit');
+      const firstDraft = editor.getJSON();
+      const restoration = controller.restore(source.id);
+      const blocked = expect(restoration).rejects.toThrow('The document changed while saving the restore backup');
+      await waitingForBackup;
+      update('Latest edit while saving');
+      const latestDraft = editor.getJSON();
+      finish();
+      await blocked;
+      expect(editor.getText()).toBe('Latest edit while saving');
+      expect(controller.getSnapshot().dirty).toBe(true);
+      expect(controller.getSnapshot().error).toMatchObject({ code: 'conflict', recoverable: true });
+      const versions = controller.getSnapshot().versions;
+      expect(versions.map(version => version.kind)).toEqual(['backup', 'manual']);
+      expect((await memory.load({ documentId: 'document-1', versionId: versions[0]!.id }))?.content).toEqual(firstDraft);
+
+      await controller.restore(source.id);
+      expect(editor.getText()).toBe('Saved source');
+      const lastBackup = controller.getSnapshot().versions.find(version => version.kind === 'backup')!;
+      expect((await memory.load({ documentId: 'document-1', versionId: lastBackup.id }))?.content)
+        .toEqual(latestDraft);
+    } finally {
+      finish();
+      controller.destroy();
+      editor.destroy();
+    }
+  });
+
   it('never replaces the editor when the pre-restore backup fails', async () => {
     const memory = new InMemoryVersionProvider();
     let saves = 0;

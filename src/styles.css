@@ -518,9 +518,9 @@
 .fountain-versions { display: grid; gap: 12px; min-width: 280px; color: var(--fountain-ink); font: 13px/1.45 ui-sans-serif, system-ui, sans-serif; }
 .fountain-versions button, .fountain-versions input, .fountain-versions select { font: inherit; }
 .fountain-versions button { padding: 7px 10px; color: var(--fountain-ink); background: var(--fountain-surface); border: 1px solid var(--fountain-border); border-radius: 7px; cursor: pointer; }
-.fountain-versions button:hover:not(:disabled) { color: #fff; background: #5b21b6; border-color: #5b21b6; }
+.fountain-versions button:hover:not(:disabled, [aria-disabled=true]) { color: #fff; background: #5b21b6; border-color: #5b21b6; }
 .fountain-versions button:focus-visible, .fountain-versions input:focus-visible, .fountain-versions select:focus-visible { outline: 3px solid rgb(124 58 237 / 35%); outline-offset: 2px; }
-.fountain-versions button:disabled { cursor: wait; opacity: .55; }
+.fountain-versions button:is(:disabled, [aria-disabled=true]) { cursor: wait; opacity: .55; }
 .fountain-versions__header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
 .fountain-versions__header h2, .fountain-version-preview h3, .fountain-version-comparison h3 { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
 .fountain-versions__header p, .fountain-version-comparison header p { margin: 2px 0 0; color: var(--fountain-muted); }
@@ -540,8 +540,11 @@
 .fountain-version-card p { margin: 2px 0 0; color: var(--fountain-muted); overflow-wrap: anywhere; white-space: normal; }
 .fountain-version-card time { flex: none; color: var(--fountain-muted); font-size: 10px; }
 .fountain-version-card footer { display: flex; flex-wrap: wrap; gap: 6px; }
-.fountain-version-card button.is-warning { color: #fff; background: #9a6700; border-color: #9a6700; }
-.fountain-version-card button.is-danger { color: #fff; background: #b42318; border-color: #b42318; }
+.fountain-version-confirmation { box-sizing: border-box; width: min(28rem, calc(100% - 24px)); padding: 16px; color: inherit; background: var(--fountain-surface); border: 1px solid var(--fountain-border); border-radius: 10px; overflow-wrap: anywhere; }
+.fountain-version-confirmation::backdrop { background: #17192370; }
+.fountain-version-confirmation h3 { margin: 0; font-size: 17px; }
+.fountain-version-confirmation > div { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.fountain-version-confirmation button.is-danger { color: #fff; background: #b42318; border-color: #b42318; }
 .fountain-versions__more { justify-self: center; }
 .fountain-version-preview, .fountain-version-comparison { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--fountain-border); border-radius: 10px; }
 .fountain-version-preview > header, .fountain-version-comparison > header { display: flex; align-items: start; justify-content: space-between; gap: 12px; }

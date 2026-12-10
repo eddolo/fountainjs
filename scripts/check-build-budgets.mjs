@@ -136,8 +136,9 @@ const limits = Object.freeze({
   // Opt-in translation data has its own cap. Package checks enforce bundle isolation.
   'dist/locales/he.js': 15 * kibibyte,
   'dist/locales/he.cjs': 15 * kibibyte,
-  'dist/locales/he/review.js': 7.9375 * kibibyte,
-  'dist/locales/he/review.cjs': 8 * kibibyte,
+  // Version confirmation labels and explanations measure 8,479 / 8,544 bytes.
+  'dist/locales/he/review.js': 8.3125 * kibibyte,
+  'dist/locales/he/review.cjs': 8.375 * kibibyte,
   'dist/review-dom.js': 2.5 * kibibyte,
   'dist/review-dom.cjs': 2.5 * kibibyte,
   // The supplied text-style panel adds five validated controls without
@@ -307,7 +308,8 @@ const limits = Object.freeze({
   // including independent nested-item decoration. Measured 91,242 bytes;
   // a 320-byte ceiling increase retains 22 bytes of raw CSS headroom.
   // Review form pointer target sizes bring the stylesheet to 92,027 bytes.
-  'dist/styles.css': 90 * kibibyte,
+  // Keyboard and touch version confirmation styles bring the total to 92,500 bytes.
+  'dist/styles.css': 90.375 * kibibyte,
   // The aggregate includes every independently loadable surface. The optional
   // slash registry added about 10 KiB and contextual-menu core/React support
   // added about 9.5 KiB. Framework-neutral nested block controls add another
@@ -695,7 +697,8 @@ const limits = Object.freeze({
   // Canonical Markdown reopen and table alignment measure 1,979,846 ESM bytes.
   // Shared GFM strike delimiters and lossless Markdown export measure 1,980,203 ESM bytes.
   // Linked document-table chart support measures 1,982,992 ESM bytes.
-  'all ESM runtime code': 1936.75 * kibibyte,
+  // Safe version restoration and its confirmation controls total 1,984,471 ESM bytes.
+  'all ESM runtime code': 1938 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -896,7 +899,8 @@ const limits = Object.freeze({
   // Canonical Markdown reopen and table alignment measure 1,738,056 CommonJS bytes.
   // Shared GFM strike delimiters and lossless Markdown export measure 1,738,426 CommonJS bytes.
   // Linked document-table chart support measures 1,741,004 CommonJS bytes.
-  'all CommonJS runtime code': 1700.25 * kibibyte,
+  // Safe version restoration and its confirmation controls total 1,742,267 CommonJS bytes.
+  'all CommonJS runtime code': 1701.4375 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

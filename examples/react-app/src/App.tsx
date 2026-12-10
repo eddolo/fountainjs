@@ -526,7 +526,7 @@ function VersionHistoryDemo() {
       <div><span>VERSION HISTORY</span><h2>Save a draft.<br />Keep working.<br />Restore safely.</h2></div>
       <div>
         <p>Name important document states, compare any two versions, preview the exact saved JSON, and restore an older draft.</p>
-        <p><strong>Try it:</strong> edit the document, compare a saved version with the current text, preview it, or press Restore twice to confirm. FountainJS saves the current work as a backup before replacing it.</p>
+        <p><strong>Try it:</strong> edit the document, compare a saved version with the current text, preview it, or choose Restore and confirm in the dialog. FountainJS saves the current work as a backup before replacing it.</p>
       </div>
     </div>
     <div className="versions-demo__workspace">

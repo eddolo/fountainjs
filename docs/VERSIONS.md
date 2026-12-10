@@ -94,7 +94,7 @@ The panel includes:
 - manual naming and save status;
 - any-saved-version to any-saved-version or current-state comparison;
 - complete JSON preview and complete change values;
-- explicit two-step confirmation for restore and permanent delete;
+- named confirmation dialogs for restore and permanent delete, with initial focus on **Cancel** and Escape support;
 - automatic-version control when configured;
 - pagination, loading, conflict, permission, and provider errors;
 - mobile-size controls and keyboard focus styles.
@@ -213,8 +213,10 @@ Default restoration deliberately favours recoverability:
 
 1. Load and schema-validate the source.
 2. If the current document is dirty, save it as a `backup` version.
-3. Replace the editor document in one normal undoable transaction.
-4. Save the restored state as a `restore` version linked by
+3. If the document changed while saving the backup, keep the current working
+   document and report a recoverable conflict. Retrying captures a fresh backup.
+4. Replace the editor document in one normal undoable transaction.
+5. Save the restored state as a `restore` version linked by
    `restoredFromVersionId`.
 
 Set `saveCurrent: false` or `saveRestored: false` only when the product has an

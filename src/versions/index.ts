@@ -409,11 +409,16 @@ export class VersionController {
 
       let expectedHeadId = this.snapshot.versions[0]?.id ?? null;
       if (options.saveCurrent !== false && this.snapshot.dirty) {
+        const backupDocument = this.options.editor.state.doc;
         const backup = await this.saveCurrent({
           kind: 'backup',
           name: options.backupName ?? `Before restoring ${versionLabel(source)}`,
           expectedHeadId,
         }, false, signal);
+        abortIfNeeded(signal);
+        if (!backupDocument.eq(this.options.editor.state.doc)) {
+          throw new VersionConflictError('The document changed while saving the restore backup. Review the current document and try again.');
+        }
         expectedHeadId = backup.id;
       }
 

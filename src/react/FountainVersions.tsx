@@ -1,4 +1,4 @@
-import { FormEvent, useState, useSyncExternalStore } from 'react';
+import { FormEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { NodeJSON } from '../core';
 import {
   type DocumentVersionSummary,
@@ -25,6 +25,12 @@ export interface FountainVersionsProps extends FountainReviewLocalization {
   formatDate?: (date: Date, version: DocumentVersionSummary) => string;
   onError?: (error: unknown) => void;
 }
+
+type VersionConfirmation = {
+  action: 'restore' | 'remove';
+  version: DocumentVersionSummary;
+  controller: VersionController;
+};
 
 function fullNodeText(node: NodeJSON | undefined): string {
   if (!node) return '';
@@ -81,10 +87,29 @@ export function FountainVersions({
   );
   const [name, setName] = useState('');
   const [pending, setPending] = useState<string>();
-  const [restoreCandidate, setRestoreCandidate] = useState<string>();
-  const [removeCandidate, setRemoveCandidate] = useState<string>();
+  const [request, setRequest] = useState<VersionConfirmation>();
   const [fromId, setFromId] = useState('');
   const [toId, setToId] = useState('');
+  const dialogId = useId();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const invokingButton = useRef<HTMLButtonElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const confirmation = request?.controller === controller ? request : undefined;
+  useLayoutEffect(() => {
+    const dialog = confirmation && dialogRef.current;
+    if (dialog) {
+      dialog.showModal();
+      cancelRef.current?.focus();
+      return () => dialog.close();
+    }
+    if (request) setRequest(undefined);
+    const button = invokingButton.current;
+    if (button) {
+      (button.isConnected && !button.disabled ? button : nameInput.current)?.focus();
+      invokingButton.current = null;
+    }
+  }, [confirmation, request]);
   if (!controller) return null;
 
   const t = reviewMessages(translate);
@@ -118,13 +143,24 @@ export function FountainVersions({
     setToId('');
     return compare(versionId, '');
   };
+  const ask = (action: VersionConfirmation['action'], version: DocumentVersionSummary, button: HTMLButtonElement) => {
+    invokingButton.current = button;
+    setRequest({ action, version, controller });
+  };
+  const confirm = async () => {
+    if (!confirmation || pending) return;
+    const { action, version } = confirmation;
+    await run(action, () => action === 'restore' ? controller.restore(version.id) : controller.remove(version.id));
+    setRequest((current) => current === confirmation ? undefined : current);
+  };
+  const deleting = confirmation?.action === 'remove';
 
   return <section
     className={['fountain-versions', className].filter(Boolean).join(' ')}
     aria-label={panelLabel}
     lang={lang}
     dir={dir}
-    aria-busy={busy}
+    aria-busy={busy && !confirmation}
   >
     <header className="fountain-versions__header">
       <div>
@@ -149,7 +185,7 @@ export function FountainVersions({
     <form className="fountain-versions__save" onSubmit={(event) => void save(event)}>
       <label>
         <span>{t('Version name (optional)')}</span>
-        <input dir="auto" value={name} maxLength={300} onChange={(event) => setName(event.currentTarget.value)} placeholder={t('For example, Client review draft')} />
+        <input ref={nameInput} dir="auto" value={name} maxLength={300} onChange={(event) => setName(event.currentTarget.value)} placeholder={t('For example, Client review draft')} />
       </label>
       <button type="submit" disabled={Boolean(pending) || !controller.can('save')}>{t('Save current version')}</button>
     </form>
@@ -178,8 +214,6 @@ export function FountainVersions({
         : null}
       {snapshot.versions.map((version) => {
         const label = versionName(version);
-        const confirmingRestore = restoreCandidate === version.id;
-        const confirmingRemove = removeCandidate === version.id;
         return <article className="fountain-version-card" key={version.id} data-version-id={version.id}>
           <header>
             <div>
@@ -197,28 +231,38 @@ export function FountainVersions({
             <button type="button" disabled={Boolean(pending)} onClick={() => void compareToCurrent(version.id)}>{t('Compare to current')}</button>
             {controller.can('restore', version) ? <button
               type="button"
-              className={confirmingRestore ? 'is-warning' : undefined}
+              aria-haspopup="dialog"
               disabled={Boolean(pending)}
-              onClick={() => {
-                if (!confirmingRestore) { setRestoreCandidate(version.id); setRemoveCandidate(undefined); return; }
-                setRestoreCandidate(undefined);
-                void run(`restore-${version.id}`, () => controller.restore(version.id));
-              }}
-            >{t(confirmingRestore ? 'Confirm restore' : 'Restore')}</button> : null}
+              onClick={(event) => ask('restore', version, event.currentTarget)}
+            >{t('Restore')}</button> : null}
             {controller.can('remove', version) ? <button
               type="button"
-              className={confirmingRemove ? 'is-danger' : undefined}
+              aria-haspopup="dialog"
               disabled={Boolean(pending)}
-              onClick={() => {
-                if (!confirmingRemove) { setRemoveCandidate(version.id); setRestoreCandidate(undefined); return; }
-                setRemoveCandidate(undefined);
-                void run(`remove-${version.id}`, () => controller.remove(version.id));
-              }}
-            >{t(confirmingRemove ? 'Confirm delete' : 'Delete')}</button> : null}
+              onClick={(event) => ask('remove', version, event.currentTarget)}
+            >{t('Delete')}</button> : null}
           </footer>
         </article>;
       })}
     </div>
+
+    {confirmation && <dialog ref={dialogRef} className="fountain-version-confirmation" role="alertdialog"
+      aria-labelledby={`${dialogId}-title`} aria-describedby={`${dialogId}-details`} onCancel={(event) => {
+        event.preventDefault();
+        if (!pending) setRequest(undefined);
+      }}>
+      <h3 id={`${dialogId}-title`}>{t(deleting ? 'Delete saved version' : 'Restore saved version')}</h3>
+      <p id={`${dialogId}-details`}>{t(deleting ? 'Permanently delete {version} from version history?' : 'Restore {version}? Unsaved changes are saved as a backup first.', {
+        version: versionName(confirmation.version),
+      })}</p>
+      <div>
+        {pending && <span role="status">{t(deleting ? 'removing' : 'restoring')}</span>}
+        <button ref={cancelRef} type="button" aria-disabled={Boolean(pending)} onClick={() => { if (!pending) setRequest(undefined); }}>{t('Cancel')}</button>
+        <button type="button" className={deleting ? 'is-danger' : undefined} aria-disabled={Boolean(pending)} onClick={() => void confirm()}>
+          {t(deleting ? 'Confirm delete' : 'Confirm restore')}
+        </button>
+      </div>
+    </dialog>}
 
     {snapshot.nextCursor ? <button className="fountain-versions__more" type="button" disabled={Boolean(pending)} onClick={() => void run('more', () => controller.loadMore())}>{t('Load older versions')}</button> : null}
 

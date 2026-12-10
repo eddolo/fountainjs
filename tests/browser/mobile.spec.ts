@@ -421,7 +421,7 @@ test('keeps tracked review complete and touch-operable on a phone viewport', asy
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
 });
 
-test('keeps complete version names and guarded restore touch-operable on a phone', async ({ page }) => {
+test('keeps complete version names and guarded restore touch-operable on a phone', async ({ page }, info) => {
   await page.goto('/');
   const workspace = page.locator('.versions-demo__workspace');
   await workspace.scrollIntoViewIfNeeded();
@@ -433,8 +433,18 @@ test('keeps complete version names and guarded restore touch-operable on a phone
   expect(box).not.toBeNull();
   expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   await restore.tap();
-  const confirmRestore = first.getByRole('button', { name: 'Confirm restore' });
-  await expect(confirmRestore).toBeVisible();
+  const dialog = page.getByRole('alertdialog', { name: 'Restore saved version' });
+  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+  const confirmRestore = dialog.getByRole('button', { name: 'Confirm restore' });
+  for (const button of [cancel, confirmRestore]) {
+    await expect(button).toBeVisible();
+    expect((await button.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  }
+  if (info.project.name === 'mobile-safari') await page.screenshot({ path: info.outputPath('mobile-restore-confirmation.png') });
+  await cancel.tap();
+  await expect(dialog).toHaveCount(0);
+  await expect(workspace.getByRole('textbox', { name: 'Version history demo editor' })).toContainText('The current working draft');
+  await restore.tap();
   await confirmRestore.tap();
   await expect(workspace.getByRole('textbox', { name: 'Version history demo editor' })).toContainText('The first complete draft explains the launch in plain language.');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);

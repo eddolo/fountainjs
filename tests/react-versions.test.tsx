@@ -9,6 +9,14 @@ import { InMemoryVersionProvider, VersionController } from '../src/versions';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+// Browser journeys exercise native modality and Escape. jsdom models the open state here.
+if (!HTMLDialogElement.prototype.showModal) {
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true; } },
+    close: { configurable: true, value(this: HTMLDialogElement) { this.open = false; } },
+  });
+}
+
 function setInput(input: HTMLInputElement, value: string) {
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
   setter?.call(input, value);
@@ -70,15 +78,23 @@ describe('FountainVersions', () => {
 
     const restore = buttons().find((button) => button.textContent === 'Restore');
     await act(async () => restore?.click());
-    expect(restore?.textContent).toBe('Confirm restore');
+    const dialog = mount.querySelector<HTMLDialogElement>('dialog[role="alertdialog"]');
+    expect(dialog?.open).toBe(true);
+    expect(document.activeElement?.textContent).toBe('Cancel');
     expect(editor.getText()).toBe('The complete current paragraph also remains inspectable.');
     await act(async () => {
-      restore?.click();
+      [...dialog!.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Confirm restore')?.click();
       await Promise.resolve();
       await Promise.resolve();
     });
     expect(editor.getText()).toBe('The complete original paragraph remains inspectable.');
+    expect(document.activeElement).toBe(restore);
     expect(errors).not.toHaveBeenCalled();
+
+    await act(async () => restore?.click());
+    await act(async () => root.render(<FountainVersions controller={null} />));
+    await act(async () => root.render(<FountainVersions controller={controller} />));
+    expect(mount.querySelector('dialog[open]')).toBeNull();
 
     const input = mount.querySelector<HTMLInputElement>('.fountain-versions__save input');
     await act(async () => setInput(input as HTMLInputElement, 'Another complete named state'));

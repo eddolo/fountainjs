@@ -145,6 +145,57 @@ test('keeps an open discussion draft and tracked edit when switching review lang
   await expect(comments.getByText('נפתר', { exact: true })).toBeVisible();
 });
 
+test('runs package-backed named versions, comparison, and keyboard-safe restore and delete', async ({ page }, info) => {
+  await page.goto('/');
+  const workspace = page.locator('.versions-demo__workspace');
+  const panel = workspace.getByRole('region', { name: 'Saved versions' });
+  const editor = workspace.getByRole('textbox', { name: 'Version history demo editor' });
+  await expect(panel).toContainText('2 loaded · Unsaved changes');
+  await expect(panel).toContainText('First complete draft — nothing hidden after an ellipsis');
+  await expect(panel).toContainText('Team review with the complete descriptive name visible');
+  await expect(editor).toContainText('The current working draft');
+
+  const review = panel.locator('.fountain-version-card').filter({ hasText: 'Team review with the complete descriptive name visible' });
+  await review.getByRole('button', { name: 'Compare to current' }).click();
+  const comparison = panel.getByRole('region', { name: 'Version comparison' });
+  await expect(comparison).toContainText('reviewed');
+  await expect(comparison).toContainText('current working');
+
+  const first = panel.getByRole('article').filter({ has: page.getByRole('heading', { name: 'First complete draft — nothing hidden after an ellipsis', exact: true }) });
+  await first.getByRole('button', { name: 'Preview' }).click();
+  await expect(panel.getByRole('region', { name: /Preview of First complete draft/ })).toContainText('The first complete draft explains the launch in plain language.');
+
+  const restore = first.getByRole('button', { name: 'Restore', exact: true });
+  await restore.press('Enter');
+  const restoreDialog = page.getByRole('alertdialog', { name: 'Restore saved version' });
+  await expect(restoreDialog).toHaveAccessibleDescription(/First complete draft.*backup first/);
+  await expect(restoreDialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+  if (info.project.name === 'chromium') await page.screenshot({ path: info.outputPath('restore-confirmation.png') });
+  await page.keyboard.press('Escape');
+  await expect(restoreDialog).toHaveCount(0);
+  await expect(restore).toBeFocused();
+  await expect(editor).toContainText('The current working draft');
+  await restore.press('Enter');
+  await restoreDialog.getByRole('button', { name: 'Confirm restore' }).press('Enter');
+  await expect(restore).toBeFocused();
+  await expect(editor).toContainText('The first complete draft explains the launch in plain language.');
+  await expect(panel).toContainText('4 loaded · Current version saved');
+
+  const remove = review.getByRole('button', { name: 'Delete', exact: true });
+  await remove.press('Enter');
+  const deleteDialog = page.getByRole('alertdialog', { name: 'Delete saved version' });
+  await expect(deleteDialog).toHaveAccessibleDescription(/Permanently delete Team review/);
+  await expect(deleteDialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(remove).toBeFocused();
+  await expect(review).toBeVisible();
+  await remove.press('Enter');
+  await deleteDialog.getByRole('button', { name: 'Confirm delete' }).press('Enter');
+  await expect(review).toHaveCount(0);
+  await expect(panel.getByRole('textbox', { name: 'Version name (optional)' })).toBeFocused();
+  await expect(editor).toContainText('The first complete draft explains the launch in plain language.');
+});
+
 test('saves, compares and safely restores versions while switching review language', async ({ page }, info) => {
   await page.goto('./developers.html#localized-toolbar');
   const example = page.locator('#localized-toolbar');
@@ -182,12 +233,18 @@ test('saves, compares and safely restores versions while switching review langua
   await expect(comparison.locator('ol')).toContainText('Release approved.');
   await comparison.screenshot({ path: info.outputPath('hebrew-version-comparison.png') });
   await first.getByRole('button', { name: 'שחזור', exact: true }).click();
+  const hebrewDialog = page.getByRole('alertdialog', { name: 'שחזור גרסה שמורה' });
+  await expect(hebrewDialog).toHaveAccessibleDescription(/לשחזר את גרסה 1/);
+  await expect(hebrewDialog.getByRole('button', { name: 'ביטול', exact: true })).toBeFocused();
+  await hebrewDialog.getByRole('button', { name: 'ביטול', exact: true }).click();
   await language.selectOption('en');
   const english = example.getByRole('region', { name: 'Version history' });
   await expect(english.getByRole('region', { name: 'Version comparison' }).getByRole('heading')).toHaveText('Version 1 → Current document');
   await expect(english.getByRole('combobox', { name: 'To' }).locator('optgroup')).toHaveAttribute('label', 'Saved versions');
   await expect(editor).toContainText('Release approved.');
-  await english.getByRole('button', { name: 'Confirm restore' }).click();
+  const initial = english.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Version 1', exact: true }) });
+  await initial.getByRole('button', { name: 'Restore', exact: true }).click();
+  await page.getByRole('alertdialog', { name: 'Restore saved version' }).getByRole('button', { name: 'Confirm restore' }).click();
   await expect(editor).toHaveText(original);
   const backup = english.getByRole('article').filter({ hasText: 'Before restoring Version 1' });
   await expect(backup).toBeVisible();
