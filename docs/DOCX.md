@@ -186,9 +186,14 @@ changing the limits in Word requires adjusting the fill there.
 
 Horizontal reference lines are listed in the title. A pie chart keeps the
 annotations for switching back to a chart with axes. Fountain restores the
-annotations from chart metadata. In LibreOffice Writer 24.2 a DOCX save kept
-the visible fill and stripped the range metadata. Reimport reports that loss
-when a plot gradient arrives without readable range metadata.
+annotations from chart metadata. For shaded charts, the export also keeps
+a copy in standard DOCX custom document properties, tied to the drawing.
+This restores the editable ranges after a LibreOffice Writer 24.2 DOCX save,
+which keeps the visible fill and removes the chart's own metadata. Recovery
+requires the named drawing, same chart type, plot fill and matching range
+captions. A Writer edit to the plotted data comes back alongside the restored
+ranges. The accompanying Word table retains its own values. If both metadata
+copies are unavailable, import reports the missing range data.
 
 With the charts extension installed, Fountain reopens horizontal bars, vertical columns and
 lines with one or more named series on a shared category axis. Each series occupies its own

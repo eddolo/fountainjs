@@ -2,6 +2,7 @@ import { strToU8, zipSync } from 'fflate';
 import { chartLayout } from '../charts/layout';
 import { chartAnnotations, wordAnnotationSuffix, WORD_ANNOTATION_EXTENSION } from '../charts/annotations';
 import type { Node } from '../core/schema';
+import { chartDrawingName } from './chart-properties';
 import { OFFICE_CONTENT_TYPE, OFFICE_REL_NS, relationshipXML, relationshipsXML, xmlEscape } from './opc';
 
 const drawingNS = 'http://schemas.openxmlformats.org/drawingml/2006/main';
@@ -144,6 +145,8 @@ export function wordChart(node: Node, index: number, drawingId: number, document
     `<c:${type}Ax><c:axId val="${id}"/><c:scaling><c:orientation val="${type === 'cat' && kind === 'bar' ? 'maxMin' : 'minMax'}"/>${type === 'val' ? bounds : ''}</c:scaling><c:axPos val="${pos}"/>${type === 'val' ? gridlines : ''}${label ? chartTitle(label) : ''}<c:tickLblPos val="low"/><c:crossAx val="${3 - id}"/><c:crosses val="autoZero"/>${type === 'val' ? majorUnit : ''}</c:${type}Ax>`;
   const axes = kind === 'pie' ? '' : axis('cat', 1, kind === 'bar' ? 'l' : 'b', String(node.attrs.categoryAxisTitle ?? '')) + axis('val', 2, kind === 'bar' ? 'b' : 'l', String(node.attrs.valueAxisTitle ?? ''));
   const xml = `<c:chartSpace xmlns:c="${chartNS}" xmlns:a="${drawingNS}" xmlns:r="${OFFICE_REL_NS}"><c:chart>${chartTitle(displayTitle)}<c:plotArea><c:layout/><c:${chartElement}Chart>${options}${data}${smooth}${axes ? ids : ''}</c:${chartElement}Chart>${additionalPlot}${axes}${bandFill}</c:plotArea>${kind === 'pie' || workbookSeries.length > 1 ? '<c:legend><c:legendPos val="b"/></c:legend>' : ''}<c:plotVisOnly val="1"/></c:chart><c:externalData r:id="rIdData"><c:autoUpdate val="0"/></c:externalData>${extensions ? '<c:extLst>' + extensions + '</c:extLst>' : ''}</c:chartSpace>`;
-  const drawing = `<w:p><w:r><w:drawing><wp:inline><wp:extent cx="5029200" cy="2834640"/><wp:docPr id="${drawingId}" name="Chart ${index}" descr="${xmlEscape(title)}"/><a:graphic><a:graphicData uri="${chartNS}"><c:chart xmlns:c="${chartNS}" r:id="rIdChart${index}"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
-  return { xml, drawing, workbook: workbook(workbookSeries, category), shaded: Boolean(bandFill) };
+  const name = bandFill ? chartDrawingName(index) : 'Chart ' + index;
+  const drawing = `<w:p><w:r><w:drawing><wp:inline><wp:extent cx="5029200" cy="2834640"/><wp:docPr id="${drawingId}" name="${name}" descr="${xmlEscape(title)}"/><a:graphic><a:graphicData uri="${chartNS}"><c:chart xmlns:c="${chartNS}" r:id="rIdChart${index}"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+  const backup = bandFill ? `<c:extLst xmlns:c="${chartNS}" kind="${kind}">${extensions}</c:extLst>` : undefined;
+  return { xml, drawing, workbook: workbook(workbookSeries, category), shaded: Boolean(bandFill), backup };
 }

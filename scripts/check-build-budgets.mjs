@@ -99,7 +99,8 @@ const limits = Object.freeze({
   // Reference-line series and range captions measure 182,050 CommonJS bytes.
   // Linked document-table chart export measures 184,743 CommonJS bytes.
   // Native shaded ranges and gradient import reporting measure 186,359 CommonJS bytes.
-  'dist/docx.cjs': 182 * kibibyte,
+  // Recovery after Writer saves measures 188,904 CommonJS bytes.
+  'dist/docx.cjs': 184.5 * kibibyte,
   'dist/epub.js': 37.25 * kibibyte,
   'dist/epub.cjs': 33.5 * kibibyte,
   // Formatted Writer annotations measure 61,830 ESM and 56,840 CommonJS bytes.
@@ -702,7 +703,8 @@ const limits = Object.freeze({
   // GFM contact links bring the aggregate to 1,984,613 ESM bytes.
   // Checklist paragraph handling, source retention, and structural export total 1,985,330 ESM bytes.
   // Native shaded chart ranges and gradient import reporting total 1,987,036 ESM bytes.
-  'all ESM runtime code': 1940.5 * kibibyte,
+  // Recovery after Writer saves totals 1,989,997 ESM bytes.
+  'all ESM runtime code': 1943.375 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -907,7 +909,8 @@ const limits = Object.freeze({
   // GFM contact links bring the aggregate to 1,742,392 CommonJS bytes.
   // Checklist paragraph handling, source retention, and structural export total 1,743,030 CommonJS bytes.
   // Native shaded chart ranges and gradient import reporting total 1,744,647 CommonJS bytes.
-  'all CommonJS runtime code': 1703.8125 * kibibyte,
+  // Recovery after Writer saves totals 1,747,192 CommonJS bytes.
+  'all CommonJS runtime code': 1706.25 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

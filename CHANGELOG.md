@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Render shaded chart ranges on the exported DOCX plot while retaining the editable chart and embedded workbook.
+- Recover editable shaded ranges from DOCX files saved by LibreOffice Writer when the chart’s original extension metadata has been dropped.
 - Keep collaboration status tied to the provider during connection setup, offline undo, and replay of shared edits.
 - Keep heading, quote, and list prefixes typed on the checkbox line as checklist text. Authored nested blocks survive Markdown export and reopen.
 - Preserve GFM `mailto:` and `xmpp:` contact links, including XMPP resources, when importing and reopening Markdown.

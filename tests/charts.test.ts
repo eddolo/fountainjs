@@ -745,13 +745,13 @@ it('keeps multiple reference lines and clipped bands apart from editable chart d
   editor.destroy();
 });
 
-it('restores automatic shaded-chart bounds and retains a bound changed in an external editor', () => {
+it('recovers shaded ranges from document properties and retains a bound edited externally', () => {
   const editor = createEditor({ schema: kit.schema });
   insertBarChart(editor, 'Orders', [['Monday', 12], ['Tuesday', -4]]);
   setChartType(editor, 'column');
   setChartValueRange(editor, null, 16);
   const annotations: ChartAnnotation[] = [
-    { kind: 'band', from: -6, to: 2, label: 'Review' },
+    { kind: 'band', from: -6, to: 2, label: 'Review & 限 '.repeat(6) + '📈'.repeat(25) },
     { kind: 'band', from: 0, to: 8, label: 'Planning' },
   ];
   setChartAnnotations(editor, annotations);
@@ -762,11 +762,21 @@ it('restores automatic shaded-chart bounds and retains a bound changed in an ext
   expect(chart).toContain('autoMin="-6"');
   expect(chart).not.toContain('autoMax=');
   expect(chart).toContain('<a:gs pos="63636"><a:srgbClr val="CCBDD0"/>');
+  const part = 'docProps/custom.xml';
+  const properties = strFromU8(parts[part]!);
+  expect(properties.match(/<property /g)!.length).toBeGreaterThan(1);
+  expect(strFromU8(parts['_rels/.rels']!)).toContain('relationships/custom-properties');
   const reopen = () => importDOCX(zipSync(parts), editor.state.schema).document.content.find(node => node.type.name === 'bar_chart')!;
   expect(reopen().attrs).toMatchObject({ axisMin: null, axisMax: 16, annotations });
-  parts[file] = strToU8(chart.replace('<c:min val="-6"/>', '<c:min val="-8"/>'));
+  const resaved = chart.replace(/<c:extLst>[\s\S]*?<\/c:extLst>/u, '');
+  parts[file] = strToU8(resaved.replace('<c:min val="-6"/>', '<c:min val="-8"/>').replace('>Orders<', '>Renamed orders<'));
   expect(reopen().attrs).toMatchObject({ axisMin: -8, axisMax: 16, annotations });
-  parts[file] = strToU8(chart.replace(/<c:extLst>[\s\S]*?<\/c:extLst>/u, ''));
+  expect(reopen().child(0).textContent).toBe('Renamed orders');
+  parts[file] = strToU8(resaved.replace('Planning ·', 'Changed caption ·'));
+  expect(reopen().attrs.annotations).toEqual([]);
+
+  parts[file] = strToU8(resaved);
+  parts[part] = strToU8(properties.replace(/<property [\s\S]*?<\/property>/u, ''));
   const imported = importDOCX(zipSync(parts), editor.state.schema);
   expect(imported.report.issues).toContainEqual(expect.objectContaining({ code: 'chart-plot-gradient-not-imported', sourcePart: file }));
   const savedChart = imported.document.content.find(node => node.type.name === 'bar_chart')!;
@@ -787,7 +797,8 @@ it('updates Word reference lines by their series identity and keeps edited data 
   const original = strFromU8(parts[file]!);
   const series = original.match(/<c:ser>[\s\S]*?<\/c:ser>/g)!;
   const edited = series[2]!.replace('Goal</c:v>', 'Renamed</c:v>').replaceAll('<c:v>8</c:v>', '<c:v>9</c:v>');
-  parts[file] = strToU8(original.replace(series.join(''), edited + series[0]! + series[1]!));
+  parts[file] = strToU8(original.replace(series.join(''), edited + series[0]! + series[1]!)
+    .replace(/<c:extLst>[\s\S]*?<\/c:extLst>/u, ''));
   const reopened = importDOCX(zipSync(parts), editor.state.schema).document.content.find(node => node.type.name === 'bar_chart')!;
   expect(reopened.attrs.targetValue).toBe(5);
   expect(reopened.attrs.annotations).toEqual([{ kind: 'band', from: 4, to: 12, label: 'Weekly range' },

@@ -48,13 +48,35 @@ function chartTitle(parent?: XMLElement): string {
     || values(one(one(titleTx, 'strRef'), 'strCache'))?.[0] || '';
 }
 
-export function readNativeChart(root: XMLElement, schema: Schema, onUnmappedGradient: () => void): Node | undefined {
+export function readNativeChart(root: XMLElement, schema: Schema, onUnmappedGradient: () => void, readBackup?: () => XMLElement | undefined): Node | undefined {
   const space = one(root, 'chartSpace');
   const chart = one(space, 'chart');
+  const area = one(chart, 'plotArea');
+  const plots = area?.children.filter((part): part is XMLElement => typeof part !== 'string' && /Chart$/.test(part.name));
+  if (!plots?.length) return;
+  const plot = plots[0]!;
+  const family = (['bar', 'line', 'pie'] as const).find(kind => one(area, kind + 'Chart') === plot);
+  if (!family) return;
+  const direction = one(plot, 'barDir')?.attrs.val;
+  if (family === 'bar' && direction !== 'bar' && direction !== 'col') return;
+  const kind = family === 'bar' && direction === 'col' ? 'column' : family;
+  const gradient = one(one(area, 'spPr'), 'gradFill', DRAWING_NS);
+  let title = chartTitle(chart);
   const extensions = children(one(space, 'extLst'), 'ext');
-  const extension = extensions.find(ext => ext.attrs.uri === '{CE69F4BE-F8AD-4158-9ED4-6D3E0B80C163}');
+  const savedRoot = gradient && !extensions.some(ext => ext.attrs.uri === WORD_ANNOTATION_EXTENSION)
+    ? one(readBackup?.(), 'extLst') : undefined;
+  const saved = children(savedRoot, 'ext');
+  const savedAnnotations = one(saved.find(ext => ext.attrs.uri === WORD_ANNOTATION_EXTENSION), 'annotations', 'urn:fountainjs:chart');
+  const savedBands = parseChartAnnotations(text(savedAnnotations));
+  // A renamed heading is fine. A changed range caption or removal of the
+  // native fill means the retained metadata no longer describes this chart.
+  const matchingBackup = gradient && kind !== 'pie' && savedRoot?.attrs.kind === kind && savedBands.some(item => item.kind === 'band') &&
+    title.endsWith(wordAnnotationSuffix(kind, savedBands));
+  const fromExtension = (uri: string) => extensions.find(ext => ext.attrs.uri === uri)
+    ?? (matchingBackup ? saved.find(ext => ext.attrs.uri === uri) : undefined);
+  const extension = fromExtension('{CE69F4BE-F8AD-4158-9ED4-6D3E0B80C163}');
   const target = one(extension, 'target', 'urn:fountainjs:chart');
-  const annotationElement = one(extensions.find(ext => ext.attrs.uri === WORD_ANNOTATION_EXTENSION), 'annotations', 'urn:fountainjs:chart');
+  const annotationElement = one(fromExtension(WORD_ANNOTATION_EXTENSION), 'annotations', 'urn:fountainjs:chart');
   const annotations = parseChartAnnotations(text(annotationElement));
   const ids = annotationElement?.attrs.series?.split(',') ?? [];
   const lineIndices = annotations.flatMap((item, index) => item.kind === 'line' ? [index] : []);
@@ -68,17 +90,9 @@ export function readNativeChart(root: XMLElement, schema: Schema, onUnmappedGrad
   let targetValue = target?.attrs.value?.trim() ? Number(target.attrs.value) : null;
   if (targetValue !== null && !Number.isFinite(targetValue)) targetValue = null;
   let targetLabel = targetValue === null ? '' : text(target) ?? '';
-  const area = one(chart, 'plotArea');
-  const plots = area?.children.filter((part): part is XMLElement => typeof part !== 'string' && /Chart$/.test(part.name));
-  const combo = (targetValue !== null || annotationBySeries.size > 0) && plots?.length === 2 && plots[0] === one(area, 'barChart') &&
-    plots[1] === one(area, 'lineChart') && one(plots[0], 'barDir')?.attrs.val === 'col';
-  if (!plots?.length || (plots.length !== 1 && !combo)) return;
-  const family = (['bar', 'line', 'pie'] as const).find(kind => one(area, kind + 'Chart') === plots[0]);
-  if (!family) return;
-  const plot = plots[0]!;
-  const direction = one(plot, 'barDir')?.attrs.val;
-  if (family === 'bar' && direction !== 'bar' && direction !== 'col') return;
-  const kind = family === 'bar' && direction === 'col' ? 'column' : family;
+  const combo = (targetValue !== null || annotationBySeries.size > 0) && plots.length === 2 && kind === 'column' &&
+    plots[1] === one(area, 'lineChart');
+  if (plots.length !== 1 && !combo) return;
   const grouping = one(plot, 'grouping')?.attrs.val;
   if (grouping && grouping !== 'standard' && grouping !== 'clustered') return;
   const seriesNodes = children(plot, 'ser');
@@ -134,7 +148,6 @@ export function readNativeChart(root: XMLElement, schema: Schema, onUnmappedGrad
     series.push({ name, numbers, order });
   }
   series.sort((a, b) => a.order - b.order);
-  let title = chartTitle(chart);
   if (!series.length) return;
   const suffix = (kind === 'bar' && targetValue !== null ? '\n' + (targetLabel || 'Target') + ' · ' + targetValue : '') + wordAnnotationSuffix(kind, annotations);
   if (suffix && title.endsWith(suffix)) title = title.slice(0, -suffix.length);
@@ -168,7 +181,7 @@ export function readNativeChart(root: XMLElement, schema: Schema, onUnmappedGrad
   const result = schema.node('bar_chart', { kind, targetValue, targetLabel, annotations: restoredAnnotations, axisMin, axisMax, axisInterval, categoryAxisTitle: chartTitle(one(area, 'catAx')),
     valueAxisTitle: chartTitle(one(area, 'valAx')) }, title ? [paragraph(title), table] : [table]);
   if (typeof chartLayout(result) === 'string') return;
-  if (one(one(area, 'spPr'), 'gradFill', DRAWING_NS) && !restoredAnnotations.some(item => item.kind === 'band')) {
+  if (gradient && !restoredAnnotations.some(item => item.kind === 'band')) {
     onUnmappedGradient();
   }
   return result;

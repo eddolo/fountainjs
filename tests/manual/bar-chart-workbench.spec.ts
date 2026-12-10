@@ -684,11 +684,13 @@ test('annotates weekly orders with multiple lines and a shaded range, then reope
   await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
   const file = info.outputPath('weekly-references.docx');
   await (await pending).saveAs(file);
-  const native = strFromU8(unzipSync(await readFile(file))['word/charts/chart1.xml']!);
+  const parts = unzipSync(await readFile(file));
+  const native = strFromU8(parts['word/charts/chart1.xml']!);
   expect(native.match(/<a:prstDash val="dash"\/>/g)).toHaveLength(2);
   expect(native).toContain('Planning range · 5 to 14');
   expect(native).toContain('<a:gradFill>');
   expect(native).toContain('<a:gs pos="43750"><a:srgbClr val="FFFFFF"/>');
+  expect(strFromU8(parts['docProps/custom.xml']!)).toContain('FountainChartV1_1_');
   await input.setInputFiles(file);
   const reopened = page.getByRole('region', { name: 'Conversion workspace: weekly-references.docx', exact: true });
   const reopenedChart = reopened.getByRole('textbox', { name: 'Imported document editor' }).locator('figure[data-fountain-chart="column"]');

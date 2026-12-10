@@ -1,5 +1,6 @@
 import { xmlEscape, REL_NS, OFFICE_REL_NS, OFFICE_CONTENT_TYPE, relationshipXML, relationshipsXML } from './opc';
 import { CHART_NS, CHART_GROUP, readNativeChart, reconcileChartGroup } from './chart-reader';
+import { CHART_PROPS_PART, CHART_PROPS_REL, CHART_PROPS_TYPE, chartDrawingIndex, readChartProperties, writeChartProperties } from './chart-properties';
 import { collectWordBookmarks, planWordBookmarks, bookmarkFromFragment } from './bookmarks';
 import { wordChart, CHART_TYPE, WORKBOOK_TYPE } from './chart';
 import { readWordListLayout, WORD_LIST_MARKER_FORMATS } from './list-layout';
@@ -338,7 +339,7 @@ interface ImportedRelationship {
 }
 
 interface ImportMediaContext {
-  readonly readChartPart: (path: string) => FountainNode | undefined;
+  readonly readChartPart: (path: string, drawingIndex?: string) => FountainNode | undefined;
   readonly readImagePart: (path: string) => Uint8Array | undefined;
   readonly relationships: ReadonlyMap<string, ImportedRelationship>;
   readonly options: DOCXImportOptions;
@@ -431,7 +432,9 @@ function embeddedImageNode(
     const relationship = id && media.relationships.get(id);
     const target = relationship && relationship.type === 'chart' && !relationship.external &&
       packagePartPath(media.sourcePart ?? 'word/document.xml', relationship.target);
-    const chart = target && media.readChartPart(target);
+    const drawing = descendants(element, 'docPr').filter(item => expandedName(item) === WORD_DRAWING_NS + '|docPr');
+    const drawingIndex = drawing.length === 1 ? chartDrawingIndex(drawing[0]!.attrs.name) : undefined;
+    const chart = target && media.readChartPart(target, drawingIndex);
     if (chart) {
       issues.push({ code: 'native-chart-data-projection', severity: 'warning', path, sourcePart: target,
         message: 'The chart uses the saved plotted series. Workbook formulas, separate worksheet edits and native chart styling are outside this projection.' });
@@ -1884,10 +1887,31 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
   }
   const importedParts = new Set<string>();
   const chartParts = new Map<string, FountainNode | undefined>();
+  const inspectedWorkbooks = new Set<string>();
   const chartWorkbooks: DOCXChartWorkbook[] = [];
   const workbookParts = new Set<string>();
+  let chartProperties: ReadonlyMap<string, string> | undefined;
+  function readChartBackup(index: string): XMLElement | undefined {
+    if (!chartProperties) {
+      chartProperties = new Map();
+      if (!entrySizes.has(CHART_PROPS_PART)) return;
+      readExtraParts(['_rels/.rels']);
+      const root = optionalXMLRoot('_rels/.rels', 'Relationships');
+      const relations = root && expandedName(root) === REL_NS + '|Relationships'
+        ? elements(root, 'Relationship').filter(item => expandedName(item) === REL_NS + '|Relationship' && item.attrs.Type === CHART_PROPS_REL) : [];
+      const relationship = relations.length === 1 ? relations[0] : undefined;
+      if (relationship && [undefined, 'Internal'].includes(relationship.attrs.TargetMode)
+        && packagePartPath('', relationship.attrs.Target ?? '') === CHART_PROPS_PART) {
+        readExtraParts([CHART_PROPS_PART]);
+        chartProperties = readChartProperties(parse(CHART_PROPS_PART));
+      }
+    }
+    const saved = chartProperties.get(index);
+    // The optional copy is parsed as inert XML, using the package's XML limits.
+    return saved && saved.length <= 8192 ? parseXML(saved, limits) : undefined;
+  }
   let contentTypes: XMLElement | undefined;
-  function workbookXML(part: string, rootName: string) {
+  function optionalXMLRoot(part: string, rootName: string) {
     try { return child(parse(part), rootName); }
     catch (error) {
       if (error instanceof RangeError) throw error;
@@ -1903,7 +1927,7 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
     const split = chartPart.lastIndexOf('/') + 1;
     const relPart = chartPart.slice(0, split) + '_rels/' + chartPart.slice(split) + '.rels';
     readExtraParts([relPart]);
-    const relRoot = workbookXML(relPart, 'Relationships');
+    const relRoot = optionalXMLRoot(relPart, 'Relationships');
     const matches = id && relRoot && expandedName(relRoot) === REL_NS + '|Relationships'
       ? elements(relRoot).filter(item => expandedName(item) === REL_NS + '|Relationship' && item.attrs.Id === id) : [];
     const rel = matches.length === 1 && matches[0]!.attrs;
@@ -1911,7 +1935,7 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
       && packagePartPath(chartPart, rel.Target ?? '');
     if (target && /\.xlsx$/i.test(target) && entrySizes.has(target)) {
       readExtraParts(['[Content_Types].xml']);
-      contentTypes ??= workbookXML('[Content_Types].xml', 'Types');
+      contentTypes ??= optionalXMLRoot('[Content_Types].xml', 'Types');
       const ns = 'http://schemas.openxmlformats.org/package/2006/content-types|';
       if (contentTypes && expandedName(contentTypes) === ns + 'Types') {
         const declarations = elements(contentTypes);
@@ -1932,10 +1956,11 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
   }
   const supportsCharts = ['bar_chart', 'paragraph', 'text', 'table', 'table_row', 'table_cell', 'table_header'].every(name => schema.nodes[name]);
   let chartPoints = 0;
-  const readChartPart = (path: string) => {
+  const readChartPart = (path: string, drawingIndex?: string) => {
     if ((!supportsCharts && !options.includeChartWorkbooks)
         || !entrySizes.has(path) || path === '__proto__' || (entrySizes.get(path) ?? 0) > limits.maxDocumentXmlBytes) return;
-    if (!chartParts.has(path)) {
+    const cacheKey = drawingIndex ? path + '#' + drawingIndex : path;
+    if (!chartParts.has(cacheKey)) {
       readExtraParts([path]);
       let root: XMLElement | undefined;
       let chart: FountainNode | undefined;
@@ -1943,18 +1968,24 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
         root = parse(path);
         chart = supportsCharts && root ? readNativeChart(root, schema, () => {
           issues.push({ code: 'chart-plot-gradient-not-imported', severity: 'warning', sourcePart: path,
-            message: 'The Word plot has a gradient fill without Fountain range metadata. The editable chart opens with its data and labels. Keep the DOCX to retain the original fill.' });
-        }) : undefined;
+            message: 'The Word plot has a gradient fill without matching Fountain range metadata. The editable chart opens with its data and labels. Keep the DOCX to retain the original fill.' });
+        }, drawingIndex ? () => {
+          try { return readChartBackup(drawingIndex); }
+          catch (error) { if (error instanceof RangeError) throw error; return undefined; }
+        } : undefined) : undefined;
         if (chart) schema.validate(chart);
       } catch (error) {
         if (error instanceof RangeError) throw error;
         // An invalid optional chart or an incompatible schema leaves the rest of the story readable.
         chart = undefined;
       }
-      if (options.includeChartWorkbooks && root) collectChartWorkbook(path, root);
-      chartParts.set(path, chart);
+      if (options.includeChartWorkbooks && root && !inspectedWorkbooks.has(path)) {
+        inspectedWorkbooks.add(path);
+        collectChartWorkbook(path, root);
+      }
+      chartParts.set(cacheKey, chart);
     }
-    const chart = chartParts.get(path);
+    const chart = chartParts.get(cacheKey);
     if (chart) {
       const table = chart.child(chart.childCount - 1);
       chartPoints += table.childCount * (table.child(0).childCount - 1);
@@ -2247,7 +2278,7 @@ interface ExportContext {
   readonly document: FountainNode;
   readonly comments?: ReturnType<typeof writeWordComments>;
   readonly revisions?: ReturnType<typeof writeWordRevisions>;
-  readonly charts: Array<{ story: string; xml: string; workbook: Uint8Array }>;
+  readonly charts: Array<{ story: string; xml: string; workbook: Uint8Array; backup?: string }>;
   readonly paragraphBridge: ReturnType<typeof createParagraphBridge>;
   sourcePart: string;
   readonly footnotes: ReadonlyMap<string, { id: string; node: FountainNode; path: readonly number[] }>;
@@ -2877,7 +2908,7 @@ function blockXML(node: FountainNode, context: ExportContext, path: readonly num
       if (chart.shaded) context.issues.push({ code: 'chart-shaded-range-projection', severity: 'warning', path,
         message: 'Shaded ranges are drawn behind the editable Word chart using the exported axis limits. Adjust the plot fill if you change those limits in Word. Fountain restores the original numeric ranges.' });
       context.nextDrawingId++;
-      context.charts.push({ story: context.sourcePart, xml: chart.xml, workbook: chart.workbook });
+      context.charts.push({ story: context.sourcePart, xml: chart.xml, workbook: chart.workbook, backup: chart.backup });
       if (linked) {
         context.issues.push({ code: 'chart-table-link-snapshot', severity: 'warning', path,
           message: 'Word stores a chart snapshot in an embedded workbook. The separate table no longer updates the chart in Word.' });
@@ -2999,10 +3030,11 @@ function contentTypes(media: readonly ExportedMedia[], overrides: readonly strin
 
 
 
-const ROOT_RELS = XML_DECLARATION + relationshipsXML(
+const rootRelationships = (chartProperties: boolean) => XML_DECLARATION + relationshipsXML(
   relationshipXML('rId1', `${OFFICE_REL_NS}/officeDocument`, 'word/document.xml')
   + relationshipXML('rId2', `${REL_NS}/metadata/core-properties`, 'docProps/core.xml')
-  + relationshipXML('rId3', `${OFFICE_REL_NS}/extended-properties`, 'docProps/app.xml'),
+  + relationshipXML('rId3', `${OFFICE_REL_NS}/extended-properties`, 'docProps/app.xml')
+  + (chartProperties ? relationshipXML('rIdChartProperties', CHART_PROPS_REL, CHART_PROPS_PART) : ''),
 );
 
 const HEADING_SIZES = [64, 52, 44, 36, 30, 26] as const;
@@ -3159,6 +3191,11 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
     overrides.push(`<Override PartName="/word/charts/${file}.xml" ContentType="${CHART_TYPE}"/>`,
       `<Override PartName="/word/${workbook}" ContentType="${WORKBOOK_TYPE}"/>`);
   });
+  const chartProperties = writeChartProperties(context.charts);
+  if (chartProperties) {
+    parts[CHART_PROPS_PART] = strToU8(chartProperties);
+    overrides.push(`<Override PartName="/${CHART_PROPS_PART}" ContentType="${CHART_PROPS_TYPE}"/>`);
+  }
   if (context.mathSources.length) {
     // Bookmarks bind each source to one projection, independent of model path.
     // Import must validate both the binding and complete equation before reuse.
@@ -3198,7 +3235,7 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
   for (const item of context.media) parts[`word/media/${item.fileName}`] = item.bytes;
   const bytes = zipSync({
     '[Content_Types].xml': strToU8(contentTypes(context.media, overrides)),
-    '_rels/.rels': strToU8(ROOT_RELS),
+    '_rels/.rels': strToU8(rootRelationships(Boolean(chartProperties))),
     'word/document.xml': strToU8(documentXML),
     'word/styles.xml': strToU8(STYLES.replace('</w:styles>', styles.join('') + '</w:styles>')),
     'word/numbering.xml': strToU8(`${XML_DECLARATION}<w:numbering xmlns:w="${WORD_NS}">${context.numberingDefinitions.join('')}${context.numbering.join('')}</w:numbering>`),
