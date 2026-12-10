@@ -67,7 +67,7 @@ function Workspace() {
       session.annotations = uiManager;
     }, { signal });
     events.on('pagesinit', () => {
-      viewer.currentScaleValue = 'page-fit';
+      viewer.currentScaleValue = window.matchMedia('(max-width: 560px)').matches ? 'page-width' : 'page-fit';
       setReady(true);
     }, { signal });
     events.on('pagechanging', ({ pageNumber }: { pageNumber: number }) => setPage(pageNumber), { signal });

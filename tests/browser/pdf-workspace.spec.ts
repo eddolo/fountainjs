@@ -35,10 +35,15 @@ test('add a drawn signature and fill a native field without replacing the origin
   expect(edited.length).toBeGreaterThan(source.length);
   expect(edited.subarray(0, source.length).equals(source)).toBe(true);
   await expect(page.getByRole('button', { name: 'Open PDF', exact: true })).toBeEnabled();
+  await page.setViewportSize({ width: 320, height: 740 });
   await picker.setInputFiles({ name: 'Edited agreement.pdf', mimeType: 'application/pdf', buffer: edited });
   await expect(page.getByText('Edited agreement.pdf', { exact: true })).toBeVisible();
   await expect(field).toHaveValue('Test reviewer');
   await expect(firstPage.locator('.inkAnnotation')).toHaveCount(1);
+  await expect.poll(async () => (await canvas.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(256);
+  const viewer = await page.getByLabel('PDF pages').boundingBox();
+  expect(viewer?.height).toBeGreaterThan(370);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await page.getByRole('button', { name: 'Next page' }).click();
   await expect(page.getByText('Equipment inventory', { exact: true })).toBeInViewport();
 });
