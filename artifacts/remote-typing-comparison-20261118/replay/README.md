@@ -455,6 +455,27 @@ All 217 focused tests and nine SQLite-backed Chromium, Firefox, and WebKit
 checks passed. The browser checks covered a freeze during binding, catch-up
 before connecting, and peer edits surviving an author's undo and redo.
 
+### Serializing the model only when writing a checkpoint
+
+When a local draft diverges from the saved checkpoint, the validated replay
+supplies a document model directly. Only checkpoint creation needs to
+serialize that model for its digest. The merge still checks the room identity,
+root types, and complete wire state.
+
+With the same 6.38 MB checkpoint in memory, three Node 24.22.3 runs per
+scenario gave a median of 1.82 seconds for an offline draft and 1.68 seconds
+with both local and remote edits on `b374bd12`. The candidate runs before
+and after that control took 1.90 and 1.80 seconds for the offline draft,
+and 2.15 and 1.73 seconds for the combined edits. The speedup remains
+unverified. An earlier experiment
+that also changed how wire fields were enumerated gave variable results and
+was discarded. Reproduce with `checkpoint-join.mjs` and
+`FOUNTAIN_ADMISSION_OFFLINE=1`, using the same two checkpoint inputs for
+both builds. The separate mounted opening comparison remains open.
+
+In Chromium, Firefox, and WebKit, the SQLite-backed workflow preserved
+both authors' edits through reconnect, author undo and redo, and saving.
+
 ## Verification and experiment decision
 
 A native Chromium writer typed 24 characters into the first or last paragraph. Each engine generated its own seed and incremental updates. Within an engine, every receiver in the four ordered comparisons consumed byte-identical inputs. The first three updates in each receiver warmed it up. The runner checks every mounted DOM edit, every live editor model edit, complete final JSON equality and exact Yjs state-vector equality. It attaches a full editor to the raw Yjs receiver after timing to verify that the resulting state can be opened.

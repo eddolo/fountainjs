@@ -172,9 +172,9 @@ async function checkpointReplay(document: Y.Doc, schema: Schema, room: string, p
     const roomId = gate(copy, room), projected = projection(copy, room, schema);
     if (archive) plan.check?.(copy, projected.node, room);
     else if (roomId !== plan.identity) throw new Error('Admission conflicts with the local room identity; both sources preserved.');
-    const json = stableJSON(projected.node.toJSON());
     let result: RetainedCheckpoint | Node;
     if (archive) {
+      const json = stableJSON(projected.node.toJSON());
       assertUnchanged(copy, update, projected.roots);
       const [updateSha256, documentSha256] = await Promise.all([digest(update), digest(new TextEncoder().encode(json))]);
       const body = { format: FORMAT, room, roomId, schemaVersion: plan.schemaVersion, guid, gc, roots: projected.roots, bytes: update.length, updateSha256, documentSha256 } as const;

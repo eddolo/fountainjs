@@ -122,6 +122,11 @@ one server edit behind connected in 952–957 ms, down from 1,162–1,361 ms.
 A deletion-only regression verifies catch-up with equal state vectors.
 [Reconnect measurements](../artifacts/remote-typing-comparison-20261118/replay/README.md#applying-missing-operations-on-cached-reconnect).
 
+Offline draft merges now skip a whole-document serialization used only when
+writing a checkpoint. Three browser engines verified that both authors' edits
+survive reconnect, undo, redo, and saving. The local timings did not confirm
+a speedup. [Offline merge measurements](../artifacts/remote-typing-comparison-20261118/replay/README.md#serializing-the-model-only-when-writing-a-checkpoint).
+
 Direct byte comparison reduced the median verified SQLite checkpoint write
 from 1.79 seconds to 1.53 seconds in the 5,000-paragraph fixture. The two
 builds produced the same checkpoint hash at every revision and restored
