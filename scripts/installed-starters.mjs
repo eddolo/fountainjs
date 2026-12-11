@@ -33,23 +33,46 @@ function run(command, args, cwd) {
   return result.stdout;
 }
 
-if (mode === 'prepare') {
+async function downloadPublishedArchive(name, version, archive) {
+  const registry = 'https://registry.npmjs.org';
+  const metadata = await fetch(`${registry}/${name}/${version}`, { signal: AbortSignal.timeout(30_000) });
+  assert(metadata.ok, 'Could not read the pinned npm release: ' + metadata.status);
+  const { name: publishedName, version: publishedVersion, dist } = await metadata.json();
+  assert.equal(publishedName, name);
+  assert.equal(publishedVersion, version);
+  const url = `${registry}/${name}/-/${name}-${version}.tgz`;
+  assert.equal(dist.tarball, url);
+  const release = await fetch(url, { signal: AbortSignal.timeout(60_000), redirect: 'error' });
+  assert(release.ok, 'Could not download the pinned npm release: ' + release.status);
+  const bytes = Buffer.from(await release.arrayBuffer());
+  const integrity = 'sha512-' + createHash('sha512').update(bytes).digest('base64');
+  assert.equal(integrity, dist.integrity, 'The downloaded archive must match npm metadata.');
+  writeFileSync(archive, bytes);
+  return { url, integrity };
+}
+
+if (mode === 'prepare' && (kind === undefined || kind === 'published')) {
+  const usePublished = kind === 'published';
   const pnpm = process.env.npm_execpath;
   assert(pnpm && existsSync(pnpm), 'Run through pnpm audit:starters:prepare so the package-manager CLI is explicit.');
-  assert(existsSync(join(repository, 'dist/index.js')), 'Build the candidate before preparing installed starters.');
+  let referenceDistribution = usePublished ? undefined : join(repository, 'dist');
+  if (referenceDistribution) {
+    assert(existsSync(join(referenceDistribution, 'index.js')), 'Build the candidate before preparing installed starters.');
+  }
   const manifest = readJSON(join(repository, 'package.json'));
   const root = mkdtempSync(join(tmpdir(), 'fountain-installed-starters-'));
   assert(!inside(realpathSync(repository), realpathSync(root)), 'Starter consumers must be outside the checkout.');
   mkdirSync(evidence, { recursive: true });
   const { version: publishedStarterVersion } = readJSON(join(repository, 'examples/starters/published-version.json'));
-  const receipt = { version: manifest.version, publishedStarterVersion, root, projects: {}, complete: false };
+  const version = usePublished ? publishedStarterVersion : manifest.version;
+  const receipt = { version, publishedStarterVersion, root, projects: {}, complete: false };
   const save = () => writeFileSync(receiptPath, JSON.stringify(receipt, null, 2) + '\n');
   save();
-  // Pack the current candidate, not an old registry release or workspace link.
-  run(process.execPath, [pnpm, 'pack', '--pack-destination', root], repository);
-  const archive = join(root, `fountainjs-editor-${manifest.version}.tgz`);
-  receipt.archive = { path: archive, sha256: sha256(archive) };
-  cpSync(archive, join(evidence, 'candidate.tgz'));
+  const archive = join(root, `fountainjs-editor-${version}.tgz`);
+  const publication = usePublished ? await downloadPublishedArchive(manifest.name, version, archive) : undefined;
+  if (!publication) run(process.execPath, [pnpm, 'pack', '--pack-destination', root], repository);
+  receipt.archive = { path: archive, sha256: sha256(archive), ...publication };
+  cpSync(archive, join(evidence, usePublished ? 'published.tgz' : 'candidate.tgz'));
   for (const name of ['plain-dom', 'react', 'vue', 'svelte', 'angular', 'node', 'templates']) {
     const source = join(repository, 'examples/starters', name);
     const project = join(root, name);
@@ -68,9 +91,11 @@ if (mode === 'prepare') {
     writeFileSync(join(evidence, `${name}-install.log`), install);
     const installed = realpathSync(join(project, 'node_modules/fountainjs-editor'));
     assert(inside(realpathSync(project), installed), 'The package must be installed locally, not linked from the checkout.');
-    assert.equal(readJSON(join(installed, 'package.json')).version, manifest.version);
-    const distribution = filesIn(join(repository, 'dist'));
-    for (const file of distribution) assert.equal(sha256(join(installed, 'dist', file)), sha256(join(repository, 'dist', file)), file);
+    assert.equal(readJSON(join(installed, 'package.json')).version, version);
+    const installedDistribution = join(installed, 'dist');
+    referenceDistribution ??= installedDistribution;
+    const distribution = filesIn(referenceDistribution);
+    for (const file of distribution) assert.equal(sha256(join(installedDistribution, file)), sha256(join(referenceDistribution, file)), file);
     const files = filesIn(source).filter(file => file !== 'package.json');
     for (const file of files) assert.equal(sha256(join(project, file)), sha256(join(source, file)), file);
     receipt.projects[name] = { path: project, installed, identicalDistributionFiles: distribution.length, unchangedStarterFiles: files };
@@ -118,7 +143,7 @@ if (mode === 'prepare') {
     }
     save();
   }
-  if (manifest.version !== publishedStarterVersion) {
+  if (!usePublished && manifest.version !== publishedStarterVersion) {
     const require = createRequire(join(repository, 'package.json'));
     const yjs = readJSON(require.resolve('yjs/package.json')).version;
     const consumers = [];
@@ -140,7 +165,7 @@ if (mode === 'prepare') {
   }
   receipt.complete = true;
   save();
-  console.log(`Installed candidate starters prepared; evidence: ${receiptPath}`);
+  console.log(`Installed ${usePublished ? 'published' : 'candidate'} starters prepared; evidence: ${receiptPath}`);
 } else if (mode === 'serve' && ['plain-dom', 'react', 'vue', 'svelte', 'angular', 'templates'].includes(kind)) {
   const receipt = readJSON(receiptPath);
   assert(receipt.complete, 'Run pnpm audit:starters:prepare before starting the preview servers.');
@@ -169,5 +194,5 @@ if (mode === 'prepare') {
     server.printUrls();
   }
 } else {
-  throw new Error('Usage: pnpm audit:starters:prepare, or node scripts/installed-starters.mjs serve plain-dom|react|vue|svelte|angular|templates');
+  throw new Error('Usage: pnpm audit:starters:prepare [published], or node scripts/installed-starters.mjs serve plain-dom|react|vue|svelte|angular|templates');
 }

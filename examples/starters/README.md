@@ -31,6 +31,13 @@ pnpm audit:starters:prepare
 pnpm audit:starters
 ```
 
+To test the package pinned by the downloads, use
+`pnpm audit:starters:prepare published` before the browser checks. Preparation
+downloads the versioned archive from npm, checks its SHA-512 integrity against
+the registry, and installs it in each temporary project. The build receipt
+records the archive identity and the FountainJS modules used by each production
+bundle.
+
 The recorded workflows use the installed candidate in Chromium, Firefox,
 and WebKit. They check typed edits, undo and redo, the custom block,
 JSON updates, and a respondent submitting a rich-text document for review. The automation attaches navigation-to-editable and
@@ -39,6 +46,14 @@ setup. One Windows run with Node 24 and npm 11.6.2 measured 224–651 ms to an
 editable surface and 62–164 ms from clicking Insert callout to seeing it.
 Independent developer onboarding trials remain open.
 
-The React starter uses the full toolbar. Its published-beta production build
-triggers Vite's chunk-size warning, with about 622 kB raw JavaScript in one
-chunk. The plain DOM build emits about 383 kB of raw JavaScript.
+The beta.9 refresh used the registry archive with SHA-256
+`f739440320698f0312aa2b6beff70365ec3092ff39bc1bc7d972af1cb37e8ca6`.
+All seven starters installed outside the checkout. Chromium verified all seven
+website ZIPs and ran each browser starter, including saving and reopening
+the Vue, Svelte, and Angular forms and completing a template as a respondent.
+The separate Node.js run converted Markdown and HTML without browser globals.
+
+With the pinned beta.9 archive, the plain DOM and React production builds
+emit main JavaScript chunks of about 555 kB and 802 kB before compression.
+Both trigger Vite's chunk-size warning. The React starter includes the full
+toolbar.

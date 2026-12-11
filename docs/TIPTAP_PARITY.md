@@ -28,6 +28,10 @@ whiteboard. Their individual entries describe which workflows still need work.
 The ledger tracks the source tree, including development work.
 Version 0.5.0-beta.9 was published from `fe4a99701655`.
 [Release notes](RELEASE_0_5_0_BETA_9.md) · [Qualification run](https://github.com/eddolo/fountainjs/actions/runs/46501800079).
+The developer-guide starters now pin that release. All seven install from the
+integrity-checked npm archive. Chromium verifies every download and browser
+starter, and the separate Node.js workflow verifies headless conversion.
+[Starter verification](../examples/starters/README.md).
 [Local typing](https://github.com/eddolo/fountainjs/pull/27) and
 [remote update processing](https://github.com/eddolo/fountainjs/pull/28) have
 separate post-tag measurements against Tiptap. Each shows an improvement over

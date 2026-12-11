@@ -14,7 +14,7 @@ FountainJS is an MIT-licensed TypeScript alternative to ProseMirror and Tiptap. 
 npm install fountainjs-editor
 ```
 
-The [plain JavaScript starter](examples/starters/plain-dom) mounts an editor, adds a custom block and shows the saved JSON. For other frameworks and server usage, see [installation options](#installation-options).
+The [plain JavaScript starter](examples/starters/plain-dom) mounts an editor, adds a custom block and shows its live document JSON. For other frameworks and server usage, see [installation options](#installation-options).
 
 [![A suggested change and an inline discussion posted through FountainJS in a GitLab merge request](https://raw.githubusercontent.com/eddolo/fountainjs/2225a571166efb887bdc8e37b01498592f0654e3/artifacts/gitlab-compatibility/review-20261116/fountain-1/posted-range-review-posted.png)](https://eddolo.github.io/fountainjs/gitlab.html)
 
@@ -91,8 +91,9 @@ disappears.
 
 ## Installation options
 
-For a complete project, download the plain JavaScript, React, or Node.js
-starter from the [developer guide](https://eddolo.github.io/fountainjs/developers.html#starters).
+For a complete project, download a plain JavaScript, React, Vue, Svelte,
+Angular, Node.js, or document template starter from the
+[developer guide](https://eddolo.github.io/fountainjs/developers.html#starters).
 The source is in [examples/starters](examples/starters). Choose a starter for the release you install; its `package.json` pins the
 editor version and its README provides run instructions. Candidate starters
 require that version to be published or the locally packed candidate used by

@@ -182,8 +182,8 @@ that Angular itself is a DOM-free document processor. Fountain's separate
 ## Demo and verification
 
 The [Angular starter](https://eddolo.github.io/fountainjs/developers.html#starter-angular)
-is a standalone incident handoff with Reactive Forms. It uses the published
-`0.5.0-beta.1` package. Download and extract it, then run `npm install` and
+is a standalone incident handoff with Reactive Forms. It pins the published
+version in its package manifest. Download and extract it, then run `npm install` and
 `npm run dev`. The example shows validation, a disabled field omitted from
 form data, and reopening saved notes with their formatting. Its production
 build uses Angular's application builder and the installed library.

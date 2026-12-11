@@ -6,6 +6,12 @@ During a version change, `pnpm audit:starters:prepare` installs the public start
 
 The prepare receipt records both versions and the Yjs version under `roomUpgrade`. To replay the workflow using two existing installations, run `node scripts/verify-retained-room-upgrade.mjs <published-consumer> <candidate-consumer>`. Each directory needs its own installed `fountainjs-editor` and `yjs`. Legacy XML room migration has a separate workflow.
 
+For the developer-guide downloads, the manifests under
+`examples/starters/` use the version recorded in `published-version.json`.
+`pnpm audit:starters:prepare published` qualifies that exact npm archive
+after a starter refresh. The ordinary preparation command continues to
+qualify the local package candidate.
+
 ## 0.5.0-beta.1 publication — 2026-11-18
 
 GitHub and npm published commit `b1161fd5`. A clean install resolved npm's
