@@ -129,6 +129,7 @@ export class EditorView {
   readonly dom: HTMLDivElement;
   private readonly selections: SelectionHandler;
   private readonly input: InputManager;
+  private deferredCompositionRender = false;
   private readonly blockHandles?: BlockHandleManager;
   private readonly dropCursor?: DropCursorManager;
   private overlayWidgets?: WidgetOverlayLayer;
@@ -201,7 +202,8 @@ export class EditorView {
       : new DropCursorManager(mount, this.dom, options.dropCursor === true || options.dropCursor === undefined ? {} : options.dropCursor);
     this.decorations = this.collectDecorations(editor.state);
     this.render(editor.state.doc, this.decorations);
-    this.selections = new SelectionHandler(editor, this.dom, this.shouldStopNodeViewEvent);
+    this.selections = new SelectionHandler(editor, this.dom, this.shouldStopNodeViewEvent,
+      () => !this.input?.composing && this.renderedDocument === editor.state.doc);
     this.input = new InputManager(editor, this.dom, this.selections, {
       imageUpload: options.imageUpload,
       assetUpload: options.assetUpload,
@@ -209,7 +211,7 @@ export class EditorView {
       maxInlineImageBytes: options.maxInlineImageBytes,
       onError: options.onError,
       shouldStopEvent: this.shouldStopNodeViewEvent,
-      restoreRejectedComposition: this.restoreRejectedComposition,
+      restoreCompositionDOM: this.restoreCompositionDOM,
       blockHandles: this.blockHandles,
       dropCursor: this.dropCursor,
       prepareClipboard: this.prepareVirtualClipboard,
@@ -325,19 +327,27 @@ export class EditorView {
         else this.dom.setAttribute('aria-readonly', 'true');
       }
     }
+    const remote = transaction.getMeta('fountain$collaborationRemote') === true;
+    this.input.mapComposition(transaction);
     this.selections.mapTransactionSelection(transaction);
+    const decorations = this.collectDecorations(state);
+    const content = decorations.decorations.filter(decoration => !(decoration.type === 'widget' && decoration.spec.overlay));
+    const renderContent = this.deferredCompositionRender || modeChanged || transaction.docChanged || (transaction.selectionSet && Boolean(this.virtualLayout))
+      || content.length !== this.renderedDecorations.decorations.length
+      || content.some((decoration, index) => !decoration.eq(this.renderedDecorations.decorations[index]!));
+    if (this.input.composing && (renderContent || transaction.selectionSet)) {
+      // Selection and presence can redraw marked text even without a document change.
+      this.deferredCompositionRender = true;
+      return;
+    }
+    this.deferredCompositionRender = false;
     const revealLocalCaret = transaction.docChanged
       && (transaction.selectionSet || this.virtualized && state.doc.childCount < transaction.originalDoc.childCount)
-      && transaction.getMeta('fountain$collaborationRemote') !== true;
+      && !remote;
     const ownsDOMSelection = this.selections.consumeDOMSyncRequest()
       || this.selections.ownsDOMSelection()
       || this.dom === document.activeElement
-      || (transaction.selectionSet && transaction.getMeta('fountain$collaborationRemote') !== true);
-    const decorations = this.collectDecorations(state);
-    const content = decorations.decorations.filter(decoration => !(decoration.type === 'widget' && decoration.spec.overlay));
-    const renderContent = modeChanged || transaction.docChanged || (transaction.selectionSet && Boolean(this.virtualLayout))
-      || content.length !== this.renderedDecorations.decorations.length
-      || content.some((decoration, index) => !decoration.eq(this.renderedDecorations.decorations[index]!));
+      || (transaction.selectionSet && !remote);
     // Claim this reconciliation before NodeView/render hooks can dispatch a
     // newer transaction synchronously.
     const syncVersion = renderContent || transaction.selectionSet ? ++this.selectionSyncVersion : this.selectionSyncVersion;
@@ -373,8 +383,7 @@ export class EditorView {
       this.selections.sync(state.selection, ownsDOMSelection);
       return;
     }
-    this.selections.requestModelSync(Boolean(transaction.selectionSet && externalControlFocused
-      && transaction.getMeta('fountain$collaborationRemote') !== true));
+    this.selections.requestModelSync(Boolean(transaction.selectionSet && externalControlFocused && !remote));
     queueMicrotask(() => {
       // Metadata may supersede the state object without changing the required
       // landing. A newer document or selection still cancels this snapshot.
@@ -764,7 +773,7 @@ export class EditorView {
       this.virtualRenderFrame = undefined;
       // Height reconciliation can move controls below the editor. Keep their
       // pointer target stable until the native click has been delivered.
-      if (this.destroyed || this.virtualHostPointers.size) return;
+      if (this.destroyed || this.virtualHostPointers.size || this.deferredCompositionRender) return;
       // Default keyboard navigation can move the native caret before keyup /
       // selectionchange reaches the model. A viewport refresh must capture
       // that movement before replacing DOM and restoring a stale selection.
@@ -1062,12 +1071,14 @@ export class EditorView {
     catch { return true; }
   };
 
-  private restoreRejectedComposition = (): void => {
+  private restoreCompositionDOM = (rejected: boolean): void => {
+    if (!rejected && !this.deferredCompositionRender) return;
     const snapshot = this.editor.state.doc;
     queueMicrotask(() => {
       if (this.destroyed || this.input.composing || this.editor.state.doc !== snapshot) return;
+      this.deferredCompositionRender = false;
       const ownsSelection = this.selections.ownsDOMSelection() || this.dom === this.dom.ownerDocument.activeElement;
-      // Native IME can change the DOM before a transaction filter refuses it.
+      this.decorations = this.collectDecorations(this.editor.state);
       this.render(snapshot, this.decorations, undefined, false, false, this.editor.editable);
       this.syncNodeViewSelection(this.editor.state.selection);
       this.selections.sync(this.editor.state.selection, ownsSelection);

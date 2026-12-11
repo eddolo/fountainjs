@@ -205,6 +205,59 @@ test('runs the public two-editor collaboration demo with presence and author-loc
   await expect(left).not.toContainText(' LIVE');
 });
 
+for (const mode of ['events', 'native', 'native-cancel'] as const) test(`keeps composition at the retained caret after a peer edits the same heading (${mode})`, async ({ page, browserName }, info) => {
+  test.skip(mode !== 'events' && browserName !== 'chromium', 'Native composition injection uses Chromium DevTools.');
+  await page.goto('/#collaboration');
+  const demo = page.locator('#collaboration');
+  const ada = demo.getByRole('textbox', { name: 'Ada collaborative editor' });
+  const grace = demo.getByRole('textbox', { name: 'Grace collaborative editor' });
+  const heading = 'Shared launch note';
+  await grace.getByRole('heading', { name: heading, exact: true }).click();
+  await page.keyboard.press('Home');
+  await page.keyboard.insertText('Peer: ');
+  await ada.getByRole('heading', { name: 'Peer: ' + heading, exact: true }).click();
+  await page.keyboard.press('Home');
+  for (let index = 0; index < 'Peer: Shared '.length; index++) await page.keyboard.press('ArrowRight');
+  const cdp = mode === 'events' ? undefined : await page.context().newCDPSession(page);
+  if (cdp) {
+    await cdp.send('Input.imeSetComposition', { text: 'とう', selectionStart: 2, selectionEnd: 2 });
+    await expect(ada.getByRole('heading', { name: 'Peer: Shared とうlaunch note' })).toBeVisible();
+  } else {
+    await ada.dispatchEvent('compositionstart', { bubbles: true });
+  }
+
+  // The other author's undo publishes a document change without taking this editor's focus.
+  await demo.getByRole('button', { name: 'Undo Grace', exact: true }).dispatchEvent('click');
+  await expect(grace.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+  await expect(ada).toBeFocused();
+  if (cdp) {
+    await expect(ada.getByRole('heading', { name: 'Peer: Shared とうlaunch note' })).toBeVisible();
+    if (mode === 'native-cancel') {
+      await cdp.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
+    } else {
+      await cdp.send('Input.imeSetComposition', { text: '東京', selectionStart: 2, selectionEnd: 2 });
+      await expect(ada.getByRole('heading', { name: 'Peer: Shared 東京launch note' })).toBeVisible();
+      await cdp.send('Input.insertText', { text: '東京' });
+    }
+    await cdp.detach();
+  } else {
+    await ada.evaluate(element => {
+      element.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '東京' }));
+      element.dispatchEvent(new InputEvent('beforeinput', {
+        bubbles: true, cancelable: true, inputType: 'insertFromComposition', data: '東京',
+      }));
+    });
+  }
+  await expect(ada).toBeFocused();
+  const composed = mode === 'native-cancel' ? '' : '東京';
+  await expect(ada.getByRole('heading', { name: `Shared ${composed}launch note`, exact: true })).toBeVisible();
+  await page.keyboard.insertText('!');
+  for (const editor of [ada, grace]) {
+    await expect(editor.getByRole('heading', { name: `Shared ${composed}!launch note`, exact: true })).toBeVisible();
+  }
+  await demo.locator('.collaboration-demo__editors').screenshot({ path: info.outputPath('composed-text-and-peer-undo.png') });
+});
+
 test('replaces both live collaboration documents without remounting the public editors', async ({ page }) => {
   await page.goto('/');
   const left = page.getByRole('textbox', { name: 'Ada collaborative editor' });

@@ -334,6 +334,16 @@ The adapter clears its local awareness field on disconnect. Awareness is
 ephemeral and must not be used as durable identity, authorization, comments,
 or document history.
 
+### Composition during shared editing
+
+When a peer edits while you compose text with an input method, the shared model
+continues to receive changes. The composing view waits to redraw until the
+composition commits or cancels. A commit uses the caret mapped by the retained
+adapter, and cancellation reveals the current shared document. The public
+two-editor demo has a regression for a peer undo that changes the same heading
+while a Japanese candidate is active.
+[Browser reproduction](../tests/browser/collaboration-demo.spec.ts).
+
 ## Collaborative undo and redo
 
 Use the collaboration commands while Yjs collaboration is active:

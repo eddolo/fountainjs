@@ -23,6 +23,7 @@ import {
   pasteTableCells,
   type Editor,
   type AnySelection,
+  type Transaction,
   AllSelection,
   NodeSelection,
   CellSelection,
@@ -36,6 +37,7 @@ import { clipboardTextObservers, FOUNTAIN_CLIPBOARD_MIME, forgetClipboardCut, ge
 import { HTMLExporter } from '../core/exporters/html-exporter';
 import { HTMLImporter } from '../core/importers/html-importer';
 import { comparePaths, getNodeAtPath } from '../core/transaction/path';
+import { mapSelection } from '../core/transaction/mapping';
 import { textReplacementSelection } from '../core/text-replacement-selection';
 import { extractDocumentRange } from '../core/transaction/document-fragment';
 import { copySharedDirectionGroups, snapshotIncompleteSharedDirections, snapshotInheritedNodeDirection } from '../core/shared-direction';
@@ -158,7 +160,7 @@ export interface InputManagerOptions {
   maxInlineImageBytes?: number;
   onError?: (error: unknown) => void;
   shouldStopEvent?: (event: Event) => boolean;
-  restoreRejectedComposition?: () => void;
+  restoreCompositionDOM?: (rejected: boolean) => void;
   blockHandles?: BlockHandleManager;
   dropCursor?: DropCursorManager;
   /** Mounts any virtualized selection content before the native clipboard reads it. */
@@ -176,6 +178,16 @@ export class InputManager {
   private pendingNativeRichPaste?: PendingNativeRichPaste;
 
   get composing(): boolean { return this.composingValue; }
+
+  mapComposition(transaction: Transaction): void {
+    const selection = this.compositionSelection;
+    if (!selection || !transaction.docChanged) return;
+    // A collaboration adapter can preserve native identities inside a replaced
+    // block, beyond what the whole-document step map can represent.
+    this.compositionSelection = transaction.getMeta('fountain$collaborationRemote') === true
+      && selection.eq(transaction.originalSelection) ? transaction.selection
+      : mapSelection(selection, transaction.originalDoc, transaction.doc, transaction.mapping);
+  }
 
   cancelComposition(): void {
     this.clearPendingNativePaste();
@@ -876,10 +888,10 @@ export class InputManager {
   private onCompositionStart = (event: CompositionEvent): void => {
     this.shiftEnterPending = false;
     if (!this.editor.editable || this.options.shouldStopEvent?.(event)) return;
-    this.composingValue = true;
     this.compositionHandled = false;
     this.selections.capture();
     this.compositionSelection = this.editor.state.selection;
+    this.composingValue = true;
   };
 
   private onCompositionEnd = (event: CompositionEvent): void => {
@@ -888,14 +900,16 @@ export class InputManager {
     if (this.options.shouldStopEvent?.(event)) {
       this.compositionSelection = undefined;
       this.compositionHandled = false;
+      this.options.restoreCompositionDOM?.(false);
       return;
     }
-    this.commitComposition(event.data);
+    if (!this.commitComposition(event.data)) this.options.restoreCompositionDOM?.(false);
   };
 
   private commitComposition(data: string): boolean {
     let selection = this.compositionSelection;
     if (!this.editor.editable || this.compositionHandled || !selection || !data) return false;
+    this.composingValue = false;
     if (selection.kind !== 'text') {
       return this.finishComposition(this.runGroupedInput('composition', () => insertText(this.editor, data)));
     }
@@ -926,7 +940,7 @@ export class InputManager {
   private finishComposition(accepted: boolean): boolean {
     this.compositionHandled = true;
     this.compositionSelection = undefined;
-    if (!accepted) this.options.restoreRejectedComposition?.();
+    if (!accepted) this.options.restoreCompositionDOM?.(true);
     return accepted;
   }
 

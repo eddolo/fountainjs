@@ -728,7 +728,8 @@ const limits = Object.freeze({
   // Virtual keyboard navigation brings aggregate ESM to 2,008,388 bytes.
   // External EPUB footnotes across chapters bring aggregate ESM to 2,008,917 bytes.
   // Suggestion focus dismissal brings aggregate ESM to 2,009,149 bytes.
-  'all ESM runtime code': 1962.25 * kibibyte,
+  // Retained composition through peer edits brings aggregate ESM to 2,009,938 bytes.
+  'all ESM runtime code': 1963 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -951,7 +952,8 @@ const limits = Object.freeze({
   // Virtual keyboard navigation brings aggregate CommonJS to 1,763,155 bytes.
   // External EPUB footnotes across chapters bring aggregate CommonJS to 1,763,715 bytes.
   // Suggestion focus dismissal brings aggregate CommonJS to 1,763,841 bytes.
-  'all CommonJS runtime code': 1722.75 * kibibyte,
+  // Retained composition through peer edits brings aggregate CommonJS to 1,764,321 bytes.
+  'all CommonJS runtime code': 1723 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

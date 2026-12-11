@@ -79,6 +79,7 @@ export class SelectionHandler {
     private readonly editor: Editor,
     private readonly dom: HTMLElement,
     private readonly shouldStopEvent?: (event: Event) => boolean,
+    private readonly canCapture?: () => boolean,
   ) {
     this.#releaseViewSelection = registerViewSelection(editor, (selection, transaction) => {
       if (!ownsViewSelection(editor, dom)) return undefined;
@@ -312,6 +313,7 @@ export class SelectionHandler {
   }
 
   capture(allowGapMovement = false): AnySelection | null {
+    if (this.canCapture?.() === false) return null;
     const direction = this as SelectionHandler & DirectionState;
     const wasBackward = direction._b?.eq(this.editor.state.selection) ?? false;
     const selection = this.read(allowGapMovement);
