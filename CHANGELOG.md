@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Insert new sections in reading order within imported contents groups in Book Studio’s preview and EPUB and Word exports.
 - Remove identifiable body paragraphs and paragraphs inside quotations when exporting an EPUB with its original layout in Book Studio.
 - Keep the surviving paragraph’s formatting when a selection deletes everything up to its first character.
 - Reduce work during collaboration checkpoint validation by checking each stored field once.

@@ -713,8 +713,7 @@ test('retains chapter language and reading direction through editing and EPUB ex
 
 test('keeps legacy EPUB contents links after editing and reordering chapters', async ({ page }, info) => {
   await page.goto('book-studio.html');
-  const picker = page.getByLabel('Open book project file');
-  await picker.setInputFiles({ name: 'legacy-field-report.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(makeLegacyEPUB()) });
+  await chooseEPUB(page, 'legacy-field-report.epub', makeLegacyEPUB());
   await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('Creek discharge field report');
   await page.getByText('Imported contents', { exact: true }).click();
   await page.getByRole('button', { name: 'Readings & trend', exact: true }).click();
@@ -745,10 +744,53 @@ test('keeps legacy EPUB contents links after editing and reordering chapters', a
   const nav = strFromU8(archive['EPUB/nav.xhtml']!);
   expect(nav).toMatch(/href="chapter-2\.xhtml#[^"]+">Field procedure/);
   expect(nav).toMatch(/href="chapter-3\.xhtml#[^"]+">Readings &amp; trend/);
-  await picker.setInputFiles(path);
+  await chooseEPUB(page, 'revised-legacy-book.epub', bytes);
   await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
   await checkPreview();
   await page.locator('iframe[title="Manuscript reading preview"]').screenshot({ path: info.outputPath('legacy-contents-reopened.png') });
+});
+
+test('inserts a new section into its reading position within an imported EPUB contents group', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'nested-contents.epub', makeEPUB({
+    layout: '<dc:creator>Field team</dc:creator>',
+    contents: `<nav epub:type="toc"><h1>Contents</h1><ol>
+      <li><a href="Text/observations.xhtml">Field observations</a><ol><li><span>Field work</span><ol>
+        <li><a href="Text/method.xhtml#procedure">Field procedure</a></li>
+      </ol></li></ol></li></ol></nav>`,
+  }));
+  const outline = page.getByRole('navigation', { name: 'Manuscript sections' });
+  await expect(outline.getByRole('button', { name: 'Method', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Section title', exact: true }).fill('Interlude');
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await writer.pressSequentially('A note between the two chapters.');
+  await page.getByRole('button', { name: 'Move up', exact: true }).click();
+
+  const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  const previewContents = preview.getByRole('navigation', { name: 'Contents' });
+  const check = async () => {
+    await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+    await expect(previewContents.getByRole('link')).toHaveText(['Field observations', 'Interlude', 'Field procedure']);
+    await expect(previewContents.locator(':scope > ol')).toHaveCSS('list-style-type', 'none');
+    await expect(previewContents.locator(':scope > ol > li > ol > li:first-child > a')).toHaveText('Interlude');
+    await expect(previewContents.locator('li > span')).toHaveText('Field work');
+    await previewContents.getByRole('link', { name: 'Interlude', exact: true }).click();
+    await expect(preview.getByText('A note between the two chapters.', { exact: true })).toBeInViewport();
+  };
+  await check();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const path = info.outputPath('inserted-contents.epub');
+  await (await download).saveAs(path);
+  const bytes = await readFile(path), archive = unzipSync(bytes);
+  const nav = strFromU8(archive['EPUB/nav.xhtml']!);
+  expect(nav).toMatch(/>Field observations<\/a><ol><li><a href="chapter-3\.xhtml">Interlude<\/a><\/li><li><span>Field work<\/span><ol><li><a href="chapter-4\.xhtml#epub-bookmark-\d+">Field procedure<\/a>/);
+  expect(strFromU8(archive['EPUB/book.css']!)).toContain('nav[data-fountain-book-contents="authored"] ol { list-style-type: none; }');
+  await chooseEPUB(page, 'inserted-contents.epub', bytes);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Creek discharge field report', exact: true })).toHaveCount(2);
+  await check();
 });
 
 test('edits spacing on selected passages and keeps it in the original EPUB', async ({ page }, info) => {

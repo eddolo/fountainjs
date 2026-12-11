@@ -2,6 +2,11 @@ import type { NodeJSON } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { inReadingOrder, type Book } from './project';
 
+export interface BookContentsEntry extends EPUBContentsEntry {
+  readonly sectionIndex?: number;
+  readonly children: readonly BookContentsEntry[];
+}
+
 export function bookContents(book: Book) {
   if (!book.contents) return;
   const sections = inReadingOrder(book);
@@ -13,8 +18,8 @@ export function bookContents(book: Book) {
   };
   sections.forEach((section, index) => visit(section.body, index));
   const covered = new Set<number>();
-  const indexOf = (entry: EPUBContentsEntry): number =>
-    entry.target !== undefined ? bookmarks.get(entry.target)! : indexOf(entry.children[0]!);
+  const indexOf = (entry: BookContentsEntry): number => entry.sectionIndex ?? (
+    entry.target !== undefined ? bookmarks.get(entry.target)! : indexOf(entry.children[0]!));
   const resolve = (entries: readonly EPUBContentsEntry[]): EPUBContentsEntry[] => entries.flatMap(entry => {
     const children = resolve(entry.children);
     const section = entry.target === undefined ? undefined : bookmarks.get(entry.target);
@@ -24,6 +29,27 @@ export function bookContents(book: Book) {
   }).sort((a, b) => indexOf(a) - indexOf(b));
   const entries = resolve(book.contents.entries);
   if (!entries.length) return;
-  const added = sections.flatMap((section, index) => covered.has(index) ? [] : [{ index, label: section.title }]);
-  return { title: book.contents.title, entries, indexOf, added };
+  const lastSection = (entry: BookContentsEntry): number =>
+    entry.children.reduce((last, child) => Math.max(last, lastSection(child)), indexOf(entry));
+  const missing = sections.flatMap((section, index): BookContentsEntry[] =>
+    covered.has(index) ? [] : [{ label: section.title, sectionIndex: index, children: [] }]);
+  let next = 0;
+  const before = (index: number) => {
+    const start = next;
+    while (next < missing.length && indexOf(missing[next]) < index) next++;
+    return missing.slice(start, next);
+  };
+  // A new section between a parent and a later child belongs inside that
+  // branch. Taking it outside would put some of the chapter links out of order.
+  const fill = (items: readonly BookContentsEntry[], end: number): BookContentsEntry[] => {
+    const result: BookContentsEntry[] = [];
+    for (const entry of items) {
+      result.push(...before(indexOf(entry)));
+      const limit = lastSection(entry);
+      result.push({ ...entry, children: fill(entry.children, limit) });
+    }
+    result.push(...before(end));
+    return result;
+  };
+  return { title: book.contents.title, entries, indexOf, completeEntries: fill(entries, Infinity) };
 }

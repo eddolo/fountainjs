@@ -1,12 +1,13 @@
 import { expect, it } from 'vitest';
 import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { inspectFootnotes } from 'fountainjs-editor/pages';
-import { importManuscript } from '../examples/react-app/src/book-studio/import-manuscript';
-import { bookPrintSetup, newBook, readBook, schema, type BookPaper } from '../examples/react-app/src/book-studio/project';
+import { importManuscript, readEPUB } from '../examples/react-app/src/book-studio/import-manuscript';
+import { bookPrintSetup, newBook, readBook, schema, section, type BookPaper } from '../examples/react-app/src/book-studio/project';
 import { publication } from '../examples/react-app/src/book-studio/publication';
 import { publicationTemplates } from '../examples/react-app/src/book-studio/page-numbering';
 import { paperbackMarginCheck } from '../examples/react-app/src/book-studio/paperback';
 import type { NodeJSON } from 'fountainjs-editor';
+import { makeEPUB } from './fixtures/epub-fixture';
 
 it.each<[BookPaper | undefined, number, number]>([
   [undefined, 595.3, 841.9],
@@ -22,6 +23,28 @@ it.each<[BookPaper | undefined, number, number]>([
   expect(document.attrs.pageSettings).toMatchObject({
     width, height, orientation: 'portrait', marginTop: 62.35, marginRight: 62.35, marginBottom: 62.35, marginLeft: 62.35,
   });
+});
+
+it('keeps a new section in reading order inside the Word contents group', async () => {
+  const source = makeEPUB({ layout: '<dc:creator>Field team</dc:creator>', contents: `<nav epub:type="toc"><h1>Contents</h1><ol>
+    <li><a href="Text/observations.xhtml">Field observations</a><ol>
+      <li><a href="Text/method.xhtml#procedure">Field procedure</a></li>
+    </ol></li></ol></nav>` });
+  const file = new File([Uint8Array.from(source)], 'field.epub', { type: 'application/epub+zip' });
+  const book = newBook();
+  await readEPUB(file, book, false);
+  book.sections.splice(1, 0, section('chapter', 'Interlude'));
+  const { blob } = await publication(book, 'docx');
+  const { document } = importDOCX(await blob.arrayBuffer(), schema);
+  const heading = document.content.findIndex(node => node.type.name === 'heading' && node.textContent === 'Contents');
+  const rows = document.content.slice(heading + 1, heading + 4).filter(node => node.type.name === 'paragraph');
+  expect(rows.map(node => node.textContent)).toEqual(['Field observations', 'Interlude', 'Field procedure']);
+  expect(rows.map(node => (node.attrs.layout as { indentStart?: number } | undefined)?.indentStart ?? 0)).toEqual([0, 14, 14]);
+  const link = rows[1].content.find(node => node.marks.some(mark => mark.type.name === 'link'));
+  const bookmark = document.content.find(node => node.type.name === 'heading' && node.textContent === 'Interlude')
+    ?.content.find(node => node.type.name === 'html_anchor');
+  expect(bookmark?.attrs.id).toBeTruthy();
+  expect(link?.marks.find(mark => mark.type.name === 'link')?.attrs.href).toBe('#' + bookmark?.attrs.id);
 });
 
 it('validates custom project paper in the preview and Word units', () => {
