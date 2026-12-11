@@ -583,7 +583,7 @@ test('previews the imported and edited EPUB with packaged styling and downloads 
   }
   await page.getByRole('combobox', { name: 'Edition', exact: true }).selectOption('imported');
   await check('center');
-  await page.getByRole('combobox', { name: 'Reading file', exact: true }).selectOption(secondChapter);
+  await page.getByRole('combobox', { name: 'Reading file', exact: true }).selectOption({ label: '2. method.xhtml' });
   await expect(frame.getByRole('heading', { name: 'Sampling method', exact: true })).toBeVisible();
   const originalDownload = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download this EPUB', exact: true }).click();
@@ -592,6 +592,50 @@ test('previews the imported and edited EPUB with packaged styling and downloads 
   expect(await readFile(untouched)).toEqual(Buffer.from(original));
   expect(externalRequests).toBe(0);
 });
+
+for (const modern of [true, false]) {
+  test(`navigates authored ${modern ? 'EPUB 3' : 'EPUB 2'} contents in the original layout preview`, async ({ page }) => {
+    const { mimetype, ...files } = unzipSync(makeLegacyEPUB({ modern }));
+    const chapter = strFromU8(files[firstChapter]!);
+    files[firstChapter] = strToU8(chapter.replace('<h2 id="readings">',
+      '<p style="margin-bottom:1300px">The next part starts farther down the page.</p><h2 id="readings">'));
+    if (modern) {
+      files['OEBPS/nav.xhtml'] = strToU8(strFromU8(files['OEBPS/nav.xhtml']!).replace(/<nav[\s\S]*?<\/nav>/u,
+        '<nav epub:type="toc"><h1>Contents</h1><ol><li><span>Opening</span><ol>'
+        + '<li><a href="Text/observations.xhtml#readings">Readings &amp; trend</a></li></ol></li>'
+        + '<li><a href="Text/method.xhtml#pr%6Fcedure">Field procedure</a></li>'
+        + '<li><a href="https://example.org/">External reading</a></li></ol></nav>'));
+    }
+    const source = zipSync({ mimetype: [mimetype!, { level: 0 }], ...files });
+    await page.goto('book-studio.html');
+    await page.getByLabel('Open book project file').setInputFiles({
+      name: 'reading-navigation.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(source),
+    });
+    await page.getByRole('button', { name: 'EPUB preview', exact: true }).click();
+    const preview = page.frameLocator('iframe[title="Original-layout EPUB preview"]');
+    const readings = preview.getByRole('heading', { name: 'Readings and trend', exact: true });
+    const contents = page.getByRole('combobox', { name: 'Contents', exact: true });
+    if (modern) {
+      await expect(contents.getByRole('option', { name: 'Opening', exact: true })).toHaveAttribute('disabled', '');
+      await expect(contents.getByRole('option', { name: 'External reading', exact: true })).toHaveCount(0);
+    }
+    const destination = await contents.getByRole('option', { name: 'Readings & trend', exact: true }).getAttribute('value');
+    await expect(readings).not.toBeInViewport();
+    await contents.selectOption(destination!);
+    await expect(readings).toBeInViewport();
+    await expect.poll(() => readings.evaluate(node => node.ownerDocument.location.hash)).toBe('#readings');
+    await page.getByRole('combobox', { name: 'Edition', exact: true }).selectOption('imported');
+    await expect(readings).toBeInViewport();
+    await contents.selectOption({ label: 'Field procedure' });
+    const method = preview.getByRole('heading', { name: 'Sampling method', exact: true });
+    await expect(method).toBeInViewport();
+    await expect.poll(() => method.evaluate(node => decodeURIComponent(node.ownerDocument.location.hash))).toBe('#procedure');
+    await contents.selectOption(destination!);
+    await expect(readings).toBeInViewport();
+    await contents.selectOption('');
+    await expect(preview.getByRole('heading', { name: 'Creek discharge observations', exact: true })).toBeInViewport();
+  });
+}
 
 test('realigns one imported quote in the original EPUB without changing its stylesheet', async ({ page, context, browserName }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });

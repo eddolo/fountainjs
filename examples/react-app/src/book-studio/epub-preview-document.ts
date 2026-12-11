@@ -11,7 +11,7 @@ const types = new Map(Object.entries({
 const decoder = new TextDecoder('utf-8', { fatal: true });
 const cssReferences = /\/\*[\s\S]*?\*\/|@import\s+(?:url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s)]+))\s*\)|"([^"]*)"|'([^']*)')|\burl\(\s*(?:"([^"]*)"|'([^']*)'|([^\s)]+))\s*\)|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'/giu;
 
-function assetAddress(base: string, reference: string) {
+export function epubPreviewAddress(base: string, reference: string) {
   if (!reference.trim() || /^(?:[\w+.-]+:|[/\\]{2})/u.test(reference.trim())) return;
   try {
     const url = new URL(reference, origin + '/' + base.split('/').map(encodeURIComponent).join('/'));
@@ -37,7 +37,7 @@ export function epubPreviewDocument(archive: Record<string, Uint8Array>, chapter
     return value;
   };
   const asset = (base: string, reference: string, imageOnly = false) => {
-    const address = assetAddress(base, reference);
+    const address = epubPreviewAddress(base, reference);
     if (!address || !Object.hasOwn(archive, address.path)) return;
     const type = types.get(address.path.split('.').at(-1)!.toLowerCase());
     if (!type || imageOnly && !type.startsWith('image/')) return;
@@ -50,7 +50,7 @@ export function epubPreviewDocument(archive: Record<string, Uint8Array>, chapter
     return include(url + address.hash);
   };
   const stylesheet = (base: string, reference: string, imports: readonly string[]) => {
-    const address = assetAddress(base, reference);
+    const address = epubPreviewAddress(base, reference);
     if (!address || !/\.css$/iu.test(address.path) || !Object.hasOwn(archive, address.path)
       || imports.length >= 8 || imports.includes(address.path)) return;
     return css(decoder.decode(archive[address.path]), address.path, [...imports, address.path]);

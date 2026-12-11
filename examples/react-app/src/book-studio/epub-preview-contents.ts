@@ -1,0 +1,52 @@
+import { parse } from 'parse5';
+import { readNCXContents, readSourceContents } from '../../../../src/epub/contents';
+import { MAX_CHAPTER_BYTES, OPF } from '../../../../src/epub/profile';
+import { parseDOCXXML } from '../../../../src/docx/xml-parser';
+import { epubPreviewAddress } from './epub-preview-document';
+
+interface PreviewContentsEntry {
+  label: string;
+  depth: number;
+  destination?: { index: number; hash: string };
+}
+
+const decoder = new TextDecoder('utf-8', { fatal: true });
+
+function readNav(source: string) {
+  const root = parse(source, { scriptingEnabled: false }).childNodes.find(node => 'tagName' in node && node.tagName === 'html');
+  const body = root && 'tagName' in root && root.childNodes.find(node => 'tagName' in node && node.tagName === 'body');
+  return body && 'tagName' in body ? readSourceContents(body) : undefined;
+}
+
+export function epubPreviewContents(archive: Record<string, Uint8Array>, packagePath: string, chapters: readonly string[]) {
+  try {
+    const xml = new DOMParser().parseFromString(decoder.decode(archive[packagePath]), 'application/xml');
+    const spine = xml.getElementsByTagNameNS(OPF, 'spine')[0];
+    const items = Array.from(xml.getElementsByTagNameNS(OPF, 'item'));
+    const nav = items.find(item => item.getAttribute('media-type') === 'application/xhtml+xml'
+      && item.getAttribute('properties')?.split(/\s+/u).includes('nav'));
+    const ncx = nav ? undefined : items.find(item => item.getAttribute('media-type') === 'application/x-dtbncx+xml'
+      && item.getAttribute('id') === spine?.getAttribute('toc'));
+    const href = (nav ?? ncx)?.getAttribute('href');
+    const section = href ? epubPreviewAddress(packagePath, href)?.path : undefined;
+    if (!section || !Object.hasOwn(archive, section) || archive[section].byteLength > MAX_CHAPTER_BYTES) return [];
+    const text = decoder.decode(archive[section]);
+    // The bounded XML parser does not resolve the legacy NCX external DTD.
+    const contents = nav ? readNav(text) : readNCXContents(parseDOCXXML(text, { maxXmlDepth: 64, maxXmlNodes: 10_000 }));
+    const entries: PreviewContentsEntry[] = [];
+    const visit = (items: NonNullable<typeof contents>['entries'], depth: number) => {
+      for (const { label, href, children } of items) {
+        const target = href && epubPreviewAddress(section, href);
+        const index = target ? chapters.indexOf(target.path) : -1;
+        const destination = target && index !== -1 ? { index, hash: target.hash } : undefined;
+        if (destination || children.length) entries.push({ label, depth, destination });
+        visit(children, depth + 1);
+      }
+    };
+    if (contents) visit(contents.entries, 0);
+    return entries.some(entry => entry.destination) ? entries : [];
+  } catch {
+    // The reading-file menu remains available for malformed optional contents.
+    return [];
+  }
+}

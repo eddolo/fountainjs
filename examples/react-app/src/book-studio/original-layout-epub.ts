@@ -755,9 +755,10 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   };
   const bytes = originalEPUBBytes(original);
   const source = await read(bytes);
-  if (useImportedSource) return { bytes, chapters: source.chapters };
+  const { chapters: readingOrder, packagePath } = source;
+  if (useImportedSource) return { bytes, chapters: readingOrder, packagePath };
   const current = snapshot(book);
-  if (same(source.state, current)) return { bytes, chapters: source.chapters };
+  if (same(source.state, current)) return { bytes, chapters: readingOrder, packagePath };
   const detailEdits = new Map<EPUBBookDetail, string>();
   for (const name of Object.keys(current.details) as EPUBBookDetail[]) {
     const value = current.details[name];
@@ -805,7 +806,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   if (rebuilt.length > maxEPUBBytes || !same((await read(rebuilt)).state, current)) {
     throw Error('The edited EPUB did not reproduce the current manuscript when reopened.');
   }
-  return { bytes: rebuilt, chapters: source.chapters };
+  return { bytes: rebuilt, chapters: readingOrder, packagePath };
 }
 
 export async function exportOriginalLayoutEPUB(book: Book): Promise<Uint8Array<ArrayBuffer>> {
