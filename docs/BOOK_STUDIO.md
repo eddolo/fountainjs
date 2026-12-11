@@ -41,7 +41,7 @@ Drop files on **Drop or open manuscripts or PDFs**, or click it to choose one or
 
 The Library loads the latest saved copy when you open a manuscript that is closed. If the last manuscript cannot be read, Studio resumes the newest readable draft and keeps the unreadable entry in the Library. You can continue saving and open your other manuscripts.
 
-Reloading Book Studio in the same browser tab restores the manuscript tabs in order and resumes the last chapter you had open. Other manuscripts load from local storage when you select their tabs. Close a manuscript tab to remove it from this workspace while keeping it in the Library. Undo history starts fresh after a page reload.
+Reloading Book Studio in the same browser tab restores the manuscript tabs in order and resumes the last chapter you had open. Other manuscripts load from local storage when you select their tabs. Close a saved manuscript tab to remove it from this workspace while keeping it in the Library. Keyboard focus moves to the next active manuscript tab or to **Library** when only one manuscript remains. If a close is waiting for another manuscript to load and the current draft has unsaved edits, the draft stays open so you can finish saving. Undo history starts fresh after a page reload.
 
 **Import notes** keeps EPUB and Word conversion messages with each source filename, including Word chapters added to an existing manuscript. The notes stay available in the Library and saved `.fbook` files after reopening. Reader previews and published files leave them in the author’s project.
 

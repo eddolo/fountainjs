@@ -51,6 +51,13 @@ wrappers and entity spelling intact. In the supplied production EPUB, a
 centered epigraph retained its alignment and explicit line breaks after
 editing across styled spans and intervening whitespace. Only the epigraph's
 reading file changed in the archive.
+
+Book Studio returns keyboard focus to the active manuscript after closing a
+tab or encountering an unavailable saved tab. A close waiting on a stored
+neighbor keeps the active draft open if an edit develops a save conflict.
+The browser regression opens a second local instance, creates a newer revision,
+and verifies that the author's unsaved edit remains available to save as a copy.
+[Book Studio draft recovery](BOOK_STUDIO.md#manuscripts-and-backups).
 [Book Studio EPUB workflow](BOOK_STUDIO.md#manuscripts-and-backups).
 
 ## Current programme status — 2026-12-10

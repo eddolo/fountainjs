@@ -97,6 +97,11 @@ for (const width of [1280, 390]) {
     await expect(title).toHaveValue('Introduction');
     await expect(text).toHaveText('The original draft remains open.');
     await expect(selected).toBeFocused();
+    await selected.press('Enter');
+    const bookTitle = page.getByLabel('Book title', { exact: true });
+    await bookTitle.fill('Field guide revised');
+    await expect(selected).toHaveText('Field guide revised');
+    await expect(bookTitle).toBeFocused();
   });
 }
 
@@ -1811,11 +1816,13 @@ test('restores manuscript tabs and their chapters on reload without loading inac
   expect(await draftReads()).toContain(appendixId);
   await page.reload();
   await expect(appendixTab).toHaveAttribute('aria-current', 'page');
-  await page.getByRole('button', { name: 'Close tab', exact: true }).click();
+  await page.getByRole('button', { name: 'Close tab', exact: true }).press('Enter');
   await expect(tabs).toBeHidden();
+  await expect(libraryButton).toBeFocused();
   await expect(title).toHaveValue('Field manual');
   await expect(chapter).toHaveValue('Methods');
   await expect(text).toHaveText('Calibrate the gauge before sampling.');
+  if (info.project.name === 'chromium') await page.locator('.app-head').screenshot({ path: info.outputPath('library-focus-after-close.png') });
 
   await page.reload();
   await expect(title).toHaveValue('Field manual');
@@ -1823,6 +1830,88 @@ test('restores manuscript tabs and their chapters on reload without loading inac
   await libraryButton.click();
   await library.getByRole('button', { name: /^Appendix draft/u }).click();
   await expect(text).toHaveText('Include the field measurements here.');
+
+  await page.evaluate(() => {
+    const remembered = JSON.parse(sessionStorage.getItem('book-studio-workspace')!);
+    remembered.tabs.push({ id: 'missing-draft', title: 'Missing draft' });
+    sessionStorage.setItem('book-studio-workspace', JSON.stringify(remembered));
+  });
+  await page.reload();
+  await tabs.getByRole('button', { name: 'Missing draft', exact: true }).press('Enter');
+  const reopen = page.getByRole('status').filter({ hasText: 'Could not reopen “Missing draft”' });
+  await expect(reopen).toBeVisible();
+  await expect(appendixTab).toBeFocused();
+  await reopen.getByRole('button', { name: 'Dismiss reopening message' }).press('Enter');
+  await expect(reopen).toBeHidden();
+  await expect(appendixTab).toBeFocused();
+  await expect(text).toHaveText('Include the field measurements here.');
+});
+
+test('keeps unsaved edits when closing a manuscript waits for a restored tab', async ({ page, context }) => {
+  const title = page.getByLabel('Book title', { exact: true });
+  const manuscript = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const saved = () => expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.goto('book-studio.html');
+  await title.fill('Field manual');
+  await manuscript.fill('Start by calibrating the gauge.');
+  await saved();
+  const firstId = await page.evaluate(() => localStorage.getItem('book-studio-current')!);
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await page.getByRole('button', { name: 'New manuscript', exact: true }).click();
+  await title.fill('Appendix draft');
+  await manuscript.fill('The original appendix.');
+  await saved();
+  await page.reload();
+  await expect(title).toHaveValue('Appendix draft');
+
+  const peer = await context.newPage();
+  try {
+    await peer.goto('book-studio.html');
+    await expect(peer.getByLabel('Book title', { exact: true })).toHaveValue('Appendix draft');
+    await peer.getByRole('textbox', { name: 'Manuscript text', exact: true }).fill('A newer saved revision.');
+    await expect(peer.locator('.save-state')).toHaveText('Saved locally');
+  } finally {
+    await peer.close();
+  }
+
+  // Delay delivery of the neighbor's IndexedDB read after its transaction has
+  // finished, allowing the active manuscript's own save attempt to proceed.
+  await page.evaluate(id => {
+    const get = IDBObjectStore.prototype.get;
+    const setSuccess = Object.getOwnPropertyDescriptor(IDBRequest.prototype, 'onsuccess')!.set!;
+    IDBObjectStore.prototype.get = function (key) {
+      const request = get.call(this, key);
+      if (this.name === 'books' && key === id && this.transaction.mode === 'readonly') {
+        IDBObjectStore.prototype.get = get;
+        Object.defineProperty(request, 'onsuccess', { set(handler: (event: Event) => void) {
+          setSuccess.call(request, (event: Event) => {
+            Object.assign(window, { releaseNeighborRead: () => handler.call(request, event) });
+          });
+        } });
+      }
+      return request;
+    };
+  }, firstId);
+  const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
+  await page.getByRole('button', { name: 'Close tab', exact: true }).press('Enter');
+  await expect(page.getByRole('status').filter({ hasText: 'Opening “Field manual”' })).toBeVisible();
+  await manuscript.fill('An unsaved edit in my appendix.');
+  const copy = page.getByRole('button', { name: 'Save as local copy', exact: true });
+  await expect(copy).toBeVisible();
+  await page.evaluate(() => {
+    const release = (window as Window & { releaseNeighborRead?: () => void }).releaseNeighborRead;
+    if (!release) throw Error('The delayed manuscript read never completed.');
+    release();
+  });
+  await expect(page.getByRole('status').filter({ hasText: 'Opening “Field manual”' })).toBeHidden();
+  await expect(tabs.getByRole('button', { name: 'Appendix draft', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(manuscript).toHaveText('An unsaved edit in my appendix.');
+  await expect(manuscript).toBeFocused();
+  await copy.click();
+  await saved();
+  await expect(manuscript).toHaveText('An unsaved edit in my appendix.');
+  await tabs.getByRole('button', { name: 'Field manual', exact: true }).press('Enter');
+  await expect(manuscript).toHaveText('Start by calibrating the gauge.');
 });
 
 test('carry the cover from authoring through project and EPUB reopening', async ({ page }, info) => {

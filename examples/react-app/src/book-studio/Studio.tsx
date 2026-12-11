@@ -39,6 +39,7 @@ const BookPageLayout = lazy(() => import('./BookPageLayout').then(module => ({ d
 const OriginalEPUBPreview = lazy(() => import('./OriginalEPUBPreview').then(module => ({ default: module.OriginalEPUBPreview })));
 type SessionData = { db: IDBDatabase | null; draft: Draft; error?: string };
 type ManuscriptTab = { key: string; id: string; session?: SessionData; title: string };
+type TabActivation = { trigger?: HTMLButtonElement; canActivate?: () => boolean };
 type RememberedWorkspace = { active: string; tabs: Pick<ManuscriptTab, 'id' | 'title'>[] };
 type SaveStatus = 'saving' | 'saved' | 'conflict' | 'failed';
 type WriterJump = { section: string } & ({ bookmark: string } | { footnote: string; referenceIndex?: number });
@@ -109,6 +110,9 @@ export function Studio() {
   const [importErrors, setImportErrors] = useState<string[]>([]);
   const [pdfs, setPDFs] = useState<{ id: string; file: File }[]>([]);
   const activeManuscript = tabs.find(tab => tab.id === active);
+  const focusActiveManuscript = useCallback(() => {
+    (activeTab.current ?? outlet.current?.querySelector<HTMLButtonElement>('[data-manuscript-library]'))?.focus();
+  }, []);
   const stage = useCallback((session: SessionData) => {
     const { id, title } = session.draft.book;
     const tab = { key: crypto.randomUUID(), id, session, title };
@@ -119,18 +123,18 @@ export function Studio() {
     const id = stage(session);
     restoringTab.current = null;
     setTabStatus(undefined);
-    if (focusTab) requestedTabFocus.current = id;
+    if (focusTab && id !== active) requestedTabFocus.current = id;
     activate(id);
-  }, [stage]);
-  const activateOpenManuscript = (id: string, afterOpen?: () => void) => {
+  }, [active, stage]);
+  const activateOpenManuscript = (id: string, { trigger, canActivate }: TabActivation = {}) => {
     const tab = tabs.find(item => item.id === id);
     if (!tab) return false;
     const activateTab = () => {
       restoringTab.current = null;
       setTabStatus(undefined);
-      requestedTabFocus.current = id;
+      if (canActivate && !canActivate()) return;
+      if (id !== active) requestedTabFocus.current = id;
       activate(id);
-      afterOpen?.();
     };
     if (tab.session) {
       activateTab();
@@ -151,6 +155,9 @@ export function Studio() {
     }).catch(error => {
       if (restoringTab.current !== request) return;
       restoringTab.current = null;
+      if (document.activeElement === trigger || document.activeElement === document.body) {
+        requestedTabFocus.current = active;
+      }
       setTabs(items => items.filter(item => item.key !== tab.key));
       setTabStatus({ title: tab.title, error: errorText(error) });
     });
@@ -212,8 +219,8 @@ export function Studio() {
   useLayoutEffect(() => {
     if (!active || active !== requestedTabFocus.current) return;
     requestedTabFocus.current = '';
-    activeTab.current?.focus();
-  }, [active]);
+    focusActiveManuscript();
+  }, [active, tabs, focusActiveManuscript]);
   useEffect(() => {
     const workspace = rememberedWorkspace();
     void resume(workspace?.active).then(session => {
@@ -282,20 +289,27 @@ export function Studio() {
     {tabs.length > 1 && <nav className="manuscript-tabs" aria-label="Open manuscripts">
       {tabs.map(({ key, id, title }) => <button key={key} ref={id === active ? activeTab : undefined}
         aria-current={id === active ? 'page' : undefined}
-        onClick={() => activateOpenManuscript(id)}>{title || 'Untitled manuscript'}</button>)}
+        onClick={event => activateOpenManuscript(id, { trigger: event.currentTarget })}>{title || 'Untitled manuscript'}</button>)}
     </nav>}
     {tabStatus && <div role="status" className="notice">
       {tabStatus.error ? 'Could not reopen “' + tabStatus.title + '”. ' + tabStatus.error : 'Opening “' + tabStatus.title + '”…'}
-      {tabStatus.error && <button aria-label="Dismiss reopening message" onClick={() => setTabStatus(undefined)}>×</button>}
+      {tabStatus.error && <button aria-label="Dismiss reopening message" onClick={() => {
+        setTabStatus(undefined);
+        focusActiveManuscript();
+      }}>×</button>}
     </div>}
     {!tabs.length && <p>Opening your manuscript…</p>}
     <div ref={outlet} />
     {tabs.map(({ key, id, session }, i) => session && <ManuscriptPane key={key} active={id === active} outlet={outlet}>
       <Workspace session={session} open={open} updateTab={updateTab} importFeedback={importFeedback}
         activateOpenManuscript={activateOpenManuscript}
-        chooseFiles={() => importPicker.current?.click()} dropFiles={openFiles} close={tabs.length > 1 ? () => {
-        activateOpenManuscript(tabs[i > 0 ? i - 1 : 1].id,
-          () => setTabs(current => current.filter(tab => tab.key !== key)));
+        chooseFiles={() => importPicker.current?.click()} dropFiles={openFiles} close={tabs.length > 1 ? (trigger, canClose) => {
+        activateOpenManuscript(tabs[i > 0 ? i - 1 : 1].id, { trigger, canActivate: () => {
+          // A lazily restored neighbor can finish after editing has resumed.
+          if (!canClose()) return false;
+          setTabs(current => current.filter(tab => tab.key !== key));
+          return true;
+        } });
       } : undefined} />
     </ManuscriptPane>)}
   </div>;
@@ -315,7 +329,8 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   session: SessionData; open: (s: SessionData, focusTab?: boolean) => void;
   activateOpenManuscript: (id: string) => boolean;
   chooseFiles: () => void; dropFiles: (files: File[]) => void; importFeedback: React.ReactNode;
-  updateTab: (id: string, book: Book) => void; close?: () => void;
+  updateTab: (id: string, book: Book) => void;
+  close?: (trigger: HTMLButtonElement, canClose: () => boolean) => void;
 }) {
   const [book, setBook] = useState(session.draft.book);
   const current = useRef(book);
@@ -596,8 +611,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       return;
     }
     if (activateOpenManuscript(id)) {
-      libraryRead.current = null;
-      setLibrary(null);
+      closeLibrary();
       return;
     }
     if (!session.db) return;
@@ -695,13 +709,14 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
           <span role="status" className="save-state" data-error={status === 'conflict' || status === 'failed'}>
             {status === 'saved' ? 'Saved locally' : status === 'saving' ? 'Saving…' : 'Local save failed'}
           </span>
-          <button ref={libraryTrigger} aria-expanded={!!library} aria-controls={library ? libraryId : undefined}
+          <button ref={libraryTrigger} data-manuscript-library aria-expanded={!!library} aria-controls={library ? libraryId : undefined}
             onClick={listing}>Library</button>
           <a href="./pdf-workspace.html" target="_blank" rel="noopener">Open PDF</a>
           <button onClick={saveProject}>Save project file</button>
           {book.originalEPUB && <button onClick={() => downloadOriginalEPUB(book.originalEPUB!)}>Download original EPUB</button>}
           {status === 'conflict' && <button onClick={saveLocalCopy}>Save as local copy</button>}
-          {close && <button disabled={status !== 'saved'} onClick={close}>Close tab</button>}
+          {close && <button disabled={status !== 'saved'}
+            onClick={event => close(event.currentTarget, () => !dirty.current)}>Close tab</button>}
         </div>
       </header>
       {importFeedback}
