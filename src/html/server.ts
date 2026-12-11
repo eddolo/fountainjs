@@ -24,7 +24,7 @@ import { readExplicitEmphasis, readExplicitQuoteAppearance } from '../core/expli
 import { readParagraphLayout } from '../core/paragraph-layout';
 import { readTextAlignmentAttributes, readTextDirection, readContainerDirection, readSharedDirectionSource } from '../core/text-direction';
 import { projectHTMLTable } from '../core/importers/html-table';
-import { htmlOrderedListStart } from '../core/importers/html-list';
+import { htmlOrderedListStart, htmlTaskChecked, isHTMLTaskList } from '../core/importers/html-list';
 import { preformattedContent } from '../core/importers/html-preformatted';
 import { importDefinitionList } from '../core/importers/html-definition-list';
 import { readHTMLDocumentPageSettings } from '../core/importers/html-page-settings';
@@ -1028,20 +1028,19 @@ function projectBlock(element: SourceElement, schema: Schema, context: ImportCon
   }
   if (tag === 'hr') return [schema.node('horizontal_rule')];
   if (tag === 'ul' || tag === 'ol') {
-    const isTask = element.getAttribute('data-type') === 'task-list';
+    const taskType = tag === 'ol' || schema.nodes.task_list ? schema.nodes.task_item : undefined;
+    const isTask = Boolean(taskType && isHTMLTaskList(element));
     const items = element.children.filter((child) => child.tagName === 'li').map((item) => {
-      const task = item.getAttribute('data-type') === 'task-item' || isTask && item.getAttribute('data-type') !== 'list-item';
+      const checked = taskType && htmlTaskChecked(item, isTask, taskType);
+      const task = checked !== undefined;
       const itemType = task ? 'task_item' : 'list_item';
       return schema.node(
         itemType,
-        { ...readContainerDirection(item, schema), ...(!task && schema.nodes[itemType]?.spec.attrs?.layout ? readListLayout(item) : {}), ...(task ? {
-          checked: item.getAttribute('data-checked') === 'inapplicable' ? 'inapplicable' : item.getAttribute('data-checked') === 'true'
-            || item.querySelector('input')?.hasAttribute('checked') === true,
-        } : {}) },
+        { ...readContainerDirection(item, schema), ...(!task && schema.nodes[itemType]?.spec.attrs?.layout ? readListLayout(item) : {}), ...(task ? { checked } : {}) },
         listItemContent(item, schema, context),
       );
     });
-    const listType = tag === 'ol' ? 'ordered_list' : isTask ? 'task_list' : 'bullet_list';
+    const listType = tag === 'ol' ? 'ordered_list' : isTask || items.some(item => item.type.name === 'task_item') ? 'task_list' : 'bullet_list';
     const start = htmlOrderedListStart(element.getAttribute('start'));
     if (tag === 'ol' && (start < 0 || element.hasAttribute('reversed')
       || (element.hasAttribute('type') && element.getAttribute('type') !== '1')

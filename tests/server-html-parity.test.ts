@@ -244,6 +244,39 @@ describe('structured table-cell HTML fidelity', () => {
 });
 
 describe('browser and server HTML semantic parity', () => {
+  it.each([
+    ['<ul><li><input type="checkbox" disabled>Review the release',
+      '</li><li>Plain note</li></ul>'],
+    ['<ul data-type="taskList"><li data-type="taskItem" data-checked="false"><label><input type="checkbox" checked><span></span></label><p>Review the release</p>',
+      '</li><li data-type="list-item">Plain note</li></ul>'],
+    ['<ul data-type="task-list"><li data-type="task-item"><p>Review the release</p>',
+      '</li><li data-type="list-item">Plain note</li></ul>'],
+  ])('imports owned checkboxes from external HTML (%s)', (open, close) => {
+    const html = open + '<ol start="4"><li><p><input type="CHECKBOX" disabled checked>Read the notes</p></li>'
+      + '<li><input type="checkbox">Embedded form control</li></ol>' + close;
+    let result;
+    for (const importer of [HTMLImporter, ServerHTMLImporter]) {
+      const document = importer.parse(html, schema);
+      const list = document.child(0);
+      const parent = list.child(0);
+      expect(list.type.name).toBe('task_list');
+      expect(parent.type.name).toBe('task_item');
+      expect(parent.attrs.checked).toBe(false);
+      expect(parent.child(0).textContent.trim()).toBe('Review the release');
+      const nested = parent.child(1);
+      expect(nested.type.name).toBe('ordered_list');
+      expect(nested.attrs.start).toBe(4);
+      expect(nested.child(0).type.name).toBe('task_item');
+      expect(nested.child(0).attrs.checked).toBe(true);
+      expect(nested.child(1).type.name).toBe('list_item');
+      expect(list.child(1).type.name).toBe('list_item');
+      const exported = HTMLExporter.export(document, { document: false });
+      expect(importer.parse(exported, schema).toJSON()).toEqual(document.toJSON());
+      if (result) expect(document.toJSON()).toEqual(result);
+      result = document.toJSON();
+    }
+  });
+
   it.each(['strong', 'em', 'strike', 'code', 'underline', 'subscript', 'superscript', 'highlight'])('preserves empty %s formatting across HTML and Markdown', name => {
     const document = schema.node('doc', {}, [schema.node('paragraph', {}, [schema.text('', [schema.marks[name].create()])])]);
     const html = HTMLExporter.export(document, { document: false });

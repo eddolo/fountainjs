@@ -57,3 +57,74 @@ test('edits, copies and reopens mixed bullets and numbered tasks through the pub
     nestedBulletUnstruck: true, nativeSplitJoin: true, checkboxUndo: true,
     systemClipboardExternalPaste: true, sameEditorStructuredPaste: true }, null, 2) + '\n');
 });
+
+test('pastes external rendered checklists with independent states', async ({ page, context, browserName }, info) => {
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles({
+    name: 'release-draft.md', mimeType: 'text/markdown', buffer: Buffer.from('Replace this draft.'),
+  });
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: release-draft.md', exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  await expect(editor.getByText('Replace this draft.', { exact: true })).toBeVisible();
+
+  const html = `<div contenteditable="true" role="textbox" aria-label="External checklist">
+      <ul>
+        <li><input type="checkbox" disabled> Review the release
+          <ol start="4"><li><p><input type="checkbox" disabled checked> Review the notes</p></li><li>Read the context</li></ol>
+        </li>
+        <li>Plain list item</li>
+      </ul>
+      <ul data-type="taskList"><li data-type="taskItem" data-checked="true">
+        <label><input type="checkbox" checked><span></span></label><div><p>Resubmit the draft</p></div>
+      </li></ul>
+    </div>`;
+  if (browserName === 'webkit' && process.platform === 'win32') {
+    // The bundled WebKit harness on Windows can deliver an empty native
+    // clipboard item. Exercise its HTML paste handler with the same payload.
+    await editor.focus();
+    await page.keyboard.press('ControlOrMeta+a');
+    await editor.evaluate((element, html) => {
+      const clipboard = new DataTransfer();
+      clipboard.setData('text/html', html);
+      element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: clipboard }));
+    }, html);
+  } else {
+    const external = await context.newPage();
+    try {
+      await external.setContent(html);
+      await external.getByRole('textbox', { name: 'External checklist' }).focus();
+      await external.keyboard.press('ControlOrMeta+a');
+      await external.keyboard.press('ControlOrMeta+c');
+      await page.bringToFront();
+      await editor.focus();
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.press('ControlOrMeta+v');
+    } finally {
+      await external.close();
+    }
+  }
+
+  const parent = editor.getByRole('checkbox', { name: 'Review the release', exact: true });
+  const nested = editor.getByRole('checkbox', { name: 'Review the notes', exact: true });
+  const tiptap = editor.getByRole('checkbox', { name: 'Resubmit the draft', exact: true });
+  await expect(parent).not.toBeChecked();
+  await expect(nested).toBeChecked();
+  await expect(tiptap).toBeChecked();
+  await expect(editor.getByRole('checkbox')).toHaveCount(3);
+  await expect(nested.locator('xpath=ancestor::ol[1]')).toHaveAttribute('start', '4');
+  await expect(editor.getByText('Plain list item', { exact: true })).toBeVisible();
+  await parent.check();
+  await expect(parent).toBeChecked();
+  await expect(nested).toBeChecked();
+  await editor.screenshot({ path: info.outputPath('external-checklist-after-paste.png') });
+
+  await workspace.getByRole('combobox', { name: 'Export format', exact: true }).selectOption('markdown');
+  const pending = page.waitForEvent('download');
+  await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+  const output = info.outputPath('external-checklist.md');
+  await (await pending).saveAs(output);
+  const saved = await readFile(output, 'utf8');
+  expect(saved).toMatch(/- \[x\].*Review the release/u);
+  expect(saved).toMatch(/4[.)] \[x\].*Review the notes/u);
+  expect(saved).toMatch(/[-+*] \[x\].*Resubmit the draft/u);
+});

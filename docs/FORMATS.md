@@ -104,6 +104,17 @@ when a host resets global anchor styles. Set `--fountain-link-color` on the
 editor or its container to customize their colour; attachments and navigation
 controls are not targeted by this rule.
 
+Browser paste and server HTML import can read rendered GFM checkboxes and
+Tiptap task items. An item's declared state takes precedence over its own
+checkbox markup. A checkbox in a nested list belongs to that nested item.
+Mixed bullets and tasks stay together, and numbered lists keep their start
+value. Editable checkboxes require task nodes in the receiving schema.
+Chromium and Firefox verified native checklist copy and paste. The local
+WebKit run verified the paste handler with an explicit HTML payload because
+native copy delivered no HTML in that harness.
+[GFM task-list rendering](https://github.github.com/gfm/#task-list-items-extension-) ·
+[Tiptap task item HTML](https://github.com/ueberdosis/tiptap/blob/main/packages/extension-list/src/task-item/task-item.ts).
+
 ## Markdown
 
 The Markdown boundary supports headings, paragraphs, recursive blockquotes,
