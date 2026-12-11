@@ -37,6 +37,8 @@ const OriginalEPUBPreview = lazy(() => import('./OriginalEPUBPreview').then(modu
 type SessionData = { db: IDBDatabase | null; draft: Draft; error?: string; notes?: string[] };
 type ManuscriptTab = { key: string; id: string; session: SessionData; title: string };
 type SaveStatus = 'saving' | 'saved' | 'conflict' | 'failed';
+const manuscriptExtensions = new Set(manuscriptFiles.split(','));
+const isManuscript = (name: string) => manuscriptExtensions.has('.' + name.split('.').pop()?.toLowerCase());
 const fresh = (book = newBook()): Draft => ({ book, revision: 0, updated: Date.now() });
 async function resume(): Promise<SessionData> {
   try {
@@ -60,13 +62,74 @@ export function Studio() {
   const outlet = useRef<HTMLDivElement>(null);
   const activeTab = useRef<HTMLButtonElement>(null);
   const requestedTabFocus = useRef('');
-  const open = useCallback((session: SessionData, focusTab = false) => {
+  const importPicker = useRef<HTMLInputElement>(null);
+  const intake = useRef<{ controller: AbortController; files: File[] } | null>(null);
+  const [opening, setOpening] = useState<{ name: string; position: number; count: number }>();
+  const [importErrors, setImportErrors] = useState<string[]>([]);
+  const [pdfs, setPDFs] = useState<{ id: string; file: File }[]>([]);
+  const activeManuscript = tabs.find(tab => tab.id === active);
+  const stage = useCallback((session: SessionData) => {
     const { id, title } = session.draft.book;
-    if (focusTab) requestedTabFocus.current = id;
     const tab = { key: crypto.randomUUID(), id, session, title };
     setTabs(current => current.some(item => item.id === id) ? current : [...current, tab]);
-    activate(id);
+    return id;
   }, []);
+  const open = useCallback((session: SessionData, focusTab = false) => {
+    const id = stage(session);
+    if (focusTab) requestedTabFocus.current = id;
+    activate(id);
+  }, [stage]);
+  const openFiles = async (files: File[]) => {
+    if (!activeManuscript || !files.length) return;
+    if (intake.current && !intake.current.controller.signal.aborted) {
+      const pending = intake.current.files;
+      pending.push(...files);
+      setOpening(recent => recent && { ...recent, count: pending.length });
+      return;
+    }
+    const controller = new AbortController();
+    const job = { controller, files };
+    intake.current = job;
+    const { signal } = controller;
+    const { id: origin, session: { db } } = activeManuscript;
+    let firstImported: string | undefined;
+    let stagedPDF = false;
+    setImportErrors([]);
+    const report = (name: string, problem: string) => setImportErrors(previous =>
+      [...previous, 'Could not open ' + name + '. ' + problem]);
+    try {
+      for (const [position, file] of job.files.entries()) {
+        if (signal.aborted) break;
+        if (isPDFName(file.name)) {
+          if (file.size > pdfFileLimit) report(file.name, pdfFileLimitMessage);
+          else {
+            const item = { id: crypto.randomUUID(), file };
+            const startsSelection = !stagedPDF;
+            setPDFs(previous => startsSelection ? [item] : [...previous, item]);
+            stagedPDF = true;
+          }
+          continue;
+        }
+        setOpening({ name: file.name, position: position + 1, count: job.files.length });
+        try {
+          const { book, notes } = await importManuscript(file, signal);
+          signal.throwIfAborted();
+          const id = stage({ db, draft: fresh(book), notes });
+          firstImported ??= id;
+        } catch (error) {
+          if (!signal.aborted) report(file.name, errorText(error));
+        }
+      }
+    } finally {
+      if (intake.current === job) {
+        intake.current = null;
+        setOpening(undefined);
+        const imported = firstImported;
+        if (imported && !signal.aborted) activate(current => current === origin ? imported : current);
+      }
+    }
+  };
+  useEffect(() => () => intake.current?.controller.abort(), []);
   useLayoutEffect(() => {
     if (!active || active !== requestedTabFocus.current) return;
     requestedTabFocus.current = '';
@@ -82,7 +145,45 @@ export function Studio() {
     setTabs(current => current.map(tab => tab.id === previousId ? { ...tab, id, title } : tab));
     if (id !== previousId) activate(current => current === previousId ? id : current);
   }, []);
-  return <>
+  const importFeedback = <>
+    {opening && <div className="notice">
+      <span role="status">Opening {opening.name}{opening.count > 1 ? ` (${opening.position} of ${opening.count})` : ''}…</span>{' '}
+      <button onClick={() => {
+        intake.current?.controller.abort();
+        setOpening(undefined);
+        outlet.current?.querySelector<HTMLButtonElement>('.manuscript-drop')?.focus({ preventScroll: true });
+      }}>Cancel opening</button>
+    </div>}
+    {!!pdfs.length && <div className={pdfs.length === 1 ? 'pdf-intake' : undefined}>{pdfs.map(({ id, file }) => <div className="notice pdf-selection" key={id}>
+      <span role="status">PDF selected <strong>{file.name}</strong></span>
+      <button type="button" aria-label={pdfs.length > 1 ? 'Open ' + file.name + ' in PDF Workspace' : undefined}
+        onClick={() => openPDFWorkspace(file)}>Open in PDF Workspace</button>
+      <button type="button" onClick={() => setPDFs(previous => previous.filter(item => item.id !== id))}
+        aria-label={pdfs.length > 1 ? 'Clear ' + file.name : 'Clear selected PDF'}>×</button>
+    </div>)}</div>}
+    {!!importErrors.length && <div className="notice manuscript-import-errors">
+      <div role="status"><ul>{importErrors.map((error, index) => <li key={index}>{error}</li>)}</ul></div>
+      <button onClick={() => setImportErrors([])} aria-label="Dismiss import messages">×</button>
+    </div>}
+  </>;
+  return <div onDragOver={event => {
+    if (event.dataTransfer.types.includes('Files')) event.preventDefault();
+  }} onDropCapture={event => {
+    const files = Array.from(event.dataTransfer.files);
+    if (event.target instanceof Element && event.target.closest('.manuscript-drop')) return;
+    if (!files.some(file => isPDFName(file.name) || isManuscript(file.name))) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void openFiles(files);
+  }} onDrop={event => {
+    if (event.dataTransfer.types.includes('Files')) event.preventDefault();
+  }}>
+    <input hidden type="file" multiple accept={manuscriptFiles + ',.pdf,application/pdf'}
+      ref={importPicker} aria-label="Open book project file" onChange={event => {
+        const files = Array.from(event.currentTarget.files ?? []);
+        event.currentTarget.value = '';
+        void openFiles(files);
+      }} />
     {tabs.length > 1 && <nav className="manuscript-tabs" aria-label="Open manuscripts">
       {tabs.map(({ key, id, title }) => <button key={key} ref={id === active ? activeTab : undefined}
         aria-current={id === active ? 'page' : undefined}
@@ -91,12 +192,13 @@ export function Studio() {
     {!tabs.length && <p>Opening your manuscript…</p>}
     <div ref={outlet} />
     {tabs.map(({ key, id, session }, i) => <ManuscriptPane key={key} active={id === active} outlet={outlet}>
-      <Workspace session={session} open={open} updateTab={updateTab} close={tabs.length > 1 ? () => {
+      <Workspace session={session} open={open} updateTab={updateTab} importFeedback={importFeedback}
+        chooseFiles={() => importPicker.current?.click()} dropFiles={openFiles} close={tabs.length > 1 ? () => {
         activate(tabs[i > 0 ? i - 1 : 1].id);
         setTabs(current => current.filter(tab => tab.key !== key));
       } : undefined} />
     </ManuscriptPane>)}
-  </>;
+  </div>;
 }
 // Keep inactive editors, undo stacks and pending writes alive without hidden duplicate controls.
 function ManuscriptPane({ active, outlet, children }: {
@@ -109,8 +211,9 @@ function ManuscriptPane({ active, outlet, children }: {
   }, [active, outlet, pane]);
   return createPortal(children, pane);
 }
-function Workspace({ session, open, updateTab, close }: {
+function Workspace({ session, open, updateTab, chooseFiles, dropFiles, importFeedback, close }: {
   session: SessionData; open: (s: SessionData, focusTab?: boolean) => void;
+  chooseFiles: () => void; dropFiles: (files: File[]) => void; importFeedback: React.ReactNode;
   updateTab: (id: string, book: Book) => void; close?: () => void;
 }) {
   const [book, setBook] = useState(session.draft.book);
@@ -174,11 +277,7 @@ function Workspace({ session, open, updateTab, close }: {
   const dirty = useRef(false);
   const writer = useRef<DraftWriter>(null);
   writer.current ??= new DraftWriter(session.db, session.draft.revision);
-  const input = useRef<HTMLInputElement>(null);
-  const projectRead = useRef<AbortController | null>(null);
-  const [openingFile, setOpeningFile] = useState('');
   const [dragging, setDragging] = useState(false);
-  const [selectedPDF, setSelectedPDF] = useState<File>();
   const [previewURL, setPreviewURL] = useState<string>();
   useEffect(() => {
     if (mode !== 'preview') {
@@ -291,7 +390,6 @@ function Workspace({ session, open, updateTab, close }: {
     const cache = editors.current;
     return () => {
       window.removeEventListener('beforeunload', guard);
-      projectRead.current?.abort();
       cache.forEach((e) => e.destroy());
     };
   }, []);
@@ -369,42 +467,10 @@ function Workspace({ session, open, updateTab, close }: {
     libraryTrigger.current?.focus();
   };
   const switchBook = (draft: Draft) => {
-    projectRead.current?.abort();
     if (draft.book.id === book.id) closeLibrary();
     else {
       setLibrary(null);
       open({ db: session.db, draft }, true);
-    }
-  };
-  const openFile = async (file?: File) => {
-    if (!file) return;
-    setSelectedPDF(undefined);
-    if (isPDFName(file.name)) {
-      if (file.size > pdfFileLimit) setNotice(pdfFileLimitMessage);
-      else {
-        setNotice('');
-        setSelectedPDF(file);
-      }
-      return;
-    }
-    projectRead.current?.abort();
-    const reader = new AbortController();
-    projectRead.current = reader;
-    setOpeningFile(file.name);
-    setNotice('');
-    try {
-      const { book: loaded, notes } = await importManuscript(file, reader.signal);
-      reader.signal.throwIfAborted();
-      // Opening a portable copy never replaces an existing local manuscript.
-      open({ db: session.db, draft: fresh(loaded), notes });
-      setLibrary(null);
-    } catch (e) {
-      if (!reader.signal.aborted) setNotice('Could not open ' + file.name + '. ' + errorText(e));
-    } finally {
-      if (projectRead.current === reader) {
-        projectRead.current = null;
-        setOpeningFile('');
-      }
     }
   };
   const saveProject = () => {
@@ -475,19 +541,7 @@ function Workspace({ session, open, updateTab, close }: {
         </button>
       ));
   return (
-    <div className="studio-app" onDragOver={event => {
-      if (event.dataTransfer.types.includes('Files')) event.preventDefault();
-    }} onDropCapture={event => {
-      const files = Array.from(event.dataTransfer.files);
-      if (!files.some(file => isPDFName(file.name) || manuscriptFiles.split(',').includes('.' + file.name.split('.').pop()?.toLowerCase()))) return;
-      event.preventDefault();
-      event.stopPropagation();
-      setDragging(false);
-      if (files.length === 1) void openFile(files[0]);
-      else setNotice('Drop one file at a time.');
-    }} onDrop={event => {
-      if (event.dataTransfer.types.includes('Files')) event.preventDefault();
-    }}>
+    <div className="studio-app">
       <header className="app-head">
         <a className="brand" href="./">
           <b>F</b> FountainJS
@@ -506,30 +560,8 @@ function Workspace({ session, open, updateTab, close }: {
           {status === 'conflict' && <button onClick={saveLocalCopy}>Save as local copy</button>}
           {close && <button disabled={status !== 'saved'} onClick={close}>Close tab</button>}
         </div>
-        <input
-          hidden
-          type="file"
-          accept={manuscriptFiles + ',.pdf,application/pdf'}
-          ref={input}
-          aria-label="Open book project file"
-          onChange={(e) => {
-            void openFile(e.target.files?.[0]);
-            e.target.value = '';
-          }}
-        />
       </header>
-      {openingFile && (
-        <div className="notice" role="status">
-          Opening {openingFile}… <button onClick={() => projectRead.current?.abort()}>Cancel opening</button>
-        </div>
-      )}
-      {selectedPDF && (
-        <div className="notice pdf-selection">
-          <span role="status">PDF selected <strong>{selectedPDF.name}</strong></span>
-          <button type="button" onClick={() => openPDFWorkspace(selectedPDF)}>Open in PDF Workspace</button>
-          <button type="button" onClick={() => setSelectedPDF(undefined)} aria-label="Clear selected PDF">×</button>
-        </div>
-      )}
+      {importFeedback}
       {notice && (
         <div className="notice" role="status">
           {notice}{' '}
@@ -563,7 +595,7 @@ function Workspace({ session, open, updateTab, close }: {
       <div className="workbench">
         <aside className="binder" id={'binder-' + book.id}>
           <div className="binder-inner">
-            <button className="manuscript-drop" data-dragging={dragging} onClick={() => input.current?.click()}
+            <button className="manuscript-drop" data-dragging={dragging} onClick={chooseFiles}
               onDragOver={event => {
                 if (!event.dataTransfer.types.includes('Files')) return;
                 event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; setDragging(true);
@@ -571,10 +603,9 @@ function Workspace({ session, open, updateTab, close }: {
               onDragLeave={() => setDragging(false)}
               onDrop={event => {
                 event.preventDefault(); setDragging(false);
-                if (event.dataTransfer.files.length !== 1) { setNotice('Drop one file at a time.'); return; }
-                void openFile(event.dataTransfer.files[0]);
+                dropFiles(Array.from(event.dataTransfer.files));
               }}>
-              <strong>Drop or open a manuscript or PDF</strong>
+              <strong>Drop or open manuscripts or PDFs</strong>
               <small>EPUB, DOCX, FBOOK, Markdown, TXT or PDF</small>
             </button>
             {!!session.notes?.length && <details className="import-notes"><summary>Import notes</summary>

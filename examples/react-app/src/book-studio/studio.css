@@ -543,10 +543,14 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
 .notice button {
   float: right;
 }
-.pdf-selection {
+.manuscript-import-errors { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+.manuscript-import-errors ul { margin: 0; padding-inline-start: 20px; overflow-wrap: anywhere; }
+.pdf-intake {
   position: sticky;
   top: 0;
   z-index: 1;
+}
+.pdf-selection {
   display: flex;
   align-items: center;
   flex-wrap: wrap;

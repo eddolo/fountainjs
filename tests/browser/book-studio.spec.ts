@@ -818,7 +818,7 @@ test('publish and reopen a long book with every chapter and contents link in ord
     data.items.add(new File([bytes], 'coastal-records.epub', { type: 'application/epub+zip' }));
     return data;
   }, (await readFile(file)).toString('base64'));
-  await page.getByRole('button', { name: /Drop or open a manuscript/ }).dispatchEvent('drop', { dataTransfer: transfer });
+  await page.getByRole('button', { name: /Drop or open manuscripts/ }).dispatchEvent('drop', { dataTransfer: transfer });
   const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
   await expect(tabs.getByRole('button', { name: 'Coastal records' })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByLabel('Author', { exact: true })).toHaveValue('Field editor');
@@ -857,6 +857,102 @@ test('open text, Markdown and Word as independent manuscripts and recover from a
   await expect(tabs.getByRole('button', { name: 'Outline' })).toHaveAttribute('aria-current','page');
   await tabs.getByRole('button', { name: 'Current work' }).click();
   await expect(body).toHaveText('Keep my draft.');
+});
+
+test('opens mixed manuscript batches from the picker and editor drop while keeping the active draft', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Book title', { exact: true }).fill('Current manuscript');
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await editor.click();
+  await page.keyboard.insertText('A draft still in progress.');
+
+  const pick = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: /Drop or open manuscripts or PDFs/ }).click();
+  const chooser = await pick;
+  expect(chooser.isMultiple()).toBe(true);
+  await chooser.setFiles([
+    { name: 'First notes.txt', mimeType: 'text/plain', buffer: Buffer.from('The first note.') },
+    { name: 'Second notes.md', mimeType: 'text/markdown', buffer: Buffer.from('# The second note') },
+  ]);
+  const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
+  await expect(tabs.getByRole('button')).toHaveText(['Current manuscript', 'First notes', 'Second notes']);
+  await expect(tabs.getByRole('button', { name: 'First notes', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(editor).toHaveText('The first note.');
+  await tabs.getByRole('button', { name: 'Second notes', exact: true }).click();
+  await expect(editor.getByRole('heading', { name: 'The second note' })).toBeVisible();
+  await tabs.getByRole('button', { name: 'Current manuscript', exact: true }).click();
+
+  const input = [
+    { name: 'Lost chapter.epub', type: 'application/epub+zip', bytes: [...Buffer.from('invalid')] },
+    { name: 'Field guide.epub', type: 'application/epub+zip', bytes: [...makeEPUB()] },
+    { name: 'review.pdf', type: 'application/pdf', bytes: [37, 80, 68, 70] },
+    { name: 'maps.pdf', type: 'application/pdf', bytes: [37, 80, 68, 70] },
+    { name: 'Last notes.txt', type: 'text/plain', bytes: [...Buffer.from('The last note.')] },
+  ];
+  const transfer = await page.evaluateHandle(files => {
+    const batch = new DataTransfer();
+    files.forEach(({ name, type, bytes }) => batch.items.add(new File([Uint8Array.from(bytes)], name, { type })));
+    return batch;
+  }, input);
+  await editor.dispatchEvent('drop', { dataTransfer: transfer });
+  await transfer.dispose();
+  await expect(tabs.getByRole('button')).toHaveText([
+    'Current manuscript', 'First notes', 'Second notes', 'Creek discharge field report', 'Last notes',
+  ]);
+  await expect(tabs.getByRole('button', { name: 'Creek discharge field report', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByText(/Could not open Lost chapter\.epub/u)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open review.pdf in PDF Workspace' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open maps.pdf in PDF Workspace' })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear maps.pdf', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Open in PDF Workspace', exact: true })).toBeVisible();
+  await tabs.getByRole('button', { name: 'Last notes', exact: true }).click();
+  await expect(editor).toHaveText('The last note.');
+  await expect(page.getByText('Saved locally', { exact: true })).toBeVisible();
+  await tabs.getByRole('button', { name: 'Current manuscript', exact: true }).click();
+  await expect(editor).toHaveText('A draft still in progress.');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(editor).toHaveText('');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(editor).toHaveText('A draft still in progress.');
+  await expect(page.getByText('Saved locally', { exact: true })).toBeVisible();
+  if (info.project.name === 'chromium') await page.screenshot({ path: info.outputPath('imported-manuscripts.png') });
+  await page.reload();
+  await expect(editor).toHaveText('A draft still in progress.');
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  const library = page.getByRole('region', { name: 'Manuscript library' });
+  await expect(library.getByRole('button', { name: /Last notes/u })).toBeVisible();
+  await expect(library.getByRole('button', { name: /Creek discharge field report/u })).toBeVisible();
+});
+
+test('cancels pending manuscript imports without closing files already opened', async ({ page }) => {
+  await page.addInitScript(() => {
+    const originalText = File.prototype.text;
+    File.prototype.text = async function () {
+      if (this.name === 'Slow notes.txt') {
+        await new Promise<void>(resolve => document.addEventListener('resume-file-read', () => resolve(), { once: true }));
+      }
+      return originalText.call(this);
+    };
+  });
+  const textFile = (name: string) => ({ name: name + '.txt', mimeType: 'text/plain', buffer: Buffer.from(name + ' body') });
+  await page.goto('book-studio.html');
+  await page.getByLabel('Book title', { exact: true }).fill('Original draft');
+  const picker = page.getByLabel('Open book project file');
+  await picker.setInputFiles([textFile('Ready'), textFile('Slow notes'), textFile('Skipped')]);
+  await expect(page.getByRole('status').filter({ hasText: 'Opening Slow notes.txt (2 of 3)' })).toBeVisible();
+  const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
+  await expect(tabs.getByRole('button', { name: 'Ready', exact: true })).toBeVisible();
+  await picker.setInputFiles(textFile('Queued'));
+  await expect(page.getByRole('status').filter({ hasText: 'Opening Slow notes.txt (2 of 4)' })).toBeVisible();
+  await tabs.getByRole('button', { name: 'Ready', exact: true }).click();
+  await page.getByRole('button', { name: 'Cancel opening', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Drop or open manuscripts/u })).toBeFocused();
+  await picker.setInputFiles(textFile('Retry'));
+  await page.evaluate(() => document.dispatchEvent(new Event('resume-file-read')));
+  await expect(tabs.getByRole('button')).toHaveText(['Original draft', 'Ready', 'Retry']);
+  await expect(tabs.getByRole('button', { name: 'Retry', exact: true })).toHaveAttribute('aria-current', 'page');
+  await tabs.getByRole('button', { name: 'Ready', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Manuscript text', exact: true })).toHaveText('Ready body');
 });
 
 test('preserve EPUB and Word contents links targeting headings in one reading file', async ({ page }, info) => {

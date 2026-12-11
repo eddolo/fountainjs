@@ -452,7 +452,7 @@ test('opens a Book Studio PDF in its own workspace while preserving the manuscri
   await pdf.close();
 
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: /Drop or open a manuscript or PDF/ }).click();
+  await page.getByRole('button', { name: /Drop or open manuscripts or PDFs/ }).click();
   await (await chooser).setFiles({ name: 'Saved agreement.pdf', mimeType: 'application/pdf', buffer: edited });
   await expect(page.getByText('Saved agreement.pdf', { exact: true })).toBeVisible();
   const reopenedPage = context.waitForEvent('page');

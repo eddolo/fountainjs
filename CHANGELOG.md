@@ -27,6 +27,7 @@
 - Remove bold or italic from selected text in plain XHTML emphasis tags while exporting with the original EPUB layout.
 - Preview the imported or edited original-layout EPUB with packaged styles and assets before downloading from Book Studio.
 - Navigate authored EPUB 3 and EPUB 2 contents in Book Studio’s EPUB preview, including books with several sections in one reading file.
+- Open several files together in Book Studio while keeping each manuscript and its undo history in a separate tab.
 - Retain supported Word paper sizes, orientation, and margins when opening a DOCX as a Book Studio manuscript.
 - Show imported Word running headers, footers, and dynamic page counts in Book Studio's page layout and printed PDF.
 - Keep imported Word footnotes with their chapters in Book Studio and preserve independent notes from separate files in the published manuscript.
