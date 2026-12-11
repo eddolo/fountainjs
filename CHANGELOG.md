@@ -23,6 +23,7 @@
 - Keep imported Word footnotes with their chapters in Book Studio and preserve independent notes from separate files in the published manuscript.
 - Insert, edit, navigate and undo removal of footnotes while writing in Book Studio.
 - Export EPUB footnotes with links in both directions, and reopen those exports as editable notes without importing their generated return links into the manuscript.
+- Import chapter-local numbered EPUB 3 footnotes as editable notes and retain reader links for cross-file notes and custom symbols.
 - Preserve supported EPUB stylesheet formatting, place recognized illustrated title pages and their cover artwork before the contents, and keep the exact original EPUB in Book Studio projects.
 - Serve schema-validated FountainJS draft snapshots through the local HTTP reference and preserve drafts when a newer revision is already saved.
 - Queue review notification events atomically in the SQLite comments reference and deliver signed webhooks with restart-safe retries.

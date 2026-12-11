@@ -57,6 +57,8 @@ In **Write**, place the cursor after the words you want to cite and choose **Ins
 
 **Export EPUB** gives each footnote a link back to the passage that cites it. If you reopen the EPUB in Studio, the note stays editable and the generated return link stays out of the manuscript.
 
+Studio also opens supported numbered EPUB 3 footnotes as editable notes when the reference and note share a chapter file. Import notes explains the numbering change. The retained original EPUB preserves the publisher’s markers and layout.
+
 In a new manuscript, **Replace empty Chapter 1** uses the starter chapter’s place for the import. Clear it to keep that blank chapter. In a split chapter, edit the first heading directly to rename it in the chapter list and table of contents. Keep the original Word file for review threads, page-specific layout and other content identified in the import notes.
 
 **Library** lists the drafts stored in this browser’s IndexedDB. It also lets you start another manuscript. Open it with the keyboard, then use Tab to reach saved drafts or **New manuscript**. Escape or **Close** returns focus to **Library**. Opening another manuscript from the Library focuses its tab. Chapter text, formatting, order and metadata save together. Wait for **Saved locally** before closing. If another browser tab saves a newer revision while you are editing, choose **Save as local copy** to keep your edits in a separate manuscript. The editor stays open with its undo history and both drafts are available in Library.

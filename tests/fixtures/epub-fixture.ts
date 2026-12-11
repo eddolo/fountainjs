@@ -10,6 +10,15 @@ export const nativeMath = `<p>Normalize the samples by <math xmlns="http://www.w
     <mfrac><msup><mi>d</mi><mn>2</mn></msup><mn>2</mn></mfrac>
   </math></p>`;
 
+export const nativeNotes = `<section xmlns:ops="http://www.idpf.org/2007/ops">
+  <p>The east station uses a second sensor.<sup><a id="east-marker" ops:type="noteref" href="observations.xhtml#east%2Dnote">7</a></sup></p>
+  <p>The same sensor is checked twice. <a ops:type="noteref" href="#east-note">[7]</a></p>
+  <aside ops:type="footnote" id="east-note"><p><a ops:type="noteref" href="#east-marker">7.</a> The sensor was calibrated on Monday.</p></aside>
+  <p><a href="#east-note">Calibration details</a></p>
+  <p>Custom symbol <a id="symbol-marker" ops:type="noteref" role="doc-noteref" href="#symbol-note">†</a></p>
+  <aside ops:type="footnote" role="doc-footnote" id="symbol-note"><p><a role="doc-backlink" href="#symbol-marker">†</a> Manual annotation.</p></aside>
+</section>`;
+
 function pngChunk(name: string, bytes: Uint8Array): Buffer {
   const length = Buffer.alloc(4);
   length.writeUInt32BE(bytes.length);

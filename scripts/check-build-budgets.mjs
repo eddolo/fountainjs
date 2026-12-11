@@ -104,9 +104,9 @@ const limits = Object.freeze({
   // The bounded EPUB stylesheet projection measures 38.6 KiB ESM and 34.9 KiB CommonJS.
   // Scoped EPUB selectors measure 40,656 ESM / 36,715 CommonJS bytes.
   // Inherited paragraph spacing measures 40,856 ESM / 36,921 CommonJS bytes.
-  // Bidirectional footnote navigation measures 42,723 ESM / 38,541 CommonJS bytes.
-  'dist/epub.js': 41.75 * kibibyte,
-  'dist/epub.cjs': 37.75 * kibibyte,
+  // Native EPUB footnote import and export measure 45,970 ESM / 41,254 CommonJS bytes.
+  'dist/epub.js': 45 * kibibyte,
+  'dist/epub.cjs': 40.5 * kibibyte,
   // Formatted Writer annotations measure 61,830 ESM and 56,840 CommonJS bytes.
   // Writer-compatible citation fields measure 62,310 / 57,132 bytes.
   // Native list-item and table-cell revisions measure 63,123 / 57,664 bytes.
@@ -719,8 +719,8 @@ const limits = Object.freeze({
   // EPUB stylesheet projection measures 1952.6 KiB in total.
   // Scoped EPUB selectors bring aggregate ESM to 2,000,697 bytes.
   // Inherited paragraph spacing brings aggregate ESM to 2,001,092 bytes.
-  // EPUB footnote navigation brings aggregate ESM to 2,002,959 bytes.
-  'all ESM runtime code': 1956.25 * kibibyte,
+  // Native EPUB footnote import and export bring aggregate ESM to 2,006,206 bytes.
+  'all ESM runtime code': 1959.25 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -937,8 +937,8 @@ const limits = Object.freeze({
   // EPUB stylesheet projection measures 1714.6 KiB in total.
   // Scoped EPUB selectors bring aggregate CommonJS to 1,756,847 bytes.
   // Inherited paragraph spacing brings aggregate CommonJS to 1,757,236 bytes.
-  // EPUB footnote navigation brings aggregate CommonJS to 1,758,856 bytes.
-  'all CommonJS runtime code': 1717.75 * kibibyte,
+  // Native EPUB footnote import and export bring aggregate CommonJS to 1,761,569 bytes.
+  'all CommonJS runtime code': 1720.5 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

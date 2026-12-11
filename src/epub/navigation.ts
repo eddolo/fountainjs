@@ -11,7 +11,7 @@ function attribute(node: Tree.Element, name: string): string | undefined {
   return node.attrs.find(attr => attr.name === name)?.value;
 }
 
-function* content(root: Tree.Element): Iterable<Tree.Element> {
+export function* epubContentElements(root: Tree.Element): Iterable<Tree.Element> {
   const pending = [root];
   for (let node = pending.pop(); node; node = pending.pop()) {
     yield node;
@@ -100,7 +100,7 @@ export function collectEPUBNavigation(
   for (const chapter of targets.keys()) {
     const body = readBody(chapter);
     if (!body) continue;
-    for (const node of content(body)) {
+    for (const node of epubContentElements(body)) {
       const id = attribute(node, 'id');
       if (id && bookmark.test(id)) reserved.set(id, reserved.has(id) ? null : chapter);
       const href = node.tagName === 'a' ? attribute(node, 'href')?.trim() : undefined;
@@ -131,7 +131,7 @@ export function collectEPUBNavigation(
     },
     mark(chapter: string, body: Tree.Element) {
       const chapterTargets = targets.get(chapter)!;
-      const nodes = [...content(body)];
+      const nodes = [...epubContentElements(body)];
       const start = chapterTargets.get('');
       if (start && !placed.has(start) && placeMarker(body, newMarker(start))) placed.add(start);
       for (const node of nodes) {

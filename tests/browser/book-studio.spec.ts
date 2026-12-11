@@ -6,7 +6,7 @@ import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { importEPUB, readEPUBContents } from 'fountainjs-editor/epub';
 import { createLabContext } from '../../examples/react-app/src/conversion-lab';
 import { schema as bookStudioSchema, type Book } from '../../examples/react-app/src/book-studio/project';
-import { chartAlt, firstChapter, imagePath, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, secondChapter } from '../fixtures/epub-fixture';
+import { chartAlt, firstChapter, imagePath, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeNotes, secondChapter } from '../fixtures/epub-fixture';
 
 for (const width of [1280, 390]) {
   test(`keeps keyboard focus when opening and switching manuscripts at ${width}px`, async ({ page }, info) => {
@@ -1306,6 +1306,38 @@ test('prints imported Word running headers, footers and page fields', async ({ p
   } finally {
     await print.close();
   }
+});
+
+test('opens an external EPUB footnote as an editable note and republishes its links', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const file = page.getByLabel('Open book project file');
+  await file.setInputFiles({ name: 'external-notes.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(makeEPUB({ extraMarkup: nativeNotes })) });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const references = editor.locator('[data-fountain-footnote-reference]');
+  const note = editor.locator('[data-fountain-footnote-definition]');
+  await expect(references).toHaveCount(2);
+  await expect(note).toHaveText('The sensor was calibrated on Monday.');
+  await references.first().locator('a').click();
+  await expect(page.getByRole('button', { name: 'Back to reference', exact: true })).toBeInViewport();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Recorded by the survey team.');
+  await expect(note).toHaveText('The sensor was calibrated on Monday. Recorded by the survey team.');
+  await expect(editor).toContainText('Manual annotation.');
+  await page.getByLabel('Author', { exact: true }).fill('Survey team');
+
+  const ready = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  const exportPath = info.outputPath('external-notes-edited.epub');
+  await (await ready).saveAs(exportPath);
+  const files = unzipSync(await readFile(exportPath));
+  const chapter = Object.keys(files).filter(path => path.endsWith('.xhtml')).map(path => strFromU8(files[path]))
+    .find(source => source.includes('Recorded by the survey team.'));
+  expect(chapter).toContain('epub:type="footnote"');
+  expect(chapter).toContain('Manual annotation.');
+  expect((chapter?.match(/role="doc-backlink"/gu) ?? [])).toHaveLength(2);
+  await file.setInputFiles(exportPath);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Creek discharge field report', exact: true })).toHaveCount(2);
+  await expect(note).toHaveText('The sensor was calibrated on Monday. Recorded by the survey team.');
 });
 
 test('writes and revisits a footnote without replacing selected manuscript text', async ({ page }, info) => {

@@ -33,6 +33,8 @@ Export uses native MathML when a semantic expression is available. Pass `resolve
 
 Footnotes from `PagesExtension` export as EPUB footnotes with a return link for each reference, including references in another chapter. On reimport with the extension enabled, the generated links stay out of the editable note. [Kindle footnote guidelines](https://kdp.amazon.com/en_US/help/topic/GH4DRT75GWWAGBTU)
 
+The importer also recognizes EPUB 3 numbered references to footnote asides or sections in the same reading file. Multiple references can share one editable note. Fountain numbers the notes by first reference and keeps the original markers in the source file. Cross-file references and custom symbols in external EPUBs keep their readable text and resolvable book links when the schema supports them.
+
 The export generates filenames and a new reading layout. Imported NCX contents become EPUB 3 links. The original NCX file, supplementary NCX lists, contents styling, landmarks, page lists, stylesheets, and fixed pagination stay with the source file. Fountain JSON retains the editable chapter blocks and authored contents data. The lab's Word and Markdown exports preserve the chapter content in reading order and report the loss of chapter boundaries.
 
 The [browser check](../tests/browser/epub-conversion.spec.ts) opens the source chapter XHTML, imports and edits the EPUB, then downloads and reopens the generated book. It follows a contents link through the archived XHTML in Chromium, Firefox, and WebKit.
