@@ -3,6 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { docxResearchWorkflowJourney } from './docx-research-workflow-journey';
+import { makeThemeColorDOCX, wordThemeSamples } from '../fixtures/docx-theme-colors';
 
 // The original manual audit uses a 90-second budget. Preserve its interactions
 // and assertions; record each attempt separately, including CI retries.
@@ -11,6 +12,41 @@ test.setTimeout(90_000);
 
 test('a researcher edits the actual Word paper and retains spacing through HTML and native export/reopen', async ({ page }, info) => {
   await docxResearchWorkflowJourney(page, info);
+});
+
+test('edits and reopens Word theme colors from the Conversion Lab', async ({ page }, info) => {
+  const source = 'word-theme-colors.docx';
+  const bytes = Buffer.from(makeThemeColorDOCX());
+  await writeFile(info.outputPath(source), bytes);
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles({
+    name: source, mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: bytes,
+  });
+  const workspace = page.getByRole('region', { name: `Conversion workspace: ${source}`, exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  const verify = async (scope: typeof editor, edited = false) => {
+    for (const [label, color] of wordThemeSamples) {
+      const rgb = color.slice(1).match(/../g)!.map(channel => Number.parseInt(channel, 16));
+      const text = edited && label === 'Direct accent color' ? label + ' verified' : label;
+      await expect(scope.getByText(text, { exact: true })).toHaveCSS('color', `rgb(${rgb.join(', ')})`);
+    }
+  };
+  await verify(editor);
+  await editor.getByText('Direct accent color', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' verified');
+  await verify(editor, true);
+  await editor.screenshot({ path: info.outputPath('theme-colors-editor.png') });
+
+  await workspace.getByLabel('Export format').selectOption('docx');
+  const pending = page.waitForEvent('download');
+  await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+  const exported = info.outputPath('theme-colors-exported.docx');
+  await (await pending).saveAs(exported);
+  await page.getByLabel('Choose documents').setInputFiles(exported);
+  const reopened = page.getByRole('region', { name: 'Conversion workspace: theme-colors-exported.docx', exact: true })
+    .getByRole('textbox', { name: 'Imported document editor', exact: true });
+  await verify(reopened, true);
 });
 
 test('preserves inherited and direct Word comment typography through both exports', async ({ page }, info) => {

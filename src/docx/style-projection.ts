@@ -34,7 +34,7 @@ export function projectWordRunStyle(run: XMLElement, paragraphStyle: string | un
   const directIssues: WordStyleReadIssue[] = [];
   const direct = readWordRunFormatting(properties && { ...properties,
     children: properties.children.filter(item => typeof item === 'string' || !isWord(item, 'rStyle') && !isWord(item, 'rPrChange')),
-  }, directIssues);
+  }, directIssues, undefined, sheet.resolveThemeColor);
   const resolved = sheet.resolve({ paragraphStyle, characterStyle, direct, table });
   if (table?.runs.length && resolved.paragraphChain.includes('Normal')) warn('table-normal-style-precedence-unverified',
     'Word Normal/document-default equivalence can alter table text precedence. The explicit cascade is retained, but this combination still requires native Word verification.');

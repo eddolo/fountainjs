@@ -22,7 +22,7 @@ import { isParagraphLayout, PARAGRAPH_BORDER_SIDES, type ParagraphLayout } from 
 import { isMathExpression } from '../core/math-expression';
 import { serializeDOCXMath, type DOCXMathExpression } from './math';
 import { docxMathToTeX, parseDOCXMath } from './math-parser';
-import { readWordThemeFonts } from './theme-fonts';
+import { readWordThemeColors, readWordThemeFonts, WORD_RUN_THEME_COLOR_ATTRIBUTES, type WordThemeColorResolver } from './theme-fonts';
 import { readWordStyleSheet } from './style-reader';
 import { readWordTableText } from './table-text';
 import type { WordTableTextFormatting } from './style-cascade';
@@ -289,7 +289,8 @@ function runTypography(run: XMLElement, issues: DOCXIssue[], path: readonly numb
   return result;
 }
 
-function runMarks(run: XMLElement, schema: Schema, hyperlink?: string, issues: DOCXIssue[] = [], path: readonly number[] = [], themeFonts?: ReturnType<typeof readWordThemeFonts>): Mark[] {
+function runMarks(run: XMLElement, schema: Schema, hyperlink?: string, issues: DOCXIssue[] = [], path: readonly number[] = [],
+  themeFonts?: ReturnType<typeof readWordThemeFonts>, resolveThemeColor?: WordThemeColorResolver): Mark[] {
   const properties = child(run, 'rPr');
   const result: Mark[] = [];
   const enabled = (name: string) => {
@@ -324,8 +325,17 @@ function runMarks(run: XMLElement, schema: Schema, hyperlink?: string, issues: D
   }
   const style = attr(child(properties, 'rStyle'), 'val')?.toLowerCase();
   if (style?.includes('code')) add(mark(schema, 'code'));
-  const color = attr(child(properties, 'color'), 'val');
-  if (color && /^[\da-f]{6}$/i.test(color)) add(mark(schema, 'text_color', { color: `#${color.toLowerCase()}` }));
+  const colorElement = wordStyleChild(properties, 'color');
+  const themeColor = colorElement && resolveThemeColor?.(colorElement);
+  const color = themeColor ?? attr(colorElement, 'val');
+  if (!themeColor && colorElement && WORD_RUN_THEME_COLOR_ATTRIBUTES.some(name => wordPageAttribute(colorElement, name) !== undefined)) {
+    issues.push({ code: 'theme-color-not-resolved', severity: 'warning', message: 'The Word theme color could not be resolved. A valid cached RGB color is retained where available.', path });
+  }
+  if (color && /^[\da-f]{6}$/i.test(color)) {
+    const textColor = mark(schema, 'text_color', { color: `#${color.toLowerCase()}` });
+    if (textColor) add(textColor);
+    else issues.push({ code: 'word-text-color-not-imported', severity: 'warning', message: 'The receiving schema has no editable text color mark.', path });
+  }
   const highlight = attr(child(properties, 'highlight'), 'val');
   if (highlight && WORD_HIGHLIGHTS[highlight]) add(mark(schema, 'highlight', { color: WORD_HIGHLIGHTS[highlight] }));
   if (hyperlink) add(mark(schema, 'link', { href: hyperlink, title: '', target: hyperlink.startsWith('#') ? '_self' : '_blank' }));
@@ -352,6 +362,7 @@ interface ImportMediaContext {
   readonly projectPageFields?: boolean;
   readonly hiddenFieldContent?: WeakMap<XMLElement, boolean | ComplexPageField>;
   readonly themeFonts?: ReturnType<typeof readWordThemeFonts>;
+  readonly resolveThemeColor?: WordThemeColorResolver;
   readonly styles?: ReturnType<typeof readWordStyleSheet>;
   readonly tableText?: WordTableTextFormatting;
   readonly definitionIndent?: number;
@@ -621,7 +632,7 @@ function inlineContent(container: XMLElement, schema: Schema, media: ImportMedia
     const effective = media.styles ? projectWordRunStyle(run, paragraphStyle, media.styles, (code, message) => {
       if (!issues.some(issue => issue.code === code && issue.message === message && issue.path === path)) issues.push({ code, severity: 'warning', message, path, sourcePart: media.sourcePart ?? 'word/document.xml' });
     }, media.tableText) : run;
-    return runMarks(effective, schema, hyperlink, issues, path, media.themeFonts);
+    return runMarks(effective, schema, hyperlink, issues, path, media.themeFonts, media.resolveThemeColor);
   };
   const appendPageField = (kind: PageFieldKind, run?: XMLElement, hyperlink?: string) => {
     output.push(schema.node('page_field', { kind }, [], undefined, run ? projectedMarks(run, hyperlink) : []));
@@ -1379,7 +1390,7 @@ function parseTable(element: XMLElement, schema: Schema, media: ImportMediaConte
   let conditionalWidth = grid.length;
   for (const row of sourceRows) conditionalWidth = Math.max(conditionalWidth, elements(row, 'tc').reduce((sum, cell) => sum + sourceSpan(cell), 0));
   const hasConditions = Boolean(inherited?.regions.size || inherited?.regionalText.size);
-  const baseText = readWordTableText(inherited?.text, warnAppearance);
+  const baseText = readWordTableText(inherited?.text, warnAppearance, media.resolveThemeColor);
   const rows: MutableCell[][] = [];
   const rowAttrs: Array<{ repeatHeader?: boolean; keepTogether?: boolean; rowHeight?: TableRowHeight; [TRACKED_NODE_ATTRIBUTE]?: readonly TrackedChangeRecord[] }> = [];
   const rowSpec = schema.nodes.table_row?.spec.attrs;
@@ -1502,7 +1513,8 @@ function parseTable(element: XMLElement, schema: Schema, media: ImportMediaConte
       if (declaredScope !== undefined && !scope) warn('invalid-table-header-scope',
         'Invalid or conflicting header scope. The visible content is retained in an ordinary cell.');
       const cellPath = [...path, rowIndex, cellIndex];
-      const regionText = names.map(name => readWordTableText(inherited?.regionalText.get(name), (code, message) => issues.push({ code, severity: 'warning', message, path: cellPath })));
+      const regionText = names.map(name => readWordTableText(inherited?.regionalText.get(name),
+        (code, message) => issues.push({ code, severity: 'warning', message, path: cellPath }), media.resolveThemeColor));
       const tableText = { runs: [...baseText.runs, ...regionText.flatMap(text => text.runs)], paragraphs: [...baseText.paragraphs, ...regionText.flatMap(text => text.paragraphs)] };
       // Replace, never inherit, the containing table context: nested tables own
       // their own table styles, and body/footnote stories keep their own context.
@@ -1807,8 +1819,15 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
   const theme = definitionPart('theme');
   const themeSettings = theme.xml ? definitionPart('settings') : {};
   const themeFonts = theme.xml && !themeSettings.unavailable ? readWordThemeFonts(theme.xml, themeSettings.xml) : undefined;
+  const themeColors = theme.xml && !themeSettings.unavailable ? readWordThemeColors(theme.xml, themeSettings.xml) : undefined;
+  let materializedThemeColor = false;
+  const resolveThemeColor: WordThemeColorResolver | undefined = themeColors && (element => {
+    const color = themeColors(element);
+    if (color) materializedThemeColor = true;
+    return color;
+  });
   const stylePart = definitionPart('styles');
-  const styles = stylePart.xml ? readWordStyleSheet(stylePart.xml) : undefined;
+  const styles = stylePart.xml ? readWordStyleSheet(stylePart.xml, {}, resolveThemeColor) : undefined;
   let paragraphBridge: ReturnType<typeof readParagraphBridge> | undefined;
   const bridgeRelationships = (relationshipXML ? descendants(relationshipXML, 'Relationship') : []).filter(item =>
     expandedName(item) === `${REL_NS}|Relationship` && item.attrs.Type === `${OFFICE_REL_NS}/customXml`
@@ -2070,7 +2089,7 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
         message: 'Additional Word comment identifiers, people records and conversation metadata remain in the original file.' });
     }
   }
-  const media: ImportMediaContext = { readChartPart, readImagePart: readBinaryPart, relationships, options, restoredMath, importedParts, footnotes, themeFonts, styles, paragraphBridge, comments,
+  const media: ImportMediaContext = { readChartPart, readImagePart: readBinaryPart, relationships, options, restoredMath, importedParts, footnotes, themeFonts, resolveThemeColor, styles, paragraphBridge, comments,
     bookmarks: schema.nodes.html_anchor ? collectWordBookmarks(body) : undefined,
     textRevisions: readWordTextRevisions(schema, issues), hiddenFieldContent: hiddenComplexFieldContent(body) };
   const blocks = parseBlocks(body, schema, media, numbering, issues, []);
@@ -2203,6 +2222,8 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
   }, paragraphBridge?.identities));
   schema.validate(document);
   const reviewThreads = comments?.finish(document) ?? Object.freeze([]);
+  if (materializedThemeColor) issues.push({ code: 'theme-color-materialized', severity: 'info',
+    message: 'Supported Word theme color declarations were resolved to fixed RGB. Live theme bindings stay with the original file.' });
   return Object.freeze({ document, comments: reviewThreads, report: report(issues), packageParts, ...(options.includeChartWorkbooks ? { chartWorkbooks: Object.freeze(chartWorkbooks) } : {}) });
 }
 

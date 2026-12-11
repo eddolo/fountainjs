@@ -1217,6 +1217,28 @@ normal block emphasis is explicit. Theme references use the same safe font
 projection. A same-declaration named fallback remains available when its theme
 cannot be resolved; an obsolete ancestor's font is not revived.
 
+### Editable theme text colors
+
+Fountain resolves text colors from the document's related DrawingML theme and
+Word color mapping. Supported slots use RGB or stored system-color RGB. The
+same cascade applies to document defaults, paragraph, character and table
+styles, and direct colors. Tint and shade adjust lightness. A supported theme
+declaration takes precedence over a cached RGB value. Unresolved declarations
+keep a valid cache and produce a warning. The editable mark and Word export
+store fixed RGB, and the import report records that materialization.
+[Word run color rules](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oi29500/8229a077-7fc8-4fba-96cc-c77b6a4fc768) ·
+[Word theme mappings](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oi29500/1be23913-3f88-40ab-9cb2-2790be8c549d).
+
+The Conversion Lab regression edits and reopens a seven-color fixture in
+Chromium, Firefox and WebKit. LibreOffice renders the automatic-cache theme
+fixture in black. Its PDF for a companion source with explicit RGB caches
+matches the exported PDF's seven text colors exactly, including the edited run.
+The fixture leaves fonts unspecified, so the source and export use different
+default fonts. Paragraph and cell backgrounds still use cached RGB where
+available. [Browser workflow](../tests/browser/docx-research-workflow.spec.ts).
+
+### Style projection limits
+
 This materializes appearance, not the live Word style library. Reimport can add
 font/size/colour marks that were implicit in an exported Word style. Exact source
 JSON equality is therefore not guaranteed, even when the effective run appearance
@@ -1226,7 +1248,7 @@ as lost document content. Missing, ambiguous and external parts are rejected or
 reported without fetching external data.
 
 The supported paragraph-layout subset is described above. Conditional table/
-numbering formatting, script-specific runs, theme colours, native pitch rendering and
+numbering formatting, script-specific runs, native pitch rendering and
 Word's default-true toggle variation are not certified. The
 unresolved toggle combination emits a warning rather than claiming equivalent
 bold/italic behaviour. Styles are not a general native Word layout engine.

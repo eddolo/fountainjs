@@ -3,6 +3,7 @@ import { expandedXMLName as expanded } from './xml-names';
 import { createWordRunStyleCascade, WORD_PARAGRAPH_BORDER_SIDES, type WordFontDeclaration, type WordFontSlot, type WordParagraphBorder, type WordParagraphBorderSide, type WordParagraphFormatting, type WordRunFormatting, type WordStyleDefinition, type WordToggle } from './style-cascade';
 import type { XMLElement } from './xml-types';
 import { createWordTableStyleCascade } from './table-style';
+import { WORD_RUN_THEME_COLOR_ATTRIBUTES, type WordThemeColorResolver } from './theme-fonts';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const TOGGLES: Readonly<Record<string, WordToggle>> = { b: 'bold', i: 'italic', strike: 'strike', caps: 'caps', smallCaps: 'smallCaps', outline: 'outline', shadow: 'shadow', emboss: 'emboss', imprint: 'imprint', vanish: 'vanish', bCs: 'boldCS', iCs: 'italicCS' };
@@ -133,7 +134,8 @@ function onOff(raw: string | undefined) {
  * never silently declared supported. Style XML and computed format are separate
  * from the editable mark/paragraph projection.
  */
-export function readWordRunFormatting(properties: XMLElement | undefined, issues: WordStyleReadIssue[], styleId?: string): WordRunFormatting {
+export function readWordRunFormatting(properties: XMLElement | undefined, issues: WordStyleReadIssue[], styleId?: string,
+  resolveThemeColor?: WordThemeColorResolver): WordRunFormatting {
   if (properties && expanded(properties) !== `${W}|rPr`) throw new Error('Invalid Word run-properties root.');
   const result: { -readonly [K in keyof WordRunFormatting]: WordRunFormatting[K] } = {};
   const toggles: Partial<Record<WordToggle, boolean>> = {};
@@ -147,8 +149,9 @@ export function readWordRunFormatting(properties: XMLElement | undefined, issues
     const values = attributes(element);
     if (!name.startsWith(`${W}|`)) { issue('unsupported-run-property', name); continue; }
     const local = name.slice(W.length + 1);
-    const raw = values[`${W}|val`];
-    const allowedAttributes = local === 'rFonts' ? FONT_ATTRIBUTES : ['val'];
+    const themeColor = local === 'color' ? resolveThemeColor?.(element) : undefined;
+    const raw = themeColor ?? values[`${W}|val`];
+    const allowedAttributes = local === 'rFonts' ? FONT_ATTRIBUTES : themeColor ? ['val', ...WORD_RUN_THEME_COLOR_ATTRIBUTES] : ['val'];
     for (const key of Object.keys(values)) {
       if (!allowedAttributes.some(allowed => key === `${W}|${allowed}`)) issue(local === 'color' && key.startsWith(`${W}|theme`) ? 'theme-color-not-resolved' : 'unsupported-run-attribute', `${local}/${key}`);
     }
@@ -173,7 +176,10 @@ export function readWordRunFormatting(properties: XMLElement | undefined, issues
       else result.characterSpacing = value;
     } else if (local === 'color') {
       if (raw === 'auto' || raw && /^[0-9a-f]{6}$/i.test(raw)) result.color = raw;
-      else if (raw !== undefined) issue('invalid-run-property', local);
+      else {
+        if (raw !== undefined) issue('invalid-run-property', local);
+        if (values[`${W}|themeColor`] !== undefined) result.color = 'auto';
+      }
     } else if (local === 'u' || local === 'highlight' || local === 'vertAlign') {
       const value = raw ?? (local === 'u' ? 'single' : undefined);
       if (!value || value.length > 320) issue('invalid-run-property', local);
@@ -188,7 +194,8 @@ export function readWordRunFormatting(properties: XMLElement | undefined, issues
  * for the bounded cascade. All style IDs, including unsupported kinds, take part
  * in duplicate checking. No built-in style is guessed from its display name.
  */
-export function readWordStyleSheet(document: XMLElement, limits: { readonly maxStyles?: number; readonly maxDepth?: number } = {}) {
+export function readWordStyleSheet(document: XMLElement, limits: { readonly maxStyles?: number; readonly maxDepth?: number } = {},
+  resolveThemeColor?: WordThemeColorResolver) {
   const root = single(document, 'styles');
   if (!root || children(document).length !== 1) throw new Error('Invalid Word styles root.');
   const maxStyles = limits.maxStyles ?? 4096;
@@ -197,7 +204,7 @@ export function readWordStyleSheet(document: XMLElement, limits: { readonly maxS
   const styleElements = children(root).filter(element => expanded(element) === `${W}|style`);
   if (styleElements.length > maxStyles) throw new Error(`Word styles exceed ${maxStyles} definitions.`);
   const defaultsRoot = single(root, 'docDefaults');
-  const defaults = readWordRunFormatting(single(single(defaultsRoot, 'rPrDefault'), 'rPr'), issues);
+  const defaults = readWordRunFormatting(single(single(defaultsRoot, 'rPrDefault'), 'rPr'), issues, undefined, resolveThemeColor);
   const paragraphDefaults = readWordParagraphFormatting(single(single(defaultsRoot, 'pPrDefault'), 'pPr'), issues);
   const styles: WordStyleDefinition[] = [];
   const numbering = new Map<string, string>();
@@ -218,7 +225,7 @@ export function readWordStyleSheet(document: XMLElement, limits: { readonly maxS
     const basedOnElement = single(element, 'basedOn');
     const basedOn = attribute(basedOnElement, 'val');
     if (basedOnElement && (!basedOn || basedOn.length > 253)) throw new Error('Invalid Word parent-style identity.');
-    const run = readWordRunFormatting(single(element, 'rPr'), issues, id);
+    const run = readWordRunFormatting(single(element, 'rPr'), issues, id, resolveThemeColor);
     const properties = single(element, 'pPr');
     const reference = kind === 'paragraph' ? readWordNumberingReference(properties, false) : undefined;
     if (reference && single(single(properties, 'numPr'), 'ilvl')) issues.push(Object.freeze({
@@ -231,6 +238,6 @@ export function readWordStyleSheet(document: XMLElement, limits: { readonly maxS
     styles.push(Object.freeze({ id, kind, isDefault, ...(basedOn === undefined ? {} : { basedOn }), run, paragraph }));
   }
   const cascade = createWordRunStyleCascade({ styles, defaults, paragraphDefaults, ...limits });
-  return Object.freeze({ numbering: numbering as ReadonlyMap<string, string>, defaults, paragraphDefaults, styles: Object.freeze(styles), issues: Object.freeze(issues), resolve: cascade.resolve, resolveParagraph: cascade.resolveParagraph,
+  return Object.freeze({ numbering: numbering as ReadonlyMap<string, string>, defaults, paragraphDefaults, styles: Object.freeze(styles), issues: Object.freeze(issues), resolveThemeColor, resolve: cascade.resolve, resolveParagraph: cascade.resolveParagraph,
     resolveTable: createWordTableStyleCascade(styleElements, limits.maxDepth) });
 }
