@@ -11,7 +11,7 @@ const ignored = new Set(['script', 'style', 'template', 'svg', 'math', 'select',
 const collapse = (text: string) => text.replace(/[\t\n\f\r ]+/gu, ' ');
 const invalidXMLText = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\uD800-\uDFFF\uFFFE\uFFFF]/u;
 
-const inlineFormatTags = { strong: 'strong', em: 'em', subscript: 'sub', superscript: 'sup' } as const;
+const inlineFormatTags = { strong: 'strong', em: 'em', underline: 'u', strike: 's', subscript: 'sub', superscript: 'sup' } as const;
 type InlineFormat = keyof typeof inlineFormatTags;
 const inlineFormats = Object.keys(inlineFormatTags) as InlineFormat[];
 const sourceInlineFormats = new Map<string, InlineFormat>(inlineFormats.map(type => [inlineFormatTags[type], type]));
@@ -145,8 +145,17 @@ function inlineFormatChange(before: NodeJSON, after: NodeJSON): InlineFormatChan
 function wrapInlineFormats(text: string, formats: readonly InlineFormat[]) {
   return formats.reduceRight((inner, type) => {
     const tag = inlineFormatTags[type];
-    return `<${tag}>${inner}</${tag}>`;
+    return inlineTag(tag) + inner + inlineTag(tag, true);
   }, text);
+}
+
+function inlineTag(tag: typeof inlineFormatTags[InlineFormat], closing = false) {
+  // CSS on a span works in both EPUB 2 XHTML and EPUB 3, including where
+  // the original document's XHTML profile does not allow u or s.
+  if (tag === 'u' || tag === 's') {
+    return closing ? '</span>' : `<span style="text-decoration:${tag === 'u' ? 'underline' : 'line-through'}">`;
+  }
+  return closing ? `</${tag}>` : `<${tag}>`;
 }
 
 function childGroups(children: readonly NodeJSON[]) {
@@ -358,7 +367,8 @@ function paragraphAddition(nodes: NodeJSON[], previous: NodeJSON | undefined, ne
     || node.content?.some(child => child.type !== 'text' && child.type !== 'hard_break'))) return;
   // Use the same formatting as a normal export, and keep the fragment XML-compatible.
   const markup = HTMLExporter.export(schema.nodeFromJSON({ type: 'doc', content: nodes }), { document: false })
-    .trim().replaceAll('<br>', '<br/>');
+    .trim().replaceAll('<br>', '<br/>')
+    .replace(/<(\/?)(u|s)>/gu, (_, slash: string, tag: 'u' | 's') => inlineTag(tag, Boolean(slash)));
   if (invalidXMLText.test(markup)) throw Error('An added paragraph cannot be written to the original XHTML.');
   return { previous: left, next: right, markup };
 }
@@ -595,6 +605,16 @@ interface InlineFormatWrapper {
   end: { startOffset: number; endOffset: number };
 }
 
+function sourceInlineFormat(element: HTML.Element): InlineFormat | undefined {
+  if (!element.attrs.length) return sourceInlineFormats.get(element.tagName);
+  const [style] = element.attrs;
+  if (element.tagName !== 'span' || element.attrs.length !== 1 || style.name !== 'style' || style.namespace) return;
+  // Split only a single-purpose decoration wrapper. Classes, IDs and other
+  // declarations may carry book-specific meaning or apply independent styling.
+  const match = /^\s*text-decoration\s*:\s*(underline|line-through)\s*(?:!\s*important\s*)?;?\s*$/iu.exec(style.value);
+  if (match) return match[1].toLowerCase() === 'underline' ? 'underline' : 'strike';
+}
+
 function enclosingInlineFormats(node: HTML.TextNode, source: string, fragments: readonly TextFragment[]) {
   const required = new Map<InlineFormat, number>();
   for (const { format } of fragments) {
@@ -605,8 +625,8 @@ function enclosingInlineFormats(node: HTML.TextNode, source: string, fragments: 
   }
   const wrappers: InlineFormatWrapper[] = [];
   for (let parent = node.parentNode; required.size; parent = parent.parentNode) {
-    if (!parent || !('tagName' in parent) || parent.attrs.length || parent.namespaceURI !== 'http://www.w3.org/1999/xhtml') return;
-    const type = sourceInlineFormats.get(parent.tagName);
+    if (!parent || !('tagName' in parent) || parent.namespaceURI !== 'http://www.w3.org/1999/xhtml') return;
+    const type = sourceInlineFormat(parent);
     const start = parent.sourceCodeLocation?.startTag, end = parent.sourceCodeLocation?.endTag;
     if (!type || !start || !end) return;
     wrappers.unshift({ type, start, end,
@@ -816,7 +836,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     || !source.state.sections.every(({ body, ...section }, index) => {
       const { body: updated, ...props } = current.sections[index];
       return same(section, props) && collectSection(planBlankRemovals(body, updated, removals), updated, edits, additions, styles);
-    })) throw Error('Original-layout export supports text corrections, bold, italic, subscript and superscript, paragraph additions and blank-line removals at uniquely matched locations, paragraph alignment and spacing, and book details. Use Export EPUB for other changes.');
+    })) throw Error('Original-layout export supports text corrections, bold, italic, underline, strikethrough, subscript and superscript, paragraph additions and blank-line removals at uniquely matched locations, paragraph alignment and spacing, and book details. Use Export EPUB for other changes.');
 
   const archive = unpackOriginalEPUB(bytes);
   if (archive['META-INF/signatures.xml']) throw Error('Editing this EPUB would invalidate its package signature.');

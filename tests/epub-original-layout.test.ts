@@ -155,13 +155,34 @@ it('combines a text correction with removing emphasis inside a wrapper that span
 });
 
 it.each([
-  ['<em id="epigraph">', '</em>'], ['<span style="font-style:italic">', '</span>'], ['<sup id="source-note">', '</sup>'],
-])('keeps the draft when removing formatting would change %s', async (opening, closing) => {
+  ['<em id="epigraph">', '</em>', 'em'], ['<span style="font-style:italic">', '</span>', 'em'],
+  ['<sup id="source-note">', '</sup>', 'superscript'], ['<del>', '</del>', 'strike'],
+  ['<span style="text-decoration:underline;color:#a40000">', '</span>', 'underline'],
+])('keeps the draft when removing formatting would change %s', async (opening, closing, removed) => {
   const book = await project(makeEPUB({ extraMarkup: '<p>' + opening + line + closing + '</p>' }));
   const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text === line)!;
-  delete paragraph.content![0].marks;
+  const run = paragraph.content![0];
+  const remaining = run.marks!.filter(mark => mark.type !== removed);
+  if (remaining.length) run.marks = remaining;
+  else delete run.marks;
   await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('plain formatting tags');
-  expect(paragraph.content![0].marks).toBeUndefined();
+  expect(run.marks ?? []).toEqual(remaining);
+});
+
+it.each([
+  ['u', 'underline'], ['s', 'strike'],
+])('removes a plain %s wrapper while keeping its original text and entity', async (tag, mark) => {
+  const phrase = 'Check A &#38; B.';
+  const markup = `<p class="check"><${tag}>${phrase}</${tag}></p>`;
+  const source = makeEPUB({ extraMarkup: markup });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text === 'Check A & B.')!;
+  const run = paragraph.content![0];
+  expect(run.marks).toEqual([{ type: mark }]);
+  delete run.marks;
+  const output = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(unzipSync(source)[firstChapter]!)
+    .replace(markup, '<p class="check">' + phrase + '</p>'));
 });
 
 it('writes native script elements into EPUB 2 without changing the NCX or package', async () => {
@@ -179,6 +200,31 @@ it('writes native script elements into EPUB 2 without changing the NCX or packag
   const source = unzipSync(input), output = unzipSync(await exportOriginalLayoutEPUB(book));
   expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(source[firstChapter]!).replace(original,
     '<p>Formula H<sub>2</sub>O with a reference A <sup>&#38;</sup> B.</p>'));
+  for (const part of Object.keys(source)) {
+    if (part !== firstChapter) expect(output[part], part).toEqual(source[part]);
+  }
+});
+
+it('writes EPUB 2 decorations on existing text and added paragraphs without using u or s', async () => {
+  const input = makeLegacyEPUB();
+  const book = await project(input);
+  const body = book.sections[0].body;
+  const blocks = [...body.content!];
+  const index = blocks.findIndex(node => node.content?.[0]?.text === 'Review these readings.');
+  const [run] = blocks[index].content!;
+  blocks[index].content = [
+    { ...run, text: 'Review', marks: [{ type: 'underline' }] },
+    { ...run, text: ' these readings.' },
+  ];
+  blocks.splice(index + 1, 0, { type: 'paragraph', attrs: { align: 'left' }, content: [
+    { type: 'text', text: 'Old reading', marks: [{ type: 'strike' }] },
+  ] });
+  body.content = blocks;
+  const expected = '<p><span style="text-decoration:underline">Review</span> these readings.</p><p><span style="text-decoration:line-through">Old reading</span></p>';
+  const source = unzipSync(input), output = unzipSync(await exportOriginalLayoutEPUB(book));
+  const previous = strFromU8(source[firstChapter]!);
+  const xhtml = strFromU8(output[firstChapter]!);
+  expect(xhtml).toBe(previous.replace('<p>Review these readings.</p>', expected));
   for (const part of Object.keys(source)) {
     if (part !== firstChapter) expect(output[part], part).toEqual(source[part]);
   }

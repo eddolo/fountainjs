@@ -10,6 +10,7 @@
 - Export verified text corrections and added bold or italic in the original EPUB layout from Book Studio, including combined edits within one source run.
 - Locate edits to repeated EPUB passages from their original paragraphs and neighboring text when exporting with the original layout.
 - Add and remove subscript and superscript in Book Studio’s original-layout EPUB export.
+- Preserve underline and strikethrough edits in original-layout EPUB exports, including additions to EPUB 2 books.
 - Save supported title, author, language, and description changes in the original EPUB package while preserving its reading files.
 - Insert new paragraphs at uniquely matched locations when exporting an EPUB with its original layout.
 - Remove identifiable blank paragraphs when exporting an EPUB with its original layout, including when other paragraphs were inserted.

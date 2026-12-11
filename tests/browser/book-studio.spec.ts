@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { Schema, StarterKit } from 'fountainjs-editor';
@@ -14,6 +14,25 @@ async function chooseEPUB(page: Page, name: string, bytes: Uint8Array) {
     page.getByRole('button', { name: /Drop or open manuscripts or PDFs/ }).click(),
   ]);
   await chooser.setFiles({ name, mimeType: 'application/epub+zip', buffer: Buffer.from(bytes) });
+}
+
+async function selectRun(target: Locator, before: string, selected: string, after: string) {
+  await expect(target).toBeVisible();
+  await target.evaluate((element, { text, from, to }) => {
+    element.closest<HTMLElement>('[contenteditable]')?.focus();
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      if (walker.currentNode.textContent !== text) continue;
+      const range = document.createRange();
+      range.setStart(walker.currentNode, from);
+      range.setEnd(walker.currentNode, to);
+      const selection = document.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return;
+    }
+    throw Error('Could not find the expected text run.');
+  }, { text: before + selected + after, from: before.length, to: before.length + selected.length });
 }
 
 async function openEPUBChapter(page: Page, archive: Record<string, Uint8Array>) {
@@ -254,22 +273,7 @@ test('saves edited subscripts and superscripts in the original EPUB layout', asy
     [measurement, 'The area measured 90 m', '2', ' near the inlet.', /Superscript$/],
     [legacy.locator('sup'), '', 'V2', '', /Superscript$/],
   ] as const) {
-    await expect(target).toBeVisible();
-    await target.evaluate((element, { text, from, to }) => {
-      element.closest<HTMLElement>('[contenteditable]')?.focus();
-      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-      while (walker.nextNode()) {
-        if (walker.currentNode.textContent !== text) continue;
-        const range = document.createRange();
-        range.setStart(walker.currentNode, from);
-        range.setEnd(walker.currentNode, to);
-        const selection = document.getSelection()!;
-        selection.removeAllRanges();
-        selection.addRange(range);
-        return;
-      }
-      throw Error('Could not find the expected text run.');
-    }, { text: before + selected + after, from: before.length, to: before.length + selected.length });
+    await selectRun(target, before, selected, after);
     await page.getByRole('button', { name: button }).click();
   }
   await expect(water.locator('strong sub, sub strong')).toHaveText('2');
@@ -311,6 +315,65 @@ test('saves edited subscripts and superscripts in the original EPUB layout', asy
   await expect(water.locator('strong sub, sub strong')).toHaveText('2');
   await expect(measurement.locator('sup')).toHaveText('2');
   await expect(legacy.locator('sup')).toHaveCount(0);
+});
+
+test('saves underline and strikethrough changes in the original EPUB layout', async ({ page, context, browserName }, info) => {
+  const instruction = '<p id="instruction">Use the blue vial and record each reading.</p>';
+  const calibration = '<p id="calibration">The calibration card is out of date.</p>';
+  const span = '<span style=" text-decoration: underline; ">';
+  const samples = '<p id="samples">' + span + 'Keep samples A &#38; B separate.</span></p>';
+  const source = makeEPUB({ extraMarkup: instruction + calibration + samples });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'field-corrections.epub', source);
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const vial = writer.locator('p').filter({ hasText: 'Use the blue vial and record each reading.' });
+  const card = writer.locator('p').filter({ hasText: 'The calibration card is out of date.' });
+  const label = writer.locator('p').filter({ hasText: 'Keep samples A & B separate.' });
+  const underline = page.getByRole('button', { name: 'Underline', exact: true });
+  await selectRun(vial, 'Use the ', 'blue vial', ' and record each reading.');
+  await underline.click();
+  await selectRun(card, 'The calibration card is ', 'out of date', '.');
+  await page.getByRole('button', { name: 'Strikethrough', exact: true }).click();
+  await selectRun(label.locator('u'), 'Keep samples ', 'A & B', ' separate.');
+  await underline.click();
+
+  await expect(vial.locator('u')).toHaveText('blue vial');
+  await expect(card.locator('s')).toHaveText('out of date');
+  await expect(label.locator('u')).toHaveText(['Keep samples', 'separate.']);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(label.locator('u')).toHaveText('Keep samples A & B separate.');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(label.locator('u')).toHaveCount(2);
+
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  const file = info.outputPath('field-corrections-revised.epub');
+  await (await download).saveAs(file);
+  const input = unzipSync(source), output = unzipSync(await readFile(file));
+  expect(Object.keys(output).sort()).toEqual(Object.keys(input).sort());
+  for (const part of Object.keys(input)) {
+    if (part !== firstChapter) expect(output[part], part).toEqual(input[part]);
+  }
+  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(input[firstChapter]!)
+    .replace(instruction, instruction.replace('blue vial', '<span style="text-decoration:underline">blue vial</span>'))
+    .replace(calibration, calibration.replace('out of date', '<span style="text-decoration:line-through">out of date</span>'))
+    .replace(samples, samples.replace('A &#38; B', '</span>A &#38; B' + span)));
+  const proof = await context.newPage();
+  try {
+    await openEPUBChapter(proof, output);
+    await expect(proof.locator('#instruction span')).toHaveCSS('text-decoration-line', 'underline');
+    await expect(proof.locator('#calibration span')).toHaveCSS('text-decoration-line', 'line-through');
+    await expect(proof.locator('#samples span')).toHaveText(['Keep samples', 'separate.']);
+    if (browserName === 'chromium') await proof.screenshot({ path: info.outputPath('field-corrections-xhtml.png') });
+  } finally {
+    await proof.close();
+  }
+  await page.getByLabel('Open book project file').setInputFiles(file);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await expect(vial.locator('u')).toHaveText('blue vial');
+  await expect(card.locator('s')).toHaveText('out of date');
+  await expect(label.locator('u')).toHaveText(['Keep samples', 'separate.']);
 });
 
 test('trims a blank line and reopens a separator in the original EPUB layout', async ({ page }, info) => {
