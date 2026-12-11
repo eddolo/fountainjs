@@ -265,10 +265,12 @@ export class RetainedNodeStore {
     return { array, index: rawIndex };
   }
 
-  private place(nodeId: string, parent: string, token: string, target: { array: Y.Array<unknown>; index: number }): void {
+  private place(nodeId: string, parent: string, token: string, target?: { array: Y.Array<unknown>; index: number }): Reference {
+    const reference = { id: nodeId, token };
     this.identities.set(token, true);
-    target.array.insert(target.index, [{ id: nodeId, token }]);
+    target?.array.insert(target.index, [reference]);
     this.placements.set(nodeId, { parent, token });
+    return reference;
   }
 
   private prepare(value: RetainedNodeValue) {
@@ -285,6 +287,15 @@ export class RetainedNodeStore {
     // Absence already projects to an empty mark list. Reserve the register
     // only when there are actual marks, and keep reading older empty records.
     return { type, attrs, marks: marks === '[]' ? undefined : marks, layout };
+  }
+
+  private createRecord({ type, attrs, marks, layout }: ReturnType<RetainedNodeStore['prepare']>, children = new Y.Array<unknown>()): Y.Map<unknown> {
+    const record = new Y.Map<unknown>();
+    record.set('type', type); record.set('children', children);
+    attrs.forEach(([name, entry]) => record.set(name, entry));
+    if (marks !== undefined) record.set('marks', marks);
+    if (layout !== undefined) record.set('textLayout', layout);
+    return record;
   }
 
   /** Validate a complete fresh tree before writing; never reuse a live-tree cache. */
@@ -313,16 +324,17 @@ export class RetainedNodeStore {
     empty();
     this.document.transact(() => {
       const visit = (values: readonly Prepared[], parent: string, array: Y.Array<unknown>) => {
-        for (const value of values) {
-          const record = new Y.Map<unknown>(), children = new Y.Array<unknown>();
-          record.set('type', value.type); record.set('children', children);
-          value.attrs.forEach(([name, entry]) => record.set(name, entry));
-          if (value.marks !== undefined) record.set('marks', value.marks);
-          if (value.layout !== undefined) record.set('textLayout', value.layout);
-          this.nodes.set(value.id, record);
-          this.place(value.id, parent, value.id, { array, index: array.length });
+        if (!values.length) return;
+        const references = values.map(value => {
+          const children = new Y.Array<unknown>();
+          this.nodes.set(value.id, this.createRecord(value, children));
+          const reference = this.place(value.id, parent, value.id);
           visit(value.content, value.id, children);
-        }
+          return reference;
+        });
+        // One seed write per sibling list lets Yjs store adjacent references
+        // together, with the same order and placement tokens.
+        array.push(references);
       };
       visit(prepared, ROOT, this.rootChildren);
     }, this.origin);
@@ -331,13 +343,10 @@ export class RetainedNodeStore {
   create(value: RetainedNodeValue, parent = ROOT, index = this.liveChildren(parent).length): string {
     const nodeId = this.fresh();
     if (retainedMapExceeds(this.nodes, MAX_NODES - 1) || retainedMapExceeds(this.identities, MAX_REFERENCES - 1)) throw new RangeError('Retained node pool is too large.');
-    const { type, attrs, marks, layout } = this.prepare(value);
+    const prepared = this.prepare(value);
     const target = this.placementTarget(nodeId, parent, index);
     this.document.transact(() => {
-      const record = new Y.Map<unknown>(); record.set('type', type); record.set('children', new Y.Array());
-      attrs.forEach(([name, entry]) => record.set(name, entry)); if (marks !== undefined) record.set('marks', marks);
-      if (layout !== undefined) record.set('textLayout', layout);
-      this.nodes.set(nodeId, record); this.place(nodeId, parent, nodeId, target);
+      this.nodes.set(nodeId, this.createRecord(prepared)); this.place(nodeId, parent, nodeId, target);
     }, this.origin);
     return nodeId;
   }

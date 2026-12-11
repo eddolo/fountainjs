@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Reduce the saved size of new collaboration rooms by writing each parent's child references together.
 - Open large saved collaboration rooms faster by sorting only application attributes during retained node reads.
 - Preserve unregistered HTML wrappers as editable inert data in CommonMark source review, including their stored attributes, supported inline formatting, and nested document blocks.
 - Translate the React suggestion popup and search the built-in slash commands in Hebrew or English while keeping the document’s language and direction.

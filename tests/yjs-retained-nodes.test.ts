@@ -31,6 +31,27 @@ it('seeds nested identities, opaque metadata and text layouts that reopen and re
   } finally { document.destroy(); remote.destroy(); }
 });
 
+it('stores fresh sibling references together and preserves order through later peer moves and reopening', () => {
+  const document = new Y.Doc(), remote = new Y.Doc();
+  try {
+    const store = new RetainedNodeStore(document, 'seed', factory('local'));
+    store.seed([seedNode('first', [seedNode('nested-a'), seedNode('nested-b')]), seedNode('second'), seedNode('third')]);
+    const top = document.getArray('seed:root-children');
+    const nodes = document.getMap<Y.Map<unknown>>('seed:nodes');
+    const nested = nodes.get('first')!.get('children') as Y.Array<unknown>;
+    expect(Y.getTypeChildren(top).map(item => item.length)).toEqual([3]);
+    expect(Y.getTypeChildren(nested).map(item => item.length)).toEqual([2]);
+
+    Y.applyUpdate(remote, Y.encodeStateAsUpdate(document));
+    const peer = new RetainedNodeStore(remote, 'seed', factory('peer'));
+    peer.move('second', 'first', 1);
+    Y.applyUpdate(document, Y.encodeStateAsUpdate(remote, Y.encodeStateVector(document)));
+    expect(store.childrenOf('root')).toEqual(['first', 'third']);
+    expect(store.childrenOf('first')).toEqual(['nested-a', 'second', 'nested-b']);
+    expect(store.project()).toEqual(peer.project());
+  } finally { document.destroy(); remote.destroy(); }
+});
+
 it('keeps empty mark registers sparse across creation and reopen while retaining older empty registers', () => {
   const document = new Y.Doc(), reopened = new Y.Doc();
   try {

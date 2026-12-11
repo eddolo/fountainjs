@@ -610,6 +610,36 @@ FountainJS and 15,000 in Tiptap. FountainJS's node registry held 45,000 of
 those Items and its text streams held 25,000. These are counts of stored
 records, independent of compression or projection work.
 
+### Writing sibling references together when seeding a room
+
+Seeding a retained room now appends each parent's full list of child
+references in one Yjs operation. Each reference still has its own placement
+token and can be moved independently after opening the room.
+
+The same 5,000 plain paragraphs were seeded with fixed client and room
+identities. Both saved checkpoints projected to the same document hash.
+
+| Saved V1 update | `c2439c8b` | Grouped sibling references |
+| --- | ---: | ---: |
+| Root child-reference Items | 5,000 | 1 |
+| All Yjs Items | 105,008 | 100,009 |
+| Uncompressed bytes | 6,383,878 | 6,334,431 |
+| Gzip bytes | 505,266 | 502,062 |
+
+The update hashes were
+`a007bab6571a96c95f51af682d396a4a15e551996113cc9c8b31ee2474be1053` and
+`40184b8b98f55641da3192273c37de56185d5801f485a35928782965ccc98d51`.
+Each build opened the other's full checkpoint, checked all 5,000 paragraphs
+and edited the last one. The [mixed-build journey](verify-initial-placement.mjs)
+also checked concurrent moves and text edits, author undo and redo, splitting,
+and checkpoint reopening. Chromium 151 also opened the candidate update in
+full and virtualized views and verified keyboard navigation, typing, peer sync,
+undo and redo. The mounted package fingerprint was
+`a28cba84bdd539d85f5cb72c84eb8658da640c92eb967aaeb1958294aeaaa386`.
+These figures measure saved state size. The
+[opening comparison against Tiptap](#matched-browser-comparison-on-f3a45fe6)
+has separate timing evidence.
+
 ## Verification and experiment decision
 
 A native Chromium writer typed 24 characters into the first or last paragraph. Each engine generated its own seed and incremental updates. Within an engine, every receiver in the four ordered comparisons consumed byte-identical inputs. The first three updates in each receiver warmed it up. The runner checks every mounted DOM edit, every live editor model edit, complete final JSON equality and exact Yjs state-vector equality. It attaches a full editor to the raw Yjs receiver after timing to verify that the resulting state can be opened.

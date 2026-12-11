@@ -185,6 +185,11 @@ FountainJS's native Yjs seed accounted for about half of its opening time.
 This remains an open performance gap for the measured workload. [Matched
 opening results](../artifacts/remote-typing-comparison-20261118/replay/README.md#matched-browser-comparison-on-f3a45fe6).
 
+Fresh retained rooms now append sibling references together. A 5,000-paragraph
+room stores 4,999 fewer Yjs records and 49,447 fewer uncompressed bytes.
+Both builds reopened each other's checkpoint and verified the full document.
+[Saved-room results](../artifacts/remote-typing-comparison-20261118/replay/README.md#writing-sibling-references-together-when-seeding-a-room).
+
 Native mode retention (2026-11-17): the real GitLab integration keeps the same
 owned model/history across unchanged source mode, with hidden view/listener/menu
 cleanup and context/host-option revalidation. The recorded matched pair passes
