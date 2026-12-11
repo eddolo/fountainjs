@@ -30,6 +30,15 @@ const previewDocument = `<!doctype html><html><head><meta charset="utf-8">
     :is(#book-page-measure, #book-page-output) h1 { font-size: 2em; }
     :is(#book-page-measure, #book-page-output) :is(h1, h2, h3, h4, h5, h6) { margin-block: 0 .75em; }
     :is(#book-page-measure, #book-page-output) :is(p, ul, ol) { margin-block: 0 .75em; }
+    :is(#book-page-measure, #book-page-output) :is([data-fountain-page-header], [data-fountain-page-footer]) {
+      display: flow-root; margin: 0; padding: 0; border: 0; background: none;
+    }
+    #book-page-measure :is(.fountain-page-header, .fountain-page-footer)::before { content: none; }
+    #book-page-measure :is(.fountain-page-header, .fountain-page-footer) .fountain-page-field { all: unset; }
+    :is(#book-page-measure, #book-page-output) :is([data-fountain-page-header], [data-fountain-page-footer]) > :last-child {
+      margin-block-end: 0;
+    }
+    #book-page-output .fountain-page-preview__footer { display: flex; flex-direction: column; justify-content: end; }
     :is(#book-page-measure, #book-page-output) a { padding-block: 0; color: #245947; }
     :is(#book-page-measure, #book-page-output) .book-print-text-run { white-space: pre-wrap; }
     :is(#book-page-measure, #book-page-output) img {
@@ -125,6 +134,35 @@ function applyImportedParagraphFont(element: HTMLElement, node: NodeJSON) {
   }
 }
 
+function pageGeometryWithRunningText(rendered: HTMLElement, setup: ReturnType<typeof bookPrintSetup>,
+  paper: ReturnType<typeof createPageGeometry>) {
+  const region = (kind: 'header' | 'footer', margin: number, distance: number) => {
+    const templates = rendered.querySelectorAll<HTMLElement>(`:scope > [data-fountain-page-${kind}]`);
+    if (!templates.length) return { inset: margin, height: 0 };
+    const measured = Math.max(...Array.from(templates, element => element.getBoundingClientRect().height));
+    // Word measures running text from the sheet edge. Preserve the original body
+    // margin when it already clears the running text, otherwise reserve more room.
+    const inset = distance * 96 / 72;
+    return { inset, height: Math.max(margin - inset, Math.ceil(measured)) };
+  };
+  const header = region('header', paper.margins.top, setup.word.headerDistance ?? 36);
+  const footer = region('footer', paper.margins.bottom, setup.word.footerDistance ?? 36);
+  if (!header.height && !footer.height) return paper;
+  if (header.inset + header.height + footer.inset + footer.height >= paper.size.height) {
+    throw Error('The document’s running headers and footers leave no room for the manuscript. Choose a larger paper size before printing.');
+  }
+  return createPageGeometry({
+    size: setup.size,
+    unitsPerMillimetre,
+    margins: {
+      top: header.inset / unitsPerMillimetre, bottom: footer.inset / unitsPerMillimetre,
+      right: paper.margins.right / unitsPerMillimetre, left: paper.margins.left / unitsPerMillimetre,
+    },
+    headerHeight: header.height,
+    footerHeight: footer.height,
+  });
+}
+
 export function BookPageLayout({ book, activeSection, changeSize, live = false }: {
   book: Book; activeSection: string; changeSize: (size?: BookPaper) => void; live?: boolean;
 }) {
@@ -180,16 +218,16 @@ export function BookPageLayout({ book, activeSection, changeSize, live = false }
     if (!owner || !source || !target || !iframe) return;
     const controller = new AbortController();
     const { signal } = controller;
-    const { size, margins } = bookPrintSetup(layoutBook);
-    const geometry = createPageGeometry({ size, margins, unitsPerMillimetre });
-    const width = geometry.size.width - geometry.margins.left - geometry.margins.right;
+    const setup = bookPrintSetup(layoutBook);
+    const paper = createPageGeometry({ size: setup.size, margins: setup.margins, unitsPerMillimetre });
+    const width = paper.size.width - paper.margins.left - paper.margins.right;
     owner.documentElement.lang = layoutBook.language;
-    owner.body.style.setProperty('--book-image-height', `${geometry.bodyHeight - 44}px`);
-    owner.body.style.setProperty('--book-title-image-height', `${geometry.bodyHeight * .56}px`);
+    owner.body.style.setProperty('--book-image-height', `${paper.bodyHeight - 44}px`);
+    owner.body.style.setProperty('--book-title-image-height', `${paper.bodyHeight * .56}px`);
     source.style.width = `${width}px`;
     const fit = () => {
-      const widthScale = Math.max(.1, Math.min(1, (iframe.clientWidth - 40) / geometry.size.width));
-      const heightScale = Math.max(.1, (iframe.clientHeight - 32) / geometry.size.height);
+      const widthScale = Math.max(.1, Math.min(1, (iframe.clientWidth - 40) / paper.size.width));
+      const heightScale = Math.max(.1, (iframe.clientHeight - 32) / paper.size.height);
       target.style.setProperty('--book-fit-width', String(widthScale));
       target.style.setProperty('--book-fit-page', String(Math.min(widthScale, heightScale)));
     };
@@ -231,19 +269,22 @@ export function BookPageLayout({ book, activeSection, changeSize, live = false }
           fallback.textContent = image.alt ? `Image unavailable: ${image.alt}` : 'Image unavailable';
           image.replaceWith(fallback);
         }
+        const geometry = pageGeometryWithRunningText(rendered, setup, paper);
         const layout = layoutDOMPages(rendered, document, geometry, { omitTrailingCaret: true });
         const win = owner.defaultView;
         const priorScroll = win?.scrollY ?? 0;
         const preview = renderDOMPagePreview(rendered, target, geometry, layout, { ariaLabel: 'Printed book pages' });
         focusReadingDestinations(target);
         if (live && priorScroll) win?.scrollTo({ top: priorScroll });
+        const invalidTemplates = layout.presentation.warnings.find(warning => warning.code === 'invalid-template-contract');
         const incomplete = preview.pages.some(page => page.dataset.fountainPageOverflow === 'true') || layout.measurement.warnings.length > 0;
         const notice = [
+          invalidTemplates && `The page templates need attention. ${invalidTemplates.detail}`,
           incomplete && 'Some content could not fit on the selected paper. Choose a larger size or revise the affected content before printing.',
           unavailable.length > 0 && `${unavailable.length} ${unavailable.length === 1 ? 'image' : 'images'} could not be loaded. The pages show the available alternative text.`,
         ].filter(Boolean).join(' ');
         setResult({ book: layoutBook, owner, attempt, pages: preview.pages.length, notice,
-          canPrint: !incomplete, missingImages: unavailable.length });
+          canPrint: !incomplete && !invalidTemplates, missingImages: unavailable.length });
       } catch (error) {
         if (!signal.aborted) {
           target.replaceChildren();

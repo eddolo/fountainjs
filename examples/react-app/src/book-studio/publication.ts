@@ -10,6 +10,7 @@ const textBlock = (type: string, text: string): NodeJSON => ({
   content: [{ type: 'text', text }],
 });
 const originalTitlePage = (book: Book) => book.sections.find(section => section.titlePage);
+const isRunningTemplate = (node: NodeJSON) => node.type === 'page_header' || node.type === 'page_footer';
 function separateCover(book: Book, titlePage = originalTitlePage(book)) {
   const matches = (node: NodeJSON): boolean => (['image_super', 'inline_image'].includes(node.type)
     && node.attrs?.src === book.coverImage) || node.content?.some(matches) === true;
@@ -87,14 +88,15 @@ function wordContents(book: Book, chapters: ReturnType<typeof parts>) {
 }
 
 function pagedParts(book: Book, outline = parts(book)) {
-  const [title, ...chapters] = outline;
+  const templates = outline.flatMap(part => part.content.filter(isRunningTemplate));
+  const [title, ...chapters] = outline.map(part => ({ ...part, content: part.content.filter(node => !isRunningTemplate(node)) }));
   const contents = wordContents(book, chapters);
   const image = separateCover(book);
   const cover = image ? {
     title: 'Cover', content: [{ type: 'image_super', attrs: { src: image, alt: book.title + ' cover' } }],
   } : undefined;
   const sections: ReturnType<typeof parts> = [...(cover ? [cover] : []), title, contents, ...chapters];
-  return { title, cover, sections };
+  return { title, cover, sections, templates };
 }
 
 function needsPageBreak(previous: NodeJSON | undefined, next: NodeJSON | undefined) {
@@ -103,7 +105,7 @@ function needsPageBreak(previous: NodeJSON | undefined, next: NodeJSON | undefin
 }
 
 export function bookPrintFlow(book: Book) {
-  const { title, cover, sections } = pagedParts(book);
+  const { title, cover, sections, templates } = pagedParts(book);
   const flow: { node: NodeJSON; kind?: 'cover' | 'title'; section?: string; lang?: string; dir?: BookSection['direction'] }[] = [];
   for (const section of sections) {
     const first = section.content[0];
@@ -116,11 +118,12 @@ export function bookPrintFlow(book: Book) {
       section: node === firstContent ? section.id : undefined, lang: section.language, dir: section.direction,
     });
   }
+  for (const node of templates) flow.push({ node });
   return { document: schema.nodeFromJSON({ type: 'doc', content: flow.map(item => item.node) }), flow };
 }
 
 function wordDocument(book: Book, outline: ReturnType<typeof parts>) {
-  const { title, sections } = pagedParts(book, outline);
+  const { title, sections, templates } = pagedParts(book, outline);
   const originalTitle = originalTitlePage(book);
   const content: NodeJSON[] = [];
   for (const section of sections) {
@@ -141,7 +144,7 @@ function wordDocument(book: Book, outline: ReturnType<typeof parts>) {
     }
     content.push(...rest);
   }
-  return schema.nodeFromJSON({ type: 'doc', attrs: { pageSettings: bookPrintSetup(book).word }, content });
+  return schema.nodeFromJSON({ type: 'doc', attrs: { pageSettings: bookPrintSetup(book).word }, content: [...content, ...templates] });
 }
 
 export function validatePublication(book: Book) {
@@ -257,7 +260,7 @@ export function previewHTML(book: Book) {
         (s.language ? ' lang="' + escape(s.language) + '"' : '') +
         (s.direction ? ' dir="' + s.direction + '"' : '') + '>' +
         (s.titlePage || s.omitTitle || usesBodyHeading(s) ? '' : '<h1>' + escape(s.title) + '</h1>') +
-        HTMLExporter.export(schema.nodeFromJSON(s.body), { document: false }) +
+        HTMLExporter.export(schema.nodeFromJSON({ ...s.body, content: s.body.content?.filter(node => !isRunningTemplate(node)) }), { document: false }) +
         '</section>'
     );
   const original = originalTitlePage(book);

@@ -19,6 +19,7 @@
 - Keep the printed table of contents links inside the Book Studio page preview.
 - Use Book Studio’s selected paper size and print margins in Word exports, and preserve chapter starts when the manuscript already has a page break or opens with a table.
 - Retain supported Word paper sizes, orientation, and margins when opening a DOCX as a Book Studio manuscript.
+- Show imported Word running headers, footers, and dynamic page counts in Book Studio's page layout and printed PDF.
 - Preserve supported EPUB stylesheet formatting, place recognized illustrated title pages and their cover artwork before the contents, and keep the exact original EPUB in Book Studio projects.
 - Serve schema-validated FountainJS draft snapshots through the local HTTP reference and preserve drafts when a newer revision is already saved.
 - Queue review notification events atomically in the SQLite comments reference and deliver signed webhooks with restart-safe retries.

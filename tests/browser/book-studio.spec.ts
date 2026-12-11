@@ -1217,6 +1217,97 @@ test('keeps imported landscape Word paper and margins through preview, project a
   expect(document.textContent).toContain('Readings were taken along the east harbour.');
 });
 
+test('prints imported Word running headers, footers and page fields', async ({ page, context, browserName }, info) => {
+  const pageSettings = {
+    unit: 'pt', width: 612, height: 792, marginTop: 78, marginRight: 72,
+    marginBottom: 72, marginLeft: 72, headerDistance: 24, footerDistance: 27, gutter: 0,
+  };
+  const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  const source = bookStudioSchema.nodeFromJSON({ type: 'doc', attrs: { pageSettings }, content: [
+    { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'Harbour readings' }] },
+    paragraph('Readings were taken along the east harbour.'),
+    ...[['first', 'Harbour survey | first page'], ['even', 'Harbour survey | even pages'], ['default', 'Harbour survey | field notes']]
+      .map(([variant, text]) => ({ type: 'page_header', attrs: { variant }, content: [paragraph(text)] })),
+    ...['first', 'even', 'default'].map(variant => ({ type: 'page_footer', attrs: { variant }, content: [{
+      type: 'paragraph', attrs: { align: 'right' }, content: [
+        { type: 'text', text: 'Page ' }, { type: 'page_field', attrs: { kind: 'page-number' } },
+        { type: 'text', text: ' of ' }, { type: 'page_field', attrs: { kind: 'page-count' } },
+      ],
+    }] })),
+  ] });
+  await page.goto('book-studio.html');
+  const picker = page.getByLabel('Open book project file');
+  await picker.setInputFiles({ name: 'Harbour survey.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    buffer: Buffer.from(exportDOCX(source).bytes) });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('Harbour survey');
+  await page.getByLabel('Author', { exact: true }).fill('Survey team');
+  await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+  const reader = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  await expect(reader.getByText('Readings were taken along the east harbour.')).toBeVisible();
+  await expect(reader.locator('[data-fountain-page-header], [data-fountain-page-footer]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const sheets = frame.locator('[data-fountain-page]');
+  await expect(page.getByRole('button', { name: 'Print / Save PDF', exact: true })).toBeEnabled();
+  await expect(sheets).toHaveCount(3);
+  for (const [index, variant] of ['first', 'even', 'default'].entries()) {
+    const sheet = sheets.nth(index);
+    await expect(sheet.locator('.fountain-page-preview__header [data-fountain-page-template]')).toHaveAttribute('data-fountain-page-template', 'header:' + variant);
+    await expect(sheet.locator('.fountain-page-preview__footer')).toHaveText(`Page ${index + 1} of 3`);
+    const offsets = await sheet.evaluate(element => {
+      const child = (selector: string) => element.querySelector(selector)!.getBoundingClientRect();
+      const sheet = element.getBoundingClientRect();
+      const scale = sheet.height / 1056;
+      return [
+        (child('[data-fountain-page-template^="header"]').top - sheet.top) / scale,
+        (child('.fountain-page-preview__body').top - sheet.top) / scale,
+        (sheet.bottom - child('[data-fountain-page-template^="footer"]').bottom) / scale,
+      ];
+    });
+    for (const [position, expected] of [32, 104, 36].entries()) expect(Math.abs(offsets[position] - expected)).toBeLessThan(1);
+  }
+  const exported = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export Word document', exact: true }).click();
+  const review = page.getByRole('status').filter({ hasText: 'Review these export changes' });
+  await review.getByRole('button', { name: 'Download with these changes', exact: true }).click();
+  const word = info.outputPath('harbour-survey.docx');
+  await (await exported).saveAs(word);
+  const { document } = importDOCX(await readFile(word), bookStudioSchema);
+  expect(document.attrs.pageSettings).toMatchObject(pageSettings);
+  expect(document.content.filter(node => node.type.name === 'page_header').map(node => node.attrs.variant).sort())
+    .toEqual(['default', 'even', 'first']);
+  const footer = document.content.find(node => node.type.name === 'page_footer')!;
+  expect(footer.child(0).content.filter(node => node.type.name === 'page_field').map(node => node.attrs.kind))
+    .toEqual(['page-number', 'page-count']);
+
+  if (browserName !== 'chromium') return;
+  const print = await context.newPage();
+  try {
+    await print.setContent(await frame.locator('html').evaluate(root => {
+      const copy = root.cloneNode(true) as HTMLElement;
+      copy.querySelector('base')?.remove();
+      return '<!doctype html>' + copy.outerHTML;
+    }));
+    const bytes = await print.pdf({ preferCSSPageSize: true, path: info.outputPath('harbour-survey.pdf') });
+    const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const task = getDocument({ data: new Uint8Array(bytes) });
+    try {
+      const pdf = await task.promise;
+      expect(pdf.numPages).toBe(3);
+      for (const [index, label] of ['first page', 'even pages', 'field notes'].entries()) {
+        const printedPage = await pdf.getPage(index + 1);
+        const text = (await printedPage.getTextContent()).items.map(item => 'str' in item ? item.str : '').join(' ');
+        expect(text).toMatch(new RegExp(`Harbour survey \\| ${label}`));
+        expect(text).toMatch(new RegExp(`Page\\s+${index + 1}\\s+of\\s+3`));
+      }
+    } finally {
+      await task.destroy();
+    }
+  } finally {
+    await print.close();
+  }
+});
+
 test('exports the selected A5 paper and chapter boundaries in Word', async ({ page }, info) => {
   const paragraph = (text: string, type = 'paragraph'): NonNullable<Book['sections'][number]['body']['content']>[number] => ({
     type, ...(type === 'heading' && { attrs: { level: 1 } }), content: [{ type: 'text', text }],
