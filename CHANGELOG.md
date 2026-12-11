@@ -24,6 +24,7 @@
 - Prepare a no-bleed paperback interior in Book Studio with a projected KDP margin check and a separate cover outside the PDF and Word exports.
 - Fit responsive body images to the Word page width and preserve their raster proportions when height is automatic.
 - Save paragraph and heading alignment changes in the original EPUB layout from Book Studio.
+- Remove bold or italic from selected text in plain XHTML emphasis tags while exporting with the original EPUB layout.
 - Retain supported Word paper sizes, orientation, and margins when opening a DOCX as a Book Studio manuscript.
 - Show imported Word running headers, footers, and dynamic page counts in Book Studio's page layout and printed PDF.
 - Keep imported Word footnotes with their chapters in Book Studio and preserve independent notes from separate files in the published manuscript.

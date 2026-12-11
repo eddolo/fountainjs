@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { Schema, StarterKit } from 'fountainjs-editor';
@@ -7,6 +7,17 @@ import { importEPUB, readEPUBContents } from 'fountainjs-editor/epub';
 import { createLabContext } from '../../examples/react-app/src/conversion-lab';
 import { schema as bookStudioSchema, type Book } from '../../examples/react-app/src/book-studio/project';
 import { chartAlt, firstChapter, imagePath, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeNotes, secondChapter } from '../fixtures/epub-fixture';
+
+async function openEPUBChapter(page: Page, archive: Record<string, Uint8Array>) {
+  await page.route('https://epub.invalid/**', async route => {
+    const path = decodeURIComponent(new URL(route.request().url()).pathname.slice(1));
+    const bytes = archive[path];
+    if (!bytes) return route.fulfill({ status: 404 });
+    await route.fulfill({ body: Buffer.from(bytes), contentType: path.endsWith('.css') ? 'text/css'
+      : path.endsWith('.png') ? 'image/png' : 'application/xhtml+xml' });
+  });
+  await page.goto('https://epub.invalid/' + firstChapter);
+}
 
 for (const width of [1280, 390]) {
   test(`keeps keyboard focus when opening and switching manuscripts at ${width}px`, async ({ page }, info) => {
@@ -147,7 +158,7 @@ test('saves a text edit and added emphasis alongside book details in the origina
   await page.keyboard.insertText('A new heading changes the structure.');
   await page.getByRole('button', { name: 'H2 — Heading 2', exact: true }).click();
   await originalLayout.click();
-  await expect(page.getByRole('status').filter({ hasText: 'Original-layout export supports text corrections and added bold or italic' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Original-layout export supports text corrections and bold or italic edits' })).toBeVisible();
   await expect(manuscript.getByRole('heading', { name: 'A new heading changes the structure.', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Export EPUB ↓', exact: true })).toBeEnabled();
 
@@ -160,6 +171,57 @@ test('saves a text edit and added emphasis alongside book details in the origina
   const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
   await expect(preview.getByText('Review <twice>.', { exact: true })).toBeVisible();
   await expect(preview.locator('strong em, em strong').filter({ hasText: /^rising$/ })).toBeVisible();
+});
+
+test('removes italic from selected words while preserving the original bold quote and EPUB layout', async ({ page, context, browserName }, info) => {
+  const original = makeEPUB({ extraMarkup:
+    '<p id="field-quote" style="text-align:center"><strong><em>After rain &#38; wind the river settles.</em></strong></p>' });
+  await page.goto('book-studio.html');
+  const picker = page.getByLabel('Open book project file');
+  await picker.setInputFiles({ name: 'field-epigraph.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(original) });
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const quote = writer.locator('p').filter({ hasText: 'After rain & wind the river settles.' });
+  await expect(quote.locator('em')).toHaveText('After rain & wind the river settles.');
+  await quote.click();
+  await page.keyboard.press('Home');
+  for (const _ of 'After ') await page.keyboard.press('ArrowRight');
+  for (const _ of 'rain & wind') await page.keyboard.press('Shift+ArrowRight');
+  expect(await writer.evaluate(node => node.ownerDocument.getSelection()?.toString())).toBe('rain & wind');
+  await page.getByRole('button', { name: 'Italic', exact: true }).click();
+  await expect(quote.locator('em')).toHaveText(['After', 'the river settles.']);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(quote.locator('em')).toHaveText('After rain & wind the river settles.');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(quote.locator('em')).toHaveCount(2);
+
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  const path = info.outputPath('field-epigraph-revised.epub');
+  await (await pending).saveAs(path);
+  const source = unzipSync(original), output = unzipSync(await readFile(path));
+  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(source[firstChapter]!).replace(
+    '<em>After rain &#38; wind the river settles.</em>', '<em>After </em>rain &#38; wind<em> the river settles.</em>'));
+  for (const part of Object.keys(source)) {
+    if (part !== firstChapter) expect(output[part], part).toEqual(source[part]);
+  }
+
+  const proof = await context.newPage();
+  try {
+    await openEPUBChapter(proof, output);
+    const exported = proof.locator('#field-quote');
+    await expect(exported).toHaveCSS('text-align', 'center');
+    await expect(exported.locator('strong')).toHaveCSS('font-weight', '700');
+    await expect(exported.locator('strong')).toHaveCSS('font-style', 'normal');
+    await expect(exported.locator('em')).toHaveCount(2);
+    await expect(exported.locator('em').first()).toHaveCSS('font-style', 'italic');
+    if (browserName === 'chromium') await exported.screenshot({ path: info.outputPath('epigraph-xhtml.png') });
+  } finally {
+    await proof.close();
+  }
+  await picker.setInputFiles(path);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await expect(quote.locator('em')).toHaveText(['After', 'the river settles.']);
 });
 
 test('trims a blank line and reopens a separator in the original EPUB layout', async ({ page }, info) => {
@@ -496,14 +558,7 @@ test('realigns one imported quote in the original EPUB without changing its styl
 
   const proof = await context.newPage();
   try {
-    await proof.route('https://epub.invalid/**', async route => {
-      const path = decodeURIComponent(new URL(route.request().url()).pathname.slice(1));
-      const bytes = output[path];
-      if (!bytes) return route.fulfill({ status: 404 });
-      await route.fulfill({ body: Buffer.from(bytes), contentType: path.endsWith('.css') ? 'text/css'
-        : path.endsWith('.png') ? 'image/png' : 'application/xhtml+xml' });
-    });
-    await proof.goto('https://epub.invalid/' + firstChapter);
+    await openEPUBChapter(proof, output);
     await expect(proof.getByText(line, { exact: true })).toHaveCSS('text-align', 'right');
     await expect(proof.getByText(adjacent, { exact: true })).toHaveCSS('text-align', 'center');
     if (browserName === 'chromium') {

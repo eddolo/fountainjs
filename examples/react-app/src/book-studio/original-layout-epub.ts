@@ -18,8 +18,12 @@ interface SourceRange {
   to: number;
 }
 type SourcePiece = string | readonly [from: number, to: number];
-interface StyledRun { tags: readonly EmphasisTag[]; pieces: readonly SourcePiece[] }
-type RangeEdit = SourceRange & ({ insert: string } | { tags: readonly EmphasisTag[] } | { runs: readonly StyledRun[] });
+interface EmphasisChange { add: EmphasisTag[]; remove: EmphasisTag[] }
+interface StyledRun { emphasis: EmphasisChange; pieces: readonly SourcePiece[] }
+type RangeEdit = SourceRange & ({ insert: string } | { emphasis: EmphasisChange } | { runs: readonly StyledRun[] });
+interface TextFragment { text: string; emphasis?: EmphasisChange }
+interface TextPatch { from: number; to: number; fragments: TextFragment[] }
+interface LocatedTextPatch extends TextPatch { path: string; node: HTML.TextNode }
 interface ParagraphAddition { previous?: string; next?: string; markup: string }
 interface BlankRemoval { previous?: string; next?: string; count: number; remove: readonly number[] }
 interface ParagraphStyleEdit {
@@ -98,12 +102,35 @@ function replaceText(before: string, after: string): RangeEdit {
   return { ...range(before, from, to), insert: escapeText(after.slice(from, updatedTo)) };
 }
 
-function addedEmphasis(before: NodeJSON, after: NodeJSON): EmphasisTag[] | undefined {
+function emphasisChange(before: NodeJSON, after: NodeJSON): EmphasisChange | undefined {
+  if (!same(before.attrs, after.attrs)) return;
   const previous = before.marks ?? [], current = after.marks ?? [];
-  const additions = current.slice(previous.length);
-  if (!same(before.attrs, after.attrs) || !same(previous, current.slice(0, previous.length))
-    || additions.some(mark => mark.attrs !== undefined || mark.type !== 'strong' && mark.type !== 'em')) return;
-  return additions.map(mark => mark.type as EmphasisTag);
+  const change: EmphasisChange = { add: [], remove: [] };
+  const emphasis = (mark: (typeof previous)[number]): mark is typeof mark & { type: EmphasisTag } =>
+    mark.attrs === undefined && (mark.type === 'strong' || mark.type === 'em');
+  let cursor = 0;
+  for (let index = 0; index < current.length; index++) {
+    const mark = current[index];
+    const next = previous.findIndex((candidate, position) => position >= cursor && same(candidate, mark));
+    if (next < 0) {
+      for (const added of current.slice(index)) {
+        if (!emphasis(added)) return;
+        change.add.push(added.type);
+      }
+      break;
+    }
+    for (; cursor < next; cursor++) {
+      const removed = previous[cursor];
+      if (!emphasis(removed)) return;
+      change.remove.push(removed.type);
+    }
+    cursor++;
+  }
+  for (const removed of previous.slice(cursor)) {
+    if (!emphasis(removed)) return;
+    change.remove.push(removed.type);
+  }
+  return change;
 }
 
 function wrapEmphasis(text: string, tags: readonly EmphasisTag[]) {
@@ -136,9 +163,9 @@ function compareEmphasis(before: NodeJSON[], after: NodeJSON[], edits: RangeEdit
     const oldRun = before[oldIndex], newRun = after[newIndex];
     const length = Math.min(oldRun.text!.length - from, newRun.text!.length - newFrom);
     if (length > 0) {
-      const tags = addedEmphasis(oldRun, newRun);
-      if (!tags) return false;
-      if (tags.length) addEdit(edits, { ...range(oldRun.text!, from, from + length), tags });
+      const emphasis = emphasisChange(oldRun, newRun);
+      if (!emphasis) return false;
+      if (emphasis.add.length || emphasis.remove.length) addEdit(edits, { ...range(oldRun.text!, from, from + length), emphasis });
     }
     from += length;
     newFrom += length;
@@ -156,15 +183,15 @@ function compareEditedRun(before: NodeJSON, after: NodeJSON[], edits: RangeEdit[
   const runs: StyledRun[] = [];
   let start = 0;
   for (const node of after) {
-    const tags = addedEmphasis(before, node);
-    if (!tags) return false;
+    const emphasis = emphasisChange(before, node);
+    if (!emphasis) return false;
     const end = start + node.text!.length;
     const pieces: SourcePiece[] = [];
     if (start < from) pieces.push([start, Math.min(end, from)]);
     const insertStart = Math.max(start, from), insertEnd = Math.min(end, updatedTo);
     if (insertStart < insertEnd) pieces.push(escapeText(updated.slice(insertStart, insertEnd)));
     if (end > updatedTo) pieces.push([Math.max(start, updatedTo) + shift, end + shift]);
-    runs.push({ tags, pieces });
+    runs.push({ emphasis, pieces });
     start = end;
   }
   // Preserve the original spelling of unchanged entities even inside the new markup.
@@ -533,11 +560,91 @@ function sourceText(raw: string) {
   return { text, offsets };
 }
 
+interface EmphasisWrapper {
+  type: EmphasisTag;
+  opening: string;
+  closing: string;
+  start: { startOffset: number; endOffset: number };
+  end: { startOffset: number; endOffset: number };
+}
+
+function enclosingEmphasis(node: HTML.TextNode, source: string, fragments: readonly TextFragment[]) {
+  const required = new Map<EmphasisTag, number>();
+  for (const { emphasis } of fragments) {
+    for (const type of ['strong', 'em'] as const) {
+      const count = emphasis?.remove.filter(mark => mark === type).length ?? 0;
+      if (count > (required.get(type) ?? 0)) required.set(type, count);
+    }
+  }
+  const wrappers: EmphasisWrapper[] = [];
+  for (let parent = node.parentNode; required.size; parent = parent.parentNode) {
+    if (!parent || !('tagName' in parent) || parent.attrs.length || parent.namespaceURI !== 'http://www.w3.org/1999/xhtml') return;
+    const type = parent.tagName === 'strong' || parent.tagName === 'b' ? 'strong'
+      : parent.tagName === 'em' || parent.tagName === 'i' ? 'em' : undefined;
+    const start = parent.sourceCodeLocation?.startTag, end = parent.sourceCodeLocation?.endTag;
+    if (!type || !start || !end) return;
+    wrappers.unshift({ type, start, end,
+      opening: source.slice(start.startOffset, start.endOffset), closing: source.slice(end.startOffset, end.endOffset) });
+    const remaining = required.get(type);
+    if (remaining === 1) required.delete(type);
+    else if (remaining) required.set(type, remaining - 1);
+  }
+  return wrappers;
+}
+
+function patchEmphasis(source: string, matches: readonly LocatedTextPatch[]): Patch {
+  const { node, path } = matches[0];
+  const location = node.sourceCodeLocation!;
+  const fragments: TextFragment[] = [];
+  let cursor = location.startOffset;
+  for (const { from, to, fragments: replacement } of [...matches].sort((a, b) => a.from - b.from)) {
+    if (from < cursor) throw Error('Two edits address overlapping text in the original XHTML.');
+    fragments.push({ text: source.slice(cursor, from) }, ...replacement);
+    cursor = to;
+  }
+  fragments.push({ text: source.slice(cursor, location.endOffset) });
+  const wrappers = enclosingEmphasis(node, source, fragments);
+  if (!wrappers) {
+    throw Error('The bold or italic to remove is not in identifiable, plain emphasis tags in the original XHTML.');
+  }
+
+  // Consume adjacent source tags at the start or end when the text reaches
+  // their boundary. This avoids leaving empty emphasis elements after removal.
+  let from = location.startOffset, to = location.endOffset;
+  let startDepth = wrappers.length, endDepth = wrappers.length;
+  while (startDepth && wrappers[startDepth - 1].start.endOffset === from) from = wrappers[--startDepth].start.startOffset;
+  while (endDepth && wrappers[endDepth - 1].end.startOffset === to) to = wrappers[--endDepth].end.endOffset;
+
+  const output: string[] = [];
+  let open = wrappers.slice(0, startDepth);
+  const transition = (next: EmphasisWrapper[]) => {
+    let shared = 0;
+    while (shared < Math.min(open.length, next.length) && open[shared] === next[shared]) shared++;
+    for (let index = open.length - 1; index >= shared; index--) output.push(open[index].closing);
+    for (let index = shared; index < next.length; index++) output.push(next[index].opening);
+    open = next;
+  };
+  for (const { text, emphasis } of fragments) {
+    if (!text) continue;
+    const removed = [...(emphasis?.remove ?? [])];
+    const retained = wrappers.slice().reverse().filter(wrapper => {
+      const index = removed.indexOf(wrapper.type);
+      if (index < 0) return true;
+      removed.splice(index, 1);
+      return false;
+    }).reverse();
+    transition(retained);
+    output.push(wrapEmphasis(text, emphasis?.add ?? []));
+  }
+  transition(wrappers.slice(0, endDepth));
+  return { path, from, to, insert: output.join('') };
+}
+
 function findPatches(
   chapters: ReadonlyMap<string, string>, edits: readonly RangeEdit[],
   additions: readonly ParagraphAddition[], removals: readonly BlankRemoval[], styles: readonly ParagraphStyleEdit[],
 ): Patch[] {
-  const found = edits.map(() => [] as Patch[]);
+  const found = edits.map(() => [] as LocatedTextPatch[]);
   const added = additions.map(() => [] as Patch[]);
   const removed = removals.map(() => [] as (Patch[] | null)[]);
   const styled = styles.map(() => [] as { context: boolean; patches?: Patch[] }[]);
@@ -573,7 +680,7 @@ function findPatches(
           const from = offsets[start + edit.from], to = offsets[start + edit.to];
           if (from === undefined || to === undefined) continue;
           const startXML = startOffset + from, endXML = startOffset + to;
-          let insert: string;
+          let fragments: TextFragment[];
           if ('runs' in edit) {
             const groups = edit.runs.map(run => {
               const pieces = run.pieces.map(piece => {
@@ -584,14 +691,14 @@ function findPatches(
                   return source.slice(startOffset + first, startOffset + last);
                 }
               });
-              if (!pieces.includes(undefined)) return wrapEmphasis(pieces.join(''), run.tags);
+              if (!pieces.includes(undefined)) return { text: pieces.join(''), emphasis: run.emphasis };
             });
-            if (groups.includes(undefined)) continue;
-            insert = groups.join('');
+            if (groups.some(group => group === undefined)) continue;
+            fragments = groups.filter(group => group !== undefined);
           } else {
-            insert = 'tags' in edit ? wrapEmphasis(source.slice(startXML, endXML), edit.tags) : edit.insert;
+            fragments = ['emphasis' in edit ? { text: source.slice(startXML, endXML), emphasis: edit.emphasis } : { text: edit.insert }];
           }
-          found[index].push({ path, from: startXML, to: endXML, insert });
+          found[index].push({ path, node, from: startXML, to: endXML, fragments });
         }
       }
       if ('childNodes' in node) node.childNodes.forEach(visit);
@@ -612,10 +719,22 @@ function findPatches(
     }
     return candidates[0].patches;
   });
-  return [...found.flat(), ...added.flat(), ...removed.flatMap(matches => matches[0] ?? []), ...formatted];
+  const byText = new Map<HTML.TextNode, LocatedTextPatch[]>();
+  for (const [match] of found) {
+    const group = byText.get(match.node);
+    if (group) group.push(match);
+    else byText.set(match.node, [match]);
+  }
+  const textPatches = [...byText.values()].flatMap(matches => matches.some(match =>
+    match.fragments.some(fragment => fragment.emphasis?.remove.length))
+    ? [patchEmphasis(chapters.get(matches[0].path)!, matches)]
+    : matches.map(({ path, from, to, fragments }) => ({
+      path, from, to, insert: fragments.map(({ text, emphasis }) => wrapEmphasis(text, emphasis?.add ?? [])).join(''),
+    })));
+  return [...textPatches, ...added.flat(), ...removed.flatMap(matches => matches[0] ?? []), ...formatted];
 }
 
-/** Patch identifiable text and added emphasis in the original archive and reopen it
+/** Patch identifiable text and emphasis in the original archive and reopen it
  * before returning any output. The original source stays attached to the book. */
 export async function exportOriginalLayoutEPUB(book: Book): Promise<Uint8Array<ArrayBuffer>> {
   const original = book.originalEPUB;
@@ -647,7 +766,7 @@ export async function exportOriginalLayoutEPUB(book: Book): Promise<Uint8Array<A
     || !source.state.sections.every(({ body, ...section }, index) => {
       const { body: updated, ...props } = current.sections[index];
       return same(section, props) && collectSection(planBlankRemovals(body, updated, removals), updated, edits, additions, styles);
-    })) throw Error('Original-layout export supports text corrections and added bold or italic, paragraph additions and blank-line removals at uniquely matched locations, paragraph alignment and spacing, and book details. Use Export EPUB for other changes.');
+    })) throw Error('Original-layout export supports text corrections and bold or italic edits, paragraph additions and blank-line removals at uniquely matched locations, paragraph alignment and spacing, and book details. Use Export EPUB for other changes.');
 
   let expanded = 0;
   const archive = unzipSync(bytes, { filter: file => {

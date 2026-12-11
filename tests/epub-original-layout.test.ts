@@ -92,11 +92,56 @@ it('keeps newly emphasized text inside its existing source wrapper at a style bo
     .replace(original, 'Consider <strong class="voice"><em>all</em> the measurements</strong>.'));
 });
 
-it('keeps a removed source mark in the draft and declines the original-layout export', async () => {
-  const book = await project(makeEPUB({ extraMarkup: '<p><em>' + line + '</em></p>' }));
+it('removes a complete emphasis tag and preserves its link and entity spelling', async () => {
+  const original = '<p><a href="https://example.org/sample"><em>Water &#38; rainfall.</em></a></p>';
+  const input = makeEPUB({ extraMarkup: original });
+  const book = await project(input);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text === 'Water & rainfall.')!;
+  const run = paragraph.content![0];
+  run.marks = run.marks!.filter(mark => mark.type !== 'em');
+  const source = unzipSync(input), output = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(source[firstChapter]!).replace(original,
+    original.replace('<em>', '').replace('</em>', '')));
+  for (const path of Object.keys(source)) {
+    if (path !== firstChapter) expect(output[path], path).toEqual(source[path]);
+  }
+});
+
+it('removes outer italic from two slices of nested bold while preserving untouched text', async () => {
+  const original = '<p><i><b>Read A &#38; B twice.</b></i></p>';
+  const source = makeEPUB({ extraMarkup: original });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text === 'Read A & B twice.')!;
+  const run = paragraph.content![0];
+  const bold = run.marks!.filter(mark => mark.type === 'strong');
+  paragraph.content = [
+    { ...run, text: 'Read A ' }, { ...run, text: '&', marks: bold }, { ...run, text: ' B ' },
+    { ...run, text: 'twice.', marks: bold },
+  ];
+  const output = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(unzipSync(source)[firstChapter]!).replace(original,
+    '<p><i><b>Read A </b></i><b>&#38;</b><i><b> B </b></i><b>twice.</b></p>'));
+});
+
+it('combines a text correction with removing emphasis inside a wrapper that spans several runs', async () => {
+  const original = '<p><i>Before <strong>downstream reading</strong> after.</i></p>';
+  const source = makeEPUB({ extraMarkup: original });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text === 'Before ')!;
+  const run = paragraph.content![1];
+  run.text = 'upstream reading';
+  run.marks = run.marks!.filter(mark => mark.type !== 'em');
+  const output = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(unzipSync(source)[firstChapter]!).replace(original,
+    '<p><i>Before </i><strong>upstream reading</strong><i> after.</i></p>'));
+});
+
+it.each(['<em id="epigraph">', '<span style="font-style:italic">'])('keeps the draft when removing emphasis would change %s', async opening => {
+  const closing = opening.startsWith('<em') ? '</em>' : '</span>';
+  const book = await project(makeEPUB({ extraMarkup: '<p>' + opening + line + closing + '</p>' }));
   const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text === line)!;
   delete paragraph.content![0].marks;
-  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('added bold or italic');
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('plain emphasis tags');
   expect(paragraph.content![0].marks).toBeUndefined();
 });
 
