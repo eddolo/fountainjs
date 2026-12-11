@@ -1,9 +1,45 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { LEAF, ORDER, RetainedTextStore, type RetainedTextSeed, type RetainedTextRun } from '../src/yjs/retained-text';
 
 const plain = (store: RetainedTextStore, id: string) => store.project(id).runs.map(run => run.text).join('');
+
+it('reads a compact single run with the same offsets and formatting as a stream with edit history', () => {
+  const document = new Y.Doc({ gc: false }), store = new RetainedTextStore(document, 'seed');
+  const attributes = { [LEAF]: 'first', [ORDER]: '[]' };
+  store.create('stream', 'first', [{ text: 'A🌱B', attributes }]);
+  const text = document.getMap<Y.Text>('seed:texts').get('stream')!;
+  const delta = vi.spyOn(text, 'toDelta');
+  try {
+    const compact = store.project('first');
+    expect(compact).toEqual({ id: 'first', streamId: 'stream', from: 1, to: 5, runs: [{ text: 'A🌱B', attributes }] });
+    expect(delta).not.toHaveBeenCalled();
+    expect(Object.isFrozen(compact.runs[0].attributes)).toBe(true);
+
+    store.insert('first', 1, 'X', attributes);
+    store.delete('first', 1, 2);
+    delta.mockClear();
+    expect(store.project('first')).toEqual(compact);
+    expect(delta).toHaveBeenCalledOnce();
+  } finally { delta.mockRestore(); store.destroy(); document.destroy(); }
+});
+
+it('still validates the style reference and owner of an exact compact stream', () => {
+  const document = new Y.Doc(), store = new RetainedTextStore(document, 'seed');
+  store.create('stream', 'first', [{ text: 'Alpha' }]);
+  const text = document.getMap<Y.Text>('seed:texts').get('stream')!;
+  const style = text._start?.right?.content;
+  try {
+    expect(style).toBeInstanceOf(Y.ContentFormat);
+    (style as Y.ContentFormat).value = [1, 2, -1];
+    expect(() => store.project('first')).toThrow('Invalid retained format provenance');
+    const owners = document.getMap('seed:owners');
+    owners.set('other', 'stream');
+    owners.delete('first');
+    expect(() => store.project('other')).toThrow('Invalid retained text partition owner');
+  } finally { store.destroy(); document.destroy(); }
+});
 
 it.each(['metadata', 'existing style', 'other stream', 'partition marker'] as const)('refuses native projection reuse after an unexpected %s change', kind => {
   const document = new Y.Doc(), store = new RetainedTextStore(document, 'proof');

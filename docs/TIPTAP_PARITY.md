@@ -190,6 +190,11 @@ room stores 4,999 fewer Yjs records and 49,447 fewer uncompressed bytes.
 Both builds reopened each other's checkpoint and verified the full document.
 [Saved-room results](../artifacts/remote-typing-comparison-20261118/replay/README.md#writing-sibling-references-together-when-seeding-a-room).
 
+Direct reads of compact saved text streams reduced isolated model creation
+from 201 to 187 ms in a 5,000-paragraph room. Full checkpoint timings varied
+by run order. The same build passed mounted opening and continued editing in
+all three desktop browser engines. [Saved-text results](../artifacts/remote-typing-comparison-20261118/replay/README.md#reading-compact-text-streams-when-opening-a-saved-room).
+
 Batch placement in an open retained room reduced the median local transaction
 for a 500-paragraph paste from 1,694 to 150 ms. Both FountainJS builds applied
 each other's updates and preserved a peer edit through author undo and redo.

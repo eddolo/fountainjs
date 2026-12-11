@@ -72,8 +72,8 @@ it('batches a middle-of-paragraph paste and keeps peer edits through author undo
   const pasted = ['Before', ...blocks, 'After', 'Peer line'];
   const texts = () => writer.state.doc.content.map(node => node.textContent);
   const streams = other.getMap<Y.Text>('fountain-text:texts');
-  const untouched = [...streams.values()].find(stream => stream.toString() === 'Peer line')!;
-  const readUntouched = vi.spyOn(untouched, 'toDelta');
+  const untouched = [...streams].find(([, stream]) => stream.toString() === 'Peer line')![0];
+  const readStream = vi.spyOn(streams, 'get');
   try {
     writer.dispatch(writer.createTransaction().setSelection(Selection.cursor([0, 0], 6)));
     expect(insertDocument(writer, schema.node('doc', {}, blocks.map(paragraph)))).toBe(true);
@@ -81,7 +81,7 @@ it('batches a middle-of-paragraph paste and keeps peer edits through author undo
     expect(Y.getTypeChildren(doc.getArray('fountain-nodes:root-children')).some(item => item.length >= blocks.length)).toBe(true);
     sync(doc, other);
     expect(peer.getJSON()).toEqual(writer.getJSON());
-    expect(readUntouched).not.toHaveBeenCalled();
+    expect(readStream).not.toHaveBeenCalledWith(untouched);
     expect(peer.dispatch(peer.createTransaction().insertText([pasted.length - 1, 0], 0, 'Updated '))).toBe(true);
     sync(other, doc);
     expect(undoCollaboration(writer)).toBe(true);
@@ -92,7 +92,7 @@ it('batches a middle-of-paragraph paste and keeps peer edits through author undo
     sync(doc, other);
     expect(texts()).toEqual([...pasted.slice(0, -1), 'Updated Peer line']);
     expect(peer.getJSON()).toEqual(writer.getJSON());
-  } finally { readUntouched.mockRestore(); peer.destroy(); writer.destroy(); other.destroy(); doc.destroy(); }
+  } finally { readStream.mockRestore(); peer.destroy(); writer.destroy(); other.destroy(); doc.destroy(); }
 });
 
 it('the default refuses existing XML bytes before starting transport and preserves the private draft', () => {

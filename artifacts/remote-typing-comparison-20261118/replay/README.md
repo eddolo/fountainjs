@@ -610,6 +610,33 @@ FountainJS and 15,000 in Tiptap. FountainJS's node registry held 45,000 of
 those Items and its text streams held 25,000. These are counts of stored
 records, independent of compression or projection work.
 
+### Reading compact text streams when opening a saved room
+
+The retained reader projects the common four-record Yjs stream directly.
+It still validates the partition owner, style and text length. Streams with
+edits in their history or other layouts use the standard delta reader.
+
+With the same 5,000-paragraph update in Node 24.24.0, median model creation
+after `Y.applyUpdate` went from 201.4 to 186.6 ms across eight alternating
+runs per build. Each run checked all paragraphs, the state vector and an
+edit to the last paragraph. The seed SHA-256 was
+`c629305c0fbe39fddbba1563da640158e2b2552001edddc7920bc9f220f7868d`.
+The baseline `3b5fdec3` and candidate ESM package fingerprints were
+`f257664b8ec738248f923e2dd4ebfa82903e4420c90a9caa16782d71a36bada8` and
+`e7c5a2a0a9efb0d6759c09a024ab2117403966ba747b1c46d5040c14627e931c`.
+
+The separate [checkpoint admission runner](checkpoint-join.mjs) measured
+fresh-join medians of 988 and 899 ms in baseline-first order, and 745 and
+1,005 ms with the baseline last. The complete opening timings varied by run
+order. The checkpoint's SHA-256 was
+`88ff13d75c9fbdce994734886124742fa21b43815e0038e0902ff490c089f9e9`.
+
+The [mounted opening workflow](virtual-opening/run.mjs) verified all 5,000
+paragraphs, keyboard navigation to the end, typing, peer sync, undo and redo
+in both full and virtualized views on Chromium 151, Firefox 153 and WebKit
+26.5. The package fingerprint for the mounted checks was
+`4fe7dabcac2959b17cec48acc04ea641be0d26c561d73f3ee13d4f2d6a1c7da5`.
+
 ### Writing sibling references together when seeding a room
 
 Seeding a retained room now appends each parent's full list of child

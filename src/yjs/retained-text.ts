@@ -96,6 +96,17 @@ function validId(value: unknown): value is string {
   return typeof value === 'string' && SAFE_ID.test(value) && !UNSAFE.has(value);
 }
 
+function partitionId(marker: unknown): string {
+  if (!marker || typeof marker !== 'object' || Array.isArray(marker) || Object.keys(marker).length !== 1) throw new Error('Unknown retained text embed.');
+  const id = (marker as Record<string, unknown>)[MARKER];
+  if (!validId(id)) throw new Error('Unknown retained text embed.');
+  return id;
+}
+
+function styleReference(value: unknown): asserts value is readonly [number, number, number] {
+  if (!Array.isArray(value) || value.length !== 3 || value.some(entry => !Number.isSafeInteger(entry) || entry < 0)) throw new Error('Invalid retained format provenance.');
+}
+
 function attributes(value: unknown, remove = false): Record<string, string | null> {
   if (value === undefined) return {};
   if (!value || typeof value !== 'object' || Array.isArray(value)
@@ -135,7 +146,7 @@ function decodeAttributes(value: unknown, lookup: (client: number, clock: number
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Invalid retained text attributes.');
   const raw = value as Record<string, unknown>, provenance = raw[PROVENANCE];
   if (!Object.hasOwn(raw, PROVENANCE)) throw new Error('Missing retained format provenance.');
-  if (!Array.isArray(provenance) || provenance.length !== 3 || provenance.some(entry => !Number.isSafeInteger(entry) || entry < 0)) throw new Error('Invalid retained format provenance.');
+  styleReference(provenance);
   const previous = cache?.previous, keys = Object.keys(raw);
   if (previous && previous.client === provenance[0] && previous.style === provenance[2] && keys.length === Object.keys(previous.raw).length
     && keys.every(key => key === PROVENANCE || Object.hasOwn(previous.raw, key) && raw[key] === previous.raw[key])) return previous.value;
@@ -198,7 +209,13 @@ export class RetainedTextStore {
     const key = `${client}:${clock}`, encoded = this.styles.get(key), cached = this.decodedStyles.get(key);
     if (typeof encoded !== 'string' || encoded.length > MAX_PROVENANCE) throw new Error('Missing retained format provenance definition.');
     if (cached?.encoded === encoded) return cached.value;
-    const result = Object.freeze(orderedStyle(validateRetainedTextFormat(JSON.parse(encoded))));
+    const value = JSON.parse(encoded) as Record<string, unknown> | null;
+    const leaf = value?.[LEAF];
+    // The bounded leaf ID and empty mark order already meet the general
+    // attribute rules and the serialized size limit.
+    const plain = value && validId(leaf) && value[ORDER] === '[]' && Object.hasOwn(value, LEAF)
+      && Object.hasOwn(value, ORDER) && Object.keys(value).length === 2;
+    const result = Object.freeze(plain ? { [LEAF]: leaf, [ORDER]: '[]' } : orderedStyle(validateRetainedTextFormat(value)));
     this.decodedStyles.set(key, { encoded, value: result }); return result;
   };
 
@@ -221,7 +238,28 @@ export class RetainedTextStore {
     return this.scan(streamId, this.readStream(streamId));
   }
 
+  private singleRun(streamId: string, text: Y.Text): RetainedTextPartition | undefined {
+    const boundary = text._start, style = boundary?.right, run = style?.right, reset = run?.right;
+    if (!boundary || boundary.deleted || !(boundary.content instanceof Y.ContentEmbed)
+      || !style || style.deleted || !(style.content instanceof Y.ContentFormat) || style.content.key !== PROVENANCE
+      || !run || run.deleted || !(run.content instanceof Y.ContentString) || !run.content.str.length
+      || !reset || reset.deleted || !(reset.content instanceof Y.ContentFormat) || reset.content.key !== PROVENANCE
+      || reset.content.value !== null || reset.right || text.length !== run.content.str.length + 1) return;
+    // This complete shape has one unformatted boundary and one string with
+    // only a style reference. Validate the same owner, style and size as a delta read.
+    const id = partitionId(boundary.content.embed);
+    if (this.owners.get(id) !== streamId) throw new Error('Invalid retained text partition owner.');
+    const reference: unknown = style.content.value;
+    styleReference(reference);
+    const attributes = this.style(reference[0], reference[2]), value = run.content.str;
+    if (value.length > MAX_TEXT) throw new RangeError('Retained text stream is too large.');
+    const runs = Object.freeze([Object.freeze({ text: value, ...(Object.keys(attributes).length ? { attributes } : {}) })]);
+    return Object.freeze({ id, streamId, from: 1, to: text.length, runs });
+  }
+
   private scan(streamId: string, text: Y.Text): readonly RetainedTextPartition[] {
+    const single = this.singleRun(streamId, text);
+    if (single) return Object.freeze([single]);
     const entries: RetainedTextPartition[] = [], ids = new Set<string>();
     // The insertion nonce changes every keystroke, but its style and explicit
     // field values commonly do not. Reuse only a validated exact wire match.
@@ -240,18 +278,13 @@ export class RetainedTextStore {
           ...(keys.length ? { attributes: Object.freeze(format) } : {}) }));
         position += operation.insert.length; characters += operation.insert.length;
       } else {
-        const marker = operation.insert;
-        if (!marker || typeof marker !== 'object' || Array.isArray(marker) || Object.keys(marker).length !== 1
-          || !validId(marker[MARKER])) {
-          throw new Error('Unknown retained text embed.');
-        }
+        const id = partitionId(operation.insert);
         // A peer can format across a boundary it has not seen yet. Validate its
         // wire fields, but keep the private embed out of visible text/styles.
         if (operation.attributes) {
           if (Object.hasOwn(operation.attributes, PROVENANCE)) decodeAttributes(operation.attributes, this.style);
           else decodeFields(operation.attributes);
         }
-        const id = marker[MARKER] as string;
         if (ids.has(id) || this.owners.get(id) !== streamId) throw new Error('Invalid retained text partition owner.');
         ids.add(id);
         if (current) { current.to = position; Object.freeze(current.runs); Object.freeze(current); }
