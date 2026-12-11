@@ -1,5 +1,5 @@
 import { composeExtensions, MarkdownImporter, Schema, type Node, type NodeJSON } from 'fountainjs-editor';
-import { bookExtensions, isBookCover, isSectionDirection, isSectionLanguage, isWordPaperSettings, maxEPUBBytes, newBook, retainOriginalEPUB, schema, section, type Book } from './project';
+import { bookExtensions, isBookCover, isSectionDirection, isSectionLanguage, isWordPaperSettings, maxEPUBBytes, newBook, recordImport, retainOriginalEPUB, schema, section, type Book } from './project';
 import { openProjectFile } from './project-file';
 import { readChapter } from './WordChapterImport';
 import { addReadingLandmarks } from './publication';
@@ -165,14 +165,14 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
   return { notes: [...notes], packagePath: result.packagePath, chapters: result.chapters };
 }
 
-export async function importManuscript(file: File, signal: AbortSignal): Promise<{ book: Book; notes: string[] }> {
+export async function importManuscript(file: File, signal: AbortSignal): Promise<Book> {
   const extension = file.name.split('.').pop()?.toLowerCase();
   const book = newBook();
   book.title = file.name.replace(/\.[^.]+$/, '') || book.title;
   let notes: string[] = [];
   if (extension === 'fbook') {
     const source = await openProjectFile(file, signal);
-    return { book: { ...source, id: book.id, publicationId: source.publicationId ?? source.id }, notes };
+    return { ...source, id: book.id, publicationId: source.publicationId ?? source.id };
   }
   if (extension === 'epub') ({ notes } = await readEPUB(file, book));
   else if (extension === 'docx') {
@@ -189,5 +189,5 @@ export async function importManuscript(file: File, signal: AbortSignal): Promise
       : MarkdownImporter.parse(text, schema).toJSON();
   } else throw Error('Choose an EPUB, Word (.docx), Book Studio (.fbook), Markdown or plain text file.');
   signal.throwIfAborted();
-  return { book, notes };
+  return recordImport(book, { filename: file.name, notes });
 }

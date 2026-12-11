@@ -77,7 +77,7 @@ function canonical(node: NodeJSON): NodeJSON {
 function snapshot(book: Book) {
   const { id: _id, originalEPUB: _source, sections: _sections, printSize: _printSize, customPaper: _customPaper,
     pageNumbering: _pageNumbering, printScope: _printScope,
-    title, author, description, language, ...settings } = book;
+    importReports: _importReports, title, author, description, language, ...settings } = book;
   return {
     settings, details: { title, creator: author, description, language },
     sections: inReadingOrder(book).map(({ id: _sectionId, body, ...props }) => ({ ...props, body: canonical(body) })),

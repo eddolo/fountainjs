@@ -80,6 +80,11 @@ export function isWordPaperSettings(value: unknown): value is WordPaperSettings 
   return width <= 1_584 && height <= 1_584 && width > marginLeft + marginRight && height > marginTop + marginBottom;
 }
 
+export interface BookImportReport {
+  readonly filename: string;
+  readonly notes: readonly string[];
+}
+
 export interface Book {
   format: 'fountain-book';
   version: 1;
@@ -96,6 +101,7 @@ export interface Book {
   wordPaper?: WordPaperSettings;
   coverImage?: string;
   originalEPUB?: { name: string; base64: string };
+  importReports?: readonly BookImportReport[];
   contents?: EPUBContents;
   sections: BookSection[];
 }
@@ -215,6 +221,13 @@ export function newBook(): Book {
     sections: [section('chapter', 'Chapter 1')],
   };
 }
+
+export function recordImport(book: Book, report?: BookImportReport): Book {
+  return report?.notes.length
+    ? { ...book, importReports: [...(book.importReports ?? []), report] }
+    : book;
+}
+
 export function readBook(input: unknown): Book {
   const book = input as Book;
   if (!book || book.format !== 'fountain-book' || book.version !== 1)
@@ -240,6 +253,10 @@ export function readBook(input: unknown): Book {
     || typeof book.pageNumbering.firstPage !== 'boolean')) throw Error('Invalid page numbering settings.');
   if (book.wordPaper !== undefined && !isWordPaperSettings(book.wordPaper)) throw Error('Invalid original Word paper setup.');
   if (book.originalEPUB !== undefined && !isOriginalEPUB(book.originalEPUB)) throw Error('Invalid retained EPUB file.');
+  if (book.importReports !== undefined && (!Array.isArray(book.importReports) || book.importReports.some(
+    report => !report || typeof report.filename !== 'string' || !report.filename || !Array.isArray(report.notes)
+      || report.notes.some((note: unknown) => typeof note !== 'string'),
+  ))) throw Error('Invalid manuscript import notes.');
   if (book.contents !== undefined && !validContents(book.contents)) throw Error('Invalid imported book contents.');
   if (book.publicationId !== undefined && typeof book.publicationId !== 'string')
     throw Error('Invalid publication identifier.');

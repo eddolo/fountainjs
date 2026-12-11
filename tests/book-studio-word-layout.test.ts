@@ -77,10 +77,19 @@ it('reports when imported Word geometry cannot be used for the book preview', as
   ] });
   const { bytes } = exportDOCX(source);
   const file = new File([Uint8Array.from(bytes)], 'binding.docx');
-  const { book, notes } = await importManuscript(file, new AbortController().signal);
+  const book = await importManuscript(file, new AbortController().signal);
   expect(book.wordPaper).toBeUndefined();
   expect(book.sections[0].body.attrs?.pageSettings).toMatchObject(pageSettings);
-  expect(notes).toContainEqual(expect.stringContaining('incomplete or unsupported page dimensions or margins'));
+  expect(book.importReports).toEqual([{ filename: 'binding.docx', notes: expect.arrayContaining([
+    expect.stringContaining('incomplete or unsupported page dimensions or margins'),
+  ]) }]);
+});
+
+it('accepts older project files and rejects malformed saved import notes', () => {
+  const legacy = newBook();
+  expect(readBook(legacy).importReports).toBeUndefined();
+  expect(() => readBook({ ...legacy, importReports: [{ filename: 'source.epub', notes: [42] }] }))
+    .toThrow('Invalid manuscript import notes.');
 });
 
 it('keeps headings connected by a shared Word footnote in one editable section', async () => {
@@ -92,9 +101,11 @@ it('keeps headings connected by a shared Word footnote in one editable section',
     heading('Offshore'), reference('2'), definition('1', 'Shared harbour note.'), definition('2', 'Offshore note.'),
   ]);
   const file = new File([Uint8Array.from(exportDOCX(source).bytes)], 'survey.docx');
-  const { book, notes } = await importManuscript(file, new AbortController().signal);
+  const book = await importManuscript(file, new AbortController().signal);
   expect(book.sections.map(section => section.title)).toEqual(['Harbour', 'Offshore']);
-  expect(notes).toContainEqual(expect.stringContaining('Headings connected by a shared footnote'));
+  expect(book.importReports).toEqual([{ filename: 'survey.docx', notes: expect.arrayContaining([
+    expect.stringContaining('Headings connected by a shared footnote'),
+  ]) }]);
   const [harbour, offshore] = book.sections.map(section => schema.nodeFromJSON(section.body));
   expect(harbour.textContent).toContain('East bank');
   const footnotes = inspectFootnotes(harbour);

@@ -100,6 +100,67 @@ for (const width of [1280, 390]) {
   });
 }
 
+test('keeps EPUB and appended Word conversion notes with the saved project', async ({ page }, info) => {
+  const source = makeEPUB({ extraMarkup:
+    '<p>A missing illustration: <img src="https://example.invalid/field-map.png" alt="Map of the field site"/></p>' });
+  const wordFile = 'tests/fixtures/native-docx/cooling-report.docx';
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'field-survey.epub', source);
+  const notes = page.locator('.import-notes');
+  const openNotes = () => notes.getByText('Import notes', { exact: true }).click();
+  const epubReport = notes.getByText('field-survey.epub', { exact: true });
+  const wordReport = notes.getByText('cooling-report.docx', { exact: true });
+  const missingImage = notes.getByText('An image had no supported packaged raster source. Its alternative text remains.', { exact: true });
+  await openNotes();
+  await epubReport.click();
+  await expect(missingImage).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Manuscript text', exact: true })).toContainText('Map of the field site');
+
+  const original = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  await expect(readFile(await (await original).path())).resolves.toEqual(Buffer.from(source));
+
+  const chapterFile = page.getByLabel('Word chapter file');
+  const review = page.getByRole('dialog', { name: 'Review Word import' });
+  await chapterFile.setInputFiles(wordFile);
+  await review.getByRole('button', { name: 'Cancel import' }).click();
+  await expect(wordReport).toHaveCount(0);
+  await chapterFile.setInputFiles(wordFile);
+  await review.getByRole('button', { name: 'Add to manuscript' }).click();
+  await wordReport.click();
+  const wordWarning = notes.getByText(/Supported Word theme color declarations were resolved to fixed RGB/u);
+  await expect(wordWarning).toBeVisible();
+  await expect(page.getByText('Saved locally', { exact: true })).toBeVisible();
+
+  await page.reload();
+  await openNotes();
+  await epubReport.click();
+  await expect(missingImage).toBeVisible();
+  await epubReport.click();
+  await wordReport.click();
+  await expect(wordWarning).toBeVisible();
+  if (info.project.name === 'chromium') await page.screenshot({ path: info.outputPath('saved-conversion-notes.png') });
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save project file' }).click();
+  const saved = info.outputPath('field-survey.fbook');
+  await (await pending).saveAs(saved);
+  const project: Book = JSON.parse(await readFile(saved, 'utf8'));
+  expect(project.importReports?.map(report => report.filename)).toEqual(['field-survey.epub', 'cooling-report.docx']);
+  await page.getByLabel('Open book project file').setInputFiles(saved);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await openNotes();
+  await epubReport.click();
+  await expect(missingImage).toBeVisible();
+  await wordReport.click();
+  await expect(wordWarning).toBeVisible();
+  await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+  const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  await expect(preview.getByText('Map of the field site', { exact: false }).first()).toBeVisible();
+  await expect(preview.getByText(/Supported Word theme color declarations were resolved to fixed RGB/u)).toHaveCount(0);
+});
+
 test('saves a text edit and added emphasis alongside book details in the original EPUB', async ({ page }, info) => {
   const { mimetype, ...files } = unzipSync(makeEPUB());
   const packagePath = 'OEBPS/book.opf';

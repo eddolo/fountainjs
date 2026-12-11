@@ -14,9 +14,11 @@ import {
   hasEmptyStarter,
   inReadingOrder,
   newBook,
+  recordImport,
   section,
   usesBodyHeading,
   type Book,
+  type BookImportReport,
   type BookPageNumbering,
   type BookPrintSize,
   type BookSection,
@@ -35,7 +37,7 @@ import { isPDFName, openPDFWorkspace, pdfFileLimit, pdfFileLimitMessage } from '
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const BookPageLayout = lazy(() => import('./BookPageLayout').then(module => ({ default: module.BookPageLayout })));
 const OriginalEPUBPreview = lazy(() => import('./OriginalEPUBPreview').then(module => ({ default: module.OriginalEPUBPreview })));
-type SessionData = { db: IDBDatabase | null; draft: Draft; error?: string; notes?: string[] };
+type SessionData = { db: IDBDatabase | null; draft: Draft; error?: string };
 type ManuscriptTab = { key: string; id: string; session?: SessionData; title: string };
 type RememberedWorkspace = { active: string; tabs: Pick<ManuscriptTab, 'id' | 'title'>[] };
 type SaveStatus = 'saving' | 'saved' | 'conflict' | 'failed';
@@ -189,9 +191,9 @@ export function Studio() {
         }
         setOpening({ name: file.name, position: position + 1, count: job.files.length });
         try {
-          const { book, notes } = await importManuscript(file, signal);
+          const book = await importManuscript(file, signal);
           signal.throwIfAborted();
-          const id = stage({ db, draft: fresh(book), notes });
+          const id = stage({ db, draft: fresh(book) });
           firstImported ??= id;
         } catch (error) {
           if (!signal.aborted) report(file.name, errorText(error));
@@ -564,10 +566,10 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       sections: ordered.map((s) => (s.id === active.id ? destination : s.id === destination.id ? active : s)),
     });
   };
-  const append = (items: BookSection[], useStarter = false) => {
+  const append = (items: BookSection[], useStarter = false, report?: BookImportReport) => {
     const latest = current.current;
     const replace = useStarter && hasEmptyStarter(latest);
-    change({ ...latest, sections: replace ? items : [...latest.sections, ...items] });
+    change(recordImport({ ...latest, sections: replace ? items : [...latest.sections, ...items] }, report));
     go(items[0].id);
   };
   const add = (kind: BookSection['kind']) =>
@@ -753,8 +755,13 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               <strong>Drop or open manuscripts or PDFs</strong>
               <small>EPUB, DOCX, FBOOK, Markdown, TXT or PDF</small>
             </button>
-            {!!session.notes?.length && <details className="import-notes"><summary>Import notes</summary>
-              <ul>{session.notes.map(note => <li key={note}>{note}</li>)}</ul>
+            {!!book.importReports?.length && <details className="import-notes"><summary>Import notes</summary>
+              <ul>{book.importReports.map(({ filename, notes }, index) => <li key={filename + ':' + index}>
+                <details>
+                  <summary><bdi>{filename}</bdi></summary>
+                  <ul>{notes.map((note, position) => <li key={position}>{note}</li>)}</ul>
+                </details>
+              </li>)}</ul>
             </details>}
             <div className="book-symbol" aria-hidden="true">
               ❦

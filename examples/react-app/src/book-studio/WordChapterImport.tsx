@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { inspectFootnotes } from 'fountainjs-editor/pages';
-import { schema, section, type BookSection } from './project';
+import { schema, section, type BookImportReport, type BookSection } from './project';
 
 interface WordChapter {
   chapter: BookSection;
@@ -90,7 +90,7 @@ export function WordChapterImport({
   insert,
   emptyStarter,
 }: {
-  insert: (chapters: BookSection[], useStarter: boolean) => void;
+  insert: (chapters: BookSection[], useStarter: boolean, report: BookImportReport) => void;
   emptyStarter: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -183,7 +183,8 @@ export function WordChapterImport({
           <button
             className="primary"
             onClick={() => {
-              insert(split ? pending.byHeading : [pending.chapter], emptyStarter && useStarter);
+              insert(split ? pending.byHeading : [pending.chapter], emptyStarter && useStarter,
+                { filename: pending.filename, notes: pending.changes });
               setPending(undefined);
             }}
           >
