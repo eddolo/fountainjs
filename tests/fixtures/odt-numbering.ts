@@ -19,20 +19,21 @@ const numberingBody = [
   list('text:continue-list="storage"', item('Clean the work area.')),
 ].join('');
 
-export function makeWriterNumberingODT(body = numberingBody, paragraphStyles = ''): Uint8Array {
-  return zipSync({
-    mimetype: [strToU8(mime), { level: 0 }],
-    'content.xml': strToU8(`<?xml version="1.0" encoding="UTF-8"?>
-<office:document-content xmlns:office="${ns}office:1.0" xmlns:text="${ns}text:1.0" xmlns:style="${ns}style:1.0"
-    xmlns:table="${ns}table:1.0" xmlns:fo="${ns}xsl-fo-compatible:1.0" office:version="1.3">
-  <office:automatic-styles><text:list-style style:name="Steps">
+const defaultListLevels = `
     <text:list-level-style-number text:level="1" text:start-value="3" style:num-format="1" style:num-suffix=".">
       <style:list-level-properties text:space-before="0in" text:min-label-width="0.25in"/>
     </text:list-level-style-number>
     <text:list-level-style-number text:level="2" text:start-value="1" style:num-format="1" style:num-suffix=".">
       <style:list-level-properties text:space-before="0.25in" text:min-label-width="0.25in"/>
-    </text:list-level-style-number>
-  </text:list-style></office:automatic-styles>
+    </text:list-level-style-number>`;
+
+export function makeWriterNumberingODT(body = numberingBody, paragraphStyles = '', listLevels = defaultListLevels): Uint8Array {
+  return zipSync({
+    mimetype: [strToU8(mime), { level: 0 }],
+    'content.xml': strToU8(`<?xml version="1.0" encoding="UTF-8"?>
+<office:document-content xmlns:office="${ns}office:1.0" xmlns:text="${ns}text:1.0" xmlns:style="${ns}style:1.0"
+    xmlns:table="${ns}table:1.0" xmlns:fo="${ns}xsl-fo-compatible:1.0" office:version="1.3">
+  <office:automatic-styles><text:list-style style:name="Steps">${listLevels}</text:list-style></office:automatic-styles>
   <office:body><office:text>${body}</office:text></office:body>
 </office:document-content>`),
     ...(paragraphStyles ? { 'styles.xml': strToU8(`<?xml version="1.0" encoding="UTF-8"?>
@@ -46,6 +47,28 @@ export function makeWriterNumberingODT(body = numberingBody, paragraphStyles = '
   ${paragraphStyles ? '<manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/>' : ''}
 </manifest:manifest>`),
   });
+}
+
+export function makeWriterAlignedListODT(): Uint8Array {
+  const levels = [
+    { level: 1, marker: 'I', suffix: '.', align: 'end', indent: 36, offset: -12, tab: 48 },
+    { level: 2, marker: 'a', suffix: ')', align: 'start', indent: 66, offset: -18, tab: 78 },
+  ].map(({ level, marker, suffix, align, indent, offset, tab }) => `
+    <text:list-level-style-number text:level="${level}" style:num-format="${marker}" style:num-suffix="${suffix}">
+      <style:list-level-properties text:list-level-position-and-space-mode="label-alignment" fo:text-align="${align}">
+        <style:list-level-label-alignment fo:margin-left="${indent}pt" fo:text-indent="${offset}pt"
+          text:label-followed-by="listtab" text:list-tab-stop-position="${tab}pt"/>
+      </style:list-level-properties>
+    </text:list-level-style-number>`).join('');
+  const body = paragraph('Equipment reference.') + list('', `
+    <text:list-header>${paragraph('Field work')}</text:list-header>
+    <text:list-item text:start-value="4">
+      <text:p>Prepare the field kit.<text:line-break/>Check replacement labels.</text:p>
+      <text:list>
+        ${item('Sort spare labels.', 2)}${item('Count the spare bottles.')}
+      </text:list>
+    </text:list-item>${item('Lock the equipment cabinet.')}`);
+  return makeWriterNumberingODT(body, '', levels);
 }
 
 export function makeWriterIndentationODT(): Uint8Array {

@@ -8,6 +8,7 @@ import type { XMLElement } from '../docx/xml-types';
 import { ServerHTMLImporter } from '../html/server';
 import { readAnnotations } from './annotations';
 import { FORMULA_MIME, formulaPath, mathRoot, MAX_FORMULA_BYTES, MAX_FORMULA_PARTS, readFormula } from './formula';
+import { readODTListLayout } from './list-layout';
 import { attr, children, kind, MIME, openODT, resourcePath, xmlPart } from './package';
 import { readPageLayout } from './page-layout';
 import { readRevisions } from './revisions';
@@ -37,7 +38,7 @@ const declarations = (properties: Record<string, string | undefined>) => Object.
   .flatMap(([name, value]) => value ? [`${name}:${value}`] : []);
 const validListStart = (value: number) => Number.isInteger(value) && value >= 0 && value < 1e9;
 type ListCounter = { depth: number; style?: string; next?: number };
-type ListFlow = { previous?: ListCounter };
+type ListFlow = { previous?: ListCounter; depth?: number; style?: string; indent?: number | null };
 
 function boundedJoin(parts: Iterable<string>): string {
   let result = '';
@@ -415,13 +416,12 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
     warn('odt-list-start-omitted', 'A list start outside the supported integer range was omitted.');
   }
 
-  function list(node: XMLElement, depth: number, inherited: string | undefined, flow: ListFlow): string {
-    const name = attr(node, 'text', 'style-name') ?? inherited;
+  function list(node: XMLElement, flow: ListFlow): string {
+    const depth = (flow.depth ?? 0) + 1;
+    const name = attr(node, 'text', 'style-name') ?? flow.style;
     const definition = name ? styles.lists.get(name) : undefined;
     const level = definition && children(definition).find(part => Number(attr(part, 'text', 'level') ?? 1) === depth);
     const ordered = level && kind(level) === 'text:list-level-style-number';
-    if (level && (kind(level) === 'text:list-level-style-image'
-      || ordered && attr(level, 'style', 'num-format') !== '1')) warn('odt-list-marker-normalized', 'Custom list markers were converted to standard bullets or decimal numbering.');
     const items = children(node, 'text:list-item');
     const tag = ordered ? 'ol' : 'ul';
     const reference = attr(node, 'text', 'continue-list');
@@ -436,21 +436,14 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
       warn('odt-list-continuation-omitted', 'An unavailable, ambiguous or incompatible list reference could not be continued.');
     }
     let next = ordered ? continued ?? listStart(level!) ?? 1 : 1;
-    const properties = level && children(level, 'style:list-level-properties')[0];
-    const before = properties && points(attr(properties, 'text', 'space-before'));
-    const labelWidth = properties && points(attr(properties, 'text', 'min-label-width'));
-    const marker = level && (ordered ? attr(level, 'style', 'num-prefix') : attr(level, 'text', 'bullet-char'));
-    const indentStart = depth === 1 && before !== undefined && labelWidth !== undefined ? before + labelWidth : undefined;
-    const geometry = level && indentStart !== undefined
-      ? ` data-fountain-list-layout="${xmlEscape(JSON.stringify({
-        unit: 'pt', indentStart, markerOffset: -labelWidth!,
-        markerStyle: ordered ? 'decimal' : 'literal', markerPrefix: marker,
-        markerSuffix: ordered ? attr(level, 'style', 'num-suffix') : undefined,
-      }))}"` : '';
+    const parentStart = flow.indent === undefined ? 0 : flow.indent;
+    const layout = level && readODTListLayout(level, parentStart, warn);
+    const geometry = layout ? ` data-fountain-list-layout="${xmlEscape(JSON.stringify(layout))}"` : '';
+    const childFlow: ListFlow = { depth, style: name, indent: layout ? (parentStart ?? 0) + layout.indentStart : null };
     const headings = children(node, 'text:list-header');
     if (headings.length) warn('odt-list-header-projected', 'List headers were opened as editable paragraphs before their lists.');
     const markup = boundedJoin(function* () {
-      for (const header of headings) yield blocks(header, depth, name, undefined, indentStart);
+      for (const header of headings) yield blocks(header, { ...childFlow }, layout?.indentStart);
       for (let index = 0; index < items.length; index++) {
         const item = items[index]!;
         const restart = ordered ? listStart(item) : undefined;
@@ -460,7 +453,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
           const start = ordered ? ` start="${next}"` : '';
           yield `<${tag}${start}${geometry}>`;
         }
-        yield `<li>${blocks(item, depth, name) || '<p></p>'}</li>`;
+        yield `<li>${blocks(item, { ...childFlow }) || '<p></p>'}</li>`;
         next++;
       }
       if (items.length) yield `</${tag}>`;
@@ -471,15 +464,15 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
     return markup;
   }
 
-  function blocks(container: XMLElement, depth = 0, inheritedList?: string, flow: ListFlow = {}, headerIndent?: number): string {
+  function blocks(container: XMLElement, flow: ListFlow = {}, headerIndent?: number): string {
     return boundedJoin(children(container).map(node => {
       switch (kind(node)) {
         case 'text:p': return revisions.paragraphs(node).map(segment => paragraph(segment, false, headerIndent)).join('');
         case 'text:h': return paragraph(node, true, headerIndent);
-        case 'text:list': return list(node, depth + 1, inheritedList, flow);
+        case 'text:list': return list(node, flow);
         case 'table:table': return table(node);
         case 'draw:frame': return drawing(node, true);
-        case 'text:section': return blocks(node, depth, inheritedList, flow, headerIndent);
+        case 'text:section': return blocks(node, flow, headerIndent);
         case 'office:annotation': return annotations.capture(node, false);
         case 'text:tracked-changes': return '';
         case 'text:sequence-decls': return '';

@@ -4,6 +4,54 @@ import { resolve } from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 import { makeWriterIndentationODT, makeWriterNumberingODT } from '../fixtures/odt-numbering';
 
+test('keeps modern Writer list markers and separate first and wrapped line positions', async ({ page }, info) => {
+  const source = await readFile(resolve('tests/fixtures/native-odt/aligned-checklist.odt'));
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles({
+    name: 'aligned-checklist.odt', mimeType: 'application/vnd.oasis.opendocument.text', buffer: source,
+  });
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: aligned-checklist.odt', exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  const verify = async (surface: typeof editor) => {
+    const outer = surface.locator('ol').first();
+    const nested = outer.locator('ol');
+    await expect(outer).toHaveAttribute('start', '4');
+    await expect(nested).toHaveAttribute('start', '2');
+    const outerParagraph = outer.locator(':scope > li > p').first();
+    expect(await outerParagraph.evaluate(element => getComputedStyle(element, '::before').content)).toContain('upper-roman');
+    expect(await outerParagraph.evaluate(element => getComputedStyle(element, '::before').textAlign)).toBe('right');
+    expect(await nested.locator('p').first().evaluate(element => getComputedStyle(element, '::before').content)).toContain('lower-alpha');
+    const positions = await surface.locator('[data-fountain-text-path]').evaluateAll(elements => {
+      const range = document.createRange();
+      return elements.map(element => {
+        range.selectNodeContents(element);
+        return { text: element.textContent, left: range.getBoundingClientRect().left };
+      });
+    });
+    const left = (prefix: string) => positions.find(item => item.text?.startsWith(prefix))!.left;
+    const origin = left('Equipment reference.');
+    for (const [prefix, points] of [['Field work', 36], ['Prepare the field kit.', 48], ['Check replacement labels.', 36], ['Sort spare labels.', 78]] as const) {
+      expect(Math.abs(left(prefix) - origin - points * 4 / 3)).toBeLessThan(0.75);
+    }
+  };
+  await verify(editor);
+  await editor.getByText('Sort spare labels.', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Confirm the count.');
+  await expect(editor.getByText('Sort spare labels. Confirm the count.', { exact: true })).toBeVisible();
+  await verify(editor);
+  await editor.screenshot({ path: info.outputPath('aligned-checklist-editor.png') });
+  const preview = workspace.getByRole('textbox', { name: 'Reopened export preview', exact: true });
+  for (const [type, file] of [['odt', 'aligned-export-writer.odt'], ['docx', 'aligned-export-word.docx']] as const) {
+    await workspace.getByRole('combobox', { name: 'Export format' }).selectOption(type);
+    const download = page.waitForEvent('download');
+    await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+    await (await download).saveAs(info.outputPath(file));
+    await expect(preview.getByText('Sort spare labels. Confirm the count.', { exact: true })).toBeVisible();
+    await verify(preview);
+  }
+});
+
 test('preserves Writer paragraph indents through editing and both office downloads', async ({ page }, info) => {
   await page.goto('/conversion-lab.html');
   await page.getByLabel('Choose documents').setInputFiles({

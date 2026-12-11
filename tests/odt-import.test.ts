@@ -4,7 +4,7 @@ import { strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { exportLab, importLab, labImages, labKit, labSchema } from '../examples/react-app/src/conversion-lab';
 import { exportODT, importODT } from 'fountainjs-editor/odt';
-import { Schema, StarterKit, createEditor, insertText, selectText, textPointToPosition, toggleMark, type Node } from 'fountainjs-editor';
+import { Schema, StarterKit, createEditor, insertText, isListLayout, selectText, textPointToPosition, toggleMark, type Node } from 'fountainjs-editor';
 import { findTrackedSuggestions, resolveTrackedDocument, resolveTrackedSuggestion, toggleTrackedChanges, validateTrackedDocument } from 'fountainjs-editor/tracked-changes';
 import { makeWriterIndentationODT, makeWriterNumberingODT } from './fixtures/odt-numbering';
 
@@ -41,6 +41,37 @@ function find(node: Node, type: string): Node[] {
 }
 
 describe('ODT body interchange', () => {
+  it('reports a modern Writer list tab before the wrapped indent', () => {
+    const input = readFileSync(nestedWriterRevisions);
+    const { document, issues } = importODT(input, labSchema);
+    expect(issues.map(issue => issue.code)).toContain('odt-list-tab-projected');
+    expect(find(document, 'ordered_list')[0]!.attrs.layout).toMatchObject({ markerStyle: 'decimal', firstLineIndent: 0 });
+  });
+
+  it('retains tab-aligned Writer markers and relative coordinates at two list levels', () => {
+    const input = readFileSync(new URL('./fixtures/native-odt/aligned-checklist.odt', import.meta.url));
+    const imported = importODT(input, labSchema);
+    for (const format of ['odt', 'docx'] as const) {
+      const output = exportLab(imported.document, format);
+      expect(output.issues.some(issue => issue.code === 'odt-list-layout-omitted')).toBe(false);
+      const reopened = importLab(output.bytes, format).document;
+      for (const document of [imported.document, reopened]) {
+        const lists = find(document, 'ordered_list');
+        expect(lists.map(node => node.attrs.start)).toEqual([4, 2]);
+        const outer = lists[0]!.attrs.layout, nested = lists[1]!.attrs.layout;
+        if (!isListLayout(outer) || !isListLayout(nested)) throw new Error('Expected geometry for both list levels.');
+        expect(outer).toMatchObject({ markerStyle: 'upper-roman', markerAlign: 'right', markerSuffix: '.' });
+        expect(nested).toMatchObject({ markerStyle: 'lower-alpha', markerSuffix: ')' });
+        expect(outer.indentStart).toBeCloseTo(36, 1);
+        expect(outer.markerOffset).toBeCloseTo(-12, 1);
+        expect(outer.firstLineIndent).toBeCloseTo(12, 1);
+        expect(nested.indentStart).toBeCloseTo(30, 1);
+        expect(nested.markerOffset).toBeCloseTo(-18, 1);
+        expect(nested.firstLineIndent).toBeCloseTo(12, 1);
+      }
+    }
+  });
+
   it('retains physical paragraph and list-header indents through Writer and Word', () => {
     const { document } = importODT(makeWriterIndentationODT(), labSchema);
     const expected = [

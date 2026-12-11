@@ -37,6 +37,11 @@ list-header indentation. Three desktop browsers verify editing and reopening.
 LibreOffice measures the same left- and right-to-left line offsets within
 0.06 pt in the checked files. [Writer indentation profile](ODT.md#paragraph-indentation).
 
+The Writer list bridge now retains native tab-aligned and nested list geometry
+with Roman, alphabetic and decimal markers. The independent rendering check
+records LibreOffice's separate DOCX tab behavior.
+[Numbered list evidence](ODT.md#numbered-lists).
+
 ## Current programme status — 2026-12-10
 
 The [74 capability rows](#baseline) record **61 Delivered, 11 Partial, 2 Host boundary and 0 Missing**.

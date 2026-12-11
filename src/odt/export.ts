@@ -17,6 +17,7 @@ import { rasterType } from '../core/raster-type';
 import { writeMathML } from '../mathml/presentation';
 import { inspectFootnotes, inspectPageTemplates, type PageTemplateKind, type PageTemplateVariant } from '../pages';
 import { FORMULA_MIME, MAX_FORMULA_BYTES, MAX_FORMULA_PARTS } from './formula';
+import { ODT_LIST_FORMATS } from './list-layout';
 import { writeAnnotations } from './annotations';
 import { ARCHIVE_LIMIT, EXPANDED_LIMIT, MAX_PART, MIME, ODF, xmlPart } from './package';
 import { points } from './styles';
@@ -37,6 +38,8 @@ export interface ODTExportOptions {
 }
 
 type XMLAttribute = string | number | undefined;
+type ListPosition = { depth: number; start: number };
+const bodyListPosition: ListPosition = { depth: 0, start: 0 };
 const invalidXMLCharacters = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/gu;
 const imageSource = /^data:(image\/(?:png|jpe?g|gif|webp));base64,([a-z0-9+/=\s]+)$/i;
 const rasterExtension = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
@@ -122,28 +125,50 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
     return attrs ? `<style:${family}-properties${attrs}/>` : '';
   }
 
-  function listStyle(ordered: boolean, layout: unknown): string {
-    const geometry = isListLayout(layout) && layout.indentStart + layout.markerOffset >= 0 && layout.markerOffset <= 0
-      && !!physical(layout.indentStart) && layout.markerStyle === (ordered ? 'decimal' : 'literal') ? layout : undefined;
-    const supported = new Set<keyof ListLayout>(['unit', 'indentStart', 'markerOffset', 'markerStyle', 'markerPrefix', 'markerSuffix']);
+  function listStyle(ordered: boolean, layout: unknown, parent: ListPosition) {
+    const depth = parent.depth + 1;
+    const candidate = isListLayout(layout) ? layout : undefined;
+    const format = candidate && ODT_LIST_FORMATS[candidate.markerStyle];
+    const absolute = parent.start + (candidate?.indentStart ?? 0);
+    const modern = candidate?.firstLineIndent !== undefined || candidate?.markerAlign !== undefined;
+    const geometry = candidate && depth <= 10 && !!physical(absolute) && !!physical(candidate.markerOffset, 1500, true)
+      && (modern || absolute + candidate.markerOffset >= 0 && candidate.markerOffset <= 0)
+      && (ordered ? format : candidate.markerStyle === 'literal') ? candidate : undefined;
+    const supported = new Set<keyof ListLayout>(['unit', 'indentStart', 'markerOffset', 'markerStyle', 'markerPrefix', 'markerSuffix', 'markerAlign', 'firstLineIndent']);
     if (layout !== undefined && (!geometry || Object.keys(geometry).some(key => !supported.has(key as keyof ListLayout)))) {
       warn('odt-list-layout-omitted', 'Some list marker or layout settings are outside the ODT profile.');
     }
-    const key = JSON.stringify([ordered, geometry?.indentStart, geometry?.markerOffset, geometry?.markerPrefix, geometry?.markerSuffix]);
+    const start = geometry ? absolute : 18 * (depth + 1);
+    const position = { depth, start };
+    const key = JSON.stringify([ordered, format, geometry && [depth, start, geometry]]);
     const existing = listStyles.get(key);
-    if (existing) return existing.name;
+    if (existing) return { name: existing.name, position };
     const name = `FountainList${listStyles.size + 1}`;
     const tag = ordered ? 'number' : 'bullet';
     const [prefix, suffix] = geometry ? listMarkerAffixes(geometry) : [ordered ? '' : '•', ordered ? '.' : ''];
-    const marker = ordered ? attributes({ 'style:num-format': '1', 'style:num-prefix': prefix || undefined, 'style:num-suffix': suffix || undefined })
+    const marker = ordered ? attributes({ 'style:num-format': format ?? '1', 'style:num-prefix': prefix || undefined, 'style:num-suffix': suffix || undefined })
       : attributes({ 'text:bullet-char': Array.from(prefix || '•')[0] });
-    const levels = Array.from({ length: 10 }, (_, depth) => {
-      const before = geometry && depth === 0 ? pt(geometry.indentStart + geometry.markerOffset) : `${(depth + 1) * .25}in`;
-      const width = geometry && depth === 0 ? pt(-geometry.markerOffset) : '0.25in';
-      return `<text:list-level-style-${tag} text:level="${depth + 1}"${marker}><style:list-level-properties text:space-before="${before}" text:min-label-width="${width}"/></text:list-level-style-${tag}>`;
+    const levels = Array.from({ length: 10 }, (_, index) => {
+      const level = index + 1;
+      const own = level === depth ? geometry : undefined;
+      let properties: string;
+      if (own && modern) {
+        const tab = start + (own.firstLineIndent ?? 0);
+        if (!physical(tab) || tab <= start + own.markerOffset) warn('odt-list-tab-projected', 'Writer may advance to a default tab when the list tab is unavailable or precedes the label.');
+        const align = own.markerAlign === 'right' ? 'end' : own.markerAlign === 'center' ? 'center' : undefined;
+        properties = `<style:list-level-properties text:list-level-position-and-space-mode="label-alignment"${attributes({ 'fo:text-align': align })}>`
+          + `<style:list-level-label-alignment text:label-followed-by="listtab"${attributes({
+            'text:list-tab-stop-position': physical(tab), 'fo:margin-left': pt(start), 'fo:text-indent': pt(own.markerOffset),
+          })}/></style:list-level-properties>`;
+      } else {
+        const before = own ? pt(start + own.markerOffset) : pt(level * 18);
+        const width = own ? pt(-own.markerOffset) : '18pt';
+        properties = `<style:list-level-properties text:space-before="${before}" text:min-label-width="${width}"/>`;
+      }
+      return `<text:list-level-style-${tag} text:level="${level}"${marker}>${properties}</text:list-level-style-${tag}>`;
     }).join('');
     listStyles.set(key, { name, xml: `<text:list-style style:name="${name}">${levels}</text:list-style>` });
-    return name;
+    return { name, position };
   }
 
   function text(value: string): string {
@@ -397,7 +422,7 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
     return `<table:table table:name="Table${tableName}"${tableStyle ? ` table:style-name="${tableStyle}"` : ''}>${columns}${leading}${rows.slice(headers).join('')}</table:table>`;
   }
 
-  function blocks(children: readonly Node[], indent = 0, footnote = false, mainStory = false): string {
+  function blocks(children: readonly Node[], indent = 0, footnote = false, mainStory = false, parentList = bodyListPosition): string {
     let body = '';
     let pageBreak = false;
     for (let index = 0; index < children.length; index += 1) {
@@ -444,20 +469,21 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
         const start = Number(node.attrs.start ?? 1);
         const tasks = type === 'task_list';
         if (tasks) warn('odt-task-projected', 'Tasks were exported as bullets with visible checked or unchecked labels.');
-        body += `<text:list text:style-name="${listStyle(ordered, node.attrs.layout)}">${node.content.map((item, index) => {
+        const { name, position } = listStyle(ordered, node.attrs.layout, parentList);
+        body += `<text:list text:style-name="${name}">${node.content.map((item, index) => {
           const counter = ordered && index === 0 && Number.isSafeInteger(start) && start >= 0 && start < 1e9 && start !== 1 ? ` text:start-value="${start}"` : '';
-          if (!tasks) return `<text:list-item${counter}>${blocks(item.content, 0, false, mainStory) || '<text:p/>'}</text:list-item>`;
+          if (!tasks) return `<text:list-item${counter}>${blocks(item.content, 0, false, mainStory, position) || '<text:p/>'}</text:list-item>`;
           const first = item.content[0];
           const label = item.attrs.checked ? '☑ ' : '☐ ';
-          return `<text:list-item>${first?.type.name === 'paragraph' ? paragraph(text(label) + first.content.map(inline).join(''), first) + blocks(item.content.slice(1)) : paragraph(text(label)) + blocks(item.content)}</text:list-item>`;
+          return `<text:list-item>${first?.type.name === 'paragraph' ? paragraph(text(label) + first.content.map(inline).join(''), first) + blocks(item.content.slice(1), 0, false, false, position) : paragraph(text(label)) + blocks(item.content, 0, false, false, position)}</text:list-item>`;
         }).join('')}</text:list>`;
       } else if (type === 'blockquote') {
         warn('odt-quote-projected', 'Quotes were exported as indented text.');
-        body += blocks(node.content, indent + 18);
+        body += blocks(node.content, indent + 18, false, false, parentList);
       } else {
         warn('odt-block-fallback', `Block ${type} was exported as readable content where available.`);
         body += node.content.length && node.content.every(child => !child.type.isInline)
-          ? blocks(node.content, indent) : paragraph(text(node.textContent));
+          ? blocks(node.content, indent, false, false, parentList) : paragraph(text(node.textContent));
       }
       if (body.length > MAX_PART) throw new RangeError('ODT export exceeds the content part limit.');
     }

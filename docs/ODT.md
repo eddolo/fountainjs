@@ -19,7 +19,7 @@ await writeFile('report-edited.odt', bytes);
 The editable profile covers paragraphs, headings, common inline styling including
 subscript and superscript, ordinary bullets and decimal lists, web and email
 links, and tables with leading header rows, spans and supported dimensions.
-Simple first-level list indents and single-style paper dimensions and margins,
+Supported list indents and single-style paper dimensions and margins,
 including Writer's mirrored inside and outside margins, travel through the
 document model. PNG, JPEG, GIF
 and WebP images declared in the package manifest can be embedded in the
@@ -56,6 +56,23 @@ list therefore leave later lists' starting numbers in place. The
 7 through separated lists, restarts at 12, and resumes at 14. The Conversion
 Lab edits an item and retains those numbers in its ODT and DOCX downloads.
 LibreOffice opens both downloads with the same numbered items as the source.
+
+Writer's label-alignment mode carries editable marker positions, wrapped-line
+indents and separate first-line tabs through the document model. The adapter
+supports decimal, Roman and alphabetic markers and simple bullets. It reports
+tabs that precede the wrapped indent, labels spanning multiple list levels, and older
+label-box settings that rely on variable label widths.
+[OpenDocument list alignment](https://docs.oasis-open.org/office/OpenDocument/v1.3/os/part3-schema/OpenDocument-v1.3-os-part3-schema.html).
+
+The [aligned checklist](../tests/fixtures/native-odt/aligned-checklist.odt)
+was saved in LibreOffice 24.2.7.2 from the [authored fixture](../tests/fixtures/odt-numbering.ts).
+Chromium, Firefox and WebKit verify an edit to the nested list and the
+marker and text positions after reopening both downloads. LibreOffice's ODT
+render keeps all measured horizontal positions within 0.02 pt. The DOCX
+retains native numbering tabs, marker alignment and the wrapped indent.
+LibreOffice 24.2 places the first line 12 pt earlier when opening DOCX.
+The same offset occurs in a DOCX saved by LibreOffice from the original ODT.
+Microsoft Word rendering remains unverified.
 
 ## Equations
 
