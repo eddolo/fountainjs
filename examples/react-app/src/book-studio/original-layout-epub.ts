@@ -39,7 +39,8 @@ type LocalTextEdit = Pick<SourceRange, 'from' | 'to'> & (TextChange | StyledText
 interface TextFragment { text: string; format?: InlineFormatChange }
 interface TextPatch { from: number; to: number; fragments: TextFragment[] }
 interface LocatedTextPatch extends TextPatch { path: string; node: HTML.TextNode }
-interface TextMatch { priority: number; count: number; patches?: LocatedTextPatch[] }
+type SourceLinkPatch = Omit<Patch, 'insert'> & { link: ExternalLink };
+interface TextMatch { priority: number; count: number; patches?: LocatedTextPatch[] | SourceLinkPatch }
 interface SourceTextSpan { node: HTML.TextNode; from: number; to: number }
 interface ParagraphAddition { previous?: string; next?: string; markup: string }
 interface BlankRemoval { previous?: string; next?: string; count: number; remove: readonly number[] }
@@ -71,12 +72,20 @@ function same(left: unknown, right: unknown): boolean {
   return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && same(a[key], b[key]));
 }
 
-function canonical(node: NodeJSON): NodeJSON {
+function canonical(node: NodeJSON, sourceLinks: readonly ExternalLink[] = []): NodeJSON {
+  if (sourceLinks.length && node.type === 'text' && node.marks?.length) {
+    const index = node.marks.findIndex(mark => mark.type === 'link');
+    // An anchor outside the original tags can enclose one label even when
+    // the toolbar stored the link after the label's typography marks.
+    if (index > 0 && sourceLinks.some(link => same(link, externalLink(node.marks![index])))) {
+      node = { ...node, marks: [node.marks[index], ...node.marks.slice(0, index), ...node.marks.slice(index + 1)] };
+    }
+  }
   const { content, ...rest } = node;
   if (!content?.length) return rest;
   const children: NodeJSON[] = [];
   for (const raw of content) {
-    const child = canonical(raw), previous = children.at(-1);
+    const child = canonical(raw, sourceLinks), previous = children.at(-1);
     if (child.type === 'text' && previous?.type === 'text' && same(child.marks, previous.marks)
       && same(child.attrs, previous.attrs)) {
       children[children.length - 1] = { ...previous, text: previous.text! + child.text! };
@@ -85,13 +94,13 @@ function canonical(node: NodeJSON): NodeJSON {
   return { ...rest, content: children };
 }
 
-function snapshot(book: Book) {
+function snapshot(book: Book, sourceLinks?: readonly ExternalLink[]) {
   const { id: _id, originalEPUB: _source, sections: _sections, printSize: _printSize, customPaper: _customPaper,
     pageNumbering: _pageNumbering, printScope: _printScope,
     importReports: _importReports, title, author, description, language, ...settings } = book;
   return {
     settings, details: { title, creator: author, description, language },
-    sections: inReadingOrder(book).map(({ id: _sectionId, body, ...props }) => ({ ...props, body: canonical(body) })),
+    sections: inReadingOrder(book).map(({ id: _sectionId, body, ...props }) => ({ ...props, body: canonical(body, sourceLinks) })),
   };
 }
 
@@ -236,7 +245,14 @@ function addEdit(edits: RangeEdit[], edit: RangeEdit) {
 
 const runText = (runs: readonly NodeJSON[]) => runs.map(node => node.text).join('');
 
-function compareInlineFormats(before: NodeJSON[], after: NodeJSON[], offset: number, edits: RangeEdit[]): boolean {
+function addedLinkOnly({ add, remove, link }: InlineFormatChange): ExternalLink | undefined {
+  const [addition] = add;
+  if (!link && !remove.length && add.length === 1 && typeof addition !== 'string') return addition;
+}
+
+function compareInlineFormats(before: NodeJSON[], after: NodeJSON[], offset: number, edits: RangeEdit[], joinLinks = false): boolean {
+  const groupOffset = offset;
+  let linked: { index: number; from: number; to: number; link: ExternalLink } | undefined;
   let oldIndex = 0, newIndex = 0, from = 0, newFrom = 0;
   while (oldIndex < before.length && newIndex < after.length) {
     const oldRun = before[oldIndex], newRun = after[newIndex];
@@ -245,11 +261,20 @@ function compareInlineFormats(before: NodeJSON[], after: NodeJSON[], offset: num
       const format = inlineFormatChange(oldRun, newRun);
       if (!format) return false;
       if (format.add.length || format.remove.length || format.link) {
-        const lookup = oldRun.text!;
-        const location = whiteText.test(lookup)
-          ? { lookup, from, to: from + length, paragraphOffset: offset }
-          : range(lookup, from, from + length);
-        addEdit(edits, { ...location, format });
+        const link = joinLinks ? addedLinkOnly(format) : undefined;
+        const start = offset + from, end = start + length;
+        if (link && linked?.to === start && same(link, linked.link)) {
+          linked.to = end;
+          edits[linked.index] = { lookup: runText(before), paragraphOffset: groupOffset,
+            from: linked.from - groupOffset, to: end - groupOffset, format };
+        } else {
+          const lookup = oldRun.text!;
+          const location = whiteText.test(lookup)
+            ? { lookup, from, to: from + length, paragraphOffset: offset }
+            : range(lookup, from, from + length);
+          linked = link ? { index: edits.length, from: start, to: end, link } : undefined;
+          addEdit(edits, { ...location, format });
+        }
       }
     }
     from += length;
@@ -288,9 +313,9 @@ function compareEditedRun(before: NodeJSON, after: NodeJSON[], offset: number, e
   return true;
 }
 
-function compareRuns(before: NodeJSON[], after: NodeJSON[], groupOffset: number, edits: RangeEdit[]): boolean {
+function compareRuns(before: NodeJSON[], after: NodeJSON[], groupOffset: number, edits: RangeEdit[], joinLinks: boolean): boolean {
   const original = runText(before), updated = runText(after);
-  if (original === updated) return compareInlineFormats(before, after, groupOffset, edits);
+  if (original === updated) return compareInlineFormats(before, after, groupOffset, edits, joinLinks);
   if (before.length === after.length && before.every((node, index) => {
     const { text: _before, ...oldProps } = node;
     const { text: _after, ...newProps } = after[index];
@@ -353,6 +378,7 @@ function collect(
     styles.push(change);
   }
   const oldGroups = childGroups(oldChildren), newGroups = childGroups(newChildren);
+  const passage = modelParagraph(before);
   const firstEdit = edits.length;
   let textOffset = 0;
   const matched = oldGroups.length === newGroups.length && oldGroups.every((group, index) => {
@@ -360,17 +386,14 @@ function collect(
     if (Array.isArray(group)) {
       const start = textOffset;
       textOffset += runText(group).length;
-      return Array.isArray(updated) && compareRuns(group, updated, start, edits);
+      return Array.isArray(updated) && compareRuns(group, updated, start, edits, Boolean(passage));
     }
     if (group.type === 'hard_break') textOffset++;
     return !Array.isArray(updated) && collect(group, updated, edits, styles, removals, boundaries, oldGroups[index - 1], oldGroups[index + 1]);
   });
-  if (matched && edits.length > firstEdit) {
-    const passage = modelParagraph(before);
-    if (passage) {
-      const paragraph = { ...passage, previous: blockGroupKey(previous), next: blockGroupKey(next) };
-      for (const edit of edits.slice(firstEdit)) edit.paragraph = paragraph;
-    }
+  if (matched && passage && edits.length > firstEdit) {
+    const paragraph = { ...passage, previous: blockGroupKey(previous), next: blockGroupKey(next) };
+    for (const edit of edits.slice(firstEdit)) edit.paragraph = paragraph;
   }
   return matched;
 }
@@ -960,7 +983,7 @@ function splitStyledRuns(parts: readonly SourceTextSpan[], start: number, edit: 
 
 function patchTextSpans(
   path: string, source: string, spans: readonly SourceTextSpan[], start: number, edit: RangeEdit,
-): LocatedTextPatch[] | undefined {
+): TextMatch['patches'] {
   const from = start + edit.from, to = start + edit.to;
   const targets = spans.filter(span => span.from <= from && span.to >= to);
   if (targets.length === 1) {
@@ -969,9 +992,8 @@ function patchTextSpans(
     return patch && [patch];
   }
 
-  // Typography can span existing wrappers, while a replacement still needs an
-  // exact source text span. A hyperlink needs one original anchor boundary.
-  if (from === to || 'insert' in edit || 'format' in edit && changesLink(edit.format)) return;
+  const link = 'format' in edit ? addedLinkOnly(edit.format) : undefined;
+  if (from === to || 'insert' in edit || 'format' in edit && changesLink(edit.format) && !link) return;
   const parts: (SourceTextSpan & { offset: number })[] = [];
   let covered = from;
   for (const span of spans) {
@@ -982,6 +1004,13 @@ function patchTextSpans(
     covered = last;
   }
   if (covered !== to) return;
+  if (link) {
+    const first = parts[0], last = parts.at(-1)!;
+    const opening = locateTextPatch(path, source, first.node, 0, { from: first.from - first.offset, to: first.to - first.offset, insert: '' });
+    const closing = locateTextPatch(path, source, last.node, 0, { from: last.from - last.offset, to: last.to - last.offset, insert: '' });
+    if (opening && closing) return sourceLinkRange(opening, closing, link);
+    return;
+  }
   const runs = 'runs' in edit ? splitStyledRuns(parts, start, edit) : undefined;
   if ('runs' in edit && !runs) return;
   const patches: LocatedTextPatch[] = [];
@@ -1148,6 +1177,42 @@ function enclosingAnchor(node: HTML.TextNode) {
   }
 }
 
+const sourceLinkInline = /^(?:span|b|strong|i|em|u|s|sub|sup|code|small)$/u;
+
+/** Extend each edge out through complete inline wrappers. The resulting
+ * range must be balanced within a single parent and contain no anchors or
+ * embeds. This avoids duplicating tags or moving their attributes. */
+function sourceLinkRange(first: LocatedTextPatch, last: LocatedTextPatch, link: ExternalLink): SourceLinkPatch | undefined {
+  if (enclosingAnchor(first.node) || enclosingAnchor(last.node)) return;
+  const parents = new Set<HTML.Element>();
+  for (let node = first.node.parentNode; node && 'tagName' in node; node = node.parentNode) parents.add(node);
+  let parent = last.node.parentNode;
+  while (parent && 'tagName' in parent && !parents.has(parent)) parent = parent.parentNode;
+  if (!parent || !('tagName' in parent)) return;
+  const edge = (node: HTML.TextNode, offset: number, side: 'from' | 'to') => {
+    for (let owner = node.parentNode; owner !== parent; owner = owner.parentNode) {
+      if (!owner || !('tagName' in owner)) return;
+      const start = owner.sourceCodeLocation?.startTag, end = owner.sourceCodeLocation?.endTag;
+      if (!start || !end || offset !== (side === 'from' ? start.endOffset : end.startOffset)) return;
+      offset = side === 'from' ? start.startOffset : end.endOffset;
+    }
+    return offset;
+  };
+  const from = edge(first.node, first.from, 'from'), to = edge(last.node, last.to, 'to');
+  if (from === undefined || to === undefined) return;
+  const allowed = (node: HTML.ChildNode): boolean => {
+    if (!('tagName' in node)) return true;
+    const location = node.sourceCodeLocation;
+    if (!location) return false;
+    if (location.endOffset <= from || location.startOffset >= to) return true;
+    return node.namespaceURI === 'http://www.w3.org/1999/xhtml' && sourceLinkInline.test(node.tagName)
+      && !!location.startTag && !!location.endTag && location.startOffset >= from && location.endOffset <= to
+      && !node.attrs.some(({ name }) => name === 'tabindex' || name === 'contenteditable')
+      && node.childNodes.every(allowed);
+  };
+  if (parent.childNodes.every(allowed)) return { path: first.path, from, to, link };
+}
+
 /** Changing a destination should keep the authored anchor and all its children.
  * Only the whole visible label can redirect an existing XHTML anchor. */
 function patchLinkDestinations(
@@ -1186,7 +1251,7 @@ function patchLinkDestinations(
     }
     const covered = (node: HTML.ChildNode): boolean => {
       if ('tagName' in node) {
-        return /^(?:span|b|strong|i|em|u|s|sub|sup|code|small)$/u.test(node.tagName) && node.childNodes.every(covered);
+        return sourceLinkInline.test(node.tagName) && node.childNodes.every(covered);
       }
       if (!('value' in node)) return true;
       const location = node.sourceCodeLocation;
@@ -1233,7 +1298,7 @@ function findPatches(
   chapters: ReadonlyMap<string, string>, edits: readonly RangeEdit[],
   additions: readonly ParagraphAddition[], blankRemovals: readonly BlankRemoval[], removals: readonly ParagraphRemoval[],
   styles: readonly ParagraphStyleEdit[], boundaries: readonly ParagraphBoundary[], targetAllowed: boolean,
-): Patch[] {
+): { changes: Patch[]; sourceLinks: ExternalLink[] } {
   const found = edits.map((): TextMatch => ({ priority: 0, count: 0 }));
   const paragraphEdits = new Map<string, { edit: RangeEdit; index: number }[]>();
   edits.forEach((edit, index) => {
@@ -1311,9 +1376,18 @@ function findPatches(
     const body = root && 'childNodes' in root && root.childNodes.find(node => 'tagName' in node && node.tagName === 'body');
     if (body) visit(body);
   }
-  const located = found.flatMap(({ patches, count }) => {
+  const spanLinks: Patch[] = [], sourceLinks: ExternalLink[] = [];
+  const located = found.flatMap(({ patches, count }, index) => {
+    const edit = edits[index];
+    if (!patches && count === 1 && 'format' in edit && addedLinkOnly(edit.format)) {
+      throw Error('The new link would cross an XHTML tag that must stay intact. Select complete styled spans or use Export EPUB.');
+    }
     if (!patches || count !== 1) throw Error('A text edit could not be matched uniquely to the original XHTML.');
-    return patches;
+    if (Array.isArray(patches)) return patches;
+    const { path, from, to, link } = patches;
+    sourceLinks.push(link);
+    spanLinks.push({ path, from, to, insert: wrapInlineFormats(chapters.get(path)!.slice(from, to), [link], targetAllowed) });
+    return [];
   });
   if (added.some(matches => matches.length !== 1)) throw Error('An added paragraph could not be placed uniquely in the original XHTML.');
   if (blanks.some(matches => matches.length !== 1 || !matches[0])) throw Error('A blank paragraph could not be removed uniquely from the original XHTML.');
@@ -1348,8 +1422,11 @@ function findPatches(
       path, from, to, insert: fragments.map(({ text, format }) => wrapInlineFormats(text, format?.add ?? [], targetAllowed)).join(''),
     })));
   const links = patchLinkDestinations(chapters, located, targetAllowed);
-  return [...links, ...textPatches, ...added.flat(), ...blanks.flatMap(matches => matches[0] ?? []),
-    ...removed.flatMap(matches => matches[0] ?? []), ...formatted, ...boundariesPatched];
+  return {
+    sourceLinks,
+    changes: [...links, ...spanLinks, ...textPatches, ...added.flat(), ...blanks.flatMap(matches => matches[0] ?? []),
+      ...removed.flatMap(matches => matches[0] ?? []), ...formatted, ...boundariesPatched],
+  };
 }
 
 export function unpackOriginalEPUB(bytes: Uint8Array) {
@@ -1365,11 +1442,11 @@ export function unpackOriginalEPUB(bytes: Uint8Array) {
 export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = false) {
   const original = book.originalEPUB;
   if (!original) throw Error('This project has no original EPUB.');
-  const read = async (bytes: Uint8Array<ArrayBuffer>) => {
+  const read = async (bytes: Uint8Array<ArrayBuffer>, sourceLinks?: readonly ExternalLink[]) => {
     const copy = newBook();
     copy.title = original.name.replace(/\.epub$/i, '');
     const { chapters, packagePath } = await readEPUB(new File([bytes], original.name, { type: mime }), copy, false);
-    return { state: snapshot(copy), chapters, packagePath };
+    return { state: snapshot(copy, sourceLinks), chapters, packagePath };
   };
   const bytes = originalEPUBBytes(original);
   const source = await read(bytes);
@@ -1422,9 +1499,9 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   }
   const chapters = new Map(edits.length || additions.length || blankRemovals.length || removals.length || styles.length || boundaries.length
     ? source.chapters.map(path => [path, decoder.decode(archive[path])]) : []);
-  const changes = findPatches(chapters, edits, additions, blankRemovals, removals, styles, boundaries, targetAllowed).sort((a, b) => b.from - a.from);
+  const { changes, sourceLinks } = findPatches(chapters, edits, additions, blankRemovals, removals, styles, boundaries, targetAllowed);
   const limits = new Map<string, number>();
-  for (const patch of changes) {
+  for (const patch of changes.sort((a, b) => b.from - a.from)) {
     const limit = limits.get(patch.path);
     if (limit !== undefined && (patch.to > limit || patch.from === limit)) {
       throw Error('Two edits address overlapping text in the original XHTML.');
@@ -1438,7 +1515,8 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   }
   const { mimetype, ...entries } = archive;
   const rebuilt = Uint8Array.from(zipSync({ mimetype: [mimetype, { level: 0 }], ...entries }, { level: 6 }));
-  if (rebuilt.length > maxEPUBBytes || !same((await read(rebuilt)).state, current)) {
+  if (rebuilt.length > maxEPUBBytes ||
+    !same((await read(rebuilt, sourceLinks)).state, sourceLinks.length ? snapshot(book, sourceLinks) : current)) {
     throw Error('The edited EPUB did not reproduce the current manuscript when reopened.');
   }
   return { bytes: rebuilt, chapters: readingOrder, packagePath };

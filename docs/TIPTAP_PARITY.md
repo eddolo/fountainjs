@@ -52,6 +52,13 @@ centered epigraph retained its alignment and explicit line breaks after
 editing across styled spans and intervening whitespace. Only the epigraph's
 reading file changed in the archive.
 
+Book Studio can also export a single web or email link across whole styled
+XHTML spans. The Book Studio browser journey selects text with the keyboard,
+adds a destination, undoes and redoes the edit, and opens the exported book.
+Chromium, Firefox and WebKit verified one anchor with the existing emphasis
+and span markup. All other files in the archive retained identical bytes.
+[Original-layout EPUB workflow](BOOK_STUDIO.md#manuscripts-and-backups).
+
 Book Studio returns keyboard focus to the active manuscript after closing a
 tab or encountering an unavailable saved tab. A close waiting on a stored
 neighbor keeps the active draft open if an edit develops a save conflict.

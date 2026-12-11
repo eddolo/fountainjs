@@ -505,6 +505,55 @@ test('saves underline and strikethrough changes in the original EPUB layout', as
   await expect(label.locator('u')).toHaveText(['Keep samples', 'separate.']);
 });
 
+test('exports one link across styled spans in the original EPUB layout', async ({ page, context }, info) => {
+  const label = 'Station A & B and water level';
+  const styledLabel = '<span class="station"><em>Station A &#38; B</em></span> and <span class="measure">water level</span>';
+  const source = makeEPUB({ extraMarkup: '<p>Check ' + styledLabel + ' first.</p>' });
+  const url = 'https://example.org/field-readings?year=2025&day=1';
+  await page.setViewportSize({ width: 1480, height: 960 });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'field-readings.epub', source);
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const line = writer.locator('p').filter({ hasText: 'Check ' + label + ' first.' });
+  await line.click();
+  await page.keyboard.press('Home');
+  for (const _ of 'Check ') await page.keyboard.press('ArrowRight');
+  for (const _ of label) await page.keyboard.press('Shift+ArrowRight');
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe(label);
+  await page.getByRole('button', { name: 'Add or edit link', exact: true }).click();
+  await page.getByLabel('Link URL').fill(url);
+  await page.getByRole('button', { name: 'Apply link', exact: true }).click();
+  await expect(line.locator('a').first()).toHaveAttribute('href', url);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(line.locator('a')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const file = info.outputPath('field-readings-linked.epub');
+  await (await pending).saveAs(file);
+  const input = unzipSync(source), output = unzipSync(await readFile(file));
+  expect(Object.keys(output).sort()).toEqual(Object.keys(input).sort());
+  for (const path of Object.keys(input)) if (path !== firstChapter) expect(output[path], path).toEqual(input[path]);
+  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(input[firstChapter]!).replace(styledLabel,
+    '<a href="https://example.org/field-readings?year=2025&amp;day=1" target="_blank" rel="noopener noreferrer">' + styledLabel + '</a>'));
+  const proof = await context.newPage();
+  try {
+    await openEPUBChapter(proof, output);
+    const link = proof.getByRole('link', { name: label, exact: true });
+    await expect(link).toHaveCount(1);
+    await expect(link).toHaveAttribute('href', url);
+    await expect(link.locator('span.station em')).toHaveCSS('font-style', 'italic');
+    await expect(link.locator('span.measure')).toHaveText('water level');
+    await proof.screenshot({ path: info.outputPath('field-readings-linked-xhtml.png') });
+  } finally { await proof.close(); }
+  await page.getByLabel('Open book project file').setInputFiles(file);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await expect(line.locator('a').first()).toHaveAttribute('href', url);
+});
+
 test('updates external links while retaining original EPUB anchors and navigation', async ({ page, context, browserName }, info) => {
   const originalLink = '<a class="source-reference" id="weather" href="https://example.org/old" rel="external"><em>weather archive</em> and station notes</a>';
   const newDestination = 'https://example.org/reports?mode=full&year=2025';

@@ -388,6 +388,39 @@ it('keeps the draft if a link update covers only part of an original anchor', as
   expect(paragraph.content[0].marks?.[0].attrs?.href).toBe('https://example.org/new');
 });
 
+it('adds one external link across source spans and distinct font runs without rewriting their tags', async () => {
+  const label = '<span class="station"><em>Station A &#38; B</em></span> and <span class="measure">water level</span>';
+  const passage = '<p>Check ' + label + ' before departure.</p>';
+  const source = makeEPUB({ extraMarkup: passage });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text === 'Check ')!;
+  const link = { type: 'link', attrs: { href: 'https://example.org/levels?day=1&year=2025', title: '', target: '_blank' } };
+  const anchored = '<a href="https://example.org/levels?day=1&amp;year=2025" target="_blank" rel="noopener noreferrer">' + label + '</a>';
+  expect(paragraph.content?.map(node => node.text)).toEqual(['Check ', 'Station A & B', ' and ', 'water level', ' before departure.']);
+  paragraph.content = paragraph.content!.map((run, index) => index >= 1 && index <= 3
+    ? { ...run, marks: [...(run.marks ?? []), link] } : run);
+  const before = unzipSync(source), after = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(after[firstChapter]!)).toBe(strFromU8(before[firstChapter]!).replace(label, anchored));
+  for (const part of Object.keys(before)) {
+    if (part !== firstChapter) expect(after[part], part).toEqual(before[part]);
+  }
+});
+
+it('keeps the draft when a spanning link would require splitting a styled source tag', async () => {
+  const source = makeEPUB({ extraMarkup: '<p>Check <em id="station">Station A</em> and <span>water level</span>.</p>' });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text === 'Check ')!;
+  const [before, station, gap, level, after] = paragraph.content!;
+  const link = { type: 'link', attrs: { href: 'https://example.org/levels', title: '', target: '_blank' } };
+  paragraph.content = [
+    before, { ...station, text: 'Station ' }, { ...station, text: 'A', marks: [...station.marks!, link] },
+    { ...gap, marks: [link] }, { ...level, marks: [link] }, after,
+  ];
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('The new link would cross an XHTML tag that must stay intact');
+  expect(book.originalEPUB!.base64).toBe(Buffer.from(source).toString('base64'));
+  expect(paragraph.content[2].marks).toContainEqual(link);
+});
+
 it('refuses to nest an external link in an unresolved source anchor', async () => {
   const source = makeEPUB({ extraMarkup: '<p><a href="unavailable.xhtml" data-origin="publisher">Project appendix.</a></p>' });
   const book = await project(source);
