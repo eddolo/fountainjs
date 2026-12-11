@@ -12,7 +12,7 @@ const content = 'data-fountain-inert-content';
 const reserved = new Set(('a abbr address area article aside audio b base bdi bdo big blockquote body br button canvas caption center cite code col colgroup data datalist dd del details dfn dialog dir div dl dt em embed fieldset figcaption figure font footer form frame frameset h1 h2 h3 h4 h5 h6 head header hgroup hr html i iframe img input ins kbd label legend li link main map mark marquee math menu meta meter nav nobr noembed noframes noscript object ol optgroup option output p param picture plaintext pre progress q rb rp rt rtc ruby s samp script search section select slot small source span strike strong style sub summary sup svg table tbody td template textarea tfoot th thead time title tr track tt u ul var video wbr xmp').split(' '));
 
 export interface InertHTMLInlineOptions {
-  /** Unknown inline tags owned by this extension, not a wildcard HTML renderer. */
+  /** Unknown inline tags owned by this extension. */
   readonly tags: readonly string[];
 }
 
@@ -51,8 +51,9 @@ function tokens(value: unknown): value is HTMLSourceTokens | null {
  * Original behavior/layout is not reproduced. Source spelling is available only
  * when an importer supplies source tokens. Stored data never becomes live HTML.
  */
-export function createInertHTMLInlineExtension(options: InertHTMLInlineOptions): FountainExtension {
-  return createInertExtension(options?.tags, 'inline');
+export function createInertHTMLInlineExtension(options: InertHTMLInlineOptions | { readonly captureUnknown: true }): FountainExtension {
+  const tags = options && 'tags' in options ? options.tags : undefined;
+  return createInertExtension(options && 'captureUnknown' in options && options.captureUnknown === true ? 'unknown' : tags, 'inline');
 }
 
 /** Preserve HTML raw-text bodies as literal editable source, never executable HTML. */
@@ -116,23 +117,24 @@ export function appendInertHTMLBlockParagraph(editor: Editor, path: readonly num
   } catch { return false; }
 }
 
-function createInertExtension(supplied: readonly string[] | undefined, mode: 'inline' | 'raw' | 'block' | 'anchor'): FountainExtension {
+function createInertExtension(supplied: readonly string[] | 'unknown' | undefined, mode: 'inline' | 'raw' | 'block' | 'anchor'): FountainExtension {
   const rawText = mode === 'raw';
   const block = mode === 'block';
   const anchor = mode === 'anchor';
   const marker = rawText ? 'data-fountain-inert-raw-text' : block ? 'data-fountain-inert-block' : anchor ? 'data-fountain-inert-anchor' : 'data-fountain-inert-inline';
   const bodyTag = rawText ? 'code' : block ? 'div' : 'span';
   const shellTag = block ? 'div' : 'span';
-  if (!Array.isArray(supplied) || supplied.length < 1 || supplied.length > 64
-    || supplied.some(tag => typeof tag !== 'string' || !/^[a-z][a-z0-9.-]{0,63}$/u.test(tag)
-      || (rawText ? !['script', 'style', 'textarea'].includes(tag) : anchor ? tag !== 'a' : reserved.has(tag)))
-    || new Set(supplied).size !== supplied.length) {
+  const unknown = mode === 'inline' && supplied === 'unknown';
+  const allowsTag = (tag: unknown): tag is string => typeof tag === 'string' && /^[a-z][a-z0-9.-]{0,63}$/u.test(tag)
+    && (rawText ? ['script', 'style', 'textarea'].includes(tag) : anchor ? tag === 'a' : !reserved.has(tag));
+  if (!unknown && (!Array.isArray(supplied) || supplied.length < 1 || supplied.length > 64
+    || supplied.some(tag => !allowsTag(tag)) || new Set(supplied).size !== supplied.length)) {
     throw new TypeError(rawText ? 'Inert raw text requires distinct script, style or textarea tags.'
       : `Inert HTML requires 1–64 distinct lowercase unknown ${mode} tags.`);
   }
-  const names = new Set(supplied);
+  const names = new Set(supplied === 'unknown' ? [] : supplied);
   const data = (attrs: Readonly<Attributes>): Attributes => ({ tag: attrs.tag, attributes: attrs.attributes, tokens: attrs.tokens });
-  const validTag = (value: unknown): boolean => typeof value === 'string' && names.has(value);
+  const validTag = (value: unknown): boolean => unknown ? allowsTag(value) : typeof value === 'string' && names.has(value);
   const validData = (value: unknown): value is Attributes => record(value)
     && Object.keys(value).length === 3 && Object.hasOwn(value, 'tag') && Object.hasOwn(value, 'attributes') && Object.hasOwn(value, 'tokens')
     && validTag(value.tag) && attributes(value.attributes) && tokens(value.tokens);
@@ -168,14 +170,17 @@ function createInertExtension(supplied: readonly string[] | undefined, mode: 'in
       validate: node => JSON.stringify(data(node.attrs)).length <= 32_768,
       parseHTML: [
         { tag: `${shellTag}[${marker}="v1"]`, priority: 100, getAttrs: carrier, contentElement: `:scope > ${bodyTag}[${content}="true"]` },
-        { tag: [...names].map(tag => tag.replaceAll('.', '\\.')).join(','), priority: 0, getAttrs: element => {
+        { tag: unknown ? '*' : [...names].map(tag => tag.replaceAll('.', '\\.')).join(','),
+          priority: 0, inlineFallback: unknown, getAttrs: element => {
+          const tag = element.tagName.toLowerCase();
+          if (unknown && (element.namespaceURI !== 'http://www.w3.org/1999/xhtml' || !allowsTag(tag))) return false;
           const keys = element.getAttributeNames?.();
           if (anchor && keys && element.hasAttribute('href')
             && keys.every(key => ['href', 'title', 'target', 'rel', 'data-fountain-link-href', 'data-fountain-html-href'].includes(key))
             && [null, 'noopener noreferrer nofollow'].includes(element.getAttribute('rel'))
             && [null, '_self', '_blank'].includes(element.getAttribute('target'))
             && importedHTMLLinkURL(element.getAttribute('href')!) !== null) return false;
-          return keys ? { tag: element.tagName.toLowerCase(),
+          return keys ? { tag,
             attributes: Object.fromEntries(keys.map(name => [name, element.getAttribute(name)])),
             tokens: element.getSourceTokens?.() ?? null } : false;
         } },

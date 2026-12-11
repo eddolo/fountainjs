@@ -9,6 +9,7 @@ export async function runMarkdownSourceReviewJourney(page: Page, info: TestInfo)
     '> Keep the incident summary in the quote.', '2. Review the logs', '3. Post the update', '',
     '- > Release handoff', '  --', 'Keep rollback handy.', '- Deploy the release', '',
     '<script>window.sourceRan = true</script>', '',
+    'Note <lab-observation data-reading="18" onclick="window.unknownTagRan = true">The **sensor** drifted.</lab-observation>.', '',
     '<javascript:alert(1)> https://example.test <https://example.org>', '',
     '![Remote image](https://example.invalid/review-probe.png)', '',
     'Draft body.', '', '<div title="unfinished',
@@ -30,6 +31,10 @@ export async function runMarkdownSourceReviewJourney(page: Page, info: TestInfo)
   await expect(editor.locator('[data-fountain-inert-raw-text]')).toContainText('window.sourceRan = true');
   await expect(editor.locator('[data-fountain-source-eof]')).toContainText('<div title="unfinished');
   await expect(editor.locator('[data-fountain-inert-anchor]')).toHaveCount(1);
+  const observation = editor.locator('[data-fountain-inert-inline] [data-fountain-inert-content]');
+  await expect(observation).toHaveText('The sensor drifted.');
+  await expect(observation.locator('strong')).toHaveText('sensor');
+  await expect(editor.locator('lab-observation, [onclick]')).toHaveCount(0);
   await expect(editor.getByRole('link')).toHaveCount(1);
 
   await mode.uncheck();
@@ -39,6 +44,12 @@ export async function runMarkdownSourceReviewJourney(page: Page, info: TestInfo)
   await expect(literal.getByRole('textbox', { name: 'Imported document editor' })).toContainText('<script>');
   await page.getByRole('navigation', { name: 'Imported files' }).getByRole('button', { name: 'review.md', exact: true }).click();
   await expect(review).toContainText('This file uses CommonMark source review');
+  await observation.locator('strong').click();
+  await page.keyboard.insertText('new ');
+  await expect(observation).toContainText('new ');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(observation).toHaveText('The sensor drifted.');
+  expect(await page.evaluate(() => Reflect.has(window, 'unknownTagRan'))).toBe(false);
   await editor.getByText('Draft body.', { exact: true }).click();
   await page.keyboard.press('End');
   await page.keyboard.type(' Reviewed in Fountain.');
@@ -68,6 +79,10 @@ export async function runMarkdownSourceReviewJourney(page: Page, info: TestInfo)
     await reader.goto(pathToFileURL(readerPath).href);
     await expect(reader.locator('script')).toHaveCount(0);
     await expect(reader.locator('[data-fountain-inert-raw-text]')).toContainText('window.sourceRan = true');
+    const retained = reader.locator('[data-fountain-inert-inline]');
+    await expect(retained.locator('strong')).toHaveText('sensor');
+    await expect(retained).toHaveAttribute('data-fountain-inert-data', /"data-reading":"18"/);
+    await expect(reader.locator('lab-observation, [onclick]')).toHaveCount(0);
     await expect(reader.locator('[data-fountain-source-eof]')).toContainText('<div title="unfinished');
     await expect(reader.locator('body')).toHaveAttribute('data-fountain-html-source-envelope', /Transitional/);
     await expect(reader.locator('blockquote + ol')).toHaveAttribute('start', '2');
@@ -102,6 +117,7 @@ export async function runMarkdownSourceReviewJourney(page: Page, info: TestInfo)
   await expect(htmlEditor.locator('ul > li > blockquote')).toHaveText(handoff);
   await expect(htmlEditor.locator('[data-fountain-inert-raw-text]')).toContainText('window.sourceRan = true');
   await expect(htmlEditor.locator('[data-fountain-inert-anchor]')).toHaveCount(1);
+  await expect(htmlEditor.locator('[data-fountain-inert-inline] strong')).toHaveText('sensor');
   await expect(htmlEditor.locator('[data-fountain-source-eof]')).toContainText('<div title="unfinished');
   expect(await page.evaluate(() => Reflect.has(window, 'sourceRan'))).toBe(false);
   await htmlEditor.screenshot({ path: info.outputPath('source-review-reopened-html.png') });

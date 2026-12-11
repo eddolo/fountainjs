@@ -50,6 +50,7 @@ export interface HTMLSourceTokens {
 /** Read-only parser inspection, without layout, events, mutation or DOM identity. */
 export interface HTMLParseElement {
   readonly tagName: string;
+  readonly namespaceURI?: string | null;
   readonly textContent: string;
   readonly style: Readonly<Record<string, string>>;
   readonly dataset: Readonly<Record<string, string | undefined>>;
@@ -73,6 +74,8 @@ export interface HTMLParseRule {
   tag: string;
   /** Higher-priority rules are tried first. Defaults to 50. */
   priority?: number;
+  /** An inline fallback leaves structural descendants and configured marks in their existing roles. */
+  inlineFallback?: boolean;
   /** Extract portable attributes, use defaults, or decline this match. */
   getAttrs?: (element: HTMLParseElement) => Attributes | null | false;
   /** Optional descendant selector whose children provide the node content. */

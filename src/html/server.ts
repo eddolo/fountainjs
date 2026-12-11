@@ -344,6 +344,7 @@ class ServerElement implements SourceElement {
     return this.childNodes.filter((node): node is SourceElement => node.kind === 'element');
   }
   get textContent(): string { return rawText(this.raw); }
+  get namespaceURI(): string { return htmlparser2Adapter.getNamespaceURI(this.raw); }
 
   getAttribute(name: string): string | null {
     // The adapter's attributes getter allocates a full object array. Read the
@@ -568,6 +569,7 @@ function configuredNode(
     const contribution = `node:${type.name}`;
     const attrs = attrsFromRule(element, rule, portable, contribution, context);
     if (attrs === false) continue;
+    if ('inlineFallback' in rule && rule.inlineFallback && configuredMarks(element, schema, context).length) continue;
     const contentRoot = ruleContentElement(element, rule, contribution, context);
     if (!contentRoot) continue;
     const expression = type.spec.content;

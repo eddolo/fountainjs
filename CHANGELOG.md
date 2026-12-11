@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Preserve unregistered inline HTML wrappers as editable inert data in CommonMark source review, including their stored attributes and supported text formatting.
 - Translate the React suggestion popup and search the built-in slash commands in Hebrew or English while keeping the document’s language and direction.
 - Keep long drafts visible during input-method composition and preserve the composing caret through scrolling and peer edits.
 - Resolve supported Word theme colors into editable text, paragraph and table-cell colors that survive DOCX export and reopening.

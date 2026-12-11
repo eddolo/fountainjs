@@ -86,6 +86,50 @@ describe('inert source browser/parser boundaries', () => {
     expect(doc.child(0).child(0).attrs.tokens).toBeNull();
     expect(doc.child(0).child(0).attrs.attributes).toEqual({ 'data-v': 'a' });
   });
+  it('captures unregistered inline elements only in the HTML namespace and reopens their inert data', () => {
+    const unknown = new Schema(composeExtensions([CoreExtension, createInertHTMLInlineExtension({ captureUnknown: true })]).schema);
+    const input = '<p><observation data-reading="18" onclick="bad()">The <strong>sensor</strong> drifted.</observation> <a href="/guide">Guide</a></p>';
+    const excluded = '<p><svg><lab-foreign>Foreign</lab-foreign></svg><math><lab-math>Math</lab-math></math><button>Ordinary button</button></p>';
+    const imported = ServerHTMLImporter.parse(input, unknown);
+    const fromBrowser = HTMLImporter.parse(input, unknown);
+    const tags = (doc: typeof imported) => {
+      const result: string[] = [];
+      doc.descendants(node => {
+        if (node.type.name === 'html_inert_inline') result.push(String(node.attrs.tag));
+      });
+      return result;
+    };
+    expect(tags(imported)).toEqual(['observation']);
+    expect(tags(fromBrowser)).toEqual(['observation']);
+    expect(tags(HTMLImporter.parse(excluded, unknown))).toEqual([]);
+    expect(tags(ServerHTMLImporter.parse(excluded, unknown))).toEqual([]);
+    expect(imported.child(0).child(0).attrs.attributes).toEqual({ 'data-reading': '18', onclick: 'bad()' });
+    const html = HTMLExporter.export(imported, { document: false });
+    const rendered = new DOMParser().parseFromString(html, 'text/html');
+    expect(rendered.querySelectorAll('observation, lab-foreign, lab-math, [onclick]')).toHaveLength(0);
+    expect(rendered.querySelector('[data-fountain-inert-inline] strong')?.textContent).toBe('sensor');
+    expect(rendered.querySelector('a[href="/guide"]')?.textContent).toBe('Guide');
+    expect(HTMLImporter.parse(html, unknown).toJSON()).toEqual(imported.toJSON());
+    expect(ServerHTMLImporter.parse(html, unknown).toJSON()).toEqual(imported.toJSON());
+    expect(() => unknown.node('html_inert_inline', { tag: 'script' })).toThrow();
+
+    const blocks = '<lab-section><p>First paragraph</p><p>Second paragraph</p></lab-section>';
+    const expected = [['paragraph', 'First paragraph'], ['paragraph', 'Second paragraph']];
+    const shape = (doc: typeof imported) => doc.content.map(node => [node.type.name, node.textContent]);
+    expect(shape(HTMLImporter.parse(blocks, unknown))).toEqual(expected);
+    const projected = ServerHTMLImporter.parseWithReport(blocks, unknown);
+    expect(shape(projected.document)).toEqual(expected);
+    expect(projected.issues.map(issue => issue.code)).toContain('unmapped-block-wrapper');
+
+    const marked = new Schema({ nodes: unknown.spec.nodes, marks: { ...unknown.spec.marks, observation_label: {
+      parseHTML: [{ tag: 'status-label' }], toDOM: () => ['span', { 'data-status-label': 'true' }, 0],
+    } } });
+    const label = '<p><status-label>Pending</status-label></p>';
+    for (const doc of [HTMLImporter.parse(label, marked), ServerHTMLImporter.parse(label, marked)]) {
+      expect(tags(doc)).toEqual([]);
+      expect(doc.child(0).child(0).marks[0]?.type.name).toBe('observation_label');
+    }
+  });
   it('retains server-collected tokens through safe browser carriers', () => {
     const doc = ServerHTMLImporter.parse("<p><FoO data-v='a'>outer <bar></bar></FOO> <lab.measurement>x</lab.measurement></p>", schema, { sourceTokens: true });
     const html = HTMLExporter.export(doc, { document: false });

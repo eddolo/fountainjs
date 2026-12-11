@@ -57,6 +57,7 @@ function configuredNode(
     const attrs = readHTMLRuleAttributes(element, rule);
     const contentRoot = ruleContentElement(element, rule);
     if (attrs === false || !contentRoot) continue;
+    if ('inlineFallback' in rule && rule.inlineFallback && configuredMarks(element, schema).length) continue;
     const expression = type.spec.content;
     const empty = type.spec.atom || !expression;
     const literal = type.spec.code && expression === 'text*';

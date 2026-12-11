@@ -2777,6 +2777,9 @@ beyond old source tokens. The default is a complete document; `document: false`
 returns a body-context fragment. See [the source-export contract and limits](HTML_INERT_SOURCE.md#validated-source-data-export-2026-11-03-unreleased).
 
 `fountainjs-editor/html/inert` exports `createInertHTMLInlineExtension({ tags })`.
+Pass `{ captureUnknown: true }` for optional source review of unregistered
+inline wrappers in the HTML namespace. Registered schema rules take
+precedence, and block descendants keep their normal projection.
 It also exports `createInertHTMLBlockExtension({ tags })` for explicitly owned
 unknown block wrappers and `appendInertHTMLBlockParagraph(editor, path)` for
 explicit empty-wrapper authoring. The block factory registers that command too.
@@ -2785,8 +2788,8 @@ it exports a safe `div` carrier, never the original behavior/CSS. Empty imports
 stay empty until the undoable paragraph action. Call `view.focus()` afterwards
 to restore its logical caret. Do not compete with inline rules for the same tag.
 See [the block contract and public workshop](HTML_INERT_SOURCE.md#registered-block-wrappers).
-It preserves explicitly registered unknown inline tags as inert attributes and
-editable children; it never renders the original tag or its behavior. The
+It stores retained inline wrappers as inert attributes and editable children.
+The reader uses safe carrier markup for that data. The
 server importer adds opt-in `sourceTokens: true`, and portable HTML rules can
 inspect optional `getSourceTokens()` and `querySelectorAll()` methods.
 `HTMLSourceTokens` distinguishes direct HTML from reconstructed Markdown input,

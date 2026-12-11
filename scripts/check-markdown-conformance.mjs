@@ -1178,7 +1178,7 @@ for (const [preserveComments, preserveFlow, preserveAnchors, sourceOutput] of [[
     ...(preserveComments ? HTMLCommentExtension.nodes : {}),
     ...(preserveFlow ? HTMLFlowExtension.nodes : {}),
     ...(preserveAnchors ? HTMLAnchorExtension.nodes : {}),
-    ...(sourceOutput ? createInertHTMLInlineExtension({ tags: ['foo', 'bar', 'warning', 'bab', 'c2c', 'b2', 'responsive-image'] }).nodes : {}),
+    ...(sourceOutput ? createInertHTMLInlineExtension({ captureUnknown: true }).nodes : {}),
     ...(sourceOutput ? createInertHTMLRawTextExtension({ tags: ['script', 'style', 'textarea'] }).nodes : {}),
     ...(sourceOutput ? createInertHTMLAnchorExtension().nodes : {}),
   } });

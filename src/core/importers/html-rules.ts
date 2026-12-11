@@ -16,7 +16,7 @@ function isSharedDOMRule(portable: readonly HTMLParseRule[] | undefined, rule: D
 }
 
 export function hasHTMLRule(spec: NodeType['spec'], matches: (rule: HTMLImportRule) => boolean): boolean {
-  return Boolean(spec.parseHTML?.some(matches) || spec.parseDOM?.some(rule => (
+  return Boolean(spec.parseHTML?.some(rule => !rule.inlineFallback && matches(rule)) || spec.parseDOM?.some(rule => (
     !isSharedDOMRule(spec.parseHTML, rule) && matches(rule)
   )));
 }

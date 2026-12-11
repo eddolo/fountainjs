@@ -135,7 +135,7 @@ export function checkCompleteSourceConformance({ engine, examples, referenceProj
   for (let number = 1; number <= 652; number++) if (Number(required.has(number)) + Number(unresolved.has(number)) !== 1) throw Error(`Complete source case ${number} needs one classification.`);
   const extensions = [engine.HTMLContainerExtension, engine.HTMLCommentExtension, engine.HTMLFlowExtension, engine.HTMLAnchorExtension,
     engine.createInertHTMLAnchorExtension(), engine.createHTMLSourceEmptyBodyExtension(), engine.createHTMLSourceEOFExtension(),
-    engine.createInertHTMLInlineExtension({ tags: ['foo', 'bar', 'warning', 'bab', 'c2c', 'b2', 'responsive-image'] }),
+    engine.createInertHTMLInlineExtension({ captureUnknown: true }),
     engine.createInertHTMLRawTextExtension({ tags: ['script', 'style', 'textarea'] })];
   const schema = new engine.Schema({ ...engine.CoreSchemaSpec, nodes: { ...engine.CoreSchemaSpec.nodes, ...Object.assign({}, ...extensions.map(extension => extension.nodes)) } });
   const oracleControls = checkOracleSensitivity(engine, schema, { parseHTMLDocument: engine.createHTMLSourceMarkdownAdapter({ sourceTokens: true }) }, projectBodyNodes, referenceProjection);
