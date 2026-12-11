@@ -15,6 +15,11 @@ Additional catalogs and localization of other supplied panels remain
 open under PROD-04.
 [Localized toolbar and review panels](TOOLBAR.md#translate-the-supplied-toolbar).
 
+Local Chromium, Firefox, and WebKit journeys verify forward selection in a
+same-origin iframe and backward selection in a shadow root. Alt+F10 opens the
+contextual controls, Escape returns to the document, and leaving the editor
+host dismisses the menu. [Embedded editor controls](CONTEXTUAL_MENUS.md#react-surfaces).
+
 New inline threads in retained Yjs rooms keep a shared range independent
 of each editor's numeric positions. The public collaboration demo opens
 an older saved thread and upgrades its exact anchor before checking

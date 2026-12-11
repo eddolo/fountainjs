@@ -1,7 +1,6 @@
 import {
   useEffect,
   useLayoutEffect,
-  useRef,
   useState,
   useSyncExternalStore,
   type CSSProperties,
@@ -33,28 +32,34 @@ export interface FountainContextMenuProps {
   children: ReactNode | ((snapshot: FountainMenuSnapshot) => ReactNode);
 }
 
-function containsFocus(anchor: HTMLElement | null | undefined, menu: HTMLElement | null): boolean {
-  if (typeof document === 'undefined') return false;
-  const active = document.activeElement;
-  return Boolean(active && (anchor?.contains(active) || menu?.contains(active)));
+function containsFocus(element: HTMLElement | null | undefined): boolean {
+  if (!element) return false;
+  const active = (element.getRootNode() as Document | ShadowRoot).activeElement;
+  return Boolean(active && element.contains(active));
 }
 
-function useSurfaceFocus(anchor: HTMLElement | null | undefined, menuRef: { readonly current: HTMLElement | null }) {
-  const [focused, setFocused] = useState(() => containsFocus(anchor, menuRef.current));
-  useLayoutEffect(() => setFocused(containsFocus(anchor, menuRef.current)), [anchor, menuRef]);
-  useEffect(() => {
+function useSurfaceFocus(anchor: HTMLElement | null | undefined, menu: HTMLElement | null) {
+  const [focused, setFocused] = useState(() => containsFocus(anchor));
+  useLayoutEffect(() => {
     let mounted = true;
-    const update = () => queueMicrotask(() => {
-      if (mounted) setFocused(containsFocus(anchor, menuRef.current));
-    });
-    document.addEventListener('focusin', update);
-    document.addEventListener('focusout', update);
+    const readFocus = () => {
+      if (mounted) setFocused(containsFocus(anchor) || containsFocus(menu));
+    };
+    const update = () => queueMicrotask(readFocus);
+    const surfaces = [anchor, menu];
+    for (const surface of surfaces) {
+      surface?.addEventListener('focusin', update);
+      surface?.addEventListener('focusout', update);
+    }
+    readFocus();
     return () => {
       mounted = false;
-      document.removeEventListener('focusin', update);
-      document.removeEventListener('focusout', update);
+      for (const surface of surfaces) {
+        surface?.removeEventListener('focusin', update);
+        surface?.removeEventListener('focusout', update);
+      }
     };
-  }, [anchor, menuRef]);
+  }, [anchor, menu]);
   return focused;
 }
 
@@ -71,39 +76,45 @@ function FountainContextMenu({
 }: FountainContextMenuProps) {
   const controller = service.getController(editor);
   const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const focused = useSurfaceFocus(anchorElement, menuRef);
+  const [menu, setMenu] = useState<HTMLDivElement | null>(null);
+  const focused = useSurfaceFocus(anchorElement, menu);
   const visible = snapshot.open && (!requireFocus || focused);
   const [style, setStyle] = useState<CSSProperties>({ position: 'fixed', visibility: 'hidden' });
   const [side, setSide] = useState<'top' | 'bottom'>('bottom');
 
   useLayoutEffect(() => {
-    if (!visible || !anchorElement || !menuRef.current) return;
+    if (!visible || !anchorElement || !menu) return;
+    const owner = anchorElement.ownerDocument;
+    const viewport = owner.defaultView;
+    if (!viewport || owner !== menu.ownerDocument) return;
     const update = () => {
       const reference = getReferenceRect
         ? getReferenceRect(snapshot, anchorElement)
         : getEditorMenuAnchorRect(anchorElement, snapshot);
-      const menu = menuRef.current?.getBoundingClientRect();
-      if (!reference || !menu) {
+      if (!reference) {
         setStyle({ position: 'fixed', visibility: 'hidden' });
         return;
       }
-      const placement = placeEditorMenu(reference, menu, snapshot.kind, placementOptions);
+      const placement = placeEditorMenu(reference, menu.getBoundingClientRect(), snapshot.kind, {
+        viewportWidth: owner.documentElement.clientWidth || viewport.innerWidth,
+        viewportHeight: owner.documentElement.clientHeight || viewport.innerHeight,
+        ...placementOptions,
+      });
       setSide(placement.side);
       setStyle({ position: 'fixed', left: placement.left, top: placement.top });
     };
     update();
-    window.addEventListener('resize', update);
-    window.addEventListener('scroll', update, true);
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    viewport.addEventListener('resize', update);
+    viewport.addEventListener('scroll', update, true);
+    const observer = viewport.ResizeObserver ? new viewport.ResizeObserver(update) : null;
     observer?.observe(anchorElement);
-    observer?.observe(menuRef.current);
+    observer?.observe(menu);
     return () => {
-      window.removeEventListener('resize', update);
-      window.removeEventListener('scroll', update, true);
+      viewport.removeEventListener('resize', update);
+      viewport.removeEventListener('scroll', update, true);
       observer?.disconnect();
     };
-  }, [anchorElement, getReferenceRect, placementOptions, snapshot, visible]);
+  }, [anchorElement, getReferenceRect, menu, placementOptions, snapshot, visible]);
 
   useEffect(() => {
     if (!visible || !anchorElement) return;
@@ -113,18 +124,18 @@ function FountainContextMenu({
         event.preventDefault();
         controller.dismiss();
       } else if (event.key === 'F10' && event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey
-        && event.composedPath()[0] === anchorElement && menuRef.current
-        && focusToolbarControl(menuRef.current, 'Home', true)) {
+        && event.composedPath()[0] === anchorElement && menu
+        && focusToolbarControl(menu, 'Home', true)) {
         event.preventDefault();
       }
     };
     anchorElement.addEventListener('keydown', handleEditorKey);
     return () => anchorElement.removeEventListener('keydown', handleEditorKey);
-  }, [anchorElement, controller, visible]);
+  }, [anchorElement, controller, menu, visible]);
 
   if (!visible) return null;
   return <div
-    ref={menuRef}
+    ref={setMenu}
     className={['fountain-context-menu', `fountain-${snapshot.kind}-menu`, className].filter(Boolean).join(' ')}
     role="toolbar"
     aria-label={label}

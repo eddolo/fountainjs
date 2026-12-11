@@ -35,7 +35,7 @@ function elementAtPath(root: HTMLElement, attribute: 'data-fountain-path' | 'dat
 }
 
 function textOffsetWithin(root: HTMLElement, node: globalThis.Node, offset: number): number {
-  const range = document.createRange();
+  const range = root.ownerDocument.createRange();
   range.selectNodeContents(root);
   try { range.setEnd(node, offset); } catch { return 0; }
   const fragment = range.cloneContents();
@@ -44,7 +44,7 @@ function textOffsetWithin(root: HTMLElement, node: globalThis.Node, offset: numb
 }
 
 function locateOffset(root: HTMLElement, target: number): { node: globalThis.Node; offset: number } | null {
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode: (node) => (node.parentElement?.closest('[data-fountain-widget]')
       ? NodeFilter.FILTER_REJECT
       : NodeFilter.FILTER_ACCEPT),
@@ -64,7 +64,32 @@ interface DirectionState {
   _b?: Selection;
 }
 
+function activeInTree(dom: HTMLElement): Element | null {
+  return (dom.getRootNode() as Document | ShadowRoot).activeElement ?? dom.ownerDocument.activeElement;
+}
+
+/** Read endpoints inside the editor's shadow tree without changing the native selection. */
+function readNativeSelection(dom: HTMLElement, native = dom.ownerDocument.getSelection()) {
+  const root = dom.getRootNode() as Document | (ShadowRoot & { getSelection?: () => globalThis.Selection | null });
+  if (!native || !('host' in root)) return native;
+  const local = root.getSelection?.();
+  if (local?.anchorNode && local.focusNode) return local;
+  const [range] = native.getComposedRanges?.({ shadowRoots: [root] }) ?? [];
+  if (!range) return native;
+  const backward = (native as globalThis.Selection & { direction?: string }).direction === 'backward';
+  return {
+    anchorNode: backward ? range.endContainer : range.startContainer,
+    anchorOffset: backward ? range.endOffset : range.startOffset,
+    focusNode: backward ? range.startContainer : range.endContainer,
+    focusOffset: backward ? range.startOffset : range.endOffset,
+    isCollapsed: range.collapsed,
+    rangeCount: 1,
+    getRangeAt: () => range,
+  };
+}
+
 export class SelectionHandler {
+  private readonly owner: Document;
   private syncing = false;
   private pointerSelectionHandled = false;
   private pointerSelectionActive = false;
@@ -81,6 +106,7 @@ export class SelectionHandler {
     private readonly shouldStopEvent?: (event: Event) => boolean,
     private readonly canCapture?: () => boolean,
   ) {
+    this.owner = dom.ownerDocument;
     this.#releaseViewSelection = registerViewSelection(editor, (selection, transaction) => {
       if (!ownsViewSelection(editor, dom)) return undefined;
       const backward = transaction ? this.mappedBackwardSelection(transaction) : (this as SelectionHandler & DirectionState)._b;
@@ -89,13 +115,13 @@ export class SelectionHandler {
       return new RangeSelection(doc, textPointToPosition(doc, backward.endPath, backward.to),
         textPointToPosition(doc, backward.path, backward.from));
     });
-    document.addEventListener('selectionchange', this.onSelectionChange);
+    this.owner.addEventListener('selectionchange', this.onSelectionChange);
     dom.addEventListener('focus', this.onHostFocus);
     dom.addEventListener('pointerdown', this.onPointerDown);
     dom.addEventListener('pointerup', this.onSelectionInteraction);
     dom.addEventListener('keyup', this.onSelectionInteraction);
-    document.addEventListener('pointerup', this.endPointerSelection);
-    document.addEventListener('pointercancel', this.endPointerSelection);
+    this.owner.addEventListener('pointerup', this.endPointerSelection);
+    this.owner.addEventListener('pointercancel', this.endPointerSelection);
   }
 
   private readPoint(node: globalThis.Node, offset: number): { element: HTMLElement; offset: number } | null {
@@ -210,7 +236,7 @@ export class SelectionHandler {
   }
 
   anchorPosition(): number | null {
-    const native = this.dom.ownerDocument.getSelection();
+    const native = readNativeSelection(this.dom);
     if (!native?.anchorNode || !native.rangeCount) return null;
     const range = native.getRangeAt(0);
     const backward = !native.isCollapsed && native.anchorNode === range.endContainer && native.anchorOffset === range.endOffset;
@@ -235,8 +261,9 @@ export class SelectionHandler {
   }
 
   read(allowGapMovement = false): AnySelection | null {
-    const domSelection = document.getSelection();
-    if (!domSelection?.anchorNode || !domSelection.focusNode || !this.dom.contains(domSelection.anchorNode)) return null;
+    const domSelection = readNativeSelection(this.dom);
+    if (!domSelection?.anchorNode || !domSelection.focusNode
+      || !this.dom.contains(domSelection.anchorNode) || !this.dom.contains(domSelection.focusNode)) return null;
     // selectNode(inlineAtom) uses two offsets on its paragraph parent. Those
     // endpoints are the existing semantic selection, not a new text caret.
     // Preserve only the exact native range; a subsequent click in text must
@@ -318,7 +345,7 @@ export class SelectionHandler {
     const wasBackward = direction._b?.eq(this.editor.state.selection) ?? false;
     const selection = this.read(allowGapMovement);
     if (!selection) {
-      const native = document.getSelection();
+      const native = readNativeSelection(this.dom);
       const anchor = native?.anchorNode;
       const element = anchor?.nodeType === 1 ? anchor as Element : anchor?.parentElement;
       const empty = native?.isCollapsed ? element?.closest<HTMLElement>('[data-fountain-empty-text-block]') : null;
@@ -343,12 +370,12 @@ export class SelectionHandler {
 
   ownsDOMSelection(): boolean {
     const owner = this.dom.ownerDocument;
-    const active = owner.activeElement;
+    const active = activeInTree(this.dom);
     // Native controls (notably colour inputs) can leave an old editor range
     // selected. Rendering/mutation repair must not reclaim their keyboard focus.
     // Explicit view.focus() still applies the current logical editor selection.
     if (active && active !== owner.body && active !== owner.documentElement && !this.dom.contains(active)) return false;
-    const selection = owner.getSelection();
+    const selection = readNativeSelection(this.dom);
     return Boolean(selection?.anchorNode && selection.focusNode
       && this.dom.contains(selection.anchorNode) && this.dom.contains(selection.focusNode));
   }
@@ -398,13 +425,13 @@ export class SelectionHandler {
     this.pendingModelSync = false;
     // A mapped model selection is not a request to leave a native field.
     // Explicit view.focus() focuses the editing host before calling sync.
-    const active = this.dom.ownerDocument.activeElement;
+    const active = activeInTree(this.dom);
     applyDOM = applyDOM && ownsViewSelection(this.editor, this.dom) && !active?.matches('input,textarea,select');
     this.clearSemanticSelectionMarkers();
-    const domSelection = document.getSelection();
+    const domSelection = this.owner.getSelection();
     if (!domSelection) return;
     this.syncing = applyDOM;
-    const range = document.createRange();
+    const range = this.owner.createRange();
 
     if (selection instanceof AllSelection) {
       if (!applyDOM) return this.finishSync();
@@ -498,12 +525,13 @@ export class SelectionHandler {
     const backward = (this as SelectionHandler & DirectionState)._b?.eq(selection);
     const anchor = backward ? end : start;
     const focus = backward ? start : end;
+    const native = readNativeSelection(this.dom, domSelection)!;
     // A native keyboard/pointer selection already has the correct endpoints.
     // Replacing its range discards browser-only state such as bidi caret
     // affinity (Firefox) and can reverse the next visual arrow movement.
     // Changed endpoints or replaced DOM nodes still need model-to-DOM sync.
-    if (domSelection.anchorNode === anchor.node && domSelection.anchorOffset === anchor.offset
-      && domSelection.focusNode === focus.node && domSelection.focusOffset === focus.offset) {
+    if (native.anchorNode === anchor.node && native.anchorOffset === anchor.offset
+      && native.focusNode === focus.node && native.focusOffset === focus.offset) {
       return this.finishSync();
     }
     // Decorations split one model text leaf into several DOM text nodes. Two
@@ -512,14 +540,14 @@ export class SelectionHandler {
     // its line/bidi affinity instead of moving across a non-editable widget.
     // Different offsets in the same text node cannot be equivalent: avoid
     // cloning native ranges on the ordinary typing/cursor-update path.
-    const differentTextOffset = (domSelection.anchorNode === anchor.node && anchor.node.nodeType === Node.TEXT_NODE
-      && domSelection.anchorOffset !== anchor.offset)
-      || (domSelection.focusNode === focus.node && focus.node.nodeType === Node.TEXT_NODE
-        && domSelection.focusOffset !== focus.offset);
-    if (!differentTextOffset && domSelection.anchorNode && domSelection.focusNode) {
-      const nativeAnchor = this.readPoint(domSelection.anchorNode, domSelection.anchorOffset);
-      const nativeFocus = domSelection.anchorNode === domSelection.focusNode && domSelection.anchorOffset === domSelection.focusOffset
-        ? nativeAnchor : this.readPoint(domSelection.focusNode, domSelection.focusOffset);
+    const differentTextOffset = (native.anchorNode === anchor.node && anchor.node.nodeType === Node.TEXT_NODE
+      && native.anchorOffset !== anchor.offset)
+      || (native.focusNode === focus.node && focus.node.nodeType === Node.TEXT_NODE
+        && native.focusOffset !== focus.offset);
+    if (!differentTextOffset && native.anchorNode && native.focusNode) {
+      const nativeAnchor = this.readPoint(native.anchorNode, native.anchorOffset);
+      const nativeFocus = native.anchorNode === native.focusNode && native.anchorOffset === native.focusOffset
+        ? nativeAnchor : this.readPoint(native.focusNode, native.focusOffset);
       if (nativeAnchor?.element === (backward ? endWrapper : wrapper) && nativeAnchor.offset === (backward ? selection.to : selection.from)
         && nativeFocus?.element === (backward ? wrapper : endWrapper) && nativeFocus.offset === (backward ? selection.from : selection.to)) {
         return this.finishSync();
@@ -558,36 +586,35 @@ export class SelectionHandler {
   destroy(): void {
     this.#restoreDragSource();
     this.#releaseViewSelection();
-    document.removeEventListener('selectionchange', this.onSelectionChange);
+    this.owner.removeEventListener('selectionchange', this.onSelectionChange);
     this.dom.removeEventListener('focus', this.onHostFocus);
     this.dom.removeEventListener('pointerdown', this.onPointerDown);
     this.dom.removeEventListener('pointerup', this.onSelectionInteraction);
     this.dom.removeEventListener('keyup', this.onSelectionInteraction);
-    document.removeEventListener('pointerup', this.endPointerSelection);
-    document.removeEventListener('pointercancel', this.endPointerSelection);
+    this.owner.removeEventListener('pointerup', this.endPointerSelection);
+    this.owner.removeEventListener('pointercancel', this.endPointerSelection);
   }
 
   private onHostFocus = (event: FocusEvent): void => {
     // Returning from a toolbar must apply the committed command landing before
     // native beforeinput captures stale endpoints. Real pointer placement still
     // belongs to the browser, and nested native controls do not fire host focus.
+    const Node = this.owner.defaultView?.Node;
     if (!this.pendingFocusSelection || this.syncing || this.pointerSelectionActive
-      || event.relatedTarget instanceof Element && this.dom.contains(event.relatedTarget)) return;
+      || Node && event.relatedTarget instanceof Node && this.dom.contains(event.relatedTarget)) return;
     this.requestModelSync();
     // Some hosts restore their old native range after the focus event. Apply
     // the command landing after that default action, before the next input.
     queueMicrotask(() => {
       if (this.pendingFocusSelection) this.sync(this.editor.state.selection,
-        this.dom.ownerDocument.activeElement === this.dom && !this.pointerSelectionActive);
+        activeInTree(this.dom) === this.dom && !this.pointerSelectionActive);
     });
   };
 
   private onSelectionChange = (event: Event): void => {
-    const activeElement = document.activeElement;
-    const activeEditingHost = activeElement instanceof Element
-      ? activeElement.closest<HTMLElement>('[contenteditable]')
-      : null;
-    if (activeElement instanceof HTMLElement
+    const activeElement = activeInTree(this.dom);
+    const activeEditingHost = activeElement?.closest<HTMLElement>('[contenteditable]');
+    if (activeElement
       && activeElement !== this.dom
       && this.dom.contains(activeElement)
       && (activeElement.closest('[data-fountain-widget]') || activeEditingHost?.contentEditable === 'false')) {
@@ -599,7 +626,7 @@ export class SelectionHandler {
     // text/colour fields retain ownership of their selection and keyboard.
     if (!this.syncing && !event.isTrusted && (this.ownsDOMSelection()
       || activeElement?.matches('button') && !this.dom.contains(activeElement))) {
-      const native = this.dom.ownerDocument.getSelection();
+      const native = readNativeSelection(this.dom);
       if (native?.anchorNode && native.focusNode
         && this.dom.contains(native.anchorNode) && this.dom.contains(native.focusNode)) {
         this.pendingFocusSelection = false;
@@ -699,7 +726,7 @@ export class SelectionHandler {
     if (contentRegion && atom.contains(contentRegion) && !emptyTextBlock) {
       // Establish focus without revealing an old offscreen caret before the
       // browser places this pointer's native text selection (notably Firefox).
-      if (!event.defaultPrevented && event.button === 0 && document.activeElement !== this.dom
+      if (!event.defaultPrevented && event.button === 0 && activeInTree(this.dom) !== this.dom
         && target.closest('input, textarea, select, button, [contenteditable]') === this.dom) {
         this.dom.focus({ preventScroll: true });
       }
@@ -762,13 +789,18 @@ export class SelectionHandler {
   }
 
   private applyDOMSelection(domSelection: globalThis.Selection, range: Range): void {
-    domSelection.removeAllRanges();
-    domSelection.addRange(range);
+    if (this.dom.getRootNode() !== this.owner) {
+      // WebKit cannot restore a shadow-tree range with Selection.addRange().
+      domSelection.setBaseAndExtent(range.startContainer, range.startOffset, range.endContainer, range.endOffset);
+    } else {
+      domSelection.removeAllRanges();
+      domSelection.addRange(range);
+    }
     this.finishSync();
   }
 
   private finishSync(): void {
-    if (this.syncing && this.dom.ownerDocument.activeElement === this.dom) this.pendingFocusSelection = false;
+    if (this.syncing && activeInTree(this.dom) === this.dom) this.pendingFocusSelection = false;
     queueMicrotask(() => { this.syncing = false; });
   }
 }

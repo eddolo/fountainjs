@@ -763,7 +763,8 @@ const limits = Object.freeze({
   // External HTML task-list import brings aggregate ESM to 2,020,684 bytes.
   // Automatic Markdown table fallback brings aggregate ESM to 2,021,131 bytes.
   // Localized outline and character count bring aggregate ESM to 2,021,386 bytes.
-  'all ESM runtime code': 1974.5 * kibibyte,
+  // Embedded editor selection and menu handling brings aggregate ESM to 2,022,074 bytes.
+  'all ESM runtime code': 1974.75 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -1009,7 +1010,8 @@ const limits = Object.freeze({
   // External HTML task-list import brings aggregate CommonJS to 1,773,613 bytes.
   // Automatic Markdown table fallback brings aggregate CommonJS to 1,773,948 bytes.
   // Localized outline and character count bring aggregate CommonJS to 1,774,189 bytes.
-  'all CommonJS runtime code': 1733 * kibibyte,
+  // Embedded editor selection and menu handling brings aggregate CommonJS to 1,774,698 bytes.
+  'all CommonJS runtime code': 1733.25 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

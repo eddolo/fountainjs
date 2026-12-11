@@ -6096,6 +6096,61 @@ test('enters contextual toolbars directly with the keyboard and returns to the s
   await expect(editor).toBeFocused();
 });
 
+for (const mode of ['shadow', 'frame'] as const) {
+  test(`keeps contextual menu focus and placement inside its embedded host: ${mode}`, async ({ page }, info) => {
+    await page.goto(`/contextual-menu-host.html?${mode}`);
+    const host = mode === 'frame' ? page.frameLocator('iframe') : page.locator('#host');
+    const editor = host.getByRole('textbox', { name: 'Embedded document' });
+    const first = editor.getByText('Review this plan', { exact: true });
+    const selection = host.getByRole('toolbar', { name: 'Selection actions' });
+    await first.click();
+    await page.keyboard.press(mode === 'shadow' ? 'End' : 'Home');
+    await page.keyboard.press(mode === 'shadow' ? 'Shift+Home' : 'Shift+End');
+    await expect(selection).toBeVisible();
+    const placement = await selection.evaluate(element => {
+      const rect = element.getBoundingClientRect();
+      const viewport = element.ownerDocument.documentElement;
+      return { right: rect.right, bottom: rect.bottom, width: viewport.clientWidth, height: viewport.clientHeight };
+    });
+    expect(placement.right).toBeLessThanOrEqual(placement.width - 7);
+    expect(placement.bottom).toBeLessThanOrEqual(placement.height - 7);
+
+    await page.keyboard.press('Alt+F10');
+    await expect(selection.getByRole('button', { name: 'Bold selection' })).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(selection.getByRole('button', { name: 'Italic selection' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(editor.locator('em')).toHaveText('Review this plan');
+    await selection.screenshot({ path: info.outputPath('embedded-selection-toolbar.png') });
+    await page.keyboard.press('Escape');
+    await expect(selection).toHaveCount(0);
+    await expect(editor).toBeFocused();
+
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    const floating = host.getByRole('toolbar', { name: 'Empty block actions' });
+    await expect(floating).toBeVisible();
+    await page.keyboard.press('Alt+F10');
+    await expect(floating.getByRole('button', { name: 'Use heading' })).toBeFocused();
+    const other = host.getByRole('button', { name: 'Other work' });
+    await other.focus();
+    await expect(other).toBeFocused();
+    await expect(floating).toHaveCount(0);
+    await editor.focus();
+    await expect(floating).toBeVisible();
+    const outside = page.getByRole('button', { name: 'Outside the editor host' });
+    await outside.focus();
+    await expect(floating).toHaveCount(0);
+    await expect(outside).toBeFocused();
+    await editor.focus();
+    await expect(floating).toBeVisible();
+    await page.keyboard.press('Alt+F10');
+    await page.keyboard.press('Enter');
+    await expect(editor.getByRole('heading', { level: 2 })).toHaveText('');
+    await expect(editor.locator('p em')).toHaveText('Review this plan');
+  });
+}
+
 test('skips unavailable host controls during public toolbar keyboard navigation', async ({ page }, info) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Use compact toolbar' }).click();

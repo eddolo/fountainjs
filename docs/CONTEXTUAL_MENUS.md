@@ -151,6 +151,15 @@ focus. `placementOptions` adjusts the viewport edge/gap, and
 `getReferenceRect` can supply custom view geometry. Rendering is SSR-safe;
 geometry begins after the component mounts.
 
+In an embedded editor, render the toolbar in the same document as its editor.
+The toolbar tracks focus inside a shadow root and measures placement against
+the containing frame's viewport when a host mounts both in an iframe. The
+host supplies the stylesheet inside a shadow root or iframe.
+Native shadow selections use the scoped selection provided by the browser.
+The fallback reads [composed ranges](https://developer.mozilla.org/en-US/docs/Web/API/Selection/getComposedRanges)
+from the editor's shadow root. Press Alt+F10 from the editor to reach the
+contextual toolbar and Escape to return to the editor.
+
 ## Boundaries
 
 Commands remain ordinary FountainJS commands. The menu does not bypass schema
