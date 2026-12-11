@@ -1,4 +1,4 @@
-import type { Book } from './project';
+import { readBook, type Book } from './project';
 
 export interface Draft {
   book: Book;
@@ -6,6 +6,12 @@ export interface Draft {
   updated: number;
 }
 export class DraftConflict extends Error {}
+export class UnreadableDraft extends Error {}
+export interface DraftListing {
+  id: string;
+  title: string;
+  updated: number;
+}
 
 export function openLibrary(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -15,12 +21,47 @@ export function openLibrary(): Promise<IDBDatabase> {
     request.onerror = () => reject(request.error);
   });
 }
-export function drafts(db: IDBDatabase): Promise<Draft[]> {
+export function listDrafts(db: IDBDatabase): Promise<DraftListing[]> {
   return new Promise((resolve, reject) => {
-    const request = db.transaction('books').objectStore('books').getAll();
-    request.onsuccess = () => resolve((request.result as Draft[]).sort((a, b) => b.updated - a.updated));
+    const titles: DraftListing[] = [];
+    const request = db.transaction('books').objectStore('books').openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) {
+        resolve(titles.sort((a, b) => b.updated - a.updated));
+        return;
+      }
+      if (typeof cursor.primaryKey === 'string') {
+        const stored = cursor.value as Partial<Draft> | undefined;
+        const updated = stored?.updated;
+        titles.push({
+          id: cursor.primaryKey,
+          title: typeof stored?.book?.title === 'string' ? stored.book.title : '',
+          updated: typeof updated === 'number' && Number.isFinite(updated) ? updated : 0,
+        });
+      }
+      cursor.continue();
+    };
     request.onerror = () => reject(request.error);
   });
+}
+
+export async function readDraft(db: IDBDatabase, id: string): Promise<Draft | undefined> {
+  const record = await new Promise<Partial<Draft> | undefined>((resolve, reject) => {
+    const request = db.transaction('books').objectStore('books').get(id);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  if (record === undefined) return;
+  try {
+    const book = readBook(record.book);
+    const { revision, updated } = record;
+    if (book.id !== id || revision === undefined || !Number.isSafeInteger(revision) || revision < 1
+      || updated === undefined || !Number.isFinite(updated)) throw Error('Invalid local draft record.');
+    return { book, revision, updated };
+  } catch (error) {
+    throw new UnreadableDraft('This saved manuscript could not be read. It is still in the Library.', { cause: error });
+  }
 }
 function persist(db: IDBDatabase, book: Book, revision: number): Promise<void> {
   return new Promise((resolve, reject) => {

@@ -16,6 +16,21 @@ test('reopen a manuscript and use the publishing adapters for the first time off
   await page.getByRole('button', { name: 'Make Studio available offline' }).click();
   await expect(page.getByText('Book Studio is ready to reopen offline on this device.')).toBeVisible();
 
+  // Some static hosts attach Vary: Origin. The worker installs modules
+  // without Origin, but the browser's module request includes it.
+  await page.evaluate(async () => {
+    const entry = document.querySelector<HTMLScriptElement>('script[type="module"][src]');
+    const prefix = 'fountain-book-studio:' + location.pathname + ':';
+    const name = (await caches.keys()).find(key => key.startsWith(prefix));
+    if (!entry || !name) throw Error('The installed Book Studio entry was not found.');
+    const cache = await caches.open(name);
+    const response = await cache.match(entry.src, { ignoreVary: true });
+    if (!response) throw Error('The Book Studio module was not cached.');
+    await cache.put(entry.src, new Response(await response.arrayBuffer(), {
+      headers: { 'Content-Type': response.headers.get('Content-Type') ?? 'text/javascript', Vary: 'Origin' },
+    }));
+  });
+
   // A warm HTTP cache can make a single reload pass even without an offline application.
   const devtools = await context.newCDPSession(page);
   await devtools.send('Network.clearBrowserCache');
@@ -59,7 +74,10 @@ test('reopen a manuscript and use the publishing adapters for the first time off
   await expect(offline.getByLabel('Book title', { exact: true })).toHaveValue(project.title);
   await offline.getByRole('button', { name: 'cooling-report', exact: true }).click();
   const illustrations = editor.locator('img[src^="data:image/"]');
-  await expect(illustrations).toHaveCount(2);
+  await expect(illustrations).toHaveCount(3);
+  await expect(editor.getByRole('img', { name: 'Two vessels with temperature probes' })).toBeVisible();
+  await expect(editor.getByRole('img', { name: 'Cooling plot comparing two temperature series' })).toBeVisible();
+  await expect(editor.getByRole('group', { name: 'Header template (default)' }).getByRole('img', { name: 'Embedded image' })).toBeVisible();
   for (const picture of await illustrations.all()) {
     await picture.scrollIntoViewIfNeeded();
     await expect.poll(() => picture.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);

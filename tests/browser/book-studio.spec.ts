@@ -1346,6 +1346,93 @@ test('recover edits from a stale browser tab as a separate local manuscript', as
   await expect(editor(stale)).toHaveText('The first draft. A separate ending.');
 });
 
+test('recovers the local Library from an unreadable manuscript and opens the latest saved draft', async ({ page, context }, info) => {
+  const text = (tab: Page) => tab.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const title = (tab: Page) => tab.getByLabel('Book title', { exact: true });
+  const saved = (tab: Page) => expect(tab.locator('.save-state')).toHaveText('Saved locally');
+  const openLibrary = async (tab: Page) => {
+    await tab.getByRole('button', { name: 'Library', exact: true }).click();
+    const library = tab.getByRole('region', { name: 'Manuscript library' });
+    await expect(library).toBeVisible();
+    return library;
+  };
+  await page.goto('book-studio.html');
+  await title(page).fill('Field observations');
+  await text(page).fill('The original observations.');
+  await saved(page);
+  const library = await openLibrary(page);
+  await library.getByRole('button', { name: 'New manuscript' }).click();
+  await title(page).fill('Independent notes');
+  await text(page).fill('The notes from a separate manuscript.');
+  await saved(page);
+
+  const damagedId = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('fountain-book-studio', 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const id = crypto.randomUUID();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('books', 'readwrite');
+      tx.objectStore('books').put({
+        book: { id, title: 'Unreadable project', format: 'fountain-book', version: 1, sections: [] },
+        revision: 1, updated: Date.now(),
+      });
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
+    db.close();
+    localStorage.setItem('book-studio-current', id);
+    return id;
+  });
+  await page.reload();
+  await expect(page.getByRole('status').filter({ hasText: 'A saved manuscript could not be read.' })).toBeVisible();
+  await expect(title(page)).toHaveValue('Independent notes');
+  await expect(text(page)).toHaveText('The notes from a separate manuscript.');
+  await text(page).fill('The recovered notes can still be saved.');
+  await saved(page);
+
+  await openLibrary(page);
+  await library.getByRole('button', { name: /^Unreadable project/u }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Could not open “Unreadable project”.' })).toBeVisible();
+  await expect(library).toBeVisible();
+  await expect(text(page)).toHaveText('The recovered notes can still be saved.');
+  if (info.project.name === 'chromium') await page.screenshot({ path: info.outputPath('library-recovery.png') });
+
+  const writer = await context.newPage();
+  try {
+    await writer.goto('book-studio.html');
+    const writerLibrary = await openLibrary(writer);
+    await writerLibrary.getByRole('button', { name: /^Field observations/u }).click();
+    await expect(text(writer)).toHaveText('The original observations.');
+    await text(writer).fill('Observations updated in the second browser tab.');
+    await saved(writer);
+    await library.getByRole('button', { name: /^Field observations/u }).click();
+    await expect(text(page)).toHaveText('Observations updated in the second browser tab.');
+    await text(page).fill('The latest observations are editable here too.');
+    await saved(page);
+  } finally {
+    await writer.close();
+  }
+
+  await page.reload();
+  await expect(text(page)).toHaveText('The latest observations are editable here too.');
+  const reopenedLibrary = await openLibrary(page);
+  await expect(reopenedLibrary.getByRole('button', { name: /^Unreadable project/u })).toBeVisible();
+  const stored = await page.evaluate(id => new Promise<number>((resolve, reject) => {
+    const request = indexedDB.open('fountain-book-studio', 1);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const get = db.transaction('books').objectStore('books').get(id);
+      get.onerror = () => { db.close(); reject(get.error); };
+      get.onsuccess = () => { db.close(); resolve(get.result.book.sections.length); };
+    };
+  }), damagedId);
+  expect(stored).toBe(0);
+});
+
 test('carry the cover from authoring through project and EPUB reopening', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const cover = await page.evaluate(() => {

@@ -5,7 +5,7 @@ import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import type { FountainEditorHandle } from 'fountainjs-editor/react';
 import { bookContents } from './book-contents';
-import { DraftConflict, DraftWriter, drafts, openLibrary, type Draft } from './library';
+import { DraftConflict, DraftWriter, UnreadableDraft, listDrafts, openLibrary, readDraft, type Draft, type DraftListing } from './library';
 import {
   downloadFile,
   downloadOriginalEPUB,
@@ -14,7 +14,6 @@ import {
   hasEmptyStarter,
   inReadingOrder,
   newBook,
-  readBook,
   section,
   usesBodyHeading,
   type Book,
@@ -47,10 +46,27 @@ const fresh = (book = newBook()): Draft => ({ book, revision: 0, updated: Date.n
 async function resume(): Promise<SessionData> {
   try {
     const db = await openLibrary();
-    const saved = await drafts(db);
-    const recent = saved.find((d) => d.book.id === localStorage.getItem('book-studio-current')) ?? saved[0];
-    if (recent) readBook(recent.book);
-    return { db, draft: recent ?? fresh() };
+    let preferred: string | null = null;
+    try { preferred = localStorage.getItem('book-studio-current'); } catch { /* Optional preference. */ }
+    let skipped = false;
+    const tryDraft = async (id: string) => {
+      try {
+        return await readDraft(db, id);
+      } catch (error) {
+        if (!(error instanceof UnreadableDraft)) throw error;
+        skipped = true;
+        return undefined;
+      }
+    };
+    let draft = preferred === null ? undefined : await tryDraft(preferred);
+    if (!draft) {
+      for (const { id } of await listDrafts(db)) {
+        if (id === preferred) continue;
+        draft = await tryDraft(id);
+        if (draft) break;
+      }
+    }
+    return { db, draft: draft ?? fresh(), error: skipped ? 'A saved manuscript could not be read. It is still in the Library.' : undefined };
   } catch (e) {
     return {
       db: null,
@@ -83,6 +99,12 @@ export function Studio() {
     if (focusTab) requestedTabFocus.current = id;
     activate(id);
   }, [stage]);
+  const activateOpenManuscript = (id: string) => {
+    if (!tabs.some(tab => tab.id === id)) return false;
+    requestedTabFocus.current = id;
+    activate(id);
+    return true;
+  };
   const openFiles = async (files: File[]) => {
     if (!activeManuscript || !files.length) return;
     if (intake.current && !intake.current.controller.signal.aborted) {
@@ -197,6 +219,7 @@ export function Studio() {
     <div ref={outlet} />
     {tabs.map(({ key, id, session }, i) => <ManuscriptPane key={key} active={id === active} outlet={outlet}>
       <Workspace session={session} open={open} updateTab={updateTab} importFeedback={importFeedback}
+        activateOpenManuscript={activateOpenManuscript}
         chooseFiles={() => importPicker.current?.click()} dropFiles={openFiles} close={tabs.length > 1 ? () => {
         activate(tabs[i > 0 ? i - 1 : 1].id);
         setTabs(current => current.filter(tab => tab.key !== key));
@@ -215,8 +238,9 @@ function ManuscriptPane({ active, outlet, children }: {
   }, [active, outlet, pane]);
   return createPortal(children, pane);
 }
-function Workspace({ session, open, updateTab, chooseFiles, dropFiles, importFeedback, close }: {
+function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFiles, dropFiles, importFeedback, close }: {
   session: SessionData; open: (s: SessionData, focusTab?: boolean) => void;
+  activateOpenManuscript: (id: string) => boolean;
   chooseFiles: () => void; dropFiles: (files: File[]) => void; importFeedback: React.ReactNode;
   updateTab: (id: string, book: Book) => void; close?: () => void;
 }) {
@@ -268,7 +292,8 @@ function Workspace({ session, open, updateTab, chooseFiles, dropFiles, importFee
   const [showPages, setShowPages] = useState(false);
   const [status, setStatus] = useState<SaveStatus>(session.draft.revision ? 'saved' : 'saving');
   const [notice, setNotice] = useState(session.error ?? '');
-  const [library, setLibrary] = useState<Draft[] | null>(null);
+  const [library, setLibrary] = useState<DraftListing[] | null>(null);
+  const libraryRead = useRef<symbol | null>(null);
   const libraryId = useId();
   const libraryTrigger = useRef<HTMLButtonElement>(null);
   const libraryClose = useRef<HTMLButtonElement>(null);
@@ -488,14 +513,34 @@ function Workspace({ session, open, updateTab, chooseFiles, dropFiles, importFee
     go(remaining[0].id);
   };
   const closeLibrary = () => {
+    libraryRead.current = null;
     setLibrary(null);
     libraryTrigger.current?.focus();
   };
-  const switchBook = (draft: Draft) => {
-    if (draft.book.id === book.id) closeLibrary();
-    else {
+  const openFromLibrary = async ({ id, title }: DraftListing) => {
+    if (id === current.current.id) {
+      closeLibrary();
+      return;
+    }
+    if (activateOpenManuscript(id)) {
+      libraryRead.current = null;
+      setLibrary(null);
+      return;
+    }
+    if (!session.db) return;
+    const request = Symbol();
+    libraryRead.current = request;
+    const stillOpening = () => libraryRead.current === request && libraryTrigger.current?.isConnected;
+    try {
+      const draft = await readDraft(session.db, id);
+      if (!stillOpening()) return;
+      if (!draft) throw Error('This manuscript is no longer in the Library.');
       setLibrary(null);
       open({ db: session.db, draft }, true);
+    } catch (error) {
+      if (stillOpening()) setNotice('Could not open “' + (title || 'Untitled manuscript') + '”. ' + errorText(error));
+    } finally {
+      if (libraryRead.current === request) libraryRead.current = null;
     }
   };
   const saveProject = () => {
@@ -546,7 +591,7 @@ function Workspace({ session, open, updateTab, chooseFiles, dropFiles, importFee
     }
     libraryTrigger.current?.focus({ preventScroll: true });
     try {
-      setLibrary(session.db ? await drafts(session.db) : []);
+      setLibrary(session.db ? await listDrafts(session.db) : []);
     } catch (e) {
       setNotice(errorText(e));
     }
@@ -606,12 +651,16 @@ function Workspace({ session, open, updateTab, chooseFiles, dropFiles, importFee
             <button ref={libraryClose} onClick={closeLibrary}>Close</button>
           </div>
           {library.map((d) => (
-            <button className="library-entry" key={d.book.id} onClick={() => void switchBook(d)}>
-              <strong>{d.book.title || 'Untitled manuscript'}</strong>
-              <small>{new Date(d.updated).toLocaleString()}</small>
+            <button className="library-entry" key={d.id} onClick={() => void openFromLibrary(d)}>
+              <strong>{d.title || 'Untitled manuscript'}</strong>
+              {d.updated > 0 && <small>{new Date(d.updated).toLocaleString()}</small>}
             </button>
           ))}
-          <button className="primary" onClick={() => void switchBook(fresh())}>
+          <button className="primary" onClick={() => {
+            libraryRead.current = null;
+            setLibrary(null);
+            open({ db: session.db, draft: fresh() }, true);
+          }}>
             New manuscript
           </button>
           <OfflineAccess />

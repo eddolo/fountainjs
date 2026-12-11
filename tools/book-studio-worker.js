@@ -47,7 +47,9 @@ self.addEventListener('fetch', (event) => {
   if (!opensStudio && !urls.has(url.href)) return;
   event.respondWith(
     (async () => {
-      const cached = await caches.match(opensStudio ? shell : request, { cacheName });
+      // These exact URLs identify static files from this build. Module loads
+      // can send Origin even when the worker's install requests did not.
+      const cached = await caches.match(opensStudio ? shell : request, { cacheName, ignoreVary: true });
       return cached ?? fetch(request);
     })()
   );
