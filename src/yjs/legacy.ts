@@ -431,9 +431,7 @@ export class YjsCollaborationAdapter implements CollaborationAdapter {
         }
       } else {
         const base = context.editor.state.schema.nodeFromJSON(readSharedDocument(this.fragment));
-        const document = this.structuredAttributes
-          ? context.editor.state.schema.nodeFromJSON(this.structuredAttributes.overlay(base))
-          : base;
+        const document = this.structuredAttributes?.project(base) ?? base;
         if (this.structuredAttributes && !base.eq(document)) this.repairCanonicalDocument(base, document);
         const selection = relativeSelection
           ? this.resolveRelativeSelection(relativeSelection, document)
@@ -573,9 +571,7 @@ export class YjsCollaborationAdapter implements CollaborationAdapter {
       if (this.structuredAttributes) {
         this.document.transact(() => this.structuredAttributes?.initialize(base), this.localOrigin);
       }
-      const shared = this.structuredAttributes
-        ? context.editor.state.schema.nodeFromJSON(this.structuredAttributes.overlay(base))
-        : base;
+      const shared = this.structuredAttributes?.project(base) ?? base;
       if (this.structuredAttributes && !base.eq(shared)) this.repairCanonicalDocument(base, shared);
       const selection = this.localSelection ? this.resolveRelativeSelection(this.localSelection, shared) : undefined;
       if ((!context.editor.state.doc.eq(shared) || selection && !selection.eq(context.editor.state.selection))

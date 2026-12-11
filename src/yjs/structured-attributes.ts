@@ -1,5 +1,5 @@
 import * as Y from 'yjs';
-import type { Node, NodeJSON } from '../core';
+import type { Attributes, Node, NodeJSON } from '../core';
 import { STABLE_NODE_ID_PATTERN } from '../node-ids';
 import { defaultStructuredMapName, retainedStructuredMap, SAFE_MAP_NAME } from './retained-structured-map';
 import {
@@ -49,14 +49,13 @@ export function projectRetainedRoomAttributes(
   const map = document.share.get(mapName);
   if (!(map instanceof Y.Map)) throw new Error('Room admission requires the declared structured attribute map.');
   const attributes = new YjsStructuredAttributeStore(document, { ...options, map }, defaultMapName);
-  return base.type.schema.nodeFromJSON(attributes.overlay(base, true));
+  return attributes.project(base, true);
 }
 
 interface StructuredEntry {
   readonly key: string;
   readonly definition: StructuredAttributeDefinition;
   readonly node: Node;
-  readonly path: readonly number[];
   readonly value: StructuredAttributeValue;
 }
 
@@ -241,16 +240,6 @@ function structuredKey(nodeType: string, nodeId: string, attribute: string): str
   return `v1:${JSON.stringify([nodeType, nodeId, attribute])}`;
 }
 
-function nodeJSONAtPath(document: NodeJSON, path: readonly number[]): NodeJSON {
-  let current = document;
-  for (const index of path) {
-    const child = current.content?.[index];
-    if (!child) throw new Error(`Stale ${ATTRIBUTE} node path: ${path.join('.')}.`);
-    current = child;
-  }
-  return current;
-}
-
 /** Internal bridge kept separate from the portable structured-attribute package. */
 export class YjsStructuredAttributeStore {
   readonly map: Y.Map<unknown>;
@@ -321,20 +310,42 @@ export class YjsStructuredAttributeStore {
   }
 
   overlay(document: Node, requireComplete = false): NodeJSON {
-    const json = document.toJSON();
+    return this.project(document, requireComplete).toJSON();
+  }
+
+  project(document: Node, requireComplete = false): Node {
+    const changes = new Map<Node, Attributes>();
     this.readEntries(this.entries(document), (entry, value) => {
-      const target = nodeJSONAtPath(json, entry.path);
-      target.attrs = { ...(target.attrs ?? {}), [entry.definition.attribute]: value };
+      const { node, definition: { attribute } } = entry;
+      if (equalValue(node.attrs[attribute], value)) return;
+      const attrs = changes.get(node) ?? { ...node.attrs };
+      attrs[attribute] = value;
+      changes.set(node, attrs);
     }, requireComplete);
-    return json;
+    if (!changes.size) return document;
+    // Entry validation rejects repeated structured identities. Copy each
+    // affected ancestor once and retain block identity for remote mappings.
+    const visit = (node: Node): Node => {
+      let content: Node[] | undefined;
+      node.content.forEach((child, index) => {
+        const next = visit(child);
+        if (next !== child) (content ??= [...node.content])[index] = next;
+      });
+      const updated = content ? node.copy(content) : node, attrs = changes.get(node);
+      return attrs ? updated.withAttrs(attrs) : updated;
+    };
+    const result = visit(document);
+    document.type.schema.validate(result);
+    return result;
   }
 
   private readEntries(entries: readonly StructuredEntry[],
     apply?: (entry: StructuredEntry, value: StructuredAttributeValue) => void, requireComplete = false): void {
-    if (this.map.size > MAXIMUM_SHARED_ENTRIES) {
+    const size = this.map.size;
+    if (size > MAXIMUM_SHARED_ENTRIES) {
       throw new Error(ENTRY_LIMIT);
     }
-    if (requireComplete && this.map.size > entries.length) {
+    if (requireComplete && size > entries.length) {
       const expected = new Set(entries.map(entry => entry.key));
       const liveIds = new Set(entries.map(entry => entry.node.attrs[this.identityAttribute]));
       for (const key of this.map.keys()) {
@@ -369,7 +380,8 @@ export class YjsStructuredAttributeStore {
   private entries(document: Node): readonly StructuredEntry[] {
     const result: StructuredEntry[] = [];
     const ids = new Map<string, readonly number[]>();
-    const visit = (node: Node, path: readonly number[]): void => {
+    const path: number[] = [];
+    const visit = (node: Node): void => {
       const definitions = this.byNodeType.get(node.type.name);
       if (definitions?.length) {
         const id = node.attrs[this.identityAttribute];
@@ -380,7 +392,7 @@ export class YjsStructuredAttributeStore {
         if (duplicate) {
           throw new Error(`Duplicate collaboration node ID ${id} at ${duplicate.join('.')} and ${path.join('.')}.`);
         }
-        ids.set(id, path);
+        ids.set(id, [...path]);
         definitions.forEach((definition) => {
           const report = validateStructuredAttributeValue(definition, node.attrs[definition.attribute], {
             node,
@@ -394,14 +406,17 @@ export class YjsStructuredAttributeStore {
             key: structuredKey(node.type.name, id, definition.attribute),
             definition,
             node,
-            path: Object.freeze([...path]),
             value: report.value,
           }));
         });
       }
-      node.content.forEach((child, index) => visit(child, [...path, index]));
+      node.content.forEach((child, index) => {
+        path.push(index);
+        visit(child);
+        path.pop();
+      });
     };
-    visit(document, []);
+    visit(document);
     return Object.freeze(result);
   }
 

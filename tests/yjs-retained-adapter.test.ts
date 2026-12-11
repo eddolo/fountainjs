@@ -641,6 +641,35 @@ it('merges separate nested structured attributes and undoes only the author fiel
   } finally { pair.destroy(); }
 });
 
+it('keeps a pending figure replacement when a structured panel and surrounding blocks change offline', async () => {
+  const definition = defineStructuredAttribute({ nodeType: 'structured_panel', attribute: 'config', root: 'object' });
+  const panel = defineExtension({ name: 'test-panel', nodes: { structured_panel: { group: 'block', atom: true } } });
+  const { left, right, sync, destroy } = peers({ type: 'doc', content: [...source.content!,
+    { type: 'structured_panel', attrs: { nodeId: 'panel-1', config: { reviewed: false } } },
+  ] }, [CoreExtension, panel], { structuredAttributes: { definitions: [definition] } });
+  let finish!: (src: string) => void;
+  const upload = new Promise<string>(resolve => { finish = resolve; });
+  const original = left.state.doc.child(1);
+  const task = startImageUpload(left, new File(['replacement'], 'review.png', { type: 'image/png' }), {
+    replacePath: [1], upload: () => upload,
+  });
+  try {
+    const paragraph = (text: string) => right.state.schema.node('paragraph', {}, [right.state.schema.text(text)]);
+    expect(right.dispatch(right.createTransaction().replace(1, 1, [paragraph('Review the figure')]))).toBe(true);
+    expect(right.dispatch(right.createTransaction().replace(3, 3, [paragraph('Source confirmed')]))).toBe(true);
+    expect(setStructuredAttribute(right, [4], definition, ['reviewed'], true)).toBe(true);
+    sync();
+    const sharedFigure = left.state.doc.child(2);
+    finish('/review.png');
+    await expect(task.completion).resolves.toBe(true);
+    expect(sharedFigure).toBe(original);
+    sync();
+    expect(left.state.doc.child(2).attrs.src).toBe('/review.png');
+    expect(left.state.doc.child(4).attrs.config).toEqual({ reviewed: true });
+    expect(left.state.doc.child(3).textContent).toBe('Source confirmed');
+  } finally { task.cancel(); destroy(); }
+});
+
 function standalone(document: Y.Doc, text: string, provider?: YjsProvider) {
   const adapter = new RetainedYjsCollaborationAdapter({ document, provider, user: { id: 'test', name: 'Test', color: '#a855f7' } });
   const kit = composeExtensions([CoreExtension, createCollaborationExtension({ adapter: () => adapter })]);

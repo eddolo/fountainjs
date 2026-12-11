@@ -513,8 +513,8 @@
     "dist/yjs/retained-room-store.d.ts": "582747ae732ac6c86c1f7dd3ea59cdf51d6c46c7edeb512f03c0020459c57fd5",
     "dist/yjs/room.d.cts": "b048657962731bd844c1db8c9d01aed0b5acc01d5123ef49e623f5fbb6078288",
     "dist/yjs/room.d.ts": "3960a5ea76e0276a918295903e6212670de806fc18b3e8920b115278b1704ae8",
-    "dist/yjs/structured-attributes.d.cts": "3cdabf825ec71a4f86c34413159cc4914f3d4309b496dfc6dc100f5d2c3ff4e1",
-    "dist/yjs/structured-attributes.d.ts": "3c85b57c179dd329b657449ceef7582bd00a2c212c8d87cb1713e99c3608aeaa",
+    "dist/yjs/structured-attributes.d.cts": "01fc1c3c1d016a9f61462666fe1b5653883138d442fd5fec6f8c40d427d8b018",
+    "dist/yjs/structured-attributes.d.ts": "12a7cd69d9ca88469b4074244f41c9a60ade3f91400b2f7d0d26e843a04ec78d",
     "dist/yjs/types.d.cts": "48a53dae4ed917ab802fad0c66e038464b49027ff2294fb659db9369a173a4ef",
     "dist/yjs/types.d.ts": "16ac9311b3117907d42f8abb02242609c15facbfb40aa6a85a3494d80044e7cc"
   }

@@ -163,7 +163,7 @@ export class RetainedYjsCollaborationAdapter implements CollaborationAdapter {
   private canonical(transaction?: Y.Transaction, readOnly = false): Node {
     const store = this.store!, base = transaction ? store.readAfterRemote(transaction) : store.read();
     if (!this.structured) return base;
-    const value = store.schema.nodeFromJSON(this.structured.overlay(base));
+    const value = this.structured.project(base);
     if (!readOnly && !base.eq(value)) {
       const transaction = EditorState.create({ schema: store.schema, doc: base }).createTransaction();
       const visit = (before: Node, after: Node, path: number[]) => {

@@ -795,6 +795,32 @@ The seed and captured update digests were
 `0141a84f509149a6429d06e95ce72f87a87b08a4bee9993cef6d0c08cf5f0a9a`
 and `0b6002dbb9b8297e3016abdd4dd19a83097d250c25481ccb15ff4934bb62a374`.
 
+### Applying a structured widget update
+
+The structured attribute reader now applies changes to the existing model.
+It still checks the widget values and validates the projected document.
+Unchanged blocks retain their identities for position mapping and rendering.
+Chromium, Firefox and WebKit verified a pending image replacement while a
+peer inserted paragraphs around it and updated a review widget offline.
+
+Each Node.js 24.24.0 receiver joined from the same checkpoint containing
+5,000 paragraphs and one widget. It then received the same widget update.
+Every sample checked the full document JSON and Yjs state vector. The final
+package kept the same object for an unchanged paragraph in every sample.
+
+| Median, ms | Baseline first | Candidate first |
+| --- | --- | --- |
+| Fresh admission to connected editor | 801.6 to 719.6 | 685.7 to 723.1 |
+| Applying the widget update | 98.7 to 60.9 | 84.6 to 56.0 |
+
+Each column uses four measured pairs after one warmup pair in that order.
+The timings exclude transport and rendering. The baseline was `546f37bb`.
+Its ESM package digest was `62dc8e0c7f257d70c574ec56460cd6a53c78bda5c63f2eea8877da2998cf0a59`,
+and the changed package digest was `883cb3dce96e5ae6b18d0f99aa7f0ef510eb8fa5f7e502991f1a3e6067fbdbf4`.
+The shared checkpoint and widget update digests were
+`746401c769cef0adc84d588fe26665fda75287b533903a94d4339724c022f729`
+and `4d26f2b14e3d47d49dd9ca045b15be4b67dd997696731dd36b00b7e612694671`.
+
 ### Receiving the first edit from a newly joined author
 
 An author editing a room they did not seed can add a format definition along

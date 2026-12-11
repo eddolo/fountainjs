@@ -41,7 +41,7 @@ export class LegacyDocumentReader {
       const name = structured.mapName ?? defaultStructured;
       if (!(source.share.get(name) instanceof Y.Map)) throw new Error('Legacy structured attributes require their declared source map.');
       const store = new YjsStructuredAttributeStore(source, structured, defaultStructured);
-      this.document = schema.nodeFromJSON(store.overlay(base)); validateRetainedDocument(this.document, schema);
+      this.document = store.project(base); validateRetainedDocument(this.document, schema);
     } else this.document = base;
   }
 
