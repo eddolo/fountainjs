@@ -773,11 +773,13 @@ export class EditorView {
       this.virtualRenderFrame = undefined;
       // Height reconciliation can move controls below the editor. Keep their
       // pointer target stable until the native click has been delivered.
-      if (this.destroyed || this.virtualHostPointers.size || this.deferredCompositionRender) return;
+      // Moving retained blocks through the virtual render fragment detaches
+      // the native IME candidate even when the model has not changed.
+      if (this.destroyed || this.virtualHostPointers.size || this.input.composing || this.deferredCompositionRender) return;
       // Default keyboard navigation can move the native caret before keyup /
       // selectionchange reaches the model. A viewport refresh must capture
       // that movement before replacing DOM and restoring a stale selection.
-      if (!this.input.composing && this.selections.ownsDOMSelection()) this.selections.capture();
+      if (this.selections.ownsDOMSelection()) this.selections.capture();
       const priorPlan = this.virtualPlanKey;
       this.render(this.editor.state.doc, this.decorations, undefined, true, true);
       // Replacing estimated spacers can move the explicitly revealed edge.
@@ -803,7 +805,7 @@ export class EditorView {
   }
 
   private measureVirtualBlocks(): void {
-    if (!this.virtualized || !this.virtualLayout || this.virtualHostPointers.size) return;
+    if (!this.virtualized || !this.virtualLayout || this.virtualHostPointers.size || this.input.composing) return;
     const ownerWindow = this.dom.ownerDocument.defaultView;
     const viewport = this.virtualViewport();
     const anchor = this.virtualLayout.indexAt(viewport.offset);
@@ -1072,7 +1074,10 @@ export class EditorView {
   };
 
   private restoreCompositionDOM = (rejected: boolean): void => {
-    if (!rejected && !this.deferredCompositionRender) return;
+    if (!rejected && !this.deferredCompositionRender) {
+      this.resumeVirtualHostFrames();
+      return;
+    }
     const snapshot = this.editor.state.doc;
     queueMicrotask(() => {
       if (this.destroyed || this.input.composing || this.editor.state.doc !== snapshot) return;

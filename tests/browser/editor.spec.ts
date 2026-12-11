@@ -770,6 +770,70 @@ test('writes and reopens an issue with visual Markdown source fidelity and reade
   await issueEditorJourney(page, info);
 });
 
+for (const mode of ['events', 'native', 'native-cancel'] as const) {
+  test(`preserves an input method session while a virtual draft scrolls (${mode})`, async ({ page, browserName }, info) => {
+    test.skip(mode !== 'events' && browserName !== 'chromium', 'Native composition injection uses Chromium DevTools.');
+    await page.goto('/issue-editor.html');
+    await page.getByRole('button', { name: 'Markdown source', exact: true }).click();
+    const source = page.getByRole('textbox', { name: 'Markdown description', exact: true });
+    const original = Array.from({ length: 400 }, (_, index) => `Draft paragraph ${index}.`).join('\n\n');
+    await source.fill(original);
+    await page.getByRole('button', { name: 'Visual editor', exact: true }).click();
+    const editor = page.getByRole('textbox', { name: 'Issue description editor', exact: true });
+    await expect(editor).toHaveAttribute('data-fountain-virtualized', 'true');
+    const first = editor.locator('p[data-fountain-path="0"]');
+    await first.click();
+    await page.keyboard.press('End');
+    const session = mode === 'events' ? undefined : await page.context().newCDPSession(page);
+    if (session) {
+      await session.send('Input.imeSetComposition', { text: 'とう', selectionStart: 2, selectionEnd: 2 });
+      await expect(first).toHaveText('Draft paragraph 0.とう');
+    } else {
+      await editor.dispatchEvent('compositionstart', { bubbles: true });
+    }
+    const farther = editor.locator('p[data-fountain-path="100"]');
+    await expect(farther).toHaveCount(0);
+    const retained = await first.elementHandle();
+    const scrollAway = () => editor.evaluate(async element => {
+      const top = window.scrollY + element.getBoundingClientRect().top + 4_500;
+      window.scrollTo({ top, behavior: 'instant' });
+      await new Promise<void>(finish => requestAnimationFrame(() => requestAnimationFrame(() => finish())));
+    });
+    await scrollAway();
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(4_000);
+    expect(await first.evaluate((element, prior) => element === prior, retained)).toBe(true);
+    if (session) await expect(first).toHaveText('Draft paragraph 0.とう');
+    else await expect(farther).toHaveCount(0);
+
+    if (mode === 'native-cancel') {
+      await session!.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
+      await expect(first).toHaveText('Draft paragraph 0.');
+      // Chromium can scroll back to the caret when it cancels natively.
+      await scrollAway();
+      await expect(farther).toBeVisible();
+    } else {
+      if (session) {
+        await session.send('Input.imeSetComposition', { text: '東京', selectionStart: 2, selectionEnd: 2 });
+        await expect(first).toHaveText('Draft paragraph 0.東京');
+        await session.send('Input.insertText', { text: '東京' });
+      } else {
+        await editor.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '東京' })));
+      }
+      await expect(first).toHaveText('Draft paragraph 0.東京');
+      await expect(first).toBeInViewport();
+      if (session) await first.screenshot({ path: info.outputPath('committed-candidate.png') });
+      await page.keyboard.press('ControlOrMeta+z');
+      await expect(first).toHaveText('Draft paragraph 0.');
+      await page.keyboard.press('ControlOrMeta+Shift+z');
+      await expect(first).toHaveText('Draft paragraph 0.東京');
+    }
+    await session?.detach();
+    await page.getByRole('button', { name: 'Markdown source', exact: true }).click();
+    const expected = mode === 'native-cancel' ? original : original.replace('Draft paragraph 0.', 'Draft paragraph 0.東京');
+    await expect(source).toHaveValue(expected);
+  });
+}
+
 test('issue workflow preserves root references and validates local image files', async ({ page }) => {
   await page.goto('/issue-editor.html');
   await page.getByRole('button', { name: 'Markdown source', exact: true }).click();

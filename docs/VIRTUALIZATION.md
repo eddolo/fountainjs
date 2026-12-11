@@ -52,6 +52,9 @@ the same option.
 - Measurements are batched after rendering. Structural insertions/removals and
   height corrections above the viewport adjust its scroll offset against the
   same immutable anchor, rather than visibly jumping to another block.
+- During IME composition the browser owns the candidate text and its DOM
+  range. Viewport rendering and measurement wait for commit or cancellation.
+  A scroll beyond the mounted range can show spacers until that point.
 
 ## Accessibility and product policy
 
@@ -97,6 +100,13 @@ or node implementation must virtualize its own internal rows/items if needed.
 Virtualization and the editable pagination surface are separate view modes:
 disable or suspend virtualization while a paginator needs simultaneous DOM
 geometry for the complete document.
+
+The issue editor regression opens a 400-paragraph draft and scrolls while
+composing Japanese text. Chromium's native composition path confirms that a
+second candidate replaces the first, a committed candidate can be undone and
+redone, and cancellation leaves the source unchanged and refreshes the
+scrolled viewport. Chromium, Firefox, and WebKit also cover the composition
+event path. See [the browser test](../tests/browser/editor.spec.ts).
 
 The height index begins with an estimate and converges as blocks are measured.
 Choose an estimate near the product's usual block height to reduce scrollbar
