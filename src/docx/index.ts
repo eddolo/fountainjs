@@ -22,7 +22,7 @@ import { isParagraphLayout, PARAGRAPH_BORDER_SIDES, type ParagraphLayout } from 
 import { isMathExpression } from '../core/math-expression';
 import { serializeDOCXMath, type DOCXMathExpression } from './math';
 import { docxMathToTeX, parseDOCXMath } from './math-parser';
-import { readWordThemeColors, readWordThemeFonts, WORD_FILL_THEME_COLOR_ATTRIBUTES, WORD_RUN_THEME_COLOR_ATTRIBUTES, type WordThemeColorResolver } from './theme-fonts';
+import { readWordThemeColors, readWordThemeFonts, WORD_HIGHLIGHTS, WORD_FILL_THEME_COLOR_ATTRIBUTES, WORD_RUN_THEME_COLOR_ATTRIBUTES, type WordThemeColorResolver } from './theme-fonts';
 import { readWordStyleSheet } from './style-reader';
 import { readWordTableText } from './table-text';
 import type { WordTableTextFormatting } from './style-cascade';
@@ -221,13 +221,6 @@ function mark(schema: Schema, name: string, attrs: Record<string, unknown> = {})
   try { return schema.marks[name]?.create(attrs); }
   catch { return undefined; }
 }
-
-const WORD_HIGHLIGHTS: Readonly<Record<string, string>> = {
-  black: '#000000', blue: '#0000ff', cyan: '#00ffff', green: '#00ff00', magenta: '#ff00ff',
-  red: '#ff0000', yellow: '#ffff00', white: '#ffffff', darkBlue: '#000080', darkCyan: '#008080',
-  darkGreen: '#008000', darkMagenta: '#800080', darkRed: '#800000', darkYellow: '#808000', lightGray: '#c0c0c0',
-  darkGray: '#808080',
-};
 
 function runTypography(run: XMLElement, issues: DOCXIssue[], path: readonly number[], themeFonts?: ReturnType<typeof readWordThemeFonts>): { family?: string; size?: string; spacing?: string } {
   const properties = child(run, 'rPr');

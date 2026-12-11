@@ -10,7 +10,7 @@ import { expandedXMLName, qualifiedAttribute, qualifiedWordAttribute as wordAttr
 import type { XMLElement } from './xml-types';
 import { readWordCommentThreads, WORD_COMMENT_PARA_NS, WORD_COMMENT_THREADS_NS, wordCommentParaId } from './comment-threads';
 import { wordStyleChild, wordStyleReference } from './style-projection';
-import { WORD_RUN_THEME_COLOR_ATTRIBUTES, type WordThemeColorResolver } from './theme-fonts';
+import { WORD_FILL_THEME_COLOR_ATTRIBUTES, WORD_HIGHLIGHTS, WORD_RUN_THEME_COLOR_ATTRIBUTES, type WordThemeColorResolver } from './theme-fonts';
 
 const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const children = (element: XMLElement) => element.children.filter((child): child is XMLElement => typeof child !== 'string');
@@ -60,6 +60,13 @@ function supportedCommentRun(run: XMLElement, schema: Schema, linked: boolean, p
       supported.push({ name: 'w:color', attrs: { 'w:val': resolved ?? 'auto' }, namespaces: { w: WORD }, children: [] });
       continue;
     }
+    // Run shading is handled separately, behind the effective Word highlight.
+    if (name === 'shd') continue;
+    if (name === 'highlight') {
+      if (value === 'none' || value && Object.hasOwn(WORD_HIGHLIGHTS, value) && schema.marks.highlight) supported.push(part);
+      else projected();
+      continue;
+    }
     if (name === 'rStyle') {
       if (retainStyle && value !== 'CommentReference' && !(linked && value === 'Hyperlink')) supported.push(part);
       continue;
@@ -85,12 +92,23 @@ function readCommentRunMarks(run: XMLElement, schema: Schema, linked: boolean, p
     let effective = direct;
     try {
       const characterStyle = wordStyleReference(wordStyleChild(direct, 'rPr'), 'rStyle');
-      if (!paragraphStyle && !characterStyle) return readMarks(direct, projected);
-      effective = projectStyle(direct, paragraphStyle, characterStyle, projected);
+      if (paragraphStyle || characterStyle) effective = projectStyle(direct, paragraphStyle, characterStyle, projected);
     } catch { projected(); }
     // The style ID has served its purpose. Only supported absolute properties
     // become editable comment marks, including when style resolution fails.
-    return readMarks(supportedCommentRun(effective, schema, linked, projected), projected);
+    const marks = readMarks(supportedCommentRun(effective, schema, linked, projected), projected);
+    const shading = wordStyleChild(wordStyleChild(run, 'rPr'), 'shd');
+    if (!shading || marks.some(mark => mark.type.name === 'highlight')) return marks;
+    const color = resolveThemeColor?.(shading, 'fill');
+    const fill = color ?? wordAttr(shading, 'fill');
+    const pattern = wordAttr(shading, 'val') ?? 'clear';
+    if (pattern === 'nil') return marks;
+    if (!color && WORD_FILL_THEME_COLOR_ATTRIBUTES.some(attr => wordAttr(shading, attr) !== undefined)) projected();
+    if (pattern === 'clear' && fill && /^[0-9a-f]{6}$/iu.test(fill) && schema.marks.highlight) {
+      return [...marks, schema.mark('highlight', { color: `#${fill.toLowerCase()}` })];
+    }
+    if (pattern !== 'clear' || fill !== 'auto') projected();
+    return marks;
   } catch {
     projected();
     return [];

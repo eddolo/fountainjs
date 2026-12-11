@@ -60,6 +60,10 @@ export function FountainCommentContent({ content }: { content: CommentContent })
       if (mark.type === 'font_family' && normalizeFontFamily(mark.attrs?.family)) style.fontFamily = fontFamilyCSS(mark.attrs?.family);
       if (mark.type === 'font_size') style.fontSize = normalizeFontSize(mark.attrs?.size) ?? style.fontSize;
       if (mark.type === 'text_color') style.color = normalizeTextStyleColor(mark.attrs?.color) ?? style.color;
+      if (mark.type === 'highlight') {
+        const color = normalizeTextStyleColor(mark.attrs?.color);
+        if (color) result = <mark style={{ backgroundColor: color, color: 'inherit' }}>{result}</mark>;
+      }
     }
     return Object.values(style).some(Boolean) ? <span style={style}>{result}</span> : result;
   }

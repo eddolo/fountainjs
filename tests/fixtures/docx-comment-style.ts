@@ -42,3 +42,16 @@ export function makeThemeColoredWordComment(withParagraphStyle = true): Uint8Arr
   }, comments));
   return zipSync(files);
 }
+
+export function makeHighlightedWordComment(): Uint8Array {
+  const files = unzipSync(readFileSync(new URL('./native-docx/comment-paragraph-style.docx', import.meta.url)));
+  const styles = 'word/styles.xml', comments = 'word/comments.xml';
+  const named = '<w:basedOn w:val="ReviewAncestor"/></w:style>';
+  files[styles] = strToU8(strFromU8(files[styles]!).replace(named,
+    '<w:basedOn w:val="ReviewAncestor"/><w:rPr><w:highlight w:val="yellow"/></w:rPr></w:style>'));
+  files[comments] = strToU8(strFromU8(files[comments]!)
+    .replace('<w:u w:val="single"/></w:rPr>', '<w:highlight w:val="none"/><w:u w:val="single"/></w:rPr>')
+    .replace('<w:r><w:t>Use the field copy.', '<w:r><w:rPr><w:highlight w:val="none"/><w:shd w:val="clear" w:color="auto" w:fill="B8E3D4"/></w:rPr><w:t>Use the field copy.')
+    .replace('<w:i/></w:rPr><w:t>trip date', '<w:i/><w:highlight w:val="cyan"/></w:rPr><w:t>trip date'));
+  return zipSync(files);
+}

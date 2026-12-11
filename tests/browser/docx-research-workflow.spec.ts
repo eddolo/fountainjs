@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { docxResearchWorkflowJourney } from './docx-research-workflow-journey';
-import { makeCharacterStyledWordComment, makeThemeColoredWordComment, wordCommentThemeSamples } from '../fixtures/docx-comment-style';
+import { makeCharacterStyledWordComment, makeHighlightedWordComment, makeThemeColoredWordComment, wordCommentThemeSamples } from '../fixtures/docx-comment-style';
 import { makeThemeColorDOCX, makeThemeShadingDOCX, wordThemeCellFills, wordThemeParagraphFills, wordThemeSamples } from '../fixtures/docx-theme-colors';
 
 // The original manual audit uses a 90-second budget. Preserve its interactions
@@ -151,6 +151,50 @@ test('keeps Word comment theme colors in the review panel and both office export
     const reopened = workspace.getByRole('list', { name: `Reopened ${name} comments` });
     await expect(reopened.getByText(/Mina Park · “stayed cold”/)).toBeVisible();
     await verify(reopened);
+  }
+});
+
+test('retains comment highlights after editing and both office exports', async ({ page }, info) => {
+  const source = 'highlighted-review.docx';
+  const bytes = Buffer.from(makeHighlightedWordComment());
+  await writeFile(info.outputPath(source), bytes);
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles({
+    name: source, mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: bytes,
+  });
+  const workspace = page.getByRole('region', { name: `Conversion workspace: ${source}`, exact: true });
+  const thread = workspace.getByRole('region', { name: 'Thread by Mina Park' });
+  const verifyHighlights = async (scope: typeof thread) => {
+    for (const [text, color] of [
+      ['Can we cite', 'rgb(255, 255, 0)'],
+      ['Use the field copy.', 'rgb(184, 227, 212)'],
+      ['trip date', 'rgb(0, 255, 255)'],
+    ]) {
+      const highlight = scope.locator('mark').filter({ hasText: text });
+      await expect(highlight).toHaveCSS('background-color', color!);
+    }
+    await expect(scope.locator('mark').filter({ hasText: 'the temperature log' })).toHaveCount(0);
+  };
+  await verifyHighlights(thread);
+  await thread.getByRole('button', { name: 'Edit', exact: true }).click();
+  const editor = thread.getByRole('textbox', { name: 'Edit comment' });
+  await verifyHighlights(editor);
+  await editor.press('Control+End');
+  await editor.press('Enter');
+  await page.keyboard.insertText('Attachment checked.');
+  await thread.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(thread.getByText('Attachment checked.', { exact: true })).toBeVisible();
+  await verifyHighlights(thread);
+  await thread.screenshot({ path: info.outputPath('highlighted-review.png') });
+  for (const [format, name] of [['docx', 'Word'], ['odt', 'Writer']] as const) {
+    await workspace.getByLabel('Export format').selectOption(format);
+    const pending = page.waitForEvent('download');
+    await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+    await (await pending).saveAs(info.outputPath(`highlighted-review.round-trip.${format}`));
+    const reopened = workspace.getByRole('list', { name: `Reopened ${name} comments` });
+    await expect(reopened.getByText(/Mina Park · “stayed cold”/)).toBeVisible();
+    await expect(reopened.getByText('Attachment checked.', { exact: true })).toBeVisible();
+    await verifyHighlights(reopened);
   }
 });
 

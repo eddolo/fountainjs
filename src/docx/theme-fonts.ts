@@ -31,6 +31,13 @@ const MAPPED_COLOR_SLOTS = new Map([
   }),
   ['hyperlink', ['hyperlink', 'hyperlink']], ['followedHyperlink', ['followedHyperlink', 'followedHyperlink']],
 ]);
+export const WORD_HIGHLIGHTS: Readonly<Record<string, string>> = {
+  black: '#000000', blue: '#0000ff', cyan: '#00ffff', green: '#00ff00', magenta: '#ff00ff',
+  red: '#ff0000', yellow: '#ffff00', white: '#ffffff', darkBlue: '#000080', darkCyan: '#008080',
+  darkGreen: '#008000', darkMagenta: '#800080', darkRed: '#800000', darkYellow: '#808000', lightGray: '#c0c0c0',
+  darkGray: '#808080',
+};
+
 export const WORD_RUN_THEME_COLOR_ATTRIBUTES = ['themeColor', 'themeTint', 'themeShade'] as const;
 export const WORD_FILL_THEME_COLOR_ATTRIBUTES = ['themeFill', 'themeFillTint', 'themeFillShade'] as const;
 export type WordThemeColorResolver = (element: XMLElement, target?: 'fill') => string | undefined;

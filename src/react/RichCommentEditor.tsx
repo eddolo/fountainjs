@@ -4,6 +4,7 @@ import { EditorState, Schema, isMarkActive, selectionAtPosition, toggleMark, typ
 import { em } from '../extensions/marks/em';
 import { fontFamily } from '../extensions/marks/font-family';
 import { fontSize } from '../extensions/marks/font-size';
+import { highlight } from '../extensions/marks/highlight';
 import { link } from '../extensions/marks/link';
 import { strike } from '../extensions/marks/strike';
 import { strong } from '../extensions/marks/strong';
@@ -22,7 +23,7 @@ import { useFountain, useFountainState } from './useFountain';
 
 const schema = new Schema({
   nodes: { doc, paragraph, text, hard_break: hardBreak },
-  marks: { strong, em, underline, strike, subscript, superscript, link, font_family: fontFamily, font_size: fontSize, text_color: textColor },
+  marks: { strong, em, underline, strike, subscript, superscript, link, font_family: fontFamily, font_size: fontSize, text_color: textColor, highlight },
 });
 
 export function editableComment(content: CommentContent): Node | undefined {

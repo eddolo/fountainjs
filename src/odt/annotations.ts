@@ -44,7 +44,7 @@ function readCommentBody(annotation: XMLElement, schema: Schema, resolve: Return
   let rich = false;
   function readMarks(style: Appearance): Mark[] {
     const { size, color, background, family, align, spaceBefore, spaceAfter } = style;
-    if (background || align || spaceBefore || spaceAfter) projected();
+    if (align || spaceBefore || spaceAfter) projected();
     const marks: Mark[] = [];
     const add = (name: string, attrs?: Record<string, string>) => {
       try { marks.push(schema.mark(name, attrs)); }
@@ -58,6 +58,7 @@ function readCommentBody(annotation: XMLElement, schema: Schema, resolve: Return
     typography('font_size', 'size', size, size?.endsWith('pt') ? normalizeFontSize(size) : null);
     for (const name of odtEmphasis(style)) add(name);
     typography('text_color', 'color', color, normalizeTextStyleColor(color));
+    typography('highlight', 'color', background, normalizeTextStyleColor(background));
     return marks;
   }
   const paragraphs = reviewParagraphs(annotation, projected).map(paragraph => {

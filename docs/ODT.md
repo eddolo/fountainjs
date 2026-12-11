@@ -126,7 +126,9 @@ in the exported ODT and save to persist that change.
 Comment bodies keep supported paragraphs, line breaks, bold, italic, underline,
 strikethrough, subscript and superscript. Explicit styles on annotation
 paragraphs and text spans also keep a supported font face, physical size
-and RGB text color. Unstyled annotations use the reader's own defaults.
+and RGB text color. Solid RGB text backgrounds become editable highlights and
+remain visible when the comment is edited or exported. Unstyled annotations
+use the reader's own defaults.
 Advanced decoration variants and embedded objects remain outside this profile.
 The [formatted Writer fixture](../tests/fixtures/native-odt/rich-review.odt)
 was saved in LibreOffice Writer. Both native formats retained the tested

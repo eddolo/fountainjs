@@ -75,6 +75,14 @@ and a mapped theme color. Chromium, Firefox and WebKit verified the colors in
 the review panel and after reopening both exports. LibreOffice also retained
 the colors and comment anchor when saving and reopening both formats.
 
+Comment highlights retain supported Word palette colors, including colors from
+named styles. A run can clear an inherited highlight. Fountain also preserves
+a clear RGB run fill as a highlight when the run has no effective highlight.
+DOCX writes colors outside the Word highlight palette as solid-color run
+backgrounds. Chromium, Firefox, WebKit and LibreOffice verified highlighted
+comments through editing, export and reopening.
+[Word highlight behavior](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.highlight?view=openxml-3.0.1).
+
 ## Tracked text edits
 
 Include `createTrackedChangesExtension({ user, enabled: false })` from

@@ -6,7 +6,7 @@ import { Schema, StarterKit, textPointToPosition } from 'fountainjs-editor';
 import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { exportODT, importODT } from 'fountainjs-editor/odt';
 import { labSchema } from '../examples/react-app/src/conversion-lab';
-import { makeCharacterStyledWordComment, makeThemeColoredWordComment, wordCommentThemeSamples } from './fixtures/docx-comment-style';
+import { makeCharacterStyledWordComment, makeHighlightedWordComment, makeThemeColoredWordComment, wordCommentThemeSamples } from './fixtures/docx-comment-style';
 
 const nativeSource = () => readFileSync(new URL('./fixtures/native-docx/field-review.docx', import.meta.url));
 const threadSource = () => readFileSync(new URL('./fixtures/native-docx/thread-review.docx', import.meta.url));
@@ -17,6 +17,32 @@ const citationsPart = 'word/_rels/comments.xml.rels';
 const citationURL = 'https://example.com/field-log?day=12&view=review#temperature';
 
 describe('native DOCX review comments', () => {
+  it('retains native and custom comment highlights when converting from Word to Writer and back', () => {
+    const source = importDOCX(makeHighlightedWordComment(), labSchema);
+    const thread = source.comments[0]!;
+    const content = thread.comments[0]!.content;
+    if (typeof content === 'string') throw new Error('Expected a rich comment.');
+    const highlights = content.content!.flatMap(p => p.content!).filter(run => run.type === 'text').map(run => [
+      run.text, run.marks?.find(mark => mark.type === 'highlight')?.attrs?.color,
+    ]);
+    expect(highlights).toEqual(expect.arrayContaining([
+      ['Can we cite ', '#ffff00'], ['the temperature log', undefined], ['Use the field copy.', '#b8e3d4'], ['trip date', '#00ffff'],
+    ]));
+    const commentWarnings = (imported: typeof source) => imported.report.issues.filter(issue => issue.code === 'docx-comment-format-projected');
+    expect(commentWarnings(source)).toEqual(commentWarnings(importDOCX(styledSource(), labSchema)));
+
+    const writer = exportODT(source.document, { comments: source.comments });
+    expect(writer.issues.map(issue => issue.code)).not.toContain('odt-comment-format-projected');
+    const odt = importODT(writer.bytes, labSchema);
+    expect(odt.comments[0]).toMatchObject({ anchor: { quote: 'stayed cold' }, comments: [{ content }] });
+    const word = exportDOCX(odt.document, { comments: odt.comments });
+    expect(word.report.issues.map(issue => issue.code)).not.toContain('docx-comment-format-projected');
+    const commentXML = strFromU8(unzipSync(word.bytes)['word/comments.xml']!);
+    expect(commentXML).toMatch(/<w:highlight w:val="yellow"\/>/u);
+    expect(commentXML).toMatch(/<w:shd w:val="clear" w:color="auto" w:fill="b8e3d4"\/>/iu);
+    expect(importDOCX(word.bytes, labSchema).comments[0]).toMatchObject({ anchor: { quote: 'stayed cold' }, comments: [{ content }] });
+  });
+
   it('materializes a named comment paragraph style and keeps direct run overrides across both formats', () => {
     const imported = importDOCX(styledSource(), labSchema);
     const [thread] = imported.comments;
