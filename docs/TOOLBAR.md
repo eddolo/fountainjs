@@ -61,6 +61,27 @@ switches the full toolbar between English and Hebrew without replacing the
 editor. Hosts can supply catalogs for other languages and translate additional
 UI. Toolbar labels, command IDs and document content have independent roles.
 
+## Translate the outline and counts
+
+Pass `lang`, `dir`, and `translate` to `Navigator` and
+`FountainCharacterCount`. The optional `hebrewToolbar` catalog includes
+the outline label and empty message, singular and plural counts, and the
+count with its configured limit.
+
+```tsx
+import { hebrewToolbar } from 'fountainjs-editor/locales/he'
+import { FountainCharacterCount, Navigator } from 'fountainjs-editor/react'
+
+<Navigator editor={editor} {...hebrewToolbar} />
+<FountainCharacterCount editor={editor} service={characterCount} {...hebrewToolbar} />
+```
+
+The outline uses headings from the document and isolates their direction
+inside the controls. Counts still use the supplied character-count service.
+For a custom locale, the callback can choose a plural form and format numbers
+using the values passed with the English message. Changing locale preserves
+the editor, heading targets, and document history.
+
 ## Translate the review panels
 
 `FountainComments` and `FountainTrackedChanges` accept their own `translate`,

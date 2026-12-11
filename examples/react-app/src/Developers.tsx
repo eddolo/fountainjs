@@ -974,7 +974,7 @@ insertChart(editor, {
 
           <section className="dev-section" id="localized-toolbar">
             <h2>Translate editing and review controls</h2>
-            <p>Switch the controls to Hebrew while editing the same English document. Type <kbd>/</kbd> on a new line to browse commands in either language, or open the review panels to leave a comment and track an edit.</p>
+            <p>Switch the controls to Hebrew while editing the same English document. Add a heading to see it in the outline, or type <kbd>/</kbd> on a new line to browse commands in either language.</p>
             <LocalizedToolbarExample />
           </section>
           <section className="dev-section" id="formats-media">

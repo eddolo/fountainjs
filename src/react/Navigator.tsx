@@ -2,16 +2,24 @@ import type { Editor } from '../core';
 import { navigateTableOfContents } from '../table-of-contents';
 import { findMountedViewElement } from '../view/table-direction';
 import { useNavigatorTableOfContentsState } from './useNavigatorState';
+import { formatMessages, type FountainTranslate } from './messages';
 
-export interface NavigatorProps { editor: Editor | null; className?: string; }
+export interface NavigatorProps {
+  editor: Editor | null;
+  className?: string;
+  lang?: string;
+  dir?: 'ltr' | 'rtl';
+  translate?: FountainTranslate;
+}
 
-export function Navigator({ editor, className }: NavigatorProps) {
+export function Navigator({ editor, className, lang, dir, translate }: NavigatorProps) {
   const navigation = useNavigatorTableOfContentsState(editor);
   if (!editor) return null;
+  const t = formatMessages(translate);
   return (
-    <nav className={['fountain-navigator', className].filter(Boolean).join(' ')} aria-label="Document outline">
-      <div className="fountain-navigator__title">Outline</div>
-      {navigation.entries.length === 0 ? <p className="fountain-navigator__empty">Add a heading to build an outline.</p> : navigation.entries.map((item) => (
+    <nav className={['fountain-navigator', className].filter(Boolean).join(' ')} lang={lang} dir={dir} aria-label={t('Document outline')}>
+      <div className="fountain-navigator__title">{t('Outline')}</div>
+      {navigation.entries.length === 0 ? <p className="fountain-navigator__empty">{t('Add a heading to build an outline.')}</p> : navigation.entries.map((item) => (
         <button
           key={item.id}
           type="button"
@@ -25,7 +33,7 @@ export function Navigator({ editor, className }: NavigatorProps) {
               ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
           }}
         >
-          {item.text}
+          <bdi>{item.text}</bdi>
         </button>
       ))}
     </nav>

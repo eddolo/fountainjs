@@ -1,6 +1,14 @@
 import type { FountainToolbarTranslate } from '../react/toolbar-messages';
 
 const messages = {
+  'Add a heading to build an outline.': 'כדי ליצור מתאר, יש להוסיף כותרת למסמך.',
+  'Document outline': 'מתאר המסמך',
+  'Outline': 'מתאר',
+  '{count} character': 'תו אחד',
+  '{count} characters': '{count} תווים',
+  '{count} / {limit} characters': '{count} תווים מתוך {limit}',
+  '{count} word': 'מילה אחת',
+  '{count} words': '{count} מילים',
   'Blocks': 'בלוקים',
   'Heading 1': 'כותרת 1',
   'Heading 2': 'כותרת 2',
@@ -310,5 +318,5 @@ const translate: FountainToolbarTranslate = (source, values) => {
   return Object.hasOwn(messages, source) ? messages[source as ToolbarMessage] : undefined;
 };
 
-/** Hebrew translations and UI direction for FountainToolbar or toolbarProps. */
+/** Hebrew translations and UI direction for the toolbar and related editor controls. */
 export const hebrewToolbar = Object.freeze({ lang: 'he', dir: 'rtl', translate } as const);

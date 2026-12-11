@@ -155,9 +155,9 @@ const limits = Object.freeze({
   'dist/emoji-data.js': 340 * kibibyte,
   'dist/emoji-data.cjs': 280 * kibibyte,
   // Opt-in translation data has its own cap. Package checks enforce bundle isolation.
-  // Hebrew suggestion and slash labels measure 16,423 ESM and 16,488 CommonJS bytes.
-  'dist/locales/he.js': 16.125 * kibibyte,
-  'dist/locales/he.cjs': 16.125 * kibibyte,
+  // Hebrew outline and count labels bring the optional catalog to 16,806 / 16,871 bytes.
+  'dist/locales/he.js': 16.625 * kibibyte,
+  'dist/locales/he.cjs': 16.625 * kibibyte,
   // Version confirmation labels and explanations measure 8,479 / 8,544 bytes.
   'dist/locales/he/review.js': 8.3125 * kibibyte,
   'dist/locales/he/review.cjs': 8.375 * kibibyte,
@@ -762,7 +762,8 @@ const limits = Object.freeze({
   // Combined Markdown autolink suffixes bring aggregate ESM to 2,020,172 bytes.
   // External HTML task-list import brings aggregate ESM to 2,020,684 bytes.
   // Automatic Markdown table fallback brings aggregate ESM to 2,021,131 bytes.
-  'all ESM runtime code': 1973.8125 * kibibyte,
+  // Localized outline and character count bring aggregate ESM to 2,021,386 bytes.
+  'all ESM runtime code': 1974.5 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -1007,7 +1008,8 @@ const limits = Object.freeze({
   // Task checklist continuation brings aggregate CommonJS to 1,773,124 bytes.
   // External HTML task-list import brings aggregate CommonJS to 1,773,613 bytes.
   // Automatic Markdown table fallback brings aggregate CommonJS to 1,773,948 bytes.
-  'all CommonJS runtime code': 1732.375 * kibibyte,
+  // Localized outline and character count bring aggregate CommonJS to 1,774,189 bytes.
+  'all CommonJS runtime code': 1733 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

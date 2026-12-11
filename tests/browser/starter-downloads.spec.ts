@@ -45,6 +45,59 @@ test('switches the toolbar language without replacing the document or its histor
   await expect(editor).toHaveText(original);
 });
 
+test('localizes live counts and navigates English headings in the Hebrew outline', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('./developers.html#localized-toolbar');
+  const example = page.locator('#localized-toolbar');
+  const editor = example.getByRole('textbox', { name: 'Localization example document' });
+  const language = example.getByRole('combobox', { name: 'Editor controls language' });
+  const count = example.locator('output.fountain-character-count');
+  await expect(count).toHaveRole('status');
+  await expect(example.getByRole('navigation', { name: 'Document outline' })).toContainText('Add a heading to build an outline.');
+  await expect(count).toContainText('9 words');
+
+  await language.selectOption('he');
+  const outline = example.getByRole('navigation', { name: 'מתאר המסמך' });
+  await expect(outline).toContainText('כדי ליצור מתאר, יש להוסיף כותרת למסמך.');
+  await expect(outline).toHaveCSS('direction', 'rtl');
+  await expect(count).toHaveAttribute('lang', 'he');
+  await expect(count).toHaveAttribute('dir', 'rtl');
+  await expect(count).toContainText('9 מילים');
+  await editor.click();
+  await editor.press('ControlOrMeta+a');
+  await page.keyboard.insertText('A');
+  await expect(count.getByText('מילה אחת', { exact: true })).toBeVisible();
+  await expect(count.getByText('תו אחד', { exact: true })).toBeVisible();
+  await editor.press('ControlOrMeta+a');
+  await page.keyboard.insertText('1. Launch plan');
+
+  const toolbar = example.getByRole('toolbar', { name: 'עיצוב ותוכן' });
+  await toolbar.getByRole('button', { name: 'כותרת 1', exact: true }).click();
+  const heading = editor.getByRole('heading', { name: '1. Launch plan', level: 1 });
+  await heading.click();
+  await editor.press('End');
+  await editor.press('Enter');
+  await page.keyboard.insertText('Review details');
+  await toolbar.getByRole('button', { name: 'כותרת 2', exact: true }).click();
+  await expect(outline.getByRole('button', { name: 'Review details' })).toHaveAttribute('aria-current', 'location');
+  await expect(count).toContainText('5 מילים');
+  const launch = outline.getByRole('button', { name: '1. Launch plan' });
+  await expect(launch.locator('bdi')).toHaveCSS('direction', 'ltr');
+  await launch.press('Enter');
+  await expect(launch).toHaveAttribute('aria-current', 'location');
+  await expect(editor).toHaveCSS('direction', 'ltr');
+  if (info.project.name === 'chromium') await example.screenshot({ path: info.outputPath('hebrew-outline-and-count.png') });
+
+  await language.selectOption('en');
+  await expect(example.getByRole('navigation', { name: 'Document outline' })
+    .getByRole('button', { name: '1. Launch plan' })).toHaveAttribute('aria-current', 'location');
+  await expect(count).toContainText('5 words');
+  await heading.click();
+  await editor.press('ControlOrMeta+z');
+  await expect(editor.getByRole('heading', { level: 2 })).toHaveCount(0);
+  await expect(editor).toContainText('Review details');
+});
+
 test('finds and runs Hebrew slash commands in the English document', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('./developers.html#localized-toolbar');

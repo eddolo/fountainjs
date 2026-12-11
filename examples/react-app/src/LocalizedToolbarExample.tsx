@@ -1,13 +1,15 @@
 import { ClipboardHistoryExtension, StarterKit, composeExtensions } from 'fountainjs-editor';
 import { InMemoryCommentsStore, createCommentsExtension } from 'fountainjs-editor/comments';
-import { createSlashCommandExtension, defaultSlashCommandItems, SlashCommandRegistry, type SlashCommandService } from 'fountainjs-editor/document-utilities';
+import { createCharacterCountExtension, createSlashCommandExtension, defaultSlashCommandItems, SlashCommandRegistry, type CharacterCountService, type SlashCommandService } from 'fountainjs-editor/document-utilities';
 import { hebrewToolbar } from 'fountainjs-editor/locales/he';
 import { hebrewReview } from 'fountainjs-editor/locales/he/review';
-import { FountainComposer, FountainSlashCommandMenu, useFountain, type FountainEditorHandle } from 'fountainjs-editor/react';
+import { StableNodeIdsExtension } from 'fountainjs-editor/node-ids';
+import { FountainCharacterCount, FountainComposer, FountainSlashCommandMenu, Navigator, useFountain, type FountainEditorHandle } from 'fountainjs-editor/react';
 import { FountainComments } from 'fountainjs-editor/react/comments';
 import { FountainTrackedChanges } from 'fountainjs-editor/react/tracked-changes';
 import { FountainVersions } from 'fountainjs-editor/react/versions';
 import { localizeReviewMarkers } from 'fountainjs-editor/review-dom';
+import { TableOfContentsExtension } from 'fountainjs-editor/table-of-contents';
 import { createTrackedChangesExtension } from 'fountainjs-editor/tracked-changes';
 import { InMemoryVersionProvider, VersionController } from 'fountainjs-editor/versions';
 import { useEffect, useRef, useState } from 'react';
@@ -30,6 +32,9 @@ export function LocalizedToolbarExample() {
     return composeExtensions([
       ...StarterKit.extensions,
       ClipboardHistoryExtension,
+      StableNodeIdsExtension,
+      TableOfContentsExtension,
+      createCharacterCountExtension(),
       createSlashCommandExtension({ registry, includeDefaultItems: false }),
       createCommentsExtension({ user: reviewer, adapter: () => store.createAdapter() }),
       createTrackedChangesExtension({ user: reviewer, enabled: false }),
@@ -43,6 +48,7 @@ export function LocalizedToolbarExample() {
     ] },
   });
   const slash = kit.services.slashCommands as SlashCommandService;
+  const count = kit.services.characterCount as CharacterCountService;
   const toolbarLocale = lang === 'he' ? hebrewToolbar : { lang: 'en', dir: 'ltr' as const };
   const reviewLocale = lang === 'he' ? hebrewReview : { lang: 'en', dir: 'ltr' as const };
   useEffect(() => { setAnchor(composer.current?.view?.dom ?? null); }, [editor]);
@@ -71,6 +77,8 @@ export function LocalizedToolbarExample() {
         attributes={documentAttributes}
         toolbarProps={toolbarLocale} />
       <FountainSlashCommandMenu editor={editor} service={slash} anchorElement={anchor} {...toolbarLocale} />
+      <FountainCharacterCount editor={editor} service={count} {...toolbarLocale} />
+      <Navigator editor={editor} {...toolbarLocale} />
       <details id="localized-review" className="localized-panel-demo">
         <summary>Review this document</summary>
         <div className="localized-review-panels">

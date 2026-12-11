@@ -9,7 +9,9 @@ tracked changes panels also accept host translations and an optional Hebrew
 catalog. An optional DOM binding applies the same locale to comment anchors,
 point buttons and tracked-change labels in a mounted view. Version history
 can localize its controls and generated comparison labels through the same
-catalog. Additional catalogs and localization of other supplied panels remain
+catalog. The React outline and live counts also support English and Hebrew.
+Changing locale preserves heading targets, navigation, and editor history.
+Additional catalogs and localization of other supplied panels remain
 open under PROD-04.
 [Localized toolbar and review panels](TOOLBAR.md#translate-the-supplied-toolbar).
 
