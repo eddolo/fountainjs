@@ -39,13 +39,14 @@ function replaceAcrossSiblingTextBlocks(
 
   const prefix = (start.text ?? '').slice(0, from);
   const suffix = (end.text ?? '').slice(to);
-  const content = [
+  // A deletion from block start to block start leaves the entire end block
+  // alive, including its type, paragraph properties, and inline content.
+  const merged = !startIndex && !from && !endIndex && !to && !text ? endBlock : startBlock.copy([
     ...startBlock.content.slice(0, startIndex),
     start.withText(prefix + text),
     ...(suffix ? [end.withText(suffix)] : []),
     ...endBlock.content.slice(endIndex + 1),
-  ];
-  const merged = startBlock.copy(content);
+  ]);
   const replacement = parent.copy([
     ...parent.content.slice(0, startBlockIndex),
     merged,

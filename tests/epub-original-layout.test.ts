@@ -390,6 +390,63 @@ it('keeps the draft when a blank source paragraph carries a bookmark or hidden m
   }
 });
 
+it('deletes consecutive prose paragraphs and corrects a separate passage in the original XHTML', async () => {
+  const first = '<p class="obsolete"><em>Early &#38; incomplete reading.</em></p>';
+  const second = '<p><strong>Discard the <a href="https://example.org/">duplicate measurement</a>.</strong></p>';
+  const bytes = makeEPUB({ extraMarkup: '<p>Check the reading.</p>' + first + '<!-- keep this note -->' + second
+    + '<p class="result">The final reading follows.</p><p>Keep the existing archive.</p>' });
+  const book = await project(bytes), body = book.sections[0].body;
+  const lines = [...body.content!];
+  const start = lines.findIndex(node => node.content?.[0]?.text === line);
+  lines[start].content![0].text = edited;
+  lines.splice(start + 1, 2);
+  body.content = lines;
+  const input = unzipSync(bytes), output = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(Object.keys(output).sort()).toEqual(Object.keys(input).sort());
+  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(input[firstChapter]!)
+    .replace(first, '').replace(second, '').replace(line, edited));
+  for (const path of Object.keys(input)) {
+    if (path !== firstChapter) expect(output[path], path).toEqual(input[path]);
+  }
+});
+
+it('removes a full paragraph inside a quote while keeping its wrapper and alignment', async () => {
+  const removed = '<p class="redundant">Skip the duplicate quotation.</p>';
+  const quote = '<blockquote class="voice"><p>One reading.</p>' + removed + '<p style="text-align:center">Closing quotation.</p></blockquote>';
+  const bytes = makeEPUB({ extraMarkup: quote });
+  const book = await project(bytes);
+  const target = book.sections[0].body.content!.find(node => node.type === 'blockquote')!;
+  target.content = target.content!.filter((_, index) => index !== 1);
+  const output = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(unzipSync(bytes)[firstChapter]!).replace(removed, ''));
+});
+
+it.each([
+  '<p id="sample">Excess reading.</p>',
+  '<p><a href="method.xhtml#procedure">Excess reading.</a></p>',
+  '<p>Excess reading.<!-- hidden annotation --></p>',
+])('keeps the draft when deleting a paragraph with protected XHTML %s', async markup => {
+  const book = await project(makeEPUB({ extraMarkup: '<p>Retained opening.</p>' + markup + '<p>Retained closing.</p>' }));
+  const body = book.sections[0].body, lines = [...body.content!];
+  lines.splice(lines.findIndex(node => node.content?.[0]?.text === 'Retained opening.') + 1, 1);
+  body.content = lines;
+  const draft = JSON.stringify(book.sections);
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('could not be removed safely');
+  expect(JSON.stringify(book.sections)).toBe(draft);
+});
+
+it('refuses ambiguous deletions among indistinguishable prose paragraphs', async () => {
+  const before = '<p>Retained opening.</p>', after = '<p>Retained closing.</p>';
+  const repeated = '<p>Excess reading.</p>';
+  for (const markup of [before + repeated + repeated + after, (before + repeated + after).repeat(2)]) {
+    const book = await project(makeEPUB({ extraMarkup: markup }));
+    const body = book.sections[0].body, lines = [...body.content!];
+    lines.splice(lines.findIndex(node => node.content?.[0]?.text === 'Excess reading.'), 1);
+    body.content = lines;
+    await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow(/indistinguishable|could not be removed safely/);
+  }
+});
+
 it('edits only the intended package fields and preserves creator refinements and other entries', async () => {
   const { mimetype, ...files } = unzipSync(makeEPUB());
   const original = strFromU8(files[packagePath]!).replaceAll('dc:', 'bib:').replace('xmlns:dc', 'xmlns:bib')

@@ -928,12 +928,66 @@ for (const modern of [true, false]) {
   });
 }
 
+test('deletes a full paragraph and reopens the original-layout EPUB', async ({ page, context, browserName }, info) => {
+  await page.goto('book-studio.html');
+  const retained = '<p class="retained" style="text-align:center"><strong>The final reading remains.</strong></p>';
+  const removed = '<p class="redundant" style="text-align:right"><em>Discard the duplicate &#38; incomplete reading.</em></p>';
+  const source = makeEPUB({ extraMarkup: '<p>The opening reading remains.</p>' + removed + retained });
+  await chooseEPUB(page, 'paragraph-edit.epub', source);
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const discarded = writer.getByText('Discard the duplicate & incomplete reading.', { exact: true });
+  const final = writer.getByText('The final reading remains.', { exact: true });
+  await expect(discarded).toBeVisible();
+  await discarded.evaluate(text => {
+    const paragraph = text.closest('p')!, next = paragraph.nextElementSibling!;
+    paragraph.closest<HTMLElement>('[contenteditable]')?.focus();
+    getSelection()!.setBaseAndExtent(paragraph, 0, next, 0);
+  });
+  await page.keyboard.press('Delete');
+  await expect(discarded).toHaveCount(0);
+  await expect(final).toBeVisible();
+  await expect(final.locator('..')).toHaveCSS('text-align', 'center');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(discarded).toBeVisible();
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(discarded).toHaveCount(0);
+
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const result = info.outputPath('edited-paragraph.epub');
+  await (await pending).saveAs(result);
+  const bytes = await readFile(result);
+  const original = unzipSync(source), output = unzipSync(bytes);
+  expect(Object.keys(output).sort()).toEqual(Object.keys(original).sort());
+  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(original[firstChapter]!).replace(removed, ''));
+  for (const path of Object.keys(original)) {
+    if (path !== firstChapter) expect(output[path], path).toEqual(original[path]);
+  }
+
+  const proof = await context.newPage();
+  try {
+    await openEPUBChapter(proof, output);
+    await expect(proof.getByText('Discard the duplicate & incomplete reading.', { exact: true })).toHaveCount(0);
+    const kept = proof.locator('p.retained > strong');
+    await expect(kept).toHaveText('The final reading remains.');
+    if (browserName === 'chromium') {
+      await kept.scrollIntoViewIfNeeded();
+      await proof.screenshot({ path: info.outputPath('exported-xhtml.png') });
+    }
+  } finally { await proof.close(); }
+  await chooseEPUB(page, 'edited-paragraph.epub', bytes);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await expect(discarded).toHaveCount(0);
+  await expect(final).toBeVisible();
+  await expect(final.locator('..')).toHaveCSS('text-align', 'center');
+});
+
 test('realigns one imported quote in the original EPUB without changing its stylesheet', async ({ page, context, browserName }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('book-studio.html');
   const original = makeScopedStyleEPUB();
-  const picker = page.getByLabel('Open book project file');
-  await picker.setInputFiles({ name: 'epigraphs.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(original) });
+  await chooseEPUB(page, 'epigraphs.epub', original);
   const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
   const line = 'The river leaves a record.';
   const adjacent = 'The record belongs to everyone.';
@@ -952,7 +1006,8 @@ test('realigns one imported quote in the original EPUB without changing its styl
   await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
   const saved = info.outputPath('realigned-epigraphs.epub');
   await (await pending).saveAs(saved);
-  const source = unzipSync(original), output = unzipSync(await readFile(saved));
+  const bytes = await readFile(saved);
+  const source = unzipSync(original), output = unzipSync(bytes);
   expect(Object.keys(output).sort()).toEqual(Object.keys(source).sort());
   for (const path of Object.keys(source)) {
     if (path !== firstChapter) expect(output[path], path).toEqual(source[path]);
@@ -971,7 +1026,7 @@ test('realigns one imported quote in the original EPUB without changing its styl
   } finally {
     await proof.close();
   }
-  await picker.setInputFiles(saved);
+  await chooseEPUB(page, 'realigned-epigraphs.epub', bytes);
   await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
     .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
   await expect(quote).toHaveCSS('text-align', 'right');

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Remove identifiable body paragraphs and paragraphs inside quotations when exporting an EPUB with its original layout in Book Studio.
+- Keep the surviving paragraph’s formatting when a selection deletes everything up to its first character.
 - Reduce work during collaboration checkpoint validation by checking each stored field once.
 - Open saved collaboration rooms faster when their text streams contain a single retained run.
 - Apply a newly joined collaborator's first text edit incrementally when it adds a fresh style definition.

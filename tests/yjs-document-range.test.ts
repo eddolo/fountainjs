@@ -2,7 +2,7 @@
 
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { CoreExtension, GapSelection, RangeSelection, Selection, composeExtensions, createEditor,
+import { CoreExtension, GapSelection, RangeSelection, Selection, composeExtensions, createEditor, deleteForward,
   getCollaborationState, insertText, redoCollaboration, setBlockType, setMark, setTextAlignment, splitBlock, toggleList, toggleQuote, undoCollaboration, type NodeJSON } from '../src';
 import { createYjsCollaborationExtension, type YjsAwareness } from '../src/yjs';
 import { createYjsCollaborationExtension as createLegacyYjsCollaborationExtension } from '../src/yjs/legacy';
@@ -69,6 +69,33 @@ it('keeps a text caret collapsed when a remote edit lands at exactly the same po
     expect(pair.left.state.doc.child(0).textContent).toBe('AlZpha');
     expect(pair.left.state.selection).toMatchObject({ kind: 'text', path: [0, 0], from: 3, to: 3 });
     expect(getCollaborationState(pair.right)?.presences[0]?.selection).toEqual({ anchor: 4, head: 4 });
+  } finally { pair.destroy(); }
+});
+
+it('retains a surviving paragraph’s layout and concurrent text when its predecessor is deleted', () => {
+  const source = { type: 'doc', content: [
+    { ...p('Remove this'), attrs: { align: 'right' } },
+    { ...p('Retain this'), attrs: { align: 'center', layout: { unit: 'pt', indentStart: 24 } } },
+  ] };
+  const pair = peers(source);
+  try {
+    pair.left.dispatch(pair.left.createTransaction().setSelection(Selection.range([0, 0], 0, [1, 0], 0)));
+    expect(deleteForward(pair.left)).toBe(true);
+    pair.right.dispatch(pair.right.createTransaction().setSelection(Selection.cursor([1, 0], 'Retain this'.length)));
+    expect(insertText(pair.right, '!')).toBe(true);
+    pair.sync();
+    expect(pair.left.getJSON()).toEqual(pair.right.getJSON());
+    expect(pair.left.state.doc.content.map(node => node.textContent)).toEqual(['Retain this!']);
+    expect(pair.left.state.doc.child(0).attrs).toEqual(source.content[1].attrs);
+    expect(undoCollaboration(pair.left)).toBe(true);
+    pair.sync();
+    expect(pair.left.getJSON()).toEqual(pair.right.getJSON());
+    expect(pair.left.state.doc.content.map(node => node.textContent)).toEqual(['Remove this', 'Retain this!']);
+    expect(redoCollaboration(pair.left)).toBe(true);
+    pair.sync();
+    expect(pair.left.getJSON()).toEqual(pair.right.getJSON());
+    expect(pair.left.state.doc.child(0).attrs).toEqual(source.content[1].attrs);
+    expect(pair.left.getText()).toBe('Retain this!');
   } finally { pair.destroy(); }
 });
 

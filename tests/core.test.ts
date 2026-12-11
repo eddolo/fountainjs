@@ -521,6 +521,26 @@ describe('document model and transactions', () => {
     expect(MarkdownExporter.export(editor.state)).toBe('Alpha\n\nBeta');
   });
 
+  it('preserves the entire surviving block when deletion ends at its first character', () => {
+    const editor = createEditor({ schema: CoreSchemaSpec, plugins: [createHistoryPlugin()], content: {
+      type: 'doc', content: [
+        { type: 'paragraph', attrs: { align: 'right' }, content: [{ type: 'text', text: 'First', marks: [{ type: 'em' }] }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'Second' }] },
+        { type: 'heading', attrs: { level: 2, align: 'center' }, content: [{ type: 'text', text: 'Keep', marks: [{ type: 'strong' }] }] },
+      ],
+    } });
+    const original = editor.getJSON(), kept = editor.state.doc.child(2);
+    editor.dispatch(editor.createTransaction().setSelection(Selection.range([0, 0], 0, [2, 0], 0)));
+    expect(deleteForward(editor)).toBe(true);
+    expect(editor.state.doc.content).toEqual([kept]);
+    expect(editor.state.doc.child(0)).toBe(kept);
+    expect(editor.state.selection.eq(Selection.cursor([0, 0], 0))).toBe(true);
+    expect(undo(editor)).toBe(true);
+    expect(editor.getJSON()).toEqual(original);
+    expect(redo(editor)).toBe(true);
+    expect(editor.state.doc.child(0).toJSON()).toEqual(kept.toJSON());
+  });
+
   it('joins text blocks with Backspace and Delete at their boundaries', () => {
     const content = {
       type: 'doc',
