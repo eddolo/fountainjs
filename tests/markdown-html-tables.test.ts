@@ -56,6 +56,44 @@ describe('HTML table projection in Markdown', () => {
     expect(MarkdownImporter.parse(output, schema, { parseHTMLBlock: ServerHTMLImporter.parse }).toJSON()).toEqual(doc.toJSON());
   });
 
+  it('automatically preserves rich tables while leaving simple tables as pipes', () => {
+    const linked = (label: string, href: string) => schema.node('paragraph', {}, [schema.text(label, [schema.marks.link.create({ href })])]);
+    const before = linked('Guide', '/guide');
+    const after = linked('Archive', '/archive');
+    const plain = MarkdownImporter.parse('| Name | Link |\n| --- | --- |\n| Report | [Guide](/guide) [Ready](/ready) |', schema).child(0);
+    const rich = schema.node('table', {}, [schema.node('table_row', {}, [
+      schema.node('table_cell', { colspan: 2 }, [linked('Local details', '/local-details'), table]),
+    ])]);
+    const original = schema.node('doc', {}, [before, plain, rich, after]);
+    const notices: string[] = [];
+    const result = MarkdownExporter.exportWithReport(original, { tableFormat: 'auto', linkStyle: 'reference', onLoss: issue => notices.push(issue.detail) });
+    expect(result.markdown).toContain('| Report | [Guide][ref-1] [Ready][ref-2] |');
+    expect(result.markdown).toContain('<table><tbody>');
+    expect(result.markdown).toContain('colspan="2"');
+    expect(result.markdown).toContain('href="/local-details"');
+    expect(result.markdown).not.toMatch(/^\[ref-\d+\]: .*local-details/mu);
+    expect(result.markdown).toContain('[ref-2]: /ready');
+    expect(result.markdown).toContain('[ref-3]: /archive');
+    expect(result.losses).toEqual([expect.objectContaining({ type: 'table', path: [2], detail: expect.stringContaining('HTML-enabled') })]);
+    expect(notices).toEqual(result.losses.map(issue => issue.detail));
+    expect(MarkdownImporter.parse(result.markdown, schema, { parseHTMLBlock: ServerHTMLImporter.parse }).toJSON()).toEqual(original.toJSON());
+  });
+
+  it('keeps captured Markdown untouched until a rich table edit needs a fallback', () => {
+    const source = 'Plain __opening__.\r\n\r\n| First |\r\n| --- |\r\n| Before |\r\n\r\nPlain _closing_.\r\n';
+    const options = { parseHTMLBlock: ServerHTMLImporter.parse };
+    const parsed = MarkdownImporter.parseWithSource(source, schema, options);
+    expect(MarkdownExporter.exportWithSource(parsed.document, parsed.source, { tableFormat: 'auto' }).markdown).toBe(source);
+    const [opening, previous, closing] = parsed.document.content;
+    const [header, data] = previous!.content;
+    const cell = data!.child(0);
+    const changed = parsed.document.copy([opening!, previous!.copy([header!, data!.copy([cell.copy([...cell.content, p('Second paragraph')])])]), closing!]);
+    const result = MarkdownExporter.exportWithSource(changed, parsed.source, { tableFormat: 'auto' });
+    expect(result.markdown).toContain('Plain __opening__.\r\n\r\n<table>');
+    expect(result.markdown).toContain('\r\n\r\nPlain _closing_.\r\n');
+    expect(MarkdownImporter.parse(result.markdown, schema, options).toJSON()).toEqual(changed.toJSON());
+  });
+
   it('keeps HTML inert when the receiving Markdown importer has not opted in', () => {
     const output = MarkdownExporter.export(table, { tableFormat: 'html' });
     const imported = MarkdownImporter.parse(output, schema);

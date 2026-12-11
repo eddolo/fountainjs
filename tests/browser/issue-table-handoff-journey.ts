@@ -9,11 +9,12 @@ export async function issueTableHandoffJourney(page: Page, info: TestInfo): Prom
   await editor.evaluate(element => {
     const event = new Event('paste', { bubbles: true, cancelable: true });
     Object.defineProperty(event, 'clipboardData', { value: { files: [], getData: (type: string) => type === 'text/html'
-      ? '<h1>Incident owners</h1><table><tr><td colspan="2">Review status</td></tr><tr><td><strong>Ada</strong></td><td>Ready</td></tr><tr><th scope="row">Notes</th><td><p>First check</p><p>Second check</p></td></tr><tr><td colspan="2">Shared action</td></tr></table><p>Closing note</p>' : '' } });
+      ? '<h1>Incident owners</h1><table><tr><td colspan="2">Review status</td></tr><tr><td><strong>Ada</strong></td><td>Ready</td></tr><tr><th scope="row">Notes</th><td><p>First check</p><p>Second check</p></td></tr><tr><td colspan="2">Shared action</td></tr></table><p>Closing note</p><table><thead><tr><th>Build</th><th>State</th></tr></thead><tbody><tr><td>Desktop</td><td>Passed</td></tr></tbody></table>' : '' } });
     element.dispatchEvent(event);
   });
   const verify = async (surface: typeof editor) => {
-    const rows = surface.locator('table tr');
+    await expect(surface.locator('table')).toHaveCount(2);
+    const rows = surface.locator('table').first().locator('tr');
     await expect(rows).toHaveCount(4);
     await expect(rows.nth(0).locator('td')).toHaveAttribute('colspan', '2');
     await expect(rows.nth(0).locator('th')).toHaveCount(0);
@@ -22,6 +23,7 @@ export async function issueTableHandoffJourney(page: Page, info: TestInfo): Prom
     await expect(rows.nth(2).locator('th')).toHaveText('Notes');
     await expect(rows.nth(2).locator('td p')).toHaveCount(2);
     await expect(rows.nth(3).locator('td')).toHaveAttribute('colspan', '2');
+    await expect(surface.locator('table').nth(1).locator('tbody td')).toHaveText(['Desktop', 'Passed']);
   };
   const capture = async (name: string) => {
     await page.evaluate(async () => { await document.fonts.ready; window.scrollTo({ top: 0, behavior: 'instant' }); await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); });
@@ -35,13 +37,15 @@ export async function issueTableHandoffJourney(page: Page, info: TestInfo): Prom
   await page.getByRole('button', { name: 'Download Markdown draft', exact: true }).click();
   const pipePath = info.outputPath('incident-owners-pipe.md');
   await (await pipeDownload).saveAs(pipePath);
-  await page.getByLabel('Table export', { exact: true }).selectOption('html');
+  await page.getByLabel('Table export', { exact: true }).selectOption('auto');
   await expect(page.getByLabel('Markdown export warnings')).toHaveCount(0);
   await page.getByRole('button', { name: 'Check Markdown export', exact: true }).click();
   await expect(page.getByLabel('Markdown export warnings')).not.toContainText('first row column headers');
   await capture('table-before-handoff.png');
   await page.getByRole('button', { name: 'Markdown source', exact: true }).click();
-  await expect(page.getByLabel('Markdown description', { exact: true })).toHaveValue(/<table>/u);
+  const source = page.getByLabel('Markdown description', { exact: true });
+  await expect(source).toHaveValue(/<table>/u);
+  await expect(source).toHaveValue(/\| Desktop \| Passed \|/u);
   await expect(page.getByLabel('Table export', { exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Visual editor', exact: true }).click();
   await verify(editor);
@@ -71,11 +75,11 @@ export async function issueTableHandoffJourney(page: Page, info: TestInfo): Prom
   await page.getByRole('button', { name: 'Visual editor', exact: true }).click();
   await page.getByLabel('Open Markdown draft file', { exact: true }).setInputFiles(pipePath);
   await page.getByRole('button', { name: 'Reader preview', exact: true }).click();
-  const rows = reader.locator('table tr');
+  const rows = reader.locator('table').first().locator('tr');
   await expect(rows).toHaveCount(4);
   await expect(rows.nth(0).locator('th')).toHaveText(['Review status', '']);
   await expect(rows.nth(1).locator('td')).toHaveText(['Ada', 'Ready']);
   await expect(rows.nth(2).locator('td')).toHaveText(['Notes', 'First check Second check']);
   await expect(rows.nth(3).locator('td')).toHaveText(['Shared action', '']);
-  await reader.locator('table').screenshot({ path: info.outputPath('pipe-table-reader.png') });
+  await reader.locator('table').first().screenshot({ path: info.outputPath('pipe-table-reader.png') });
 }

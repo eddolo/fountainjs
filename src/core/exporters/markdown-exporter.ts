@@ -44,8 +44,8 @@ export interface MarkdownExportOptions {
   emptyParagraphs?: 'preserve' | 'omit';
   /** Omit only the known, still-empty root caret repair; authored blanks remain. */
   omitTrailingCaret?: boolean;
-  /** Pipe tables (default), or safe HTML preserving supported block content and cell layout. */
-  tableFormat?: 'pipe' | 'html';
+  /** Pipe tables (default), safe HTML, or automatic HTML fallback for tables whose pipe export reports losses. */
+  tableFormat?: 'pipe' | 'html' | 'auto';
   /** Size the delimiter under each column to its escaped header, as in GitLab Markdown. */
   tableDelimiterStyle?: 'compact' | 'header-width';
   /** Receives each lossy projection after it is recorded in the returned report. */
@@ -80,6 +80,7 @@ interface RenderContext {
   readonly options: MarkdownExportOptions;
   readonly losses: MarkdownExportLoss[];
   readonly references: Map<string, ReferenceDefinition>;
+  readonly previousReferences?: ReadonlyMap<string, ReferenceDefinition>;
 }
 
 const SUPPORTED_MARKS = new Set(['code', 'strong', 'em', 'strike', 'link', 'highlight']);
@@ -150,10 +151,10 @@ function reference(context: RenderContext, href: unknown, title: unknown): strin
   const normalizedHref = String(href ?? '');
   const normalizedTitle = String(title ?? '');
   const key = `${normalizedHref}\u0000${normalizedTitle}`;
-  let definition = context.references.get(key);
+  let definition = context.references.get(key) ?? context.previousReferences?.get(key);
   if (!definition) {
     definition = Object.freeze({
-      id: `ref-${context.references.size + 1}`,
+      id: `ref-${(context.previousReferences?.size ?? 0) + context.references.size + 1}`,
       href: normalizedHref,
       title: normalizedTitle,
     });
@@ -609,6 +610,50 @@ function tableCell(node: Node, context: RenderContext, path: readonly number[], 
     .replace(/\n+/g, ' ');
 }
 
+function pipeTable(node: Node, context: RenderContext, path: readonly number[], depth: number): string {
+  const grid = TableMap.create(node, path);
+  const alignments = Array.from({ length: grid.width }, (_, column) =>
+    tableAlignment(grid.cellAt(0, column)?.node.content[0]));
+  return node.content.map((row, rowIndex) => {
+    reportNodeAttributes(row, context, [...path, rowIndex]);
+    if (row.content.some(cell => cell.type.name !== (rowIndex === 0 ? 'table_header' : 'table_cell'))) {
+      report(context, 'node', 'table_row', [...path, rowIndex], 'Pipe Markdown makes the first row column headers and later rows data cells. Use HTML tables to preserve different cell roles.');
+    }
+    // Pipe readers take their column count from the header. Emit a slot for
+    // every logical column and write a spanning cell only at its origin.
+    const cells = alignments.map((alignment, column) => {
+      const cell = grid.cellAt(rowIndex, column);
+      return cell?.row === rowIndex && cell.column === column
+        ? tableCell(cell.node, context, cell.path, depth, alignment) : '';
+    });
+    const line = `| ${cells.join(' | ')} |`;
+    if (rowIndex !== 0) return line;
+    if (context.options.tableDelimiterStyle === 'header-width') {
+      const delimiters = alignments.map((align,index) => {
+        const left = align === 'center' || align === 'left' ? ':' : '-';
+        const right = align === 'center' || align === 'right' ? ':' : '-';
+        return left + '-'.repeat(Math.max(1,cells[index].length)) + right;
+      });
+      return line + '\n|' + delimiters.join('|') + '|';
+    }
+    return line + '\n| ' + alignments.map(align => tableDelimiters[align]).join(' | ') + ' |';
+  }).join('\n');
+}
+
+function automaticTable(node: Node, context: RenderContext, path: readonly number[], depth: number): string {
+  // Probe the pipe writer without publishing speculative warnings or adding
+  // reference definitions that an HTML table would never use.
+  const pipe: RenderContext = {
+    ...context, options: { ...context.options, tableFormat: 'pipe', onLoss: undefined },
+    losses: [], references: new Map(), previousReferences: context.references,
+  };
+  reportNodeAttributes(node, pipe, path);
+  const markdown = pipeTable(node, pipe, path, depth);
+  if (pipe.losses.length) return schemaHTML(node, context, path);
+  pipe.references.forEach((definition, key) => context.references.set(key, definition));
+  return markdown;
+}
+
 function tableAlignment(block: Node | undefined): TableAlignment {
   const align = block?.attrs.align;
   if (align === 'center' || align === 'right') return align;
@@ -692,6 +737,7 @@ function render(
     }
   }
   if (node.type.spec.markdown === 'html') return schemaHTML(node, context, path);
+  if (node.type.name === 'table' && context.options.tableFormat === 'auto') return automaticTable(node, context, path, depth);
   reportNodeAttributes(node, context, path, tableAlignmentRepresented);
   const children = () => node.content
     .map((child, index) => render(child, context, [...path, index], depth))
@@ -823,33 +869,7 @@ function render(
         // code/text newlines as HTML character references, not block terminators.
         return schemaHTML(node, context, path);
       }
-      const grid = TableMap.create(node, path);
-      const alignments = Array.from({ length: grid.width }, (_, column) =>
-        tableAlignment(grid.cellAt(0, column)?.node.content[0]));
-      return node.content.map((row, rowIndex) => {
-        reportNodeAttributes(row, context, [...path, rowIndex]);
-        if (row.content.some(cell => cell.type.name !== (rowIndex === 0 ? 'table_header' : 'table_cell'))) {
-          report(context, 'node', 'table_row', [...path, rowIndex], 'Pipe Markdown makes the first row column headers and later rows data cells. Use HTML tables to preserve different cell roles.');
-        }
-        // Pipe readers take their column count from the header. Emit a slot for
-        // every logical column and write a spanning cell only at its origin.
-        const cells = alignments.map((alignment, column) => {
-          const cell = grid.cellAt(rowIndex, column);
-          return cell?.row === rowIndex && cell.column === column
-            ? tableCell(cell.node, context, cell.path, depth, alignment) : '';
-        });
-        const line = `| ${cells.join(' | ')} |`;
-        if (rowIndex !== 0) return line;
-        if (context.options.tableDelimiterStyle === 'header-width') {
-          const delimiters = alignments.map((align,index) => {
-            const left = align === 'center' || align === 'left' ? ':' : '-';
-            const right = align === 'center' || align === 'right' ? ':' : '-';
-            return left + '-'.repeat(Math.max(1,cells[index].length)) + right;
-          });
-          return line + '\n|' + delimiters.join('|') + '|';
-        }
-        return line + '\n| ' + alignments.map(align => tableDelimiters[align]).join(' | ') + ' |';
-      }).join('\n');
+      return pipeTable(node, context, path, depth);
     }
     case 'table_row': case 'table_header': case 'table_cell': return children();
     case 'footnote_definition': {

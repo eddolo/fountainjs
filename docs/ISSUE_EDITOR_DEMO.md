@@ -113,13 +113,12 @@ and general production startup certification remain unproven.
 
 ## Table handoff policy
 
-The **Table export** selector exposes the existing `tableFormat: 'pipe' | 'html'`
-export option. Pipes remain the default for compatibility. Choose HTML tables
-before switching to source or downloading when your table has no header, mixed
-header/data roles, merged cells, or multiple blocks per cell. Supported HTML
-table structure is retained; arbitrary metadata and all CSS are not guaranteed.
-The compatibility warning remains visible because other Markdown readers must
-support HTML tables too.
+**Table export** offers pipes, HTML, and **Automatic · preserve rich tables**.
+Pipes remain the default for compatibility. Automatic leaves ordinary pipe
+tables as pipes and uses HTML when pipe export reports a loss, such as a merged
+cell, a row header, or multiple paragraphs in one cell. HTML always uses the
+HTML serializer. HTML-enabled readers can reopen the supported table structure.
+The export report shows when a table needs that reader support.
 
 `issue-markdown-policy.ts` supplies a `parseHTMLBlock` adapter to every source/file
 import in this workflow. It accepts table/definition-list-root blocks whose schema

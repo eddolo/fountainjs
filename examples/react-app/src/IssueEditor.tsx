@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { EditorState, MarkdownExporter, MarkdownImporter, Schema, StarterKit, type ImageUploadHandler } from 'fountainjs-editor';
+import { EditorState, MarkdownExporter, MarkdownImporter, Schema, StarterKit, type ImageUploadHandler, type MarkdownExportOptions } from 'fountainjs-editor';
 import { FountainComposer, FountainEditor, useFountain, useFountainState } from 'fountainjs-editor/react';
 import { issueMarkdown } from './issue-example';
 import { SiteHeader } from './SiteHeader';
@@ -41,10 +41,12 @@ function Reader({ json }: { json: ReturnType<ReturnType<typeof useFountain>['get
   return <FountainEditor editor={editor} ariaLabel="Issue preview" virtualization />;
 }
 
+type TableFormat = NonNullable<MarkdownExportOptions['tableFormat']>;
+
 type ExportCheck = {
   readonly doc: EditorState['doc'];
   readonly snapshot: ReturnType<typeof MarkdownImporter.parseWithSource>['source'];
-  readonly tableFormat: 'pipe' | 'html';
+  readonly tableFormat: TableFormat;
   readonly result: ReturnType<typeof MarkdownExporter.exportWithSource>;
 };
 
@@ -63,7 +65,7 @@ export function IssueEditor() {
   const [title, setTitle] = useState('Room switch leaves stale content');
   const [message, setMessage] = useState('Local demo only. Nothing is submitted to GitHub or GitLab. Download your draft before leaving.');
   const [error, setError] = useState('');
-  const [tableFormat, setTableFormat] = useState<'pipe' | 'html'>('pipe');
+  const [tableFormat, setTableFormat] = useState<TableFormat>('pipe');
   const reportError = useCallback((cause: unknown) => setError(String(cause)), []);
   const uploadImage = useCallback<ImageUploadHandler>((file, context) => {
     setError('');
@@ -143,8 +145,8 @@ export function IssueEditor() {
           {mode === 'preview' && <div className="issue-reader"><p>READ-ONLY DESCRIPTION · NO AUTHOR TOOLBAR</p><Reader json={state.doc.toJSON()} /></div>}
         </section>
         {error && <p role="alert" className="issue-error">{error}</p>}
-        <div className="issue-table-format"><label htmlFor="issue-table-format">Table export</label><select id="issue-table-format" aria-describedby="issue-table-format-help" value={tableFormat} disabled={mode === 'markdown'} onChange={event => setTableFormat(event.target.value as 'pipe' | 'html')}><option value="pipe">Markdown pipes · widest compatibility</option><option value="html">HTML tables · preserve cell structure</option></select></div>
-        <p id="issue-table-format-help">HTML tables retain supported cell roles, spans and rich content when reopened here. Other readers must support HTML tables. This choice affects regenerated tables; untouched source stays unchanged. In source mode, download saves your raw text as written.</p>
+        <div className="issue-table-format"><label htmlFor="issue-table-format">Table export</label><select id="issue-table-format" aria-describedby="issue-table-format-help" value={tableFormat} disabled={mode === 'markdown'} onChange={event => setTableFormat(event.target.value as TableFormat)}><option value="pipe">Markdown pipes · widest compatibility</option><option value="auto">Automatic · preserve rich tables</option><option value="html">HTML tables · preserve cell structure</option></select></div>
+        <p id="issue-table-format-help">Automatic uses pipes for simple tables and HTML when pipes would lose table content or formatting. HTML tables retain supported cell roles, spans and rich content when reopened here. Other readers must support HTML tables. This choice affects regenerated tables; untouched source stays unchanged. In source mode, download saves your raw text as written.</p>
         <div className="issue-actions"><button onClick={downloadDraft}>Download Markdown draft</button><button onClick={() => upload.current?.click()}>Open Markdown draft</button><input ref={upload} type="file" accept=".md,.markdown,text/markdown,text/plain" aria-label="Open Markdown draft file" hidden onChange={event => { const file = event.target.files?.[0]; if (file) void reopen(file); event.target.value = ''; }} /></div>
         <p role="status">{message}</p>
       </section>

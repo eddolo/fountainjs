@@ -1318,6 +1318,13 @@ Text/attribute newlines use numeric HTML references, keeping the table on one
 physical line so a blank line inside code cannot end the Markdown HTML block.
 HTML tables work inside supported lists and quotes too.
 
+Use `tableFormat: 'auto'` to choose per table. When the pipe writer reports a
+loss, such as a merged cell or a cell with several paragraphs, the exporter
+uses the same safe HTML serializer for that table. Tables whose pipe export
+reports no loss stay as pipes. The result reports any HTML compatibility
+requirements, and unused reference definitions from the pipe attempt are
+discarded. The issue-editor workflow lets you try all three table options.
+
 Each HTML table emits a conservative entry in `losses`: a compatible
 HTML-enabled reader is required and arbitrary schema metadata is not verified
 lossless through HTML. This is a compatibility/projection notice, not a claim

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add an automatic Markdown table export option that uses HTML for tables with reported pipe-format losses.
 - Import rendered HTML checklists and Tiptap task lists with an independent checked state for each item.
 - Keep indented notes and subtasks attached to a Markdown checkbox on its own line, and recognize a tab inside an unchecked marker.
 - Keep mixed trailing punctuation out of Markdown web autolinks and avoid repeatedly rescanning long links.
