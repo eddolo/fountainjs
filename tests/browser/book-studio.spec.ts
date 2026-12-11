@@ -545,6 +545,7 @@ test('previews the imported and edited EPUB with packaged styling and downloads 
     return route.abort();
   });
   await page.goto('book-studio.html');
+  await expect(page.getByRole('button', { name: /Drop or open manuscripts or PDFs/ })).toBeVisible();
   const picker = page.getByLabel('Open book project file');
   await picker.setInputFiles({ name: 'epigraphs.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(original) });
   const text = 'The river leaves a record.';
@@ -565,7 +566,8 @@ test('previews the imported and edited EPUB with packaged styling and downloads 
       return Array.from(node.ownerDocument.fonts).some(font => font.family === 'PreviewFont' && font.status === 'loaded');
     })).toBe(true);
     await expect(frame.getByRole('img', { name: chartAlt })).toHaveJSProperty('naturalWidth', 320);
-    await expect(frame.locator('script')).toHaveCount(0);
+    await expect(frame.locator('script:not([nonce])')).toHaveCount(0);
+    await expect(frame.locator('body')).not.toHaveAttribute('data-preview-script-ran');
     await expect(frame.getByRole('img', { name: 'External image' })).not.toHaveAttribute('src');
   };
   await check('right');
@@ -608,6 +610,7 @@ for (const modern of [true, false]) {
     }
     const source = zipSync({ mimetype: [mimetype!, { level: 0 }], ...files });
     await page.goto('book-studio.html');
+    await expect(page.getByRole('button', { name: /Drop or open manuscripts or PDFs/ })).toBeVisible();
     await page.getByLabel('Open book project file').setInputFiles({
       name: 'reading-navigation.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(source),
     });
@@ -2025,6 +2028,57 @@ test('follows a cross-chapter EPUB footnote in Book Studio and returns to the or
     .find(source => source.includes('Checked in Book Studio.'));
   expect(chapter).toContain('epub:type="footnote"');
   expect((chapter?.match(/role="doc-backlink"/gu) ?? [])).toHaveLength(2);
+});
+
+test('follows packaged notes and their return links in the original EPUB preview', async ({ page }, info) => {
+  const source = makeEPUB({
+    ...crossChapterNotes,
+    extraMarkup: crossChapterNotes.extraMarkup
+      + '<p><a href="method.xhtml">Start of the methods file</a></p>'
+      + '<p><a href="absent.xhtml" data-fountain-epub-link="0">Unavailable chapter</a></p>'
+      + '<p><a id="local-link" href="observations.xhtml#first-note-marker" onclick="document.body.id=\'event-ran\'">First marker on this page</a></p>'
+      + '<script>document.body.id = "script-ran"</script>',
+  });
+  await page.goto('book-studio.html');
+  await expect(page.getByRole('button', { name: /Drop or open manuscripts or PDFs/ })).toBeVisible();
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'reading-notes.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(source),
+  });
+  await page.getByRole('button', { name: 'EPUB preview', exact: true }).click();
+  const frame = page.frameLocator('iframe[title="Original-layout EPUB preview"]');
+  const readingFile = page.getByRole('combobox', { name: 'Reading file', exact: true });
+  const hashOf = (selector: string) => frame.locator(selector).evaluate(node =>
+    decodeURIComponent(node.ownerDocument.location.hash));
+  const checkReference = async (marker: string) => {
+    await expect(readingFile).toHaveValue('0');
+    await expect(frame.locator(marker)).toBeInViewport();
+    await expect.poll(() => hashOf(marker)).toBe(marker);
+  };
+  const checkNote = async () => {
+    await expect(readingFile).toHaveValue('1');
+    await expect(frame.getByText('The reference gauge was checked before recording.', { exact: true })).toBeInViewport();
+    await expect.poll(() => hashOf('#cross-note')).toBe('#cross-note');
+  };
+  await expect(frame.getByText('USGS reference', { exact: true })).not.toHaveAttribute('href');
+  await expect(frame.getByText('Unavailable chapter', { exact: true })).not.toHaveAttribute('data-fountain-epub-link');
+  await expect(frame.getByText('Unavailable chapter', { exact: true })).not.toHaveAttribute('href');
+  await frame.getByRole('link', { name: 'First marker on this page', exact: true }).click();
+  await checkReference('#first-note-marker');
+  await expect(frame.locator('body')).not.toHaveAttribute('id');
+  await frame.getByRole('link', { name: '9', exact: true }).click();
+  await checkNote();
+  await page.screenshot({ path: info.outputPath('original-preview-note.png') });
+  await frame.getByRole('link', { name: 'Return to the first reading' }).click();
+  await checkReference('#first-note-marker');
+
+  await page.getByRole('combobox', { name: 'Edition', exact: true }).selectOption('imported');
+  await frame.getByRole('link', { name: '[9]', exact: true }).press('Enter');
+  await checkNote();
+  await frame.getByRole('link', { name: 'Return to the second reading' }).press('Enter');
+  await checkReference('#second-note-marker');
+  await frame.getByRole('link', { name: 'Start of the methods file' }).click();
+  await expect(frame.getByRole('heading', { name: 'Sampling method' })).toBeInViewport();
+  await expect.poll(() => hashOf('#procedure')).toBe('');
 });
 
 test('writes and revisits a footnote without replacing selected manuscript text', async ({ page }, info) => {

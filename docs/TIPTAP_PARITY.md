@@ -1046,7 +1046,9 @@ tests editing an imported quote and reopening the exported EPUB. Its A5 preview
 preserves inherited line heights and first-line indents. Authors can set spacing
 for several paragraphs in one undoable edit and export those changes to the
 original EPUB when the source paragraphs can be identified. Chromium, Firefox,
-and WebKit verify the editing and reopening workflow. Full stylesheet projection
+and WebKit verify the editing and reopening workflow. The original-layout
+preview follows in-book links, including notes and their return links, within
+and between reading files. Full stylesheet projection
 and fixed layout remain open. [EPUB](EPUB.md).
 Book Studio retries linked print illustrations and keeps chapter navigation
 inside the page preview. Chromium PDF checks cover A5 and Letter page counts,

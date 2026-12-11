@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { epubPreviewContents } from './epub-preview-contents';
-import { epubPreviewDocument } from './epub-preview-document';
+import { epubPreviewDocument, epubPreviewLinkMessage, type EPUBPreviewLocation } from './epub-preview-document';
 import { prepareOriginalLayoutEPUB, unpackOriginalEPUB } from './original-layout-epub';
 import { downloadFile, filename, type Book } from './project';
 
@@ -15,7 +15,7 @@ export function OriginalEPUBPreview({ book }: { book: Book }) {
   const [edition, setEdition] = useState<Edition>('edited');
   const [location, setLocation] = useState<{ index: number; hash?: string; entry?: number }>({ index: 0 });
   const [prepared, setPrepared] = useState<{ book: Book; edition: Edition; source?: PreviewSource; error?: string }>();
-  const [page, setPage] = useState<{ source: PreviewSource; chapter: string; url?: string; error?: string }>();
+  const [page, setPage] = useState<{ source: PreviewSource; chapter: string; url?: string; links?: EPUBPreviewLocation[]; error?: string }>();
   const frame = useRef<HTMLIFrameElement>(null);
   const current = prepared?.book === book && prepared.edition === edition ? prepared : undefined;
   const source = current?.source;
@@ -37,9 +37,9 @@ export function OriginalEPUBPreview({ book }: { book: Book }) {
   useEffect(() => {
     if (!source || !chapter) return;
     try {
-      const xhtml = epubPreviewDocument(source.archive, chapter);
+      const { xhtml, links } = epubPreviewDocument(source.archive, chapter, source.chapters);
       const url = URL.createObjectURL(new Blob([xhtml], { type: 'application/xhtml+xml' }));
-      setPage({ source, chapter, url });
+      setPage({ source, chapter, url, links });
       return () => URL.revokeObjectURL(url);
     } catch (error) {
       setPage({ source, chapter, error: message(error) });
@@ -48,6 +48,18 @@ export function OriginalEPUBPreview({ book }: { book: Book }) {
   useEffect(() => {
     if (location.hash && reading?.url) frame.current?.scrollIntoView({ block: 'nearest' });
   }, [location, reading?.url]);
+  useEffect(() => {
+    if (!reading?.links?.length) return;
+    const followLink = (event: MessageEvent) => {
+      const { data } = event;
+      if (event.origin !== 'null' || event.source !== frame.current?.contentWindow
+        || data?.type !== epubPreviewLinkMessage || !Number.isInteger(data.link)) return;
+      const target = reading.links?.[data.link];
+      if (target) setLocation(target);
+    };
+    window.addEventListener('message', followLink);
+    return () => window.removeEventListener('message', followLink);
+  }, [reading]);
   return <>
     <div className="print-layout-controls epub-preview-controls">
       <label>Edition <select value={edition} onChange={event => setEdition(event.currentTarget.value === 'imported' ? 'imported' : 'edited')}>
@@ -84,7 +96,8 @@ export function OriginalEPUBPreview({ book }: { book: Book }) {
     {current?.error || reading?.error
       ? <p className="preview-note" role="alert">{current?.error || reading?.error}</p>
       : reading?.url
-        ? <iframe ref={frame} className="preview" title="Original-layout EPUB preview" sandbox="" src={reading.url + (location.hash ?? '')} />
+        ? <iframe key={reading.url} ref={frame} className="preview" title="Original-layout EPUB preview"
+          sandbox={reading.links?.length ? 'allow-scripts' : ''} src={reading.url + (location.hash ?? '')} />
         : <p className="preview-note" role="status">Preparing the EPUB preview…</p>}
   </>;
 }

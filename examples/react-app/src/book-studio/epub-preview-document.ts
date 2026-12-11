@@ -2,6 +2,9 @@ import { encodeBase64 } from '../../../../src/core/base64';
 
 const xhtml = 'http://www.w3.org/1999/xhtml';
 const origin = 'https://epub.invalid';
+const linkAttribute = 'data-fountain-epub-link';
+export const epubPreviewLinkMessage = 'fountain:epub-preview-link';
+export type EPUBPreviewLocation = { index: number; hash: string };
 const excluded = new Set(['script', 'iframe', 'frame', 'object', 'embed', 'applet', 'base', 'meta',
   'audio', 'video', 'source', 'track', 'animate', 'animatemotion', 'animatetransform', 'set', 'discard']);
 const types = new Map(Object.entries({
@@ -22,7 +25,7 @@ export function epubPreviewAddress(base: string, reference: string) {
   }
 }
 
-export function epubPreviewDocument(archive: Record<string, Uint8Array>, chapter: string) {
+export function epubPreviewDocument(archive: Record<string, Uint8Array>, chapter: string, chapters: readonly string[]) {
   const parsed = new DOMParser().parseFromString(decoder.decode(archive[chapter]), 'application/xhtml+xml');
   const { documentElement: root, head } = parsed;
   if (root?.namespaceURI !== xhtml || root.localName !== 'html' || !head || !parsed.body) {
@@ -30,6 +33,8 @@ export function epubPreviewDocument(archive: Record<string, Uint8Array>, chapter
   }
 
   const dataURLs = new Map<string, string>();
+  const links: EPUBPreviewLocation[] = [];
+  const chapterIndexes = new Map(chapters.map((path, index) => [path, index]));
   let remaining = 32 * 1024 * 1024;
   const include = (value: string) => {
     remaining -= value.length;
@@ -86,10 +91,21 @@ export function epubPreviewDocument(archive: Record<string, Uint8Array>, chapter
       continue;
     }
     if (name === 'style') element.textContent = css(element.textContent ?? '', chapter);
+    element.removeAttribute(linkAttribute);
     for (const attr of Array.from(element.attributes)) {
       const key = attr.localName.toLowerCase();
       if (key === 'style') attr.value = css(attr.value, chapter);
       else if (key === 'href' || key === 'src' || key === 'background') {
+        if (key === 'href' && !attr.namespaceURI && name === 'a' && element.namespaceURI === xhtml) {
+          const address = epubPreviewAddress(chapter, attr.value);
+          const index = address && chapterIndexes.get(address.path);
+          if (address && index !== undefined) {
+            element.setAttribute(linkAttribute, String(links.length));
+            links.push({ index, hash: address.hash || '#' });
+            attr.value = address.path === chapter ? address.hash || '#' : '#';
+            continue;
+          }
+        }
         if (key === 'href' && attr.value.startsWith('#')) continue;
         const local = name === 'img' || name === 'image' || key === 'background'
           ? asset(chapter, attr.value, true) : undefined;
@@ -103,9 +119,24 @@ export function epubPreviewDocument(archive: Record<string, Uint8Array>, chapter
   }
   const policy = parsed.createElementNS(xhtml, 'meta');
   policy.setAttribute('http-equiv', 'Content-Security-Policy');
-  policy.setAttribute('content', "default-src 'none'; style-src 'unsafe-inline' data:; img-src data:; font-src data:; base-uri 'none'; form-action 'none'");
+  const nonce = links.length ? encodeBase64(crypto.getRandomValues(new Uint8Array(16))) : undefined;
+  policy.setAttribute('content', "default-src 'none'; style-src 'unsafe-inline' data:; img-src data:; font-src data:; base-uri 'none'; form-action 'none'"
+    + (nonce ? `; script-src 'nonce-${nonce}'` : ''));
   head.prepend(policy);
+  if (nonce) {
+    // The opaque frame can request a sanitized link index. The parent owns the destination.
+    const bridge = parsed.createElementNS(xhtml, 'script');
+    bridge.setAttribute('nonce', nonce);
+    bridge.textContent = `document.addEventListener('click', event => {
+      const link = event.target.closest?.('a[${linkAttribute}]');
+      if (!link) return;
+      event.preventDefault();
+      parent.postMessage({ type: '${epubPreviewLinkMessage}', link: Number(link.getAttribute('${linkAttribute}')) },
+        ${JSON.stringify(window.location.origin === 'null' ? '*' : window.location.origin)});
+    });`;
+    policy.after(bridge);
+  }
   // Drop the source doctype and processing instructions along with their
   // external references. The original package remains the downloadable file.
-  return '<!DOCTYPE html>' + new XMLSerializer().serializeToString(root);
+  return { xhtml: '<!DOCTYPE html>' + new XMLSerializer().serializeToString(root), links };
 }
