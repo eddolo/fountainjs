@@ -302,6 +302,7 @@ export class RetainedDocumentStore {
   }
 
   get initialized(): boolean { return this.metadata.get('seeded') === true; }
+  get projectedDocument(): Node | undefined { return this.model; }
   retainUndoAllocation(item: Y.Item, insertions: Y.Transaction['deleteSet']): boolean {
     return this.nodes.retainUndoAllocation(item, insertions) || this.text.retainUndoAllocation(item, insertions);
   }

@@ -258,6 +258,55 @@ for (const mode of ['events', 'native', 'native-cancel'] as const) test(`keeps c
   await demo.locator('.collaboration-demo__editors').screenshot({ path: info.outputPath('composed-text-and-peer-undo.png') });
 });
 
+for (const mode of ['typing', 'composition'] as const) test(`keeps new text when a peer deletes the selected paragraph (${mode})`, async ({ page }, info) => {
+  await page.goto('/#collaboration');
+  const demo = page.locator('#collaboration');
+  const ada = demo.getByRole('textbox', { name: 'Ada collaborative editor' });
+  const grace = demo.getByRole('textbox', { name: 'Grace collaborative editor' });
+  const original = 'Edit either side. Text, blocks, selections, and undo remain author-aware.';
+  await grace.getByRole('heading', { name: 'Shared launch note', exact: true }).click();
+  await page.keyboard.press('End');
+  // Explicit block attributes keep the pasted paragraph separate from the heading's text stream.
+  await grace.evaluate(element => {
+    const payload = JSON.stringify({
+      version: 1, document: { type: 'doc', content: [{
+        type: 'paragraph', attrs: { align: 'center', alignExplicit: true },
+        content: [{ type: 'text', text: 'Temporary draft' }],
+      }] },
+    });
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: {
+      files: [], getData: (type: string) => type === 'application/x-fountainjs+json' ? payload : '',
+    } });
+    element.dispatchEvent(event);
+  });
+  await expect(grace.getByText('Temporary draft', { exact: true })).toBeVisible();
+  await ada.getByText('Temporary draft', { exact: true }).click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  expect(await page.evaluate(() => document.getSelection()?.toString())).toBe('Temporary draft');
+  if (mode === 'composition') await ada.dispatchEvent('compositionstart', { bubbles: true });
+
+  await demo.getByRole('button', { name: 'Undo Grace', exact: true }).dispatchEvent('click');
+  await expect(grace.locator('p')).toHaveText([original]);
+  if (mode === 'composition') {
+    await ada.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '東京' })));
+  } else {
+    await expect.poll(() => page.evaluate(() => document.getSelection()?.toString())).toBe('');
+    await page.keyboard.insertText('東京');
+  }
+  for (const editor of [ada, grace]) {
+    await expect(editor.getByRole('heading', { name: 'Shared launch note', exact: true })).toBeVisible();
+    await expect(editor.locator('p')).toHaveText(['東京', original]);
+  }
+  await expect(ada).toBeFocused();
+  await demo.locator('.collaboration-demo__editors').screenshot({ path: info.outputPath('insertion-after-deleted-paragraph.png') });
+  await demo.getByRole('button', { name: 'Undo Ada', exact: true }).click();
+  for (const editor of [ada, grace]) await expect(editor.locator('p')).toHaveText([original]);
+  await demo.locator('[data-collaboration-editor="ada"]').getByRole('button', { name: 'Redo', exact: true }).click();
+  for (const editor of [ada, grace]) await expect(editor.locator('p')).toHaveText(['東京', original]);
+});
+
 test('replaces both live collaboration documents without remounting the public editors', async ({ page }) => {
   await page.goto('/');
   const left = page.getByRole('textbox', { name: 'Ada collaborative editor' });

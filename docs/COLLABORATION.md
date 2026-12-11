@@ -344,6 +344,12 @@ two-editor demo has a regression for a peer undo that changes the same heading
 while a Japanese candidate is active.
 [Browser reproduction](../tests/browser/collaboration-demo.spec.ts).
 
+If a peer removes the selected paragraph and its retained endpoints disappear,
+the adapter collapses the selection at the mapped deletion point. At a block
+boundary, typing or committing a composition starts a new paragraph there.
+The neighboring text stays intact, and the author's undo removes only their
+new insertion.
+
 ## Collaborative undo and redo
 
 Use the collaboration commands while Yjs collaboration is active:

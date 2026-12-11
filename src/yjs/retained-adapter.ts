@@ -1,5 +1,5 @@
 import * as Y from 'yjs';
-import { EditorState, RangeSelection, isSafeURL, nodeRangeAtPath, textPointToPosition, type AnySelection, type Node } from '../core';
+import { EditorState, RangeSelection, ReplaceDocumentStep, isSafeURL, nodeRangeAtPath, selectionAtPosition, textPointToPosition, type AnySelection, type Node } from '../core';
 import { registerSharedDirectionIdentity } from '../core/shared-direction';
 import { createCollaborationExtension, type CollaborationAdapter, type CollaborationAdapterContext,
   type CollaborationLocalUpdate, type CollaborationPresence, type CollaborationUser } from '../extensions/collaboration';
@@ -199,8 +199,20 @@ export class RetainedYjsCollaborationAdapter implements CollaborationAdapter {
       const bookmark = manager && item && !item.meta.has(REDUNDANT_UNDO)
         ? item.meta.get(manager.undoing ? BEFORE : AFTER) as RetainedSelection | undefined
         : undefined;
+      const beforeProjection = this.store.projectedDocument;
       const value = this.canonical(transaction);
-      const selection = restoreSelection(this.store, value, bookmark ?? this.localSelection);
+      const retained = bookmark ?? this.localSelection;
+      let selection = restoreSelection(this.store, value, retained);
+      if (!selection && retained) {
+        // A vanished range must become an insertion point. Reusing its old
+        // offsets would select unrelated content in the replacement document.
+        const state = context.editor.state;
+        const { anchor, head } = bounds(state.doc, state.selection);
+        // Map between the native projections, where unchanged neighbors retain
+        // identity even when structured attributes rebuild the editor document.
+        const mapping = new ReplaceDocumentStep(this.store.projectedDocument ?? value).getMap(beforeProjection ?? state.doc);
+        selection = selectionAtPosition(value, mapping.map(Math.min(anchor, head)));
+      }
       this.apply(value, selection, transaction.origin);
     } catch (error) {
       if (this.context === context) this.error(this.roomFailure(error instanceof Error ? error.message : String(error)));
