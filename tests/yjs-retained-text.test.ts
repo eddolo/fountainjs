@@ -65,6 +65,30 @@ it('refreshes every visible partition in a changed stream and refuses a missing 
   } finally { reader.off('afterTransaction', refresh); left.destroy(); right.destroy(); writer.destroy(); reader.destroy(); }
 });
 
+it('refreshes text alongside a new remote definition and refuses reuse after a definition replacement', () => {
+  const pair = peers();
+  try {
+    const ids = ['first'], visible = new Map([['stream', 1]]);
+    let previous = pair.left.projectMany(ids), refresh: ReturnType<RetainedTextStore['refreshRemotePartitions']>;
+    pair.leftDoc.on('afterTransaction', transaction => {
+      if (!transaction.local) refresh = pair.left.refreshRemotePartitions(transaction, previous, visible);
+    });
+    pair.right.insert('first', 5, '!');
+    pair.sync();
+    expect(refresh).toEqual(pair.left.partitions('stream'));
+
+    previous = pair.left.projectMany(ids);
+    const styles = pair.rightDoc.getMap('candidate-text:styles'), original = [...styles.keys()][0];
+    pair.rightDoc.transact(() => {
+      pair.right.insert('first', 6, '?');
+      styles.set(original, '{"label":"replaced"}');
+    });
+    pair.sync();
+    expect(refresh).toBeUndefined();
+    expect(pair.left.project('first').runs[0].attributes).toEqual({ label: 'replaced' });
+  } finally { pair.destroy(); }
+});
+
 it('seeds identical wire provenance to sequential creation and reuses those definitions on later insertion', () => {
   const a = new Y.Doc(), b = new Y.Doc(); a.clientID = 101; b.clientID = 101;
   const left = new RetainedTextStore(a, 'seed'), right = new RetainedTextStore(b, 'seed');

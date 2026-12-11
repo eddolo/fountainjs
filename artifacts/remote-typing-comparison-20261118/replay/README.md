@@ -720,6 +720,31 @@ Chromium, Firefox and WebKit also passed the public demo's multi-block
 paste and competing offline wraps, including continued editing after the
 merge. [Browser journey](../../../tests/browser/collaboration-demo.spec.ts).
 
+### Receiving the first edit from a newly joined author
+
+An author editing a room they did not seed can add a format definition along
+with their first character. The receiver can now use its incremental text read
+when the transaction only touches existing text streams and adds fresh style
+keys. Modified or deleted definitions still trigger full validation.
+
+In the 5,000-paragraph Node.js 24.24.0 fixture, the seeded room and newly
+joined writer were separate Y.Docs. The writer's first character generated
+one new style and a 387-byte update. Across 14 identical applications per
+build in alternating order, median receive time fell from 91.7 ms on
+`1798feb7` to 4.8 ms with the change. Every sample checked the full document,
+Yjs state vector and receiver caret. The package fingerprints were
+`96de76ed50ab24017b5b8ea7a06e6ba220d5a404ae6a9551e7ccc9dbd6541796` and
+`f257664b8ec738248f923e2dd4ebfa82903e4420c90a9caa16782d71a36bada8`.
+The shared input update hash was
+`724f5d24ecc61f07ca0757333a6e41faecc1b899b852566c8aac3f551070e6fd`.
+
+Append `first-author` to the [receive benchmark](paste-receiver.mjs) command
+above to reproduce this workload. A second capture using that command measured
+88.6 ms and 4.6 ms on the same builds. Desktop Chromium, Firefox and WebKit also
+passed the public demo's shared typing, author-local undo and caret retention
+during composition events. The timings cover the headless receiver after
+the update has arrived.
+
 ## Verification and experiment decision
 
 A native Chromium writer typed 24 characters into the first or last paragraph. Each engine generated its own seed and incremental updates. Within an engine, every receiver in the four ordered comparisons consumed byte-identical inputs. The first three updates in each receiver warmed it up. The runner checks every mounted DOM edit, every live editor model edit, complete final JSON equality and exact Yjs state-vector equality. It attaches a full editor to the raw Yjs receiver after timing to verify that the resulting state can be opened.

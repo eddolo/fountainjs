@@ -1361,12 +1361,12 @@ it.each(['text only', 'type observer', 'transaction observer', 'new style'] as c
 
     expect(result?.child(0).textContent).toBe(kind === 'text only' ? 'AlXYpha' : 'AlXpha');
     expect(result?.child(1).toJSON()).toEqual(reader.editor.state.doc.child(1).toJSON());
-    if (kind === 'text only') {
+    if (kind === 'text only' || kind === 'new style') {
       expect(project).not.toHaveBeenCalled();
       expect(result?.attrs.observer).toBeUndefined();
     } else {
       expect(project).toHaveBeenCalledOnce();
-      expect(result?.attrs.observer).toBe(kind === 'new style' ? undefined : kind);
+      expect(result?.attrs.observer).toBe(kind);
     }
     expect(reader.store.read().toJSON()).toEqual(result?.toJSON());
   } finally {

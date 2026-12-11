@@ -201,6 +201,10 @@ room measured 10–11% lower median receive time by reusing validated text from
 untouched streams. Both builds matched the writer's document, state vector
 and mapped receiver selection. [Receive benchmark](../artifacts/remote-typing-comparison-20261118/replay/README.md#applying-a-large-paste-on-the-receiver).
 
+A newly joined author's first character with a fresh style definition now
+uses the incremental receive path. Its headless median fell from 91.7 to
+4.8 ms on 5,000 plain paragraphs. [First-author benchmark](../artifacts/remote-typing-comparison-20261118/replay/README.md#receiving-the-first-edit-from-a-newly-joined-author).
+
 Native mode retention (2026-11-17): the real GitLab integration keeps the same
 owned model/history across unchanged source mode, with hidden view/listener/menu
 cleanup and context/host-option revalidation. The recorded matched pair passes

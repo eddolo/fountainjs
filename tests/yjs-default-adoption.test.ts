@@ -7,6 +7,7 @@ import { CoreExtension, Selection, canUndoCollaboration, composeExtensions, crea
 import { YjsCollaborationAdapter, createYjsCollaborationExtension, type YjsCollaborationExtensionOptions } from '../src/yjs';
 import { createYjsCollaborationExtension as createLegacyYjsCollaborationExtension } from '../src/yjs/legacy';
 import { captureRetainedCheckpoint, restoreRetainedCheckpoint } from '../src/yjs/retained-checkpoint';
+import { RetainedNodeStore } from '../src/yjs/retained-nodes';
 
 const user = { id: 'author', name: 'Author', color: '#7048e8' };
 const content = (text: string): NodeJSON => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
@@ -39,6 +40,24 @@ it('the default adapter creates a versioned retained room and reopens its checkp
       expect(canUndoCollaboration(reopened)).toBe(false);
     } finally { reopened.destroy(); restored.document.destroy(); }
   } finally { editor.destroy(); doc.destroy(); }
+});
+
+it('applies a newly joined author’s first text edit with its new style without rebuilding the retained tree', () => {
+  const readerDoc = new Y.Doc(), writerDoc = new Y.Doc(), reader = make(readerDoc, 'Shared');
+  Y.applyUpdate(writerDoc, Y.encodeStateAsUpdate(readerDoc));
+  const writer = make(writerDoc, 'Unused seed');
+  const styles = writerDoc.getMap('fountain-text:styles'), before = styles.size;
+  try {
+    expect(writer.dispatch(writer.createTransaction().replaceText([0, 0], 6, 6, '!'))).toBe(true);
+    expect(styles.size).toBe(before + 1);
+    const rebuild = vi.spyOn(RetainedNodeStore.prototype, 'project');
+    try {
+      Y.applyUpdate(readerDoc, Y.encodeStateAsUpdate(writerDoc, Y.encodeStateVector(readerDoc)));
+      expect(reader.getJSON()).toEqual(writer.getJSON());
+      expect(reader.state.doc.child(0).textContent).toBe('Shared!');
+      expect(rebuild).not.toHaveBeenCalled();
+    } finally { rebuild.mockRestore(); }
+  } finally { writer.destroy(); reader.destroy(); writerDoc.destroy(); readerDoc.destroy(); }
 });
 
 it('batches a middle-of-paragraph paste and keeps peer edits through author undo and redo', () => {

@@ -357,6 +357,9 @@ export class RetainedTextStore {
     visible: ReadonlyMap<string, number>): RetainedTextPartition[] | undefined {
     const streams: string[] = [];
     for (const [type, keys] of transaction.changed) {
+      // The first edit by a peer can define a style along with the text.
+      // New definitions cannot change the meaning of an existing run.
+      if (Object.is(type, this.styles) && this.onlyAddsEntries(type, keys, transaction)) continue;
       if (!(type instanceof Y.Text) || type.parent !== this.texts || keys.size !== 1 || !keys.has(null)) return;
       const id = type._item?.parentSub;
       if (!validId(id) || this.texts.get(id) !== type || !visible.has(id)) return;
@@ -398,6 +401,15 @@ export class RetainedTextStore {
     return this.readFrame(ids).partitions;
   }
 
+  private onlyAddsEntries(type: Pick<Y.Map<unknown>, '_map'>, keys: ReadonlySet<string | null>, transaction: Y.Transaction): boolean {
+    // A newly allocated map entry has no previous Yjs item for that key.
+    for (const key of keys) {
+      const item = key === null ? undefined : type._map.get(key);
+      if (!item || item.deleted || item.left || item.id.clock < (transaction.beforeState.get(item.id.client) ?? 0)) return false;
+    }
+    return true;
+  }
+
   /** Reuse validated partitions from the immediately preceding remote frame. */
   projectAfterRemoteStructure(ids: readonly string[], transaction: Y.Transaction,
     previous: ReadonlyMap<string, RetainedTextPartition>): Map<string, RetainedTextPartition> {
@@ -406,12 +418,7 @@ export class RetainedTextStore {
       const type: unknown = changed;
       if (type === this.metadata) return this.projectMany(ids);
       if (type === this.texts || type === this.owners || type === this.styles) {
-        // A newly allocated map entry has no previous Yjs item for that key.
-        // Replacing or deleting any of these records requires a full read.
-        for (const key of keys) {
-          const item = key === null ? undefined : changed._map.get(key);
-          if (!item || item.deleted || item.left || item.id.clock < (transaction.beforeState.get(item.id.client) ?? 0)) return this.projectMany(ids);
-        }
+        if (!this.onlyAddsEntries(changed, keys, transaction)) return this.projectMany(ids);
       } else if (type instanceof Y.Text && type.parent === this.texts) {
         const stream = type._item?.parentSub;
         if (!validId(stream)) return this.projectMany(ids);
