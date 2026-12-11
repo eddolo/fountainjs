@@ -26,6 +26,13 @@ export interface InertHTMLBlockOptions {
   readonly tags: readonly string[];
 }
 
+type UnknownHTMLCapture = { readonly captureUnknown: true };
+
+function captureTags(options: InertHTMLInlineOptions | InertHTMLBlockOptions | UnknownHTMLCapture) {
+  if (options && 'captureUnknown' in options && options.captureUnknown === true) return 'unknown';
+  return options && 'tags' in options ? options.tags : undefined;
+}
+
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
     && [Object.prototype, null].includes(Object.getPrototypeOf(value));
@@ -51,9 +58,8 @@ function tokens(value: unknown): value is HTMLSourceTokens | null {
  * Original behavior/layout is not reproduced. Source spelling is available only
  * when an importer supplies source tokens. Stored data never becomes live HTML.
  */
-export function createInertHTMLInlineExtension(options: InertHTMLInlineOptions | { readonly captureUnknown: true }): FountainExtension {
-  const tags = options && 'tags' in options ? options.tags : undefined;
-  return createInertExtension(options && 'captureUnknown' in options && options.captureUnknown === true ? 'unknown' : tags, 'inline');
+export function createInertHTMLInlineExtension(options: InertHTMLInlineOptions | UnknownHTMLCapture): FountainExtension {
+  return createInertExtension(captureTags(options), 'inline');
 }
 
 /** Preserve HTML raw-text bodies as literal editable source, never executable HTML. */
@@ -62,8 +68,8 @@ export function createInertHTMLRawTextExtension(options: InertHTMLRawTextOptions
 }
 
 /** Retain explicitly registered unknown block wrappers, not their HTML behavior. */
-export function createInertHTMLBlockExtension(options: InertHTMLBlockOptions): FountainExtension {
-  return createInertExtension(options?.tags, 'block');
+export function createInertHTMLBlockExtension(options: InertHTMLBlockOptions | UnknownHTMLCapture): FountainExtension {
+  return createInertExtension(captureTags(options), 'block');
 }
 
 /** Retain otherwise unrepresented anchors as inactive source with editable children.
@@ -124,7 +130,7 @@ function createInertExtension(supplied: readonly string[] | 'unknown' | undefine
   const marker = rawText ? 'data-fountain-inert-raw-text' : block ? 'data-fountain-inert-block' : anchor ? 'data-fountain-inert-anchor' : 'data-fountain-inert-inline';
   const bodyTag = rawText ? 'code' : block ? 'div' : 'span';
   const shellTag = block ? 'div' : 'span';
-  const unknown = mode === 'inline' && supplied === 'unknown';
+  const unknown = (mode === 'inline' || block) && supplied === 'unknown';
   const allowsTag = (tag: unknown): tag is string => typeof tag === 'string' && /^[a-z][a-z0-9.-]{0,63}$/u.test(tag)
     && (rawText ? ['script', 'style', 'textarea'].includes(tag) : anchor ? tag === 'a' : !reserved.has(tag));
   if (!unknown && (!Array.isArray(supplied) || supplied.length < 1 || supplied.length > 64
@@ -171,7 +177,7 @@ function createInertExtension(supplied: readonly string[] | 'unknown' | undefine
       parseHTML: [
         { tag: `${shellTag}[${marker}="v1"]`, priority: 100, getAttrs: carrier, contentElement: `:scope > ${bodyTag}[${content}="true"]` },
         { tag: unknown ? '*' : [...names].map(tag => tag.replaceAll('.', '\\.')).join(','),
-          priority: 0, inlineFallback: unknown, getAttrs: element => {
+          priority: 0, flowFallback: unknown, getAttrs: element => {
           const tag = element.tagName.toLowerCase();
           if (unknown && (element.namespaceURI !== 'http://www.w3.org/1999/xhtml' || !allowsTag(tag))) return false;
           const keys = element.getAttributeNames?.();

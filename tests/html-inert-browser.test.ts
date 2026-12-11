@@ -136,6 +136,22 @@ describe('inert source browser/parser boundaries', () => {
     expect(HTMLImporter.parse(html, schema).toJSON()).toEqual(doc.toJSON());
     expect(new DOMParser().parseFromString(html, 'text/html').querySelectorAll('foo,bar,lab\\.measurement')).toHaveLength(0);
   });
+  it('reopens discovered blocks without treating inline wrappers as blocks', () => {
+    const both = new Schema(composeExtensions([CoreExtension, createInertHTMLBlockExtension({ captureUnknown: true }),
+      createInertHTMLInlineExtension({ captureUnknown: true })]).schema);
+    const input = '<field-notes data-panel="first"><p>First paragraph with <field-value>42</field-value>.</p>'
+      + '<field-section><p>Another paragraph</p></field-section></field-notes><field-value>Outside</field-value>';
+    const doc = ServerHTMLImporter.parse(input, both);
+    const wrapper = doc.child(0);
+    expect(wrapper.type.name).toBe('html_inert_block');
+    expect(wrapper.child(0).type.name).toBe('paragraph');
+    expect(wrapper.child(0).child(1).type.name).toBe('html_inert_inline');
+    expect(wrapper.child(1).type.name).toBe('html_inert_block');
+    expect(doc.child(1).child(0).type.name).toBe('html_inert_inline');
+    expect(HTMLImporter.parse(input, both).toJSON()).toEqual(doc.toJSON());
+    expect(HTMLImporter.parse(HTMLExporter.export(doc), both).toJSON()).toEqual(doc.toJSON());
+    expect(ServerHTMLImporter.parse(HTMLExporter.export(doc), both).toJSON()).toEqual(doc.toJSON());
+  });
   it('keeps extra carrier siblings visible instead of swallowing them', () => {
     const doc = ServerHTMLImporter.parse('<p><foo>Text</foo></p>', schema);
     const html = HTMLExporter.export(doc, { document: false }).replace('<span data-fountain-inert-content', 'Extra<span data-fountain-inert-content');

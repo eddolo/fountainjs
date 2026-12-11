@@ -569,7 +569,7 @@ function configuredNode(
     const contribution = `node:${type.name}`;
     const attrs = attrsFromRule(element, rule, portable, contribution, context);
     if (attrs === false) continue;
-    if ('inlineFallback' in rule && rule.inlineFallback && configuredMarks(element, schema, context).length) continue;
+    if (inline && 'flowFallback' in rule && rule.flowFallback && configuredMarks(element, schema, context).length) continue;
     const contentRoot = ruleContentElement(element, rule, contribution, context);
     if (!contentRoot) continue;
     const expression = type.spec.content;

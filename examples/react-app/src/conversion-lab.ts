@@ -5,7 +5,7 @@ import katex from 'katex';
 import { HTMLAnchorExtension, HTMLCommentExtension, HTMLContainerExtension, HTMLFlowExtension, HTMLExporter, MarkdownExporter, MarkdownImporter, Schema, StarterKit, composeExtensions, createKaTeXRenderer, createMathExtension, type Node, type MarkdownSourceSnapshot } from 'fountainjs-editor';
 import { PagesExtension } from 'fountainjs-editor/pages';
 import { ServerHTMLImporter } from 'fountainjs-editor/html/server';
-import { createHTMLSourceEmptyBodyExtension, createHTMLSourceEOFExtension, createInertHTMLAnchorExtension, createInertHTMLInlineExtension, createInertHTMLRawTextExtension } from 'fountainjs-editor/html/inert';
+import { createHTMLSourceEmptyBodyExtension, createHTMLSourceEOFExtension, createInertHTMLAnchorExtension, createInertHTMLBlockExtension, createInertHTMLInlineExtension, createInertHTMLRawTextExtension } from 'fountainjs-editor/html/inert';
 import { createHTMLSourceMarkdownAdapter } from 'fountainjs-editor/html/source';
 import { exportDOCX, importDOCX, type DOCXChartWorkbook, type DOCXPackagePart } from 'fountainjs-editor/docx';
 import { EPUBChapterExtension, exportEPUB, importEPUB, type EPUBExportOptions, type EPUBImportResult } from 'fountainjs-editor/epub';
@@ -55,12 +55,13 @@ export function createLabContext(options: LabImportOptions = {}) {
   ...(settings.epubNavigation ? [EPUBChapterExtension] : []),
   ...(settings.retainBlockedAutolinks ? [createInertHTMLAnchorExtension()] : []),
   ...(commonMarkSourceReview ? [createHTMLSourceEmptyBodyExtension(), createHTMLSourceEOFExtension(), createInertHTMLInlineExtension({ captureUnknown: true }),
+    createInertHTMLBlockExtension({ captureUnknown: true }),
     createInertHTMLRawTextExtension({ tags: ['script', 'style', 'textarea'] })] : [])]);
   const policy = (settings.preserveHTMLStructure ? 'starter-kit-pages-html-structure-v1; markdown-document-html; bounded-html-docx; json-depth64-nodes20000' : labPolicy)
     + '; table-backed-bar-charts-v1'
     + (settings.epubNavigation ? '; epub-chapters-and-navigation' : '')
     + (settings.retainBlockedAutolinks ? '; blocked-autolinks-inert' : '')
-    + (commonMarkSourceReview ? '; markdown-source-review-v2' : '');
+    + (commonMarkSourceReview ? '; markdown-source-review-v3' : '');
   return Object.freeze({ options: settings, kit, schema: new Schema(kit.schema),
     policy: settings.commonMarkText ? policy + '; markdown-body-delimiters; bare-addresses-literal' : policy });
 }
@@ -163,7 +164,7 @@ export function importLab(bytes: Uint8Array, format: LabFormat, context: LabCont
   const textPolicy = (context.options.commonMarkText ? 'Leading delimiters are parsed as Markdown. Bare addresses stay as text. ' : '')
     + (context.options.retainBlockedAutolinks ? 'Blocked Markdown autolinks are retained as inactive data. ' : '');
   const htmlPolicy = context.options.commonMarkSourceReview
-    ? 'Markdown source review retains supported HTML declarations, unfinished tags, unknown inline wrappers, and script, style, and textarea content as inert data. Other HTML can fall back to literal text or lose structure with a report.'
+    ? 'Markdown source review retains supported HTML declarations, unfinished tags, unknown inline and block wrappers, and script, style, and textarea content as inert data. Other HTML can fall back to literal text or lose structure with a report.'
     : context.options.preserveHTMLStructure
     ? 'HTML conversion is enabled for this file. Unsupported HTML can remain literal or lose structure with a report.'
     : 'Raw HTML stays inert.';

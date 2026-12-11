@@ -216,10 +216,10 @@ docx-preview. Native Word and LibreOffice layout were outside this run.
 Select **Use CommonMark source review for Markdown, HTML and Fountain JSON**
 before choosing a Markdown file. The mode combines CommonMark delimiter and bare-address
 rules with source capture. It retains supported HTML declarations, unfinished
-end tags, unknown inline wrappers, and `script`, `style`, and `textarea`
-text as inert data. Unknown inline wrappers keep their attributes and editable
-text. When a wrapper contains paragraphs or other blocks, the report identifies
-the omitted wrapper and the blocks retain their original order. Blocked
+end tags, unknown HTML wrappers, and `script`, `style`, and `textarea`
+text as inert data. Unknown wrappers keep their stored attributes and editable
+contents. Wrappers with paragraphs, lists, or tables retain those children as
+separate blocks. Wrappers in inline text retain editable text and marks. Blocked
 autolinks keep their destinations as data. Each draft keeps its import mode.
 Enable the same option before reopening the draft's downloaded HTML or
 Fountain JSON. JSON restores the saved model, including the source-review

@@ -18,7 +18,7 @@ import {
 } from '../dist/index.js';
 import { ServerHTMLImporter } from '../dist/html-server.js';
 import { createHTMLSourceMarkdownAdapter, exportHTMLSource } from '../dist/html-source.js';
-import { createHTMLSourceEOFExtension, createHTMLSourceEmptyBodyExtension, createInertHTMLAnchorExtension, createInertHTMLInlineExtension, createInertHTMLRawTextExtension } from '../dist/html-inert.js';
+import { createHTMLSourceEOFExtension, createHTMLSourceEmptyBodyExtension, createInertHTMLAnchorExtension, createInertHTMLBlockExtension, createInertHTMLInlineExtension, createInertHTMLRawTextExtension } from '../dist/html-inert.js';
 import { checkCompleteSourceConformance } from './check-complete-source-conformance.mjs';
 import { checkMarkdownFlowBoundaries } from './check-markdown-flow-boundaries.mjs';
 import { checkMarkdownCodeLabels } from './check-markdown-code-labels.mjs';
@@ -1179,6 +1179,7 @@ for (const [preserveComments, preserveFlow, preserveAnchors, sourceOutput] of [[
     ...(preserveFlow ? HTMLFlowExtension.nodes : {}),
     ...(preserveAnchors ? HTMLAnchorExtension.nodes : {}),
     ...(sourceOutput ? createInertHTMLInlineExtension({ captureUnknown: true }).nodes : {}),
+    ...(sourceOutput ? createInertHTMLBlockExtension({ captureUnknown: true }).nodes : {}),
     ...(sourceOutput ? createInertHTMLRawTextExtension({ tags: ['script', 'style', 'textarea'] }).nodes : {}),
     ...(sourceOutput ? createInertHTMLAnchorExtension().nodes : {}),
   } });
@@ -1218,7 +1219,7 @@ const completeReportPath = process.argv.find(value => value.startsWith('--comple
 checkCompleteSourceConformance({
   engine: { CoreSchemaSpec, Schema, HTMLExporter, HTMLContainerExtension, HTMLCommentExtension, HTMLFlowExtension, HTMLAnchorExtension,
     MarkdownImporter, MarkdownExporter, ServerHTMLImporter, createHTMLSourceMarkdownAdapter, exportHTMLSource,
-    createHTMLSourceEOFExtension, createHTMLSourceEmptyBodyExtension, createInertHTMLAnchorExtension, createInertHTMLInlineExtension, createInertHTMLRawTextExtension },
+    createHTMLSourceEOFExtension, createHTMLSourceEmptyBodyExtension, createInertHTMLAnchorExtension, createInertHTMLBlockExtension, createInertHTMLInlineExtension, createInertHTMLRawTextExtension },
   examples: commonmarkSpec.tests, materializeTabs, projectionVersion: baseline.projectionVersion, reportOnly, reportPath: completeReportPath,
   referenceProjection: source => referenceOutput(referenceRenderer, referenceParser.parse(source)).projection,
   projectBodyNodes: nodes => blockChildren(nodes, new Set()),

@@ -9,12 +9,17 @@ const schema = new Schema(composeExtensions([CoreExtension,
   createInertHTMLBlockExtension({ tags: ['warning', 'lab-section', 'lab.section'] }),
   createInertHTMLInlineExtension({ tags: ['lab-value'] }),
 ]).schema);
+const discovered = new Schema(composeExtensions([CoreExtension,
+  createInertHTMLBlockExtension({ captureUnknown: true }),
+  createInertHTMLInlineExtension({ captureUnknown: true }),
+]).schema);
+const schemas = [{ mode: 'registered tags', target: schema }, { mode: 'unknown tags', target: discovered }];
 const importer = new ServerHTMLImporter({ sourceTokens: true });
 const options = { parseHTMLDocument: importer.parseTextBlockFlow.bind(importer) };
 const source = '<LaB-Section onclick="evil()" style="display:none" data-id=outer>\n<h2>Results</h2>\n<p>First <strong>finding</strong> and <lab-value units="m">12</lab-value>.</p>\n<ul><li>One</li><li>Two</li></ul>\n<table><tr><th>Measure</th><th>Value</th></tr><tr><td>A</td><td>12</td></tr></table>\n<p><img src="/figure.png" alt="Local figure"></p>\n<warning><p>Review me</p></warning>\n</LAB-SECTION>\n';
 
 describe('opt-in inert block wrappers', () => {
-  it('retains structured children, attributes and source tokens without a DOM', () => {
+  it.each(schemas)('retains structured children, attributes and source tokens without a DOM with $mode', ({ target: schema }) => {
     expect(typeof document).toBe('undefined');
     const doc = importer.parse(source, schema);
     const wrapper = doc.child(0);
@@ -28,7 +33,7 @@ describe('opt-in inert block wrappers', () => {
     schema.validate(doc);
   });
 
-  it('edits a nested table cell through history and complete JSON/HTML/Markdown reopening', () => {
+  it.each(schemas)('edits a nested table cell through history and complete JSON/HTML/Markdown reopening with $mode', ({ target: schema }) => {
     const captured = MarkdownImporter.parseWithSource(source, schema, options);
     const editor = new Editor(EditorState.create({ schema, doc: captured.document, plugins: [createHistoryPlugin()] }));
     try {

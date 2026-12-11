@@ -28,11 +28,10 @@ source 631/652, safe optional HTML 613/652 and default Markdown 563/652.
 Native JSON equality and safe HTML model reopening have separate checks.
 [Profile options and source-data boundary](MARKDOWN_SOURCE.md).
 
-The complete-source and fragment source-output gates now use the same inert
-inline discovery option as Conversion Lab. Unknown HTML inline wrappers stay
-editable with their attributes stored as data. Registered schema rules and
-paragraph structure retain precedence. The complete-source profile still
-passes all 652 examples on LF and CRLF. See [source review](CONVERSION_LAB.md#workflow).
+The complete-source and fragment source-output gates use the same inert
+inline and block discovery as Conversion Lab. Unknown HTML wrappers preserve
+their editable contents and store attributes as data. Registered schema rules
+retain precedence. See [source review](CONVERSION_LAB.md#workflow).
 
 Unreleased anchor-retention follow-up (2026-11-03): an explicit inert anchor
 adapter retains otherwise unrepresented destinations/attributes in editable

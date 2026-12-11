@@ -730,14 +730,14 @@ Dotted names are HTML-input registrations, not CommonMark inline-HTML syntax.
 Use a dedicated semantic extension instead when an unknown tag has real meaning
 or behavior. Avoid competing node/mark rules for the same registered tag.
 
-In an explicit source-review workflow, call
-`createInertHTMLInlineExtension({ captureUnknown: true })` to retain
-unregistered inline wrappers from the HTML namespace. Their attributes
-and tag spellings are stored as data, and supported child text and marks
-stay editable. Registered node and mark rules take precedence. If a wrapper
-contains structural blocks, those blocks keep their order and the import
-report records the omitted wrapper. SVG and MathML follow their own rules.
-Conversion Lab uses this option in CommonMark source review.
+For source review, enable `{ captureUnknown: true }` on both
+`createInertHTMLInlineExtension` and `createInertHTMLBlockExtension`.
+Unknown wrappers from the HTML namespace follow the importer’s ordinary flow
+classification. Inline wrappers preserve editable text and marks. Wrappers
+around paragraphs, lists, tables and other structural children retain their
+block contents and nesting. Registered schema rules take precedence within
+their flow. SVG and MathML follow their own rules. Conversion Lab uses both
+options in CommonMark source review.
 
 ## Data, source and view are separate
 

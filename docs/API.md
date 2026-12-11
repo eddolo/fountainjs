@@ -2781,7 +2781,9 @@ Pass `{ captureUnknown: true }` for optional source review of unregistered
 inline wrappers in the HTML namespace. Registered schema rules take
 precedence, and block descendants keep their normal projection.
 It also exports `createInertHTMLBlockExtension({ tags })` for explicitly owned
-unknown block wrappers and `appendInertHTMLBlockParagraph(editor, path)` for
+unknown block wrappers. Use `{ captureUnknown: true }` with that factory to
+retain wrappers around structural children such as paragraphs and tables.
+`appendInertHTMLBlockParagraph(editor, path)` handles
 explicit empty-wrapper authoring. The block factory registers that command too.
 `html_inert_block` retains `block*` children and the same bounded inert data;
 it exports a safe `div` carrier, never the original behavior/CSS. Empty imports

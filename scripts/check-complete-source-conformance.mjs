@@ -136,6 +136,7 @@ export function checkCompleteSourceConformance({ engine, examples, referenceProj
   const extensions = [engine.HTMLContainerExtension, engine.HTMLCommentExtension, engine.HTMLFlowExtension, engine.HTMLAnchorExtension,
     engine.createInertHTMLAnchorExtension(), engine.createHTMLSourceEmptyBodyExtension(), engine.createHTMLSourceEOFExtension(),
     engine.createInertHTMLInlineExtension({ captureUnknown: true }),
+    engine.createInertHTMLBlockExtension({ captureUnknown: true }),
     engine.createInertHTMLRawTextExtension({ tags: ['script', 'style', 'textarea'] })];
   const schema = new engine.Schema({ ...engine.CoreSchemaSpec, nodes: { ...engine.CoreSchemaSpec.nodes, ...Object.assign({}, ...extensions.map(extension => extension.nodes)) } });
   const oracleControls = checkOracleSensitivity(engine, schema, { parseHTMLDocument: engine.createHTMLSourceMarkdownAdapter({ sourceTokens: true }) }, projectBodyNodes, referenceProjection);
