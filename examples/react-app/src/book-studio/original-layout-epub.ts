@@ -26,6 +26,7 @@ interface SourceRange {
   from: number;
   to: number;
   paragraph?: ParagraphLocation;
+  paragraphOffset?: number;
 }
 type SourcePiece = string | readonly [from: number, to: number];
 interface InlineFormatChange { add: (InlineFormat | ExternalLink)[]; remove: SourceFormat[]; link?: LinkUpdate }
@@ -50,6 +51,7 @@ interface ParagraphLocation {
   key: string;
   previous?: string;
   next?: string;
+  text?: string;
 }
 interface ParagraphStyleEdit extends ParagraphLocation {
   style: string;
@@ -234,7 +236,7 @@ function addEdit(edits: RangeEdit[], edit: RangeEdit) {
 
 const runText = (runs: readonly NodeJSON[]) => runs.map(node => node.text).join('');
 
-function compareInlineFormats(before: NodeJSON[], after: NodeJSON[], edits: RangeEdit[]): boolean {
+function compareInlineFormats(before: NodeJSON[], after: NodeJSON[], offset: number, edits: RangeEdit[]): boolean {
   let oldIndex = 0, newIndex = 0, from = 0, newFrom = 0;
   while (oldIndex < before.length && newIndex < after.length) {
     const oldRun = before[oldIndex], newRun = after[newIndex];
@@ -243,20 +245,28 @@ function compareInlineFormats(before: NodeJSON[], after: NodeJSON[], edits: Rang
       const format = inlineFormatChange(oldRun, newRun);
       if (!format) return false;
       if (format.add.length || format.remove.length || format.link) {
-        addEdit(edits, { ...range(oldRun.text!, from, from + length), format });
+        const lookup = oldRun.text!;
+        const location = whiteText.test(lookup)
+          ? { lookup, from, to: from + length, paragraphOffset: offset }
+          : range(lookup, from, from + length);
+        addEdit(edits, { ...location, format });
       }
     }
     from += length;
     newFrom += length;
-    if (from === oldRun.text!.length) { oldIndex++; from = 0; }
+    if (from === oldRun.text!.length) {
+      offset += from;
+      oldIndex++;
+      from = 0;
+    }
     if (newFrom === newRun.text!.length) { newIndex++; newFrom = 0; }
   }
   return true;
 }
 
-function compareEditedRun(before: NodeJSON, after: NodeJSON[], edits: RangeEdit[]) {
+function compareEditedRun(before: NodeJSON, after: NodeJSON[], offset: number, edits: RangeEdit[]) {
   const original = before.text!, updated = runText(after);
-  if (original === updated) return compareInlineFormats([before], after, edits);
+  if (original === updated) return compareInlineFormats([before], after, offset, edits);
   const { from, to, updatedTo } = textChange(original, updated);
   const shift = to - updatedTo;
   const runs: StyledRun[] = [];
@@ -278,9 +288,9 @@ function compareEditedRun(before: NodeJSON, after: NodeJSON[], edits: RangeEdit[
   return true;
 }
 
-function compareRuns(before: NodeJSON[], after: NodeJSON[], edits: RangeEdit[]): boolean {
+function compareRuns(before: NodeJSON[], after: NodeJSON[], groupOffset: number, edits: RangeEdit[]): boolean {
   const original = runText(before), updated = runText(after);
-  if (original === updated) return compareInlineFormats(before, after, edits);
+  if (original === updated) return compareInlineFormats(before, after, groupOffset, edits);
   if (before.length === after.length && before.every((node, index) => {
     const { text: _before, ...oldProps } = node;
     const { text: _after, ...newProps } = after[index];
@@ -305,7 +315,7 @@ function compareRuns(before: NodeJSON[], after: NodeJSON[], edits: RangeEdit[]):
   candidates.sort((left, right) => right.marks - left.marks);
   return candidates.some(({ index: changedIndex }) => {
     const trial: RangeEdit[] = [];
-    let index = 0, offset = 0;
+    let index = 0, offset = 0, originalOffset = groupOffset;
     const matched = before.every((node, oldIndex) => {
       let remaining = node.text!.length + (oldIndex === changedIndex ? updated.length - original.length : 0);
       const segments: NodeJSON[] = [];
@@ -317,7 +327,9 @@ function compareRuns(before: NodeJSON[], after: NodeJSON[], edits: RangeEdit[]):
         remaining -= count;
         if (offset === text.length) { index++; offset = 0; }
       }
-      return remaining === 0 && compareEditedRun(node, segments, trial);
+      const matches = remaining === 0 && compareEditedRun(node, segments, originalOffset, trial);
+      originalOffset += node.text!.length;
+      return matches;
     });
     if (!matched) return false;
     trial.forEach(edit => addEdit(edits, edit));
@@ -342,15 +354,21 @@ function collect(
   }
   const oldGroups = childGroups(oldChildren), newGroups = childGroups(newChildren);
   const firstEdit = edits.length;
+  let textOffset = 0;
   const matched = oldGroups.length === newGroups.length && oldGroups.every((group, index) => {
     const updated = newGroups[index];
-    if (Array.isArray(group)) return Array.isArray(updated) && compareRuns(group, updated, edits);
+    if (Array.isArray(group)) {
+      const start = textOffset;
+      textOffset += runText(group).length;
+      return Array.isArray(updated) && compareRuns(group, updated, start, edits);
+    }
+    if (group.type === 'hard_break') textOffset++;
     return !Array.isArray(updated) && collect(group, updated, edits, styles, removals, boundaries, oldGroups[index - 1], oldGroups[index + 1]);
   });
   if (matched && edits.length > firstEdit) {
-    const key = modelParagraphKey(before);
-    if (key) {
-      const paragraph = { key, previous: blockGroupKey(previous), next: blockGroupKey(next) };
+    const passage = modelParagraph(before);
+    if (passage) {
+      const paragraph = { ...passage, previous: blockGroupKey(previous), next: blockGroupKey(next) };
       for (const edit of edits.slice(firstEdit)) edit.paragraph = paragraph;
     }
   }
@@ -366,14 +384,18 @@ function paragraphKey(tag: string, text: string) {
   return visible ? tag + '\0' + visible : undefined;
 }
 
-function modelParagraphKey(node: NodeJSON | undefined) {
+function modelParagraph(node: NodeJSON | undefined) {
   if (!node || node.type !== 'paragraph' && node.type !== 'heading') return;
   const tag = node.type === 'paragraph' ? 'p' : 'h' + node.attrs?.level;
   if (!paragraphTag.test(tag)) return;
   const children = node.content ?? [];
   if (children.some(child => !['text', 'hard_break', 'html_anchor'].includes(child.type))) return;
-  return paragraphKey(tag, children.map(child => child.type === 'hard_break' ? ' ' : child.text ?? '').join(''));
+  const text = children.map(child => child.type === 'hard_break' ? ' ' : child.text ?? '').join('');
+  const key = paragraphKey(tag, text);
+  if (key) return { key, text };
 }
+
+const modelParagraphKey = (node?: NodeJSON) => modelParagraph(node)?.key;
 
 const blockGroupKey = (group: BlockGroup) => Array.isArray(group) ? undefined : modelParagraphKey(group);
 
@@ -991,10 +1013,20 @@ function locateTextAcrossSpans(
     }
   };
   paragraph.childNodes.forEach(visit);
-  if (spans.length < 2) return;
+  if (!spans.length) return;
   const text = chunks.join('');
   for (const { edit, index } of candidates) {
     const priority = matchesParagraphNeighbors(paragraph, edit.paragraph!) ? 2 : 1;
+    if (edit.paragraphOffset !== undefined) {
+      const start = edit.paragraphOffset;
+      // An ordinary space is only identifiable inside an exact paragraph text
+      // match. A collapsed paragraph key alone cannot identify its position.
+      if (text !== edit.paragraph?.text || text.slice(start, start + edit.lookup.length) !== edit.lookup) continue;
+      const match = recordTextMatch(found, index, priority, 1);
+      if (match) match.patches = patchTextSpans(path, source, spans, start, edit);
+      continue;
+    }
+    if (spans.length < 2) continue;
     let spanIndex = 0;
     for (let start = text.indexOf(edit.lookup); start >= 0; start = text.indexOf(edit.lookup, start + 1)) {
       while (spanIndex < spans.length && spans[spanIndex].to <= start) spanIndex++;
@@ -1220,12 +1252,12 @@ function findPatches(
     const visit = (node: HTML.Node, paragraph?: { node: HTML.Element; key: string }) => {
       if ('tagName' in node && ignored.has(node.tagName)) return;
       if (sourceNeedsParagraphs && 'tagName' in node && paragraphTag.test(node.tagName)) {
-        const key = sourceParagraphKey(node);
+        const key = sourceParagraphKey(node, false);
         paragraph = key ? { node, key } : undefined;
         const candidates = key && paragraphEdits.get(key);
         if (candidates) locateTextAcrossSpans(path, source, node, candidates, found);
         styles.forEach((edit, index) => {
-          if (edit.key !== key) return;
+          if (edit.key !== key || !node.sourceCodeLocation?.endTag) return;
           const context = matchesParagraphNeighbors(node, edit);
           styled[index].push({ context, patches: paragraphStylePatches(path, source, node, edit) });
         });
@@ -1255,6 +1287,7 @@ function findPatches(
         const { startOffset, endOffset } = node.sourceCodeLocation;
         let raw: ReturnType<typeof sourceText> | undefined;
         for (const [index, edit] of edits.entries()) {
+          if (edit.paragraphOffset !== undefined) continue;
           const start = text.indexOf(edit.lookup);
           if (start < 0) continue;
           // Prefer the full original paragraph and use readable neighbors to

@@ -176,6 +176,22 @@ it('removes emphasis across adjacent equivalent wrappers while keeping an interv
     '<p><em>Check A </em>&#38; B<!-- leave with epigraph --> before <i>leaving.</i></p>'));
 });
 
+it('matches formatted whitespace by its position between imported styled spans', async () => {
+  const passage = '<p style="text-align:center">\n  <strong>Check the </strong>\n  <b>reading.</b><br/>\n  Save the result.\n</p>';
+  const source = makeEPUB({ extraMarkup: passage });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.some(run => run.text === 'Check the '))!;
+  const [opening, first, gap, second, ...remaining] = paragraph.content!;
+  expect([opening.text, first.text, gap.text, second.text]).toEqual([' ', 'Check the ', ' ', 'reading.']);
+  const italic = { type: 'em' };
+  paragraph.content = [opening, ...[first, gap, second].map(run => ({
+    ...run, text: run === second ? 'results.' : run.text, marks: [...(run.marks ?? []), italic],
+  })), ...remaining];
+  const before = unzipSync(source), after = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(after[firstChapter]!)).toBe(strFromU8(before[firstChapter]!).replace(passage,
+    '<p style="text-align:center">\n  <strong><em>Check the </em></strong><em>\n  </em><b><em>results.</em></b><br/>\n  Save the result.\n</p>'));
+});
+
 it('keeps cross-span replacements in the draft when writing them would remove original markup', async () => {
   const source = makeEPUB({ extraMarkup: '<p><span class="lead">Check A &#38; B</span> before <span class="tail">leaving.</span></p>' });
   const book = await project(source);

@@ -47,7 +47,10 @@ inside one identifiable source span in the same edit. Chromium, Firefox and
 WebKit verify editing, undo and redo, original-layout download, and reopen.
 The rendered download keeps the passage's alignment and letter spacing. The
 archive checks verify the requested text and emphasis changes with the source
-wrappers and entity spelling intact.
+wrappers and entity spelling intact. In the supplied production EPUB, a
+centered epigraph retained its alignment and explicit line breaks after
+editing across styled spans and intervening whitespace. Only the epigraph's
+reading file changed in the archive.
 [Book Studio EPUB workflow](BOOK_STUDIO.md#manuscripts-and-backups).
 
 ## Current programme status — 2026-12-10
