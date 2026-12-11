@@ -1362,6 +1362,40 @@ test('writes and revisits a footnote without replacing selected manuscript text'
   const { document } = importDOCX(await readFile(path), bookStudioSchema);
   expect(document.content.filter(node => node.type.name === 'footnote_definition').map(node => node.textContent))
     .toEqual(['Verified at the east station.']);
+
+  const epubDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: /Export EPUB/ }).click();
+  const epubPath = info.outputPath('field-notes.epub');
+  await (await epubDownload).saveAs(epubPath);
+  const files = unzipSync(await readFile(epubPath));
+  const chapter = Object.keys(files).find(key => key.endsWith('.xhtml') && strFromU8(files[key]).includes('Verified at the east station.'));
+  expect(chapter).toBeDefined();
+  const reader = await page.context().newPage();
+  try {
+    const base = 'https://epub-reader.invalid/';
+    await reader.route(base + '**', route => {
+      const file = new URL(route.request().url()).pathname.slice(1);
+      const body = files[file];
+      return body ? route.fulfill({ contentType: file.endsWith('.css') ? 'text/css' : 'application/xhtml+xml', body: Buffer.from(body) })
+        : route.fulfill({ status: 404 });
+    });
+    await reader.goto(base + chapter);
+    const jump = reader.locator('a[role="doc-noteref"]');
+    const note = reader.locator('aside[role="doc-footnote"]');
+    const markerId = await jump.getAttribute('id');
+    const noteId = await note.getAttribute('id');
+    expect(markerId).toBeTruthy();
+    expect(noteId).toBeTruthy();
+    await jump.click();
+    await expect(reader).toHaveURL(base + chapter + '#' + noteId);
+    await note.getByRole('link', { name: 'Back to reference 1' }).click();
+    await expect(reader).toHaveURL(base + chapter + '#' + markerId);
+  } finally {
+    await reader.close();
+  }
+  await page.getByLabel('Open book project file').setInputFiles(epubPath);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Field notes', exact: true })).toHaveCount(2);
+  await expect(definition).toHaveText('Verified at the east station.');
 });
 
 test('returns from a footnote in a long chapter on a narrow screen', async ({ page }, info) => {

@@ -13,6 +13,7 @@ import { collectEPUBNavigation } from './navigation';
 import { chapterNode } from './chapter';
 import { bindEPUBContents, readNCXContents, readSourceContents } from './contents';
 import { applyEPUBStyles, epubStylesheetLimit } from './styles';
+import { restoreEPUBFootnotes } from './footnotes';
 
 export { exportEPUB, type EPUBExportOptions, type EPUBExportResult } from './export';
 export { EPUBChapterExtension } from './chapter';
@@ -365,7 +366,11 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
     readingBytes += bytes.length;
     if (readingBytes > MAX_EXPANDED_BYTES) throw new RangeError('EPUB exceeds the expanded reading-order limit.');
   }
-  const readBody = (chapter: string) => chapterBody(decoder.decode(archive.get(chapter)!));
+  const readBody = (chapter: string) => {
+    const body = chapterBody(decoder.decode(archive.get(chapter)!));
+    if (body && schema.nodes.footnote_reference && schema.nodes.footnote_definition) restoreEPUBFootnotes(body);
+    return body;
+  };
   const supportsNavigation = schema.nodes.html_anchor && schema.marks.link;
   const legacyNCX = !contentsPath && !!spine.attrs.toc;
   if (legacyNCX) {

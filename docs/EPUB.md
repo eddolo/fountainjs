@@ -31,6 +31,8 @@ The exporter writes EPUB 3 metadata and one reflowable reading file for each top
 
 Export uses native MathML when a semantic expression is available. Pass `resolveMath(latex, display)` to supply that expression for edited TeX. The Conversion Lab supplies its existing bounded formula compiler. Unsupported equations remain visible as TeX and appear in the export report. The reading copy also retains the original TeX for reimport. [EPUB embedded MathML requirements](https://www.w3.org/TR/epub-33/#sec-xhtml-mathml)
 
+Footnotes from `PagesExtension` export as EPUB footnotes with a return link for each reference, including references in another chapter. On reimport with the extension enabled, the generated links stay out of the editable note. [Kindle footnote guidelines](https://kdp.amazon.com/en_US/help/topic/GH4DRT75GWWAGBTU)
+
 The export generates filenames and a new reading layout. Imported NCX contents become EPUB 3 links. The original NCX file, supplementary NCX lists, contents styling, landmarks, page lists, stylesheets, and fixed pagination stay with the source file. Fountain JSON retains the editable chapter blocks and authored contents data. The lab's Word and Markdown exports preserve the chapter content in reading order and report the loss of chapter boundaries.
 
 The [browser check](../tests/browser/epub-conversion.spec.ts) opens the source chapter XHTML, imports and edits the EPUB, then downloads and reopens the generated book. It follows a contents link through the archived XHTML in Chromium, Firefox, and WebKit.

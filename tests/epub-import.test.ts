@@ -6,6 +6,43 @@ import { exportEPUB, importEPUB, readEPUBContents } from 'fountainjs-editor/epub
 import { chartAlt, firstChapter, imagePath, legacyContentsPath, legacyNCXSource, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeMath, secondChapter } from './fixtures/epub-fixture';
 
 describe('reflowable EPUB import', () => {
+  it('writes semantic footnote jumps and one return link per reference without retaining export-only paragraphs', () => {
+    const { schema } = createLabContext({ epubNavigation: true });
+    const ref = () => schema.node('footnote_reference', { id: 'station' });
+    const chapter = (title: string, content: ReturnType<typeof schema.node>[]) => schema.node('epub_chapter', { title }, content);
+    const source = schema.node('doc', {}, [
+      chapter('Field observations', [
+        schema.node('paragraph', {}, [schema.node('html_anchor', { id: 'footnote-reference-1' }), schema.text('First reading.'), ref()]),
+      ]),
+      chapter('Calibration', [
+        schema.node('paragraph', {}, [schema.text('Second reading.'), ref()]),
+        schema.node('footnote_definition', { id: 'station' }, [
+          schema.node('paragraph', {}, [schema.text('The sensor is calibrated.')]),
+        ]),
+      ]),
+    ]);
+    const { bytes } = exportEPUB(source);
+    const files = unzipSync(bytes);
+    const first = strFromU8(files['EPUB/chapter-1.xhtml']!);
+    const second = strFromU8(files['EPUB/chapter-2.xhtml']!);
+    expect(first).toContain('xmlns:epub="http://www.idpf.org/2007/ops"');
+    expect(first).toMatch(/<a id="footnote-reference-2"[^>]*href="chapter-2\.xhtml#fountain-footnote-station" epub:type="noteref"/u);
+    expect(second).toMatch(/<a id="footnote-reference-3"[^>]*href="#fountain-footnote-station" epub:type="noteref"/u);
+    expect(second).toMatch(/<aside id="fountain-footnote-station"[^>]*epub:type="footnote"/u);
+    expect(second).toContain('role="doc-backlink" href="chapter-1.xhtml#footnote-reference-2"');
+    expect(second).toContain('role="doc-backlink" href="#footnote-reference-3"');
+    const reopened = importEPUB(bytes, schema);
+    const nodes = (type: string, value: (node: typeof source) => unknown) => {
+      const values: unknown[] = [];
+      reopened.document.descendants(node => { if (node.type.name === type) values.push(value(node)); });
+      return values;
+    };
+    expect(nodes('footnote_reference', node => node.attrs.id)).toEqual(['station', 'station']);
+    expect(nodes('footnote_definition', node => node.textContent)).toEqual(['The sensor is calibrated.']);
+    expect(nodes('html_anchor', node => node.attrs.id)).toEqual(['epub-bookmark-1', 'footnote-reference-1', 'epub-bookmark-2']);
+    expect(reopened.issues.some(issue => issue.code === 'epub-content-role-omitted')).toBe(false);
+  });
+
   it('upgrades the nested NCX contents of a legacy book to working EPUB 3 links', () => {
     const context = createLabContext({ epubNavigation: true });
     const original = importEPUB(makeLegacyEPUB(), context.schema);

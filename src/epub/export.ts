@@ -10,6 +10,7 @@ import { rasterType } from '../core/raster-type';
 import { writeMathML } from '../mathml/presentation';
 import { chapterAttribute, chapterNode } from './chapter';
 import { readEPUBContents, writeEPUBContents } from './contents';
+import { epubFootnoteReturns, epubNoteReference, epubNoteTarget } from './footnotes';
 import { CONTAINER, DC, MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MIME, OPF } from './profile';
 
 export interface EPUBExportOptions {
@@ -65,7 +66,7 @@ function packageText(label: string, value: string, limit: number): string {
 }
 
 function xhtml(title: string, language: string, body: string, navigation = false, direction = ''): string {
-  return `${XML}<html xmlns="${XHTML}"${navigation ? ' xmlns:epub="http://www.idpf.org/2007/ops"' : ''} xml:lang="${language}" lang="${language}"${direction ? ` dir="${direction}"` : ''}><head><title>${title}</title><link rel="stylesheet" type="text/css" href="book.css"/></head><body>${body}</body></html>`;
+  return `${XML}<html xmlns="${XHTML}"${navigation || body.includes(' epub:type=') ? ' xmlns:epub="http://www.idpf.org/2007/ops"' : ''} xml:lang="${language}" lang="${language}"${direction ? ` dir="${direction}"` : ''}><head><title>${title}</title><link rel="stylesheet" type="text/css" href="book.css"/></head><body>${body}</body></html>`;
 }
 
 const STYLES = 'body{margin:1em;line-height:1.55}img{max-width:100%;height:auto}figure{margin:1em 0}figcaption{font-size:.9em}pre{white-space:pre-wrap;overflow-wrap:anywhere}table{border-collapse:collapse}td,th{padding:.3em .5em;border:1px solid #808080}blockquote{border-inline-start:2px solid #808080;padding-inline-start:1em}[data-fountain-math="block"]{text-align:center;margin:1em 0}';
@@ -137,6 +138,8 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
   const ids = new Map<string, string>();
   const elementIDs = new WeakMap<HTML.Element, string>();
   const headings: { node: HTML.Element; part: ReadingChapter }[] = [];
+  const noteTargets = new Map<string, HTML.Element>();
+  const noteReferences: { node: HTML.Element; part: ReadingChapter; target: string }[] = [];
   const inspect = (children: readonly HTML.ChildNode[], part: ReadingChapter, depth: number): void => {
     if (depth > 128) throw new RangeError('EPUB XHTML exceeds the export nesting limit.');
     for (const node of children) {
@@ -149,6 +152,10 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
         } else report('epub-id-omitted', 'Duplicate or unsupported anchor IDs were omitted.');
       }
       if (heading.test(node.tagName)) headings.push({ node, part });
+      const note = epubNoteTarget(node);
+      if (note && elementIDs.get(node) === note) noteTargets.set(note, node);
+      const target = epubNoteReference(node);
+      if (target && getAttribute(node, 'href') === '#' + target) noteReferences.push({ node, part, target });
       inspect(node.childNodes, part, depth + 1);
     }
   };
@@ -164,6 +171,23 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
       elementIDs.set(node, id);
     }
     part.toc.push({ id, label });
+  }
+  const noteLinks = new WeakSet<HTML.Element>();
+  const noteReturns = new WeakMap<HTML.Element, { id: string; file: string }[]>();
+  let nextReference = 1;
+  for (const { node, part, target } of noteReferences) {
+    const note = noteTargets.get(target);
+    if (!note) continue;
+    let id = elementIDs.get(node);
+    if (!id) {
+      do { id = `footnote-reference-${nextReference++}`; } while (ids.has(id));
+      ids.set(id, part.file);
+      elementIDs.set(node, id);
+    }
+    noteLinks.add(node);
+    const returns = noteReturns.get(note) ?? [];
+    returns.push({ id, file: part.file });
+    noteReturns.set(note, returns);
   }
   const title = escape(packageText('title', options.title ?? (reading[0]?.toc[0]?.label.slice(0, 256) || 'FountainJS document'), 512));
   const language = Intl.getCanonicalLocales(options.language?.trim() || 'und')[0]!;
@@ -239,7 +263,16 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
       const destination = href?.startsWith('#') ? ids.get(href.slice(1)) : undefined;
       if (href && (destination || remoteDestination.test(href) && isSafeURL(href))) {
         output.push(` href="${escape(destination && destination !== part.file ? destination + href : href)}"`);
+        if (noteLinks.has(node)) output.push(' epub:type="noteref"');
       } else if (href) report('epub-link-omitted', 'A link could not be resolved in this publication. Its label remains.');
+    }
+    const returns = noteReturns.get(node);
+    if (returns) {
+      output.push(' epub:type="footnote"');
+      const label = escape(getAttribute(node, 'data-fountain-footnote-number') || '');
+      const back = returns.map(({ id, file }, index) =>
+        `<a role="doc-backlink" href="${escape((file === part.file ? '' : file) + '#' + id)}">Back to reference${label ? ' ' + label : ''}${returns.length > 1 ? ` (${index + 1} of ${returns.length})` : ''}</a>`);
+      content += `<p ${epubFootnoteReturns}="true">${back.join(' · ')}</p>`;
     }
     if (tag === 'img') {
       const src = getAttribute(node, 'src') ?? '';
