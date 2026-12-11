@@ -38,6 +38,9 @@ interface TextMatch { priority: number; count: number; patch?: LocatedTextPatch 
 interface ParagraphAddition { previous?: string; next?: string; markup: string }
 interface BlankRemoval { previous?: string; next?: string; count: number; remove: readonly number[] }
 interface ParagraphRemoval { previous?: string; next?: string; keys: readonly string[] }
+type ParagraphBoundary = { previous?: string; next?: string } & (
+  { split: string; text: string; at: readonly number[] } | { join: readonly string[] }
+);
 interface ParagraphLocation {
   key: string;
   previous?: string;
@@ -319,10 +322,12 @@ function compareRuns(before: NodeJSON[], after: NodeJSON[], edits: RangeEdit[]):
 
 function collect(
   before: NodeJSON, after: NodeJSON, edits: RangeEdit[], styles: ParagraphStyleEdit[],
-  removals: ParagraphRemoval[], previous?: BlockGroup, next?: BlockGroup,
+  removals: ParagraphRemoval[], boundaries: ParagraphBoundary[], previous?: BlockGroup, next?: BlockGroup,
 ): boolean {
-  const original = before.type === after.type && (before.type === 'doc' || before.type === 'blockquote')
-    ? planParagraphRemovals(before, after, removals) : before;
+  const quote = before.type === 'blockquote' && after.type === 'blockquote';
+  const planned = quote ? planParagraphBoundaries(before, after, boundaries) : before;
+  const original = before.type === after.type && (before.type === 'doc' || quote)
+    ? planParagraphRemovals(planned, after, removals) : planned;
   const { content: oldChildren = [], ...oldProps } = original;
   const { content: newChildren = [], ...newProps } = after;
   if (!same(oldProps, newProps)) {
@@ -335,7 +340,7 @@ function collect(
   const matched = oldGroups.length === newGroups.length && oldGroups.every((group, index) => {
     const updated = newGroups[index];
     if (Array.isArray(group)) return Array.isArray(updated) && compareRuns(group, updated, edits);
-    return !Array.isArray(updated) && collect(group, updated, edits, styles, removals, oldGroups[index - 1], oldGroups[index + 1]);
+    return !Array.isArray(updated) && collect(group, updated, edits, styles, removals, boundaries, oldGroups[index - 1], oldGroups[index + 1]);
   });
   if (matched && edits.length > firstEdit) {
     const key = modelParagraphKey(before);
@@ -366,6 +371,69 @@ function modelParagraphKey(node: NodeJSON | undefined) {
 }
 
 const blockGroupKey = (group: BlockGroup) => Array.isArray(group) ? undefined : modelParagraphKey(group);
+
+function boundaryText(node: NodeJSON | undefined): string | undefined {
+  if (node?.type !== 'paragraph' || node.content?.some(child => child.type !== 'text' && child.type !== 'hard_break')) return;
+  const text = node.content?.map(child => child.type === 'hard_break' ? ' ' : child.text!).join('');
+  if (text && !whiteText.test(text)) return text;
+}
+
+function adjoiningParagraphs(whole: NodeJSON, sequence: readonly NodeJSON[], index: number) {
+  const target = boundaryText(whole);
+  if (!target) return;
+  const { content: _content, ...props } = whole;
+  const parts: NodeJSON[] = [], ends: number[] = [];
+  let length = 0;
+  for (const paragraph of sequence.slice(index, index + 65)) {
+    const text = boundaryText(paragraph);
+    const { content: _part, ...partProps } = paragraph;
+    if (!text || !same(props, partProps) || target.slice(length, length + text.length) !== text) return;
+    parts.push(paragraph);
+    length += text.length;
+    if (length === target.length) {
+      if (parts.length < 2 || !same(whole, canonical({ ...whole, content: parts.flatMap(part => part.content ?? []) }))) return;
+      return { parts, at: ends, text: target };
+    }
+    ends.push(length);
+  }
+}
+
+/** Match Enter and Backspace by their exact model result before considering
+ * separately added or removed paragraphs. The source patch is still checked
+ * by the full EPUB reimport before it can be downloaded.
+ */
+function planParagraphBoundaries(before: NodeJSON, after: NodeJSON, changes: ParagraphBoundary[]): NodeJSON {
+  const original = before.content ?? [], updated = after.content ?? [];
+  const result: NodeJSON[] = [];
+  let offset = 0;
+  const initialChangeCount = changes.length;
+  for (let index = 0; index < original.length; index++) {
+    const node = original[index], next = updated[offset];
+    if (next && !same(node, next) && boundaryText(node) && boundaryText(next)) {
+      const split = adjoiningParagraphs(node, updated, offset);
+      const join = split ? undefined : adjoiningParagraphs(next, original, index);
+      if (split || join) {
+        const previous = modelParagraphKey(original[index - 1]);
+        if (split) {
+          changes.push({ split: modelParagraphKey(node)!, text: split.text, at: split.at,
+            previous, next: modelParagraphKey(original[index + 1]) });
+          result.push(...split.parts);
+          offset += split.parts.length;
+        } else if (join) {
+          index += join.parts.length - 1;
+          changes.push({ join: join.parts.map(part => modelParagraphKey(part)!), previous, next: modelParagraphKey(original[index + 1]) });
+          result.push(next);
+          offset++;
+        }
+        if (changes.length > 64) throw Error('There are too many paragraph splits or joins for one original-layout export.');
+        continue;
+      }
+    }
+    result.push(node);
+    offset++;
+  }
+  return changes.length === initialChangeCount ? before : { ...before, content: result };
+}
 
 function paragraphSpacingStyles(previous: unknown, layout: unknown): string[] | undefined {
   if (same(previous, layout)) return [];
@@ -518,11 +586,12 @@ function planParagraphRemovals(before: NodeJSON, after: NodeJSON, removals: Para
 
 function collectSection(
   before: NodeJSON, after: NodeJSON, edits: RangeEdit[], additions: ParagraphAddition[], styles: ParagraphStyleEdit[],
-  removals: ParagraphRemoval[],
+  removals: ParagraphRemoval[], boundaries: ParagraphBoundary[],
 ) {
+  before = planParagraphBoundaries(before, after, boundaries);
   const old = before.content ?? [], updated = after.content ?? [];
   let remaining = updated.length - old.length;
-  if (remaining <= 0) return collect(before, after, edits, styles, removals);
+  if (remaining <= 0) return collect(before, after, edits, styles, removals, boundaries);
   if (remaining > 64) throw Error('There are too many added paragraphs for one original-layout export.');
   const { content: _before, ...oldProps } = before;
   const { content: _after, ...newProps } = after;
@@ -542,7 +611,7 @@ function collectSection(
         const match = cursor + offset + 1;
         if (!add(cursor, match, old[index - 1], original)) return false;
         cursor = match;
-      } else if (!updated[cursor] || !collect(original, updated[cursor], edits, styles, removals, old[index - 1], old[index + 1])) return false;
+      } else if (!updated[cursor] || !collect(original, updated[cursor], edits, styles, removals, boundaries, old[index - 1], old[index + 1])) return false;
     }
     cursor++;
   }
@@ -552,13 +621,16 @@ function collectSection(
 function sourceParagraphKey(node: HTML.Element, requireEndTag = true) {
   if (!paragraphTag.test(node.tagName) || !node.sourceCodeLocation?.startTag
     || requireEndTag && !node.sourceCodeLocation.endTag) return;
-  const content = (child: HTML.Node): string => {
-    if ('value' in child) return child.value;
-    if ('tagName' in child && child.tagName === 'br') return ' ';
-    if ('tagName' in child && !ignored.has(child.tagName)) return child.childNodes.map(content).join('');
-    return '';
-  };
-  return paragraphKey(node.tagName, content(node));
+  return paragraphKey(node.tagName, sourceVisibleText(node));
+}
+
+function sourceVisibleText(node: HTML.Node, normalizeRuns = false): string {
+  if ('value' in node) return normalizeRuns ? collapse(node.value) : node.value;
+  if ('tagName' in node) {
+    if (node.tagName === 'br') return ' ';
+    if (!ignored.has(node.tagName)) return node.childNodes.map(child => sourceVisibleText(child, normalizeRuns)).join('');
+  }
+  return '';
 }
 
 function sourceNeighborKey(node: HTML.Element, direction: -1 | 1) {
@@ -681,6 +753,65 @@ function locateParagraphRemovals(
       found[index].push(patches);
     });
   }
+}
+
+function paragraphBoundaryPatches(path: string, source: string, nodes: HTML.ChildNode[], change: ParagraphBoundary): Patch[] | undefined {
+  const paragraphs = nodes.filter((node): node is HTML.Element => 'tagName' in node && node.tagName === 'p' && removableParagraph(node));
+  if (paragraphs.length !== nodes.length) return;
+  const locations = paragraphs.map(paragraph => paragraph.sourceCodeLocation);
+  if (!locations.every(location => location?.startTag && location.endTag)) return;
+  if ('join' in change) {
+    const [first, ...rest] = paragraphs;
+    const attributes = (paragraph: HTML.Element) => Object.fromEntries(paragraph.attrs.map(({ name, value }) => [name, value]));
+    const firstAttributes = attributes(first);
+    if (rest.some(paragraph => !same(attributes(paragraph), firstAttributes))) return;
+    const patches: Patch[] = [];
+    for (let index = 1; index < locations.length; index++) {
+      const left = locations[index - 1]!.endTag!, right = locations[index]!.startTag!;
+      if (left.endOffset > right.startOffset || !whiteText.test(source.slice(left.endOffset, right.startOffset))) return;
+      patches.push({ path, from: left.startOffset, to: right.endOffset, insert: '' });
+    }
+    return patches;
+  }
+  const [element] = paragraphs;
+  const start = locations[0]!.startTag!, end = locations[0]!.endTag!;
+  // Use decoded text to locate the cut and raw source offsets to leave
+  // character references, whitespace, and the original markup intact.
+  function splitAt(parent: HTML.Element, remaining: number): { offset: number; close: string; open: string } | undefined {
+    for (const child of parent.childNodes) {
+      const location = child.sourceCodeLocation;
+      if (!location) return;
+      if (remaining === 0) return { offset: location.startOffset, close: '', open: '' };
+      const length = sourceVisibleText(child, true).length;
+      if (remaining < length) {
+        if ('value' in child) {
+          const raw = sourceText(source.slice(location.startOffset, location.endOffset));
+          const offset = raw.offsets[remaining];
+          if (offset !== undefined && raw.text === collapse(child.value)) {
+            return { offset: location.startOffset + offset, close: '', open: '' };
+          }
+        } else if ('tagName' in child && child.sourceCodeLocation?.startTag && child.sourceCodeLocation.endTag) {
+          const { startTag, endTag } = child.sourceCodeLocation;
+          const split = splitAt(child, remaining);
+          if (split) return { offset: split.offset, close: split.close + source.slice(endTag.startOffset, endTag.endOffset),
+            open: source.slice(startTag.startOffset, startTag.endOffset) + split.open };
+        }
+        return;
+      }
+      remaining -= length;
+    }
+  }
+  const visible = sourceVisibleText(element, true);
+  const prefix = visible.indexOf(change.text);
+  if (prefix < 0 || !whiteText.test(visible.slice(0, prefix)) || !whiteText.test(visible.slice(prefix + change.text.length))) return;
+  const patches: Patch[] = [];
+  for (const offset of change.at) {
+    const split = splitAt(element, prefix + offset);
+    if (!split) return;
+    patches.push({ path, from: split.offset, to: split.offset, insert: split.close + source.slice(end.startOffset, end.endOffset)
+      + source.slice(start.startOffset, start.endOffset) + split.open });
+  }
+  return patches;
 }
 
 function locateAdditions(
@@ -915,7 +1046,7 @@ function patchLinkDestinations(
 function findPatches(
   chapters: ReadonlyMap<string, string>, edits: readonly RangeEdit[],
   additions: readonly ParagraphAddition[], blankRemovals: readonly BlankRemoval[], removals: readonly ParagraphRemoval[],
-  styles: readonly ParagraphStyleEdit[], targetAllowed: boolean,
+  styles: readonly ParagraphStyleEdit[], boundaries: readonly ParagraphBoundary[], targetAllowed: boolean,
 ): Patch[] {
   const found = edits.map((): TextMatch => ({ priority: 0, count: 0 }));
   const sourceNeedsParagraphs = edits.some(edit => edit.paragraph) || styles.length > 0;
@@ -923,6 +1054,7 @@ function findPatches(
   const blanks = blankRemovals.map(() => [] as (Patch[] | null)[]);
   const removed = removals.map(() => [] as (Patch[] | null)[]);
   const styled = styles.map(() => [] as { context: boolean; patches?: Patch[] }[]);
+  const structural = boundaries.map(() => [] as { context: boolean; patches?: Patch[] }[]);
   for (const [path, source] of chapters) {
     const visit = (node: HTML.Node, paragraph?: { node: HTML.Element; key: string }) => {
       if ('tagName' in node && ignored.has(node.tagName)) return;
@@ -935,8 +1067,8 @@ function findPatches(
           styled[index].push({ context, patches: paragraphStylePatches(path, source, node, edit) });
         });
       }
-      if ('tagName' in node && (paragraphContainer.test(node.tagName) && (additions.length || blankRemovals.length || removals.length)
-        || node.tagName === 'blockquote' && removals.length)) {
+      if ('tagName' in node && ((paragraphContainer.test(node.tagName) || node.tagName === 'blockquote')
+        && (additions.length || blankRemovals.length || removals.length || boundaries.length))) {
         const siblings = node.childNodes.filter(child => 'tagName' in child || 'value' in child && child.value.trim());
         const keys = siblings.map(child => 'tagName' in child ? sourceParagraphKey(child) : undefined);
         if (node.tagName !== 'blockquote') {
@@ -944,6 +1076,16 @@ function findPatches(
           if (blankRemovals.length) locateBlankRemovals(siblings, keys, path, blankRemovals, blanks);
         }
         if (removals.length) locateParagraphRemovals(siblings, keys, path, removals, removed);
+        boundaries.forEach((change, index) => {
+          const target = 'split' in change ? [change.split] : change.join;
+          keys.forEach((key, position) => {
+            if (key !== target[0] || !target.every((entry, offset) => keys[position + offset] === entry)) return;
+            const end = position + target.length;
+            const context = Boolean(change.previous || change.next)
+              && (!change.previous || change.previous === keys[position - 1]) && (!change.next || change.next === keys[end]);
+            structural[index].push({ context, patches: paragraphBoundaryPatches(path, source, siblings.slice(position, end), change) });
+          });
+        });
       }
       if ('value' in node && node.sourceCodeLocation) {
         const text = collapse(node.value);
@@ -1014,6 +1156,13 @@ function findPatches(
     }
     return candidates[0].patches;
   });
+  const boundariesPatched = structural.flatMap(matches => {
+    const candidates = matches.length === 1 ? matches : matches.filter(match => match.context);
+    if (candidates.length !== 1 || !candidates[0].patches) {
+      throw Error('A paragraph split or join could not be matched safely to the original XHTML. Use Export EPUB for this edit.');
+    }
+    return candidates[0].patches;
+  });
   const byText = new Map<HTML.TextNode, LocatedTextPatch[]>();
   for (const match of located) {
     const group = byText.get(match.node);
@@ -1028,7 +1177,7 @@ function findPatches(
     })));
   const links = patchLinkDestinations(chapters, located, targetAllowed);
   return [...links, ...textPatches, ...added.flat(), ...blanks.flatMap(matches => matches[0] ?? []),
-    ...removed.flatMap(matches => matches[0] ?? []), ...formatted];
+    ...removed.flatMap(matches => matches[0] ?? []), ...formatted, ...boundariesPatched];
 }
 
 export function unpackOriginalEPUB(bytes: Uint8Array) {
@@ -1070,13 +1219,14 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   const blankRemovals: BlankRemoval[] = [];
   const removals: ParagraphRemoval[] = [];
   const styles: ParagraphStyleEdit[] = [];
+  const boundaries: ParagraphBoundary[] = [];
   if (!same(source.state.settings, current.settings) || source.state.sections.length !== current.sections.length
     || !source.state.sections.every(({ body, ...section }, index) => {
       const { body: updated, ...props } = current.sections[index];
       if (!same(section, props)) return false;
       const withoutBlanks = planBlankRemovals(body, updated, blankRemovals);
-      return collectSection(withoutBlanks, updated, edits, additions, styles, removals);
-    })) throw Error('Original-layout export supports text corrections, bold, italic, underline, strikethrough, subscript, superscript, external web and email links, paragraph additions and removals at uniquely matched locations, paragraph alignment and spacing, and book details. Use Export EPUB for other changes.');
+      return collectSection(withoutBlanks, updated, edits, additions, styles, removals, boundaries);
+    })) throw Error('Original-layout export supports text corrections, bold, italic, underline, strikethrough, subscript, superscript, external web and email links, paragraph additions, removals, splits and joins at uniquely matched locations, paragraph alignment and spacing, and book details. Use Export EPUB for other changes.');
 
   const archive = unpackOriginalEPUB(bytes);
   if (archive['META-INF/signatures.xml']) throw Error('Editing this EPUB would invalidate its package signature.');
@@ -1098,9 +1248,9 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
       });
     }
   }
-  const chapters = new Map(edits.length || additions.length || blankRemovals.length || removals.length || styles.length
+  const chapters = new Map(edits.length || additions.length || blankRemovals.length || removals.length || styles.length || boundaries.length
     ? source.chapters.map(path => [path, decoder.decode(archive[path])]) : []);
-  const changes = findPatches(chapters, edits, additions, blankRemovals, removals, styles, targetAllowed).sort((a, b) => b.from - a.from);
+  const changes = findPatches(chapters, edits, additions, blankRemovals, removals, styles, boundaries, targetAllowed).sort((a, b) => b.from - a.from);
   const limits = new Map<string, number>();
   for (const patch of changes) {
     const limit = limits.get(patch.path);

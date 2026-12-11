@@ -43,6 +43,41 @@ it('keeps an ambiguous text correction in the draft without choosing a duplicate
   expect(text).toContain(line);
 });
 
+it('uses the original neighbors to split only the selected repeated paragraph', async () => {
+  const repeated = '<p class="rule"><em>Check A &#38; B twice.</em></p>';
+  const source = makeEPUB({ extraMarkup: '<p>First reading.</p>' + repeated + '<p>Repeat the procedure.</p>'
+    + repeated + '<p>Record the result.</p>' });
+  const book = await project(source);
+  const body = book.sections[0].body;
+  const blocks = [...body.content!];
+  const at = blocks.findLastIndex(node => node.content?.[0]?.text === 'Check A & B twice.');
+  const block = blocks[at]!;
+  const run = block.content![0]!;
+  blocks.splice(at, 1,
+    { ...block, content: [{ ...run, text: 'Check A ' }] },
+    { ...block, content: [{ ...run, text: '& B ' }] },
+    { ...block, content: [{ ...run, text: 'twice.' }] });
+  body.content = blocks;
+  const text = strFromU8(unzipSync(await exportOriginalLayoutEPUB(book))[firstChapter]!);
+  expect(text).toContain('<p>First reading.</p>' + repeated);
+  expect(text).toContain('<p>Repeat the procedure.</p><p class="rule"><em>Check A </em></p>'
+    + '<p class="rule"><em>&#38; B </em></p><p class="rule"><em>twice.</em></p><p>Record the result.</p>');
+});
+
+it('retains an editor comment between paragraphs by declining to join across it', async () => {
+  const source = makeEPUB({ extraMarkup: '<p><em>First reading.</em></p><!-- book note --><p><strong> Second reading.</strong></p>' });
+  const book = await project(source);
+  const body = book.sections[0].body;
+  const blocks = [...body.content!];
+  const at = blocks.findIndex(node => node.content?.[0]?.text === 'First reading.');
+  const [left, right] = blocks.slice(at, at + 2);
+  blocks.splice(at, 2, { ...left, content: [...left.content!, ...right.content!] });
+  body.content = blocks;
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('split or join could not be matched safely');
+  expect(book.originalEPUB!.base64).toBe(Buffer.from(source).toString('base64'));
+  expect(blocks[at]?.content?.map(node => node.text)).toEqual(['First reading.', ' Second reading.']);
+});
+
 it('uses the full paragraph to locate a correction when the same emphasized run repeats elsewhere', async () => {
   const repeated = '<p>A separate instruction: Check the reading. Check the reading.</p>';
   const paragraph = '<p>For this sample, <em>Check the reading.</em> Then record the result.</p>';

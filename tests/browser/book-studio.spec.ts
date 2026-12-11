@@ -1062,6 +1062,67 @@ test('deletes a full paragraph and reopens the original-layout EPUB', async ({ p
   await expect(final.locator('..')).toHaveCSS('text-align', 'center');
 });
 
+test('splits and joins styled paragraphs in the original EPUB package', async ({ page, context, browserName }, info) => {
+  const splitSource = '<blockquote class="record"><p class="line" style="text-align:center"><strong>First reading.&#x20;Second &amp; last reading.</strong></p></blockquote>';
+  const joinSource = '<p class="run"><em>Continuing</em></p>\n  <p class="run"><strong>&#x20;the notes.</strong></p>';
+  const originalBytes = makeEPUB({ extraMarkup: splitSource + joinSource });
+  await page.goto('book-studio.html');
+  await expect(page.getByRole('textbox', { name: 'Manuscript text', exact: true })).toBeVisible();
+  await chooseEPUB(page, 'paragraph-boundaries.epub', originalBytes);
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const quote = editor.locator('blockquote p');
+  const joined = editor.locator('p').filter({ has: page.locator('em').filter({ hasText: /^Continuing$/u }) });
+  const verify = async () => {
+    await expect(quote).toHaveCount(2);
+    await expect(quote.nth(0).locator('strong')).toHaveText('First reading.');
+    await expect(quote.nth(1).locator('strong')).toHaveText('Second & last reading.');
+    await expect(quote.nth(1)).toHaveCSS('text-align', 'center');
+    await expect(joined).toHaveText('Continuing the notes.');
+    await expect(joined.locator('strong')).toHaveText('the notes.');
+  };
+  await selectRun(quote.locator('strong'), 'First reading. ', '', 'Second & last reading.');
+  await page.keyboard.press('Enter');
+  await expect(quote).toHaveCount(2);
+  const joinRight = editor.getByText('the notes.', { exact: true });
+  await selectRun(joinRight, '', '', ' the notes.');
+  await page.keyboard.press('Backspace');
+  await verify();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(joined).toHaveText('Continuing');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await verify();
+
+  const status = page.getByRole('status').filter({ hasText: /could not|supports |is ready in your downloads|did not reproduce/u });
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  await expect(status).toHaveText(/is ready in your downloads/u);
+  const result = info.outputPath('paragraph-boundaries.epub');
+  await (await pending).saveAs(result);
+  const bytes = await readFile(result);
+  const original = unzipSync(originalBytes), archive = unzipSync(bytes);
+  expect(Object.keys(archive).sort()).toEqual(Object.keys(original).sort());
+  expect(strFromU8(archive[firstChapter]!)).toBe(strFromU8(original[firstChapter]!)
+    .replace(splitSource, '<blockquote class="record"><p class="line" style="text-align:center"><strong>First reading.&#x20;</strong></p><p class="line" style="text-align:center"><strong>Second &amp; last reading.</strong></p></blockquote>')
+    .replace(joinSource, '<p class="run"><em>Continuing</em><strong>&#x20;the notes.</strong></p>'));
+  for (const path of Object.keys(original)) {
+    if (path !== firstChapter) expect(archive[path], path).toEqual(original[path]);
+  }
+  const proof = await context.newPage();
+  try {
+    await openEPUBChapter(proof, archive);
+    await expect(proof.locator('blockquote.record > p.line')).toHaveCount(2);
+    await expect(proof.locator('p.run > strong')).toHaveText('the notes.');
+    if (browserName === 'chromium') {
+      await proof.locator('blockquote.record').scrollIntoViewIfNeeded();
+      await proof.screenshot({ path: info.outputPath('exported-xhtml.png') });
+    }
+  } finally { await proof.close(); }
+  await chooseEPUB(page, 'paragraph-boundaries-edited.epub', bytes);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await verify();
+});
+
 test('realigns one imported quote in the original EPUB without changing its stylesheet', async ({ page, context, browserName }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('book-studio.html');
