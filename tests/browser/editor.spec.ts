@@ -838,6 +838,62 @@ for (const mode of ['events', 'native', 'native-cancel'] as const) {
   });
 }
 
+for (const mode of ['events', 'native', 'native-cancel'] as const) {
+  test(`scrolls a shared draft while a peer removes an earlier paragraph (${mode})`, async ({ page, browserName }, info) => {
+    test.skip(mode !== 'events' && browserName !== 'chromium', 'Native composition injection uses Chromium DevTools.');
+    await page.goto('/browser-tests.html?fixture=virtual-peer-composition');
+    const left = page.getByRole('textbox', { name: 'Collaborative editor left' });
+    const right = page.getByRole('textbox', { name: 'Collaborative editor right' });
+    const paragraph = left.locator('p[data-fountain-path="1"]');
+    const prefix = 'Shared draft paragraph 1.';
+    await paragraph.click();
+    await page.keyboard.press('End');
+    const session = mode === 'events' ? undefined : await page.context().newCDPSession(page);
+    if (session) {
+      await session.send('Input.imeSetComposition', { text: 'とう', selectionStart: 2, selectionEnd: 2 });
+      await expect(paragraph).toHaveText(prefix + 'とう');
+    } else {
+      await left.dispatchEvent('compositionstart', { bubbles: true });
+    }
+    const retained = await paragraph.elementHandle();
+    await page.getByRole('button', { name: 'Remove the first paragraph on the right', exact: true }).dispatchEvent('click');
+    await expect(right.locator('p[data-fountain-path="0"]')).toHaveText(prefix);
+    await expect(left).toBeFocused();
+    const host = page.locator('#collaboration-left');
+    await host.evaluate(element => { element.scrollTop = 4_500; });
+    await expect.poll(() => left.locator(':scope > p').evaluateAll(blocks => blocks.some(block => {
+      const bounds = block.getBoundingClientRect(), frame = block.closest('#collaboration-left')!.getBoundingClientRect();
+      return Number(block.getAttribute('data-fountain-path')) > 50 && bounds.bottom > frame.top && bounds.top < frame.bottom;
+    }))).toBe(true);
+    expect(await paragraph.evaluate((element, original) => element === original, retained)).toBe(true);
+    if (mode === 'native') await host.screenshot({ path: info.outputPath('shared-draft-scrolled-before-commit.png') });
+
+    if (mode === 'native-cancel') {
+      await session!.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
+    } else if (session) {
+      await session.send('Input.imeSetComposition', { text: '東京', selectionStart: 2, selectionEnd: 2 });
+      await expect(paragraph).toHaveText(prefix + '東京');
+      await session.send('Input.insertText', { text: '東京' });
+    } else {
+      await left.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '東京' })));
+    }
+    await session?.detach();
+    const first = left.locator('p[data-fountain-path="0"]');
+    const expected = mode === 'native-cancel' ? prefix : prefix + '東京';
+    await expect(first).toHaveText(expected);
+    await expect(right.locator('p[data-fountain-path="0"]')).toHaveText(expected);
+    if (mode !== 'native-cancel') {
+      await expect(first).toBeInViewport();
+      await page.keyboard.press('ControlOrMeta+z');
+      await expect(first).toHaveText(prefix);
+      await expect(right.locator('p[data-fountain-path="0"]')).toHaveText(prefix);
+      await page.keyboard.press('ControlOrMeta+Shift+z');
+      await expect(first).toHaveText(expected);
+      await expect(right.locator('p[data-fountain-path="0"]')).toHaveText(expected);
+    }
+  });
+}
+
 test('issue workflow preserves root references and validates local image files', async ({ page }) => {
   await page.goto('/issue-editor.html');
   await page.getByRole('button', { name: 'Markdown source', exact: true }).click();

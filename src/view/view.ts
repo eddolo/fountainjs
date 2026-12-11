@@ -129,7 +129,7 @@ export class EditorView {
   readonly dom: HTMLDivElement;
   private readonly selections: SelectionHandler;
   private readonly input: InputManager;
-  private deferredCompositionRender = false;
+  private deferredCompositionSelection?: AnySelection;
   private readonly blockHandles?: BlockHandleManager;
   private readonly dropCursor?: DropCursorManager;
   private overlayWidgets?: WidgetOverlayLayer;
@@ -332,15 +332,15 @@ export class EditorView {
     this.selections.mapTransactionSelection(transaction);
     const decorations = this.collectDecorations(state);
     const content = decorations.decorations.filter(decoration => !(decoration.type === 'widget' && decoration.spec.overlay));
-    const renderContent = this.deferredCompositionRender || modeChanged || transaction.docChanged || (transaction.selectionSet && Boolean(this.virtualLayout))
+    const renderContent = this.deferredCompositionSelection || modeChanged || transaction.docChanged || (transaction.selectionSet && Boolean(this.virtualLayout))
       || content.length !== this.renderedDecorations.decorations.length
       || content.some((decoration, index) => !decoration.eq(this.renderedDecorations.decorations[index]!));
     if (this.input.composing && (renderContent || transaction.selectionSet)) {
       // Selection and presence can redraw marked text even without a document change.
-      this.deferredCompositionRender = true;
+      this.deferredCompositionSelection ??= transaction.originalSelection;
       return;
     }
-    this.deferredCompositionRender = false;
+    this.deferredCompositionSelection = undefined;
     const revealLocalCaret = transaction.docChanged
       && (transaction.selectionSet || this.virtualized && state.doc.childCount < transaction.originalDoc.childCount)
       && !remote;
@@ -450,7 +450,9 @@ export class EditorView {
     viewportOnly = false,
     editability?: boolean,
   ): void {
-    this.syncOverlayWidgets(document, decorations);
+    const stablePositions = viewportOnly && this.renderedDocument === document;
+    const snapshot = stablePositions && document !== this.editor.state.doc;
+    if (!snapshot) this.syncOverlayWidgets(document, decorations);
     const contentDecorations = DecorationSet.create(document, decorations.decorations.filter(decoration => !(decoration.type === 'widget' && decoration.spec.overlay)));
     const wasVirtualized = this.virtualized;
     const previous = this.nodeViews;
@@ -461,7 +463,9 @@ export class EditorView {
         && !entry.nodeView.contentDOM?.contains(activeElement)
       ))
       : undefined;
-    const reusableNodeViews = allowReuse || editability !== undefined
+    const reusableNodeViews = stablePositions
+      ? new Map(previous.map(entry => [entry.path.join('.'), entry]))
+      : allowReuse || editability !== undefined
       ? this.reusableNodeViewMap(document, transaction) : new Map<string, MountedNodeView>();
     // Disconnect would discard pending records. Delivered records are tracked
     // by onMutations, including changes made before a composition finishes.
@@ -471,7 +475,7 @@ export class EditorView {
       && document.child(0).type === this.editor.state.schema.nodes.paragraph
       && document.child(0).content.every(node => node.isText && !node.text));
     const mounted: MountedNodeView[] = [];
-    const context = { document, view: this, nodeViews: mounted, reusableNodeViews, decorations: contentDecorations, editability };
+    const context = { document, view: this, nodeViews: mounted, reusableNodeViews, decorations: contentDecorations, editability, snapshot };
     const virtualPlan = this.virtualPlan(document);
     const virtualPlanKey = virtualPlan
       ? `${virtualPlan.totalHeight}:${virtualPlan.ranges.map(({ from, to }) => `${from}-${to}`).join(',')}`
@@ -507,7 +511,6 @@ export class EditorView {
       mounted.push(...mapped);
     };
     if (virtualPlan && this.virtualLayout) {
-      const stablePositions = viewportOnly && this.renderedDocument === document;
       const canReuseVirtualDOM = allowReuse && this.documentNodes.length > 0 && (
         stablePositions || (this.decorations.decorations.length === 0 && decorations.decorations.length === 0)
         || (!transaction?.docChanged && contentDecorations.eq(this.renderedDecorations))
@@ -568,11 +571,13 @@ export class EditorView {
       try { activeElement.focus({ preventScroll: true }); }
       catch { activeElement.focus(); }
     }
-    this.blockHandles?.refresh(document, this.editor.state.selection);
-    this.domProjections?.forEach(project => {
-      try { project(); }
-      catch (error) { contextErrors.push(error); }
-    });
+    if (!snapshot) {
+      this.blockHandles?.refresh(document, this.editor.state.selection);
+      this.domProjections?.forEach(project => {
+        try { project(); }
+        catch (error) { contextErrors.push(error); }
+      });
+    }
     if (virtualPlan) this.queueVirtualMeasurement();
     this.mutationObserver?.takeRecords();
     if (!previous.length) dirtyDOMPaths.delete(this.dom);
@@ -599,8 +604,8 @@ export class EditorView {
         this.adjustVirtualScroll(this.virtualLayout.offsetAt(nextAnchorIndex) - priorAnchorOffset);
       }
     }
-    const selection = this.editor.state.selection;
-    const bounds = this.virtualSelectionBounds(selection, documentNode.childCount);
+    const selection = this.deferredCompositionSelection ?? this.editor.state.selection;
+    const bounds = this.virtualSelectionBounds(selection, documentNode);
     const pinned = [bounds.from, Math.max(bounds.from, bounds.to - 1)];
     const viewport = this.virtualViewport();
     const planned = this.virtualLayout.plan(viewport.offset, viewport.height, pinned);
@@ -775,13 +780,16 @@ export class EditorView {
       this.virtualRenderFrame = undefined;
       // Height reconciliation can move controls below the editor. Keep their
       // pointer target stable until the native click has been delivered.
-      if (this.destroyed || this.virtualHostPointers.size || this.deferredCompositionRender) return;
+      if (this.destroyed || this.virtualHostPointers.size) return;
       // Default keyboard navigation can move the native caret before keyup /
       // selectionchange reaches the model. A viewport refresh must capture
       // that movement before replacing DOM and restoring a stale selection.
       if (!this.input.composing && this.selections.ownsDOMSelection()) this.selections.capture();
       const priorPlan = this.virtualPlanKey;
-      this.render(this.editor.state.doc, this.decorations, undefined, true, true);
+      // During a pending peer edit, extend the visible snapshot using its own
+      // positions. Applying live positions would unpin a moved composing block.
+      const document = this.deferredCompositionSelection ? this.renderedDocument : this.editor.state.doc;
+      if (document) this.render(document, this.decorations, undefined, true, true);
       // The browser owns the native candidate range until it commits or cancels.
       if (this.input.composing) return;
       // Replacing estimated spacers can move the explicitly revealed edge.
@@ -840,7 +848,7 @@ export class EditorView {
   private prepareVirtualClipboard = (): void => {
     if (!this.virtualized) return;
     const selection = this.editor.state.selection;
-    const { from, to } = this.virtualSelectionBounds(selection, this.editor.state.doc.childCount);
+    const { from, to } = this.virtualSelectionBounds(selection, this.editor.state.doc);
     if (to <= from) return;
     const mounted = new Set(this.documentNodes.flatMap(({ index }) => index === undefined ? [] : [index]));
     let complete = true;
@@ -863,10 +871,11 @@ export class EditorView {
     }, 0);
   };
 
-  private virtualSelectionBounds(selection: AnySelection, blockCount: number): VirtualBlockRange {
+  private virtualSelectionBounds(selection: AnySelection, document: Node): VirtualBlockRange {
+    const blockCount = document.childCount;
     if (selection instanceof RangeSelection) {
-      const start = resolveDocumentPoint(this.editor.state.doc, selection.structuralFrom);
-      const end = resolveDocumentPoint(this.editor.state.doc, selection.structuralTo);
+      const start = resolveDocumentPoint(document, selection.structuralFrom);
+      const end = resolveDocumentPoint(document, selection.structuralTo);
       const from = start.kind === 'text' ? start.path[0] ?? 0 : start.parentPath[0] ?? start.index;
       const to = end.kind === 'text' ? (end.path[0] ?? 0) + 1
         : end.parentPath.length ? end.parentPath[0]! + 1 : end.index;
@@ -1076,14 +1085,14 @@ export class EditorView {
   };
 
   private restoreCompositionDOM = (rejected: boolean): void => {
-    if (!rejected && !this.deferredCompositionRender) {
+    if (!rejected && !this.deferredCompositionSelection) {
       this.resumeVirtualHostFrames();
       return;
     }
     const snapshot = this.editor.state.doc;
     queueMicrotask(() => {
       if (this.destroyed || this.input.composing || this.editor.state.doc !== snapshot) return;
-      this.deferredCompositionRender = false;
+      this.deferredCompositionSelection = undefined;
       const ownsSelection = this.selections.ownsDOMSelection() || this.dom === this.dom.ownerDocument.activeElement;
       this.decorations = this.collectDecorations(this.editor.state);
       this.render(snapshot, this.decorations, undefined, false, false, this.editor.editable);

@@ -17,6 +17,8 @@ export interface DOMRenderContext {
   decorations?: DecorationSet;
   /** New editor mode during the reconciliation that applies it. */
   editability?: boolean;
+  /** Plain projection for rows revealed from a deferred composition snapshot. */
+  snapshot?: boolean;
 }
 
 export interface MountedNodeView {
@@ -31,6 +33,7 @@ export interface MountedDocumentNode {
   readonly dom: globalThis.Node;
   /** Current top-level document index, independent of spacer DOM children. */
   readonly index?: number;
+  readonly snapshot?: boolean;
 }
 
 function pathKey(path: readonly number[]): string { return path.join('.'); }
@@ -166,6 +169,7 @@ function renderWidget(decoration: Decoration): globalThis.Node {
 }
 
 function widgetsAt(position: number, context: DOMRenderContext): readonly Decoration[] {
+  if (context.snapshot) return [];
   return context.decorations?.find(position, position, (decoration) => decoration.type === 'widget' && !decoration.spec.overlay && decoration.from === position) ?? [];
 }
 
@@ -250,7 +254,7 @@ function renderText(node: Node, path: readonly number[], position: number, conte
 
 export function renderNode(node: Node, path: readonly number[] = [], context: DOMRenderContext = {}, position = 0): globalThis.Node {
   if (node.isText) return renderText(node, path, position, context);
-  const NodeView = node.type.spec.nodeView;
+  const NodeView = context.snapshot ? undefined : node.type.spec.nodeView;
   let custom: NodeViewLike | undefined;
   let pathReference: { current: number[] } | undefined;
   if (NodeView) {
@@ -513,16 +517,19 @@ export function renderVirtualDocument(
       addWidgets(position);
       const prior = available.get(stablePositions ? index : child)?.find((entry) => !used.has(entry));
       let dom: globalThis.Node;
-      if (prior && (stablePositions || !hasContextualDOM(child))) {
+      let snapshot = context.snapshot;
+      if (prior && (!prior.snapshot || snapshot) && (stablePositions || !hasContextualDOM(child))) {
         used.add(prior);
         dom = prior.dom;
+        snapshot = prior.snapshot;
         if (!stablePositions && dom.nodeType === 1) rebaseRenderedPath(dom as HTMLElement, index);
         onReuse?.(index);
       } else {
         dom = renderNode(child, [index], renderContext, position);
+        if (snapshot && dom instanceof HTMLElement) dom.setAttribute('inert', '');
       }
       children.add(dom);
-      mounted.push({ node: child, dom, index });
+      mounted.push({ node: child, dom, index, snapshot });
     }
     cursor = range.to;
   });

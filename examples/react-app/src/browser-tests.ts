@@ -552,12 +552,17 @@ const leftPageComments = createCommentsExtension({
 const leftKit = composeExtensions(pageIntegrationsFixture
   ? [CoreExtension, PagesExtension, leftPageTracked, leftCollaboration, leftPageComments]
   : [CoreExtension, leftCollaboration]);
+const virtualPeerComposition = browserFixture === 'virtual-peer-composition';
+const sharedBrowserContent: NodeJSON = virtualPeerComposition ? {
+  type: 'doc',
+  content: Array.from({ length: 400 }, (_, index) => ({
+    type: 'paragraph', content: [{ type: 'text', text: `Shared draft paragraph ${index}.` }],
+  })),
+} : { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Shared collaboration' }] }] };
 const leftEditor = createEditor({
   schema: leftKit.schema,
   plugins: leftKit.plugins,
-  content: pageIntegrationsFixture
-    ? automaticPageContent
-    : { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Shared collaboration' }] }] },
+  content: pageIntegrationsFixture ? automaticPageContent : sharedBrowserContent,
 });
 const rightYDocument = new Y.Doc();
 Y.applyUpdate(rightYDocument, Y.encodeStateAsUpdate(leftYDocument), 'initial-browser-sync');
@@ -584,9 +589,7 @@ const rightKit = composeExtensions(pageIntegrationsFixture
 const rightEditor = createEditor({
   schema: rightKit.schema,
   plugins: rightKit.plugins,
-  content: pageIntegrationsFixture
-    ? automaticPageContent
-    : { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Shared collaboration' }] }] },
+  content: pageIntegrationsFixture ? automaticPageContent : sharedBrowserContent,
 });
 let collaborationLinked = true;
 const updateRight = (update: Uint8Array, origin: unknown) => {
@@ -600,8 +603,18 @@ rightYDocument.on('update', updateLeft);
 const leftCollaborationMount = document.querySelector<HTMLElement>('#collaboration-left');
 const rightCollaborationMount = document.querySelector<HTMLElement>('#collaboration-right');
 if (!leftCollaborationMount || !rightCollaborationMount) throw new Error('Collaboration fixture failed to mount.');
-const leftCollaborationView = new EditorView(leftCollaborationMount, leftEditor, { ariaLabel: 'Collaborative editor left' });
+const leftCollaborationView = new EditorView(leftCollaborationMount, leftEditor, {
+  ariaLabel: 'Collaborative editor left',
+  ...(virtualPeerComposition ? { virtualization: { scrollContainer: leftCollaborationMount, overscanPx: 144 } } : {}),
+});
 const rightCollaborationView = new EditorView(rightCollaborationMount, rightEditor, { ariaLabel: 'Collaborative editor right' });
+if (virtualPeerComposition) {
+  leftCollaborationMount.style.cssText = rightCollaborationMount.style.cssText = 'height:360px;overflow:auto';
+  const remove = document.createElement('button');
+  remove.textContent = 'Remove the first paragraph on the right';
+  remove.onclick = () => { rightEditor.dispatch(rightEditor.createTransaction().replaceNode([0], [])); };
+  rightCollaborationMount.before(remove);
+}
 
 const pageIntegrationGeometry = createPageGeometry({
   size: { width: 420, height: 300 },

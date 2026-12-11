@@ -336,4 +336,63 @@ describe('virtual EditorView', () => {
     view.destroy();
     editor.destroy();
   });
+
+  it('opens live custom views only after a scrolled composition snapshot settles', async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => { frames.push(callback); return frames.length; });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+    vi.spyOn(window, 'scrollBy').mockImplementation(() => {});
+    const flush = () => frames.splice(0).forEach(callback => callback(0));
+    const mounted = vi.fn();
+    const probe = defineExtension({ name: 'shared-scroll-probe', nodes: {
+      probe: { group: 'block', atom: true, toDOM: () => ['div', {}, 'Probe preview'], nodeView: class {
+        dom = document.createElement('button');
+        constructor(_node: unknown, _view: unknown, path: () => number[]) {
+          this.dom.textContent = 'Live probe';
+          mounted(path());
+        }
+      } },
+    } });
+    const kit = composeExtensions([CoreExtension, probe]);
+    const source = content(400);
+    source.content[100] = { type: 'probe', content: [] };
+    const widget = vi.fn(() => document.createElement('button'));
+    const decorations = new Plugin({ props: { decorations: state => {
+      const index = state.doc.content.findIndex(node => node.type.name === 'probe');
+      const position = state.doc.content.slice(0, index).reduce((offset, node) => offset + node.nodeSize, 0);
+      return [Decoration.widget(position, widget)];
+    } } });
+    const editor = createEditor({ schema: kit.schema, plugins: [...kit.plugins, decorations], content: source });
+    const view = new EditorView(document.body.appendChild(document.createElement('div')), editor, {
+      virtualization: { minimumBlockCount: 0, estimatedBlockHeight: 40, overscanPx: 0 },
+    });
+    try {
+      view.focus();
+      editor.dispatch(editor.createTransaction().setSelection(Selection.cursor([1, 0], 0)));
+      await Promise.resolve();
+      flush();
+      await Promise.resolve();
+      view.dom.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+      editor.dispatch(editor.createTransaction().replaceNode([0], []));
+      vi.spyOn(view.dom, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -3_990, 500, 16_000));
+      window.dispatchEvent(new Event('scroll'));
+      flush();
+      const preview = view.dom.querySelector('[data-fountain-path="100"]');
+      expect(preview?.textContent).toBe('Probe preview');
+      expect(preview?.hasAttribute('inert')).toBe(true);
+      expect(mounted).not.toHaveBeenCalled();
+      expect(widget).not.toHaveBeenCalled();
+
+      view.dom.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '' }));
+      await Promise.resolve();
+      expect(view.dom.querySelector('button[data-fountain-path="99"]')?.textContent).toBe('Live probe');
+      expect(mounted).toHaveBeenCalledExactlyOnceWith([99]);
+      expect(widget).toHaveBeenCalledOnce();
+      expect(view.dom.contains(preview)).toBe(false);
+    } finally {
+      view.destroy();
+      editor.destroy();
+      vi.restoreAllMocks();
+    }
+  });
 });

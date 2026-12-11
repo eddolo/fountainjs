@@ -54,9 +54,9 @@ the same option.
   same immutable anchor, rather than visibly jumping to another block.
 - Scrolling during IME composition mounts the new viewport in place and
   keeps the composing block attached. Candidate selection and height
-  measurement settle after commit or cancellation. If another edit changes
-  the model during composition, viewport reconciliation waits for the
-  pending edit and candidate to settle together.
+  measurement settle after commit or cancellation. When a peer changes the
+  model during composition, scrolling uses the last rendered document. Newly
+  exposed blocks use inert markup until the view applies the shared changes.
 
 ## Accessibility and product policy
 
@@ -109,6 +109,11 @@ Chromium's native composition path confirms that a second candidate replaces
 the first, a committed candidate can be undone and redone, and cancellation
 leaves the source unchanged. Chromium, Firefox, and WebKit also cover the
 composition event path. See [the browser test](../tests/browser/editor.spec.ts).
+
+A second journey uses two independent retained Yjs documents. One peer
+removes an earlier paragraph while the other is composing and scrolling.
+Both editors finish with the same document after commit, cancellation and
+author-local undo and redo.
 
 The height index begins with an estimate and converges as blocks are measured.
 Choose an estimate near the product's usual block height to reduce scrollbar

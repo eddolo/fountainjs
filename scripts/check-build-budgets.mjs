@@ -737,7 +737,8 @@ const limits = Object.freeze({
   // Editable Word theme text colors bring aggregate ESM to 2,012,664 bytes.
   // Themed paragraph and cell shading brings aggregate ESM to 2,013,096 bytes.
   // In-place virtual window updates bring aggregate ESM to 2,013,360 bytes.
-  'all ESM runtime code': 1966.25 * kibibyte,
+  // Shared composition snapshots bring aggregate ESM to 2,013,668 bytes.
+  'all ESM runtime code': 1966.5 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -965,7 +966,8 @@ const limits = Object.freeze({
   // Editable Word theme text colors bring aggregate CommonJS to 1,766,737 bytes.
   // Themed paragraph and cell shading brings aggregate CommonJS to 1,767,136 bytes.
   // In-place virtual window updates bring aggregate CommonJS to 1,767,348 bytes.
-  'all CommonJS runtime code': 1726 * kibibyte,
+  // Shared composition snapshots bring aggregate CommonJS to 1,767,589 bytes.
+  'all CommonJS runtime code': 1726.25 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

@@ -344,6 +344,12 @@ two-editor demo has a regression for a peer undo that changes the same heading
 while a Japanese candidate is active.
 [Browser reproduction](../tests/browser/collaboration-demo.spec.ts).
 
+In a virtualized editor, scrolling can reveal more of the last rendered
+document during that wait. Newly revealed rows use inert markup while the
+browser owns the old candidate. After commit or cancellation, the view
+reconciles the shared changes and mounts live controls at their current
+positions. [Virtualization evidence](VIRTUALIZATION.md#scope-and-limits).
+
 If a peer removes the selected paragraph and its retained endpoints disappear,
 the adapter collapses the selection at the mapped deletion point. At a block
 boundary, typing or committing a composition starts a new paragraph there.
