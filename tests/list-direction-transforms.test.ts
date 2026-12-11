@@ -42,6 +42,20 @@ describe('platform-neutral direction through list transformations', () => {
     expect(editor.state.doc.child(2)).toBe(independent);
   });
 
+  it('retains an independently directed nested list when unwrapping its automatic parent', () => {
+    const nested = list([item([p('Nested')])], { dir: 'ltr', nodeId: 'nested', start: 3 });
+    const editor = make([list([item([p('שלום'), nested])], { dir: 'auto' })], [0, 0, 0, 0]);
+    try {
+      const before = editor.state.doc, originalChild = before.child(0).child(0).child(1);
+      expect(outdentListItem(editor)).toBe(true);
+      const scope = editor.state.doc.child(0);
+      expect(scope.type.name).toBe('direction_scope');
+      expect(scope.child(1)).toBe(originalChild);
+      expect(undo(editor)).toBe(true);
+      expect(editor.state.doc.eq(before)).toBe(true);
+    } finally { editor.destroy(); }
+  });
+
   it.each([false, true])('retains source direction when indenting under an opposite parent (existing nested list: %s)', existing => {
     const parent = item([p('Parent'), ...(existing ? [list([item([p('Existing')])], { dir: 'ltr' })] : [])], { dir: 'ltr' });
     const editor = make([list([parent, item([p('Moved')])], { dir: 'rtl' })], [0, 1, 0, 0]);

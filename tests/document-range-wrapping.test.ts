@@ -1,10 +1,40 @@
 import { expect, it } from 'vitest';
 import { AllSelection, CellSelection, NodeSelection, Plugin, RangeSelection, Selection, StarterKit,
   canUndo, createEditor, createHistoryPlugin, redo, textPointToPosition, toggleList, toggleQuote, undo, type NodeJSON } from '../src';
+import { containedTextDirection } from '../src/core/first-strong-direction';
 
 const p = (text: string, id = text): NodeJSON => ({ type: 'paragraph', attrs: { nodeId: id, audit: { owner: 'Ada' } }, content: [{ type: 'text', text }] });
 const image: NodeJSON = { type: 'image_super', attrs: { src: '/figure.png', alt: 'Retained figure', nodeId: 'figure' } };
 const source: NodeJSON = { type: 'doc', attrs: { audit: 'root' }, content: [p('Before'), p('Left'), image, p('After')] };
+
+it.each(['quote', 'selection'] as const)('retains one live automatic direction after lifting a %s', scope => {
+  const editor = createEditor({ schema: StarterKit.schema, plugins: [createHistoryPlugin()], content: {
+    type: 'doc', content: [{ type: 'blockquote', attrs: { nodeId: 'q', dir: 'auto' },
+      content: [p('שלום'), p('Lift me'), p('End')] }, p('Outside')],
+  } });
+  try {
+    const before = editor.state.doc, selection = Selection.cursor([0, 1, 0], 2);
+    editor.dispatch(editor.createTransaction().setSelection(selection));
+    expect(toggleQuote(editor, scope)).toBe(true);
+    const context = editor.state.doc.child(0);
+    expect(context.type.name).toBe('direction_scope');
+    expect(context.attrs).toMatchObject({ nodeId: 'q', dir: 'auto' });
+    expect(context.content.map(node => node.type.name)).toEqual(scope === 'quote'
+      ? ['paragraph', 'paragraph', 'paragraph'] : ['blockquote', 'paragraph', 'blockquote']);
+    expect(context.child(1)).toBe(before.child(0).child(1));
+    expect(editor.state.selection.eq(selection)).toBe(true);
+    expect(containedTextDirection(context)).toBe('rtl');
+    const anchor = scope === 'quote' ? [0, 0, 0] : [0, 0, 0, 0];
+    editor.dispatch(editor.createTransaction().insertText(anchor, 0, 'English '));
+    expect(containedTextDirection(editor.state.doc.child(0))).toBe('ltr');
+    expect(undo(editor)).toBe(true);
+    expect(undo(editor)).toBe(true);
+    expect(editor.state.doc.eq(before)).toBe(true);
+    expect(editor.state.selection.eq(selection)).toBe(true);
+    expect(redo(editor)).toBe(true);
+    expect(editor.state.doc.child(0).eq(context)).toBe(true);
+  } finally { editor.destroy(); }
+});
 
 it('lifts selected quote children, retaining the surrounding wrappers and the directed selection through history', () => {
   const editor = createEditor({ schema: StarterKit.schema, plugins: [createHistoryPlugin()], content: {

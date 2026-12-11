@@ -76,6 +76,12 @@ with the custom callout or formatting intact. Chromium, Firefox, and WebKit
 verify reload, undo, redo, and rejection of an unsupported document version.
 [Starter verification](../examples/starters/README.md).
 
+Removing quote formatting now preserves a shared automatic reading direction.
+Lifting list items also keeps independently directed nested lists intact.
+The [Conversion Lab audit](../tests/manual/nested-direction-real.spec.ts)
+checks the toolbar, native typing, undo and redo, JSON, and exported HTML.
+[Direction model and format boundaries](HTML_CONTAINERS.md#format-only-list-and-quote-changes).
+
 ### Local development qualification — 2026-12-11
 
 The clean source commit `90965033020fc2459f7b3abc7a1b5387053c9236`

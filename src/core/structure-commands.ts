@@ -10,7 +10,7 @@ import { matchesContentExpression } from './schema/content-expression';
 import { getActiveTableCell } from './table-commands';
 import { TableMap } from './table-map';
 import { getNodeAtPath, getTextLeaves, replaceNodeAtPath, replaceNodeWithNodes } from './transaction/path';
-import { applySharedDirectionOwners, prepareSharedDirection, retainSharedDirection, sharedDirectionIdentity } from './shared-direction';
+import { applySharedDirectionOwners, directionFragmentAttributes, prepareSharedDirection, retainedDirectionScope, retainSharedDirection, sharedDirectionIdentity } from './shared-direction';
 import { isListLayout, type ListLayout } from './list-layout';
 
 function ancestorPath(editor: Editor, names: readonly string[]): number[] | null {
@@ -165,38 +165,10 @@ function dispatchListTransform(editor: Editor, transaction: ReturnType<Editor['c
   return editor.dispatch(transaction);
 }
 
-/** Keep an authored shared context, never a guessed computed direction.
- * A restricted host schema must explicitly support this neutral node.
- */
-function retainedDirectionScope(editor: Editor, source: Node, content: readonly Node[]): Node | null {
-  const type = editor.state.schema.nodes.direction_scope;
-  if (!type?.spec.attrs?.dir) return null;
-  try {
-    return type.create({ dir: source.attrs.dir,
-      ...(typeof source.attrs.directionGroup === 'string' ? { directionGroup: source.attrs.directionGroup } : {}),
-      ...(typeof source.attrs.nodeId === 'string' ? { nodeId: source.attrs.nodeId } : {}),
-    }, content);
-  } catch { return null; }
-}
-
-function scopeFragment(node: Node, source: Node): Node | null {
-  try {
-    const attrs: Attributes = { ...node.attrs, dir: undefined };
-    delete attrs.directionGroup;
-    // The retained context owns the original group's identity; new list
-    // fragments must not duplicate it before a stable-ID plugin repairs them.
-    if (source.attrs.nodeId !== undefined && attrs.nodeId === source.attrs.nodeId) delete attrs.nodeId;
-    return node.type.create(attrs, node.content, node.text, node.marks);
-  } catch { return null; }
-}
-
-function copyListSlice(list: Node, content: readonly Node[], offset = 0): Node {
-  return list.type.create(
-    list.type.name === 'ordered_list'
-      ? { ...list.attrs, start: Number(list.attrs.start ?? 1) + offset }
-      : list.attrs,
-    content,
-  );
+function copyListSlice(list: Node, content: readonly Node[], offset = 0, inDirectionScope = false): Node {
+  const attrs = inDirectionScope ? directionFragmentAttributes(list.attrs) : { ...list.attrs };
+  if (list.type.name === 'ordered_list') attrs.start = Number(list.attrs.start ?? 1) + offset;
+  return list.type.create(attrs, content);
 }
 
 function selectListRange(
@@ -525,7 +497,7 @@ export function outdentListItem(editor: Editor): boolean {
     for (const [index, item] of selected.entries()) {
       offsets.push(unwrapped.length);
       if (itemScopes[index]) {
-        const scope = retainedDirectionScope(editor, item, item.content);
+        const scope = retainedDirectionScope(item, item.content);
         if (!scope) return false;
         unwrapped.push(scope);
       } else {
@@ -540,16 +512,14 @@ export function outdentListItem(editor: Editor): boolean {
     let replacements: Node[];
     try {
       replacements = [
-        ...(before.length ? [copyListSlice(range.list, before)] : []),
+        ...(before.length ? [copyListSlice(range.list, before, 0, ownsAuto)] : []),
         ...unwrapped,
-        ...(after.length ? [copyListSlice(range.list, after, range.to + 1)] : []),
+        ...(after.length ? [copyListSlice(range.list, after, range.to + 1, ownsAuto)] : []),
       ];
     } catch { return false; }
     const blockIndex = range.listPath.at(-1) as number;
     if (ownsAuto) {
-      const fragments = replacements.map(node => node.type === range.list.type ? scopeFragment(node, range.list) : node);
-      if (fragments.some(node => !node)) return false;
-      const scope = retainedDirectionScope(editor, range.list, fragments as Node[]);
+      const scope = retainedDirectionScope(range.list, replacements);
       if (!scope) return false;
       replacements = [scope];
     }
@@ -690,9 +660,9 @@ export function toggleList(editor: Editor, kind: ListKind, conversionScope: 'ite
         ...(!sharedAuto && targetListType.spec.attrs?.directionGroup && range.list.attrs.directionGroup !== undefined ? { directionGroup: range.list.attrs.directionGroup } : {}),
       }, selected as Node[]);
       replacements = [
-        ...(before.length ? [copyListSlice(range.list, before)] : []),
+        ...(before.length ? [copyListSlice(range.list, before, 0, sharedAuto)] : []),
         converted,
-        ...(after.length ? [copyListSlice(range.list, after, lastItem + 1)] : []),
+        ...(after.length ? [copyListSlice(range.list, after, lastItem + 1, sharedAuto)] : []),
       ];
     } catch { return false; }
     let convertedPath = [
@@ -700,9 +670,7 @@ export function toggleList(editor: Editor, kind: ListKind, conversionScope: 'ite
       (range.listPath.at(-1) as number) + (before.length ? 1 : 0),
     ];
     if (sharedAuto) {
-      const fragments = replacements.map(node => scopeFragment(node, range.list));
-      if (fragments.some(node => !node)) return false;
-      const scope = retainedDirectionScope(editor, range.list, fragments as Node[]);
+      const scope = retainedDirectionScope(range.list, replacements);
       if (!scope) return false;
       replacements = [scope];
       convertedPath = [...range.listPath, before.length ? 1 : 0];

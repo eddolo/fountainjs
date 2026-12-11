@@ -8,6 +8,7 @@ const cases = [
   { name: 'nested-lift-fixed-control', source: nested('rtl'), action: 'Lift list item' },
   { name: 'indent-under-fixed-item', source: indent(true), action: 'Indent list item' },
   { name: 'indent-same-context-control', source: indent(false), action: 'Indent list item' },
+  { name: 'remove-auto-quote', source: '<blockquote dir="auto"><p>שלום anchor</p><p>English selected</p><p>English tail</p></blockquote><p>Outside</p>', action: 'Remove quote' },
 ] as const;
 
 const directions = (root: Locator) => root.locator('p').evaluateAll(elements => elements
@@ -55,6 +56,7 @@ for (const sample of cases) test(sample.name, async ({ page }, info) => {
     observations.originalJSON = originalJSON;
     await selected.click();
     await workspace.getByRole('button', { name: sample.action, exact: true }).click();
+    if (sample.action === 'Remove quote') await expect(editor.locator('blockquote')).toHaveCount(0);
     observations.transformed = await directions(editor);
     expect.soft(observations.transformed, 'shared direction must survive toolbar reparenting').toEqual(nativeBefore);
     await editor.screenshot({ path: info.outputPath('nested-toolbar-transformed.png') });

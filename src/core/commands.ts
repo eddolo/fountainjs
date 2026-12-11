@@ -16,6 +16,7 @@ import { TableMap } from './table-map';
 import { pasteTableCells } from './table-commands';
 import { createImageNode, getActiveImage, type ImageAttributes } from './image';
 import { outdentListItem } from './structure-commands';
+import { directionFragmentAttributes, retainedDirectionScope } from './shared-direction';
 import { mapMarkRangeSelection } from './transaction/mark-range-step';
 import { ReplaceRangeStep } from './transaction/replace-range-step';
 import { ReplaceNodeStep } from './transaction/replace-node-step';
@@ -1160,20 +1161,27 @@ export function toggleBlockWrapper(editor: Editor, typeName: string, liftScope: 
     const transaction = state.createTransaction();
     if (wrapperPath) {
       const wrapper = getNodeAtPath(state.doc, wrapperPath);
+      const preserveDirection = wrapper.type.spec.attrs?.dir && wrapper.attrs.dir === 'auto' && typeName !== 'direction_scope';
       let replacement = wrapper.content;
       if (liftScope === 'selection' && first.length > wrapperPath.length) {
         const from = first[wrapperPath.length]!;
         const to = paths.at(-1)![wrapperPath.length]! + 1;
         const before = wrapper.content.slice(0, from);
         const after = wrapper.content.slice(to);
-        const suffixAttrs = { ...wrapper.attrs };
+        const attrs = preserveDirection ? directionFragmentAttributes(wrapper.attrs) : wrapper.attrs;
+        const suffixAttrs = { ...attrs };
         // Keep the original identity on the first surviving wrapper.
         if (before.length) delete suffixAttrs.nodeId;
         replacement = [
-          ...(before.length ? [wrapper.type.create(wrapper.attrs, before, undefined, wrapper.marks)] : []),
+          ...(before.length ? [wrapper.type.create(attrs, before, undefined, wrapper.marks)] : []),
           ...wrapper.content.slice(from, to),
           ...(after.length ? [wrapper.type.create(suffixAttrs, after, undefined, wrapper.marks)] : []),
         ];
+      }
+      if (preserveDirection) {
+        const scope = retainedDirectionScope(wrapper, replacement);
+        if (!scope) return false;
+        replacement = [scope];
       }
       transaction.step(new RestructureChildrenStep(wrapperPath.slice(0, -1), wrapperPath.at(-1)!, [wrapper], replacement));
       if (state.selection instanceof NodeSelection && comparePaths(state.selection.nodePath, wrapperPath) === 0) {

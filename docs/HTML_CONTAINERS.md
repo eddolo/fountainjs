@@ -166,8 +166,8 @@ This does not resolve automatic direction in the headless core or preserve an
 unsupported wrapper after flattening. Without the extension, the server report
 identifies lost wrapper attributes/behavior; paragraphs are not assigned guessed
 automatic directions. Full document-shell/body direction, unsupported wrapper
-attributes and arbitrary CSS inheritance remain separate contracts. Removing a
-wrapper intentionally removes its shared direction too.
+attributes and arbitrary CSS inheritance remain separate contracts. Deliberate
+section unwrapping removes the section's properties.
 
 ### Inline direction isolation
 
@@ -232,7 +232,7 @@ full-editor or mobile conformance gate; no scope-retention implementation is
 introduced by this audit. Deliberate section unwrapping keeps its documented
 property-removal contract.
 
-### Format-only list splits
+### Format-only list and quote changes
 
 The default core schema now includes `direction_scope`, a neutral shared block
 rendered as `<div data-fountain-direction-scope="" dir="auto">`. Converting a
@@ -241,6 +241,11 @@ suffix inside **one** live automatic context. It does not assign `auto` to each
 fragment or snapshot RTL onto English children. An independently directed item
 keeps its own context when its item wrapper is removed. The document/transaction
 engine does not compute first-strong direction; browsers resolve it after edits.
+
+Removing quote formatting from an automatic-direction quote keeps the same
+live context and block identity in a neutral scope. Lifting only selected
+paragraphs leaves the surrounding quote fragments in that same scope. A nested
+list with its own direction keeps that direction when the outer list is lifted.
 
 Sibling paragraphs/headings can be converted to lists inside their existing
 parent, including this group, quotes and table cells. Selections, default

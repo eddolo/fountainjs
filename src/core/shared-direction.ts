@@ -27,6 +27,27 @@ export function sharedDirectionGroup(node: Node): string | null {
     && typeof group === 'string' && sharedDirectionGroupAttribute.validate(group) ? group : null;
 }
 
+/** Preserve an authored direction when an editing command removes its container. */
+export function retainedDirectionScope(source: Node, content: readonly Node[]): Node | null {
+  const type = source.type.schema.nodes.direction_scope;
+  if (!type?.spec.attrs?.dir) return null;
+  const { dir, directionGroup, nodeId } = source.attrs;
+  const attrs: Attributes = { dir };
+  if (typeof directionGroup === 'string') attrs.directionGroup = directionGroup;
+  if (typeof nodeId === 'string') attrs.nodeId = nodeId;
+  try {
+    return type.create(attrs, content);
+  } catch { return null; }
+}
+
+/** The neutral parent now owns direction and the original block identity. */
+export function directionFragmentAttributes(attrs: Attributes): Attributes {
+  const fragment: Attributes = { ...attrs, dir: undefined };
+  delete fragment.directionGroup;
+  delete fragment.nodeId;
+  return fragment;
+}
+
 const resolvedSharedDirections = createSharedDirectionIndex(sharedDirectionGroup);
 
 /** A derived snapshot projection, never serialized back into model attrs. */
