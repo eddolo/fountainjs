@@ -18,6 +18,7 @@ import { isPDFName, openPDFWorkspace, pdfFileLimit, pdfFileLimitMessage } from '
 import packageInfo from '../../../package.json';
 
 type Entry = { id: string; file: File; context: LabContext; pdf?: true; format?: LabFormat; result?: ReturnType<typeof importLab>; error?: string; sourceText?: string };
+type TableFormat = 'pipe' | 'auto';
 type RoundTripCheck = {
   format: LabExportFormat;
   revision: Node;
@@ -25,6 +26,7 @@ type RoundTripCheck = {
   commentRevision?: string;
   issues: LabIssue[];
   omitMarkdownCaretHosts: boolean;
+  tableFormat?: TableFormat;
   renderHTMLMath: boolean;
 } & (
   | { reopened: true; id: string; document: Node; equal: boolean; comments?: readonly CommentThread[] }
@@ -154,6 +156,7 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
   const reviewThreads = getCommentsState(editor)?.threads;
   const commentRevision = reviewThreads && JSON.stringify(reviewThreads.map(thread => [thread.id, thread.revision, thread.anchor.status, thread.anchor.from, thread.anchor.to]));
   const [format, setFormat] = useState<LabExportFormat>(entry.format!);
+  const [markdownTableFormat, setMarkdownTableFormat] = useState<TableFormat>('pipe');
   const [omitCaretHosts, setOmitCaretHosts] = useState(entry.format === 'markdown' && entry.context.options.commonMarkSourceReview);
   const [renderMath, setRenderMath] = useState(true);
   const [check, setCheck] = useState<RoundTripCheck>();
@@ -168,7 +171,8 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
   const markdownHTML = format === 'html' && entry.format === 'markdown';
   const omitMarkdownCaretHosts = markdownHTML && omitCaretHosts;
   const renderHTMLMath = format === 'html' && renderMath;
-  const stale = check && (check.revision !== state.doc || check.format !== format || check.omitMarkdownCaretHosts !== omitMarkdownCaretHosts || check.renderHTMLMath !== renderHTMLMath || check.commentRevision !== commentRevision);
+  const tableFormat = format === 'markdown' ? markdownTableFormat : undefined;
+  const stale = check && (check.revision !== state.doc || check.format !== format || check.omitMarkdownCaretHosts !== omitMarkdownCaretHosts || check.tableFormat !== tableFormat || check.renderHTMLMath !== renderHTMLMath || check.commentRevision !== commentRevision);
   const footnoteReport = inspectFootnotes(state.doc);
   const templateReport = inspectPageTemplates(state.doc);
   const pageSettings = readDocumentPageSettings(state.doc);
@@ -209,7 +213,7 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
     let output: ReturnType<typeof exportLab>;
     try {
       output = exportLab(state.doc, format, entry.result?.source, entry.context, {
-        omitMarkdownCaretHosts, renderHTMLMath, markdownBOM: entry.result?.markdownBOM, epubMetadata: entry.result?.epubMetadata, comments: reviewThreads,
+        omitMarkdownCaretHosts, tableFormat, renderHTMLMath, markdownBOM: entry.result?.markdownBOM, epubMetadata: entry.result?.epubMetadata, comments: reviewThreads,
       });
       if (format !== 'odt' && format !== 'docx' && reviewThreads?.length) output.issues.push({ code: 'review-comments-not-exported', message: 'Comments stay with this draft. Choose DOCX or ODT to write attached comments to the file.' });
       if (save) download(new Uint8Array(output.bytes), `${entry.file.name}.converted.${output.extension}`, output.mime);
@@ -219,7 +223,7 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
       setError(cause instanceof Error ? cause.message : String(cause));
       return;
     }
-    const checked = { format, revision: state.doc, bytes: output.bytes.byteLength, omitMarkdownCaretHosts, renderHTMLMath, commentRevision };
+    const checked = { format, revision: state.doc, bytes: output.bytes.byteLength, omitMarkdownCaretHosts, tableFormat, renderHTMLMath, commentRevision };
     const action = save ? 'Download requested.' : 'Export generated in memory.';
     try {
       const reopened = importLab(output.bytes, format, entry.context);
@@ -238,7 +242,7 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
       importedImages: { represented: images.length, embeddedRaster: images.filter(image => image.embedded).length },
       sourcePackage: packageParts ? { entries: packageParts.length, unrepresentedMedia, parts: includeContent ? packageParts : packageParts.map(({ path: _path, ...part }) => part) } : null,
       importIssues: labReportIssues(entry.result!.issues, includeContent), draftChanged: !sameLabDocument(entry.result!.document, state.doc),
-      roundTrip: check ? { format: check.format, renderHTMLMath: check.renderHTMLMath, stale: Boolean(stale), reopened: check.reopened, bytes: check.bytes,
+      roundTrip: check ? { format: check.format, tableFormat: check.tableFormat, renderHTMLMath: check.renderHTMLMath, stale: Boolean(stale), reopened: check.reopened, bytes: check.bytes,
         exactFountainJSONEquality: check.reopened ? check.equal : null,
         ...(!check.reopened && includeContent ? { reason: check.reason } : {}),
         ...(check.omitMarkdownCaretHosts ? { omitMarkdownCaretHosts: true } : {}), issues: labReportIssues(check.issues, includeContent) } : null,
@@ -313,6 +317,13 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
       onError={cause => setError(cause instanceof Error ? cause.message : String(cause))} />}
     {active && <ConversionPagePreview editor={editor} document={state.doc} surface={surface} />}
     <section className="lab-export"><h3>3. Export and reopen</h3><div className="lab-actions"><label>Export format<select value={format} onChange={event => setFormat(event.target.value as LabExportFormat)}>{formats.map(value => <option key={value} value={value}>{value.toUpperCase()}</option>)}</select></label><button onClick={() => convert(false)}>Check round trip</button><button className="lab-primary" onClick={() => convert(true)}>Download export</button></div><p>Compares the current draft with its generated export reimported through Fountain—not with Word or another independent renderer. JSON equality is stricter than visual similarity.</p>
+      {tableFormat && <>
+        <div className="lab-actions"><label>Markdown table export<select value={tableFormat} onChange={event => setMarkdownTableFormat(event.target.value as TableFormat)}>
+          <option value="pipe">Pipe tables</option>
+          <option value="auto">Automatic (pipe or HTML)</option>
+        </select></label></div>
+        {tableFormat === 'auto' && <p>Simple tables use pipes. Tables with features such as merged cells can use HTML. To reopen those tables in the lab, enable <strong>Preserve supported HTML structure</strong> before choosing the file.</p>}
+      </>}
       {format === 'html' && <label className="lab-checkbox"><input type="checkbox" checked={renderMath} onChange={event => setRenderMath(event.target.checked)} /> Render equations in the downloaded HTML (offline; original TeX is retained)</label>}
       {markdownHTML && <label className="lab-checkbox"><input type="checkbox" checked={omitCaretHosts} onChange={event => setOmitCaretHosts(event.target.checked)} /> Omit Markdown’s editor-only caret paragraphs in HTML</label>}
       {check && <div className="lab-check" aria-label="Round-trip result">

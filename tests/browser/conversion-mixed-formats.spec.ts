@@ -2,6 +2,53 @@ import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { chartAlt, makeEPUB } from '../fixtures/epub-fixture';
 
+test('exports rich table structure and ordinary pipe tables in the same Markdown download', async ({ page }, info) => {
+  const source = '<p>Release review</p>'
+    + '<table><tr><th scope="row">Reviewers</th><td>Ada and Grace</td></tr>'
+    + '<tr><td colspan="2"><p>Verify access.</p><p>Check permissions.</p></td></tr></table>'
+    + '<p>Totals</p><table><tr><th>Status</th><th>Count</th></tr><tr><td>Open</td><td>3</td></tr></table>';
+  await page.goto('/conversion-lab.html');
+  const files = page.getByLabel('Choose documents');
+  await page.getByRole('checkbox', { name: 'Preserve supported HTML structure', exact: true }).check();
+  await files.setInputFiles({ name: 'release-tables.html', mimeType: 'text/html', buffer: Buffer.from(source) });
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: release-tables.html', exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  const verifyComplexTable = async (view: typeof editor) => {
+    const table = view.locator('table').first();
+    await expect(view.locator('table')).toHaveCount(2);
+    await expect(table.locator('th')).toHaveAttribute('scope', 'row');
+    const merged = table.locator('td[colspan="2"]');
+    await expect(merged.locator('p')).toHaveText(['Verify access.', 'Check permissions.']);
+  };
+  await verifyComplexTable(editor);
+  await workspace.getByLabel('Export format').selectOption('markdown');
+  const tableFormat = workspace.getByLabel('Markdown table export');
+  await expect(tableFormat).toHaveValue('pipe');
+  await workspace.getByRole('button', { name: 'Check round trip', exact: true }).click();
+  const result = workspace.getByLabel('Round-trip result');
+  const preview = workspace.getByRole('textbox', { name: 'Reopened export preview', exact: true });
+  await expect(result).toContainText('The reopened Fountain document differs.');
+  await expect(preview.locator('td[colspan="2"]')).toHaveCount(0);
+  await tableFormat.selectOption('auto');
+  await expect(result).toContainText('Outdated check');
+
+  const pending = page.waitForEvent('download');
+  await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+  const output = info.outputPath('release-tables.md');
+  await (await pending).saveAs(output);
+  const markdown = await readFile(output, 'utf8');
+  expect(markdown.match(/<table\b/gu)).toHaveLength(1);
+  expect(markdown).toContain('| Status | Count |');
+  await verifyComplexTable(preview);
+  await expect(result).not.toContainText('Outdated check');
+  if (info.project.name === 'chromium') await preview.screenshot({ path: info.outputPath('automatic-markdown-preview.png') });
+
+  await files.setInputFiles(output);
+  const reopened = page.getByRole('region', { name: 'Conversion workspace: release-tables.md', exact: true })
+    .getByRole('textbox', { name: 'Imported document editor', exact: true });
+  await verifyComplexTable(reopened);
+});
+
 test('keeps GFM table rows separate from adjacent lists and code', async ({ page }, info) => {
   const source = ['Status | Count', '--- | ---', 'Open | 3', '--', '[guide]: /manual', '2. Review the totals', '',
     '| Setup |', '| --- |', '    run | verify', '', 'Wrap up.'].join('\r\n') + '\r\n';

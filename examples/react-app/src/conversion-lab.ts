@@ -2,7 +2,7 @@ import { exportBpmnSource } from 'fountainjs-editor/diagrams';
 import { BarChartExtension } from 'fountainjs-editor/charts';
 import type { CommentThread } from 'fountainjs-editor/comments';
 import katex from 'katex';
-import { HTMLAnchorExtension, HTMLCommentExtension, HTMLContainerExtension, HTMLFlowExtension, HTMLExporter, MarkdownExporter, MarkdownImporter, Schema, StarterKit, composeExtensions, createKaTeXRenderer, createMathExtension, type Node, type MarkdownSourceSnapshot } from 'fountainjs-editor';
+import { HTMLAnchorExtension, HTMLCommentExtension, HTMLContainerExtension, HTMLFlowExtension, HTMLExporter, MarkdownExporter, MarkdownImporter, Schema, StarterKit, composeExtensions, createKaTeXRenderer, createMathExtension, type Node, type MarkdownExportOptions, type MarkdownSourceSnapshot } from 'fountainjs-editor';
 import { PagesExtension } from 'fountainjs-editor/pages';
 import { ServerHTMLImporter } from 'fountainjs-editor/html/server';
 import { createHTMLSourceEmptyBodyExtension, createHTMLSourceEOFExtension, createInertHTMLAnchorExtension, createInertHTMLBlockExtension, createInertHTMLInlineExtension, createInertHTMLRawTextExtension } from 'fountainjs-editor/html/inert';
@@ -178,8 +178,8 @@ export function exportLab(
   format: LabExportFormat,
   source?: MarkdownSourceSnapshot,
   context: LabContext = defaultLabContext,
-  { omitMarkdownCaretHosts = false, markdownBOM = false, renderHTMLMath = true, epubMetadata, comments }:
-    { omitMarkdownCaretHosts?: boolean; markdownBOM?: boolean; renderHTMLMath?: boolean; epubMetadata?: EPUBExportOptions; comments?: readonly CommentThread[] } = {},
+  { omitMarkdownCaretHosts = false, markdownBOM = false, tableFormat, renderHTMLMath = true, epubMetadata, comments }:
+    { omitMarkdownCaretHosts?: boolean; markdownBOM?: boolean; tableFormat?: MarkdownExportOptions['tableFormat']; renderHTMLMath?: boolean; epubMetadata?: EPUBExportOptions; comments?: readonly CommentThread[] } = {},
 ): {
   bytes: Uint8Array; extension: string; mime: string; issues: LabIssue[];
 } {
@@ -225,7 +225,8 @@ export function exportLab(
     return { bytes: result.bytes, extension: 'docx', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', issues: [...chapterIssues, ...result.report.issues.map(issue => ({ code: issue.code, message: issue.message, path: issue.path, sourcePart: issue.sourcePart }))] };
   }
   if (format === 'markdown') {
-    const result = source ? MarkdownExporter.exportWithSource(document, source) : MarkdownExporter.exportWithReport(document);
+    const options = { tableFormat };
+    const result = source ? MarkdownExporter.exportWithSource(document, source, options) : MarkdownExporter.exportWithReport(document, options);
     const issues: LabIssue[] = [...chapterIssues, ...result.losses.map(loss => ({ code: loss.kind, type: loss.type, message: loss.detail, path: loss.path }))];
     if (context.options.commonMarkSourceReview && 'preservation' in result
       && (result.preservation === 'canonical' || result.preservation === 'frontmatter')) {

@@ -18,6 +18,21 @@ input limit. The result shows the exported byte count and why reopening failed.
 The diagnostic report records `reopened: false` and leaves equality undetermined.
 **Check round trip** runs the same check in memory without starting a download.
 
+### Markdown table export
+
+Choose **Markdown** as the export format, then **Automatic (pipe or HTML)**
+under **Markdown table export** to retain supported complex tables. A simple
+table can stay a pipe table while one with merged cells or multiple paragraphs
+per cell uses HTML in the same file. The default **Pipe tables** setting keeps
+the usual Markdown table syntax and reports table features it drops. This
+setting applies when Fountain writes Markdown. Verified original Markdown
+source still takes precedence.
+
+Readers need HTML table support for the complex tables. In Conversion Lab,
+enable **Preserve supported HTML structure** before opening a generated
+Markdown file. For the in-place round-trip check, enable that option before
+opening the original file so its workspace uses the same policy on reopen.
+
 ### PDFs
 
 Drop or select a PDF, then choose **Open in PDF Workspace (new tab)**. The
