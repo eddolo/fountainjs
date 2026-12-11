@@ -59,6 +59,8 @@ To change a web or email destination, place the caret in the existing link, choo
 
 An imported EPUB can link several contents entries to headings within the same reading file. Studio reads EPUB 3 navigation documents and older EPUB 2 NCX contents. Open **Imported contents** in the sidebar and select an entry to move the writing cursor to its bookmark. **Book preview** also displays the nested links. When a section falls between a linked contents heading and one of its subentries, Studio adds its link within that group in reading order. Preview and EPUB show imported labels as written. Word exports include the indented contents and use native links to the relevant headings.
 
+When a chapter move separates a subentry from its group, Studio moves that link to the nearest level that follows the reading order. Review the nesting change before downloading the EPUB or Word edition. The imported contents tree stays in the draft.
+
 Studio keeps each imported EPUB chapter's declared language and reading direction in the writing view, **Book preview**, saved `.fbook` projects, and EPUB export. A chapter can use a different language from the main publication. Explicit direction on a supported paragraph or other block still applies within that chapter.
 
 Use **Insert page break** to start the next block on a new page. **Page layout** shows the remaining blank area before the break. The writing view and scrolling **Book preview** show a labeled marker. Book preview also previews the linked contents and continuous reading flow. EPUB import keeps supported explicit page breaks editable, and EPUB, Word, and print exports carry those boundaries into the output. A reflowable EPUB’s page count depends on the reader’s screen and text settings.

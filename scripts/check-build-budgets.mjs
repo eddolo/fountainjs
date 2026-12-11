@@ -114,8 +114,9 @@ const limits = Object.freeze({
   // Scoped EPUB selectors measure 40,656 ESM / 36,715 CommonJS bytes.
   // Inherited paragraph spacing measures 40,856 ESM / 36,921 CommonJS bytes.
   // Native EPUB footnote import and export measure 45,970 ESM / 41,254 CommonJS bytes.
-  'dist/epub.js': 45.5 * kibibyte,
-  'dist/epub.cjs': 41 * kibibyte,
+  // Chapter-order contents repair measures 47,364 ESM / 42,523 CommonJS bytes.
+  'dist/epub.js': 46.3125 * kibibyte,
+  'dist/epub.cjs': 41.5625 * kibibyte,
   // Formatted Writer annotations measure 61,830 ESM and 56,840 CommonJS bytes.
   // Writer-compatible citation fields measure 62,310 / 57,132 bytes.
   // Native list-item and table-cell revisions measure 63,123 / 57,664 bytes.
@@ -749,7 +750,8 @@ const limits = Object.freeze({
   // Incremental receipt of a peer's first style measures 2,017,367 aggregate ESM bytes.
   // Direct reads of compact retained text bring aggregate ESM to 2,018,449 bytes.
   // Single-pass checkpoint field validation brings aggregate ESM to 2,018,542 bytes.
-  'all ESM runtime code': 1971.25 * kibibyte,
+  // Chapter-order contents repair brings aggregate ESM to 2,019,341 bytes.
+  'all ESM runtime code': 1972.0625 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -986,7 +988,8 @@ const limits = Object.freeze({
   // Incremental receipt of a peer's first style measures 1,770,729 aggregate CommonJS bytes.
   // Direct reads of compact retained text bring aggregate CommonJS to 1,771,638 bytes.
   // Single-pass checkpoint field validation brings aggregate CommonJS to 1,771,666 bytes.
-  'all CommonJS runtime code': 1730.1875 * kibibyte,
+  // Chapter-order contents repair brings aggregate CommonJS to 1,772,365 bytes.
+  'all CommonJS runtime code': 1730.875 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

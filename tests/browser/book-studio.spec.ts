@@ -793,6 +793,43 @@ test('inserts a new section into its reading position within an imported EPUB co
   await check();
 });
 
+test('keeps imported contents links in spine order when a nested chapter moves before its parent', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const source = makeEPUB({ layout: '<dc:creator>Field team</dc:creator>', extraMarkup: '<h2 id="survey">Survey details</h2>',
+    contents: `<nav epub:type="toc"><h1>Contents</h1><ol><li><a href="Text/observations.xhtml">Observations</a>
+      <ol><li><a href="Text/observations.xhtml#survey">Survey details</a></li>
+        <li><a href="Text/method.xhtml#procedure">Field procedure</a></li></ol></li></ol></nav>` });
+  await chooseEPUB(page, 'nested-chapters.epub', source);
+  await page.getByRole('navigation', { name: 'Manuscript sections' }).getByRole('button', { name: 'Method', exact: true }).click();
+  await page.getByRole('button', { name: 'Move up', exact: true }).click();
+
+  const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  const contents = preview.getByRole('navigation', { name: 'Contents' });
+  const checkOrder = async () => {
+    await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+    await expect(contents.getByRole('link')).toHaveText(['Field procedure', 'Observations', 'Survey details']);
+    await expect(contents.locator('ol ol a')).toHaveText('Survey details');
+    await contents.getByRole('link', { name: 'Field procedure', exact: true }).click();
+    await expect(preview.getByRole('heading', { name: 'Sampling method', exact: true })).toBeInViewport();
+  };
+  await checkOrder();
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  const review = page.getByRole('status').filter({ hasText: 'Review these export changes' });
+  await expect(review).toContainText('Some nested contents entries moved to a higher level to follow the reading order.');
+  const download = page.waitForEvent('download');
+  await review.getByRole('button', { name: 'Download with these changes' }).click();
+  const path = info.outputPath('reordered-chapters.epub');
+  await (await download).saveAs(path);
+  const bytes = await readFile(path);
+  const nav = strFromU8(unzipSync(bytes)['EPUB/nav.xhtml']!);
+  expect([...nav.matchAll(/href="chapter-(\d+)\.xhtml#[^"]+">([^<]+)/gu)].map(match => match.slice(1))).toEqual([
+    ['2', 'Field procedure'], ['3', 'Observations'], ['3', 'Survey details'],
+  ]);
+  await chooseEPUB(page, 'reordered-chapters.epub', bytes);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Creek discharge field report', exact: true })).toHaveCount(2);
+  await checkOrder();
+});
+
 test('edits spacing on selected passages and keeps it in the original EPUB', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const source = makeEPUB({ extraMarkup: '<p>First quote.</p><p>—</p><p>Second quote.</p><p>—</p><p>Third quote.</p>' });

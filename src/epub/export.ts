@@ -10,6 +10,7 @@ import { rasterType } from '../core/raster-type';
 import { writeMathML } from '../mathml/presentation';
 import { chapterAttribute, chapterNode } from './chapter';
 import { readEPUBContents, writeEPUBContents } from './contents';
+import { contentsHierarchyMessage } from './contents-order';
 import { epubFootnoteReturns, epubNoteReference, epubNoteTarget } from './footnotes';
 import { CONTAINER, DC, MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MIME, OPF } from './profile';
 
@@ -333,7 +334,8 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
   const authoredLinks = authored && writeEPUBContents(authored, id => {
     const file = ids.get(id);
     return file ? { href: `${file}#${id}`, order: order.get(file)! } : undefined;
-  }, () => report('epub-contents-target-omitted', 'A contents destination was unavailable. The EPUB lists its remaining linked entries.'));
+  }, () => report('epub-contents-target-omitted', 'A contents destination was unavailable. The EPUB lists its remaining linked entries.'),
+  () => report('epub-contents-reordered', contentsHierarchyMessage));
   if (Object.hasOwn(document.attrs, 'epubContents') && !authoredLinks) {
     report('epub-contents-generated', 'The authored contents had no usable links. Headings were used to generate a contents list.');
   }

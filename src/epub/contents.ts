@@ -3,6 +3,7 @@ import type { Node } from '../core/schema';
 import { xmlEscape } from '../docx/opc';
 import { expandedXMLName } from '../docx/xml-names';
 import type { XMLElement } from '../docx/xml-types';
+import { orderContentsByChapter } from './contents-order';
 import { MAX_ARCHIVE_ENTRIES } from './profile';
 
 export interface EPUBContentsEntry {
@@ -176,20 +177,25 @@ export function writeEPUBContents(
   contents: EPUBContents,
   destination: (id: string) => { href: string; order: number } | undefined,
   omitted: () => void,
+  hierarchyChanged?: () => void,
 ): string {
-  const render = (entries: readonly EPUBContentsEntry[]): { markup: string; order: number }[] => {
-    const result: { markup: string; order: number }[] = [];
-    for (const entry of entries) {
-      const target = entry.target ? destination(entry.target) : undefined;
-      const nested = render(entry.children);
-      if (!target && (entry.target || !nested.length)) omitted();
-      if (!target && !nested.length) continue;
-      const text = xmlEscape(entry.label);
-      const label = target ? `<a href="${xmlEscape(target.href)}">${text}</a>` : `<span>${text}</span>`;
-      result.push({ order: target?.order ?? nested[0]!.order,
-        markup: `<li>${label}${nested.length ? `<ol>${nested.map(item => item.markup).join('')}</ol>` : ''}</li>` });
-    }
-    return result.sort((a, b) => a.order - b.order);
-  };
-  return render(contents.entries).map(item => item.markup).join('');
+  interface ResolvedEntry {
+    label: string;
+    target?: ReturnType<typeof destination>;
+    children: ResolvedEntry[];
+  }
+  const resolve = (entries: readonly EPUBContentsEntry[]): ResolvedEntry[] => entries.flatMap(entry => {
+    const target = entry.target ? destination(entry.target) : undefined;
+    const children = resolve(entry.children);
+    if (!target && (entry.target || !children.length)) omitted();
+    return target || children.length ? [{ label: entry.label, target, children }] : [];
+  });
+  const ordered = orderContentsByChapter(resolve(contents.entries), entry => entry.target?.order);
+  if (ordered.hierarchyChanged) hierarchyChanged?.();
+  const render = (entries: readonly ResolvedEntry[]): string => entries.map(entry => {
+    const text = xmlEscape(entry.label);
+    const label = entry.target ? `<a href="${xmlEscape(entry.target.href)}">${text}</a>` : `<span>${text}</span>`;
+    return `<li>${label}${entry.children.length ? `<ol>${render(entry.children)}</ol>` : ''}</li>`;
+  }).join('');
+  return render(ordered.entries);
 }

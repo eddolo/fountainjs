@@ -1,6 +1,7 @@
 import { HTMLExporter, Schema, composeExtensions } from 'fountainjs-editor';
 import type { NodeJSON, ParagraphLayout } from 'fountainjs-editor';
 import { rasterDimensions } from '../../../../src/core/raster-dimensions';
+import { contentsHierarchyMessage } from '../../../../src/epub/contents-order';
 import { bookContents, type BookContentsEntry } from './book-contents';
 import { distinctPublicationFootnotes, isFootnoteDefinition } from './publication-footnotes';
 import { isRunningTemplate, publicationTemplates } from './page-numbering';
@@ -42,8 +43,7 @@ function anchorFirstParagraph(node: NodeJSON | undefined, anchor: NodeJSON): Nod
   if (anchored) return { ...node, content: [anchored, ...rest] };
 }
 
-function wordContents(book: Book, chapters: ReturnType<typeof parts>) {
-  const authored = bookContents(book);
+function wordContents(book: Book, chapters: ReturnType<typeof parts>, authored: ReturnType<typeof bookContents>) {
   const used = new Set<string>();
   const visit = (node: NodeJSON) => {
     if (node.type === 'html_anchor') used.add(String(node.attrs?.id || node.attrs?.name || ''));
@@ -86,13 +86,13 @@ function wordContents(book: Book, chapters: ReturnType<typeof parts>) {
   return { title: 'Contents', content: [textBlock('heading', authored?.title ?? 'Contents'), ...entries] };
 }
 
-function pagedParts(book: Book, outline = parts(book)) {
+function pagedParts(book: Book, outline = parts(book), authored = bookContents(book)) {
   const templates = publicationTemplates(outline.flatMap(part => part.content.filter(isRunningTemplate)), book.pageNumbering);
   const footnotes = outline.flatMap(part => part.content.filter(isFootnoteDefinition));
   const [title, ...chapters] = outline.map(part => ({
     ...part, content: part.content.filter(node => !isRunningTemplate(node) && !isFootnoteDefinition(node)),
   }));
-  const contents = wordContents(book, chapters);
+  const contents = wordContents(book, chapters, authored);
   const image = book.printScope === 'interior' ? undefined : separateCover(book);
   const cover = image ? {
     title: 'Cover', content: [{ type: 'image_super', attrs: { src: image, alt: book.title + ' cover' } }],
@@ -141,8 +141,8 @@ function fitWordOpeningImage(node: NodeJSON, maxWidth: number, maxHeight: number
   return { ...node, attrs: { ...node.attrs, width: pixels(width), height: pixels(height) } };
 }
 
-function wordDocument(book: Book, outline: ReturnType<typeof parts>) {
-  const { title, cover, sections, stories } = pagedParts(book, outline);
+function wordDocument(book: Book, outline: ReturnType<typeof parts>, authored: ReturnType<typeof bookContents>) {
+  const { title, cover, sections, stories } = pagedParts(book, outline, authored);
   const originalTitle = originalTitlePage(book);
   const paper = bookPrintSetup(book).word;
   const bodyWidth = (paper.width - paper.marginLeft - paper.marginRight) * 96 / 72;
@@ -307,11 +307,13 @@ export function previewHTML(book: Book) {
 export async function publication(book: Book, kind: 'epub' | 'docx') {
   validatePublication(book);
   const sections = parts(book);
+  const authored = bookContents(book);
+  const hierarchyIssues = authored?.hierarchyChanged ? [contentsHierarchyMessage] : [];
   const original = originalTitlePage(book);
   const generatedTitleCount = original ? 0 : 1;
   if (kind === 'docx') {
     const { exportDOCX } = await import('fountainjs-editor/docx');
-    const result = exportDOCX(wordDocument(book, sections), {
+    const result = exportDOCX(wordDocument(book, sections, authored), {
       title: book.title,
       creator: book.author,
       description: book.description,
@@ -320,16 +322,15 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
       blob: new Blob([Uint8Array.from(result.bytes)], {
         type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       }),
-      warnings: result.report.issues
+      warnings: [...hierarchyIssues, ...result.report.issues
         .filter((issue) => issue.code !== 'page-settings-defaulted')
-        .map((issue) => issue.message),
+        .map((issue) => issue.message)],
     };
   }
   const { EPUBChapterExtension, exportEPUB } = await import('fountainjs-editor/epub');
   const { strFromU8, strToU8, unzipSync, zipSync } = await import('fflate');
   const kit = composeExtensions([...bookExtensions, EPUBChapterExtension]);
   const bookSchema = new Schema(kit.schema);
-  const authored = bookContents(book);
   const doc = bookSchema.nodeFromJSON({
     type: 'doc',
     ...(authored && { attrs: { epubContents: { title: authored.title, entries: authored.entries } } }),
@@ -429,8 +430,8 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
   const bytes = zipSync({ mimetype: [mimetype, { level: 0 }], ...entries }, { level: 6 });
   return {
     blob: new Blob([Uint8Array.from(bytes)], { type: 'application/epub+zip' }),
-    warnings: result.issues
+    warnings: [...hierarchyIssues, ...result.issues
       .filter((issue) => issue.code !== 'epub-reflowable-export')
-      .map((issue) => issue.message),
+      .map((issue) => issue.message)],
   };
 }

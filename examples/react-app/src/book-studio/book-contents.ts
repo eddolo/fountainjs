@@ -1,5 +1,6 @@
 import type { NodeJSON } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
+import { orderContentsByChapter } from '../../../../src/epub/contents-order';
 import { inReadingOrder, type Book } from './project';
 
 export interface BookContentsEntry extends EPUBContentsEntry {
@@ -26,8 +27,9 @@ export function bookContents(book: Book) {
     if (section === undefined) return children.length ? [{ label: entry.label, children }] : [];
     covered.add(section);
     return [{ label: entry.label, target: entry.target, children }];
-  }).sort((a, b) => indexOf(a) - indexOf(b));
-  const entries = resolve(book.contents.entries);
+  });
+  const { entries, hierarchyChanged } = orderContentsByChapter(resolve(book.contents.entries),
+    entry => entry.target === undefined ? undefined : bookmarks.get(entry.target));
   if (!entries.length) return;
   const lastSection = (entry: BookContentsEntry): number =>
     entry.children.reduce((last, child) => Math.max(last, lastSection(child)), indexOf(entry));
@@ -51,5 +53,5 @@ export function bookContents(book: Book) {
     result.push(...before(end));
     return result;
   };
-  return { title: book.contents.title, entries, indexOf, completeEntries: fill(entries, Infinity) };
+  return { title: book.contents.title, entries, indexOf, hierarchyChanged, completeEntries: fill(entries, Infinity) };
 }

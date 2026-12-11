@@ -557,6 +557,30 @@ describe('EPUB internal navigation with the optional HTML anchor schema', () => 
     expect(readEPUBContents(importEPUB(exported.bytes, context.schema).document)?.entries).toHaveLength(1);
   });
 
+  it('keeps an authored group and promotes only links split from it by chapter reordering', () => {
+    const link = (label: string, id: number) => ({ label, target: `epub-bookmark-${id}`, children: [] });
+    const chapter = (label: string, id: number) => ({ type: 'epub_chapter', attrs: { title: label }, content: [
+      { type: 'heading', attrs: { level: 1 }, content: [
+        { type: 'html_anchor', attrs: { id: `epub-bookmark-${id}` } }, { type: 'text', text: label },
+      ] },
+    ] });
+    const group = { label: 'Core material', children: [link('Observations', 1), link('Method', 2)] };
+    const contents = { title: 'Contents', entries: [group, link('Appendix', 3)] };
+    const document = context.schema.nodeFromJSON({ type: 'doc', attrs: { epubContents: contents }, content: [
+      chapter('Observations', 1), chapter('Method', 2), chapter('Appendix', 3),
+    ] });
+    expect(exportEPUB(document).issues.map(issue => issue.code)).not.toContain('epub-contents-reordered');
+    const reordered = document.copy([document.child(0), document.child(2), document.child(1)]);
+    const result = exportEPUB(reordered);
+    expect(result.issues.filter(issue => issue.code === 'epub-contents-reordered')).toHaveLength(1);
+    const nav = strFromU8(unzipSync(result.bytes)['EPUB/nav.xhtml']!);
+    expect(nav).toContain('<li><span>Core material</span><ol><li><a href="chapter-1.xhtml#epub-bookmark-1">Observations</a></li></ol></li>');
+    expect([...nav.matchAll(/href="chapter-(\d+)\.xhtml#[^"]+">([^<]+)/gu)].map(match => match.slice(1))).toEqual([
+      ['1', 'Observations'], ['2', 'Appendix'], ['3', 'Method'],
+    ]);
+    expect(readEPUBContents(reordered)).toEqual(contents);
+  });
+
   it('uses generated headings when the source contents exceeds the entry budget', () => {
     const source = makeEPUB({ contents: '<nav epub:type="toc"><ol>' + '<li><a href="Text/observations.xhtml">Extra</a></li>'.repeat(1201) + '</ol></nav>' });
     const imported = importEPUB(source, context.schema);

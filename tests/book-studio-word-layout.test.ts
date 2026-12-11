@@ -25,7 +25,7 @@ it.each<[BookPaper | undefined, number, number]>([
   });
 });
 
-it('keeps a new section in reading order inside the Word contents group', async () => {
+it('keeps Word contents in reading order when a section is added or moved out of its group', async () => {
   const source = makeEPUB({ layout: '<dc:creator>Field team</dc:creator>', contents: `<nav epub:type="toc"><h1>Contents</h1><ol>
     <li><a href="Text/observations.xhtml">Field observations</a><ol>
       <li><a href="Text/method.xhtml#procedure">Field procedure</a></li>
@@ -45,6 +45,15 @@ it('keeps a new section in reading order inside the Word contents group', async 
     ?.content.find(node => node.type.name === 'html_anchor');
   expect(bookmark?.attrs.id).toBeTruthy();
   expect(link?.marks.find(mark => mark.type.name === 'link')?.attrs.href).toBe('#' + bookmark?.attrs.id);
+
+  book.sections.reverse();
+  const reordered = await publication(book, 'docx');
+  expect(reordered.warnings).toEqual(expect.arrayContaining([expect.stringContaining('Some nested contents entries moved to a higher level')]));
+  const reloaded = importDOCX(await reordered.blob.arrayBuffer(), schema).document;
+  const contents = reloaded.content.findIndex(node => node.type.name === 'heading' && node.textContent === 'Contents');
+  const entries = reloaded.content.slice(contents + 1, contents + 4);
+  expect(entries.map(node => node.textContent)).toEqual(['Field procedure', 'Interlude', 'Field observations']);
+  expect(entries.map(node => (node.attrs.layout as { indentStart?: number } | undefined)?.indentStart ?? 0)).toEqual([0, 0, 0]);
 });
 
 it('validates custom project paper in the preview and Word units', () => {
