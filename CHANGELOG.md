@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Export selected whiteboard objects as SVG or PNG with their internal connectors and bounds.
 - Allow hosts to include an authorized document frame preview in whiteboard SVG and PNG exports. The launch board shows its saved checklist and table.
 - Preserve unchanged blocks when receiving shared widget values, so pending image replacements stay attached through offline edits.
 - Preserve tab-aligned Writer lists with nested indents and supported Roman, alphabetic, decimal, or bullet markers.

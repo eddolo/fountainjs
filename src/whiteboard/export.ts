@@ -196,7 +196,7 @@ function outline(parent: SVGElement, shape: WhiteboardShape, radius: number, att
   return svgElement(parent, 'rect', { x: shape.x, y: shape.y, width: shape.width, height: shape.height, rx: radius, ...attrs });
 }
 
-/** Capture the whole committed board in board coordinates, independent of the camera. */
+/** Capture committed objects in board coordinates, independent of the camera. */
 export function makeWhiteboardSnapshot(stage: HTMLElement, shapes: ReadonlyMap<string, WhiteboardShape>,
   connectors: readonly WhiteboardConnector[], strokes: ReadonlyMap<string, WhiteboardStroke>,
   buttons: ReadonlyMap<string, HTMLButtonElement>, title: string,
@@ -238,8 +238,8 @@ export function makeWhiteboardSnapshot(stage: HTMLElement, shapes: ReadonlyMap<s
   layer.className = 'fountain-board__canvas';
   measurement.append(layer);
   const clones = new Map<string, HTMLButtonElement>();
-  for (const [id, button] of buttons) {
-    const clone = button.cloneNode(shapes.get(id)?.kind !== 'image') as HTMLButtonElement;
+  for (const [id, shape] of shapes) {
+    const clone = buttons.get(id)!.cloneNode(shape.kind !== 'image') as HTMLButtonElement;
     clone.removeAttribute('aria-pressed');
     clone.removeAttribute('data-rendered-custom');
     clone.style.translate = 'none';
@@ -250,9 +250,10 @@ export function makeWhiteboardSnapshot(stage: HTMLElement, shapes: ReadonlyMap<s
   try {
     const context = document.createElement('canvas').getContext('2d');
     const artworkBudget = { bytes: 2 * 1024 * 1024, pixels: 24_000_000 };
-    for (const [index, shape] of Array.from(shapes.values()).entries()) {
+    let index = 0;
+    for (const shape of shapes.values()) {
       const group = svgElement(svg, 'g', { 'data-board-id': shape.id, 'data-kind': shape.kind });
-      const clipId = `card-clip-${index}`;
+      const clipId = `card-clip-${index++}`;
       const clip = svgElement(defs, 'clipPath', { id: clipId });
       if (shape.kind === 'custom' || shape.kind === 'document-frame') {
         const art = drawWhiteboardArtwork(document, shape, renderArtwork, artworkBudget);

@@ -106,6 +106,12 @@
         <section class="board-files">
           <h2>Board file</h2>
           <button type="button" id="download">Download board</button>
+          <label>Image export scope
+            <select id="image-export-scope">
+              <option value="board">Whole board</option>
+              <option value="selection">Selected objects</option>
+            </select>
+          </label>
           <div class="board-downloads" role="group" aria-label="Download image">
             <button type="button" id="export-svg">Download SVG</button>
             <button type="button" id="export-png">Download PNG</button>

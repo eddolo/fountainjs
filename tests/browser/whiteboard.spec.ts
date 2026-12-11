@@ -927,6 +927,67 @@ test('exports the committed board as a full SVG and a matching PNG beyond the vi
   expect(checked.inkColor).toEqual([99, 66, 207, 255]);
 });
 
+test('exports selected cards and ink with only their internal connectors', async ({ page }, info) => {
+  await page.goto('/whiteboard.html');
+  const stage = page.getByRole('region', { name: 'Launch plan canvas' });
+  const scope = page.getByLabel('Image export scope');
+  await scope.selectOption('selection');
+  await page.getByRole('button', { name: 'Download SVG', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Select an object to export.');
+
+  const content = [
+    { type: 'board_card', attrs: { id: 'start', kind: 'note', x: 40, y: 50, width: 120, height: 100, text: 'Field notes', color: 'sun' } },
+    { type: 'board_card', attrs: { id: 'end', kind: 'rectangle', x: 230, y: 80, width: 140, height: 100, text: 'Review', color: 'mint' } },
+    { type: 'board_card', attrs: { id: 'outside', kind: 'note', x: 1000, y: 400, width: 120, height: 100, text: 'Other work', color: 'lilac' } },
+    { type: 'board_stroke', attrs: { id: 'underline', points: [[55, 133], [135, 133]], width: 4, color: 'teal' } },
+    { type: 'board_stroke', attrs: { id: 'outside-ink', points: [[1000, 390]], width: 4, color: 'ember' } },
+    { type: 'board_connector', attrs: { id: 'inside-link', from: 'start', to: 'end' } },
+    { type: 'board_connector', attrs: { id: 'outside-link', from: 'end', to: 'outside' } },
+  ];
+  await page.getByLabel('Open a Fountain board').setInputFiles({
+    name: 'field-board.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ type: 'whiteboard', attrs: { version: 2 }, content })),
+  });
+  await expect(page.getByRole('status')).toHaveText('Board opened.');
+  await page.getByRole('checkbox', { name: 'Read-only view' }).check();
+  await page.getByRole('button', { name: 'Stroke 1 · teal, 4 px', exact: true }).click();
+  const notes = stage.getByRole('button', { name: 'Field notes' });
+  const review = stage.getByRole('button', { name: 'Review', exact: true });
+  await notes.press('Shift+Enter');
+  await review.press('Shift+Enter');
+  await expect(notes).toHaveAttribute('aria-pressed', 'true');
+  await expect(review).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Zoom out' }).click();
+  const canvas = stage.locator('.fountain-board__canvas');
+  const camera = await canvas.evaluate(node => node.style.transform);
+
+  async function download(format: 'SVG' | 'PNG') {
+    const pending = page.waitForEvent('download');
+    await page.getByRole('button', { name: `Download ${format}`, exact: true }).click();
+    await expect(page.getByRole('status')).toHaveText(`Selection exported as ${format}.`);
+    const file = await pending;
+    const filename = `launch-plan-selection.${format.toLowerCase()}`;
+    expect(file.suggestedFilename()).toBe(filename);
+    const path = info.outputPath(filename);
+    await file.saveAs(path);
+    return readFile(path);
+  }
+  const svg = (await download('SVG')).toString('utf8'), png = await download('PNG');
+  const report = await page.evaluate(source => {
+    const svg = new DOMParser().parseFromString(source, 'image/svg+xml').documentElement;
+    const ids = (name: string) => [...svg.querySelectorAll(`[${name}]`)].map(node => node.getAttribute(name));
+    return { viewBox: svg.getAttribute('viewBox'), title: svg.querySelector('title')?.textContent,
+      cards: ids('data-board-id'), ink: ids('data-board-stroke'), links: ids('data-board-connector') };
+  }, svg);
+  expect(report).toEqual({ viewBox: '16 26 378 178', title: 'Launch planning selection',
+    cards: ['start', 'end'], ink: ['underline'], links: ['inside-link'] });
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([756, 356]);
+  await expect.poll(() => canvas.evaluate(node => node.style.transform)).toBe(camera);
+  await expect(stage.getByRole('button', { name: 'Other work' })).not.toHaveAttribute('aria-pressed', 'true');
+  await expect(notes).toHaveAttribute('aria-pressed', 'true');
+  await expect(review).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('keeps distant objects in the export and bounds raster memory', async ({ page }, info) => {
   await page.goto('/whiteboard.html');
   const content = [

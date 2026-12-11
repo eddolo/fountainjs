@@ -15,7 +15,12 @@ const MIN_ZOOM = 0.001;
 const DOCUMENT_MARGIN = 20;
 const MAX_DOCUMENT_HEIGHT = 2000;
 
+function focusWithoutScroll(element?: HTMLElement) {
+  element?.focus({ preventScroll: true });
+}
+
 export type WhiteboardTool = 'select' | 'pen' | 'eraser';
+export type WhiteboardExportScope = 'board' | 'selection';
 
 export interface WhiteboardDocumentView {
   focus(): void;
@@ -97,6 +102,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   };
   createStrokeId?: () => string;
 } = {}) {
+  const { clipboard } = options;
   const document = stage.ownerDocument;
   const Controller = document.defaultView?.AbortController ?? AbortController;
   const events = new Controller();
@@ -153,7 +159,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
     try { opened.view.destroy(); }
     finally {
       opened.host.remove();
-      if (restoreFocus) (button ?? stage).focus({ preventScroll: true });
+      if (restoreFocus) focusWithoutScroll(button ?? stage);
     }
   }
 
@@ -164,7 +170,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
     closeDocument();
     setTool('select');
     select([id]);
-    buttons.get(id)!.focus({ preventScroll: true });
+    focusWithoutScroll(buttons.get(id));
     const host = document.createElement('section');
     const body = document.createElement('div');
     host.className = 'fountain-board__document-editor';
@@ -235,14 +241,17 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
     canvas.style.transform = `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`;
   }
 
+  function dragOffset(id: string): Point | undefined {
+    return gesture && !gesture.pan && selection.has(id) ? gesture.delta : undefined;
+  }
+
   function paintArrows() {
-    const shift = (id: string) => gesture && !gesture.pan && selection.has(id) ? gesture.delta : { x: 0, y: 0 };
     const fragment = document.createDocumentFragment();
     for (const connector of connectors) {
       const a = shapes.get(connector.from), b = shapes.get(connector.to);
       if (!a || !b) continue;
       const path = document.createElementNS(SVG, 'path');
-      path.setAttribute('d', connectorPath(displayShape(a), displayShape(b), shift(a.id), shift(b.id)));
+      path.setAttribute('d', connectorPath(displayShape(a), displayShape(b), dragOffset(a.id), dragOffset(b.id)));
       path.dataset.boardConnector = connector.id;
       fragment.append(path);
     }
@@ -252,14 +261,14 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   function paintSelection() {
     for (const [id, button] of buttons) {
       button.setAttribute('aria-pressed', String(selection.has(id)));
-      const offset = gesture && !gesture.pan && selection.has(id) ? gesture.delta : undefined;
+      const offset = dragOffset(id);
       button.style.translate = offset ? `${offset.x}px ${offset.y}px` : '';
       const custom = customViews.get(id)?.element;
       if (custom) custom.style.translate = button.style.translate;
     }
     for (const [id, element] of strokeElements) {
       element.dataset.selected = String(selection.has(id));
-      const offset = gesture && !gesture.pan && selection.has(id) ? gesture.delta : undefined;
+      const offset = dragOffset(id);
       if (offset) element.setAttribute('transform', `translate(${offset.x} ${offset.y})`);
       else element.removeAttribute('transform');
     }
@@ -279,7 +288,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
     customViews.delete(id);
     const button = buttons.get(id);
     if (button) delete button.dataset.renderedCustom;
-    if (mounted.element?.contains(document.activeElement)) (button ?? stage).focus({ preventScroll: true });
+    if (mounted.element?.contains(document.activeElement)) focusWithoutScroll(button ?? stage);
     try { mounted.view?.destroy?.(); } catch { /* A component cannot prevent board cleanup. */ }
     mounted.element?.remove();
   }
@@ -350,10 +359,14 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   }
 
   function draw() {
-    const items = whiteboardItems(editor.state.doc);
-    shapes = new Map(items.flatMap(item => item.kind === 'connector' || item.kind === 'stroke' ? [] : [[item.id, item]]));
-    connectors = items.filter(item => item.kind === 'connector');
-    strokes = new Map(items.flatMap(item => item.kind === 'stroke' ? [[item.id, item]] : []));
+    shapes = new Map();
+    strokes = new Map();
+    connectors = [];
+    for (const item of whiteboardItems(editor.state.doc)) {
+      if (item.kind === 'connector') connectors.push(item);
+      else if (item.kind === 'stroke') strokes.set(item.id, item);
+      else shapes.set(item.id, item);
+    }
     for (const [id, element] of strokeElements) {
       if (strokes.has(id)) continue;
       element.remove();
@@ -381,7 +394,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
     for (const [id, button] of buttons) {
       if (shapes.get(id)?.kind !== 'custom') removeCustomView(id);
       if (shapes.has(id)) continue;
-      if (document.activeElement === button) stage.focus({ preventScroll: true });
+      if (document.activeElement === button) focusWithoutScroll(stage);
       button.remove();
       buttons.delete(id);
       documentHeights.delete(id);
@@ -564,7 +577,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
     if (documentView?.host.contains(event.target as Node) || custom) return;
     closeDocument();
     if (tool !== 'select' && editor.editable) {
-      stage.focus({ preventScroll: true });
+      focusWithoutScroll(stage);
       stage.setPointerCapture(event.pointerId);
       event.preventDefault();
       if (tool === 'pen') startLine(sample(event), event.pointerId);
@@ -578,11 +591,11 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
     const extend = event.shiftKey || multiSelect;
     if (id) {
       if (extend || !selection.has(id)) choose(id, extend);
-      (button ?? stage).focus({ preventScroll: true });
+      focusWithoutScroll(button ?? stage);
       if (!selection.has(id) || !editor.editable) return;
     } else {
       select([]);
-      stage.focus({ preventScroll: true });
+      focusWithoutScroll(stage);
     }
     gesture = { pointer: event.pointerId, start: { x: event.clientX, y: event.clientY }, origin: camera,
       pan: !id, collapseTo: !extend ? id : undefined, delta: { x: 0, y: 0 }, moved: false };
@@ -687,12 +700,12 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
     const selected = exportWhiteboardSelection(editor.state.doc, selection);
     const labels = [...selection].map(id => buttons.get(id)?.getAttribute('aria-label') ?? 'Ink stroke');
     try {
-      const source = options.clipboard?.serialize?.(selected) ?? JSON.stringify(selected);
+      const source = clipboard?.serialize?.(selected) ?? JSON.stringify(selected);
       if (!writeBoardClipboard(event.clipboardData, document, source, labels.join('\n'))) throw new Error('Clipboard could not store board objects.');
       event.preventDefault();
       const removed = cut && removeWhiteboardItems(editor, selection);
-      options.clipboard?.onAction?.(removed ? 'cut' : 'copy');
-    } catch { options.clipboard?.onAction?.('rejected'); }
+      clipboard?.onAction?.(removed ? 'cut' : 'copy');
+    } catch { clipboard?.onAction?.('rejected'); }
   }
 
   stage.addEventListener('copy', copySelection, { signal });
@@ -704,14 +717,14 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
     event.preventDefault();
     try {
       if (!source) throw new Error('Malformed board clipboard data.');
-      const commit = options.clipboard?.preparePaste?.(source);
+      const commit = clipboard?.preparePaste?.(source);
       const pasted = pasteWhiteboard(editor, source, { at: centre() });
       if (!pasted) throw new Error('The selection does not fit the board.');
       commit?.(pasted);
       select(pasted.ids);
-      (buttons.get(pasted.ids[0]) ?? stage).focus({ preventScroll: true });
-      options.clipboard?.onAction?.('paste');
-    } catch { options.clipboard?.onAction?.('rejected'); }
+      focusWithoutScroll(buttons.get(pasted.ids[0]) ?? stage);
+      clipboard?.onAction?.('paste');
+    } catch { clipboard?.onAction?.('rejected'); }
   }
 
   stage.addEventListener('paste', event => pasteSelection(event), { signal });
@@ -735,7 +748,7 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
         select([custom]);
         const opener = customControl?.opener;
         if (opener?.isConnected && opener.checkVisibility() && !opener.matches(':disabled')) opener.focus();
-        else buttons.get(custom)?.focus({ preventScroll: true });
+        else focusWithoutScroll(buttons.get(custom));
         event.preventDefault();
       }
       return;
@@ -783,9 +796,13 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
 
   const release = editor.subscribe(draw);
   function centre(): Point { return { x: (stage.clientWidth / 2 - camera.x) / camera.zoom, y: (stage.clientHeight / 2 - camera.y) / camera.zoom }; }
-  function snapshot(title = stage.getAttribute('aria-label') || 'Whiteboard') {
-    return makeWhiteboardSnapshot(stage, new Map([...shapes].map(([id, shape]) => [id, displayShape(shape)])),
-      connectors, strokes, buttons, title, shape => shape.kind === 'custom'
+  function snapshot(title = stage.getAttribute('aria-label') || 'Whiteboard', scope?: WhiteboardExportScope) {
+    const selected = scope === 'selection';
+    if (selected && !selection.size) throw new Error('Select an object to export.');
+    const included = <T>(items: ReadonlyMap<string, T>) => selected
+      ? new Map([...items].filter(([id]) => selection.has(id))) : items;
+    const geometry = new Map([...included(shapes)].map(([id, shape]) => [id, displayShape(shape)]));
+    return makeWhiteboardSnapshot(stage, geometry, connectors, included(strokes), buttons, title, shape => shape.kind === 'custom'
         ? options.renderCustomShapeArtwork?.(shape)
         : options.renderDocumentFrameArtwork?.(shape));
   }
@@ -794,14 +811,14 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   return {
     select, fit, panBy, zoomTo, centre, setTool, openDocument, closeDocument, openCustomShape,
     pointAt: (clientX: number, clientY: number) => pointAt(clientX, clientY),
-    exportSVG: (title?: string) => serializeWhiteboardSnapshot(snapshot(title)),
-    exportPNG: (options: { title?: string; scale?: number } = {}) =>
-      rasterizeWhiteboardSnapshot(document, snapshot(options.title), options.scale ?? 2),
+    exportSVG: (title?: string, scope?: WhiteboardExportScope) => serializeWhiteboardSnapshot(snapshot(title, scope)),
+    exportPNG: (options: { title?: string; scale?: number; scope?: WhiteboardExportScope } = {}) =>
+      rasterizeWhiteboardSnapshot(document, snapshot(options.title, options.scope), options.scale ?? 2),
     get tool() { return tool; },
     setPen(value: WhiteboardPen) { pen = { ...value }; },
     setMultiSelect(value: boolean) { multiSelect = value; },
     get zoom() { return camera.zoom; },
-    focus(id?: string) { (id ? buttons.get(id) ?? stage : stage).focus({ preventScroll: true }); },
+    focus(id?: string) { focusWithoutScroll((id ? buttons.get(id) : undefined) ?? stage); },
     destroy() {
       events.abort(); release();
       try { closeDocument(); }

@@ -555,10 +555,11 @@ for (const format of ['svg', 'png'] as const) {
   button.onclick = async () => {
     button.disabled = true;
     try {
-      const title = 'Launch planning board';
-      const file = format === 'svg' ? new Blob([board.exportSVG(title)], { type: 'image/svg+xml' }) : await board.exportPNG({ title });
-      downloadFile(file, `launch-plan.${format}`);
-      message.textContent = `Board exported as ${format.toUpperCase()}.`;
+      const scope = byId<HTMLSelectElement>('image-export-scope').value === 'selection' ? 'selection' : 'board';
+      const title = scope === 'selection' ? 'Launch planning selection' : 'Launch planning board';
+      const file = format === 'svg' ? new Blob([board.exportSVG(title, scope)], { type: 'image/svg+xml' }) : await board.exportPNG({ title, scope });
+      downloadFile(file, `launch-plan${scope === 'selection' ? '-selection' : ''}.${format}`);
+      message.textContent = `${scope === 'selection' ? 'Selection' : 'Board'} exported as ${format.toUpperCase()}.`;
     } catch (error) {
       message.textContent = error instanceof Error ? error.message : 'The board could not be exported.';
     } finally { button.disabled = false; }

@@ -370,9 +370,17 @@ from registered export renderers. It excludes
 selection outlines, toolbars, and changes still in progress. The separate
 **Download board** action keeps the editable Fountain JSON.
 
+Choose **Selected objects** under **Image export scope** to download a
+figure cropped to the selected cards, images, frames, and ink. A connector
+is included when both endpoints are selected. The canvas zoom and pan
+stay in place, and readers can export a selection.
+
 Call `view.exportSVG(title?)` for a standalone SVG string, or
 `await view.exportPNG({ title, scale })` for a PNG blob. Both methods use
-the mounted board's browser text layout. Text wraps and clips to each card
+the mounted board's browser text layout. For a selection use
+`view.exportSVG(title, 'selection')` or `view.exportPNG({ title, scale, scope: 'selection' })`.
+Select at least one object before exporting this scope.
+Text wraps and clips to each card
 box. SVG stores text as text and uses fonts available to the viewer.
 Characters outside XML's text range render as U+FFFD in the export.
 PNG defaults to 2× and scales down to stay within 4,096 pixels per side
