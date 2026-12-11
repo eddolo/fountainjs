@@ -60,6 +60,28 @@ verify reload, undo, redo, and rejection of an unsupported document version.
 
 ### Local development qualification — 2026-12-11
 
+The clean source commit `90965033020fc2459f7b3abc7a1b5387053c9236`
+passed `pnpm check` on Windows with Node 24.24.0. All 7,901 tests in
+453 files passed, along with the package and public API checks, Node and
+workerd interchange, native DOCX interoperability, framework type checks,
+bundle budgets, performance and retained heap.
+
+The local production build at `/fountainjs/` identified that source commit
+on all 27 public pages before JavaScript ran. Twelve checks passed across
+Chromium, Firefox and WebKit. They covered build identity and print visibility,
+framework descriptions, a Hebrew outline with English document content, and
+a mixed Conversion Lab session. That session edited a real LibreOffice ODT,
+exported a separate draft to Markdown with both a plain table and a merged-cell
+HTML table, and verified the Writer edit and nested list numbering when
+switching back. Hosted CI and physical-device qualification remain open for
+this candidate.
+
+The default CommonMark semantic projection matched 563 of 652 examples. The
+explicit complete-source body profile with inactive URI capture matched all
+652 on LF and CRLF and passed 1,304 separate exact-source checks.
+
+#### Earlier local qualification
+
 The clean source commit `0f9455c9ee8d1c70464663dd789d190e085b4206`
 passed `pnpm check` on Windows with Node 24.22.3. The check includes
 7,836 tests in 453 files, shipped ESM and CommonJS, the public API snapshot,
