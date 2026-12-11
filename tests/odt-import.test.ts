@@ -6,7 +6,7 @@ import { exportLab, importLab, labImages, labKit, labSchema } from '../examples/
 import { exportODT, importODT } from 'fountainjs-editor/odt';
 import { Schema, StarterKit, createEditor, insertText, selectText, textPointToPosition, toggleMark, type Node } from 'fountainjs-editor';
 import { findTrackedSuggestions, resolveTrackedDocument, resolveTrackedSuggestion, toggleTrackedChanges, validateTrackedDocument } from 'fountainjs-editor/tracked-changes';
-import { makeWriterNumberingODT } from './fixtures/odt-numbering';
+import { makeWriterIndentationODT, makeWriterNumberingODT } from './fixtures/odt-numbering';
 
 const fixture = new URL('./fixtures/native-odt/creek-monitoring.odt', import.meta.url);
 const writerFormulas = new URL('./fixtures/native-odt/sampling-variance.odt', import.meta.url);
@@ -41,6 +41,40 @@ function find(node: Node, type: string): Node[] {
 }
 
 describe('ODT body interchange', () => {
+  it('retains physical paragraph and list-header indents through Writer and Word', () => {
+    const { document } = importODT(makeWriterIndentationODT(), labSchema);
+    const expected = [
+      undefined, { indentStart: 36, indentEnd: 18, firstLineIndent: 18 },
+      { indentStart: 36, indentEnd: 18, hangingIndent: 18 },
+      { indentStart: 0, indentEnd: 18, firstLineIndent: 0 },
+      undefined, { indentStart: 36, indentEnd: 18, firstLineIndent: 18 },
+    ];
+    for (const format of ['odt', 'docx'] as const) {
+      const downloaded = exportLab(document, format);
+      expect(downloaded.issues.map(issue => issue.code)).not.toContain('odt-paragraph-layout-omitted');
+      const reopened = importLab(downloaded.bytes, format).document;
+      for (const draft of [document, reopened]) {
+        draft.content.forEach((node, index) => {
+          const layout = expected[index];
+          if (layout) expect(node.attrs.layout).toMatchObject(layout);
+        });
+        expect(draft.child(5).attrs.dir).toBe('rtl');
+      }
+    }
+    expect(importODT(makeWriterNumberingODT(), labSchema).document.child(0).attrs.layout).toMatchObject({ indentStart: 18 });
+  });
+
+  it('reports an unsupported Writer indent without reviving the inherited value', () => {
+    const input = makeWriterNumberingODT('<text:p text:style-name="Child">Indented text</text:p>', `
+      <style:style style:name="Parent" style:family="paragraph"><style:paragraph-properties fo:margin-left="24pt" fo:margin-right="-6pt" fo:text-indent="9pt"/></style:style>
+      <style:style style:name="Child" style:family="paragraph" style:parent-style-name="Parent">
+        <style:paragraph-properties fo:margin-left="15%" style:auto-text-indent="true"/>
+      </style:style>`);
+    const { document, issues } = importODT(input, labSchema);
+    expect(document.child(0).attrs.layout).toEqual({ unit: 'pt', indentEnd: -6 });
+    expect(issues.map(issue => issue.code)).toContain('odt-paragraph-indent-omitted');
+  });
+
   it('keeps Writer list continuations, resets and unnumbered headers in both office formats', () => {
     const source = importODT(makeWriterNumberingODT(), labSchema);
     const expected = [3, 5, 3, 7, 12, 14];

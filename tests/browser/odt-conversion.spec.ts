@@ -2,7 +2,51 @@ import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
-import { makeWriterNumberingODT } from '../fixtures/odt-numbering';
+import { makeWriterIndentationODT, makeWriterNumberingODT } from '../fixtures/odt-numbering';
+
+test('preserves Writer paragraph indents through editing and both office downloads', async ({ page }, info) => {
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles({
+    name: 'paragraph-indent.odt', mimeType: 'application/vnd.oasis.opendocument.text', buffer: Buffer.from(makeWriterIndentationODT()),
+  });
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: paragraph-indent.odt', exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  const verify = async (surface: typeof editor) => {
+    const first = surface.locator('p').filter({ hasText: 'First line moves inward.' });
+    await expect(first).toHaveCSS('margin-inline-start', '48px');
+    await expect(first).toHaveCSS('margin-inline-end', '24px');
+    await expect(first).toHaveCSS('text-indent', '24px');
+    const hanging = surface.locator('p').filter({ hasText: 'The hanging first line starts earlier.' });
+    await expect(hanging).toHaveCSS('margin-inline-start', '48px');
+    await expect(hanging).toHaveCSS('text-indent', '-24px');
+    const reset = surface.locator('p').filter({ hasText: /^An explicit zero clears the inherited start\.$/u });
+    await expect(reset).toHaveCSS('margin-inline-start', '0px');
+    await expect(reset).toHaveCSS('text-indent', '0px');
+    const rtl = surface.locator('p').filter({ hasText: 'Right-to-left continuation.' });
+    await expect(rtl).toHaveCSS('direction', 'rtl');
+    await expect(rtl).toHaveCSS('margin-right', '48px');
+    await expect(rtl).toHaveCSS('margin-left', '24px');
+  };
+  await verify(editor);
+  const line = editor.getByText('First line moves inward.', { exact: true });
+  await line.click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Reviewed.');
+  await expect(editor.getByText('First line moves inward. Reviewed.', { exact: true })).toBeVisible();
+  await verify(editor);
+  await editor.screenshot({ path: info.outputPath('writer-indents-editor.png') });
+
+  const format = workspace.getByRole('combobox', { name: 'Export format' });
+  const preview = workspace.getByRole('textbox', { name: 'Reopened export preview', exact: true });
+  for (const [type, file] of [['odt', 'paragraph-indent-writer.odt'], ['docx', 'paragraph-indent-word.docx']] as const) {
+    await format.selectOption(type);
+    const download = page.waitForEvent('download');
+    await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+    await (await download).saveAs(info.outputPath(file));
+    await expect(preview.getByText('First line moves inward. Reviewed.', { exact: true })).toBeVisible();
+    await verify(preview);
+  }
+});
 
 test('keeps Writer continuation and reset numbers visible when editing and exporting', async ({ page }, info) => {
   await page.goto('/conversion-lab.html');
@@ -12,7 +56,7 @@ test('keeps Writer continuation and reset numbers visible when editing and expor
   const workspace = page.getByRole('region', { name: 'Conversion workspace: sampling-checklist.odt', exact: true });
   const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
   const verifyNumbers = async (surface: typeof editor) => {
-    await expect(surface.getByText('Sampling checklist', { exact: true })).toBeVisible();
+    await expect(surface.locator('p').filter({ hasText: /^Sampling checklist$/u })).toHaveCSS('margin-inline-start', '24px');
     const lists = surface.locator('ol');
     await expect(lists).toHaveCount(6);
     expect(await lists.evaluateAll(elements => elements.map(element => (element as HTMLOListElement).start))).toEqual([3, 5, 3, 7, 12, 14]);

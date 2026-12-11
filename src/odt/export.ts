@@ -43,7 +43,8 @@ const rasterExtension = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 
 const color = (value: unknown) => typeof value === 'string' && /^#[\da-f]{6}$/i.test(value) ? value : undefined;
 const family = (value: unknown) => typeof value === 'string' && /^[\p{L}\p{N} ._-]{1,80}$/u.test(value) ? value : undefined;
 const pt = (value: number) => `${Math.round(value * 1000) / 1000}pt`;
-const physical = (value: unknown, maximum = 1500) => typeof value === 'number' && value >= 0 && value <= maximum ? pt(value) : undefined;
+const physical = (value: unknown, maximum = 1500, signed = false) =>
+  typeof value === 'number' && (signed || value >= 0) && Math.abs(value) <= maximum ? pt(value) : undefined;
 const XML = '<?xml version="1.0" encoding="UTF-8"?>';
 const FOOTNOTE_STYLES = '<style:style style:name="Footnote" style:family="paragraph"><style:paragraph-properties fo:margin-left="17pt" fo:text-indent="-17pt"/><style:text-properties fo:font-size="10pt"/></style:style>'
   + '<style:style style:name="FountainNoteNumber" style:family="text"/>'
@@ -268,15 +269,23 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
     const align = node?.attrs.align ?? (node?.type.name === 'math_block' ? 'center' : undefined);
     const dir = node?.attrs.dir;
     const level = node?.type.name === 'heading' ? Math.min(6, Math.max(1, Math.trunc(Number(node.attrs.level)) || 1)) : 0;
-    if (layout && Object.keys(layout).some(key => !['unit', 'fontFamily', 'fontSize', 'spacingBefore', 'spacingAfter', 'pageBreakBefore'].includes(key))) {
+    if (layout && Object.keys(layout).some(key => !['unit', 'fontFamily', 'fontSize', 'spacingBefore', 'spacingAfter',
+      'indentStart', 'indentEnd', 'firstLineIndent', 'hangingIndent', 'pageBreakBefore'].includes(key))) {
       warn('odt-paragraph-layout-omitted', 'Some paragraph layout settings are outside the ODT profile.');
+    }
+    const indentStart = indent ? indent + (layout?.indentStart ?? 0) : layout?.indentStart;
+    const textIndent = layout?.hangingIndent === undefined ? layout?.firstLineIndent : -layout.hangingIndent;
+    if ([indentStart, layout?.indentEnd, textIndent].some(value => value !== undefined && Math.abs(value) > 1500)) {
+      warn('odt-paragraph-indent-omitted', 'A paragraph indent outside the supported physical range was omitted.');
     }
     const paragraphProperties = property('paragraph', {
       'fo:text-align': typeof align === 'string' && ['center', 'left', 'right', 'justify', 'start', 'end'].includes(align) ? align : undefined,
       'style:writing-mode': dir === 'rtl' ? 'rl-tb' : dir === 'ltr' ? 'lr-tb' : undefined,
       'fo:margin-top': physical(layout?.spacingBefore),
       'fo:margin-bottom': physical(layout?.spacingAfter),
-      'fo:margin-left': indent ? pt(indent) : undefined,
+      'fo:margin-left': physical(indentStart, 1500, true),
+      'fo:margin-right': physical(layout?.indentEnd, 1500, true),
+      'fo:text-indent': physical(textIndent, 1500, true),
       'fo:break-before': pageBreak || layout?.pageBreakBefore ? 'page' : undefined,
     });
     const fontProperties = property('text', {

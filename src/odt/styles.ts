@@ -6,6 +6,7 @@ export type Appearance = {
   bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean;
   position?: string; size?: string; color?: string; background?: string; family?: string;
   align?: string; spaceBefore?: string; spaceAfter?: string;
+  indentStart?: number | null; indentEnd?: number | null; textIndent?: number | null; autoIndent?: boolean;
   outline?: string; writingMode?: string; breakBefore?: string; masterPage?: string;
   tableWidth?: number; tableAlign?: string; columnWidth?: number; cell?: TableAppearance;
 };
@@ -27,12 +28,12 @@ export function odtEmphasis(style: Appearance): (keyof typeof emphasisTags)[] {
 const color = (value?: string) => value && /^#[0-9a-f]{6}$/i.test(value) ? value : undefined;
 const lengthFactors: Readonly<Record<string, number>> = { pt: 1, in: 72, cm: 72 / 2.54, mm: 72 / 25.4, pc: 12, px: .75 };
 
-export function points(value: string | undefined, maximum = 1500): number | undefined {
+export function points(value: string | undefined, maximum = 1500, signed = false): number | undefined {
   if (!value) return;
-  const match = /^(\d+(?:\.\d+)?|\.\d+)(pt|cm|mm|in|pc|px)$/u.exec(value);
+  const match = /^([+-]?(?:\d+(?:\.\d+)?|\.\d+))(pt|cm|mm|in|pc|px)$/u.exec(value);
   if (!match) return;
   const amount = Number(match[1]) * lengthFactors[match[2]!]!;
-  if (Number.isFinite(amount) && amount <= maximum) return Math.round(amount * 1000) / 1000;
+  if ((signed || amount >= 0) && Math.abs(amount) <= maximum) return Math.round(amount * 1000) / 1000;
 }
 
 const pointStyle = (value?: string, maximum?: number) => {
@@ -53,6 +54,14 @@ export function readStyles(documents: readonly XMLElement[], warn: (code: string
     const id = attr(node, 'style', 'name');
     const name = attr(node, 'svg', 'font-family');
     if (id && name) fonts.set(id, name);
+  }
+
+  function indent(value?: string): number | null | undefined {
+    if (value === undefined) return;
+    const amount = points(value, 1500, true);
+    if (amount !== undefined) return amount;
+    warn('odt-paragraph-indent-omitted', 'A relative or unsupported Writer paragraph indent was omitted.');
+    return null;
   }
 
   function declarations(node: XMLElement): Appearance {
@@ -88,6 +97,18 @@ export function readStyles(documents: readonly XMLElement[], warn: (code: string
       const after = pointStyle(attr(paragraph, 'fo', 'margin-bottom'));
       if (before !== undefined) style.spaceBefore = before;
       if (after !== undefined) style.spaceAfter = after;
+      const margin = attr(paragraph, 'fo', 'margin');
+      const indentStart = indent(attr(paragraph, 'fo', 'margin-left') ?? margin);
+      const indentEnd = indent(attr(paragraph, 'fo', 'margin-right') ?? margin);
+      const textIndent = indent(attr(paragraph, 'fo', 'text-indent'));
+      if (indentStart !== undefined) style.indentStart = indentStart;
+      if (indentEnd !== undefined) style.indentEnd = indentEnd;
+      if (textIndent !== undefined) style.textIndent = textIndent;
+      const autoIndent = attr(paragraph, 'style', 'auto-text-indent');
+      if (autoIndent !== undefined) {
+        style.autoIndent = autoIndent === 'true' || autoIndent === '1';
+        if (style.autoIndent) warn('odt-paragraph-indent-omitted', 'Writer automatic first-line indentation was omitted.');
+      }
       const mode = attr(paragraph, 'style', 'writing-mode');
       if (mode) style.writingMode = mode;
       const pageBreak = attr(paragraph, 'fo', 'break-before');

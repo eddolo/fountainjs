@@ -27,18 +27,31 @@ editable document with their supported dimensions and text alternatives.
 Other embedded object types may supply raster previews. Keep the original file
 to edit their underlying data.
 
+## Paragraph indentation
+
+Physical paragraph indents survive ODT import, editing, and ODT or DOCX
+export. This includes the start and end edges, positive first-line spacing,
+hanging indents, and explicit zeros. Start and end follow the paragraph's
+reading direction. Relative and automatic first-line indents receive an
+import warning.
+
+In the [indent fixture](../tests/fixtures/odt-numbering.ts), editing the first
+line retains the line offsets through both downloads. LibreOffice renders
+the same horizontal offsets within 0.06 pt across the source and exports.
+[OpenDocument paragraph indent declarations](https://docs.oasis-open.org/office/OpenDocument/v1.3/os/part3-schema/OpenDocument-v1.3-os-part3-schema.pdf#page=395).
+
 ## Numbered lists
 
 The importer preserves explicit list starts, numbering restarts within a list,
 and supported Writer continuations across separated lists. It reads both
 same-style continuation and references to earlier lists at the same level.
 Missing or ambiguous references appear in the import report. Unnumbered list
-headers become editable text immediately before their lists.
+headers become editable paragraphs immediately before their lists.
+Explicit first-level spacing based on label width also carries onto the header.
 [OpenDocument list numbering](https://docs.oasis-open.org/office/OpenDocument/v1.3/os/part3-schema/OpenDocument-v1.3-os-part3-schema.pdf#page=572).
 
 Continuation is imported as independent editable list starts. Changes in one
-list therefore leave later lists' starting numbers in place. The report also
-identifies the omitted list-header indentation. The
+list therefore leave later lists' starting numbers in place. The
 [numbering fixture](../tests/fixtures/odt-numbering.ts) opens at 3, continues to
 7 through separated lists, restarts at 12, and resumes at 14. The Conversion
 Lab edits an item and retains those numbers in its ODT and DOCX downloads.

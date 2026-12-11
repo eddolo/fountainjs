@@ -70,13 +70,19 @@ function formatted(text: string, style: Appearance): string {
   return css.length ? `<span${htmlStyle(css)}>${text}</span>` : text;
 }
 
-function paragraphLayout(style: Appearance, template = false): string {
+function paragraphLayout(style: Appearance, template = false, headerIndent?: number): string {
   const spacingBefore = points(style.spaceBefore);
   const spacingAfter = points(style.spaceAfter);
   const fontSize = template ? points(style.size, 384) || undefined : undefined;
   const fontFamily = template ? style.family : undefined;
-  if (spacingBefore === undefined && spacingAfter === undefined && !fontSize && !fontFamily) return '';
-  return ` data-fountain-paragraph-layout="${xmlEscape(JSON.stringify({ unit: 'pt', spacingBefore, spacingAfter, fontSize, fontFamily }))}"`;
+  const indentStart = style.indentStart === undefined ? headerIndent : style.indentStart ?? undefined;
+  const indentEnd = style.indentEnd ?? undefined;
+  const textIndent = style.autoIndent ? undefined : style.textIndent ?? undefined;
+  if ([spacingBefore, spacingAfter, fontSize, fontFamily, indentStart, indentEnd, textIndent].every(value => value === undefined)) return '';
+  return ` data-fountain-paragraph-layout="${xmlEscape(JSON.stringify({
+    unit: 'pt', spacingBefore, spacingAfter, fontSize, fontFamily, indentStart, indentEnd,
+    ...(textIndent === undefined ? {} : textIndent < 0 ? { hangingIndent: -textIndent } : { firstLineIndent: textIndent }),
+  }))}"`;
 }
 
 /** Import packaged ODF text into an existing Fountain schema without a DOM. */
@@ -124,8 +130,8 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
   const annotations = readAnnotations(parts, schema, styles.resolve, warn);
   const paragraphStyle = (node: XMLElement) => styles.resolve('paragraph', attr(node, 'text', 'style-name'));
   const paragraphGeometry = (node: XMLElement) => {
-    const { align, spaceBefore, spaceAfter, writingMode, masterPage } = paragraphStyle(node);
-    return JSON.stringify([align, spaceBefore, spaceAfter, writingMode, masterPage]);
+    const { align, spaceBefore, spaceAfter, indentStart, indentEnd, textIndent, autoIndent, writingMode, masterPage } = paragraphStyle(node);
+    return JSON.stringify([align, spaceBefore, spaceAfter, indentStart, indentEnd, autoIndent ? undefined : textIndent, writingMode, masterPage]);
   };
   const revisions = readRevisions(parts, text, schema, warn, node => {
     const style = paragraphStyle(node);
@@ -330,7 +336,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
     }));
   }
 
-  function paragraph(node: XMLElement, isHeading: boolean): string {
+  function paragraph(node: XMLElement, isHeading: boolean, headerIndent?: number): string {
     const style = paragraphStyle(node);
     const usable = node.children.filter(child => typeof child !== 'string' || child.trim());
     const first = usable[0];
@@ -341,7 +347,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
     const level = Math.min(6, Math.max(1, Math.trunc(Number(attr(node, 'text', 'outline-level') || style.outline)) || 1));
     const tag = isHeading || style.outline && Number(style.outline) > 0 ? `h${level}` : 'p';
     const dir = style.writingMode === 'rl-tb' ? ' dir="rtl"' : style.writingMode === 'lr-tb' ? ' dir="ltr"' : '';
-    return `${priorBreak}<${tag}${dir}${paragraphLayout(style, inPageTemplate)}${htmlStyle(declarations({ 'text-align': style.align }))}>${revisions.paragraphMarker(node)}${inline(node, style)}</${tag}>`;
+    return `${priorBreak}<${tag}${dir}${paragraphLayout(style, inPageTemplate, headerIndent)}${htmlStyle(declarations({ 'text-align': style.align }))}>${revisions.paragraphMarker(node)}${inline(node, style)}</${tag}>`;
   }
 
   let cellCount = 0;
@@ -434,16 +440,17 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
     const before = properties && points(attr(properties, 'text', 'space-before'));
     const labelWidth = properties && points(attr(properties, 'text', 'min-label-width'));
     const marker = level && (ordered ? attr(level, 'style', 'num-prefix') : attr(level, 'text', 'bullet-char'));
-    const geometry = depth === 1 && level && before !== undefined && labelWidth !== undefined
+    const indentStart = depth === 1 && before !== undefined && labelWidth !== undefined ? before + labelWidth : undefined;
+    const geometry = level && indentStart !== undefined
       ? ` data-fountain-list-layout="${xmlEscape(JSON.stringify({
-        unit: 'pt', indentStart: before + labelWidth, markerOffset: -labelWidth,
+        unit: 'pt', indentStart, markerOffset: -labelWidth!,
         markerStyle: ordered ? 'decimal' : 'literal', markerPrefix: marker,
         markerSuffix: ordered ? attr(level, 'style', 'num-suffix') : undefined,
       }))}"` : '';
     const headings = children(node, 'text:list-header');
-    if (headings.length) warn('odt-list-header-projected', 'List header text was kept before its list. Writer-specific header indentation was omitted.');
+    if (headings.length) warn('odt-list-header-projected', 'List headers were opened as editable paragraphs before their lists.');
     const markup = boundedJoin(function* () {
-      for (const header of headings) yield blocks(header, depth, name);
+      for (const header of headings) yield blocks(header, depth, name, undefined, indentStart);
       for (let index = 0; index < items.length; index++) {
         const item = items[index]!;
         const restart = ordered ? listStart(item) : undefined;
@@ -464,15 +471,15 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
     return markup;
   }
 
-  function blocks(container: XMLElement, depth = 0, inheritedList?: string, flow: ListFlow = {}): string {
+  function blocks(container: XMLElement, depth = 0, inheritedList?: string, flow: ListFlow = {}, headerIndent?: number): string {
     return boundedJoin(children(container).map(node => {
       switch (kind(node)) {
-        case 'text:p': return revisions.paragraphs(node).map(segment => paragraph(segment, false)).join('');
-        case 'text:h': return paragraph(node, true);
+        case 'text:p': return revisions.paragraphs(node).map(segment => paragraph(segment, false, headerIndent)).join('');
+        case 'text:h': return paragraph(node, true, headerIndent);
         case 'text:list': return list(node, depth + 1, inheritedList, flow);
         case 'table:table': return table(node);
         case 'draw:frame': return drawing(node, true);
-        case 'text:section': return blocks(node, depth, inheritedList, flow);
+        case 'text:section': return blocks(node, depth, inheritedList, flow, headerIndent);
         case 'office:annotation': return annotations.capture(node, false);
         case 'text:tracked-changes': return '';
         case 'text:sequence-decls': return '';

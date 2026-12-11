@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Preserve Writer paragraph indents and supported list-header alignment through the editor and ODT and DOCX downloads.
 - Keep continued and restarted Writer list numbers and unnumbered list-header text when importing ODT and exporting to ODT or DOCX.
 - Open and position React contextual toolbars inside shadow-root and same-origin iframe editors.
 - Localize the React outline and live character and word counts with the optional Hebrew catalog or host translations.

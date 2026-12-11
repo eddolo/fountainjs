@@ -32,6 +32,11 @@ and mid-list restarts. Local browser journeys edit and reopen the converted
 document, and LibreOffice confirms the same numbered items in both native
 downloads. [Writer numbering profile](ODT.md#numbered-lists).
 
+Writer import and the two office exports retain supported paragraph and
+list-header indentation. Three desktop browsers verify editing and reopening.
+LibreOffice measures the same left- and right-to-left line offsets within
+0.06 pt in the checked files. [Writer indentation profile](ODT.md#paragraph-indentation).
+
 ## Current programme status — 2026-12-10
 
 The [74 capability rows](#baseline) record **61 Delivered, 11 Partial, 2 Host boundary and 0 Missing**.
