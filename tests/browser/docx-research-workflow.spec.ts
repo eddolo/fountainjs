@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { docxResearchWorkflowJourney } from './docx-research-workflow-journey';
-import { makeCharacterStyledWordComment } from '../fixtures/docx-comment-style';
+import { makeCharacterStyledWordComment, makeThemeColoredWordComment, wordCommentThemeSamples } from '../fixtures/docx-comment-style';
 import { makeThemeColorDOCX, makeThemeShadingDOCX, wordThemeCellFills, wordThemeParagraphFills, wordThemeSamples } from '../fixtures/docx-theme-colors';
 
 // The original manual audit uses a 90-second budget. Preserve its interactions
@@ -118,6 +118,36 @@ test('preserves inherited and direct Word comment typography from named characte
     const pending = page.waitForEvent('download');
     await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
     await (await pending).saveAs(info.outputPath(`comment-character-style.round-trip.${format}`));
+    const reopened = workspace.getByRole('list', { name: `Reopened ${name} comments` });
+    await expect(reopened.getByText(/Mina Park · “stayed cold”/)).toBeVisible();
+    await verify(reopened);
+  }
+});
+
+test('keeps Word comment theme colors in the review panel and both office exports', async ({ page }, info) => {
+  const source = 'comment-theme-colors.docx';
+  const bytes = Buffer.from(makeThemeColoredWordComment());
+  await writeFile(info.outputPath(source), bytes);
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles({
+    name: source, mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: bytes,
+  });
+  const workspace = page.getByRole('region', { name: `Conversion workspace: ${source}`, exact: true });
+  const thread = workspace.getByRole('region', { name: 'Thread by Mina Park' });
+  const verify = async (scope: typeof thread) => {
+    for (const [text, color] of wordCommentThemeSamples) {
+      const rgb = color.slice(1).match(/../gu)!.map(channel => Number.parseInt(channel, 16));
+      await expect(scope.getByText(text, { exact: true })).toHaveCSS('color', `rgb(${rgb.join(', ')})`);
+    }
+    await expect(scope.getByText('the temperature log', { exact: true })).toHaveCSS('font-size', '22px');
+  };
+  await verify(thread);
+  await thread.screenshot({ path: info.outputPath('comment-theme-colors.png') });
+  for (const [format, name] of [['docx', 'Word'], ['odt', 'Writer']] as const) {
+    await workspace.getByLabel('Export format').selectOption(format);
+    const pending = page.waitForEvent('download');
+    await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+    await (await pending).saveAs(info.outputPath(`comment-theme-colors.round-trip.${format}`));
     const reopened = workspace.getByRole('list', { name: `Reopened ${name} comments` });
     await expect(reopened.getByText(/Mina Park · “stayed cold”/)).toBeVisible();
     await verify(reopened);

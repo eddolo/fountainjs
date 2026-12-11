@@ -40,8 +40,10 @@ destinations keep their label and generate a conversion warning. Comment
 body runs can retain a font face, physical size and explicit RGB text color.
 Explicit paragraph and character styles can supply these properties through
 their inheritance chains. Character styles apply after paragraph styles. Direct
-run properties take precedence. Fountain
-stores the effective formatting as editable marks for DOCX and ODT export.
+run properties take precedence. Fountain stores the effective formatting as
+editable marks for DOCX and ODT export. Supported text colors also resolve
+from the embedded theme, including palette mappings, tints and shades.
+An unresolved direct theme color uses automatic color and generates a warning.
 The receiving schema needs the corresponding text style marks. Unformatted
 runs use the reader's own defaults. Script-dependent font choices, unsupported
 color styles, embedded objects and layout can generate warnings.
@@ -67,7 +69,11 @@ DOCX in the local check. Opening, saving and reopening Fountain's DOCX and ODT
 exports in LibreOffice kept both sets of formatting.
 The character-style check inherits the typeface and emphasis from a base style,
 takes the color from the named character style, and keeps the directly assigned
-size. Both formats retain those properties after a LibreOffice save.
+size. Both formats retain those properties after a LibreOffice save. The
+theme-color check covers a direct tint, a shade overriding the character style,
+and a mapped theme color. Chromium, Firefox and WebKit verified the colors in
+the review panel and after reopening both exports. LibreOffice also retained
+the colors and comment anchor when saving and reopening both formats.
 
 ## Tracked text edits
 

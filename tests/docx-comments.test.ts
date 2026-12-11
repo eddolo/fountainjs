@@ -6,7 +6,7 @@ import { Schema, StarterKit, textPointToPosition } from 'fountainjs-editor';
 import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { exportODT, importODT } from 'fountainjs-editor/odt';
 import { labSchema } from '../examples/react-app/src/conversion-lab';
-import { makeCharacterStyledWordComment } from './fixtures/docx-comment-style';
+import { makeCharacterStyledWordComment, makeThemeColoredWordComment, wordCommentThemeSamples } from './fixtures/docx-comment-style';
 
 const nativeSource = () => readFileSync(new URL('./fixtures/native-docx/field-review.docx', import.meta.url));
 const threadSource = () => readFileSync(new URL('./fixtures/native-docx/thread-review.docx', import.meta.url));
@@ -82,11 +82,49 @@ describe('native DOCX review comments', () => {
     expect(imported.report.issues).toContainEqual(expect.objectContaining({ code: 'docx-comment-format-projected', sourcePart: part }));
   });
 
+  it.each([true, false])('retains theme tint, shade and mapped color in comments (paragraph style %s)', withParagraphStyle => {
+    const imported = importDOCX(makeThemeColoredWordComment(withParagraphStyle), labSchema);
+    const thread = imported.comments[0]!;
+    const content = thread.comments[0]!.content;
+    if (typeof content === 'string') throw new Error('Expected comment marks.');
+    for (const [text, color] of wordCommentThemeSamples) {
+      const run = content.content?.[0]?.content?.find(node => node.text?.trim() === text);
+      expect(run?.marks?.find(mark => mark.type === 'text_color')?.attrs?.color).toBe(color);
+    }
+    const citation = content.content?.[0]?.content?.find(node => node.text === 'the temperature log');
+    expect(citation?.marks).toEqual(expect.arrayContaining([
+      { type: 'font_size', attrs: { size: '16.5pt' } }, { type: 'strong' }, { type: 'underline' },
+    ]));
+    expect(imported.report.issues).toContainEqual(expect.objectContaining({ code: 'theme-color-materialized', severity: 'info' }));
+    for (const reopened of [
+      importDOCX(exportDOCX(imported.document, { comments: imported.comments }).bytes, labSchema),
+      importODT(exportODT(imported.document, { comments: imported.comments }).bytes, labSchema),
+    ]) expect(reopened.comments[0]).toMatchObject({ anchor: { quote: 'stayed cold' }, comments: [{ content }] });
+  });
+
+  it('reports unavailable comment colors from an external theme and retains the other formatting', () => {
+    const archive = unzipSync(makeThemeColoredWordComment());
+    const relationships = 'word/_rels/document.xml.rels';
+    archive[relationships] = strToU8(strFromU8(archive[relationships]!).replace(
+      'Target="theme/theme1.xml"', 'Target="https://example.invalid/theme.xml" TargetMode="External"'));
+    const imported = importDOCX(zipSync(archive), labSchema);
+    const content = imported.comments[0]!.comments[0]!.content;
+    if (typeof content === 'string') throw new Error('Expected comment formatting to survive.');
+    for (const [text] of wordCommentThemeSamples) {
+      const run = content.content?.[0]?.content?.find(node => node.text?.trim() === text);
+      expect(run?.marks?.some(mark => mark.type === 'text_color')).toBe(false);
+      expect(run?.marks?.some(mark => mark.type === 'font_size')).toBe(true);
+    }
+    expect(imported.report.issues.map(issue => issue.code)).toEqual(expect.arrayContaining([
+      'external-theme-not-imported', 'docx-comment-format-projected',
+    ]));
+  });
+
   it('honors direct automatic color and reports unknown comment paragraph styles without losing other formatting', () => {
     const files = unzipSync(styledSource());
     const part = 'word/comments.xml';
     const original = strFromU8(files[part]!);
-    for (const color of ['w:val="auto"', 'w:val="993366" w:themeColor="accent1"']) {
+    for (const color of ['w:val="auto"', 'w:val="993366" w:themeColor="unknownAccent"']) {
       files[part] = strToU8(original.replace('<w:r><w:t xml:space="preserve">Can we cite ',
         `<w:r><w:rPr><w:color ${color}/></w:rPr><w:t xml:space="preserve">Can we cite `));
       const opened = importDOCX(zipSync(files), labSchema);
@@ -144,7 +182,7 @@ describe('native DOCX review comments', () => {
 
     const files = unzipSync(source);
     const part = 'word/comments.xml';
-    files[part] = strToU8(strFromU8(files[part]!).replace('w:val="32536A"', 'w:val="32536A" w:themeColor="accent1"'));
+    files[part] = strToU8(strFromU8(files[part]!).replace('w:val="32536A"', 'w:val="32536A" w:themeColor="unknownAccent"'));
     const themed = importDOCX(zipSync(files), labSchema);
     expect(themed.report.issues).toContainEqual(expect.objectContaining({ code: 'docx-comment-format-projected' }));
     expect(JSON.stringify(themed.comments)).not.toContain('text_color');

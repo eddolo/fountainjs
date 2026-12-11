@@ -2084,7 +2084,7 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
             if (hasLayout) projected();
           }
           return projectWordRunStyle(run, paragraphStyle, styles, projected);
-        }, extended, commentRelationships);
+        }, extended, commentRelationships, resolveThemeColor);
         commentPart = target;
       } catch (error) {
         if (error instanceof RangeError) throw error;
