@@ -21,6 +21,7 @@
 - Set custom paper dimensions and four individual margins in inches or millimetres for Book Studio's page preview, PDF, and Word exports.
 - Mirror inside and outside margins on facing pages in Book Studio and preserve the setting in Word and Writer files.
 - Add automatic page numbers or “Page X of Y” in Book Studio, with outside-edge alignment, an optional blank first sheet, and editable Word page fields.
+- Prepare a no-bleed paperback interior in Book Studio with a projected KDP margin check and a separate cover outside the PDF and Word exports.
 - Retain supported Word paper sizes, orientation, and margins when opening a DOCX as a Book Studio manuscript.
 - Show imported Word running headers, footers, and dynamic page counts in Book Studio's page layout and printed PDF.
 - Keep imported Word footnotes with their chapters in Book Studio and preserve independent notes from separate files in the published manuscript.

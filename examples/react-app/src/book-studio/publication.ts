@@ -1,6 +1,7 @@
 import { HTMLExporter, Schema, composeExtensions } from 'fountainjs-editor';
 import type { NodeJSON, ParagraphLayout } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
+import { rasterDimensions } from '../../../../src/core/raster-dimensions';
 import { bookContents } from './book-contents';
 import { distinctPublicationFootnotes, isFootnoteDefinition } from './publication-footnotes';
 import { isRunningTemplate, publicationTemplates } from './page-numbering';
@@ -95,7 +96,7 @@ function pagedParts(book: Book, outline = parts(book)) {
     ...part, content: part.content.filter(node => !isRunningTemplate(node) && !isFootnoteDefinition(node)),
   }));
   const contents = wordContents(book, chapters);
-  const image = separateCover(book);
+  const image = book.printScope === 'interior' ? undefined : separateCover(book);
   const cover = image ? {
     title: 'Cover', content: [{ type: 'image_super', attrs: { src: image, alt: book.title + ' cover' } }],
   } : undefined;
@@ -126,12 +127,34 @@ export function bookPrintFlow(book: Book) {
   return { document: schema.nodeFromJSON({ type: 'doc', content: flow.map(item => item.node) }), flow };
 }
 
+function fitWordOpeningImage(node: NodeJSON, maxWidth: number, maxHeight: number): NodeJSON {
+  if (node.type !== 'image_super' || typeof node.attrs?.src !== 'string') return node;
+  const embedded = /^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=\s]+)$/iu.exec(node.attrs.src);
+  if (!embedded) return node;
+  let size: ReturnType<typeof rasterDimensions>;
+  try {
+    size = rasterDimensions(Uint8Array.from(atob(embedded[2]), char => char.charCodeAt(0)), embedded[1].toLowerCase());
+  } catch {
+    return node;
+  }
+  if (!size) return node;
+  const [width, height] = size;
+  const scale = Math.min(1, maxWidth / width, maxHeight / height);
+  const pixels = (length: number) => Math.max(1, Math.floor(length * scale * 100) / 100) + 'px';
+  return { ...node, attrs: { ...node.attrs, width: pixels(width), height: pixels(height) } };
+}
+
 function wordDocument(book: Book, outline: ReturnType<typeof parts>) {
-  const { title, sections, stories } = pagedParts(book, outline);
+  const { title, cover, sections, stories } = pagedParts(book, outline);
   const originalTitle = originalTitlePage(book);
+  const paper = bookPrintSetup(book).word;
+  const bodyWidth = (paper.width - paper.marginLeft - paper.marginRight) * 96 / 72;
+  const bodyHeight = (paper.height - paper.marginTop - paper.marginBottom) * 96 / 72;
   const content: NodeJSON[] = [];
   for (const section of sections) {
-    const [first, ...rest] = section.content;
+    const openingArt = section === cover || section === title;
+    const [first, ...rest] = openingArt ? section.content.map(node =>
+      fitWordOpeningImage(node, bodyWidth, section === cover ? bodyHeight - 44 : bodyHeight * .56)) : section.content;
     if (!first) continue;
     const breakBefore = needsPageBreak(content.at(-1), first);
     const headingFont = first.type === 'heading' && (!originalTitle || section !== title);
@@ -148,7 +171,7 @@ function wordDocument(book: Book, outline: ReturnType<typeof parts>) {
     }
     content.push(...rest);
   }
-  return schema.nodeFromJSON({ type: 'doc', attrs: { pageSettings: bookPrintSetup(book).word }, content: [...content, ...stories] });
+  return schema.nodeFromJSON({ type: 'doc', attrs: { pageSettings: paper }, content: [...content, ...stories] });
 }
 
 export function validatePublication(book: Book) {

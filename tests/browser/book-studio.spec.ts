@@ -1337,6 +1337,106 @@ test('keeps imported landscape Word paper and margins through preview, project a
   expect(document.textContent).toContain('Readings were taken along the east harbour.');
 });
 
+test('publishes a paperback interior while keeping the ebook cover and title-page artwork', async ({ page, context, browserName }, info) => {
+  await page.goto('book-studio.html');
+  const cover = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');
+  const titleArt = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 720;
+    canvas.height = 288;
+    const drawing = canvas.getContext('2d')!;
+    drawing.fillStyle = '#1c4c45';
+    drawing.fillRect(0, 0, canvas.width, canvas.height);
+    drawing.fillStyle = '#f7e9ce';
+    drawing.font = '72px Georgia';
+    drawing.fillText('Coastal survey', 126, 162);
+    return canvas.toDataURL();
+  });
+  const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'paperback-survey', title: 'Coastal survey', author: 'Field editor',
+    language: 'en', description: '', coverImage: cover, printSize: '6x9',
+    sections: [
+      { id: 'title', kind: 'front', title: 'Title page', titlePage: true, body: { type: 'doc', content: [
+        { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'Coastal survey' }] },
+        paragraph('Field editor'), { type: 'image_super', attrs: { src: titleArt, alt: 'Coastal survey emblem' } },
+      ] } },
+      { id: 'survey', kind: 'chapter', title: 'Field notes', body: { type: 'doc', content:
+        Array.from({ length: 22 }, (_, index) => [
+          ...(index ? [{ type: 'page_break' }] : []), paragraph('Shoreline observation ' + (index + 1) + '.'),
+        ]).flat() } },
+    ],
+  };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'paperback-survey.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  const pageLayout = page.getByRole('button', { name: 'Page layout', exact: true });
+  await pageLayout.click();
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const sheets = frame.locator('[data-fountain-page]');
+  const select = page.getByLabel('Print contents');
+  await expect(sheets).toHaveCount(25);
+  await expect(sheets.first().locator('img[alt="Coastal survey cover"]')).toHaveJSProperty('naturalWidth', 320);
+  await select.selectOption('interior');
+  await expect(page.getByText('Margins meet KDP’s no-bleed minimums for this page count.', { exact: true })).toBeVisible();
+  await expect(sheets).toHaveCount(24);
+  await expect(sheets.first().locator('img[alt="Coastal survey emblem"]')).toHaveJSProperty('naturalWidth', 720);
+  await expect(sheets.last()).toContainText('Shoreline observation 22.');
+  await expect(sheets.locator('img[alt="Coastal survey cover"]')).toHaveCount(0);
+  if (browserName === 'chromium') {
+    await page.screenshot({ path: info.outputPath('paperback-layout.png') });
+    const print = await context.newPage();
+    try {
+      await print.setContent(await frame.locator('html').evaluate(root => {
+        const copy = root.cloneNode(true) as HTMLElement;
+        copy.querySelector('base')?.remove();
+        return '<!doctype html>' + copy.outerHTML;
+      }));
+      const bytes = await print.pdf({ preferCSSPageSize: true, path: info.outputPath('paperback-interior.pdf') });
+      const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+      const task = getDocument({ data: new Uint8Array(bytes) });
+      try {
+        const pdf = await task.promise;
+        expect(pdf.numPages).toBe(24);
+        const title = await pdf.getPage(1);
+        expect(title.view.slice(2)).toEqual([432, 648]);
+        expect((await title.getTextContent()).items.some(item => 'str' in item && item.str === 'Coastal survey')).toBe(true);
+      } finally {
+        await task.destroy();
+      }
+    } finally {
+      await print.close();
+    }
+  }
+  const save = async (label: string, file: string) => {
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: label, exact: true }).click();
+    const path = info.outputPath(file);
+    await (await download).saveAs(path);
+    return readFile(path);
+  };
+  const word = unzipSync(await save('Export Word document', 'paperback-interior.docx'));
+  const media = Object.entries(word).filter(([path]) => path.startsWith('word/media/'));
+  expect(media.map(([, bytes]) => Buffer.from(bytes).toString('base64'))).toEqual([titleArt.split(',')[1]]);
+  const wordBody = strFromU8(word['word/document.xml']);
+  expect(wordBody).toContain('Shoreline observation 22.');
+  const extent = /<wp:extent cx="(\d+)" cy="(\d+)"\/>/u.exec(wordBody);
+  expect(extent).toBeTruthy();
+  expect(Number(extent![1]) / 12_700).toBeCloseTo(432 - 2 * 62.35, 1);
+  expect(Number(extent![1]) / Number(extent![2])).toBeCloseTo(2.5, 2);
+  const epub = await save('Export EPUB ↓', 'coastal-survey.epub');
+  expect(importEPUB(epub, new Schema(StarterKit.schema)).coverImage).toBe(cover);
+  await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+  await expect(page.frameLocator('iframe[title="Manuscript reading preview"]').getByRole('img', { name: 'Book cover' })).toBeVisible();
+  await expect(page.getByText('Saved locally', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  await pageLayout.click();
+  await expect(select).toHaveValue('interior');
+  await expect(sheets).toHaveCount(24);
+});
+
 test('authors page numbers on the outside edge and exports dynamic Word fields', async ({ page, context, browserName }, info) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Book title', { exact: true }).fill('A field guide to the coast');

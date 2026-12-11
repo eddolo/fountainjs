@@ -92,6 +92,7 @@ export interface Book {
   printSize?: BookPrintSize;
   customPaper?: CustomBookPaper;
   pageNumbering?: BookPageNumbering;
+  printScope?: 'interior';
   wordPaper?: WordPaperSettings;
   coverImage?: string;
   originalEPUB?: { name: string; base64: string };
@@ -232,6 +233,7 @@ export function readBook(input: unknown): Book {
   if ((book.customPaper !== undefined || book.printSize === 'custom') && customPaperIssue(book.customPaper)) {
     throw Error('Invalid custom paper setup.');
   }
+  if (book.printScope !== undefined && book.printScope !== 'interior') throw Error('Invalid print contents.');
   if (book.pageNumbering !== undefined && (!book.pageNumbering
     || !pageNumberPositions.includes(book.pageNumbering.position)
     || !['number', 'page-of-total'].includes(book.pageNumbering.format)

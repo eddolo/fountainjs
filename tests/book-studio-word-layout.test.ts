@@ -5,6 +5,7 @@ import { importManuscript } from '../examples/react-app/src/book-studio/import-m
 import { bookPrintSetup, newBook, readBook, schema, type BookPaper } from '../examples/react-app/src/book-studio/project';
 import { publication } from '../examples/react-app/src/book-studio/publication';
 import { publicationTemplates } from '../examples/react-app/src/book-studio/page-numbering';
+import { paperbackMarginCheck } from '../examples/react-app/src/book-studio/paperback';
 import type { NodeJSON } from 'fountainjs-editor';
 
 it.each<[BookPaper | undefined, number, number]>([
@@ -48,6 +49,24 @@ it('adds book page numbers without changing the original running text or duplica
   expect(originals.every(node => node.content?.length === 1)).toBe(true);
   expect(publicationTemplates(output, options)).toBe(output);
   expect(() => readBook({ ...newBook(), pageNumbering: { ...options, position: 'near' } })).toThrow('Invalid page numbering settings');
+});
+
+it.each([[23, 24, .375], [150, 150, .375], [151, 152, .5], [301, 302, .625], [501, 502, .75], [701, 702, .875]])(
+  'checks the paperback inside margin for %i physical sheets', (sheets, pages, inside) => {
+    const margins = { top: 24, bottom: 24, left: inside * 96, right: 24 };
+    expect(paperbackMarginCheck(sheets, margins, true)).toEqual({ pages, issues: [] });
+    expect(paperbackMarginCheck(sheets, margins)).toEqual({ pages, issues: [`Inside margin must be at least ${inside} in.`] });
+  },
+);
+
+it('reports invalid paperback page counts and edges independently of the inside margin', () => {
+  const margins = { top: 24, bottom: 23, left: 84, right: 23 };
+  expect(paperbackMarginCheck(24, margins, true).issues).toEqual([
+    'Outside margin must be at least 0.25 in.', 'Bottom margin must be at least 0.25 in.',
+  ]);
+  expect(paperbackMarginCheck(22, margins, true).issues[0]).toMatch(/at least 24 pages/);
+  expect(paperbackMarginCheck(829, margins, true)).toMatchObject({ pages: 830, issues: [expect.stringContaining('828 pages')] });
+  expect(() => readBook({ ...newBook(), printScope: 'unknown' })).toThrow('Invalid print contents.');
 });
 
 it('reports when imported Word geometry cannot be used for the book preview', async () => {

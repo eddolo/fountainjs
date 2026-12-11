@@ -330,6 +330,12 @@ button:disabled {
   color: var(--muted);
   font-size: 13px;
 }
+.paperback-check {
+  padding: 8px 12px;
+  border-inline-start: 2px solid var(--line);
+}
+.paperback-check p { margin: 0 0 4px; }
+.paperback-check ul { margin: 0 0 4px; padding-inline-start: 20px; }
 .print-layout-controls {
   display: flex;
   align-items: center;

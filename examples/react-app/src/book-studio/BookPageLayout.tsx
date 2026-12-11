@@ -8,6 +8,7 @@ import { bookPrintFlow } from './publication';
 import { bookPaper, bookPrintSetup, originalWordPaperLabel, schema, type Book, type BookPageNumbering, type BookPrintSize, type CustomBookPaper } from './project';
 import { CustomPaperDialog } from './CustomPaperDialog';
 import { PageNumbersDialog } from './PageNumbersDialog';
+import { paperbackMarginCheck } from './paperback';
 
 const unitsPerMillimetre = 96 / 25.4;
 const previewDocument = `<!doctype html><html><head><meta charset="utf-8">
@@ -54,6 +55,8 @@ const previewDocument = `<!doctype html><html><head><meta charset="utf-8">
     :is(#book-page-measure, #book-page-output) [data-book-page-kind="title"] img {
       width: auto !important; height: auto !important; max-height: var(--book-title-image-height);
     }
+    :is(#book-page-measure, #book-page-output) [data-book-page-kind="title"][data-align="center"] img { margin-inline: auto; }
+    :is(#book-page-measure, #book-page-output) [data-book-page-kind="title"][data-align="right"] img { margin-inline-start: auto; }
     :is(#book-page-measure, #book-page-output) [data-book-page-kind="cover"] img {
       display: block; margin: auto; width: auto !important; height: auto !important;
     }
@@ -170,9 +173,10 @@ function pageGeometryWithRunningText(rendered: HTMLElement, setup: ReturnType<ty
   });
 }
 
-export function BookPageLayout({ book, activeSection, changePaper, changeNumbering, live = false }: {
+export function BookPageLayout({ book, activeSection, changePaper, changeNumbering, changePrintScope, live = false }: {
   book: Book; activeSection: string; changePaper: (size?: BookPrintSize, custom?: CustomBookPaper) => void;
-  changeNumbering: (numbering?: BookPageNumbering) => void; live?: boolean;
+  changeNumbering: (numbering?: BookPageNumbering) => void;
+  changePrintScope: (scope: Book['printScope']) => void; live?: boolean;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const printButton = useRef<HTMLButtonElement>(null);
@@ -187,6 +191,7 @@ export function BookPageLayout({ book, activeSection, changePaper, changeNumberi
   const lastJump = useRef<{ owner: Document; section: string } | undefined>(undefined);
   const [result, setResult] = useState<{
     book: Book; owner: Document; attempt: number; pages: number; notice: string; canPrint: boolean; missingImages: number;
+    paperback?: ReturnType<typeof paperbackMarginCheck>;
   }>();
   const layoutBook = live ? settledBook : book;
   const size = book.printSize ?? (book.wordPaper ? 'word' : 'a4');
@@ -289,13 +294,16 @@ export function BookPageLayout({ book, activeSection, changePaper, changeNumberi
         if (live && priorScroll) win?.scrollTo({ top: priorScroll });
         const invalidTemplates = layout.presentation.warnings.find(warning => warning.code === 'invalid-template-contract');
         const incomplete = preview.pages.some(page => page.dataset.fountainPageOverflow === 'true') || layout.measurement.warnings.length > 0;
+        const canPrint = !incomplete && !invalidTemplates;
+        const paperback = canPrint && layoutBook.printScope === 'interior'
+          ? paperbackMarginCheck(preview.pages.length, geometry.margins, setup.word.mirrorMargins) : undefined;
         const notice = [
           invalidTemplates && `The page templates need attention. ${invalidTemplates.detail}`,
           incomplete && 'Some content could not fit on the selected paper. Choose a larger size or revise the affected content before printing.',
           unavailable.length > 0 && `${unavailable.length} ${unavailable.length === 1 ? 'image' : 'images'} could not be loaded. The pages show the available alternative text.`,
         ].filter(Boolean).join(' ');
         setResult({ book: layoutBook, owner, attempt, pages: preview.pages.length, notice,
-          canPrint: !incomplete && !invalidTemplates, missingImages: unavailable.length });
+          canPrint, paperback, missingImages: unavailable.length });
       } catch (error) {
         if (!signal.aborted) {
           target.replaceChildren();
@@ -332,6 +340,11 @@ export function BookPageLayout({ book, activeSection, changePaper, changeNumberi
       {size === 'custom' && <button aria-haspopup="dialog" onClick={event =>
         setSettings({ kind: 'paper', trigger: event.currentTarget })}>Custom paper settings</button>}
       <button aria-haspopup="dialog" onClick={event => setSettings({ kind: 'numbers', trigger: event.currentTarget })}>Page numbers</button>
+      <label>Print contents <select value={book.printScope ?? 'with-cover'} onChange={event =>
+        changePrintScope(event.currentTarget.value === 'interior' ? 'interior' : undefined)}>
+        <option value="with-cover">Book with cover</option>
+        <option value="interior">Paperback interior (no bleed)</option>
+      </select></label>
       <label>Zoom <select value={zoom} onChange={event => setZoom(event.target.value)}>
         <option value="page">Fit page</option>
         <option value="width">Fit width</option>
@@ -347,6 +360,16 @@ export function BookPageLayout({ book, activeSection, changePaper, changeNumberi
     <p className="preview-note" role="status" ref={status} tabIndex={-1}>{current
       ? [current.pages ? `${current.pages} ${current.pages === 1 ? 'page' : 'pages'} · ${bookPrintSetup(book).label}` : '', current.notice].filter(Boolean).join('. ')
       : canRetry ? 'Retrying missing images…' : shown?.pages ? 'Updating pages…' : 'Laying out pages…'}</p>
+    {book.printScope === 'interior' && <div className="preview-note paperback-check">
+      <p>The separate cover sheet is excluded from the PDF and Word export.</p>
+      <div aria-live="polite">{current?.paperback && <>
+        <p><strong>KDP no-bleed margin check</strong> · {current.paperback.pages} pages for KDP</p>
+        {current.paperback.issues.length > 0
+          ? <ul>{current.paperback.issues.map(issue => <li key={issue}>{issue}</li>)}</ul>
+          : <p>Margins meet KDP’s no-bleed minimums for this page count.</p>}
+      </>}</div>
+      <a href="https://kdp.amazon.com/en_US/help/topic/G201857950" target="_blank" rel="noreferrer">KDP paperback guidelines ↗</a>
+    </div>}
     <iframe ref={frame} className="preview" title="Manuscript page layout" sandbox="allow-same-origin allow-modals"
       srcDoc={previewDocument} onLoad={event => setOwner(event.currentTarget.contentDocument ?? undefined)} />
   </>;

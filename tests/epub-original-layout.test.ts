@@ -26,6 +26,7 @@ it('preserves a signed archive exactly when unedited and declines to invalidate 
   book.printSize = 'custom';
   book.customPaper = { unit: 'in', width: 8, height: 5, marginTop: .55, marginRight: .8, marginBottom: .65, marginLeft: .95 };
   book.pageNumbering = { position: 'outside', format: 'page-of-total', firstPage: false };
+  book.printScope = 'interior';
   expect(await exportOriginalLayoutEPUB(book)).toEqual(source);
   book.sections[0].body = JSON.parse(JSON.stringify(book.sections[0].body).replace(line, edited));
   await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('invalidate its package signature');
