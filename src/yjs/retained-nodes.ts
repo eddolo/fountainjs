@@ -351,6 +351,26 @@ export class RetainedNodeStore {
     return nodeId;
   }
 
+  createSiblings(values: readonly RetainedNodeValue[], parent: string, before?: string): readonly string[] {
+    const prepared = values.map(value => this.prepare(value));
+    const ids = prepared.map(() => this.fresh());
+    if (new Set(ids).size !== ids.length || ids.some(id => this.identities.has(id))) throw new Error('ID factory must supply fresh retained identities.');
+    if (retainedMapExceeds(this.nodes, MAX_NODES - ids.length) || retainedMapExceeds(this.identities, MAX_REFERENCES - ids.length)) {
+      throw new RangeError('Retained structural pools need compaction before this transaction.');
+    }
+    const siblings = this.liveChildren(parent), index = before ? siblings.indexOf(before) : -1;
+    const target = this.placementTarget('', parent, index < 0 ? siblings.length : index);
+    if (target.array.length + ids.length > MAX_REFERENCES) throw new RangeError('Too many retained child references.');
+    this.document.transact(() => {
+      const references = ids.map((id, index) => {
+        this.nodes.set(id, this.createRecord(prepared[index]));
+        return this.place(id, parent, id);
+      });
+      target.array.insert(target.index, references);
+    }, this.origin);
+    return ids;
+  }
+
   setAttribute(nodeId: string, name: string, value: unknown): void {
     const record = this.record(nodeId);
     if (!key(name)) throw new TypeError('Invalid retained attribute name.');

@@ -640,6 +640,36 @@ These figures measure saved state size. The
 [opening comparison against Tiptap](#matched-browser-comparison-on-f3a45fe6)
 has separate timing evidence.
 
+### Inserting sibling blocks into an open room
+
+When reconciliation finds consecutive new siblings, it places them in a
+single operation before the next retained sibling in the same parent. Each
+new node keeps a separate identity. A general reorder still handles existing
+nodes that move between parents.
+
+The Node.js 24.24.0 benchmark pasted 500 paragraphs halfway through a paragraph
+in the same 1,000-paragraph room. Four runs per build alternated which build
+went first. The timer covered local `insertDocument` and its collaboration
+transaction. The peer used the opposite build and verified the full resulting
+document and Yjs state vector. In each direction an additional peer edit
+survived the author's undo and redo.
+
+| Build | Median insertion | Median Yjs update bytes |
+| --- | ---: | ---: |
+| `7b28eb29` | 1,693.6 ms | 796,357 |
+| Batched insertion | 149.6 ms | 691,922 |
+
+The identical input seed hash was
+`bbae689ced12e9bacacfb3c7b6fc4549518cd13ff2eb57861cd7cea67c5880ca`.
+The baseline and candidate ESM package fingerprints were
+`423bb66467da068ef0691222b536d49574cf69ae2cc7f97c9d5aa1d4db7a3057`
+and `0abb27bb29a4c02b2e8ec2445f8d6a3b99f2b55f2261556199078258228296c2`.
+
+Chromium, Firefox and WebKit passed the public two-editor demo's 30-paragraph
+paste while sync was paused, a peer edit, reconnect, and author undo and redo.
+Chromium used the native clipboard. Firefox and WebKit supplied the paste
+event directly. [Browser journey](../../../tests/browser/collaboration-demo.spec.ts).
+
 ## Verification and experiment decision
 
 A native Chromium writer typed 24 characters into the first or last paragraph. Each engine generated its own seed and incremental updates. Within an engine, every receiver in the four ordered comparisons consumed byte-identical inputs. The first three updates in each receiver warmed it up. The runner checks every mounted DOM edit, every live editor model edit, complete final JSON equality and exact Yjs state-vector equality. It attaches a full editor to the raw Yjs receiver after timing to verify that the resulting state can be opened.

@@ -190,6 +190,12 @@ room stores 4,999 fewer Yjs records and 49,447 fewer uncompressed bytes.
 Both builds reopened each other's checkpoint and verified the full document.
 [Saved-room results](../artifacts/remote-typing-comparison-20261118/replay/README.md#writing-sibling-references-together-when-seeding-a-room).
 
+Batch placement in an open retained room reduced the median local transaction
+for a 500-paragraph paste from 1,694 to 150 ms. Both FountainJS builds applied
+each other's updates and preserved a peer edit through author undo and redo.
+The public collaboration demo also passed a 30-paragraph paste in the three
+desktop browser engines. [Paste comparison and browser scope](../artifacts/remote-typing-comparison-20261118/replay/README.md#inserting-sibling-blocks-into-an-open-room).
+
 Native mode retention (2026-11-17): the real GitLab integration keeps the same
 owned model/history across unchanged source mode, with hidden view/listener/menu
 cleanup and context/host-option revalidation. The recorded matched pair passes

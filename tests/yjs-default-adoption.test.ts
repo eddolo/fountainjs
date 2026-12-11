@@ -3,7 +3,7 @@
 import { expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { CoreExtension, Selection, canUndoCollaboration, composeExtensions, createEditor,
-  getCollaborationState, insertText, reconnectCollaboration, undoCollaboration, type NodeJSON } from '../src';
+  getCollaborationState, insertDocument, insertText, reconnectCollaboration, redoCollaboration, undoCollaboration, type NodeJSON } from '../src';
 import { YjsCollaborationAdapter, createYjsCollaborationExtension, type YjsCollaborationExtensionOptions } from '../src/yjs';
 import { createYjsCollaborationExtension as createLegacyYjsCollaborationExtension } from '../src/yjs/legacy';
 import { captureRetainedCheckpoint, restoreRetainedCheckpoint } from '../src/yjs/retained-checkpoint';
@@ -39,6 +39,37 @@ it('the default adapter creates a versioned retained room and reopens its checkp
       expect(canUndoCollaboration(reopened)).toBe(false);
     } finally { reopened.destroy(); restored.document.destroy(); }
   } finally { editor.destroy(); doc.destroy(); }
+});
+
+it('batches a middle-of-paragraph paste and keeps peer edits through author undo and redo', () => {
+  const doc = new Y.Doc(), other = new Y.Doc(), writer = make(doc, 'BeforeAfter', { captureTimeout: 0 });
+  const schema = writer.state.schema;
+  const paragraph = (text: string) => schema.node('paragraph', {}, [schema.text(text)]);
+  writer.dispatch(writer.createTransaction().replace(1, 1, [paragraph('Peer line')]));
+  Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+  const peer = make(other, 'Unused seed', { captureTimeout: 0 });
+  const sync = (from: Y.Doc, to: Y.Doc) => Y.applyUpdate(to, Y.encodeStateAsUpdate(from, Y.encodeStateVector(to)));
+  const blocks = Array.from({ length: 25 }, (_, index) => `Pasted ${index + 1}`);
+  const pasted = ['Before', ...blocks, 'After', 'Peer line'];
+  const texts = () => writer.state.doc.content.map(node => node.textContent);
+  try {
+    writer.dispatch(writer.createTransaction().setSelection(Selection.cursor([0, 0], 6)));
+    expect(insertDocument(writer, schema.node('doc', {}, blocks.map(paragraph)))).toBe(true);
+    expect(texts()).toEqual(pasted);
+    expect(Y.getTypeChildren(doc.getArray('fountain-nodes:root-children')).some(item => item.length >= blocks.length)).toBe(true);
+    sync(doc, other);
+    expect(peer.getJSON()).toEqual(writer.getJSON());
+    expect(peer.dispatch(peer.createTransaction().insertText([pasted.length - 1, 0], 0, 'Updated '))).toBe(true);
+    sync(other, doc);
+    expect(undoCollaboration(writer)).toBe(true);
+    sync(doc, other);
+    expect(texts()).toEqual(['BeforeAfter', 'Updated Peer line']);
+    expect(peer.getJSON()).toEqual(writer.getJSON());
+    expect(redoCollaboration(writer)).toBe(true);
+    sync(doc, other);
+    expect(texts()).toEqual([...pasted.slice(0, -1), 'Updated Peer line']);
+    expect(peer.getJSON()).toEqual(writer.getJSON());
+  } finally { peer.destroy(); writer.destroy(); other.destroy(); doc.destroy(); }
 });
 
 it('the default refuses existing XML bytes before starting transport and preserves the private draft', () => {

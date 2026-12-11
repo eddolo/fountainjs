@@ -744,7 +744,8 @@ const limits = Object.freeze({
   // Suggestion localization and translated slash search bring aggregate ESM to 2,014,268 bytes.
   // Inert inline discovery and its import rules bring aggregate ESM to 2,014,751 bytes.
   // Horizontal Word chart guides bring aggregate ESM to 2,015,452 bytes.
-  'all ESM runtime code': 1968.25 * kibibyte,
+  // Batch placement of pasted siblings measures 2,016,370 aggregate ESM bytes.
+  'all ESM runtime code': 1969.125 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -976,7 +977,8 @@ const limits = Object.freeze({
   // Suggestion localization and translated slash search bring aggregate CommonJS to 1,768,064 bytes.
   // Inert inline discovery and its import rules bring aggregate CommonJS to 1,768,465 bytes.
   // Horizontal Word chart guides bring aggregate CommonJS to 1,769,108 bytes.
-  'all CommonJS runtime code': 1727.6875 * kibibyte,
+  // Batch placement of pasted siblings measures 1,769,899 aggregate CommonJS bytes.
+  'all CommonJS runtime code': 1728.4375 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

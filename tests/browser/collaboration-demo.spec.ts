@@ -91,6 +91,58 @@ test('reports offline status through undo and merges both pending drafts on resu
   }
 });
 
+test('merges a multi-block paste and keeps peer typing through undo and redo', async ({ page, browserName }, info) => {
+  await page.goto('/#collaboration');
+  const demo = page.locator('#collaboration');
+  const ada = demo.getByRole('textbox', { name: 'Ada collaborative editor' });
+  const grace = demo.getByRole('textbox', { name: 'Grace collaborative editor' });
+  const blocks = Array.from({ length: 30 }, (_, index) => `Pasted paragraph ${index + 1}`);
+  const html = blocks.map(text => `<p>${text}</p>`).join('');
+  const pasteParagraphs = (editor: Locator) => editor.locator('p').filter({ hasText: /^Pasted paragraph \d+$/ });
+  await expect(ada).toContainText('Shared launch note');
+  await demo.getByRole('button', { name: 'Pause document sync' }).click();
+  await ada.getByText('Shared launch note', { exact: true }).click();
+  await page.keyboard.press('Home');
+  for (let step = 0; step < 6; step++) await page.keyboard.press('ArrowRight');
+  if (browserName === 'chromium') {
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.evaluate(async ({ html, text }) => {
+      await navigator.clipboard.write([new ClipboardItem({
+        'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }),
+      })]);
+    }, { html, text: blocks.join('\n') });
+    await page.keyboard.press('ControlOrMeta+v');
+  } else {
+    await ada.evaluate((element, source) => {
+      const event = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', { value: { files: [], getData: (type: string) => type === 'text/html' ? source : '' } });
+      element.dispatchEvent(event);
+    }, html);
+  }
+  await expect(pasteParagraphs(ada)).toHaveText(blocks);
+  await expect(pasteParagraphs(grace)).toHaveCount(0);
+  await grace.locator('p').first().click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Peer update.');
+  await expect(grace).toContainText('Peer update.');
+
+  await demo.getByRole('button', { name: 'Resume document sync' }).click();
+  await expect(pasteParagraphs(grace)).toHaveText(blocks);
+  await expect(ada).toContainText('Peer update.');
+  await demo.getByRole('button', { name: 'Undo Ada' }).click();
+  for (const editor of [ada, grace]) {
+    await expect(pasteParagraphs(editor)).toHaveCount(0);
+    await expect(editor).toContainText('Shared launch note');
+    await expect(editor).toContainText('Peer update.');
+  }
+  await demo.locator('[data-collaboration-editor="ada"]').getByRole('button', { name: 'Redo', exact: true }).click();
+  for (const editor of [ada, grace]) {
+    await expect(pasteParagraphs(editor)).toHaveText(blocks);
+    await expect(editor).toContainText('Peer update.');
+  }
+  await demo.locator('.collaboration-demo__editors').screenshot({ path: info.outputPath('collaborative-block-paste.png') });
+});
+
 test('recovers a failed collaboration load in a new tab without losing the current draft', async ({ page }, info) => {
   let failedModule = '';
   await page.route('**/*CollaborationDemo*', route => {

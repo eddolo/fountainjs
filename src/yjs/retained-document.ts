@@ -1078,18 +1078,35 @@ export class RetainedDocumentStore {
       }
       candidates.set(key, ids);
     }
-    const visit = (node: Node, path: number[], parent: string): void => {
+    const nodeValue = (node: Node) => ({ type: node.type.name, attrs: { ...node.attrs }, marks: serializeMarks(node) });
+    const isFreshNode = (node: Node, path: readonly number[], index: number): boolean => {
+      const child = node.content[index];
+      return !!child && !child.isText && !nextNodes.has(pathKey([...path, index])) && !objects.get(child);
+    };
+    const visit = (node: Node, path: number[], parent: string, created?: string): void => {
       const key = pathKey(path);
-      let id = nextNodes.get(key);
+      let id = created ?? nextNodes.get(key);
       const identity = objects.get(node);
       if (!id && identity && !usedNodes.has(identity)) { id = identity; nextNodes.set(key, id); usedNodes.add(id); }
-      if (!id) {
-        id = this.nodes.create({ type: node.type.name, attrs: { ...node.attrs }, marks: serializeMarks(node) }, parent);
+      if (created || !id) {
+        id = created ?? this.nodes.create(nodeValue(node), parent);
         nextNodes.set(key, id); usedNodes.add(id);
       } else this.metadataFor(id, values.get(id), node);
       const children: (string | Group)[] = []; expected.set(id, children);
       for (let index = 0; index < node.childCount;) {
         const child = node.child(index);
+        if (!child.isText && isFreshNode(node, path, index) && isFreshNode(node, path, index + 1)) {
+          // Insert the run before the next retained sibling when it still
+          // belongs to this parent. General reconciliation handles moves.
+          let end = index + 2;
+          while (isFreshNode(node, path, end)) end++;
+          const ids = this.nodes.createSiblings(node.content.slice(index, end).map(nodeValue), id, nextNodes.get(pathKey([...path, end])));
+          for (const childId of ids) {
+            visit(node.child(index), [...path, index++], id, childId);
+            children.push(childId);
+          }
+          continue;
+        }
         if (!child.isText) { visit(child, [...path, index], id); children.push(nextNodes.get(pathKey([...path, index]))!); index++; continue; }
         const group: Group = { parent: id, leaves: [], ids: [], field: '', pieces: [], empty: child.nodeSize === 0 };
         let at = 0;

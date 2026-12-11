@@ -52,6 +52,15 @@ it('stores fresh sibling references together and preserves order through later p
   } finally { document.destroy(); remote.destroy(); }
 });
 
+it('rejects an invalid sibling batch before writing any of its records', () => {
+  const document = new Y.Doc(), store = new RetainedNodeStore(document, 'batch', factory('local'));
+  try {
+    const before = Y.encodeStateAsUpdate(document);
+    expect(() => store.createSiblings([{ type: 'paragraph' }, { type: 'paragraph', attrs: { bad: NaN } }], 'root')).toThrow();
+    expect(Y.encodeStateAsUpdate(document)).toEqual(before);
+  } finally { document.destroy(); }
+});
+
 it('keeps empty mark registers sparse across creation and reopen while retaining older empty registers', () => {
   const document = new Y.Doc(), reopened = new Y.Doc();
   try {
