@@ -472,6 +472,13 @@ host; Fountain never performs a network request. Magic bytes are checked and a
 declared content-type mismatch fails to readable fallback rather than being
 trusted.
 
+At the top level of the Word body, percentage-width images use the space
+between the page margins, binding gutter and paragraph indents. An automatic
+height preserves the raster proportions and scales the image down if it is
+taller than the page body. An automatic width uses the image’s intrinsic
+width up to the available space. Images with explicit pixel width
+and height keep both sizes, including figures imported from Word.
+
 ## Paragraph layout
 
 Unreleased 2026-09-12: `ParagraphLayout` is Fountain-owned document state rather

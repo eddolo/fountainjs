@@ -1,4 +1,5 @@
 import { withDOCXExportDefaults } from './fixtures/docx-page-defaults';
+import { imagePath, makeEPUB } from './fixtures/epub-fixture';
 import { unzipSync, strFromU8, strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
@@ -268,6 +269,30 @@ describe('DOCX interchange', () => {
     expect(imported.document.child(0).content.flatMap(node => node.marks.map(mark => mark.type.name))).not.toContain('em');
     expect(imported.document.child(1).content.map((node) => node.type.name)).toEqual(['text', 'inline_image', 'text']);
     expect(imported.document.child(1).content[1]?.attrs).toMatchObject({ src: ONE_PIXEL_DATA_URL, alt: 'Status', width: '24px', height: '24px' });
+  });
+
+  it('fits responsive top-level images to the Word body and preserves their raster proportions', () => {
+    const raster = unzipSync(makeEPUB())[imagePath]!;
+    const src = 'data:image/png;base64,' + Buffer.from(raster).toString('base64');
+    const pageSettings = { unit: 'pt', width: 432, height: 648, marginLeft: 36, marginRight: 48, gutter: 12 };
+    const image = (attrs: Record<string, unknown>) => schema.node('image_super', { src, ...attrs });
+    const document = schema.node('doc', { pageSettings }, [
+      image({}),
+      image({ width: '50%', imageLayout: { unit: 'pt', indentStart: 12, indentEnd: 12 } }),
+      image({ width: 'auto' }),
+      image({ width: '320px', height: '180px' }),
+    ]);
+    const { bytes } = exportDOCX(document);
+    const reopened = importDOCX(bytes, schema).document;
+    expect(reopened.content.map(node => [node.attrs.width, node.attrs.height])).toEqual([
+      ['448px', '168px'], ['208px', '78px'], ['320px', '120px'], ['320px', '180px'],
+    ]);
+    expect(unzipSync(bytes)['word/media/image1.png']).toEqual(raster);
+    const letter = importDOCX(exportDOCX(document, { page: 'letter' }).bytes, schema).document;
+    expect(letter.child(0).attrs).toMatchObject({ width: '688px', height: '258px' });
+    const shortPage = schema.node('doc', { pageSettings: { ...pageSettings, height: 202 } }, [image({})]);
+    const shortFigure = importDOCX(exportDOCX(shortPage).bytes, schema).document.child(0);
+    expect(shortFigure.attrs).toMatchObject({ width: '170.666667px', height: '64px' });
   });
 
   it('retains Word run hyperlinks on line breaks and pictures, including image-only paragraphs', () => {

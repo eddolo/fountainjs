@@ -36,6 +36,7 @@ import { isTableAppearance, type TableAppearance } from '../core/table-appearanc
 import { readWordTableWidth, wordTableWidthXML } from './table-width';
 import { createWordTableRegions, mergeWordTableProperties, WORD_TABLE_REGIONS } from './table-style';
 import { rasterType } from '../core/raster-type';
+import { rasterDimensions } from '../core/raster-dimensions';
 import { decodeBase64, encodeBase64 } from '../core/base64';
 import { readWordComments, writeWordComments, type WordCommentPoint } from './review-comments';
 import { WORD_COMMENT_THREADS_REL } from './comment-threads';
@@ -2239,7 +2240,7 @@ function readWordPageSettings(section: XMLElement, issues: DOCXIssue[]): Documen
   return Object.freeze(result) as unknown as DocumentPageSettings;
 }
 
-function wordPageSettingsXML(source: DocumentPageSettings | undefined, options: DOCXExportOptions, issues: DOCXIssue[]): string {
+function wordPageLayout(source: DocumentPageSettings | undefined, options: DOCXExportOptions) {
   const landscape = source?.orientation === 'landscape';
   const baseWidth = options.page === 'letter' ? 612 : 595.3;
   const baseHeight = options.page === 'letter' ? 792 : 841.9;
@@ -2251,7 +2252,14 @@ function wordPageSettingsXML(source: DocumentPageSettings | undefined, options: 
   const values = { ...fallback, ...source };
   if (options.page) {
     values.width = fallback.width; values.height = fallback.height;
-    if (source?.width !== undefined || source?.height !== undefined) issues.push({ code: 'page-size-overridden', severity: 'info', message: 'The explicit export page option overrides the document paper dimensions; source orientation and margins are retained.' });
+  }
+  return values;
+}
+
+function wordPageSettingsXML(values: ReturnType<typeof wordPageLayout>, source: DocumentPageSettings | undefined,
+  options: DOCXExportOptions, issues: DOCXIssue[]): string {
+  if (options.page && (source?.width !== undefined || source?.height !== undefined)) {
+    issues.push({ code: 'page-size-overridden', severity: 'info', message: 'The explicit export page option overrides the document paper dimensions; source orientation and margins are retained.' });
   }
   const defaulted = PAGE_SETTING_LENGTHS.filter(key => source?.[key] === undefined && !(options.page && (key === 'width' || key === 'height')));
   if (defaulted.length) issues.push({ code: 'page-settings-defaulted', severity: 'info', message: `Unspecified page settings use export defaults: ${defaulted.join(', ')}. These explicit values appear on reimport.` });
@@ -2277,6 +2285,8 @@ interface ExportedMedia {
 
 interface ExportContext {
   readonly document: FountainNode;
+  readonly pageBodyWidth: number;
+  readonly pageBodyHeight: number;
   readonly comments?: ReturnType<typeof writeWordComments>;
   readonly revisions?: ReturnType<typeof writeWordRevisions>;
   readonly charts: Array<{ story: string; xml: string; workbook: Uint8Array; backup?: string }>;
@@ -2410,8 +2420,33 @@ function imageRun(node: FountainNode, context: ExportContext, path: readonly num
   const media = imageMedia(node, context, path);
   if (!media) return undefined;
   const block = node.type.name === 'image_super';
-  const width = imagePixels(node.attrs.width, block ? 640 : 160);
-  const height = imagePixels(node.attrs.height, block ? 360 : 120);
+  const size = String(node.attrs.width);
+  let width = imagePixels(size, block ? 640 : 160);
+  let height = imagePixels(node.attrs.height, block ? 360 : 120);
+  if (block && path.length === 1) {
+    const fraction = /^(\d+(?:\.\d+)?)%$/u.exec(size);
+    const responsive = size === 'auto' || fraction;
+    if (responsive || node.attrs.height === 'auto') {
+      const intrinsic = rasterDimensions(media.bytes, media.contentType);
+      const layout = isParagraphLayout(node.attrs.imageLayout) ? node.attrs.imageLayout : undefined;
+      if (responsive) {
+        const indent = (layout?.indentStart ?? 0) + (layout?.indentEnd ?? 0) + Math.max(0, layout?.firstLineIndent ?? 0);
+        const available = Math.max(1, context.pageBodyWidth - Math.max(0, indent) * 4 / 3);
+        width = Math.min(available, fraction ? available * Number(fraction[1]) / 100 : intrinsic?.[0] ?? width);
+      }
+      if (intrinsic && node.attrs.height === 'auto') {
+        height = width * intrinsic[1] / intrinsic[0];
+        const spacing = (layout?.spacingBefore ?? 6) + (layout?.spacingAfter ?? 4);
+        const available = Math.max(1, context.pageBodyHeight - spacing * 4 / 3);
+        if (height > available) {
+          width *= available / height;
+          height = available;
+        }
+      }
+    }
+  }
+  width = Math.max(1, width);
+  height = Math.max(1, height);
   const cx = Math.round(width * 9525);
   const cy = Math.round(height * 9525);
   const drawingId = context.nextDrawingId++;
@@ -3095,8 +3130,13 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
   if (definitions.size && blocks.some((item, index) => item.type.name === 'footnote_definition' && index < lastBodyIndex)) {
     issues.push({ code: 'footnote-definition-position-normalized', severity: 'info', message: 'DOCX stores notes separately from body blocks; reimport places definitions after the body rather than retaining their editor block positions.' });
   }
+  const pageSettings = readDocumentPageSettings(node);
+  const pageLayout = wordPageLayout(pageSettings, options);
+  const twips = (points: number) => Math.round(points * 20);
   const context: ExportContext = {
     document: node, charts: [], paragraphBridge: createParagraphBridge(), sourcePart: 'word/document.xml',
+    pageBodyWidth: (twips(pageLayout.width) - twips(pageLayout.marginLeft) - twips(pageLayout.marginRight) - twips(pageLayout.gutter)) / 15,
+    pageBodyHeight: (twips(pageLayout.height) - twips(Math.max(0, pageLayout.marginTop)) - twips(Math.max(0, pageLayout.marginBottom))) / 15,
     comments: options.comments?.length ? writeWordComments(node, options.comments, issues, (marks, projected) => {
       const formattingIssues: DOCXIssue[] = [];
       const { xml, unsupported } = runProperties(marks, formattingIssues);
@@ -3153,8 +3193,7 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
   }
   if (templates.size) issues.push({ code: 'page-template-projection', severity: 'info', message: 'Headers/footers are stored as separate native parts and reimported after body blocks. Original styles, section geometry and exact template block positions are not certified.' });
   if (templateParts.some(part => part.xml.includes('<w:fldSimple'))) issues.push({ code: 'page-field-recalculation-required', severity: 'warning', message: 'Dynamic PAGE/NUMPAGES fields need recalculation by the receiving layout engine. Cached values are placeholders, not verified page numbers.' });
-  const pageSettings = readDocumentPageSettings(node);
-  const section = `<w:sectPr>${templateParts.map(part => `<w:${part.kind}Reference w:type="${part.variant}" r:id="${part.id}"/>`).join('')}${wordPageSettingsXML(pageSettings, options, issues)}${firstPages ? '<w:titlePg/>' : ''}</w:sectPr>`;
+  const section = `<w:sectPr>${templateParts.map(part => `<w:${part.kind}Reference w:type="${part.variant}" r:id="${part.id}"/>`).join('')}${wordPageSettingsXML(pageLayout, pageSettings, options, issues)}${firstPages ? '<w:titlePg/>' : ''}</w:sectPr>`;
   const paragraphNamespaces = context.paragraphBridge.roles.length ? ` xmlns:w14="${WORD_PARAGRAPH_ID_NS}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14"` : '';
   const storyNamespaces = `xmlns:w="${WORD_NS}" xmlns:r="${OFFICE_REL_NS}" xmlns:wp="${WORD_DRAWING_NS}" xmlns:a="${DRAWING_NS}" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"${paragraphNamespaces}`;
   const documentXML = `${XML_DECLARATION}<w:document ${storyNamespaces}><w:body>${body}${section}</w:body></w:document>`;

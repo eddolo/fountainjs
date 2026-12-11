@@ -88,7 +88,8 @@ const limits = Object.freeze({
   // capacity only, not permission to relax conversion/runtime/heap contracts.
   // Approved theme-language capacity: +739 / 599 measured bytes.
   // Retain all independent semantic, CSS, runtime and heap gates.
-  'dist/docx.js': 210.75 * kibibyte,
+  // Responsive Word body images measure 216,492 ESM bytes in the optional adapter.
+  'dist/docx.js': 211.5 * kibibyte,
   // Native formatted Word comments measure 177,660 CommonJS bytes.
   // Comment-local citation relationships bring CommonJS to 178,545 bytes.
   // Native Word line-break review and inherited outline handling measure 178,836 bytes.
@@ -101,7 +102,8 @@ const limits = Object.freeze({
   // Native shaded ranges and gradient import reporting measure 186,359 CommonJS bytes.
   // Recovery after Writer saves measures 188,904 CommonJS bytes.
   // Native mirrored margins measure 189,085 CommonJS bytes.
-  'dist/docx.cjs': 184.75 * kibibyte,
+  // Responsive Word body images measure 189,798 CommonJS bytes.
+  'dist/docx.cjs': 185.5 * kibibyte,
   // The bounded EPUB stylesheet projection measures 38.6 KiB ESM and 34.9 KiB CommonJS.
   // Scoped EPUB selectors measure 40,656 ESM / 36,715 CommonJS bytes.
   // Inherited paragraph spacing measures 40,856 ESM / 36,921 CommonJS bytes.
@@ -722,7 +724,8 @@ const limits = Object.freeze({
   // Inherited paragraph spacing brings aggregate ESM to 2,001,092 bytes.
   // Native EPUB footnote import and export bring aggregate ESM to 2,006,206 bytes.
   // Native mirrored margins bring aggregate ESM to 2,006,674 bytes.
-  'all ESM runtime code': 1959.75 * kibibyte,
+  // Responsive Word body images bring aggregate ESM to 2,007,516 bytes.
+  'all ESM runtime code': 1960.5 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -941,7 +944,8 @@ const limits = Object.freeze({
   // Inherited paragraph spacing brings aggregate CommonJS to 1,757,236 bytes.
   // Native EPUB footnote import and export bring aggregate CommonJS to 1,761,569 bytes.
   // Native mirrored margins bring aggregate CommonJS to 1,761,979 bytes.
-  'all CommonJS runtime code': 1720.75 * kibibyte,
+  // Responsive Word body images bring aggregate CommonJS to 1,762,692 bytes.
+  'all CommonJS runtime code': 1721.5 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

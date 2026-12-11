@@ -3,6 +3,7 @@ import { inlineAtomEndJourney } from './inline-atom-end-journey';
 import { expect, test, type Locator } from '@playwright/test';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { wordBodyWithFields, wordBodyWithNestedField } from '../fixtures/docx-body-fields';
+import { imagePath, makeEPUB } from '../fixtures/epub-fixture';
 import { suggestionScrollJourney, suggestionTabJourney, formattedSuggestionJourney, nestedCaretJourney } from './suggestion-navigation-journey';
 import { runSiteFontJourney } from './site-font-journey';
 import { runNestedSiblingRangeJourney } from './nested-sibling-range-journey';
@@ -349,6 +350,41 @@ test('conversion lab preserves Word hyphens through editing, preview and DOCX re
 
 test('conversion lab preserves Word links on line breaks and linked images', async ({ page }, info) => {
   await conversionWordHyperlinksJourney(page, info);
+});
+
+test('conversion lab exports a responsive figure that fits a narrow Word page', async ({ page }, info) => {
+  const raster = unzipSync(makeEPUB())[imagePath]!;
+  const src = 'data:image/png;base64,' + Buffer.from(raster).toString('base64');
+  const document = { type: 'doc', attrs: { pageSettings: {
+    unit: 'pt', width: 432, height: 648, marginTop: 72, marginRight: 72, marginBottom: 72, marginLeft: 72,
+  } }, content: [
+    { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'Creek discharge' }] },
+    { type: 'image_super', attrs: { src, alt: 'Five discharge readings', align: 'center' } },
+    { type: 'paragraph', content: [{ type: 'text', text: 'All five readings belong in the figure.' }] },
+  ] };
+  await page.goto('/conversion-lab.html');
+  const files = page.getByLabel('Choose documents');
+  await files.setInputFiles({ name: 'readings.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(document)) });
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: readings.json', exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor' });
+  await expect(editor.locator('img[alt="Five discharge readings"]')).toHaveJSProperty('naturalWidth', 320);
+  await editor.getByText('All five readings belong in the figure.', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Verified in the lab.');
+  await workspace.getByRole('combobox', { name: 'Export format' }).selectOption('docx');
+  const result = page.waitForEvent('download');
+  await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+  const path = info.outputPath('readings-export.docx');
+  await (await result).saveAs(path);
+  const zip = unzipSync(await readFile(path));
+  expect(strFromU8(zip['word/document.xml']!)).toContain('<wp:extent cx="3657600" cy="1371600"/>');
+  expect(zip['word/media/image1.png']).toEqual(raster);
+  await files.setInputFiles(path);
+  const reopened = page.getByRole('region', { name: 'Conversion workspace: readings-export.docx', exact: true });
+  const reopenedEditor = reopened.getByRole('textbox', { name: 'Imported document editor' });
+  await expect(reopenedEditor).toContainText('Verified in the lab.');
+  await expect(reopenedEditor.locator('img[alt="Five discharge readings"]')).toHaveJSProperty('naturalWidth', 320);
+  await reopenedEditor.screenshot({ path: info.outputPath('readings-reopened.png') });
 });
 
 test('conversion lab recalculates complex Word page fields after editing and DOCX reopen', async ({ page }, info) => {
