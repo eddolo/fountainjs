@@ -22,7 +22,14 @@ interface StyledRun { tags: readonly EmphasisTag[]; pieces: readonly SourcePiece
 type RangeEdit = SourceRange & ({ insert: string } | { tags: readonly EmphasisTag[] } | { runs: readonly StyledRun[] });
 interface ParagraphAddition { previous?: string; next?: string; markup: string }
 interface BlankRemoval { previous?: string; next?: string; count: number; remove: readonly number[] }
-interface ParagraphSpacingEdit { key: string; previous?: string; next?: string; style: string; layout: ParagraphLayout }
+interface ParagraphStyleEdit {
+  key: string;
+  previous?: string;
+  next?: string;
+  style: string;
+  layout?: ParagraphLayout;
+  explicitLeft?: boolean;
+}
 interface Patch { path: string; from: number; to: number; insert: string }
 type BlockGroup = NodeJSON | NodeJSON[] | undefined;
 
@@ -213,21 +220,21 @@ function compareRuns(before: NodeJSON[], after: NodeJSON[], edits: RangeEdit[]):
 }
 
 function collect(
-  before: NodeJSON, after: NodeJSON, edits: RangeEdit[], spacing: ParagraphSpacingEdit[],
+  before: NodeJSON, after: NodeJSON, edits: RangeEdit[], styles: ParagraphStyleEdit[],
   previous?: BlockGroup, next?: BlockGroup,
 ): boolean {
   const { content: oldChildren = [], ...oldProps } = before;
   const { content: newChildren = [], ...newProps } = after;
   if (!same(oldProps, newProps)) {
-    const change = paragraphSpacing(before, after, { previous: blockGroupKey(previous), next: blockGroupKey(next) });
-    if (!change || spacing.length >= 64) return false;
-    spacing.push(change);
+    const change = paragraphStyle(before, after, { previous: blockGroupKey(previous), next: blockGroupKey(next) });
+    if (!change || styles.length >= 64) return false;
+    styles.push(change);
   }
   const oldGroups = childGroups(oldChildren), newGroups = childGroups(newChildren);
   return oldGroups.length === newGroups.length && oldGroups.every((group, index) => {
     const updated = newGroups[index];
     if (Array.isArray(group)) return Array.isArray(updated) && compareRuns(group, updated, edits);
-    return !Array.isArray(updated) && collect(group, updated, edits, spacing, oldGroups[index - 1], oldGroups[index + 1]);
+    return !Array.isArray(updated) && collect(group, updated, edits, styles, oldGroups[index - 1], oldGroups[index + 1]);
   });
 }
 
@@ -251,12 +258,9 @@ function modelParagraphKey(node: NodeJSON | undefined) {
 
 const blockGroupKey = (group: BlockGroup) => Array.isArray(group) ? undefined : modelParagraphKey(group);
 
-function paragraphSpacing(before: NodeJSON, after: NodeJSON, neighbors: { previous?: string; next?: string }): ParagraphSpacingEdit | undefined {
-  const key = modelParagraphKey(before);
-  const { layout: previous, ...oldAttrs } = before.attrs ?? {};
-  const { layout, ...newAttrs } = after.attrs ?? {};
-  if (!key || before.type !== after.type || !same(before.marks, after.marks) || !same(oldAttrs, newAttrs)
-    || !isParagraphLayout(layout) || previous !== undefined && !isParagraphLayout(previous)) return;
+function paragraphSpacingStyles(previous: unknown, layout: unknown): string[] | undefined {
+  if (same(previous, layout)) return [];
+  if (!isParagraphLayout(layout) || previous !== undefined && !isParagraphLayout(previous)) return;
   const split = (value: ParagraphLayout | undefined) => {
     const { spacingBefore, spacingAfter, lineHeight, lineHeightUnit, lineHeightRule, ...untouched } = value ?? { unit: 'pt' };
     return { spacingBefore, spacingAfter, line: [lineHeight, lineHeightUnit, lineHeightRule] as const, untouched };
@@ -276,7 +280,27 @@ function paragraphSpacing(before: NodeJSON, after: NodeJSON, neighbors: { previo
       styles.push(`line-height:${height}${unit === 'pt' ? 'pt' : ''}!important`);
     } else return;
   }
-  if (styles.length) return { key, ...neighbors, style: styles.join(';'), layout };
+  return styles;
+}
+
+function paragraphStyle(before: NodeJSON, after: NodeJSON, neighbors: { previous?: string; next?: string }): ParagraphStyleEdit | undefined {
+  const key = modelParagraphKey(before);
+  const { layout: previous, align: oldAlignment, alignExplicit: wasExplicit, ...oldAttrs } = before.attrs ?? {};
+  const { layout, align, alignExplicit, ...newAttrs } = after.attrs ?? {};
+  if (!key || before.type !== after.type || !same(before.marks, after.marks) || !same(oldAttrs, newAttrs)) return;
+  const styles = paragraphSpacingStyles(previous, layout);
+  if (!styles) return;
+  let explicitLeft: boolean | undefined;
+  if (oldAlignment !== align || wasExplicit !== alignExplicit) {
+    if (typeof align !== 'string' || !/^(?:left|right|center|justify|start|end)$/u.test(align)
+      || (align === 'left') !== (alignExplicit === true)) return;
+    styles.push(`text-align:${align}!important`);
+    explicitLeft = align === 'left';
+  }
+  if (styles.length) return {
+    key, ...neighbors, style: styles.join(';'), explicitLeft,
+    layout: !same(previous, layout) && isParagraphLayout(layout) ? layout : undefined,
+  };
 }
 
 function paragraphAddition(nodes: NodeJSON[], previous: NodeJSON | undefined, next: NodeJSON | undefined) {
@@ -341,10 +365,10 @@ function planBlankRemovals(before: NodeJSON, after: NodeJSON, removals: BlankRem
   return removed.size ? { ...before, content: original.filter((_, index) => !removed.has(index)) } : before;
 }
 
-function collectSection(before: NodeJSON, after: NodeJSON, edits: RangeEdit[], additions: ParagraphAddition[], spacing: ParagraphSpacingEdit[]) {
+function collectSection(before: NodeJSON, after: NodeJSON, edits: RangeEdit[], additions: ParagraphAddition[], styles: ParagraphStyleEdit[]) {
   const old = before.content ?? [], updated = after.content ?? [];
   let remaining = updated.length - old.length;
-  if (remaining <= 0) return collect(before, after, edits, spacing);
+  if (remaining <= 0) return collect(before, after, edits, styles);
   if (remaining > 64) throw Error('There are too many added paragraphs for one original-layout export.');
   const { content: _before, ...oldProps } = before;
   const { content: _after, ...newProps } = after;
@@ -364,7 +388,7 @@ function collectSection(before: NodeJSON, after: NodeJSON, edits: RangeEdit[], a
         const match = cursor + offset + 1;
         if (!add(cursor, match, old[index - 1], original)) return false;
         cursor = match;
-      } else if (!updated[cursor] || !collect(original, updated[cursor], edits, spacing, old[index - 1], old[index + 1])) return false;
+      } else if (!updated[cursor] || !collect(original, updated[cursor], edits, styles, old[index - 1], old[index + 1])) return false;
     }
     cursor++;
   }
@@ -395,17 +419,29 @@ function sourceNeighborKey(node: HTML.Element, direction: -1 | 1) {
   }
 }
 
-function spacingPatches(path: string, source: string, node: HTML.Element, edit: ParagraphSpacingEdit): Patch[] | undefined {
+function paragraphStylePatches(path: string, source: string, node: HTML.Element, edit: ParagraphStyleEdit): Patch[] | undefined {
   const tag = node.sourceCodeLocation?.startTag;
   if (!tag || source[tag.endOffset - 2] === '/') return;
   const attrs = node.sourceCodeLocation?.attrs;
   const style = attrs?.style;
   const isQuoted = (end: number) => source[end - 1] === '"' || source[end - 1] === "'";
   if (style && !isQuoted(style.endOffset)) return;
-  const offset = (style?.endOffset ?? tag.endOffset) - 1;
-  const patches = [{ path, from: offset, to: offset, insert: style ? `;${edit.style}` : ` style="${edit.style}"` }];
+  const patches: Patch[] = [];
+  let newAttributes = style ? '' : ` style="${edit.style}"`;
+  if (style) patches.push({ path, from: style.endOffset - 1, to: style.endOffset - 1, insert: ';' + edit.style });
+  const explicitName = 'data-fountain-align-explicit';
+  const explicit = attrs?.[explicitName];
+  if (edit.explicitLeft !== undefined) {
+    const marker = explicitName + '="true"';
+    if (explicit) {
+      if (!edit.explicitLeft || node.attrs.find(attr => attr.name === explicitName)?.value !== 'true') {
+        patches.push({ path, from: explicit.startOffset, to: explicit.endOffset, insert: edit.explicitLeft ? marker : '' });
+      }
+    } else if (edit.explicitLeft) newAttributes += ' ' + marker;
+  }
+  if (newAttributes) patches.push({ path, from: tag.endOffset - 1, to: tag.endOffset - 1, insert: newAttributes });
   const carrier = attrs?.['data-fountain-paragraph-layout'];
-  if (carrier) {
+  if (carrier && edit.layout) {
     if (!isQuoted(carrier.endOffset)) return;
     const attribute = JSON.stringify(edit.layout);
     patches.push({ path, from: carrier.startOffset, to: carrier.endOffset,
@@ -499,23 +535,23 @@ function sourceText(raw: string) {
 
 function findPatches(
   chapters: ReadonlyMap<string, string>, edits: readonly RangeEdit[],
-  additions: readonly ParagraphAddition[], removals: readonly BlankRemoval[], spacing: readonly ParagraphSpacingEdit[],
+  additions: readonly ParagraphAddition[], removals: readonly BlankRemoval[], styles: readonly ParagraphStyleEdit[],
 ): Patch[] {
   const found = edits.map(() => [] as Patch[]);
   const added = additions.map(() => [] as Patch[]);
   const removed = removals.map(() => [] as (Patch[] | null)[]);
-  const spaced = spacing.map(() => [] as { context: boolean; patches?: Patch[] }[]);
+  const styled = styles.map(() => [] as { context: boolean; patches?: Patch[] }[]);
   for (const [path, source] of chapters) {
     const visit = (node: HTML.Node) => {
       if ('tagName' in node && ignored.has(node.tagName)) return;
-      if (spacing.length && 'tagName' in node && paragraphTag.test(node.tagName)) {
+      if (styles.length && 'tagName' in node && paragraphTag.test(node.tagName)) {
         const key = sourceParagraphKey(node);
-        spacing.forEach((edit, index) => {
+        styles.forEach((edit, index) => {
           if (edit.key !== key) return;
           const context = !!(edit.previous || edit.next)
             && (!edit.previous || sourceNeighborKey(node, -1) === edit.previous)
             && (!edit.next || sourceNeighborKey(node, 1) === edit.next);
-          spaced[index].push({ context, patches: spacingPatches(path, source, node, edit) });
+          styled[index].push({ context, patches: paragraphStylePatches(path, source, node, edit) });
         });
       }
       if ((additions.length || removals.length) && 'tagName' in node && paragraphContainer.test(node.tagName)) {
@@ -568,9 +604,12 @@ function findPatches(
   if (found.some(matches => matches.length !== 1)) throw Error('A text edit could not be matched uniquely to the original XHTML.');
   if (added.some(matches => matches.length !== 1)) throw Error('An added paragraph could not be placed uniquely in the original XHTML.');
   if (removed.some(matches => matches.length !== 1 || !matches[0])) throw Error('A blank paragraph could not be removed uniquely from the original XHTML.');
-  const formatted = spaced.flatMap(matches => {
+  const formatted = styled.flatMap((matches, index) => {
     const candidates = matches.length === 1 ? matches : matches.filter(match => match.context);
-    if (candidates.length !== 1 || !candidates[0].patches) throw Error('A paragraph spacing edit could not be matched uniquely to the original XHTML.');
+    if (candidates.length !== 1 || !candidates[0].patches) {
+      const type = styles[index].explicitLeft === undefined ? 'spacing' : 'alignment';
+      throw Error(`A paragraph ${type} edit could not be matched uniquely to the original XHTML.`);
+    }
     return candidates[0].patches;
   });
   return [...found.flat(), ...added.flat(), ...removed.flatMap(matches => matches[0] ?? []), ...formatted];
@@ -603,12 +642,12 @@ export async function exportOriginalLayoutEPUB(book: Book): Promise<Uint8Array<A
   const edits: RangeEdit[] = [];
   const additions: ParagraphAddition[] = [];
   const removals: BlankRemoval[] = [];
-  const spacing: ParagraphSpacingEdit[] = [];
+  const styles: ParagraphStyleEdit[] = [];
   if (!same(source.state.settings, current.settings) || source.state.sections.length !== current.sections.length
     || !source.state.sections.every(({ body, ...section }, index) => {
       const { body: updated, ...props } = current.sections[index];
-      return same(section, props) && collectSection(planBlankRemovals(body, updated, removals), updated, edits, additions, spacing);
-    })) throw Error('Original-layout export supports text corrections and added bold or italic, paragraph additions and blank-line removals at uniquely matched locations, paragraph spacing and book details. Use Export EPUB for other changes.');
+      return same(section, props) && collectSection(planBlankRemovals(body, updated, removals), updated, edits, additions, styles);
+    })) throw Error('Original-layout export supports text corrections and added bold or italic, paragraph additions and blank-line removals at uniquely matched locations, paragraph alignment and spacing, and book details. Use Export EPUB for other changes.');
 
   let expanded = 0;
   const archive = unzipSync(bytes, { filter: file => {
@@ -623,8 +662,8 @@ export async function exportOriginalLayoutEPUB(book: Book): Promise<Uint8Array<A
     const opf = decoder.decode(archive[source.packagePath]);
     archive[source.packagePath] = strToU8(replaceEPUBBookDetails(opf, detailEdits));
   }
-  const chapters = new Map(edits.length || additions.length || removals.length || spacing.length ? source.chapters.map(path => [path, decoder.decode(archive[path])]) : []);
-  const changes = findPatches(chapters, edits, additions, removals, spacing).sort((a, b) => b.from - a.from);
+  const chapters = new Map(edits.length || additions.length || removals.length || styles.length ? source.chapters.map(path => [path, decoder.decode(archive[path])]) : []);
+  const changes = findPatches(chapters, edits, additions, removals, styles).sort((a, b) => b.from - a.from);
   const limits = new Map<string, number>();
   for (const patch of changes) {
     const limit = limits.get(patch.path);

@@ -136,20 +136,42 @@ it('keeps a paragraph insertion in the draft if the source boundary is repeated'
   expect(blocks[at].content?.[0]?.text).toBe('The new paragraph.');
 });
 
-it('writes spacing only to the repeated separator identified by its neighboring paragraphs', async () => {
+it('writes alignment and spacing only to the repeated separator identified by its neighbors', async () => {
   const dash = '<p class="separator" style="text-align:center;padding-top:12pt!important">—</p>';
   const last = '<p>Third quote.<hr /></p>';
   const source = makeEPUB({ extraMarkup: `<p>First quote.</p>${dash}<p>Second quote.</p>${dash}${last}` });
   const book = await project(source);
   const blocks = book.sections[0].body.content!;
   const separator = blocks.findLast(node => node.content?.[0]?.text === '—')!;
-  separator.attrs = { ...separator.attrs, layout: { unit: 'pt', spacingBefore: 7.5, spacingAfter: 7.5, lineHeightRule: 'normal' } };
+  separator.attrs = { ...separator.attrs, align: 'right', layout: { unit: 'pt', spacingBefore: 7.5, spacingAfter: 7.5, lineHeightRule: 'normal' } };
   const input = unzipSync(source), output = unzipSync(await exportOriginalLayoutEPUB(book));
-  const editedDash = dash.replace('12pt!important"', '12pt!important;padding-top:7.5pt!important;padding-bottom:7.5pt!important;line-height:normal!important"');
+  const editedDash = dash.replace('12pt!important"',
+    '12pt!important;padding-top:7.5pt!important;padding-bottom:7.5pt!important;line-height:normal!important;text-align:right!important"');
   expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(input[firstChapter]!).replace(dash + last, editedDash + last));
   for (const path of Object.keys(input)) {
     if (path !== firstChapter) expect(output[path], path).toEqual(input[path]);
   }
+});
+
+it('round-trips physical left alignment and its replacement on a right-to-left heading', async () => {
+  const heading = 'تقرير المياه';
+  const original = `<h2 dir="rtl">${heading}</h2>`;
+  const source = makeEPUB({ extraMarkup: original });
+  const book = await project(source);
+  const find = (draft: typeof book) => draft.sections[0].body.content!.find(node => node.content?.[0]?.text === heading)!;
+  const paragraph = find(book);
+  paragraph.attrs = { ...paragraph.attrs, align: 'left', alignExplicit: true };
+  const left = await exportOriginalLayoutEPUB(book);
+  const leftTag = '<h2 dir="rtl" style="text-align:left!important" data-fountain-align-explicit="true">';
+  expect(strFromU8(unzipSync(left)[firstChapter]!)).toBe(strFromU8(unzipSync(source)[firstChapter]!)
+    .replace(original, leftTag + heading + '</h2>'));
+
+  const revised = await project(left);
+  const updated = find(revised);
+  updated.attrs = { ...updated.attrs, align: 'center' };
+  delete updated.attrs.alignExplicit;
+  const centered = strFromU8(unzipSync(await exportOriginalLayoutEPUB(revised))[firstChapter]!);
+  expect(centered).toContain('<h2 dir="rtl" style="text-align:left!important;text-align:center!important" >' + heading + '</h2>');
 });
 
 it('refuses spacing edits when repeated separators have the same neighboring paragraphs', async () => {

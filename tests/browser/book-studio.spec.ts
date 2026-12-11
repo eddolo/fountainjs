@@ -462,6 +462,65 @@ test('edits spacing on selected passages and keeps it in the original EPUB', asy
   await page.locator('iframe[title="Manuscript reading preview"]').screenshot({ path: info.outputPath('edited-paragraph-spacing.png') });
 });
 
+test('realigns one imported quote in the original EPUB without changing its stylesheet', async ({ page, context, browserName }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('book-studio.html');
+  const original = makeScopedStyleEPUB();
+  const picker = page.getByLabel('Open book project file');
+  await picker.setInputFiles({ name: 'epigraphs.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(original) });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const line = 'The river leaves a record.';
+  const adjacent = 'The record belongs to everyone.';
+  const quote = editor.locator('blockquote p').filter({ hasText: line });
+  await expect(quote).toHaveCSS('text-align', 'center');
+  await quote.click();
+  await page.getByRole('button', { name: 'Align right', exact: true }).click();
+  await expect(quote).toHaveCSS('text-align', 'right');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(quote).toHaveCSS('text-align', 'center');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(quote).toHaveCSS('text-align', 'right');
+  await expect(editor.locator('blockquote p').filter({ hasText: adjacent })).toHaveCSS('text-align', 'center');
+
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  const saved = info.outputPath('realigned-epigraphs.epub');
+  await (await pending).saveAs(saved);
+  const source = unzipSync(original), output = unzipSync(await readFile(saved));
+  expect(Object.keys(output).sort()).toEqual(Object.keys(source).sort());
+  for (const path of Object.keys(source)) {
+    if (path !== firstChapter) expect(output[path], path).toEqual(source[path]);
+  }
+  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(source[firstChapter]!)
+    .replace('text-align:right">' + line, 'text-align:right;text-align:right!important">' + line));
+
+  const proof = await context.newPage();
+  try {
+    await proof.route('https://epub.invalid/**', async route => {
+      const path = decodeURIComponent(new URL(route.request().url()).pathname.slice(1));
+      const bytes = output[path];
+      if (!bytes) return route.fulfill({ status: 404 });
+      await route.fulfill({ body: Buffer.from(bytes), contentType: path.endsWith('.css') ? 'text/css'
+        : path.endsWith('.png') ? 'image/png' : 'application/xhtml+xml' });
+    });
+    await proof.goto('https://epub.invalid/' + firstChapter);
+    await expect(proof.getByText(line, { exact: true })).toHaveCSS('text-align', 'right');
+    await expect(proof.getByText(adjacent, { exact: true })).toHaveCSS('text-align', 'center');
+    if (browserName === 'chromium') {
+      await proof.locator('#opening').screenshot({ path: info.outputPath('exported-xhtml.png') });
+    }
+  } finally {
+    await proof.close();
+  }
+  await picker.setInputFiles(saved);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await expect(quote).toHaveCSS('text-align', 'right');
+  await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+  const reader = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  await expect(reader.getByText(line, { exact: true })).toHaveCSS('text-align', 'right');
+});
+
 test('keeps scoped EPUB quote styling in the writer, preview and reopened export', async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('book-studio.html');
