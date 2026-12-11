@@ -86,6 +86,8 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   mountCustomShape?: (shape: WhiteboardCustomShape, container: HTMLElement, editable: boolean) => WhiteboardCustomShapeView | undefined;
   /** Project the committed model as static artwork for SVG and PNG downloads. */
   renderCustomShapeArtwork?: WhiteboardArtworkRenderer;
+  /** Project an attached document the host authorizes for SVG and PNG downloads. */
+  renderDocumentFrameArtwork?: WhiteboardArtworkRenderer<WhiteboardDocumentFrame>;
   clipboard?: {
     /** Include host-owned attachments that the clipboard is authorized to carry. */
     serialize?: (selection: NodeJSON) => string;
@@ -783,7 +785,9 @@ export function mountWhiteboard(stage: HTMLElement, editor: Editor, options: {
   function centre(): Point { return { x: (stage.clientWidth / 2 - camera.x) / camera.zoom, y: (stage.clientHeight / 2 - camera.y) / camera.zoom }; }
   function snapshot(title = stage.getAttribute('aria-label') || 'Whiteboard') {
     return makeWhiteboardSnapshot(stage, new Map([...shapes].map(([id, shape]) => [id, displayShape(shape)])),
-      connectors, strokes, buttons, title, options.renderCustomShapeArtwork);
+      connectors, strokes, buttons, title, shape => shape.kind === 'custom'
+        ? options.renderCustomShapeArtwork?.(shape)
+        : options.renderDocumentFrameArtwork?.(shape));
   }
   setTool('select');
   draw();

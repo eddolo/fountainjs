@@ -1,5 +1,5 @@
 import { boardBounds, connectorPath, strokePath } from './geometry';
-import type { WhiteboardConnector, WhiteboardCustomShape, WhiteboardShape, WhiteboardStroke } from './index';
+import type { WhiteboardConnector, WhiteboardCustomShape, WhiteboardDocumentFrame, WhiteboardShape, WhiteboardStroke } from './index';
 import { prepareWhiteboardImage, WHITEBOARD_IMAGE_BYTE_LIMIT } from './image';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -37,7 +37,8 @@ export interface WhiteboardArtworkElement {
   readonly image?: Uint8Array;
 }
 
-export type WhiteboardArtworkRenderer = (shape: WhiteboardCustomShape) => readonly WhiteboardArtworkElement[] | undefined;
+export type WhiteboardArtworkRenderer<Shape extends WhiteboardShape = WhiteboardCustomShape> =
+  (shape: Shape) => readonly WhiteboardArtworkElement[] | undefined;
 
 const artworkTags = new Set(['g', 'rect', 'circle', 'ellipse', 'line', 'path', 'polygon', 'polyline', 'text', 'image']);
 const artworkNumbers = new Set(['x', 'y', 'x1', 'x2', 'y1', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'width', 'height',
@@ -69,7 +70,7 @@ function validArtworkAttribute(name: string, value: unknown, view: Window & type
 }
 
 /** Build a detached scene and accept it as a whole, or use the shape's label. */
-export function drawWhiteboardArtwork(document: Document, shape: WhiteboardCustomShape, render: WhiteboardArtworkRenderer,
+export function drawWhiteboardArtwork<Shape extends WhiteboardShape>(document: Document, shape: Shape, render: WhiteboardArtworkRenderer<Shape>,
   remaining: { bytes: number; pixels: number }): SVGGElement | undefined {
   const budget = { ...remaining };
   let elements = 0, characters = 0;
@@ -198,7 +199,8 @@ function outline(parent: SVGElement, shape: WhiteboardShape, radius: number, att
 /** Capture the whole committed board in board coordinates, independent of the camera. */
 export function makeWhiteboardSnapshot(stage: HTMLElement, shapes: ReadonlyMap<string, WhiteboardShape>,
   connectors: readonly WhiteboardConnector[], strokes: ReadonlyMap<string, WhiteboardStroke>,
-  buttons: ReadonlyMap<string, HTMLButtonElement>, title: string, renderArtwork?: WhiteboardArtworkRenderer): WhiteboardSnapshot {
+  buttons: ReadonlyMap<string, HTMLButtonElement>, title: string,
+  renderArtwork: WhiteboardArtworkRenderer<WhiteboardCustomShape | WhiteboardDocumentFrame>): WhiteboardSnapshot {
   const document = stage.ownerDocument;
   const view = document.defaultView;
   if (!view || !stage.isConnected || !stage.getClientRects().length) throw new Error('Mount a visible board to export its layout.');
@@ -252,10 +254,10 @@ export function makeWhiteboardSnapshot(stage: HTMLElement, shapes: ReadonlyMap<s
       const group = svgElement(svg, 'g', { 'data-board-id': shape.id, 'data-kind': shape.kind });
       const clipId = `card-clip-${index}`;
       const clip = svgElement(defs, 'clipPath', { id: clipId });
-      if (renderArtwork && shape.kind === 'custom') {
+      if (shape.kind === 'custom' || shape.kind === 'document-frame') {
         const art = drawWhiteboardArtwork(document, shape, renderArtwork, artworkBudget);
         if (art) {
-          writeSvgText(svgElement(group, 'title'), shape.label);
+          writeSvgText(svgElement(group, 'title'), shape.kind === 'custom' ? shape.label : shape.title);
           outline(clip, shape, 0, {});
           svgElement(group, 'g', { 'clip-path': `url(#${clipId})` }).append(art);
           continue;

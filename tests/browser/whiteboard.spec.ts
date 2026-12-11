@@ -401,6 +401,33 @@ test('edits a separate document in the canvas and reopens its table from a board
   const svg = await readFile(snapshot, 'utf8');
   expect(svg).toContain('data-kind="document-frame"');
   expect(svg).toContain('Launch checklist');
+  expect(svg).toContain('Review the release criteria before publishing.');
+  expect(svg).toContain('Mina Patel');
+  expect(svg).not.toContain('Close document');
+  const pngDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download PNG' }).click();
+  const pngPath = info.outputPath('launch-frame.png');
+  await (await pngDownload).saveAs(pngPath);
+  const png = await readFile(pngPath);
+  const headerColor = await page.evaluate(async ({ svg, data }) => {
+    const vector = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement;
+    const preview = vector.querySelector('[data-kind="document-frame"] g[transform]')!;
+    const header = preview.querySelector('rect[fill="#ebe5f8"]')!;
+    const [left, top, width, height] = vector.getAttribute('viewBox')!.split(' ').map(Number);
+    const [x, y] = preview.getAttribute('transform')!.slice(10, -1).split(' ').map(Number);
+    const image = new Image();
+    image.src = data;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    const pixelX = (x + Number(header.getAttribute('x')) + Number(header.getAttribute('width')) - 6 - left) * canvas.width / width;
+    const pixelY = (y + Number(header.getAttribute('y')) + 5 - top) * canvas.height / height;
+    return Array.from(context.getImageData(Math.floor(pixelX), Math.floor(pixelY), 1, 1).data);
+  }, { svg, data: `data:image/png;base64,${png.toString('base64')}` });
+  expect(headerColor).toEqual([235, 229, 248, 255]);
 
   await page.reload();
   await expect(tile).toHaveCount(0);
@@ -424,6 +451,21 @@ test('edits a separate document in the canvas and reopens its table from a board
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await tile.press('F2');
   await expect(doc.locator('td').getByText('Mina Patel-Hall', { exact: true })).toBeVisible();
+
+  await page.reload();
+  await page.getByLabel('Open a Fountain board').setInputFiles({
+    name: 'placement-only.fountain-board.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ ...file, documents: undefined })),
+  });
+  await expect(page.getByRole('status')).toHaveText('Board opened.');
+  const fallback = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download SVG' }).click();
+  const fallbackFile = info.outputPath('launch-frame-placement-only.svg');
+  await (await fallback).saveAs(fallbackFile);
+  const fallbackSVG = await readFile(fallbackFile, 'utf8');
+  expect(fallbackSVG).toContain('Launch checklist');
+  expect(fallbackSVG).not.toContain('Mina Patel');
+  expect(fallbackSVG).not.toContain('Review the release criteria before publishing.');
 });
 
 test('rearranges a launch plan, edits and connects cards, then downloads and reopens it', async ({ page }, info) => {

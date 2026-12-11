@@ -2,6 +2,7 @@ import { createEditor, EditorView, insertTable, StarterKit, toggleMark } from 'f
 import { Schema, type Editor, type NodeJSON } from 'fountainjs-editor/core';
 import { WHITEBOARD_FILE_CHARACTER_LIMIT, type WhiteboardDocumentFrame, type WhiteboardPasteResult } from 'fountainjs-editor/whiteboard';
 import { launchChecklist } from '../../backends/whiteboard-room-sample';
+import { renderDocumentArtwork } from './whiteboard-document-artwork';
 
 const schema = new Schema(StarterKit.schema);
 
@@ -77,6 +78,11 @@ export function createBoardDocuments() {
 
   return {
     seed(id: string) { sources.set(id, launchChecklist); },
+    artwork(frame: WhiteboardDocumentFrame) {
+      const saved = sources.get(frame.documentId);
+      const body = editors.get(frame.documentId)?.state.doc ?? (saved && schema.nodeFromJSON(saved));
+      return body && renderDocumentArtwork(frame, body);
+    },
     mount(frame: WhiteboardDocumentFrame, host: HTMLElement, editable: boolean, close: () => void) {
       const body = get(frame.documentId);
       const controls = createDocumentFrameControls(host, close);

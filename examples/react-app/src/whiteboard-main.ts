@@ -65,6 +65,7 @@ const board = mountWhiteboard(stage, editor, {
   mountDocument(frame, container, editable) { return documents.mount(frame, container, editable, () => board.closeDocument(true)); },
   mountCustomShape(shape, container, editable) { return mountApprovalShape(editor, shape, container, editable); },
   renderCustomShapeArtwork: renderApprovalArtwork,
+  renderDocumentFrameArtwork: documents.artwork,
   clipboard: {
     serialize: documents.serialize,
     preparePaste: documents.preparePaste,

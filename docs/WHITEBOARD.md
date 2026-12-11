@@ -190,8 +190,21 @@ The launch demo bundles authorized document JSON with the board file and
 validates it before opening either. If a bundled document differs from an
 existing document with the same ID, the import gets a new ID. Earlier board
 history can still open the previous document. A placement without its document
-shows an unavailable state. SVG and PNG show the frame tile and title.
+shows an unavailable state. SVG and PNG can display a static preview of an
+attached document. The launch demo includes the committed checklist and
+simple table cells within the exported frame. Longer documents show the
+opening blocks that fit. The editable board download keeps the complete
+document.
 [Local demo host code](../examples/react-app/src/whiteboard-documents.ts)
+
+Supply `renderDocumentFrameArtwork(frame)` to include a document preview in
+SVG or PNG. Look up the committed document using the frame's `documentId`
+and apply the host's permission to include it in a download. Return
+`WhiteboardArtworkElement[]` in the frame's local coordinates, using the same
+bounded static drawing and image rules as custom shape artwork. The hook
+works with the frame closed and does not mount its editor. Return
+`undefined` when content is unavailable or may not be shared. Fountain
+draws the frame's title in that case.
 
 ### Fit the document height
 
