@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { inspectFootnotes } from 'fountainjs-editor/pages';
 import { schema, section, type BookSection } from './project';
 
 interface WordChapter {
@@ -26,23 +27,55 @@ export async function readChapter(file: File): Promise<WordChapter> {
       .slice(0, 512) || 'Imported chapter';
   const body = result.document.toJSON();
   const chapter = { ...section('chapter', title), body };
+  const first = result.document.content[0];
+  if (first?.type.name === 'heading' && first.attrs.level === 1 && first.textContent.trim() === title) {
+    chapter.titleFromHeading = true;
+  }
   const byHeading: BookSection[] = [];
   let start = 0;
   let heading: string | undefined;
   const blocks = body.content ?? [];
+  const footnotes = inspectFootnotes(result.document);
+  const definitions = new Map(footnotes.definitions.map(note => [note.id, blocks[note.path[0]]]));
+  const references = new Map<number, string[]>();
+  const lastReference = new Map<string, number>();
+  for (const { id, path: [index] } of footnotes.references) {
+    const ids = references.get(index) ?? [];
+    ids.push(id);
+    references.set(index, ids);
+    lastReference.set(id, index);
+  }
+  const chapterNotes = new Set<string>();
+  let lastSharedReference = -1;
   const collect = (end: number) => {
     if (start === end) return;
+    const notes = [...chapterNotes].flatMap(id => definitions.get(id) ?? []);
+    if (end === blocks.length) {
+      for (const [id, node] of definitions) {
+        if (!lastReference.has(id)) notes.push(node);
+      }
+    }
     byHeading.push({
       ...section('chapter', heading ?? title),
       titleFromHeading: heading !== undefined,
-      body: { ...body, content: blocks.slice(start, end) },
+      body: { ...body, content: [...blocks.slice(start, end).filter(node => node.type !== 'footnote_definition'), ...notes] },
     });
+    chapterNotes.clear();
   };
   result.document.content.forEach((node, index) => {
-    if (node.type.name !== 'heading' || node.attrs.level !== 1 || !node.textContent.trim()) return;
-    collect(index);
-    start = index;
-    heading = node.textContent.trim();
+    if (node.type.name === 'heading' && node.attrs.level === 1 && node.textContent.trim()) {
+      if (index <= lastSharedReference) {
+        changes.add('Headings connected by a shared footnote stay together when splitting this Word file into chapters.');
+      } else {
+        collect(index);
+        start = index;
+        heading = node.textContent.trim();
+      }
+    }
+    for (const id of references.get(index) ?? []) {
+      chapterNotes.add(id);
+      lastSharedReference = Math.max(lastSharedReference, lastReference.get(id)!);
+    }
   });
   if (heading !== undefined) collect(blocks.length);
   return {

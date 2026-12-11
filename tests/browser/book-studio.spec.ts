@@ -1308,6 +1308,89 @@ test('prints imported Word running headers, footers and page fields', async ({ p
   }
 });
 
+test('keeps Word footnotes with their chapters and separates IDs from different files', async ({ page, context, browserName }, info) => {
+  const word = (name: string, chapters: [string, string, string][]) => {
+    const blocks = chapters.flatMap(([heading, , id]) => [
+      bookStudioSchema.node('heading', { level: 1 }, [bookStudioSchema.text(heading)]),
+      bookStudioSchema.node('paragraph', {}, [bookStudioSchema.text('Survey reading'), bookStudioSchema.node('footnote_reference', { id })]),
+    ]);
+    for (const [, text, id] of chapters) {
+      blocks.push(bookStudioSchema.node('footnote_definition', { id }, [
+        bookStudioSchema.node('paragraph', {}, [bookStudioSchema.text(text)]),
+      ]));
+    }
+    return { name, mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      buffer: Buffer.from(exportDOCX(bookStudioSchema.node('doc', {}, blocks)).bytes) };
+  };
+  const fixture = [
+    ['Harbour', 'The harbour datum is chart zero.', '1'], ['Offshore', 'Offshore readings use a calibrated sensor.', '2'],
+    ['Estuary', 'Estuary readings were taken at high tide.', '1'],
+  ] as const;
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles(word('Tidal survey.docx', [[...fixture[0]], [...fixture[1]]]));
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('Tidal survey');
+  await page.getByLabel('Author', { exact: true }).fill('Survey team');
+  const note = page.getByRole('textbox', { name: 'Manuscript text', exact: true }).locator('[data-fountain-footnote-definition]');
+  await expect(note).toHaveText(fixture[0][1]);
+  await page.getByRole('button', { name: 'Offshore', exact: true }).click();
+  await expect(note).toHaveText(fixture[1][1]);
+
+  await page.getByLabel('Word chapter file').setInputFiles(word('Estuary.docx', [[...fixture[2]]]));
+  await page.getByRole('button', { name: 'Add to manuscript', exact: true }).click();
+  await expect(note).toHaveText(fixture[2][1]);
+
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Print / Save PDF', exact: true })).toBeEnabled();
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const sheets = frame.locator('[data-fountain-page]');
+  await expect(sheets).toHaveCount(5);
+  for (const [index, [, text]] of fixture.entries()) {
+    const sheet = sheets.nth(2 + index);
+    await expect(sheet.locator('.fountain-page-preview__footnotes')).toHaveText(text);
+    const source = sheet.locator('[data-fountain-footnote-reference] a');
+    const destination = sheet.locator('[data-fountain-footnote-definition]');
+    await expect(source).toHaveText(String(index + 1));
+    await expect(source).toHaveAttribute('href', '#' + await destination.getAttribute('id'));
+  }
+  await expect(sheets.last().locator('h1').filter({ hasText: /^Estuary$/u })).toHaveCount(1);
+
+  const exported = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export Word document', exact: true }).click();
+  const path = info.outputPath('tidal-survey.docx');
+  await (await exported).saveAs(path);
+  const { document } = importDOCX(await readFile(path), bookStudioSchema);
+  const notes = document.content.filter(node => node.type.name === 'footnote_definition');
+  expect(notes.map(node => node.textContent)).toEqual(fixture.map(([, text]) => text));
+  expect(new Set(notes.map(node => node.attrs.id)).size).toBe(3);
+
+  if (browserName !== 'chromium') return;
+  const print = await context.newPage();
+  try {
+    await print.setContent(await frame.locator('html').evaluate(root => {
+      const copy = root.cloneNode(true) as HTMLElement;
+      copy.querySelector('base')?.remove();
+      return '<!doctype html>' + copy.outerHTML;
+    }));
+    const bytes = await print.pdf({ preferCSSPageSize: true, path: info.outputPath('tidal-survey.pdf') });
+    const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const task = getDocument({ data: new Uint8Array(bytes) });
+    try {
+      const pdf = await task.promise;
+      expect(pdf.numPages).toBe(5);
+      for (const [index, [, text]] of fixture.entries()) {
+        const printed = await pdf.getPage(index + 3);
+        const contents = (await printed.getTextContent()).items.map(item => 'str' in item ? item.str : '').join(' ');
+        expect(contents).toContain(text);
+        for (const [, other] of fixture.filter((_, position) => position !== index)) expect(contents).not.toContain(other);
+      }
+    } finally {
+      await task.destroy();
+    }
+  } finally {
+    await print.close();
+  }
+});
+
 test('exports the selected A5 paper and chapter boundaries in Word', async ({ page }, info) => {
   const paragraph = (text: string, type = 'paragraph'): NonNullable<Book['sections'][number]['body']['content']>[number] => ({
     type, ...(type === 'heading' && { attrs: { level: 1 } }), content: [{ type: 'text', text }],

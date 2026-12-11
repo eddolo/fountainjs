@@ -2,6 +2,7 @@ import { HTMLExporter, Schema, composeExtensions } from 'fountainjs-editor';
 import type { NodeJSON, ParagraphLayout } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { bookContents } from './book-contents';
+import { distinctPublicationFootnotes, isFootnoteDefinition } from './publication-footnotes';
 import { bookExtensions, bookMarginMm, bookPrintSetup, inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
 
 const textBlock = (type: string, text: string): NodeJSON => ({
@@ -20,7 +21,7 @@ function parts(book: Book): Array<Pick<BookSection, 'title' | 'language' | 'dire
   const originalTitle = originalTitlePage(book);
   return [
     ...(!originalTitle ? [{ title: 'Title page', content: [textBlock('heading', book.title), textBlock('paragraph', book.author)] }] : []),
-    ...inReadingOrder(book).map((s) => ({
+    ...distinctPublicationFootnotes(inReadingOrder(book)).map((s) => ({
       id: s.id,
       title: s.titlePage ? 'Title page' : s.title,
       language: s.language,
@@ -89,14 +90,17 @@ function wordContents(book: Book, chapters: ReturnType<typeof parts>) {
 
 function pagedParts(book: Book, outline = parts(book)) {
   const templates = outline.flatMap(part => part.content.filter(isRunningTemplate));
-  const [title, ...chapters] = outline.map(part => ({ ...part, content: part.content.filter(node => !isRunningTemplate(node)) }));
+  const footnotes = outline.flatMap(part => part.content.filter(isFootnoteDefinition));
+  const [title, ...chapters] = outline.map(part => ({
+    ...part, content: part.content.filter(node => !isRunningTemplate(node) && !isFootnoteDefinition(node)),
+  }));
   const contents = wordContents(book, chapters);
   const image = separateCover(book);
   const cover = image ? {
     title: 'Cover', content: [{ type: 'image_super', attrs: { src: image, alt: book.title + ' cover' } }],
   } : undefined;
   const sections: ReturnType<typeof parts> = [...(cover ? [cover] : []), title, contents, ...chapters];
-  return { title, cover, sections, templates };
+  return { title, cover, sections, stories: [...templates, ...footnotes] };
 }
 
 function needsPageBreak(previous: NodeJSON | undefined, next: NodeJSON | undefined) {
@@ -105,7 +109,7 @@ function needsPageBreak(previous: NodeJSON | undefined, next: NodeJSON | undefin
 }
 
 export function bookPrintFlow(book: Book) {
-  const { title, cover, sections, templates } = pagedParts(book);
+  const { title, cover, sections, stories } = pagedParts(book);
   const flow: { node: NodeJSON; kind?: 'cover' | 'title'; section?: string; lang?: string; dir?: BookSection['direction'] }[] = [];
   for (const section of sections) {
     const first = section.content[0];
@@ -118,12 +122,12 @@ export function bookPrintFlow(book: Book) {
       section: node === firstContent ? section.id : undefined, lang: section.language, dir: section.direction,
     });
   }
-  for (const node of templates) flow.push({ node });
+  for (const node of stories) flow.push({ node });
   return { document: schema.nodeFromJSON({ type: 'doc', content: flow.map(item => item.node) }), flow };
 }
 
 function wordDocument(book: Book, outline: ReturnType<typeof parts>) {
-  const { title, sections, templates } = pagedParts(book, outline);
+  const { title, sections, stories } = pagedParts(book, outline);
   const originalTitle = originalTitlePage(book);
   const content: NodeJSON[] = [];
   for (const section of sections) {
@@ -144,7 +148,7 @@ function wordDocument(book: Book, outline: ReturnType<typeof parts>) {
     }
     content.push(...rest);
   }
-  return schema.nodeFromJSON({ type: 'doc', attrs: { pageSettings: bookPrintSetup(book).word }, content: [...content, ...templates] });
+  return schema.nodeFromJSON({ type: 'doc', attrs: { pageSettings: bookPrintSetup(book).word }, content: [...content, ...stories] });
 }
 
 export function validatePublication(book: Book) {
@@ -236,7 +240,7 @@ export function addReadingLandmarks(nav: Document, firstChapter: string) {
   nav.getElementsByTagName('body')[0].append(landmarks);
 }
 export function previewHTML(book: Book) {
-  const sections = inReadingOrder(book);
+  const sections = distinctPublicationFootnotes(inReadingOrder(book));
   const authored = bookContents(book);
   const item = (label: string, href: string) => '<li><a href="' + href + '">' + escape(label) + '</a></li>';
   const entries = (nodes: readonly EPUBContentsEntry[]): string => nodes.map(entry => {

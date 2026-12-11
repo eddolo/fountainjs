@@ -39,6 +39,11 @@ const previewDocument = `<!doctype html><html><head><meta charset="utf-8">
       margin-block-end: 0;
     }
     #book-page-output .fountain-page-preview__footer { display: flex; flex-direction: column; justify-content: end; }
+    #book-page-output .fountain-page-preview__footnotes { position: relative; box-shadow: none; }
+    #book-page-output .fountain-page-preview__footnotes::before {
+      content: ""; position: absolute; inset-block-start: 0; inset-inline-start: 0;
+      inline-size: 25%; border-block-start: 1px solid currentColor;
+    }
     :is(#book-page-measure, #book-page-output) a { padding-block: 0; color: #245947; }
     :is(#book-page-measure, #book-page-output) .book-print-text-run { white-space: pre-wrap; }
     :is(#book-page-measure, #book-page-output) img {
