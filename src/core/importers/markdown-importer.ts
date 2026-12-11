@@ -556,7 +556,7 @@ function nestedItemCapture(source: string, node: Node, indent: number, schema: S
       : indentationColumns(line.value) >= indent ? stripIndentation(line.value, indent) : line.value);
     const firstPrefix = physical[0].value.slice(0, physical[0].value.length - values[0].length);
     const checkbox = marker.task ? firstPrefix.lastIndexOf('[') + 1 : undefined;
-    if (checkbox !== undefined && (checkbox <= 0 || !/[ xX]/u.test(firstPrefix[checkbox] ?? '') || firstPrefix[checkbox + 1] !== ']')) return null;
+    if (checkbox !== undefined && (checkbox <= 0 || !/[ \txX]/u.test(firstPrefix[checkbox] ?? '') || firstPrefix[checkbox + 1] !== ']')) return null;
     return nestedLineView(source, node, values, values.map(() => ' '.repeat(indent)), schema, options, budget, depth, checkbox, scope);
   } };
 }
@@ -1987,7 +1987,7 @@ function listMarker(line: string): ListMarker | null {
   const raw = (match[6] && padding > 4 ? ' '.repeat(padding - 1) : '') + (match[6] ?? '');
   // Task syntax is an inline prefix; it does not increase the container's
   // indentation requirement for subsequent paragraphs or nested lists.
-  const task = /^\[([ xX])\](?:[ \t]+(.*)|$)/.exec(raw);
+  const task = /^\[([ \txX])\](?:[ \t]+(.*)|$)/.exec(raw);
   return {
     indent,
     contentIndent,
@@ -2144,8 +2144,9 @@ function collectListItem(
   index++;
   while (index < lines.length) {
     if (!lines[index].trim()) {
-      // An item with no content ends at the next blank line.
-      if (itemLines.length === 1 && !marker.value) { index++; break; }
+      // A checkbox marker is authored content, even on a line without a label.
+      // Its indented body may follow a blank line.
+      if (itemLines.length === 1 && !marker.value && !marker.task) { index++; break; }
       itemLines.push('');
       trackLine('');
       index++;

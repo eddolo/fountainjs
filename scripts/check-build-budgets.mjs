@@ -1002,7 +1002,8 @@ const limits = Object.freeze({
   // Embedded theme colors in Word comments bring aggregate CommonJS to 1,772,483 bytes.
   // Editable review highlights bring the build to 1,773,051 aggregate CommonJS bytes.
   // Combined Markdown autolink suffixes bring aggregate CommonJS to 1,773,111 bytes.
-  'all CommonJS runtime code': 1731.5625 * kibibyte,
+  // Task checklist continuation brings aggregate CommonJS to 1,773,124 bytes.
+  'all CommonJS runtime code': 1731.625 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

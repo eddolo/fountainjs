@@ -56,16 +56,18 @@ export async function runMarkdownNestedSourceJourney(page: Page, info: TestInfo)
   await edit('Edit this quote.', 'Reviewed this quote.');
   expect(await download('quote-edited.md')).toBe(first.replace('Edit this quote.', 'Reviewed this quote.'));
   await editor.screenshot({ path: resolve(root, 'quote-edited.png'), caret: 'initial' });
-  const taskSource = '- [ ] Review the proof.\r\n- [X] Preserve __source__.\r\n';
+  const taskSource = '- [\t]\r\n\r\n  Review the proof.\r\n\r\n  - [X] Match the expected result.\r\n- [X] Preserve __source__.\r\n';
   await writeFile(resolve(root, 'tasks-original.md'), taskSource);
   await page.getByLabel('Choose documents').setInputFiles({ name: 'nested-tasks.md', mimeType: 'text/markdown', buffer: Buffer.from(taskSource) });
   const tasksWorkspace = page.getByRole('region', { name: 'Conversion workspace: nested-tasks.md', exact: true });
   const tasksEditor = tasksWorkspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
-  const checkbox = tasksEditor.getByRole('checkbox').first();
+  const checkbox = tasksEditor.getByRole('checkbox', { name: 'Review the proof.', exact: true });
+  const task = tasksEditor.getByRole('listitem').filter({ has: page.getByRole('checkbox', { name: 'Review the proof.', exact: true }) });
+  await expect(task.getByRole('checkbox', { name: 'Match the expected result.', exact: true })).toBeChecked();
   await expect(checkbox).not.toBeChecked();
   await checkbox.click();
   await expect(checkbox).toBeChecked();
-  expect(await download('task-checked.md', tasksWorkspace)).toBe(taskSource.replace('[ ]', '[x]')
+  expect(await download('task-checked.md', tasksWorkspace)).toBe(taskSource.replace('[\t]', '[x]')
     + '\r\n<p data-fountain-empty="text"></p>');
   await tasksEditor.screenshot({ path: resolve(root, 'task-checked.png'), caret: 'initial' });
   await checkbox.click();

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep indented notes and subtasks attached to a Markdown checkbox on its own line, and recognize a tab inside an unchecked marker.
 - Keep mixed trailing punctuation out of Markdown web autolinks and avoid repeatedly rescanning long links.
 - Let Book Studio split and join identifiable styled paragraphs while preserving the original EPUB layout.
 - Preserve comment highlights when editing imported Word and Writer comments and exporting them to DOCX and ODT.

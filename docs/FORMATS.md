@@ -118,6 +118,13 @@ retain left/centre/right column alignment, do not split escaped pipes, and pad
 short rows to the header width. Imported documents are validated against the
 complete receiving schema before they are returned.
 
+A task marker on its own line can be followed by a blank line and indented
+paragraphs or nested lists. The checkbox stays associated with those blocks.
+A space or a tab between the brackets creates an unchecked task. Source-aware
+export can change the checkbox character while preserving the surrounding
+indentation, untouched marker spelling, and line endings.
+[GFM task list syntax](https://github.github.com/gfm/#task-list-items-extension-).
+
 Semicolon-terminated HTML5 named and numeric character references decode in
 text, link destinations and titles, visible link labels, and code-fence info
 strings. Reference identifiers are the deliberate exception: matching uses

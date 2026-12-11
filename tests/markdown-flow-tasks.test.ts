@@ -22,6 +22,27 @@ describe('Markdown task paragraph boundaries', () => {
     expect(MarkdownImporter.parse(MarkdownExporter.export(parsed.document), schema).toJSON()).toEqual(parsed.document.toJSON());
   });
 
+  it.each([' ', '\t'])('keeps indented blocks after a task marker on its own line (%j)', marker => {
+    const source = ['- [' + marker + ']', '', '  Read __the notes__.', '', '  - [X] Double-check.', '- [X] Publish.'].join('\r\n');
+    const { document, source: snapshot } = MarkdownImporter.parseWithSource(source, schema);
+    expect(document.childCount).toBe(1);
+    const list = document.child(0);
+    expect(list.childCount).toBe(2);
+    const first = list.child(0);
+    expect(first.type.name).toBe('task_item');
+    expect(first.attrs.checked).toBe(false);
+    expect(first.content.map(node => node.type.name)).toEqual(['paragraph', 'task_list']);
+    expect(first.child(0).textContent).toBe('Read the notes.');
+    expect(first.child(1).child(0).attrs.checked).toBe(true);
+    expect(list.child(1).attrs.checked).toBe(true);
+    expect(MarkdownExporter.exportWithSource(document, snapshot).markdown).toBe(source);
+    const checked = first.withAttrs({ ...first.attrs, checked: true });
+    const changed = document.copy([list.copy([checked, list.child(1)])]);
+    expect(MarkdownExporter.exportWithSource(changed, snapshot).markdown).toBe(source.replace('[' + marker + ']', '[x]'));
+    const canonical = MarkdownExporter.export(changed);
+    expect(MarkdownImporter.parse(canonical, schema).toJSON()).toEqual(changed.toJSON());
+  });
+
   it('keeps a Setext heading inside a recognized task', () => {
     const list = MarkdownImporter.parse('- [x] Heading\n  -------', schema).child(0);
     expect(list.type.name).toBe('task_list');
