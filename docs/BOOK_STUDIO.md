@@ -4,7 +4,7 @@
 
 1. Enter the book title, author and language under **Book details**. These supply the title page and EPUB metadata.
 2. Type a section title and write in the FountainJS editor. Use **Add chapter** or the **+** beside **Front matter** for additional sections. On a phone, open **Manuscript outline** to switch sections or add front matter. On a larger screen the outline scrolls independently. **Move up** and **Move down** change the reading order within each group.
-3. Open **Page layout** to see complete sheets, including blank space, margins, and chapter and manual page breaks. Use the outline to jump to a section. Choose A4, A5, Letter, or 6 × 9 in. **Fit page** shows a whole sheet, and **Fit width** makes the text larger. **Print / Save PDF** prints those sheets at the selected size. In the browser print dialog, select the same paper size if prompted and turn off browser headers and footers.
+3. Open **Page layout** to see complete sheets, including blank space, margins, and chapter and manual page breaks. Use the outline to jump to a section. Choose A4, A5, Letter, 6 × 9 in, or **Custom…**. **Fit page** shows a whole sheet, and **Fit width** makes the text larger. **Print / Save PDF** prints those sheets at the selected size. In the browser print dialog, select the same paper size if prompted and turn off browser headers and footers.
 4. Download a reflowable EPUB or a Word document. Where the adapter reports conversion changes, review them before downloading. Check the finished EPUB in [Kindle Previewer](https://kdp.amazon.com/en_US/help/topic/G202131170) before submitting it to KDP. Amazon performs its own conversion and acceptance checks.
 
 In **Write**, choose **Show pages** to keep that print preview open while editing. The preview refreshes after a pause in typing and keeps the last sheets on screen while it updates. On narrow screens it appears below the editor. Printing is available when the preview reflects the current draft.
@@ -12,6 +12,8 @@ In **Write**, choose **Show pages** to keep that print preview open while editin
 If a linked illustration fails to load, the page preview shows its alternative text and reports how many images are missing. Choose **Retry missing images** once the source is reachable. Printing becomes available again after the preview has rebuilt the pages.
 
 Select a chapter in the table of contents inside **Page layout** to jump to that chapter's first page.
+
+Choose **Custom…** under **Paper size** to set the width, height, and all four margins in millimetres or inches. **Custom paper settings** lets you edit a saved size. Studio remembers those settings even when you switch to a preset. The custom size applies to the page preview, PDF and Word. A reflowable EPUB uses the reader's screen and text settings.
 
 **Export Word document** uses the paper setup selected in **Page layout**. Standard sizes use 22 mm margins. When you open a Word file as its own manuscript, **Original Word paper** keeps the source dimensions, orientation, and margins if the file has one section with explicit nonnegative margins and no gutter. Choose a standard size at any time and switch back to **Original Word paper** to restore the source setup. The choice and the original setup travel with the saved `.fbook`. Chapter starts and manual page breaks carry over. Word and LibreOffice paginate the editable content using their own font metrics.
 

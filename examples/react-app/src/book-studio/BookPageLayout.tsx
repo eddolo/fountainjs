@@ -5,7 +5,8 @@ import { layoutDOMPages } from 'fountainjs-editor/pages/dom';
 import { renderDOMPagePreview } from 'fountainjs-editor/pages/preview';
 import editorStyles from 'fountainjs-editor/styles.css?inline';
 import { bookPrintFlow } from './publication';
-import { bookPaper, bookPrintSetup, originalWordPaperLabel, schema, type Book, type BookPaper } from './project';
+import { bookPaper, bookPrintSetup, originalWordPaperLabel, schema, type Book, type BookPrintSize, type CustomBookPaper } from './project';
+import { CustomPaperDialog } from './CustomPaperDialog';
 
 const unitsPerMillimetre = 96 / 25.4;
 const previewDocument = `<!doctype html><html><head><meta charset="utf-8">
@@ -168,14 +169,15 @@ function pageGeometryWithRunningText(rendered: HTMLElement, setup: ReturnType<ty
   });
 }
 
-export function BookPageLayout({ book, activeSection, changeSize, live = false }: {
-  book: Book; activeSection: string; changeSize: (size?: BookPaper) => void; live?: boolean;
+export function BookPageLayout({ book, activeSection, changePaper, live = false }: {
+  book: Book; activeSection: string; changePaper: (size?: BookPrintSize, custom?: CustomBookPaper) => void; live?: boolean;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const printButton = useRef<HTMLButtonElement>(null);
   const retryButton = useRef<HTMLButtonElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
   const restoreRetryFocus = useRef(false);
+  const [paperTrigger, setPaperTrigger] = useState<HTMLElement>();
   const [owner, setOwner] = useState<Document>();
   const [zoom, setZoom] = useState('page');
   const [attempt, setAttempt] = useState(0);
@@ -310,10 +312,16 @@ export function BookPageLayout({ book, activeSection, changeSize, live = false }
 
   return <>
     <div className="print-layout-controls">
-      <label>Paper size <select value={size} onChange={event => changeSize(event.target.value === 'word' ? undefined : event.target.value as BookPaper)}>
+      <label>Paper size <select value={size} onChange={event => {
+        const selected = event.currentTarget.value;
+        if (selected === 'custom' && !book.customPaper) setPaperTrigger(event.currentTarget);
+        else changePaper(selected === 'word' ? undefined : selected as BookPrintSize);
+      }}>
         {book.wordPaper && <option value="word">{originalWordPaperLabel}</option>}
-        {(Object.keys(bookPaper) as BookPaper[]).map(key => <option key={key} value={key}>{bookPaper[key].label}</option>)}
+        {Object.entries(bookPaper).map(([key, paper]) => <option key={key} value={key}>{paper.label}</option>)}
+        <option value="custom">{book.customPaper ? 'Custom' : 'Custom…'}</option>
       </select></label>
+      {size === 'custom' && <button aria-haspopup="dialog" onClick={event => setPaperTrigger(event.currentTarget)}>Custom paper settings</button>}
       <label>Zoom <select value={zoom} onChange={event => setZoom(event.target.value)}>
         <option value="page">Fit page</option>
         <option value="width">Fit width</option>
@@ -324,6 +332,10 @@ export function BookPageLayout({ book, activeSection, changeSize, live = false }
         setAttempt(previous => previous + 1);
       }}>Retry missing images</button>}
     </div>
+    {paperTrigger && <CustomPaperDialog book={book} apply={custom => changePaper('custom', custom)} close={() => {
+      setPaperTrigger(undefined);
+      paperTrigger.focus({ preventScroll: true });
+    }} />}
     <p className="preview-note" role="status" ref={status} tabIndex={-1}>{current
       ? [current.pages ? `${current.pages} ${current.pages === 1 ? 'page' : 'pages'} · ${bookPrintSetup(book).label}` : '', current.notice].filter(Boolean).join('. ')
       : canRetry ? 'Retrying missing images…' : shown?.pages ? 'Updating pages…' : 'Laying out pages…'}</p>

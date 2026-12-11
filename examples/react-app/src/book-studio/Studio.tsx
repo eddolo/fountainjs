@@ -17,7 +17,9 @@ import {
   section,
   usesBodyHeading,
   type Book,
+  type BookPrintSize,
   type BookSection,
+  type CustomBookPaper,
 } from './project';
 import { previewHTML, publication } from './publication';
 import { WordChapterImport } from './WordChapterImport';
@@ -306,6 +308,8 @@ function Workspace({ session, open, updateTab, close }: {
   };
   const field = (key: 'title' | 'author' | 'description' | 'language', value: string) =>
     change({ ...current.current, [key]: value });
+  const changePaper = (printSize?: BookPrintSize, customPaper: CustomBookPaper | undefined = current.current.customPaper) =>
+    change({ ...current.current, printSize, customPaper });
   const ordered = inReadingOrder(book);
   const [showContents, setShowContents] = useState(false);
   const imported = useMemo(() => showContents ? bookContents(book) : undefined, [book, showContents]);
@@ -675,13 +679,13 @@ function Workspace({ session, open, updateTab, close }: {
               </article>
               {showPages && <aside className="writing-pages" aria-label="Live page preview">
                 <Suspense fallback={<p className="preview-note" role="status">Opening page layout…</p>}>
-                  <BookPageLayout live book={book} activeSection={active.id} changeSize={printSize => change({ ...current.current, printSize })} />
+                  <BookPageLayout live book={book} activeSection={active.id} changePaper={changePaper} />
                 </Suspense>
               </aside>}
             </div>
           ) : mode === 'pages' ? (
             <Suspense fallback={<p className="preview-note" role="status">Opening page layout…</p>}>
-              <BookPageLayout book={book} activeSection={active.id} changeSize={printSize => change({ ...current.current, printSize })} />
+              <BookPageLayout book={book} activeSection={active.id} changePaper={changePaper} />
             </Suspense>
           ) : (
             <iframe

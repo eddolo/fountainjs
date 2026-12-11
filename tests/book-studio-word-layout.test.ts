@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { inspectFootnotes } from 'fountainjs-editor/pages';
 import { importManuscript } from '../examples/react-app/src/book-studio/import-manuscript';
-import { newBook, schema, type BookPaper } from '../examples/react-app/src/book-studio/project';
+import { bookPrintSetup, newBook, readBook, schema, type BookPaper } from '../examples/react-app/src/book-studio/project';
 import { publication } from '../examples/react-app/src/book-studio/publication';
 
 it.each<[BookPaper | undefined, number, number]>([
@@ -19,6 +19,19 @@ it.each<[BookPaper | undefined, number, number]>([
   expect(document.attrs.pageSettings).toMatchObject({
     width, height, orientation: 'portrait', marginTop: 62.35, marginRight: 62.35, marginBottom: 62.35, marginLeft: 62.35,
   });
+});
+
+it('validates custom project paper in the preview and Word units', () => {
+  const book = newBook();
+  const customPaper = { unit: 'mm' as const, width: 140, height: 210, marginTop: 10, marginRight: 16, marginBottom: 20, marginLeft: 24 };
+  const saved = readBook({ ...book, printSize: 'custom', customPaper });
+  expect(bookPrintSetup(saved)).toMatchObject({
+    size: { width: 140, height: 210 }, margins: { top: 10, right: 16, bottom: 20, left: 24 },
+    word: { width: 396.85, height: 595.3, marginTop: 28.35, marginRight: 45.35, marginBottom: 56.7, marginLeft: 68.05 },
+  });
+  expect(() => readBook({ ...book, printSize: 'custom' })).toThrow('Invalid custom paper setup');
+  expect(() => readBook({ ...saved, customPaper: { ...customPaper, width: 40.001 } })).toThrow('Invalid custom paper setup');
+  expect(() => readBook({ ...saved, customPaper: { ...customPaper, height: 559 } })).toThrow('Invalid custom paper setup');
 });
 
 it('reports when imported Word geometry cannot be used for the book preview', async () => {

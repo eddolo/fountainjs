@@ -39,12 +39,36 @@ export const bookPaper = {
   '6x9': { label: '6 × 9 in', width: 152.4, height: 228.6 },
 } as const;
 export type BookPaper = keyof typeof bookPaper;
+export type BookPrintSize = BookPaper | 'custom';
 export const bookMarginMm = 22;
-const wordGeometryFields = ['width', 'height', 'marginTop', 'marginRight', 'marginBottom', 'marginLeft'] as const;
-type WordPaperSettings = DocumentPageSettings & Required<Pick<DocumentPageSettings, typeof wordGeometryFields[number]>>;
+export const paperGeometryFields = ['width', 'height', 'marginTop', 'marginRight', 'marginBottom', 'marginLeft'] as const;
+type PaperGeometryField = typeof paperGeometryFields[number];
+type WordPaperSettings = DocumentPageSettings & Required<Pick<DocumentPageSettings, PaperGeometryField>>;
+export type CustomBookPaper = { unit: 'mm' | 'in' } & Record<PaperGeometryField, number>;
+
+const points = (mm: number) => Math.round(mm * 1_440 / 25.4) / 20;
+const millimetres = (points: number) => points * 25.4 / 72;
+
+export function customPaperIssue(value: unknown): string | undefined {
+  const paper = value as CustomBookPaper | undefined;
+  if (!paper || !['mm', 'in'].includes(paper.unit) || !paperGeometryFields.every(key => Number.isFinite(paper[key]))) {
+    return 'Enter a number for each page dimension and margin.';
+  }
+  const { unit, width, height, marginTop, marginRight, marginBottom, marginLeft } = paper;
+  const max = unit === 'in' ? 22 : 558.8;
+  const word = (value: number) => points(value * (unit === 'in' ? 25.4 : 1));
+  if (width > max || height > max || word(width) <= 0 || word(height) <= 0) {
+    return `Enter positive page dimensions up to ${max} ${unit}.`;
+  }
+  if (Math.min(marginTop, marginRight, marginBottom, marginLeft) < 0) return 'Use zero or a positive number for each margin.';
+  if (width <= marginLeft + marginRight || height <= marginTop + marginBottom
+    || word(width) <= word(marginLeft) + word(marginRight) || word(height) <= word(marginTop) + word(marginBottom)) {
+    return 'Leave room for text inside the margins.';
+  }
+}
 
 export function isWordPaperSettings(value: unknown): value is WordPaperSettings {
-  if (!isDocumentPageSettings(value) || value.gutter || !wordGeometryFields.every(key => value[key] !== undefined && value[key] >= 0)) return false;
+  if (!isDocumentPageSettings(value) || value.gutter || !paperGeometryFields.every(key => value[key] !== undefined && value[key] >= 0)) return false;
   const { width, height, marginTop, marginRight, marginBottom, marginLeft } = value as WordPaperSettings;
   return width <= 1_584 && height <= 1_584 && width > marginLeft + marginRight && height > marginTop + marginBottom;
 }
@@ -58,7 +82,8 @@ export interface Book {
   publicationId?: string;
   language: string;
   description: string;
-  printSize?: BookPaper;
+  printSize?: BookPrintSize;
+  customPaper?: CustomBookPaper;
   wordPaper?: WordPaperSettings;
   coverImage?: string;
   originalEPUB?: { name: string; base64: string };
@@ -71,15 +96,30 @@ export const originalWordPaperLabel = 'Original Word paper';
 export function bookPrintSetup(book: Book) {
   if (!book.printSize && book.wordPaper) {
     const source = book.wordPaper;
-    const mm = (points: number) => points * 25.4 / 72;
     return { label: originalWordPaperLabel, word: source,
-      size: { width: mm(source.width), height: mm(source.height) },
-      margins: { top: mm(source.marginTop), right: mm(source.marginRight), bottom: mm(source.marginBottom), left: mm(source.marginLeft) },
+      size: { width: millimetres(source.width), height: millimetres(source.height) },
+      margins: { top: millimetres(source.marginTop), right: millimetres(source.marginRight),
+        bottom: millimetres(source.marginBottom), left: millimetres(source.marginLeft) },
     };
   }
-  const size = bookPaper[book.printSize ?? 'a4'];
+  if (book.printSize === 'custom' && book.customPaper) {
+    const paper = book.customPaper;
+    const scale = paper.unit === 'in' ? 25.4 : 1;
+    const size = { width: paper.width * scale, height: paper.height * scale };
+    const margins = { top: paper.marginTop * scale, right: paper.marginRight * scale,
+      bottom: paper.marginBottom * scale, left: paper.marginLeft * scale };
+    const word: WordPaperSettings = {
+      unit: 'pt', width: points(size.width), height: points(size.height),
+      orientation: size.width > size.height ? 'landscape' : 'portrait',
+      marginTop: points(margins.top), marginRight: points(margins.right),
+      marginBottom: points(margins.bottom), marginLeft: points(margins.left),
+      ...(book.wordPaper?.headerDistance !== undefined && { headerDistance: book.wordPaper.headerDistance }),
+      ...(book.wordPaper?.footerDistance !== undefined && { footerDistance: book.wordPaper.footerDistance }),
+    };
+    return { label: `Custom ${paper.width} × ${paper.height} ${paper.unit}`, size, margins, word };
+  }
+  const size = bookPaper[book.printSize === 'custom' ? 'a4' : book.printSize ?? 'a4'];
   // Word stores whole twips. Round only the editable export's page setup.
-  const points = (mm: number) => Math.round(mm * 1_440 / 25.4) / 20;
   const margin = points(bookMarginMm);
   const word: WordPaperSettings = { unit: 'pt', width: points(size.width), height: points(size.height), orientation: 'portrait',
     marginTop: margin, marginRight: margin, marginBottom: margin, marginLeft: margin };
@@ -179,7 +219,10 @@ export function readBook(input: unknown): Book {
     throw Error('The project is missing manuscript data.');
   const ids = new Set<string>();
   if (book.coverImage !== undefined && !isBookCover(book.coverImage)) throw Error('Invalid embedded book cover.');
-  if (book.printSize !== undefined && !Object.hasOwn(bookPaper, book.printSize)) throw Error('Invalid paper size.');
+  if (book.printSize !== undefined && book.printSize !== 'custom' && !Object.hasOwn(bookPaper, book.printSize)) throw Error('Invalid paper size.');
+  if ((book.customPaper !== undefined || book.printSize === 'custom') && customPaperIssue(book.customPaper)) {
+    throw Error('Invalid custom paper setup.');
+  }
   if (book.wordPaper !== undefined && !isWordPaperSettings(book.wordPaper)) throw Error('Invalid original Word paper setup.');
   if (book.originalEPUB !== undefined && !isOriginalEPUB(book.originalEPUB)) throw Error('Invalid retained EPUB file.');
   if (book.contents !== undefined && !validContents(book.contents)) throw Error('Invalid imported book contents.');

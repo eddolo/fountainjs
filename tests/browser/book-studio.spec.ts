@@ -1164,6 +1164,108 @@ test('page layout previews full sheets and prints the same illustration, cover a
   }
 });
 
+test('saves custom dimensions and individual margins in the project, PDF and Word', async ({ page, context, browserName }, info) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Book title', { exact: true }).fill('Harbour field guide');
+  await page.getByLabel('Author', { exact: true }).fill('Survey team');
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await writer.click();
+  await page.keyboard.type('Take one reading at each tide marker.');
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const paper = page.getByRole('combobox', { name: 'Paper size', exact: true });
+  await paper.selectOption('custom');
+  const dialog = page.getByRole('dialog', { name: 'Custom paper' });
+  await dialog.getByRole('combobox', { name: 'Units', exact: true }).selectOption('in');
+  const settings = { unit: 'in', width: 8, height: 5, marginTop: .55, marginRight: .8, marginBottom: .65, marginLeft: .95 };
+  for (const [label, value] of [
+    ['Width', settings.width], ['Height', settings.height], ['Top margin', settings.marginTop], ['Right margin', settings.marginRight],
+    ['Bottom margin', settings.marginBottom],
+  ] as const) await dialog.getByRole('spinbutton', { name: label, exact: true }).fill(String(value));
+  const left = dialog.getByRole('spinbutton', { name: 'Left margin', exact: true });
+  await left.fill('8');
+  const apply = dialog.getByRole('button', { name: 'Apply paper settings', exact: true });
+  await apply.click();
+  await expect(dialog.getByRole('alert')).toHaveText('Leave room for text inside the margins.');
+  await expect(paper).toHaveValue('a4');
+  await left.fill(String(settings.marginLeft));
+  await apply.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(paper).toBeFocused();
+
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const sheets = frame.locator('[data-fountain-page]');
+  const printButton = page.getByRole('button', { name: 'Print / Save PDF', exact: true });
+  const checkSheet = async () => {
+    await expect(page.getByRole('status').filter({ hasText: '3 pages · Custom 8 × 5 in' })).toBeVisible();
+    await expect(printButton).toBeEnabled();
+    const dimensions = await sheets.last().evaluate(sheet => {
+      const style = getComputedStyle(sheet);
+      return [style.width, style.height, style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft].map(parseFloat);
+    });
+    for (const [index, expected] of [768, 480, 52.8, 76.8, 62.4, 91.2].entries()) {
+      expect(Math.abs(dimensions[index] - expected)).toBeLessThan(.1);
+    }
+    await expect(sheets.last()).toContainText('Take one reading at each tide marker.');
+  };
+  await checkSheet();
+  await paper.selectOption('a5');
+  await expect(page.getByRole('status').filter({ hasText: 'pages · A5' })).toBeVisible();
+  await paper.selectOption('custom');
+  await checkSheet();
+  const edit = page.getByRole('button', { name: 'Custom paper settings', exact: true });
+  await edit.click();
+  await expect(left).toHaveValue('0.95');
+  await left.fill('1.5');
+  await page.keyboard.press('Escape');
+  await expect(edit).toBeFocused();
+  await checkSheet();
+
+  const saved = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save project file', exact: true }).click();
+  const draft = info.outputPath('custom-trim.fbook');
+  await (await saved).saveAs(draft);
+  expect(JSON.parse(await readFile(draft, 'utf8'))).toMatchObject({ printSize: 'custom', customPaper: settings });
+  await page.getByLabel('Open book project file').setInputFiles(draft);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Harbour field guide', exact: true })).toHaveCount(2);
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  await checkSheet();
+  const exported = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export Word document', exact: true }).click();
+  const word = info.outputPath('custom-trim.docx');
+  await (await exported).saveAs(word);
+  const { document } = importDOCX(await readFile(word), bookStudioSchema);
+  expect(document.attrs.pageSettings).toMatchObject({
+    width: 576, height: 360, orientation: 'landscape', marginTop: 39.6, marginRight: 57.6, marginBottom: 46.8, marginLeft: 68.4,
+  });
+
+  if (browserName !== 'chromium') return;
+  const print = await context.newPage();
+  try {
+    await print.setContent(await frame.locator('html').evaluate(root => {
+      const copy = root.cloneNode(true) as HTMLElement;
+      copy.querySelector('base')?.remove();
+      return '<!doctype html>' + copy.outerHTML;
+    }));
+    const bytes = await print.pdf({ preferCSSPageSize: true, path: info.outputPath('custom-trim.pdf') });
+    const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const task = getDocument({ data: new Uint8Array(bytes) });
+    try {
+      const pdf = await task.promise;
+      expect(pdf.numPages).toBe(3);
+      const sheet = await pdf.getPage(3);
+      expect(sheet.view[2]).toBeCloseTo(576, 0);
+      expect(sheet.view[3]).toBeCloseTo(360, 0);
+      const body = (await sheet.getTextContent()).items.find(item => 'str' in item && item.str.includes('Take one reading'));
+      expect(body && 'str' in body && body.transform[4]).toBeCloseTo(68.4, 0);
+    } finally {
+      await task.destroy();
+    }
+  } finally {
+    await print.close();
+  }
+});
+
 test('keeps imported landscape Word paper and margins through preview, project and Word export', async ({ page }, info) => {
   const pageSettings = {
     unit: 'pt', width: 720, height: 504, orientation: 'landscape', marginTop: 36, marginRight: 54,
