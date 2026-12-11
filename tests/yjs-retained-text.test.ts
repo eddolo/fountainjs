@@ -303,6 +303,21 @@ it.each(['missing', 'malformed'] as const)('invalidates decoded styles after a %
   } finally { pair.destroy(); }
 });
 
+it('projects compact style references in deterministic order and still applies explicit overrides', () => {
+  const pair = peers();
+  try {
+    const styles = pair.leftDoc.getMap('candidate-text:styles'), key = [...styles.keys()][0];
+    styles.set(key, '{"zeta":"old","alpha":"kept"}');
+    const original = pair.left.project('first').runs[0].attributes!;
+    expect(Object.keys(original)).toEqual(['alpha', 'zeta']);
+    expect(original).toEqual({ alpha: 'kept', zeta: 'old' });
+    pair.left.format('first', 0, 5, { zeta: 'changed', alpha: null });
+    pair.sync();
+    expect(pair.right.project('first').runs[0].attributes).toEqual({ zeta: 'changed' });
+    expect(original).toEqual({ alpha: 'kept', zeta: 'old' });
+  } finally { pair.destroy(); }
+});
+
 it('does not let the adjacent-run cache bypass validation of a changed wire field', () => {
   const pair = peers();
   try {

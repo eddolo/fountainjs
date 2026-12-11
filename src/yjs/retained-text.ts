@@ -74,12 +74,14 @@ export interface RetainedTextSeed {
   readonly runs: readonly RetainedTextRun[];
 }
 
-const styleEncoding = (value: Readonly<Record<string, string>>) => JSON.stringify(Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)));
+const orderedStyle = (value: Readonly<Record<string, string>>): Record<string, string> =>
+  Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]));
+const styleEncoding = (value: Readonly<Record<string, string>>) => JSON.stringify(orderedStyle(value));
 
 interface StreamRead {
   readonly text: Y.Text;
   readonly entries: readonly RetainedTextPartition[];
-  readonly byId: ReadonlyMap<string, RetainedTextPartition>;
+  readonly byId?: ReadonlyMap<string, RetainedTextPartition>;
 }
 interface TextRead {
   readonly partitions: Map<string, RetainedTextPartition>;
@@ -87,7 +89,7 @@ interface TextRead {
 }
 
 interface DecodedFormatCache {
-  previous?: { client: number; style: number; raw: Record<string, unknown>; value: Record<string, string> };
+  previous?: { client: number; style: number; raw: Record<string, unknown>; value: Readonly<Record<string, string>> };
 }
 
 function validId(value: unknown): value is string {
@@ -107,9 +109,10 @@ function attributes(value: unknown, remove = false): Record<string, string | nul
   }
   return Object.fromEntries(entries);
 }
-export function validateRetainedTextFormat(value: Readonly<Record<string, string>>): void {
-  const format = attributes(value);
+export function validateRetainedTextFormat(value: unknown): Record<string, string> {
+  const format = attributes(value) as Record<string, string>;
   if (JSON.stringify({ id: '9007199254740991:9007199254740991', attributes: format }).length > MAX_PROVENANCE) throw new RangeError('Retained format provenance is too large.');
+  return format;
 }
 
 // Keep removals as explicit shared values. Absence alone cannot distinguish a
@@ -127,7 +130,7 @@ function decodeFields(raw: Record<string, unknown>): Record<string, string | nul
   })), true);
 }
 
-function decodeAttributes(value: unknown, lookup: (client: number, clock: number) => Readonly<Record<string, string>>, cache?: DecodedFormatCache): Record<string, string> {
+function decodeAttributes(value: unknown, lookup: (client: number, clock: number) => Readonly<Record<string, string>>, cache?: DecodedFormatCache): Readonly<Record<string, string>> {
   if (value === undefined) throw new Error('Missing retained format provenance.');
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Invalid retained text attributes.');
   const raw = value as Record<string, unknown>, provenance = raw[PROVENANCE];
@@ -137,10 +140,11 @@ function decodeAttributes(value: unknown, lookup: (client: number, clock: number
   if (previous && previous.client === provenance[0] && previous.style === provenance[2] && keys.length === Object.keys(previous.raw).length
     && keys.every(key => key === PROVENANCE || Object.hasOwn(previous.raw, key) && raw[key] === previous.raw[key])) return previous.value;
   const original = lookup(provenance[0], provenance[2]);
+  if (keys.length === 1 && keys[0] === PROVENANCE) return original;
   const current = decodeFields(raw);
   const result = { ...original };
   for (const [key, entry] of Object.entries(current)) { if (entry === null) delete result[key]; else result[key] = entry; }
-  const decoded = Object.fromEntries(Object.entries(result).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+  const decoded = orderedStyle(result);
   if (cache) cache.previous = { client: provenance[0], style: provenance[2], raw, value: decoded };
   return decoded;
 }
@@ -194,8 +198,7 @@ export class RetainedTextStore {
     const key = `${client}:${clock}`, encoded = this.styles.get(key), cached = this.decodedStyles.get(key);
     if (typeof encoded !== 'string' || encoded.length > MAX_PROVENANCE) throw new Error('Missing retained format provenance definition.');
     if (cached?.encoded === encoded) return cached.value;
-    const value = JSON.parse(encoded); validateRetainedTextFormat(value);
-    const result = Object.freeze(attributes(value) as Record<string, string>);
+    const result = Object.freeze(orderedStyle(validateRetainedTextFormat(JSON.parse(encoded))));
     this.decodedStyles.set(key, { encoded, value: result }); return result;
   };
 
@@ -405,11 +408,11 @@ export class RetainedTextStore {
       let stream = streams.get(streamId);
       if (!stream) {
         const text = this.readStream(streamId), entries = this.scan(streamId, text);
-        stream = { text, entries, byId: new Map(entries.map(entry => [entry.id, entry])) };
+        stream = { text, entries, byId: entries.length > 1 ? new Map(entries.map(entry => [entry.id, entry])) : undefined };
         streams.set(streamId, stream);
       }
-      const entry = stream.byId.get(id);
-      if (!entry) throw new Error('Retained text partition boundary is missing.');
+      const entry = stream.byId ? stream.byId.get(id) : stream.entries[0];
+      if (entry?.id !== id) throw new Error('Retained text partition boundary is missing.');
       result.set(id, entry);
     }
     return { partitions: result, streams };

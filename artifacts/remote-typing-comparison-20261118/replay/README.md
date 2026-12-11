@@ -581,6 +581,35 @@ These are local admission and mounted behavior checks. See the separate
 [matched Chromium comparison](#matched-browser-comparison-on-f3a45fe6) for
 the same FountainJS build against Tiptap.
 
+### Reusing validated styles during text projection
+
+A run containing only a retained style reference now uses its validated,
+sorted style directly. A one-partition stream uses its sole boundary directly.
+Explicit formatting changes and multi-partition streams still use their full
+projection paths. The reader continues to reject missing boundaries and
+malformed styles, and an earlier projected value stays immutable.
+
+With the same 5,000-paragraph checkpoint, Node.js 24.24.0 measured median
+fresh admission of 757.7 → 636.3 ms in baseline-first order and
+652.9 → 648.0 ms with the baseline run last. The compared Node build hashes
+were `0eb7fe204b064f8f647ae4fec140abb6514adc21daff26140e65f3bc335783a4`
+and `da39a3d677fef6739239e7967f131c6cb199f1ee4b158aa6c17569fdaabca69f`.
+
+Across the same captured Chromium inputs and both orders, full opening
+medians were 253.1 and 254.6 ms for the baseline, and 249.1 and 255.5 ms for
+the changed reader. The [prior matched inputs](current-open-f3a45fe6.json)
+were byte-identical before replay in all four runs. The candidate browser
+bundle SHA-256 was
+`32749c9eeafce32124041b7383ae9ea46c9b7dc69a917390c5127bccd4f3cff8`.
+This removes per-stream allocations without a demonstrated mounted speedup.
+The mixed-build check passed in both directions for concurrent editing and
+moving, undo and redo, splitting, and checkpoint reopening.
+
+The first-paragraph seed in that comparison held 105,008 Yjs Items in
+FountainJS and 15,000 in Tiptap. FountainJS's node registry held 45,000 of
+those Items and its text streams held 25,000. These are counts of stored
+records, independent of compression or projection work.
+
 ## Verification and experiment decision
 
 A native Chromium writer typed 24 characters into the first or last paragraph. Each engine generated its own seed and incremental updates. Within an engine, every receiver in the four ordered comparisons consumed byte-identical inputs. The first three updates in each receiver warmed it up. The runner checks every mounted DOM edit, every live editor model edit, complete final JSON equality and exact Yjs state-vector equality. It attaches a full editor to the raw Yjs receiver after timing to verify that the resulting state can be opened.
