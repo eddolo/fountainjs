@@ -854,6 +854,87 @@ function sourceText(raw: string) {
   return { text, offsets };
 }
 
+function locateTextPatch(
+  path: string, source: string, node: HTML.TextNode, lookupStart: number, edit: RangeEdit,
+  raw?: ReturnType<typeof sourceText>,
+): LocatedTextPatch | undefined {
+  const { startOffset, endOffset } = node.sourceCodeLocation!;
+  const { text, offsets } = raw ?? sourceText(source.slice(startOffset, endOffset));
+  if (text !== collapse(node.value)) return;
+  const from = offsets[lookupStart + edit.from], to = offsets[lookupStart + edit.to];
+  if (from === undefined || to === undefined) return;
+  const startXML = startOffset + from, endXML = startOffset + to;
+  const fragments: TextFragment[] = [];
+  if ('runs' in edit) {
+    for (const { pieces, format } of edit.runs) {
+      let text = '';
+      for (const piece of pieces) {
+        if (typeof piece === 'string') text += piece;
+        else {
+          const first = offsets[lookupStart + edit.from + piece[0]];
+          const last = offsets[lookupStart + edit.from + piece[1]];
+          if (first === undefined || last === undefined) return;
+          text += source.slice(startOffset + first, startOffset + last);
+        }
+      }
+      fragments.push({ text, format });
+    }
+  } else {
+    fragments.push('format' in edit ? { text: source.slice(startXML, endXML), format: edit.format } : { text: edit.insert });
+  }
+  return { path, node, from: startXML, to: endXML, fragments };
+}
+
+function recordTextMatch(found: TextMatch[], index: number, priority: number, count: number): TextMatch | undefined {
+  const previous = found[index];
+  if (priority < previous.priority || priority === previous.priority && previous.count > 1) return;
+  const match = { priority, count: (priority === previous.priority ? previous.count : 0) + count };
+  found[index] = match;
+  if (match.count === 1) return found[index];
+}
+
+function locateTextAcrossSpans(
+  path: string, source: string, paragraph: HTML.Element,
+  candidates: readonly { edit: RangeEdit; index: number }[], found: TextMatch[],
+) {
+  const spans: { node: HTML.TextNode; from: number; to: number }[] = [];
+  const chunks: string[] = [];
+  let length = 0;
+  const visit = (node: HTML.Node) => {
+    if ('value' in node) {
+      const value = collapse(node.value);
+      if (node.sourceCodeLocation && value) spans.push({ node, from: length, to: length + value.length });
+      chunks.push(value);
+      length += value.length;
+    } else if ('tagName' in node && !ignored.has(node.tagName)) {
+      if (node.tagName === 'br') { chunks.push(' '); length++; }
+      else node.childNodes.forEach(visit);
+    }
+  };
+  paragraph.childNodes.forEach(visit);
+  if (spans.length < 2) return;
+  const text = chunks.join('');
+  for (const { edit, index } of candidates) {
+    const priority = matchesParagraphNeighbors(paragraph, edit.paragraph!) ? 2 : 1;
+    let spanIndex = 0;
+    for (let start = text.indexOf(edit.lookup); start >= 0; start = text.indexOf(edit.lookup, start + 1)) {
+      while (spanIndex < spans.length && spans[spanIndex].to <= start) spanIndex++;
+      const span = spans[spanIndex];
+      // The ordinary text lookup already sees matches contained in a single span.
+      if (span && span.from <= start && span.to >= start + edit.lookup.length) continue;
+      const match = recordTextMatch(found, index, priority, 1);
+      if (!match) break;
+      const from = start + edit.from, to = start + edit.to;
+      const targets = spans.filter(span => span.from <= from && span.to >= to);
+      // Replacing across source spans would require choosing which markup to keep.
+      if (targets.length === 1) {
+        const { node, from: offset } = targets[0];
+        match.patch = locateTextPatch(path, source, node, start - offset, edit);
+      }
+    }
+  }
+}
+
 interface InlineFormatWrapper {
   type: SourceFormat;
   opening: string;
@@ -1049,7 +1130,14 @@ function findPatches(
   styles: readonly ParagraphStyleEdit[], boundaries: readonly ParagraphBoundary[], targetAllowed: boolean,
 ): Patch[] {
   const found = edits.map((): TextMatch => ({ priority: 0, count: 0 }));
-  const sourceNeedsParagraphs = edits.some(edit => edit.paragraph) || styles.length > 0;
+  const paragraphEdits = new Map<string, { edit: RangeEdit; index: number }[]>();
+  edits.forEach((edit, index) => {
+    if (!edit.paragraph) return;
+    const matches = paragraphEdits.get(edit.paragraph.key);
+    if (matches) matches.push({ edit, index });
+    else paragraphEdits.set(edit.paragraph.key, [{ edit, index }]);
+  });
+  const sourceNeedsParagraphs = paragraphEdits.size > 0 || styles.length > 0;
   const added = additions.map(() => [] as Patch[]);
   const blanks = blankRemovals.map(() => [] as (Patch[] | null)[]);
   const removed = removals.map(() => [] as (Patch[] | null)[]);
@@ -1061,6 +1149,8 @@ function findPatches(
       if (sourceNeedsParagraphs && 'tagName' in node && paragraphTag.test(node.tagName)) {
         const key = sourceParagraphKey(node);
         paragraph = key ? { node, key } : undefined;
+        const candidates = key && paragraphEdits.get(key);
+        if (candidates) locateTextAcrossSpans(path, source, node, candidates, found);
         styles.forEach((edit, index) => {
           if (edit.key !== key) return;
           const context = matchesParagraphNeighbors(node, edit);
@@ -1100,36 +1190,9 @@ function findPatches(
           if (edit.paragraph && paragraph?.key === edit.paragraph.key) {
             priority = matchesParagraphNeighbors(paragraph.node, edit.paragraph) ? 2 : 1;
           }
-          const previous = found[index];
-          if (priority < previous.priority || priority === previous.priority && previous.count > 1) continue;
-          const count = (priority === previous.priority ? previous.count : 0)
-            + (text.indexOf(edit.lookup, start + 1) >= 0 ? 2 : 1);
-          const match: TextMatch = found[index] = { priority, count };
-          if (count !== 1) continue;
-          const { text: normalized, offsets } = (raw ??= sourceText(source.slice(startOffset, endOffset)));
-          if (normalized !== text) continue;
-          const from = offsets[start + edit.from], to = offsets[start + edit.to];
-          if (from === undefined || to === undefined) continue;
-          const startXML = startOffset + from, endXML = startOffset + to;
-          let fragments: TextFragment[];
-          if ('runs' in edit) {
-            const groups = edit.runs.map(run => {
-              const pieces = run.pieces.map(piece => {
-                if (typeof piece === 'string') return piece;
-                const first = offsets[start + edit.from + piece[0]];
-                const last = offsets[start + edit.from + piece[1]];
-                if (first !== undefined && last !== undefined) {
-                  return source.slice(startOffset + first, startOffset + last);
-                }
-              });
-              if (!pieces.includes(undefined)) return { text: pieces.join(''), format: run.format };
-            });
-            if (groups.some(group => group === undefined)) continue;
-            fragments = groups.filter(group => group !== undefined);
-          } else {
-            fragments = ['format' in edit ? { text: source.slice(startXML, endXML), format: edit.format } : { text: edit.insert }];
-          }
-          match.patch = { path, node, from: startXML, to: endXML, fragments };
+          const match = recordTextMatch(found, index, priority, text.indexOf(edit.lookup, start + 1) >= 0 ? 2 : 1);
+          if (match) match.patch = locateTextPatch(path, source, node, start, edit,
+            raw ??= sourceText(source.slice(startOffset, endOffset)));
         }
       }
       if ('childNodes' in node) node.childNodes.forEach(child => visit(child, paragraph));

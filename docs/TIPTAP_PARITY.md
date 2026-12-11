@@ -42,6 +42,13 @@ with Roman, alphabetic and decimal markers. The independent rendering check
 records LibreOffice's separate DOCX tab behavior.
 [Numbered list evidence](ODT.md#numbered-lists).
 
+Book Studio can correct text inside one identifiable XHTML span even when the
+editable passage combines several source spans. Chromium, Firefox and WebKit
+verify editing, undo and redo, original-layout download, and reopen. The
+rendered download keeps the passage's alignment and letter spacing, and the
+archive comparison checks that only the intended character changed.
+[Book Studio EPUB workflow](BOOK_STUDIO.md#manuscripts-and-backups).
+
 ## Current programme status — 2026-12-10
 
 The [74 capability rows](#baseline) record **61 Delivered, 11 Partial, 2 Host boundary and 0 Missing**.

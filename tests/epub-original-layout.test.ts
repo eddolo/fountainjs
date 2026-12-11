@@ -110,6 +110,34 @@ it('wraps the exact source entity when adding bold and italic to only one charac
     .replace('Read A &#38; B together.', 'Read A <strong><em>&#38;</em></strong> B together.'));
 });
 
+it('corrects text in a source span when the editable run extends through several spans', async () => {
+  const passage = '<p class="epigraph"><span class="lead">Check A &#38; B</span> before <span class="tail">leaving.</span></p>';
+  const source = makeEPUB({ extraMarkup: '<p>Preparation.</p>' + passage + '<p>In the field.</p>' + passage + '<p>Record the result.</p>' });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.findLast(node => node.content?.[0]?.text?.startsWith('Check A'))!;
+  expect(paragraph.content?.map(node => [node.text, node.marks])).toEqual([
+    ['Check A & B', undefined], [' before ', undefined], ['leaving.', undefined],
+  ]);
+  paragraph.content![0].text = 'Check A & C';
+
+  const before = unzipSync(source), after = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(after[firstChapter]!)).toBe(strFromU8(before[firstChapter]!).replace('<p>In the field.</p>' + passage,
+    '<p>In the field.</p>' + passage.replace('&#38; B', '&#38; C')));
+  for (const part of Object.keys(before)) {
+    if (part !== firstChapter) expect(after[part], part).toEqual(before[part]);
+  }
+});
+
+it('keeps cross-span replacements in the draft when writing them would remove original markup', async () => {
+  const source = makeEPUB({ extraMarkup: '<p><span class="lead">Check A &#38; B</span> before <span class="tail">leaving.</span></p>' });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text?.startsWith('Check A'))!;
+  paragraph.content = [{ type: 'text', text: 'Check C when leaving.' }];
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('could not be matched uniquely');
+  expect(book.originalEPUB!.base64).toBe(Buffer.from(source).toString('base64'));
+  expect(paragraph.content[0].text).toBe('Check C when leaving.');
+});
+
 it('corrects and marks the same source run without re-encoding unchanged entities', async () => {
   const original = 'Read A &#38; B with <strong>carefully chosen values</strong>.';
   const source = makeEPUB({ extraMarkup: '<p>' + original + '</p>' });

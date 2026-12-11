@@ -318,6 +318,51 @@ test('removes italic from one of two repeated EPUB quotes while preserving the o
   await expect(quotes.first().locator('em')).toHaveText('After rain & wind the river settles.');
 });
 
+test('corrects a styled passage spanning several XHTML text nodes and reopens the EPUB', async ({ page, context, browserName }, info) => {
+  const passage = '<p id="reading" style="text-align:center"><span class="lead" style="letter-spacing:1px">Check A &#38; B</span>'
+    + ' before <span class="tail">leaving.</span></p>';
+  const source = makeEPUB({ extraMarkup: passage });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'field-checklist.epub', source);
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const paragraph = writer.getByText('Check A & B before leaving.', { exact: true });
+  await paragraph.click();
+  await page.keyboard.press('Home');
+  for (const _ of 'Check A & ') await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  expect(await writer.evaluate(node => node.ownerDocument.getSelection()?.toString())).toBe('B');
+  await page.keyboard.insertText('C');
+  await expect(writer.getByText('Check A & C before leaving.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(paragraph).toBeVisible();
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  const path = info.outputPath('field-checklist-revised.epub');
+  await (await pending).saveAs(path);
+  const original = unzipSync(source), output = unzipSync(await readFile(path));
+  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(original[firstChapter]!)
+    .replace(passage, passage.replace('&#38; B', '&#38; C')));
+
+  const proof = await context.newPage();
+  try {
+    await openEPUBChapter(proof, output);
+    const exported = proof.locator('#reading');
+    await expect(exported).toHaveText('Check A & C before leaving.');
+    await expect(exported).toHaveCSS('text-align', 'center');
+    await expect(exported.locator('.lead')).toHaveCSS('letter-spacing', '1px');
+    await expect(exported.locator('.tail')).toHaveText('leaving.');
+    if (browserName === 'chromium') await proof.screenshot({ path: info.outputPath('corrected-xhtml.png'), fullPage: true });
+  } finally {
+    await proof.close();
+  }
+  await page.getByLabel('Open book project file').setInputFiles(path);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report', exact: true })).toHaveCount(2);
+  await expect(writer.getByText('Check A & C before leaving.', { exact: true })).toBeVisible();
+});
+
 test('saves edited subscripts and superscripts in the original EPUB layout', async ({ page, context, browserName }, info) => {
   const chemistry = '<p id="chemistry" style="text-align:center">The <strong>H2O</strong> sample remained stable.</p>';
   const area = '<p id="area">The area measured 90 m2 near the inlet.</p>';
