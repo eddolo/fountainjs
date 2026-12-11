@@ -132,9 +132,9 @@ React applications can use the supplied grouped listbox:
 ```
 
 The component is exported only from `fountainjs-editor/react`. It uses the
-shared viewport-aware suggestion positioning, keeps focus in the editor, and
-links the contenteditable to its listbox with `aria-controls`, `aria-expanded`,
-`aria-haspopup`, `aria-autocomplete`, and `aria-activedescendant`. Groups use
+shared viewport-aware suggestion positioning and keeps focus in the editor.
+When options are available, it links the contenteditable to its listbox with `aria-controls`,
+`aria-autocomplete`, and `aria-activedescendant`. Groups use
 labelled `role="group"` containers; items use `role="option"`.
 
 ## Lifecycle and boundaries

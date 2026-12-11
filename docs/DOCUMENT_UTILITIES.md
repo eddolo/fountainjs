@@ -258,12 +258,13 @@ than rebuilding suggestion state in React:
 ```
 
 The menu follows the decorated query during editor/page scrolling and stays
-inside the viewport. Focus remains in the editor. While open, the component
+inside the viewport. Focus remains in the editor. When options are available, it
 links the contenteditable to the listbox with `aria-controls`,
-`aria-expanded`, `aria-haspopup`, `aria-autocomplete`, and
-`aria-activedescendant`; enabled items expose `role="option"` and
-`aria-selected`. Pointer choice prevents premature editor blur. The character
-counter is an `aria-live="polite"` output.
+`aria-autocomplete`, and `aria-activedescendant`. Options expose
+`role="option"` and `aria-selected`. When an `anchorElement` is supplied,
+moving focus outside the editor and picker dismisses the suggestions and
+clears their ARIA attributes. Choosing an option with the pointer keeps
+focus in the editor. The character counter is an `aria-live="polite"` output.
 
 ## Interchange and lifecycle boundaries
 

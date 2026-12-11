@@ -71,17 +71,26 @@ export function FountainSuggestionMenu<Item extends SuggestionItemBase>({
 
   useEffect(() => {
     const viewport = anchorElement?.ownerDocument.defaultView;
-    if (!snapshot.open || !viewport) return;
+    if (!snapshot.open || !anchorElement || !viewport) return;
+    const popup = menu.current;
+    const dismissOnFocusLeave = (event: FocusEvent) => {
+      const destination = event.relatedTarget as Node | null;
+      if (!anchorElement.contains(destination) && !popup?.contains(destination)) controller.dismiss();
+    };
     const update = (event: Event) => {
       if (event.target !== menu.current) setStyle(anchorStyle(anchorElement, menu.current));
     };
+    anchorElement.addEventListener('focusout', dismissOnFocusLeave);
+    popup?.addEventListener('focusout', dismissOnFocusLeave);
     viewport.addEventListener('resize', update);
     viewport.addEventListener('scroll', update, true);
     return () => {
+      anchorElement.removeEventListener('focusout', dismissOnFocusLeave);
+      popup?.removeEventListener('focusout', dismissOnFocusLeave);
       viewport.removeEventListener('resize', update);
       viewport.removeEventListener('scroll', update, true);
     };
-  }, [anchorElement, snapshot.open]);
+  }, [anchorElement, controller, snapshot.open]);
 
   useEffect(() => {
     if (!hasOptions || !anchorElement) return;

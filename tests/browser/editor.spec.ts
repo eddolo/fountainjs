@@ -5766,6 +5766,44 @@ test('lets Tab leave the editor when public emoji suggestions close', async ({ p
   await suggestionTabJourney(page, info);
 });
 
+test('dismisses suggestions when the public playground gives an outside field focus', async ({ page }, info) => {
+  await page.goto('/');
+  await page.getByText('Optional AI review examples', { exact: true }).click();
+  const field = page.getByRole('textbox', { name: 'Message', exact: true });
+  const editor = page.getByRole('textbox', { name: 'Rich text editor' });
+  const menu = page.getByRole('listbox', { name: 'Insert a block or run a command' });
+  await editor.locator('[data-fountain-node="paragraph"]').last().click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/head');
+  await expect(menu.getByRole('option', { name: /Heading 2/ })).toBeVisible();
+  const paragraph = editor.locator('[data-fountain-node="paragraph"]').last();
+  await expect(paragraph).toHaveText('/head');
+  await expect(editor).toHaveAttribute('aria-activedescendant');
+
+  await field.click();
+  await expect(field).toBeFocused();
+  await expect(menu).toHaveCount(0);
+  for (const name of ['aria-controls', 'aria-autocomplete', 'aria-activedescendant']) {
+    await expect(editor).not.toHaveAttribute(name);
+  }
+  await page.keyboard.type('Keep this outside the manuscript.');
+  await expect(field).toHaveValue('Keep this outside the manuscript.');
+  await expect(paragraph).toHaveText('/head');
+  await page.screenshot({ path: info.outputPath('suggestions-dismissed-outside-editor.png') });
+
+  await paragraph.click();
+  await page.keyboard.press('End');
+  await expect(menu).toHaveCount(0);
+  await page.keyboard.type('ing 2');
+  await expect(menu.getByRole('option')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(menu).toHaveCount(0);
+  await expect(editor).toBeFocused();
+  await page.keyboard.type('Methods');
+  await expect(editor.getByRole('heading', { level: 2, name: 'Methods', exact: true })).toBeVisible();
+});
+
 test('accepts formatted mention and slash queries with native selection and undo', async ({ page }, info) => {
   await formattedSuggestionJourney(page, info);
 });

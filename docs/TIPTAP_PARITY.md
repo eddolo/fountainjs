@@ -2381,6 +2381,12 @@ same shortcut opened the empty-block toolbar. Escape events carrying the
 browser composition flag passed through.
 [Contextual toolbar keys](TOOLBAR.md#contextual-toolbar-keyboard-behavior).
 
+The shared React suggestion picker now disappears when focus moves to
+another field. The public playground regression checks that the other field
+keeps focus, the editor clears its active option and retains the query, and
+typing in the editor again can reopen results and apply a command.
+[Suggestion menu keyboard behavior](TOOLBAR.md#suggestion-menu-keyboard-behavior).
+
 To reproduce on a locally served site build, run
 `scripts/check-browser-interactive-accessibility.mjs` with its HTTP origin,
 output directory and pinned axe-core bundle. Pass

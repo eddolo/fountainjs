@@ -132,7 +132,8 @@ DOM focus stays on the editor. The picker scrolls within its own bounds,
 including when the active option wraps from the first to the last result.
 Enter applies the active option. Escape dismisses the picker. Tab dismisses
 it and continues normal focus navigation or the editor's structural Tab
-behavior in a table, list, or code block.
+behavior in a table, list, or code block. Moving focus outside the editor and
+picker dismisses the suggestions and preserves the typed query.
 [WAI-ARIA scrollable listbox guidance](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/examples/listbox-scrollable/).
 
 ## Suggestion menus during text composition
