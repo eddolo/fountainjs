@@ -406,6 +406,21 @@ button:disabled {
   flex-wrap: wrap;
 }
 .sheet .fountain-toolbar__group { max-width: 100%; flex-wrap: wrap; }
+.book-footnote-actions {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px;
+  background: #eef3ec;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
+.footnote-notice { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
+.footnote-notice:empty { margin: 0; }
 .sheet .fountain-toolbar__popover.is-table-tools { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
 .sheet .fountain-editor {
   font: 17px/1.75 Georgia, serif;

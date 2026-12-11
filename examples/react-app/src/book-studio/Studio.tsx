@@ -2,8 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo
 import { createPortal } from 'react-dom';
 import { createEditor, nodeRangeAtPath, selectionAtPosition, type Editor } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
-import { insertPageBreak } from 'fountainjs-editor/pages';
-import { FountainComposer, FountainToolbarButton, type FountainEditorHandle } from 'fountainjs-editor/react';
+import type { FountainEditorHandle } from 'fountainjs-editor/react';
 import { bookContents } from './book-contents';
 import { DraftConflict, DraftWriter, drafts, openLibrary, type Draft } from './library';
 import {
@@ -22,7 +21,7 @@ import {
 } from './project';
 import { previewHTML, publication } from './publication';
 import { WordChapterImport } from './WordChapterImport';
-import { ParagraphSpacing } from './ParagraphSpacing';
+import { BookWritingSurface } from './BookWritingSurface';
 import { OfflineAccess } from './OfflineAccess';
 import { ColumnDivider, restoreColumnWidths } from './ColumnDivider';
 import { BookCover } from './BookCover';
@@ -672,25 +671,7 @@ function Workspace({ session, open, updateTab, close }: {
                     }
                   />
                 )}
-                {editor && (
-                  <FountainComposer
-                    key={active.id}
-                    ref={composer}
-                    editor={editor}
-                    ariaLabel="Manuscript text"
-                    placeholder="Start writing…"
-                    toolbarProps={{
-                      lang: 'en',
-                      dir: 'ltr',
-                      groups: ['history', 'block-types', 'marks', 'alignment', 'insert', 'table'],
-                      extraActions: <>
-                        <ParagraphSpacing editor={editor} focusEditor={() => composer.current?.focus()} />
-                        <FountainToolbarButton actionId="insert-page-break" label="Insert page break"
-                          title="Insert a page break after this block" onAction={() => insertPageBreak(editor)} />
-                      </>,
-                    }}
-                  />
-                )}
+                {editor && <BookWritingSurface key={active.id} editor={editor} composer={composer} />}
               </article>
               {showPages && <aside className="writing-pages" aria-label="Live page preview">
                 <Suspense fallback={<p className="preview-note" role="status">Opening page layout…</p>}>

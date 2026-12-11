@@ -1308,6 +1308,100 @@ test('prints imported Word running headers, footers and page fields', async ({ p
   }
 });
 
+test('writes and revisits a footnote without replacing selected manuscript text', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Book title', { exact: true }).fill('Field notes');
+  await page.getByLabel('Author', { exact: true }).fill('Survey team');
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await editor.click();
+  await page.keyboard.type('A measured result.');
+  await page.keyboard.press('Shift+Home');
+  const insert = page.getByRole('button', { name: 'Insert footnote', exact: true });
+  await insert.click();
+  const reference = editor.locator('[data-fountain-footnote-reference]');
+  const definition = editor.locator('[data-fountain-footnote-definition]');
+  await expect(reference).toHaveText('1');
+  await expect(editor.locator(':scope > p').first()).toHaveText('A measured result.1');
+  const back = page.getByRole('button', { name: 'Back to reference', exact: true });
+  await expect(back).toBeVisible();
+  await expect(editor).toBeFocused();
+  await page.keyboard.type('Verified at the east station.');
+  await expect(definition).toHaveText('Verified at the east station.');
+  await page.screenshot({ path: info.outputPath('editing-footnote.png') });
+  await back.click();
+  await page.keyboard.type(' Confirmed.');
+  await expect(editor.locator(':scope > p').first()).toHaveText('A measured result.1 Confirmed.');
+  await reference.locator('a').click();
+  await expect(back).toBeVisible();
+  await back.click();
+  const edit = page.getByRole('button', { name: 'Edit footnote', exact: true });
+  await edit.focus();
+  await expect(edit).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(back).toBeVisible();
+  await page.getByRole('button', { name: 'Remove footnote', exact: true }).click();
+  await expect(reference).toHaveCount(0);
+  await expect(definition).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(reference).toHaveText('1');
+  await expect(definition).toHaveText('Verified at the east station.');
+  await expect(page.getByText('Saved locally', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(reference).toHaveText('1');
+  await expect(definition).toHaveText('Verified at the east station.');
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const sheets = page.frameLocator('iframe[title="Manuscript page layout"]').locator('[data-fountain-page]');
+  await expect(sheets.filter({ hasText: 'A measured result.' }).locator('.fountain-page-preview__footnotes'))
+    .toHaveText('Verified at the east station.');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export Word document', exact: true }).click();
+  const confirmation = page.getByRole('button', { name: 'Download with these changes', exact: true });
+  await confirmation.click();
+  const path = info.outputPath('field-notes.docx');
+  await (await download).saveAs(path);
+  const { document } = importDOCX(await readFile(path), bookStudioSchema);
+  expect(document.content.filter(node => node.type.name === 'footnote_definition').map(node => node.textContent))
+    .toEqual(['Verified at the east station.']);
+});
+
+test('returns from a footnote in a long chapter on a narrow screen', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 740 });
+  await page.goto('book-studio.html');
+  const longChapter: Book = {
+    format: 'fountain-book', version: 1, id: 'long-field-notes', title: 'Long field notes', author: 'Survey team',
+    description: '', language: 'en', sections: [{
+      id: 'survey', kind: 'chapter', title: 'Survey', body: { type: 'doc', content: Array.from({ length: 45 }, (_, index) => ({
+        type: 'paragraph', content: [{ type: 'text', text: 'Reading from station ' + (index + 1) + '.' }],
+      })) },
+    }],
+  };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'long-field-notes.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(longChapter)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(longChapter.title);
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const first = editor.getByText('Reading from station 1.', { exact: true });
+  await first.click();
+  await page.keyboard.press('End');
+  await page.getByRole('button', { name: 'Insert footnote', exact: true }).click();
+  await page.keyboard.type('Verified using a second sensor.');
+  const note = editor.getByText('Verified using a second sensor.', { exact: true });
+  const back = page.getByRole('button', { name: 'Back to reference', exact: true });
+  await expect(first).not.toBeInViewport();
+  await expect(note).toBeInViewport();
+  await expect(back).toBeInViewport();
+  await expect.poll(async () => {
+    const noteBounds = await note.boundingBox();
+    const backBounds = await back.boundingBox();
+    return !!(noteBounds && backBounds && noteBounds.y + noteBounds.height <= backBounds.y);
+  }).toBe(true);
+  await page.screenshot({ path: info.outputPath('footnote-in-long-chapter.png') });
+  await back.click();
+  await expect(first).toBeInViewport();
+  await expect(back).toHaveCount(0);
+  await expect(editor).toBeFocused();
+});
+
 test('keeps Word footnotes with their chapters and separates IDs from different files', async ({ page, context, browserName }, info) => {
   const word = (name: string, chapters: [string, string, string][]) => {
     const blocks = chapters.flatMap(([heading, , id]) => [
