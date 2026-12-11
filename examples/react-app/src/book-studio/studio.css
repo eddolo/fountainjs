@@ -2,6 +2,9 @@
   box-sizing: border-box;
 }
 body {
+  --pine: #224c3d;
+  --line: #d7dacf;
+  --muted: #5d6b62;
   margin: 0;
   background: #efeee8;
   color: #24372f;
@@ -28,9 +31,6 @@ button:disabled {
   cursor: default;
 }
 .studio-app {
-  --pine: #224c3d;
-  --line: #d7dacf;
-  --muted: #5d6b62;
   min-height: 100vh;
 }
 .app-head {
@@ -75,14 +75,14 @@ button:disabled {
   margin-left: auto;
   flex-wrap: wrap;
 }
-.studio-app button:where(:not(.fountain-toolbar button)) {
+.studio-app button:where(:not(.fountain-toolbar button)), .paragraph-spacing-dialog button {
   border: 1px solid var(--line);
   border-radius: 6px;
   background: #fffefa;
   padding: 6px 11px;
   font-size: 13px;
 }
-.studio-app button:enabled:hover {
+.studio-app button:enabled:hover, .paragraph-spacing-dialog button:enabled:hover {
   filter: brightness(0.96);
 }
 .save-state {
@@ -127,7 +127,8 @@ button:disabled {
 .book-cover input { max-width: 100%; }
 .book-cover img { display: block; max-width: 100%; max-height: 12rem; margin: 8px 0; }
 .chapter-import { margin-top: 12px; }
-.chapter-import dialog {
+.chapter-import dialog,
+.paragraph-spacing-dialog {
   width: min(34rem, calc(100% - 2rem));
   max-height: 85vh;
   overflow: auto;
@@ -138,8 +139,14 @@ button:disabled {
   background: #fffefa;
   color: inherit;
 }
-.chapter-import dialog::backdrop { background: #1c302d66; }
-.chapter-import dialog h2 { font: 24px/1.25 Georgia, serif; margin: 0 0 12px; }
+.chapter-import dialog::backdrop, .paragraph-spacing-dialog::backdrop { background: #1c302d66; }
+.chapter-import dialog h2, .paragraph-spacing-dialog h2 { font: 24px/1.25 Georgia, serif; margin: 0 0 12px; }
+.paragraph-spacing-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.paragraph-spacing-fields label { display: grid; font-size: 14px; }
+.paragraph-spacing-fields label:last-child { grid-column: 1 / -1; }
+.paragraph-spacing-actions { display: flex; justify-content: flex-end; gap: 8px; margin-block-start: 16px; }
+.paragraph-spacing-dialog button { min-height: 36px; }
+.paragraph-spacing-dialog [role='alert'] { color: #973920; }
 .chapter-import p, .chapter-import details { font-size: 13px; }
 .chapter-import details { margin: 10px 0; }
 .chapter-import ul, .chapter-import ol { max-height: 16rem; overflow: auto; padding-inline-start: 1.5rem; }
@@ -452,7 +459,8 @@ button:disabled {
   margin: 12px 0;
 }
 .inspector input,
-.inspector textarea {
+.inspector textarea,
+.paragraph-spacing-fields input {
   display: block;
   width: 100%;
   background: #fffefa;
@@ -479,7 +487,7 @@ button:disabled {
   width: 100%;
   margin: 4px 0;
 }
-.studio-app .primary {
+.studio-app .primary, .paragraph-spacing-dialog .primary {
   background: var(--pine);
   border-color: var(--pine);
   color: white;

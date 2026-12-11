@@ -132,6 +132,31 @@ it('keeps a paragraph insertion in the draft if the source boundary is repeated'
   expect(blocks[at].content?.[0]?.text).toBe('The new paragraph.');
 });
 
+it('writes spacing only to the repeated separator identified by its neighboring paragraphs', async () => {
+  const dash = '<p class="separator" style="text-align:center;padding-top:12pt!important">—</p>';
+  const last = '<p>Third quote.<hr /></p>';
+  const source = makeEPUB({ extraMarkup: `<p>First quote.</p>${dash}<p>Second quote.</p>${dash}${last}` });
+  const book = await project(source);
+  const blocks = book.sections[0].body.content!;
+  const separator = blocks.findLast(node => node.content?.[0]?.text === '—')!;
+  separator.attrs = { ...separator.attrs, layout: { unit: 'pt', spacingBefore: 7.5, spacingAfter: 7.5, lineHeightRule: 'normal' } };
+  const input = unzipSync(source), output = unzipSync(await exportOriginalLayoutEPUB(book));
+  const editedDash = dash.replace('12pt!important"', '12pt!important;padding-top:7.5pt!important;padding-bottom:7.5pt!important;line-height:normal!important"');
+  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(input[firstChapter]!).replace(dash + last, editedDash + last));
+  for (const path of Object.keys(input)) {
+    if (path !== firstChapter) expect(output[path], path).toEqual(input[path]);
+  }
+});
+
+it('refuses spacing edits when repeated separators have the same neighboring paragraphs', async () => {
+  const quote = '<p>Before the separator.</p><p>—</p><p>After the separator.</p>';
+  const book = await project(makeEPUB({ extraMarkup: quote + quote }));
+  const separator = book.sections[0].body.content!.find(node => node.content?.[0]?.text === '—')!;
+  separator.attrs = { ...separator.attrs, layout: { unit: 'pt', spacingBefore: 7.5 } };
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('spacing edit could not be matched uniquely');
+  expect(separator.attrs.layout).toEqual({ unit: 'pt', spacingBefore: 7.5 });
+});
+
 it('removes an identified blank line and adds a separator while preserving adjacent markup', async () => {
   const before = '<p class="keep">The opening.</p>';
   const blankToKeep = '<p class="keep-spacing" style="text-align:left"></p>';

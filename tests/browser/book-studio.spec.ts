@@ -401,6 +401,67 @@ test('keeps legacy EPUB contents links after editing and reordering chapters', a
   await page.locator('iframe[title="Manuscript reading preview"]').screenshot({ path: info.outputPath('legacy-contents-reopened.png') });
 });
 
+test('edits spacing on selected passages and keeps it in the original EPUB', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const source = makeEPUB({ extraMarkup: '<p>First quote.</p><p>—</p><p>Second quote.</p><p>—</p><p>Third quote.</p>' });
+  const picker = page.getByLabel('Open book project file');
+  await picker.setInputFiles({ name: 'epigraphs.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(source) });
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const first = writer.locator('p').filter({ hasText: /^First quote\.$/u });
+  const dash = writer.locator('p').filter({ hasText: /^—$/u });
+  await expect(first).toBeVisible();
+  await first.evaluate(paragraph => {
+    paragraph.closest<HTMLElement>('[contenteditable]')?.focus();
+    const dash = paragraph.nextElementSibling!;
+    getSelection()!.setBaseAndExtent(paragraph, 0, dash, dash.childNodes.length);
+  });
+  const toolbarButton = page.getByRole('button', { name: 'Paragraph spacing', exact: true });
+  await toolbarButton.click();
+  const dialog = page.getByRole('dialog', { name: 'Paragraph spacing' });
+  await expect(dialog).toContainText('2 paragraphs selected');
+  await expect(dialog.getByLabel('Space before (pt)', { exact: true })).toBeFocused();
+  await dialog.getByLabel('Space before (pt)', { exact: true }).fill('3');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(writer).toBeFocused();
+  await toolbarButton.press('Enter');
+  await expect(dialog).toContainText('2 paragraphs selected');
+  await expect(dialog.getByLabel('Space before (pt)', { exact: true })).toHaveValue('');
+  await dialog.getByLabel('Space before (pt)', { exact: true }).fill('7.5');
+  await dialog.getByLabel('Space after (pt)', { exact: true }).fill('7.5');
+  await dialog.getByLabel('Line height', { exact: true }).fill('Normal');
+  await dialog.getByRole('button', { name: 'Apply spacing', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(writer).toBeFocused();
+  const check = async () => {
+    await expect(first).toHaveCSS('margin-block-start', '10px');
+    await expect(dash.first()).toHaveCSS('margin-block-end', '10px');
+    await expect(dash.first()).toHaveCSS('line-height', 'normal');
+    await expect(dash.last()).not.toHaveAttribute('data-fountain-paragraph-layout');
+  };
+  await check();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(first).not.toHaveAttribute('data-fountain-paragraph-layout');
+  await expect(dash.first()).not.toHaveAttribute('data-fountain-paragraph-layout');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await check();
+
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const path = info.outputPath('epigraphs-with-spacing.epub');
+  await (await pending).saveAs(path);
+  await picker.setInputFiles(path);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await check();
+  await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+  const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  const quote = preview.getByText('First quote.', { exact: true });
+  await expect(quote).toHaveCSS('margin-block-start', '10px');
+  await quote.scrollIntoViewIfNeeded();
+  await page.locator('iframe[title="Manuscript reading preview"]').screenshot({ path: info.outputPath('edited-paragraph-spacing.png') });
+});
+
 test('keeps scoped EPUB quote styling in the writer, preview and reopened export', async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('book-studio.html');

@@ -22,6 +22,7 @@ import {
 } from './project';
 import { previewHTML, publication } from './publication';
 import { WordChapterImport } from './WordChapterImport';
+import { ParagraphSpacing } from './ParagraphSpacing';
 import { OfflineAccess } from './OfflineAccess';
 import { ColumnDivider, restoreColumnWidths } from './ColumnDivider';
 import { BookCover } from './BookCover';
@@ -682,8 +683,11 @@ function Workspace({ session, open, updateTab, close }: {
                       lang: 'en',
                       dir: 'ltr',
                       groups: ['history', 'block-types', 'marks', 'alignment', 'insert', 'table'],
-                      extraActions: <FountainToolbarButton actionId="insert-page-break" label="Insert page break"
-                        title="Insert a page break after this block" onAction={() => insertPageBreak(editor)} />,
+                      extraActions: <>
+                        <ParagraphSpacing editor={editor} focusEditor={() => composer.current?.focus()} />
+                        <FountainToolbarButton actionId="insert-page-break" label="Insert page break"
+                          title="Insert a page break after this block" onAction={() => insertPageBreak(editor)} />
+                      </>,
                     }}
                   />
                 )}

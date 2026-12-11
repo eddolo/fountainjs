@@ -1023,8 +1023,11 @@ images, authored EPUB 3 contents hierarchy, supported links between chapter
 files, and editable MathML with native export. Supported paragraph and quote
 styles project from scoped EPUB selectors into editable formatting. Book Studio
 tests editing an imported quote and reopening the exported EPUB. Its A5 preview
-also preserves inherited line heights and first-line indents with paragraph-level
-resets. Full stylesheet projection and fixed layout remain open. [EPUB](EPUB.md).
+preserves inherited line heights and first-line indents. Authors can set spacing
+for several paragraphs in one undoable edit and export those changes to the
+original EPUB when the source paragraphs can be identified. Chromium, Firefox,
+and WebKit verify the editing and reopening workflow. Full stylesheet projection
+and fixed layout remain open. [EPUB](EPUB.md).
 Local ODT import and export preserve
 supported body content, basic paper geometry, running page templates, embedded
 raster assets, native footnotes, anchored Writer comments, and supported editable Writer formulas.

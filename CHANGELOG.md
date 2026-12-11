@@ -14,6 +14,7 @@
 - Import explicit EPUB page breaks from embedded and packaged chapter stylesheets.
 - Preserve supported EPUB quote and chapter formatting from descendant, direct-child, and ID selectors.
 - Preserve inherited EPUB line spacing and first-line indents in editable paragraphs and printed pages, including explicit resets.
+- Set before and after spacing and line height for selected paragraphs in Book Studio, with undo and original-layout EPUB export for identifiable paragraphs.
 - Preserve supported EPUB stylesheet formatting, place recognized illustrated title pages and their cover artwork before the contents, and keep the exact original EPUB in Book Studio projects.
 - Serve schema-validated FountainJS draft snapshots through the local HTTP reference and preserve drafts when a newer revision is already saved.
 - Queue review notification events atomically in the SQLite comments reference and deliver signed webhooks with restart-safe retries.
