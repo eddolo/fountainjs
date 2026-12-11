@@ -487,43 +487,56 @@ export function renderVirtualDocument(
   previous: readonly MountedDocumentNode[] = [],
   context: DOMRenderContext = {},
   onReuse?: (index: number) => void,
+  stablePositions = false,
 ): MountedDocumentNode[] {
   const renderContext = context.document === doc ? context : { ...context, document: doc };
-  const fragment = document.createDocumentFragment();
+  const children = new Set<globalThis.Node>();
+  const addWidgets = (position: number) => {
+    widgetsAt(position, renderContext).forEach(decoration => children.add(renderWidget(decoration)));
+  };
   const mounted: MountedDocumentNode[] = [];
-  const available = new Map<Node, MountedDocumentNode[]>();
+  const available = new Map<Node | number, MountedDocumentNode[]>();
   previous.forEach((entry) => {
-    const entries = available.get(entry.node) ?? [];
+    const key = stablePositions ? entry.index ?? -1 : entry.node;
+    const entries = available.get(key) ?? [];
     entries.push(entry);
-    available.set(entry.node, entries);
+    available.set(key, entries);
   });
   const used = new Set<MountedDocumentNode>();
   let cursor = 0;
 
   plan.ranges.forEach((range) => {
-    if (range.from > cursor) fragment.appendChild(virtualSpacer(layout, cursor, range.from));
+    if (range.from > cursor) children.add(virtualSpacer(layout, cursor, range.from));
     for (let index = range.from; index < range.to; index += 1) {
       const child = doc.child(index);
       const position = layout.positionAt(index);
-      appendWidgets(fragment, position, renderContext);
-      const candidates = available.get(child) ?? [];
-      const prior = candidates.find((entry) => !used.has(entry));
+      addWidgets(position);
+      const prior = available.get(stablePositions ? index : child)?.find((entry) => !used.has(entry));
       let dom: globalThis.Node;
-      if (prior && !hasContextualDOM(child)) {
+      if (prior && (stablePositions || !hasContextualDOM(child))) {
         used.add(prior);
         dom = prior.dom;
-        if (dom.nodeType === 1) rebaseRenderedPath(dom as HTMLElement, index);
+        if (!stablePositions && dom.nodeType === 1) rebaseRenderedPath(dom as HTMLElement, index);
         onReuse?.(index);
       } else {
         dom = renderNode(child, [index], renderContext, position);
       }
-      fragment.appendChild(dom);
+      children.add(dom);
       mounted.push({ node: child, dom, index });
     }
     cursor = range.to;
   });
-  if (cursor < doc.childCount) fragment.appendChild(virtualSpacer(layout, cursor, doc.childCount));
-  else appendWidgets(fragment, layout.positionAt(doc.childCount), renderContext);
-  root.replaceChildren(fragment);
+  if (cursor < doc.childCount) children.add(virtualSpacer(layout, cursor, doc.childCount));
+  else addWidgets(layout.positionAt(doc.childCount));
+  // On a viewport refresh retained blocks keep their relative order. Remove
+  // obsolete spacers and blocks first so the live composition DOM stays attached.
+  for (const child of Array.from(root.childNodes)) {
+    if (!children.has(child)) root.removeChild(child);
+  }
+  let next = root.firstChild;
+  for (const child of children) {
+    if (child === next) next = next.nextSibling;
+    else root.insertBefore(child, next);
+  }
   return mounted;
 }

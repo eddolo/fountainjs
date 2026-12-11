@@ -507,8 +507,9 @@ export class EditorView {
       mounted.push(...mapped);
     };
     if (virtualPlan && this.virtualLayout) {
+      const stablePositions = viewportOnly && this.renderedDocument === document;
       const canReuseVirtualDOM = allowReuse && this.documentNodes.length > 0 && (
-        (this.decorations.decorations.length === 0 && decorations.decorations.length === 0)
+        stablePositions || (this.decorations.decorations.length === 0 && decorations.decorations.length === 0)
         || (!transaction?.docChanged && contentDecorations.eq(this.renderedDecorations))
       );
       this.documentNodes = renderVirtualDocument(
@@ -519,6 +520,7 @@ export class EditorView {
         canReuseVirtualDOM ? this.documentNodes : [],
         context,
         retainReusedNodeViews,
+        stablePositions,
       );
     } else if (isolated >= 0 && this.dom.childNodes[isolated] === this.documentNodes[isolated].dom
       && !document.content.some(hasContextualDOM) && !hasNodeView(document.child(isolated))) {
@@ -773,15 +775,15 @@ export class EditorView {
       this.virtualRenderFrame = undefined;
       // Height reconciliation can move controls below the editor. Keep their
       // pointer target stable until the native click has been delivered.
-      // Moving retained blocks through the virtual render fragment detaches
-      // the native IME candidate even when the model has not changed.
-      if (this.destroyed || this.virtualHostPointers.size || this.input.composing || this.deferredCompositionRender) return;
+      if (this.destroyed || this.virtualHostPointers.size || this.deferredCompositionRender) return;
       // Default keyboard navigation can move the native caret before keyup /
       // selectionchange reaches the model. A viewport refresh must capture
       // that movement before replacing DOM and restoring a stale selection.
-      if (this.selections.ownsDOMSelection()) this.selections.capture();
+      if (!this.input.composing && this.selections.ownsDOMSelection()) this.selections.capture();
       const priorPlan = this.virtualPlanKey;
       this.render(this.editor.state.doc, this.decorations, undefined, true, true);
+      // The browser owns the native candidate range until it commits or cancels.
+      if (this.input.composing) return;
       // Replacing estimated spacers can move the explicitly revealed edge.
       // Keep it visible through the measurement pass, then release the scroll.
       if (this.virtualEdgeReveal && priorPlan !== this.virtualPlanKey) {

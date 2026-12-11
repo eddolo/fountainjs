@@ -771,7 +771,7 @@ test('writes and reopens an issue with visual Markdown source fidelity and reade
 });
 
 for (const mode of ['events', 'native', 'native-cancel'] as const) {
-  test(`preserves an input method session while a virtual draft scrolls (${mode})`, async ({ page, browserName }, info) => {
+  test(`keeps a virtual draft visible while composing and scrolling (${mode})`, async ({ page, browserName }, info) => {
     test.skip(mode !== 'events' && browserName !== 'chromium', 'Native composition injection uses Chromium DevTools.');
     await page.goto('/issue-editor.html');
     await page.getByRole('button', { name: 'Markdown source', exact: true }).click();
@@ -791,8 +791,11 @@ for (const mode of ['events', 'native', 'native-cancel'] as const) {
     } else {
       await editor.dispatchEvent('compositionstart', { bubbles: true });
     }
-    const farther = editor.locator('p[data-fountain-path="100"]');
-    await expect(farther).toHaveCount(0);
+    const visibleTextFartherDown = () => editor.locator(':scope > p').evaluateAll(blocks => blocks.some(block => {
+      const bounds = block.getBoundingClientRect();
+      return Number(block.getAttribute('data-fountain-path')) > 50 && bounds.bottom > 0 && bounds.top < window.innerHeight;
+    }));
+    expect(await visibleTextFartherDown()).toBe(false);
     const retained = await first.elementHandle();
     const scrollAway = () => editor.evaluate(async element => {
       const top = window.scrollY + element.getBoundingClientRect().top + 4_500;
@@ -801,16 +804,17 @@ for (const mode of ['events', 'native', 'native-cancel'] as const) {
     });
     await scrollAway();
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(4_000);
+    await expect.poll(visibleTextFartherDown).toBe(true);
     expect(await first.evaluate((element, prior) => element === prior, retained)).toBe(true);
     if (session) await expect(first).toHaveText('Draft paragraph 0.とう');
-    else await expect(farther).toHaveCount(0);
+    if (mode === 'native') await page.screenshot({ path: info.outputPath('scrolled-during-composition.png') });
 
     if (mode === 'native-cancel') {
       await session!.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
       await expect(first).toHaveText('Draft paragraph 0.');
       // Chromium can scroll back to the caret when it cancels natively.
       await scrollAway();
-      await expect(farther).toBeVisible();
+      await expect.poll(visibleTextFartherDown).toBe(true);
     } else {
       if (session) {
         await session.send('Input.imeSetComposition', { text: '東京', selectionStart: 2, selectionEnd: 2 });
