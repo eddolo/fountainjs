@@ -33,6 +33,7 @@ import { isPDFName, openPDFWorkspace, pdfFileLimit, pdfFileLimitMessage } from '
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const BookPageLayout = lazy(() => import('./BookPageLayout').then(module => ({ default: module.BookPageLayout })));
+const OriginalEPUBPreview = lazy(() => import('./OriginalEPUBPreview').then(module => ({ default: module.OriginalEPUBPreview })));
 type SessionData = { db: IDBDatabase | null; draft: Draft; error?: string; notes?: string[] };
 type ManuscriptTab = { key: string; id: string; session: SessionData; title: string };
 type SaveStatus = 'saving' | 'saved' | 'conflict' | 'failed';
@@ -156,7 +157,7 @@ function Workspace({ session, open, updateTab, close }: {
       window.removeEventListener('resize', schedule);
     };
   }, [active.id, book.title, outlineOpen]);
-  const [mode, setMode] = useState<'write' | 'pages' | 'preview'>('write');
+  const [mode, setMode] = useState<'write' | 'pages' | 'preview' | 'epub'>('write');
   const [showPages, setShowPages] = useState(false);
   const [status, setStatus] = useState<SaveStatus>(session.draft.revision ? 'saved' : 'saving');
   const [notice, setNotice] = useState(session.error ?? '');
@@ -650,6 +651,7 @@ function Workspace({ session, open, updateTab, close }: {
               <button aria-pressed={mode === 'preview'} onClick={() => setMode('preview')}>
                 Book preview
               </button>
+              {book.originalEPUB && <button aria-pressed={mode === 'epub'} onClick={() => setMode('epub')}>EPUB preview</button>}
             </div>
             {mode === 'write' && <button aria-pressed={showPages} onClick={() => setShowPages(open => !open)}>Show pages</button>}
           </div>
@@ -691,6 +693,10 @@ function Workspace({ session, open, updateTab, close }: {
             <Suspense fallback={<p className="preview-note" role="status">Opening page layout…</p>}>
               <BookPageLayout book={book} activeSection={active.id} changePaper={changePaper} changeNumbering={changeNumbering}
                 changePrintScope={changePrintScope} />
+            </Suspense>
+          ) : mode === 'epub' ? (
+            <Suspense fallback={<p className="preview-note" role="status">Opening EPUB preview…</p>}>
+              <OriginalEPUBPreview book={book} />
             </Suspense>
           ) : (
             <iframe

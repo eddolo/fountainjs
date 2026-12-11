@@ -734,9 +734,17 @@ function findPatches(
   return [...textPatches, ...added.flat(), ...removed.flatMap(matches => matches[0] ?? []), ...formatted];
 }
 
-/** Patch identifiable text and emphasis in the original archive and reopen it
- * before returning any output. The original source stays attached to the book. */
-export async function exportOriginalLayoutEPUB(book: Book): Promise<Uint8Array<ArrayBuffer>> {
+export function unpackOriginalEPUB(bytes: Uint8Array) {
+  let expanded = 0;
+  return unzipSync(bytes, { filter: file => {
+    expanded += file.originalSize;
+    if (expanded > 24 * 1024 * 1024) throw Error('The original EPUB is too large to open with its layout intact.');
+    return true;
+  } });
+}
+
+/** Patch and reopen the original EPUB before offering it as an edited edition. */
+export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = false) {
   const original = book.originalEPUB;
   if (!original) throw Error('This project has no original EPUB.');
   const read = async (bytes: Uint8Array<ArrayBuffer>) => {
@@ -747,8 +755,9 @@ export async function exportOriginalLayoutEPUB(book: Book): Promise<Uint8Array<A
   };
   const bytes = originalEPUBBytes(original);
   const source = await read(bytes);
+  if (useImportedSource) return { bytes, chapters: source.chapters };
   const current = snapshot(book);
-  if (same(source.state, current)) return bytes;
+  if (same(source.state, current)) return { bytes, chapters: source.chapters };
   const detailEdits = new Map<EPUBBookDetail, string>();
   for (const name of Object.keys(current.details) as EPUBBookDetail[]) {
     const value = current.details[name];
@@ -768,12 +777,7 @@ export async function exportOriginalLayoutEPUB(book: Book): Promise<Uint8Array<A
       return same(section, props) && collectSection(planBlankRemovals(body, updated, removals), updated, edits, additions, styles);
     })) throw Error('Original-layout export supports text corrections and bold or italic edits, paragraph additions and blank-line removals at uniquely matched locations, paragraph alignment and spacing, and book details. Use Export EPUB for other changes.');
 
-  let expanded = 0;
-  const archive = unzipSync(bytes, { filter: file => {
-    expanded += file.originalSize;
-    if (expanded > 24 * 1024 * 1024) throw Error('The original EPUB is too large to rebuild with its layout intact.');
-    return true;
-  } });
+  const archive = unpackOriginalEPUB(bytes);
   if (archive['META-INF/signatures.xml']) throw Error('Editing this EPUB would invalidate its package signature.');
   const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
   if (detailEdits.size) {
@@ -801,5 +805,9 @@ export async function exportOriginalLayoutEPUB(book: Book): Promise<Uint8Array<A
   if (rebuilt.length > maxEPUBBytes || !same((await read(rebuilt)).state, current)) {
     throw Error('The edited EPUB did not reproduce the current manuscript when reopened.');
   }
-  return rebuilt;
+  return { bytes: rebuilt, chapters: source.chapters };
+}
+
+export async function exportOriginalLayoutEPUB(book: Book): Promise<Uint8Array<ArrayBuffer>> {
+  return (await prepareOriginalLayoutEPUB(book)).bytes;
 }

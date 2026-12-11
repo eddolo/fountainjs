@@ -524,6 +524,75 @@ test('edits spacing on selected passages and keeps it in the original EPUB', asy
   await page.locator('iframe[title="Manuscript reading preview"]').screenshot({ path: info.outputPath('edited-paragraph-spacing.png') });
 });
 
+test('previews the imported and edited EPUB with packaged styling and downloads the previewed edition', async ({ page, browserName }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { mimetype, ...files } = unzipSync(makeScopedStyleEPUB());
+  files['OEBPS/book.opf'] = strToU8(strFromU8(files['OEBPS/book.opf']!).replace('</manifest>',
+    '<item id="extra-style" href="extra.css" media-type="text/css"/>'
+    + '<item id="preview-font" href="preview.woff2" media-type="font/woff2"/></manifest>'));
+  files['OEBPS/opening.css'] = strToU8('@import "extra.css";' + strFromU8(files['OEBPS/opening.css']!));
+  files['OEBPS/preview.woff2'] = await readFile('node_modules/katex/dist/fonts/KaTeX_Main-Regular.woff2');
+  files['OEBPS/extra.css'] = strToU8('@font-face {font-family:PreviewFont;src:url("preview.woff2") format("woff2")}'
+    + '.epigraph { color:rgb(20, 80, 96);font-family:PreviewFont }'
+    + '.line { background-image:url("https://epub-preview-external.invalid/background.png") }');
+  files[firstChapter] = strToU8(strFromU8(files[firstChapter]!).replace('</body>',
+    '<script>document.body.setAttribute("data-preview-script-ran", "true")</script>'
+    + '<img src="https://epub-preview-external.invalid/image.png" alt="External image"/><a href="#opening">Back to the epigraph</a></body>'));
+  const original = zipSync({ mimetype: [mimetype!, { level: 0 }], ...files });
+  let externalRequests = 0;
+  await page.route('https://epub-preview-external.invalid/**', route => {
+    externalRequests++;
+    return route.abort();
+  });
+  await page.goto('book-studio.html');
+  const picker = page.getByLabel('Open book project file');
+  await picker.setInputFiles({ name: 'epigraphs.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(original) });
+  const text = 'The river leaves a record.';
+  const quote = page.getByRole('textbox', { name: 'Manuscript text', exact: true }).getByText(text, { exact: true });
+  await expect(quote).toHaveCSS('text-align', 'center');
+  await quote.click();
+  await page.getByRole('button', { name: 'Align right', exact: true }).click();
+  await expect(quote).toHaveCSS('text-align', 'right');
+  await page.getByRole('button', { name: 'EPUB preview', exact: true }).click();
+
+  const frame = page.frameLocator('iframe[title="Original-layout EPUB preview"]');
+  const previewQuote = frame.getByText(text, { exact: true });
+  const check = async (align: string) => {
+    await expect(previewQuote).toHaveCSS('text-align', align);
+    await expect(previewQuote).toHaveCSS('color', 'rgb(20, 80, 96)');
+    await expect.poll(() => previewQuote.evaluate(async node => {
+      await node.ownerDocument.fonts.ready;
+      return Array.from(node.ownerDocument.fonts).some(font => font.family === 'PreviewFont' && font.status === 'loaded');
+    })).toBe(true);
+    await expect(frame.getByRole('img', { name: chartAlt })).toHaveJSProperty('naturalWidth', 320);
+    await expect(frame.locator('script')).toHaveCount(0);
+    await expect(frame.getByRole('img', { name: 'External image' })).not.toHaveAttribute('src');
+  };
+  await check('right');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download this EPUB', exact: true }).click();
+  const saved = info.outputPath('previewed-epigraphs.epub');
+  await (await pending).saveAs(saved);
+  const output = unzipSync(await readFile(saved));
+  expect(output[firstChapter]).not.toEqual(files[firstChapter]);
+  for (const part of Object.keys(files)) {
+    if (part !== firstChapter) expect(output[part], part).toEqual(files[part]);
+  }
+  if (browserName === 'chromium') {
+    await page.screenshot({ path: info.outputPath('edited-edition.png') });
+  }
+  await page.getByRole('combobox', { name: 'Edition', exact: true }).selectOption('imported');
+  await check('center');
+  await page.getByRole('combobox', { name: 'Reading file', exact: true }).selectOption(secondChapter);
+  await expect(frame.getByRole('heading', { name: 'Sampling method', exact: true })).toBeVisible();
+  const originalDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download this EPUB', exact: true }).click();
+  const untouched = info.outputPath('previewed-original.epub');
+  await (await originalDownload).saveAs(untouched);
+  expect(await readFile(untouched)).toEqual(Buffer.from(original));
+  expect(externalRequests).toBe(0);
+});
+
 test('realigns one imported quote in the original EPUB without changing its stylesheet', async ({ page, context, browserName }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('book-studio.html');

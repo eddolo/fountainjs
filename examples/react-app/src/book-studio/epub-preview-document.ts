@@ -1,0 +1,111 @@
+import { encodeBase64 } from '../../../../src/core/base64';
+
+const xhtml = 'http://www.w3.org/1999/xhtml';
+const origin = 'https://epub.invalid';
+const excluded = new Set(['script', 'iframe', 'frame', 'object', 'embed', 'applet', 'base', 'meta',
+  'audio', 'video', 'source', 'track', 'animate', 'animatemotion', 'animatetransform', 'set', 'discard']);
+const types = new Map(Object.entries({
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
+  avif: 'image/avif', svg: 'image/svg+xml', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf',
+}));
+const decoder = new TextDecoder('utf-8', { fatal: true });
+const cssReferences = /\/\*[\s\S]*?\*\/|@import\s+(?:url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s)]+))\s*\)|"([^"]*)"|'([^']*)')|\burl\(\s*(?:"([^"]*)"|'([^']*)'|([^\s)]+))\s*\)|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'/giu;
+
+function assetAddress(base: string, reference: string) {
+  if (!reference.trim() || /^(?:[\w+.-]+:|[/\\]{2})/u.test(reference.trim())) return;
+  try {
+    const url = new URL(reference, origin + '/' + base.split('/').map(encodeURIComponent).join('/'));
+    if (url.origin !== origin) return;
+    return { path: decodeURIComponent(url.pathname.slice(1)), hash: url.hash };
+  } catch {
+    return;
+  }
+}
+
+export function epubPreviewDocument(archive: Record<string, Uint8Array>, chapter: string) {
+  const parsed = new DOMParser().parseFromString(decoder.decode(archive[chapter]), 'application/xhtml+xml');
+  const { documentElement: root, head } = parsed;
+  if (root?.namespaceURI !== xhtml || root.localName !== 'html' || !head || !parsed.body) {
+    throw Error('This reading file could not be opened as XHTML.');
+  }
+
+  const dataURLs = new Map<string, string>();
+  let remaining = 32 * 1024 * 1024;
+  const include = (value: string) => {
+    remaining -= value.length;
+    if (remaining < 0) throw Error('This chapter is too large to preview with its packaged assets.');
+    return value;
+  };
+  const asset = (base: string, reference: string, imageOnly = false) => {
+    const address = assetAddress(base, reference);
+    if (!address || !Object.hasOwn(archive, address.path)) return;
+    const type = types.get(address.path.split('.').at(-1)!.toLowerCase());
+    if (!type || imageOnly && !type.startsWith('image/')) return;
+    let url = dataURLs.get(address.path);
+    if (!url) {
+      const bytes = archive[address.path];
+      url = `data:${type};base64,${encodeBase64(bytes)}`;
+      dataURLs.set(address.path, url);
+    }
+    return include(url + address.hash);
+  };
+  const stylesheet = (base: string, reference: string, imports: readonly string[]) => {
+    const address = assetAddress(base, reference);
+    if (!address || !/\.css$/iu.test(address.path) || !Object.hasOwn(archive, address.path)
+      || imports.length >= 8 || imports.includes(address.path)) return;
+    return css(decoder.decode(archive[address.path]), address.path, [...imports, address.path]);
+  };
+  const css = (source: string, base: string, imports: readonly string[] = []): string => source.replace(cssReferences,
+    (token, importDouble, importSingle, importBare, importQuoted, importOther, urlDouble, urlSingle, urlBare) => {
+      const imported = importDouble ?? importSingle ?? importBare ?? importQuoted ?? importOther;
+      if (imported !== undefined) {
+        const local = stylesheet(base, imported, imports);
+        return `@import url("data:text/css,${local ? include(encodeURIComponent(local)) : ''}")`;
+      }
+      const address = urlDouble ?? urlSingle ?? urlBare;
+      if (address === undefined || address.startsWith('#')) return token;
+      return `url("${asset(base, address) ?? 'data:,'}")`;
+    });
+
+  for (const element of [root, ...Array.from(root.querySelectorAll('*'))]) {
+    const name = element.localName.toLowerCase();
+    if (excluded.has(name)) {
+      element.remove();
+      continue;
+    }
+    if (name === 'link') {
+      const href = element.getAttribute('href');
+      const style = href && element.getAttribute('rel')?.toLowerCase() === 'stylesheet' && stylesheet(chapter, href, []);
+      if (style) {
+        const replacement = parsed.createElementNS(xhtml, 'style');
+        const media = element.getAttribute('media');
+        if (media) replacement.setAttribute('media', media);
+        replacement.textContent = style;
+        element.replaceWith(replacement);
+      } else element.remove();
+      continue;
+    }
+    if (name === 'style') element.textContent = css(element.textContent ?? '', chapter);
+    for (const attr of Array.from(element.attributes)) {
+      const key = attr.localName.toLowerCase();
+      if (key === 'style') attr.value = css(attr.value, chapter);
+      else if (key === 'href' || key === 'src' || key === 'background') {
+        if (key === 'href' && attr.value.startsWith('#')) continue;
+        const local = name === 'img' || name === 'image' || key === 'background'
+          ? asset(chapter, attr.value, true) : undefined;
+        if (local) attr.value = local;
+        else element.removeAttributeNode(attr);
+      } else if (key.startsWith('on') || ['base', 'srcset', 'srcdoc', 'lowsrc', 'dynsrc', 'target',
+        'action', 'formaction', 'ping', 'poster', 'data'].includes(key)) {
+        element.removeAttributeNode(attr);
+      }
+    }
+  }
+  const policy = parsed.createElementNS(xhtml, 'meta');
+  policy.setAttribute('http-equiv', 'Content-Security-Policy');
+  policy.setAttribute('content', "default-src 'none'; style-src 'unsafe-inline' data:; img-src data:; font-src data:; base-uri 'none'; form-action 'none'");
+  head.prepend(policy);
+  // Drop the source doctype and processing instructions along with their
+  // external references. The original package remains the downloadable file.
+  return '<!DOCTYPE html>' + new XMLSerializer().serializeToString(root);
+}

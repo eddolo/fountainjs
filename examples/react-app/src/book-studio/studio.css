@@ -359,6 +359,8 @@ button:disabled {
   border-radius: 6px;
   padding: 5px 8px;
 }
+.epub-preview-controls label { max-width: 100%; }
+.epub-preview-controls select { min-width: 0; }
 .writing-layout[data-pages='true'] {
   display: grid;
   grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
