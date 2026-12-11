@@ -59,6 +59,14 @@ ambiguous navigation stays rejected; its original spelling can survive only in
 the separate source snapshot. No URL-policy relaxation or CommonMark score
 promotion follows from source retention or better diagnostics.
 
+## GFM extended autolinks
+
+The Markdown importer counts parentheses once while scanning the URL. Mixed
+trailing punctuation and entity-looking text remain outside the link. All 14
+examples in the GFM 0.29 autolink section matched their reference link labels,
+destinations, and visible text. This check covers extended autolinks.
+[Official GFM autolink examples](https://github.github.com/gfm/#autolinks-extension-).
+
 ## Compatibility differences in the ordinary complete-file profile
 
 The ordinary complete-file profile matches 635/652 body projections. Its

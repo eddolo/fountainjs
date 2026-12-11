@@ -759,7 +759,8 @@ const limits = Object.freeze({
   // Named comment character styles bring aggregate ESM to 2,019,427 bytes.
   // Embedded theme colors in Word comments bring aggregate ESM to 2,019,472 bytes.
   // Editable review highlights bring the build to 2,020,135 aggregate ESM bytes.
-  'all ESM runtime code': 1972.8125 * kibibyte,
+  // Combined Markdown autolink suffixes bring aggregate ESM to 2,020,172 bytes.
+  'all ESM runtime code': 1972.875 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -1000,7 +1001,8 @@ const limits = Object.freeze({
   // Named comment character styles bring aggregate CommonJS to 1,772,442 bytes.
   // Embedded theme colors in Word comments bring aggregate CommonJS to 1,772,483 bytes.
   // Editable review highlights bring the build to 1,773,051 aggregate CommonJS bytes.
-  'all CommonJS runtime code': 1731.5 * kibibyte,
+  // Combined Markdown autolink suffixes bring aggregate CommonJS to 1,773,111 bytes.
+  'all CommonJS runtime code': 1731.5625 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

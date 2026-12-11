@@ -1553,18 +1553,30 @@ function extendedWebAutolinkToken(
   const segments = domain.split('.');
   if (segments.slice(-2).some((segment) => segment.includes('_'))) return null;
 
-  let end = start + match[0].length;
-  while (end < value.length && value[end] !== '<' && !UNICODE_WHITESPACE.test(value[end])) end += 1;
-  while ('?!.,:*_~'.includes(value[end - 1] ?? '')) end -= 1;
-  while (value[end - 1] === ')') {
-    const candidate = value.slice(start, end);
-    const opening = candidate.split('(').length - 1;
-    const closing = candidate.split(')').length - 1;
-    if (closing <= opening) break;
-    end -= 1;
+  const domainEnd = start + match[0].length;
+  let end = domainEnd;
+  let excessClosings = 0;
+  while (end < value.length && value[end] !== '<' && !UNICODE_WHITESPACE.test(value[end])) {
+    if (value[end] === ')') excessClosings++;
+    else if (value[end] === '(') excessClosings--;
+    end++;
   }
-  const entitySuffix = /&[A-Za-z0-9]+;$/u.exec(value.slice(start, end));
-  if (entitySuffix) end -= entitySuffix[0].length;
+  // Removing one kind of suffix can expose another. Each pass consumes it
+  // without rescanning the URL or discarding balanced parentheses.
+  while (end > domainEnd) {
+    const last = value[end - 1];
+    if ('?!.,:*_~'.includes(last)) {
+      end--;
+    } else if (last === ')' && excessClosings > 0) {
+      excessClosings--;
+      end--;
+    } else if (last === ';') {
+      let name = end - 1;
+      while (name > domainEnd && /[A-Za-z0-9]/u.test(value[name - 1])) name--;
+      if (name === end - 1 || name <= domainEnd || value[name - 1] !== '&') break;
+      end = name - 1;
+    } else break;
+  }
 
   const label = decodeMarkdownText(value.slice(start, end));
   const href = match[0].startsWith('www.') ? `http://${label}` : label;

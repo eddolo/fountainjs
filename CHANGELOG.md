@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep mixed trailing punctuation out of Markdown web autolinks and avoid repeatedly rescanning long links.
 - Let Book Studio split and join identifiable styled paragraphs while preserving the original EPUB layout.
 - Preserve comment highlights when editing imported Word and Writer comments and exporting them to DOCX and ODT.
 - Preserve Word comment colors from embedded document themes in the review panel and in DOCX and ODT exports.

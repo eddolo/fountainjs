@@ -143,6 +143,22 @@ describe('Markdown interchange', () => {
         links: [{ text: 'https://docs.example/path', href: 'https://docs.example/path' }],
       },
       {
+        source: 'Visit (www.docs.example/path_(guide),)).',
+        links: [{ text: 'www.docs.example/path_(guide)', href: 'http://www.docs.example/path_(guide)' }],
+      },
+      {
+        source: 'See https://docs.example/guide)&note;!',
+        links: [{ text: 'https://docs.example/guide', href: 'https://docs.example/guide' }],
+      },
+      {
+        source: 'See https://docs.example/guide;&mode=full',
+        links: [{ text: 'https://docs.example/guide;&mode=full', href: 'https://docs.example/guide;&mode=full' }],
+      },
+      {
+        source: 'See https://docs.example/guide?q=(a))+ok. Next.',
+        links: [{ text: 'https://docs.example/guide?q=(a))+ok', href: 'https://docs.example/guide?q=(a))+ok' }],
+      },
+      {
         source: 'prefixwww.docs.example and www.bad_domain.example',
         links: [],
       },

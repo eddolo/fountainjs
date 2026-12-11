@@ -194,7 +194,9 @@ canonical export then emits that safe plain description.
 GFM bare web autolinks recognize `www.`, `http://`, and `https://` only at an
 allowed text boundary and only with a valid multi-segment domain. Trailing
 punctuation, excess closing parentheses, entity-looking suffixes, and `<` are
-kept outside the link according to the GFM path rules. A `www.` link receives
+kept outside the link according to the GFM path rules, including when those
+suffixes are combined. Balanced parentheses in the URL stay inside the link.
+A `www.` link receives
 an `http://` destination, and every result still passes Fountain's safe-URL
 policy. Bare email autolinks accept GFM's local-part characters and require a
 multi-segment domain whose final character is alphanumeric; invalid plus,

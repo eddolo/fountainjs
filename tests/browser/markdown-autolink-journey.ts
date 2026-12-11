@@ -6,7 +6,7 @@ export async function markdownAutolinkJourney(page: Page, info: TestInfo): Promi
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/demos/node-markdown.html');
   const source = page.getByLabel('Markdown input', { exact: true });
-  const original = '# Contact directory\n\nSupport: support@example.com\n\nWebsite: https://example.com\n\n[Help centre](https://example.com/help)';
+  const original = '# Contact directory\n\nSupport: support@example.com\n\nWebsite: https://example.com\n\nRead (https://docs.example/path_(guide),)).\n\n[Help centre](https://example.com/help)';
   await source.focus();
   await page.keyboard.press('ControlOrMeta+A');
   await page.keyboard.type(original);
@@ -14,6 +14,8 @@ export async function markdownAutolinkJourney(page: Page, info: TestInfo): Promi
   await output.getByRole('button', { name: 'html', exact: true }).click();
   const rendered = output.locator('pre');
   await expect(rendered).toContainText('href="mailto:support@example.com"');
+  await expect(rendered).toContainText('href="https://docs.example/path_(guide)"');
+  await expect(rendered).toContainText('https://docs.example/path_(guide)</a>,)).');
   const option = page.getByRole('checkbox', { name: 'Turn bare URLs and email addresses into links' });
   await expect(option).toBeChecked();
   await option.focus();
@@ -21,6 +23,7 @@ export async function markdownAutolinkJourney(page: Page, info: TestInfo): Promi
   await expect(option).not.toBeChecked();
   await expect(rendered).toContainText('<p>Support: support@example.com</p>');
   await expect(rendered).toContainText('<p>Website: https://example.com</p>');
+  await expect(rendered).toContainText('<p>Read (https://docs.example/path_(guide),)).</p>');
   await expect(rendered).toContainText('<a href="https://example.com/help" target="_blank" rel="noopener noreferrer nofollow">Help centre</a>');
   await expect(source).toHaveValue(original);
   await output.getByRole('button', { name: 'json', exact: true }).click();
