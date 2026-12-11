@@ -4,6 +4,8 @@ import { inspectFootnotes } from 'fountainjs-editor/pages';
 import { importManuscript } from '../examples/react-app/src/book-studio/import-manuscript';
 import { bookPrintSetup, newBook, readBook, schema, type BookPaper } from '../examples/react-app/src/book-studio/project';
 import { publication } from '../examples/react-app/src/book-studio/publication';
+import { publicationTemplates } from '../examples/react-app/src/book-studio/page-numbering';
+import type { NodeJSON } from 'fountainjs-editor';
 
 it.each<[BookPaper | undefined, number, number]>([
   [undefined, 595.3, 841.9],
@@ -32,6 +34,20 @@ it('validates custom project paper in the preview and Word units', () => {
   expect(() => readBook({ ...book, printSize: 'custom' })).toThrow('Invalid custom paper setup');
   expect(() => readBook({ ...saved, customPaper: { ...customPaper, width: 40.001 } })).toThrow('Invalid custom paper setup');
   expect(() => readBook({ ...saved, customPaper: { ...customPaper, height: 559 } })).toThrow('Invalid custom paper setup');
+});
+
+it('adds book page numbers without changing the original running text or duplicating imported numbers', () => {
+  const footer = (variant: string, text: string): NodeJSON => ({ type: 'page_footer', attrs: { variant },
+    content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+  const originals = [footer('default', 'Standard footer'), footer('first', 'Publication credit'), footer('even', 'Even-page footer')];
+  const options = { position: 'outside', firstPage: false, format: 'page-of-total' } as const;
+  const output = publicationTemplates(originals, options);
+  expect(output.map(node => node.content?.[0].content?.[0].text))
+    .toEqual(['Standard footer', 'Publication credit', 'Even-page footer']);
+  expect(output.map(node => node.content?.at(-1)?.attrs?.align)).toEqual(['right', undefined, 'left']);
+  expect(originals.every(node => node.content?.length === 1)).toBe(true);
+  expect(publicationTemplates(output, options)).toBe(output);
+  expect(() => readBook({ ...newBook(), pageNumbering: { ...options, position: 'near' } })).toThrow('Invalid page numbering settings');
 });
 
 it('reports when imported Word geometry cannot be used for the book preview', async () => {

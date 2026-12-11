@@ -3,6 +3,7 @@ import type { NodeJSON, ParagraphLayout } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { bookContents } from './book-contents';
 import { distinctPublicationFootnotes, isFootnoteDefinition } from './publication-footnotes';
+import { isRunningTemplate, publicationTemplates } from './page-numbering';
 import { bookExtensions, bookMarginMm, bookPrintSetup, inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
 
 const textBlock = (type: string, text: string): NodeJSON => ({
@@ -11,7 +12,6 @@ const textBlock = (type: string, text: string): NodeJSON => ({
   content: [{ type: 'text', text }],
 });
 const originalTitlePage = (book: Book) => book.sections.find(section => section.titlePage);
-const isRunningTemplate = (node: NodeJSON) => node.type === 'page_header' || node.type === 'page_footer';
 function separateCover(book: Book, titlePage = originalTitlePage(book)) {
   const matches = (node: NodeJSON): boolean => (['image_super', 'inline_image'].includes(node.type)
     && node.attrs?.src === book.coverImage) || node.content?.some(matches) === true;
@@ -89,7 +89,7 @@ function wordContents(book: Book, chapters: ReturnType<typeof parts>) {
 }
 
 function pagedParts(book: Book, outline = parts(book)) {
-  const templates = outline.flatMap(part => part.content.filter(isRunningTemplate));
+  const templates = publicationTemplates(outline.flatMap(part => part.content.filter(isRunningTemplate)), book.pageNumbering);
   const footnotes = outline.flatMap(part => part.content.filter(isFootnoteDefinition));
   const [title, ...chapters] = outline.map(part => ({
     ...part, content: part.content.filter(node => !isRunningTemplate(node) && !isFootnoteDefinition(node)),

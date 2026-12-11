@@ -49,7 +49,7 @@ export function CustomPaperDialog({ book, apply, close }: {
         <option value="mm">Millimetres (mm)</option>
         <option value="in">Inches (in)</option>
       </select></label>
-      <label className="paper-mirror-control">
+      <label className="paper-settings-check">
         <input type="checkbox" checked={paper.mirrorMargins ?? false} onChange={event =>
           setPaper({ ...paper, mirrorMargins: event.currentTarget.checked || undefined })} />
         Mirror margins for facing pages

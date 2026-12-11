@@ -45,6 +45,12 @@ export const paperGeometryFields = ['width', 'height', 'marginTop', 'marginRight
 type PaperGeometryField = typeof paperGeometryFields[number];
 type WordPaperSettings = DocumentPageSettings & Required<Pick<DocumentPageSettings, PaperGeometryField>>;
 export type CustomBookPaper = { unit: 'mm' | 'in'; mirrorMargins?: boolean } & Record<PaperGeometryField, number>;
+export const pageNumberPositions = ['left', 'center', 'right', 'outside'] as const;
+export interface BookPageNumbering {
+  readonly position: typeof pageNumberPositions[number];
+  readonly format: 'number' | 'page-of-total';
+  readonly firstPage: boolean;
+}
 
 const points = (mm: number) => Math.round(mm * 1_440 / 25.4) / 20;
 const millimetres = (points: number) => points * 25.4 / 72;
@@ -85,6 +91,7 @@ export interface Book {
   description: string;
   printSize?: BookPrintSize;
   customPaper?: CustomBookPaper;
+  pageNumbering?: BookPageNumbering;
   wordPaper?: WordPaperSettings;
   coverImage?: string;
   originalEPUB?: { name: string; base64: string };
@@ -225,6 +232,10 @@ export function readBook(input: unknown): Book {
   if ((book.customPaper !== undefined || book.printSize === 'custom') && customPaperIssue(book.customPaper)) {
     throw Error('Invalid custom paper setup.');
   }
+  if (book.pageNumbering !== undefined && (!book.pageNumbering
+    || !pageNumberPositions.includes(book.pageNumbering.position)
+    || !['number', 'page-of-total'].includes(book.pageNumbering.format)
+    || typeof book.pageNumbering.firstPage !== 'boolean')) throw Error('Invalid page numbering settings.');
   if (book.wordPaper !== undefined && !isWordPaperSettings(book.wordPaper)) throw Error('Invalid original Word paper setup.');
   if (book.originalEPUB !== undefined && !isOriginalEPUB(book.originalEPUB)) throw Error('Invalid retained EPUB file.');
   if (book.contents !== undefined && !validContents(book.contents)) throw Error('Invalid imported book contents.');

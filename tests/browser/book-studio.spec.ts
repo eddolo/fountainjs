@@ -1337,6 +1337,107 @@ test('keeps imported landscape Word paper and margins through preview, project a
   expect(document.textContent).toContain('Readings were taken along the east harbour.');
 });
 
+test('authors page numbers on the outside edge and exports dynamic Word fields', async ({ page, context, browserName }, info) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Book title', { exact: true }).fill('A field guide to the coast');
+  await page.getByLabel('Author', { exact: true }).fill('Survey team');
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await writer.click();
+  await page.keyboard.type('Follow the west trail from the harbour.');
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const settings = page.getByRole('button', { name: 'Page numbers', exact: true });
+  await settings.click();
+  const dialog = page.getByRole('dialog', { name: 'Page numbers' });
+  const enabled = dialog.getByRole('checkbox', { name: 'Add automatic page numbers' });
+  await enabled.check();
+  await dialog.getByRole('combobox', { name: 'Position', exact: true }).selectOption('outside');
+  await dialog.getByRole('combobox', { name: 'Number format', exact: true }).selectOption('page-of-total');
+  const apply = dialog.getByRole('button', { name: 'Apply page numbers' });
+  await apply.click();
+  await expect(settings).toBeFocused();
+
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const footers = frame.locator('[data-fountain-page] .fountain-page-preview__footer');
+  const expectNumbers = async () => {
+    await expect(page.getByRole('button', { name: 'Print / Save PDF', exact: true })).toBeEnabled();
+    await expect(footers).toHaveText(['', 'Page 2 of 3', 'Page 3 of 3']);
+    await expect(footers.nth(1).locator('p')).toHaveCSS('text-align', 'left');
+    await expect(footers.nth(2).locator('p')).toHaveCSS('text-align', 'right');
+  };
+  await expectNumbers();
+  await settings.click();
+  const first = dialog.getByRole('checkbox', { name: 'Show number on the first sheet' });
+  await first.check();
+  await apply.click();
+  await expect(footers.first()).toHaveText('Page 1 of 3');
+  await settings.click();
+  await first.uncheck();
+  await apply.click();
+  await expectNumbers();
+
+  const saved = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save project file', exact: true }).click();
+  const project = info.outputPath('numbered-field-guide.fbook');
+  await (await saved).saveAs(project);
+  expect(JSON.parse(await readFile(project, 'utf8')).pageNumbering).toEqual({
+    position: 'outside', format: 'page-of-total', firstPage: false,
+  });
+  await page.getByLabel('Open book project file').setInputFiles(project);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'A field guide to the coast', exact: true })).toHaveCount(2);
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  await expectNumbers();
+
+  const exportFile = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export Word document', exact: true }).click();
+  const review = page.getByRole('status').filter({ hasText: 'Review these export changes' });
+  await expect(review).toContainText('PAGE/NUMPAGES');
+  await review.getByRole('button', { name: 'Download with these changes', exact: true }).click();
+  const word = info.outputPath('numbered-field-guide.docx');
+  await (await exportFile).saveAs(word);
+  const { document } = importDOCX(await readFile(word), bookStudioSchema);
+  const variants = document.content.filter(node => node.type.name === 'page_footer');
+  expect(variants.find(node => node.attrs.variant === 'first')?.textContent).toBe('');
+  for (const [variant, alignment] of [['default', 'right'], ['even', 'left']]) {
+    const footer = variants.find(node => node.attrs.variant === variant)!;
+    expect(footer.child(0).attrs.align).toBe(alignment);
+    expect(footer.child(0).content.filter(node => node.type.name === 'page_field').map(node => node.attrs.kind))
+      .toEqual(['page-number', 'page-count']);
+  }
+  if (browserName === 'chromium') {
+    const print = await context.newPage();
+    try {
+      await print.setContent(await frame.locator('html').evaluate(root => {
+        const copy = root.cloneNode(true) as HTMLElement;
+        copy.querySelector('base')?.remove();
+        return '<!doctype html>' + copy.outerHTML;
+      }));
+      const bytes = await print.pdf({ preferCSSPageSize: true, path: info.outputPath('numbered-field-guide.pdf') });
+      const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+      const task = getDocument({ data: new Uint8Array(bytes) });
+      try {
+        const pdf = await task.promise;
+        expect(pdf.numPages).toBe(3);
+        for (const index of [1, 2, 3]) {
+          const sheet = await pdf.getPage(index);
+          const words = (await sheet.getTextContent()).items.flatMap(item => 'str' in item ? [item.str] : []).join(' ');
+          const number = new RegExp(`Page\\s+${index}\\s+of\\s+3`);
+          if (index === 1) expect(words).not.toMatch(number);
+          else expect(words).toMatch(number);
+        }
+      } finally {
+        await task.destroy();
+      }
+    } finally {
+      await print.close();
+    }
+  }
+  await settings.click();
+  await enabled.uncheck();
+  await apply.click();
+  await expect(footers).toHaveText(['', '', '']);
+});
+
 test('prints imported Word running headers, footers and page fields', async ({ page, context, browserName }, info) => {
   const pageSettings = {
     unit: 'pt', width: 612, height: 792, marginTop: 78, marginRight: 72,
@@ -1386,6 +1487,10 @@ test('prints imported Word running headers, footers and page fields', async ({ p
     });
     for (const [position, expected] of [32, 104, 36].entries()) expect(Math.abs(offsets[position] - expected)).toBeLessThan(1);
   }
+  await page.getByRole('button', { name: 'Page numbers', exact: true }).click();
+  const imported = page.getByRole('dialog', { name: 'Page numbers' });
+  await expect(imported).toContainText('already has page numbers');
+  await imported.getByRole('button', { name: 'Close', exact: true }).click();
   const exported = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export Word document', exact: true }).click();
   const review = page.getByRole('status').filter({ hasText: 'Review these export changes' });

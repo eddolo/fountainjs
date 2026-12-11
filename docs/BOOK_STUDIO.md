@@ -21,6 +21,8 @@ Turn on **Mirror margins for facing pages** in the custom settings to enter an *
 
 Supported Word running headers and footers appear in **Page layout** and **Print / Save PDF**, including distinct first and even pages and automatic page counts. Studio counts the manuscript sheets it generates, including the title and contents pages. Word exports keep editable running text and let Word recalculate the page fields. The scrolling **Book preview** shows the reading text without running headers and footers.
 
+Use **Page layout → Page numbers** to add a number or **Page X of Y** to the footer. **Outside edge** puts the number on the right of odd sheets and on the left of even sheets. You can hide the number on the first sheet while keeping it in the count. The settings travel with the project, and imported page-number fields take precedence over generated numbers.
+
 Place the cursor in a paragraph or heading, or select several, then choose **Paragraph spacing** in the writing toolbar. Set space before and after in points. For line height, use **Normal**, a multiplier such as `1.5`, or a fixed height such as `18 pt`. Blank fields keep the current values. One undo reverses the whole operation.
 
 The EPUB includes a linked contents page after the title page. It also identifies that contents page and the first chapter after front matter for readers that support navigation landmarks. Moving a chapter changes its place in the contents and, when applicable, the start-of-text destination. Kindle sets its own opening location during conversion. See [Amazon's navigation guidelines](https://kdp.amazon.com/en_US/help/topic/GY3AD8C6C6GAG42N).
