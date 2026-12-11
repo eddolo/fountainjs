@@ -30,11 +30,16 @@ interface SourceRange {
 type SourcePiece = string | readonly [from: number, to: number];
 interface InlineFormatChange { add: (InlineFormat | ExternalLink)[]; remove: SourceFormat[]; link?: LinkUpdate }
 interface StyledRun { format: InlineFormatChange; pieces: readonly SourcePiece[] }
-type RangeEdit = SourceRange & ({ insert: string } | { format: InlineFormatChange } | { runs: readonly StyledRun[] });
+type TextChange = { insert: string } | { format: InlineFormatChange };
+interface StyledTextChange { runs: readonly StyledRun[] }
+type StyledRangeEdit = SourceRange & StyledTextChange & { replaced: readonly [number, number] };
+type RangeEdit = StyledRangeEdit | (SourceRange & TextChange);
+type LocalTextEdit = Pick<SourceRange, 'from' | 'to'> & (TextChange | StyledTextChange);
 interface TextFragment { text: string; format?: InlineFormatChange }
 interface TextPatch { from: number; to: number; fragments: TextFragment[] }
 interface LocatedTextPatch extends TextPatch { path: string; node: HTML.TextNode }
-interface TextMatch { priority: number; count: number; patch?: LocatedTextPatch }
+interface TextMatch { priority: number; count: number; patches?: LocatedTextPatch[] }
+interface SourceTextSpan { node: HTML.TextNode; from: number; to: number }
 interface ParagraphAddition { previous?: string; next?: string; markup: string }
 interface BlankRemoval { previous?: string; next?: string; count: number; remove: readonly number[] }
 interface ParagraphRemoval { previous?: string; next?: string; keys: readonly string[] }
@@ -269,7 +274,7 @@ function compareEditedRun(before: NodeJSON, after: NodeJSON[], edits: RangeEdit[
     start = end;
   }
   // Preserve the original spelling of unchanged entities even inside the new markup.
-  addEdit(edits, { ...range(original, 0, original.length), runs });
+  addEdit(edits, { ...range(original, 0, original.length), runs, replaced: [from, to] });
   return true;
 }
 
@@ -855,7 +860,7 @@ function sourceText(raw: string) {
 }
 
 function locateTextPatch(
-  path: string, source: string, node: HTML.TextNode, lookupStart: number, edit: RangeEdit,
+  path: string, source: string, node: HTML.TextNode, lookupStart: number, edit: LocalTextEdit,
   raw?: ReturnType<typeof sourceText>,
 ): LocatedTextPatch | undefined {
   const { startOffset, endOffset } = node.sourceCodeLocation!;
@@ -890,14 +895,88 @@ function recordTextMatch(found: TextMatch[], index: number, priority: number, co
   if (priority < previous.priority || priority === previous.priority && previous.count > 1) return;
   const match = { priority, count: (priority === previous.priority ? previous.count : 0) + count };
   found[index] = match;
-  if (match.count === 1) return found[index];
+  if (match.count === 1) return match;
+}
+
+function changesLink({ add, remove, link }: InlineFormatChange) {
+  return !!link || remove.includes('link') || add.some(mark => typeof mark !== 'string');
+}
+
+function splitStyledRuns(parts: readonly SourceTextSpan[], start: number, edit: StyledRangeEdit) {
+  const from = start + edit.from;
+  const [left, right] = edit.replaced;
+  const replacedFrom = from + left, replacedTo = from + right;
+  const destinations = parts.filter(part => part.from <= replacedFrom && part.to >= replacedTo);
+  if (destinations.length !== 1) return;
+  const destination = parts.indexOf(destinations[0]);
+  const result = parts.map(() => [] as { format: InlineFormatChange; pieces: SourcePiece[] }[]);
+  const add = (index: number, format: InlineFormatChange, piece: SourcePiece) => {
+    const last = result[index].at(-1);
+    if (last?.format === format) last.pieces.push(piece);
+    else result[index].push({ format, pieces: [piece] });
+  };
+  let index = 0;
+  for (const { format, pieces } of edit.runs) {
+    if (changesLink(format)) return;
+    for (const piece of pieces) {
+      if (typeof piece === 'string') {
+        add(destination, format, piece);
+        continue;
+      }
+      const first = from + piece[0], last = from + piece[1];
+      while (index < parts.length && parts[index].to <= first) index++;
+      while (index < parts.length && parts[index].from < last) {
+        const { from: offset, to } = parts[index];
+        add(index, format, [Math.max(first, offset) - offset, Math.min(last, to) - offset]);
+        if (last <= to) break;
+        index++;
+      }
+    }
+  }
+  return result;
+}
+
+function patchTextSpans(
+  path: string, source: string, spans: readonly SourceTextSpan[], start: number, edit: RangeEdit,
+): LocatedTextPatch[] | undefined {
+  const from = start + edit.from, to = start + edit.to;
+  const targets = spans.filter(span => span.from <= from && span.to >= to);
+  if (targets.length === 1) {
+    const { node, from: offset } = targets[0];
+    const patch = locateTextPatch(path, source, node, start - offset, edit);
+    return patch && [patch];
+  }
+
+  // Typography can span existing wrappers, while a replacement still needs an
+  // exact source text span. A hyperlink needs one original anchor boundary.
+  if (from === to || 'insert' in edit || 'format' in edit && changesLink(edit.format)) return;
+  const parts: (SourceTextSpan & { offset: number })[] = [];
+  let covered = from;
+  for (const span of spans) {
+    const first = Math.max(span.from, from), last = Math.min(span.to, to);
+    if (first >= last) continue;
+    if (first !== covered) return;
+    parts.push({ node: span.node, offset: span.from, from: first, to: last });
+    covered = last;
+  }
+  if (covered !== to) return;
+  const runs = 'runs' in edit ? splitStyledRuns(parts, start, edit) : undefined;
+  if ('runs' in edit && !runs) return;
+  const patches: LocatedTextPatch[] = [];
+  for (const [index, { node, from, to, offset }] of parts.entries()) {
+    const change = runs ? { runs: runs[index] } : edit;
+    const patch = locateTextPatch(path, source, node, 0, { ...change, from: from - offset, to: to - offset });
+    if (!patch) return;
+    patches.push(patch);
+  }
+  return patches;
 }
 
 function locateTextAcrossSpans(
   path: string, source: string, paragraph: HTML.Element,
   candidates: readonly { edit: RangeEdit; index: number }[], found: TextMatch[],
 ) {
-  const spans: { node: HTML.TextNode; from: number; to: number }[] = [];
+  const spans: SourceTextSpan[] = [];
   const chunks: string[] = [];
   let length = 0;
   const visit = (node: HTML.Node) => {
@@ -924,13 +1003,7 @@ function locateTextAcrossSpans(
       if (span && span.from <= start && span.to >= start + edit.lookup.length) continue;
       const match = recordTextMatch(found, index, priority, 1);
       if (!match) break;
-      const from = start + edit.from, to = start + edit.to;
-      const targets = spans.filter(span => span.from <= from && span.to >= to);
-      // Replacing across source spans would require choosing which markup to keep.
-      if (targets.length === 1) {
-        const { node, from: offset } = targets[0];
-        match.patch = locateTextPatch(path, source, node, start - offset, edit);
-      }
+      match.patches = patchTextSpans(path, source, spans, start, edit);
     }
   }
 }
@@ -1191,8 +1264,11 @@ function findPatches(
             priority = matchesParagraphNeighbors(paragraph.node, edit.paragraph) ? 2 : 1;
           }
           const match = recordTextMatch(found, index, priority, text.indexOf(edit.lookup, start + 1) >= 0 ? 2 : 1);
-          if (match) match.patch = locateTextPatch(path, source, node, start, edit,
-            raw ??= sourceText(source.slice(startOffset, endOffset)));
+          if (match) {
+            const patch = locateTextPatch(path, source, node, start, edit,
+              raw ??= sourceText(source.slice(startOffset, endOffset)));
+            if (patch) match.patches = [patch];
+          }
         }
       }
       if ('childNodes' in node) node.childNodes.forEach(child => visit(child, paragraph));
@@ -1202,9 +1278,9 @@ function findPatches(
     const body = root && 'childNodes' in root && root.childNodes.find(node => 'tagName' in node && node.tagName === 'body');
     if (body) visit(body);
   }
-  const located = found.map(({ patch, count }) => {
-    if (!patch || count !== 1) throw Error('A text edit could not be matched uniquely to the original XHTML.');
-    return patch;
+  const located = found.flatMap(({ patches, count }) => {
+    if (!patches || count !== 1) throw Error('A text edit could not be matched uniquely to the original XHTML.');
+    return patches;
   });
   if (added.some(matches => matches.length !== 1)) throw Error('An added paragraph could not be placed uniquely in the original XHTML.');
   if (blanks.some(matches => matches.length !== 1 || !matches[0])) throw Error('A blank paragraph could not be removed uniquely from the original XHTML.');

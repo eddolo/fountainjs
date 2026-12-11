@@ -318,7 +318,7 @@ test('removes italic from one of two repeated EPUB quotes while preserving the o
   await expect(quotes.first().locator('em')).toHaveText('After rain & wind the river settles.');
 });
 
-test('corrects a styled passage spanning several XHTML text nodes and reopens the EPUB', async ({ page, context, browserName }, info) => {
+test('edits and formats a passage spanning several XHTML text nodes and reopens the EPUB', async ({ page, context, browserName }, info) => {
   const passage = '<p id="reading" style="text-align:center"><span class="lead" style="letter-spacing:1px">Check A &#38; B</span>'
     + ' before <span class="tail">leaving.</span></p>';
   const source = makeEPUB({ extraMarkup: passage });
@@ -336,31 +336,49 @@ test('corrects a styled passage spanning several XHTML text nodes and reopens th
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(paragraph).toBeVisible();
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  const revised = writer.getByText('Check A & C before leaving.', { exact: true });
+  await revised.click();
+  await page.keyboard.press('Home');
+  for (const _ of 'Check A ') await page.keyboard.press('ArrowRight');
+  for (const _ of '& C before leaving') await page.keyboard.press('Shift+ArrowRight');
+  expect(await writer.evaluate(node => node.ownerDocument.getSelection()?.toString())).toBe('& C before leaving');
+  await page.getByRole('button', { name: 'Italic', exact: true }).click();
+  const italicText = async () => (await revised.locator('em').allTextContents()).join('');
+  await expect.poll(italicText).toBe('& C before leaving');
 
   const pending = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
   const path = info.outputPath('field-checklist-revised.epub');
   await (await pending).saveAs(path);
   const original = unzipSync(source), output = unzipSync(await readFile(path));
-  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(original[firstChapter]!)
-    .replace(passage, passage.replace('&#38; B', '&#38; C')));
+  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(original[firstChapter]!).replace(passage,
+    '<p id="reading" style="text-align:center"><span class="lead" style="letter-spacing:1px">Check A <em>&#38; C</em></span>'
+    + '<em> before </em><span class="tail"><em>leaving</em>.</span></p>'));
 
   const proof = await context.newPage();
   try {
+    if (browserName === 'chromium') {
+      await openEPUBChapter(proof, original);
+      await expect(proof.locator('#reading')).toHaveText('Check A & B before leaving.');
+      await proof.screenshot({ path: info.outputPath('original-xhtml.png'), fullPage: true });
+      await proof.unroute('https://epub.invalid/**');
+    }
     await openEPUBChapter(proof, output);
     const exported = proof.locator('#reading');
     await expect(exported).toHaveText('Check A & C before leaving.');
     await expect(exported).toHaveCSS('text-align', 'center');
     await expect(exported.locator('.lead')).toHaveCSS('letter-spacing', '1px');
     await expect(exported.locator('.tail')).toHaveText('leaving.');
-    if (browserName === 'chromium') await proof.screenshot({ path: info.outputPath('corrected-xhtml.png'), fullPage: true });
+    await expect(exported.locator('em')).toHaveText(['& C', 'before', 'leaving']);
+    await expect(exported.locator('em').first()).toHaveCSS('font-style', 'italic');
+    if (browserName === 'chromium') await proof.screenshot({ path: info.outputPath('edited-xhtml.png'), fullPage: true });
   } finally {
     await proof.close();
   }
   await page.getByLabel('Open book project file').setInputFiles(path);
   await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
     .getByRole('button', { name: 'Creek discharge field report', exact: true })).toHaveCount(2);
-  await expect(writer.getByText('Check A & C before leaving.', { exact: true })).toBeVisible();
+  await expect.poll(italicText).toBe('& C before leaving');
 });
 
 test('saves edited subscripts and superscripts in the original EPUB layout', async ({ page, context, browserName }, info) => {

@@ -128,6 +128,54 @@ it('corrects text in a source span when the editable run extends through several
   }
 });
 
+it('adds emphasis across styled XHTML spans without changing their markup or entity spelling', async () => {
+  const passage = '<p class="epigraph"><span class="lead">Check A &#38; B</span> before <span class="tail">leaving.</span></p>';
+  const source = makeEPUB({ extraMarkup: passage });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text?.startsWith('Check A'))!;
+  paragraph.content = [
+    { type: 'text', text: 'Check A ' },
+    { type: 'text', text: '& B before leaving', marks: [{ type: 'em' }] },
+    { type: 'text', text: '.' },
+  ];
+  const before = unzipSync(source), after = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(after[firstChapter]!)).toBe(strFromU8(before[firstChapter]!).replace(passage,
+    '<p class="epigraph"><span class="lead">Check A <em>&#38; B</em></span><em> before </em><span class="tail"><em>leaving</em>.</span></p>'));
+  for (const part of Object.keys(before)) {
+    if (part !== firstChapter) expect(after[part], part).toEqual(before[part]);
+  }
+});
+
+it('combines a correction inside one span with emphasis that spans several of them', async () => {
+  const passage = '<p><span class="lead">Check A &#38; B</span> before <span class="tail">leaving.</span></p>';
+  const source = makeEPUB({ extraMarkup: passage });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text?.startsWith('Check A'))!;
+  paragraph.content = [
+    { type: 'text', text: 'Check A ' },
+    { type: 'text', text: '& C before leaving', marks: [{ type: 'em' }] },
+    { type: 'text', text: '.' },
+  ];
+  const before = unzipSync(source), after = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(after[firstChapter]!)).toBe(strFromU8(before[firstChapter]!).replace(passage,
+    '<p><span class="lead">Check A <em>&#38; C</em></span><em> before </em><span class="tail"><em>leaving</em>.</span></p>'));
+});
+
+it('removes emphasis across adjacent equivalent wrappers while keeping an intervening source comment', async () => {
+  const passage = '<p><em>Check A &#38; B</em><!-- leave with epigraph --><i> before leaving.</i></p>';
+  const source = makeEPUB({ extraMarkup: passage });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text?.startsWith('Check A'))!;
+  paragraph.content = [
+    { type: 'text', text: 'Check A ', marks: [{ type: 'em' }] },
+    { type: 'text', text: '& B before ' },
+    { type: 'text', text: 'leaving.', marks: [{ type: 'em' }] },
+  ];
+  const before = unzipSync(source), after = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(after[firstChapter]!)).toBe(strFromU8(before[firstChapter]!).replace(passage,
+    '<p><em>Check A </em>&#38; B<!-- leave with epigraph --> before <i>leaving.</i></p>'));
+});
+
 it('keeps cross-span replacements in the draft when writing them would remove original markup', async () => {
   const source = makeEPUB({ extraMarkup: '<p><span class="lead">Check A &#38; B</span> before <span class="tail">leaving.</span></p>' });
   const book = await project(source);
