@@ -313,6 +313,32 @@ it('retains supported opaque scalar and binary data without JSON-normalizing it'
   } finally { pair.destroy(); }
 });
 
+it('refuses opaque accessors without invoking them', async () => {
+  const pair = fixture();
+  let reads = 0;
+  try {
+    const value = { get unexpected() { reads++; return 'unstable'; } };
+    pair.document.getMap('opaque').set('data', value);
+    await expect(captureRetainedCheckpoint(pair.document, pair.schema, 'schema-1')).rejects.toThrow('enumerable data fields');
+    expect(reads).toBe(0);
+    expect(pair.document.getMap('opaque').get('data')).toBe(value);
+  } finally { pair.destroy(); }
+});
+
+it.each([
+  ['symbol fields', { [Symbol('private')]: true }, 'plain data'],
+  ['hidden fields', Object.defineProperty({}, 'private', { value: true }), 'enumerable data fields'],
+  ['sparse arrays', new Array(1), 'dense array'],
+  ['extended arrays', Object.assign([true], { extra: false }), 'dense array'],
+] as const)('refuses opaque %s before shared data is serialized', async (_label, value, error) => {
+  const pair = fixture();
+  try {
+    pair.document.getMap('opaque').set('data', value);
+    await expect(captureRetainedCheckpoint(pair.document, pair.schema, 'schema-1')).rejects.toThrow(error);
+    expect(pair.document.getMap('opaque').get('data')).toBe(value);
+  } finally { pair.destroy(); }
+});
+
 it('preserves stored relative-position JSON containing standard Y.ID records', async () => {
   const pair = fixture(), reader = new RetainedDocumentStore(pair.document, 'fountain', pair.schema, () => { throw new Error('No allocation'); });
   try {

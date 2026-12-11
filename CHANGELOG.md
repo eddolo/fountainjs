@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Reduce work during collaboration checkpoint validation by checking each stored field once.
 - Open saved collaboration rooms faster when their text streams contain a single retained run.
 - Apply a newly joined collaborator's first text edit incrementally when it adds a fresh style definition.
 - Reuse validated text partitions when a remote structural edit leaves their streams untouched.

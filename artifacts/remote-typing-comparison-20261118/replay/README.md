@@ -637,6 +637,34 @@ in both full and virtualized views on Chromium 151, Firefox 153 and WebKit
 26.5. The package fingerprint for the mounted checks was
 `4fe7dabcac2959b17cec48acc04ea641be0d26c561d73f3ee13d4f2d6a1c7da5`.
 
+### Validating saved checkpoint fields in one pass
+
+The checkpoint validator walks each value's own keys and descriptors directly.
+It still checks Unicode wire encoding, array density, field enumerability and
+the portable value types. Getter-backed, hidden and symbol fields are rejected.
+
+In Node 24.24.0, validation of the same decoded 5,000-paragraph room took
+26.0 ms on `0564b9af` and 16.0 ms with the changed validator. Each median
+covers 16 alternating samples, each averaging three validations. The
+[checkpoint admission runner](checkpoint-join.mjs) measured 633 → 630 ms and
+623 → 626 ms for the whole fresh join in opposite build orders. Full join time
+overlapped. CPU samples placed the largest cost in decoding, integrating and
+allocating Yjs records.
+The checkpoint SHA-256 was
+`88ff13d75c9fbdce994734886124742fa21b43815e0038e0902ff490c089f9e9`.
+The join runner's baseline and candidate build fingerprints were
+`5b99060e22231b1d3d28b52118be5fa6905017da19f84c2e4aeef804d7fbc3de` and
+`176cbc673587322a7502956f4ab3d3ae388b564253f5e864254068e4ec79c6f1`.
+
+Chromium 151, Firefox 153 and WebKit 26.5 admitted the saved checkpoint and
+checked all 5,000 paragraphs and the exact state vector. Both view modes
+supported keyboard navigation to the last paragraph, typing, peer sync, undo
+and redo. The mounted package fingerprint was
+`c3799633fbc72bd17acf93a3e14cc90dcc2b17b749a0a3167bf4b8ccbecb83e9`.
+To reproduce, pass the generated `snapshot-5000.json` as the fourth argument
+to [the mounted opening runner](virtual-opening/run.mjs), after the update,
+output directory and browser name from the earlier command.
+
 ### Writing sibling references together when seeding a room
 
 Seeding a retained room now appends each parent's full list of child

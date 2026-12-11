@@ -1,29 +1,51 @@
 import * as Y from 'yjs';
-import { EditorView, StarterKit, composeExtensions, createEditor, redoCollaboration, undoCollaboration } from '/dist/index.js';
+import { EditorView, StarterKit, composeExtensions, createEditor, getCollaborationState, redoCollaboration, undoCollaboration } from '/dist/index.js';
 import { createYjsCollaborationExtension } from '/dist/yjs.js';
 
 const expected = Array.from({ length: 5000 }, (_, index) => 'Paragraph ' + index);
 const mount = document.querySelector('main');
-const virtualization = location.search === '?virtual';
+const query = new URLSearchParams(location.search);
+const virtualization = query.has('virtual');
 const response = await fetch('/seed');
 if (!response.ok) throw new Error('Could not load the shared document.');
 const seed = new Uint8Array(await response.arrayBuffer());
+const manifest = query.has('admission') ? await fetch('/manifest').then(response => {
+  if (!response.ok) throw new Error('Could not load the checkpoint manifest.');
+  return response.json();
+}) : undefined;
 const doc = new Y.Doc();
 const nextFrameTask = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
 
-function openEditor(document, author) {
+function openEditor(document, author, roomOptions) {
   const { schema, plugins } = composeExtensions([
     ...StarterKit.extensions.filter(extension => extension.name !== 'history'),
-    createYjsCollaborationExtension({ document, user: { id: author, name: author, color: '#5566aa' } }),
+    createYjsCollaborationExtension({ document, user: { id: author, name: author, color: '#5566aa' }, ...roomOptions }),
   ]);
   return createEditor({ schema, plugins });
 }
 
 await nextFrameTask();
 const start = performance.now();
-Y.applyUpdate(doc, seed);
+if (!manifest) Y.applyUpdate(doc, seed);
 const applied = performance.now();
-const editor = openEditor(doc, 'writer');
+let providerStarts = 0;
+const editor = openEditor(doc, 'writer', manifest && {
+  admission: { schemaVersion: manifest.schemaVersion, load: () => ({ manifest, update: seed }) },
+  provider: { connect() { providerStarts++; } },
+});
+if (manifest) {
+  const deadline = Date.now() + 15000;
+  for (;;) {
+    const state = getCollaborationState(editor);
+    if (state?.status === 'error') throw state.error;
+    if (state?.status === 'connected') break;
+    if (Date.now() >= deadline) throw new Error('Checkpoint admission did not complete.');
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  if (providerStarts !== 1 || String(Y.encodeStateVector(doc)) !== String(Y.encodeStateVectorFromUpdate(seed))) {
+    throw new Error('Checkpoint admission restored a different shared state.');
+  }
+}
 const composed = performance.now();
 const view = new EditorView(mount, editor, {
   virtualization: virtualization && { scrollContainer: mount },
@@ -40,7 +62,8 @@ if (editor.state.doc.childCount !== expected.length || paragraphs[0]?.textConten
 
 window.audit = {
   sample: {
-    seedMs: applied - start, modelMs: composed - applied, mountMs: mounted - composed,
+    ...(manifest ? { admissionMs: composed - start } : { seedMs: applied - start, modelMs: composed - applied }),
+    mountMs: mounted - composed,
     frameTaskMs: frame - start, paragraphs: paragraphs.length,
     vector: Array.from(Y.encodeStateVector(doc)),
   },

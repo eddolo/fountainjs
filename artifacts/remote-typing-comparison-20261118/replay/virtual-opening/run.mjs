@@ -5,12 +5,13 @@ import { resolve } from 'node:path';
 import { chromium, firefox, webkit } from '@playwright/test';
 import { createServer } from 'vite';
 
-const [seedPath, outputPath, engine = 'chromium'] = process.argv.slice(2);
+const [seedPath, outputPath, engine = 'chromium', manifestPath] = process.argv.slice(2);
 const launcher = { chromium, firefox, webkit }[engine];
-assert.ok(seedPath && outputPath && launcher, 'Supply a seed, output directory and optional browser name.');
+assert.ok(seedPath && outputPath && launcher, 'Supply a seed, output directory, optional browser name and optional checkpoint manifest.');
 const directory = resolve(outputPath);
 await mkdir(directory, { recursive: true });
 const seed = await readFile(seedPath);
+const manifest = manifestPath && await readFile(manifestPath);
 const hash = createHash('sha256');
 for (const name of (await readdir('dist')).filter(name => name.endsWith('.js') || name === 'styles.css').sort()) {
   hash.update(name).update(await readFile('dist/' + name));
@@ -31,12 +32,16 @@ const server = await createServer({
   plugins: [{ name: 'opening-fixture', configureServer(vite) {
     vite.middlewares.use('/room', (_request, response) => response.writeHead(200, { 'content-type': 'text/html' }).end(html));
     vite.middlewares.use('/seed', (_request, response) => response.writeHead(200, { 'content-type': 'application/octet-stream' }).end(seed));
+    if (manifest) vite.middlewares.use('/manifest', (_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' }).end(manifest);
+    });
   } }],
 });
 
 let browser;
 const samples = [];
-const modes = engine === 'chromium' ? ['full', 'virtual', 'virtual', 'full', 'full', 'virtual', 'virtual', 'full'] : ['full', 'virtual'];
+const modes = engine === 'chromium' && !manifest
+  ? ['full', 'virtual', 'virtual', 'full', 'full', 'virtual', 'virtual', 'full'] : ['full', 'virtual'];
 try {
   await server.listen();
   browser = await launcher.launch({ headless: true });
@@ -46,7 +51,10 @@ try {
       const page = await context.newPage();
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
-      await page.goto('http://127.0.0.1:43204/room' + (mode === 'virtual' ? '?virtual' : ''));
+      const url = new URL('http://127.0.0.1:43204/room');
+      if (mode === 'virtual') url.searchParams.set('virtual', '');
+      if (manifest) url.searchParams.set('admission', '');
+      await page.goto(url.href);
       const first = page.getByText('Paragraph 0', { exact: true });
       await page.waitForFunction(() => !!window.audit, undefined, { timeout: 20000 });
       const sample = await page.evaluate(() => window.audit.sample);
@@ -94,7 +102,8 @@ try {
     } finally { await context.close(); }
   }
   const report = { engine, browser: browser.version(), packageFilesSha256: hash.digest('hex'),
-    seedSha256: createHash('sha256').update(seed).digest('hex'), samples };
+    seedSha256: createHash('sha256').update(seed).digest('hex'),
+    ...(manifest ? { manifestSha256: createHash('sha256').update(manifest).digest('hex') } : {}), samples };
   await writeFile(resolve(directory, engine + '-results.json'), JSON.stringify(report, null, 2) + '\n');
 } finally {
   await browser?.close();

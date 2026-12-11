@@ -195,6 +195,11 @@ from 201 to 187 ms in a 5,000-paragraph room. Full checkpoint timings varied
 by run order. The same build passed mounted opening and continued editing in
 all three desktop browser engines. [Saved-text results](../artifacts/remote-typing-comparison-20261118/replay/README.md#reading-compact-text-streams-when-opening-a-saved-room).
 
+The saved-room validator now checks each field once. Isolated validation went
+from 26 to 16 ms on the same 5,000-paragraph room. Full admission timings
+overlapped. Chromium, Firefox and WebKit verified checkpoint admission,
+editing, peer sync and history. [Admission results](../artifacts/remote-typing-comparison-20261118/replay/README.md#validating-saved-checkpoint-fields-in-one-pass).
+
 Batch placement in an open retained room reduced the median local transaction
 for a 500-paragraph paste from 1,694 to 150 ms. Both FountainJS builds applied
 each other's updates and preserved a peer edit through author undo and redo.

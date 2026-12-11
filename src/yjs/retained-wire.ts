@@ -18,15 +18,19 @@ export function assertRetainedWireData(document: Y.Doc): void {
     if (!value || typeof value !== 'object' || value instanceof Uint8Array || seen.has(value)) return;
     seen.add(value);
     // relativePositionToJSON retains standard Y.ID records inside its JSON.
-    if (Object.getOwnPropertySymbols(value).length || ![Object.prototype, null, Array.prototype, Y.ID.prototype].includes(Object.getPrototypeOf(value))) throw new Error('Retained wire Any needs plain data.');
-    const entries = Object.getOwnPropertyDescriptors(value);
-    if (Array.isArray(value)) {
-      const keys = Object.keys(value);
-      if (keys.length !== value.length || keys.some((key, index) => key !== String(index))) throw new Error('Retained wire Any needs a dense array.');
-    }
-    for (const [key, descriptor] of Object.entries(entries)) {
-      if (Array.isArray(value) && key === 'length') continue;
-      if (!descriptor.enumerable || !('value' in descriptor)) throw new Error('Retained wire Any needs enumerable data fields.');
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null && prototype !== Array.prototype && prototype !== Y.ID.prototype) throw new Error('Retained wire Any needs plain data.');
+    const keys = Reflect.ownKeys(value), array = Array.isArray(value);
+    if (array && keys.length !== value.length + 1) throw new Error('Retained wire Any needs a dense array.');
+    let index = 0;
+    // Read each descriptor once without building another object of all fields
+    // or invoking accessors on application-owned shared values.
+    for (const key of keys) {
+      if (typeof key !== 'string') throw new Error('Retained wire Any needs plain data.');
+      if (array && key === 'length') continue;
+      if (array && key !== String(index++)) throw new Error('Retained wire Any needs a dense array.');
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (!descriptor?.enumerable || !('value' in descriptor)) throw new Error('Retained wire Any needs enumerable data fields.');
       assertRetainedWireString(key); any(descriptor.value);
     }
   };
