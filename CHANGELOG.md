@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Preserve supported formatting from named Word comment character styles in the editor and in DOCX and ODT exports.
 - Keep EPUB contents links in reading order when chapters move across imported groups, and report entries whose nesting changes.
 - Insert new sections in reading order within imported contents groups in Book Studio’s preview and EPUB and Word exports.
 - Remove identifiable body paragraphs and paragraphs inside quotations when exporting an EPUB with its original layout in Book Studio.

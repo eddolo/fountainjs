@@ -109,7 +109,8 @@ const limits = Object.freeze({
   // Editable Word theme text colors measure 192,004 CommonJS bytes.
   // Themed paragraph and cell shading brings the optional adapter to 192,403 bytes.
   // Horizontal chart guides bring the optional adapter to 192,977 CommonJS bytes.
-  'dist/docx.cjs': 188.5 * kibibyte,
+  // Named comment character styles bring the DOCX entry to 193,054 CommonJS bytes.
+  'dist/docx.cjs': 188.5625 * kibibyte,
   // The bounded EPUB stylesheet projection measures 38.6 KiB ESM and 34.9 KiB CommonJS.
   // Scoped EPUB selectors measure 40,656 ESM / 36,715 CommonJS bytes.
   // Inherited paragraph spacing measures 40,856 ESM / 36,921 CommonJS bytes.
@@ -751,7 +752,8 @@ const limits = Object.freeze({
   // Direct reads of compact retained text bring aggregate ESM to 2,018,449 bytes.
   // Single-pass checkpoint field validation brings aggregate ESM to 2,018,542 bytes.
   // Chapter-order contents repair brings aggregate ESM to 2,019,341 bytes.
-  'all ESM runtime code': 1972.0625 * kibibyte,
+  // Named comment character styles bring aggregate ESM to 2,019,427 bytes.
+  'all ESM runtime code': 1972.125 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -989,7 +991,8 @@ const limits = Object.freeze({
   // Direct reads of compact retained text bring aggregate CommonJS to 1,771,638 bytes.
   // Single-pass checkpoint field validation brings aggregate CommonJS to 1,771,666 bytes.
   // Chapter-order contents repair brings aggregate CommonJS to 1,772,365 bytes.
-  'all CommonJS runtime code': 1730.875 * kibibyte,
+  // Named comment character styles bring aggregate CommonJS to 1,772,442 bytes.
+  'all CommonJS runtime code': 1730.9375 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

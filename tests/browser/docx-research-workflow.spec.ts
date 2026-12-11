@@ -3,6 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { docxResearchWorkflowJourney } from './docx-research-workflow-journey';
+import { makeCharacterStyledWordComment } from '../fixtures/docx-comment-style';
 import { makeThemeColorDOCX, makeThemeShadingDOCX, wordThemeCellFills, wordThemeParagraphFills, wordThemeSamples } from '../fixtures/docx-theme-colors';
 
 // The original manual audit uses a 90-second budget. Preserve its interactions
@@ -90,10 +91,14 @@ test('edits and reopens Word theme backgrounds from the Conversion Lab', async (
   await verify(reopened, true);
 });
 
-test('preserves inherited and direct Word comment typography through both exports', async ({ page }, info) => {
+test('preserves inherited and direct Word comment typography from named character styles through both exports', async ({ page }, info) => {
   await page.goto('/conversion-lab.html');
-  const source = 'comment-paragraph-style.docx';
-  await page.getByLabel('Choose documents').setInputFiles(resolve(`tests/fixtures/native-docx/${source}`));
+  const source = 'comment-character-style.docx';
+  const bytes = Buffer.from(makeCharacterStyledWordComment());
+  await writeFile(info.outputPath(source), bytes);
+  await page.getByLabel('Choose documents').setInputFiles({
+    name: source, mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: bytes,
+  });
   const workspace = page.getByRole('region', { name: `Conversion workspace: ${source}`, exact: true });
   const thread = workspace.getByRole('region', { name: 'Thread by Mina Park' });
   const verify = async (scope: typeof thread) => {
@@ -107,12 +112,12 @@ test('preserves inherited and direct Word comment typography through both export
     await expect(direct).toHaveCSS('color', 'rgb(50, 83, 106)');
   };
   await verify(thread);
-  await thread.screenshot({ path: info.outputPath('comment-paragraph-style.png') });
+  await thread.screenshot({ path: info.outputPath('comment-character-style.png') });
   for (const [format, name] of [['docx', 'Word'], ['odt', 'Writer']] as const) {
     await workspace.getByLabel('Export format').selectOption(format);
     const pending = page.waitForEvent('download');
     await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
-    await (await pending).saveAs(info.outputPath(`comment-paragraph-style.round-trip.${format}`));
+    await (await pending).saveAs(info.outputPath(`comment-character-style.round-trip.${format}`));
     const reopened = workspace.getByRole('list', { name: `Reopened ${name} comments` });
     await expect(reopened.getByText(/Mina Park · “stayed cold”/)).toBeVisible();
     await verify(reopened);

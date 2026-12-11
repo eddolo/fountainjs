@@ -25,7 +25,8 @@ const maxCommentText = 100_000;
 const maxTotalText = 1_000_000;
 const directMarks: Readonly<Record<string, string>> = { b: 'strong', i: 'em', u: 'underline', strike: 'strike' };
 type ReadCommentMarks = (run: XMLElement, projected: () => void) => readonly Mark[];
-type ProjectCommentStyle = (run: XMLElement, paragraphStyle: string, projected: () => void) => XMLElement;
+type ProjectCommentStyle = (run: XMLElement, paragraphStyle: string | undefined,
+  characterStyle: string | undefined, projected: () => void) => XMLElement;
 
 function commentLinks(root: XMLElement | undefined): ReadonlyMap<string, string | undefined> {
   const links = new Map<string, string | undefined>();
@@ -42,7 +43,7 @@ function commentLinks(root: XMLElement | undefined): ReadonlyMap<string, string 
   return links;
 }
 
-function supportedCommentRun(run: XMLElement, schema: Schema, linked: boolean, projected: () => void): XMLElement {
+function supportedCommentRun(run: XMLElement, schema: Schema, linked: boolean, projected: () => void, retainStyle = false): XMLElement {
   const properties = children(run).filter(part => word(part) === 'rPr');
   if (!properties.length) return run;
   if (properties.length !== 1) throw new Error('Ambiguous Word comment run properties.');
@@ -50,7 +51,7 @@ function supportedCommentRun(run: XMLElement, schema: Schema, linked: boolean, p
   const supported = declarations.filter(part => {
     const name = word(part);
     const value = wordAttr(part, 'val');
-    if (name === 'rStyle' && (value === 'CommentReference' || linked && value === 'Hyperlink')) return false;
+    if (name === 'rStyle') return retainStyle && value !== 'CommentReference' && !(linked && value === 'Hyperlink');
     if (name === 'rFonts' || name === 'sz' || name === 'szCs' || name === 'vertAlign' && value === 'baseline'
       || name === 'color' && value === 'auto' && !wordAttr(part, 'themeColor')) return true;
     const key = name === 'vertAlign' ? value : name === 'color' ? 'text_color' : directMarks[name];
@@ -72,15 +73,16 @@ function supportedCommentRun(run: XMLElement, schema: Schema, linked: boolean, p
 function readCommentRunMarks(run: XMLElement, schema: Schema, linked: boolean, paragraphStyle: string | undefined,
   readMarks: ReadCommentMarks, projectStyle: ProjectCommentStyle, projected: () => void): readonly Mark[] {
   try {
-    const direct = supportedCommentRun(run, schema, linked, projected);
+    const direct = supportedCommentRun(run, schema, linked, projected, true);
     let effective = direct;
-    if (paragraphStyle) {
-      try {
-        const resolved = projectStyle(direct, paragraphStyle, projected);
-        if (resolved !== direct) effective = supportedCommentRun(resolved, schema, linked, projected);
-      } catch { projected(); }
-    }
-    return readMarks(effective, projected);
+    try {
+      const characterStyle = wordStyleReference(wordStyleChild(direct, 'rPr'), 'rStyle');
+      if (!paragraphStyle && !characterStyle) return readMarks(direct, projected);
+      effective = projectStyle(direct, paragraphStyle, characterStyle, projected);
+    } catch { projected(); }
+    // The style ID has served its purpose. Only supported absolute properties
+    // become editable comment marks, including when style resolution fails.
+    return readMarks(supportedCommentRun(effective, schema, linked, projected), projected);
   } catch {
     projected();
     return [];

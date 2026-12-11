@@ -2069,17 +2069,20 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
           const marks = runMarks(run, schema, undefined, formattingIssues, [], themeFonts);
           if (formattingIssues.some(issue => issue.severity !== 'info')) projected();
           return marks;
-        }, (run, paragraphStyle, projected) => {
-          if (!styles || !commentStyles.has(paragraphStyle)) {
-            if (paragraphStyle !== 'CommentText') projected();
+        }, (run, paragraphStyle, characterStyle, projected) => {
+          const knownParagraph = paragraphStyle !== undefined && commentStyles.has(paragraphStyle);
+          if (!styles || !knownParagraph && !characterStyle) {
+            if (characterStyle || paragraphStyle && paragraphStyle !== 'CommentText') projected();
             return run;
           }
-          let hasLayout = commentStyleLayout.get(paragraphStyle);
-          if (hasLayout === undefined) {
-            hasLayout = Object.keys(styles.resolveParagraph({ paragraphStyle }).formatting).length > 0;
-            commentStyleLayout.set(paragraphStyle, hasLayout);
+          if (knownParagraph) {
+            let hasLayout = commentStyleLayout.get(paragraphStyle);
+            if (hasLayout === undefined) {
+              hasLayout = Object.keys(styles.resolveParagraph({ paragraphStyle }).formatting).length > 0;
+              commentStyleLayout.set(paragraphStyle, hasLayout);
+            }
+            if (hasLayout) projected();
           }
-          if (hasLayout) projected();
           return projectWordRunStyle(run, paragraphStyle, styles, projected);
         }, extended, commentRelationships);
         commentPart = target;

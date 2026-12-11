@@ -6,6 +6,7 @@ import { Schema, StarterKit, textPointToPosition } from 'fountainjs-editor';
 import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { exportODT, importODT } from 'fountainjs-editor/odt';
 import { labSchema } from '../examples/react-app/src/conversion-lab';
+import { makeCharacterStyledWordComment } from './fixtures/docx-comment-style';
 
 const nativeSource = () => readFileSync(new URL('./fixtures/native-docx/field-review.docx', import.meta.url));
 const threadSource = () => readFileSync(new URL('./fixtures/native-docx/thread-review.docx', import.meta.url));
@@ -46,6 +47,39 @@ describe('native DOCX review comments', () => {
     ]) {
       expect(reopened.comments[0]).toMatchObject({ anchor: { quote: 'stayed cold' }, comments: [{ content }] });
     }
+  });
+
+  it.each([true, false])('retains an inherited character style and direct size in a comment (paragraph style %s)', withParagraphStyle => {
+    const imported = importDOCX(makeCharacterStyledWordComment(withParagraphStyle), labSchema);
+    const thread = imported.comments[0]!;
+    const content = thread.comments[0]!.content;
+    if (typeof content === 'string') throw new Error('Expected comment marks.');
+    expect(content.content?.[0]?.content?.[1]).toEqual({ text: 'the temperature log', type: 'text', marks: [
+      { type: 'font_family', attrs: { family: 'Liberation Serif' } },
+      { type: 'font_size', attrs: { size: '16.5pt' } },
+      { type: 'strong' }, { type: 'underline' },
+      { type: 'text_color', attrs: { color: '#32536a' } },
+    ] });
+    expect(thread.anchor).toMatchObject({ status: 'attached', quote: 'stayed cold' });
+    for (const reopened of [
+      importDOCX(exportDOCX(imported.document, { comments: imported.comments }).bytes, labSchema),
+      importODT(exportODT(imported.document, { comments: imported.comments }).bytes, labSchema),
+    ]) expect(reopened.comments[0]).toMatchObject({ anchor: { quote: 'stayed cold' }, comments: [{ content }] });
+  });
+
+  it('keeps supported direct formatting when a comment character style is missing', () => {
+    const files = unzipSync(makeCharacterStyledWordComment());
+    const part = 'word/comments.xml';
+    files[part] = strToU8(strFromU8(files[part]!).replace('w:val="ReviewCitation"', 'w:val="MissingReviewCitation"'));
+    const imported = importDOCX(zipSync(files), labSchema);
+    const content = imported.comments[0]!.comments[0]!.content;
+    if (typeof content === 'string') throw new Error('Expected comment marks.');
+    expect(content.content?.[0]?.content?.[1]).toEqual({ text: 'the temperature log', type: 'text', marks: [
+      { type: 'font_family', attrs: { family: 'Liberation Mono' } },
+      { type: 'font_size', attrs: { size: '16.5pt' } },
+      { type: 'text_color', attrs: { color: '#395a42' } },
+    ] });
+    expect(imported.report.issues).toContainEqual(expect.objectContaining({ code: 'docx-comment-format-projected', sourcePart: part }));
   });
 
   it('honors direct automatic color and reports unknown comment paragraph styles without losing other formatting', () => {
