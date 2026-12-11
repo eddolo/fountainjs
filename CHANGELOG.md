@@ -19,6 +19,7 @@
 - Keep the printed table of contents links inside the Book Studio page preview.
 - Use Book Studio’s selected paper size and print margins in Word exports, and preserve chapter starts when the manuscript already has a page break or opens with a table.
 - Set custom paper dimensions and four individual margins in inches or millimetres for Book Studio's page preview, PDF, and Word exports.
+- Mirror inside and outside margins on facing pages in Book Studio and preserve the setting in Word and Writer files.
 - Retain supported Word paper sizes, orientation, and margins when opening a DOCX as a Book Studio manuscript.
 - Show imported Word running headers, footers, and dynamic page counts in Book Studio's page layout and printed PDF.
 - Keep imported Word footnotes with their chapters in Book Studio and preserve independent notes from separate files in the published manuscript.

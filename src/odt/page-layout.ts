@@ -80,9 +80,10 @@ export function readPageLayout(
   }
   const orient = properties && attr(properties, 'style', 'print-orientation');
   const orientation = orient === 'portrait' || orient === 'landscape' ? orient : undefined;
+  const mirrorMargins = layout && attr(layout, 'style', 'page-usage') === 'mirrored';
   const numbering = properties && attr(properties, 'style', 'num-format');
-  const settings: DocumentPageSettings | undefined = Object.keys(geometry).length || orientation
-    ? { unit: 'pt', ...geometry, ...(orientation ? { orientation } : {}) } : undefined;
+  const settings: DocumentPageSettings | undefined = Object.keys(geometry).length || orientation || mirrorMargins
+    ? { unit: 'pt', ...geometry, ...(orientation && { orientation }), ...(mirrorMargins && { mirrorMargins }) } : undefined;
   return { settings, templates, decimalFields: !numbering || numbering === '1' };
 }
 
@@ -124,5 +125,6 @@ export function writePageLayout(settings?: DocumentPageSettings, footnotes = fal
   const separator = footnotes ? '<style:footnote-sep style:width="0.5pt" style:distance-before-sep="3pt" style:distance-after-sep="3pt" style:line-style="solid" style:adjustment="left" style:rel-width="25%" style:color="#000000"/>' : '';
   const properties = `<style:page-layout-properties${values}${orientation}${separator ? `>${separator}</style:page-layout-properties>` : '/>'}`;
   const master = '<style:master-page style:name="Standard" style:page-layout-name="FountainPaper"';
-  return `<office:automatic-styles>${templateStyles}<style:page-layout style:name="FountainPaper">${properties}${regionStyles}</style:page-layout></office:automatic-styles><office:master-styles>${master}${templateRegions ? `>${templateRegions}</style:master-page>` : '/>'}</office:master-styles>`;
+  const usage = settings?.mirrorMargins ? ' style:page-usage="mirrored"' : '';
+  return `<office:automatic-styles>${templateStyles}<style:page-layout style:name="FountainPaper"${usage}>${properties}${regionStyles}</style:page-layout></office:automatic-styles><office:master-styles>${master}${templateRegions ? `>${templateRegions}</style:master-page>` : '/>'}</office:master-styles>`;
 }

@@ -44,7 +44,7 @@ export const bookMarginMm = 22;
 export const paperGeometryFields = ['width', 'height', 'marginTop', 'marginRight', 'marginBottom', 'marginLeft'] as const;
 type PaperGeometryField = typeof paperGeometryFields[number];
 type WordPaperSettings = DocumentPageSettings & Required<Pick<DocumentPageSettings, PaperGeometryField>>;
-export type CustomBookPaper = { unit: 'mm' | 'in' } & Record<PaperGeometryField, number>;
+export type CustomBookPaper = { unit: 'mm' | 'in'; mirrorMargins?: boolean } & Record<PaperGeometryField, number>;
 
 const points = (mm: number) => Math.round(mm * 1_440 / 25.4) / 20;
 const millimetres = (points: number) => points * 25.4 / 72;
@@ -54,6 +54,7 @@ export function customPaperIssue(value: unknown): string | undefined {
   if (!paper || !['mm', 'in'].includes(paper.unit) || !paperGeometryFields.every(key => Number.isFinite(paper[key]))) {
     return 'Enter a number for each page dimension and margin.';
   }
+  if (paper.mirrorMargins !== undefined && typeof paper.mirrorMargins !== 'boolean') return 'Invalid mirror margin setting.';
   const { unit, width, height, marginTop, marginRight, marginBottom, marginLeft } = paper;
   const max = unit === 'in' ? 22 : 558.8;
   const word = (value: number) => points(value * (unit === 'in' ? 25.4 : 1));
@@ -113,6 +114,7 @@ export function bookPrintSetup(book: Book) {
       orientation: size.width > size.height ? 'landscape' : 'portrait',
       marginTop: points(margins.top), marginRight: points(margins.right),
       marginBottom: points(margins.bottom), marginLeft: points(margins.left),
+      ...(paper.mirrorMargins && { mirrorMargins: true }),
       ...(book.wordPaper?.headerDistance !== undefined && { headerDistance: book.wordPaper.headerDistance }),
       ...(book.wordPaper?.footerDistance !== undefined && { footerDistance: book.wordPaper.footerDistance }),
     };

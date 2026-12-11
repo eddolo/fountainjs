@@ -2077,11 +2077,13 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
     message: 'An unsupported Word formatting or structural decision remains in the original file. The editable projection can differ from Word’s accepted view.' });
   const importedStories = new Set<string>();
   const sections = descendants(body, 'sectPr').filter(item => expandedName(item) === `${WORD_NS}|sectPr`);
-  const pageSettings = sections.length === 1 ? readWordPageSettings(sections[0]!, issues) : undefined;
-  if (pageSettings) {
+  let pageSettings = sections.length === 1 ? readWordPageSettings(sections[0]!, issues) : undefined;
+  if (sections.length === 1) {
     readExtraParts(['word/settings.xml']);
     const settings = child(parse('word/settings.xml'), 'settings');
-    const unsupported = settings ? elements(settings).filter(item => ['mirrorMargins', 'gutterAtTop', 'bookFoldPrinting', 'bookFoldRevPrinting', 'printTwoOnOne'].includes(localName(item.name)) && !['0', 'false', 'off'].includes(attr(item, 'val') ?? 'true')) : [];
+    const mirror = wordStyleChild(settings, 'mirrorMargins');
+    if (mirror) pageSettings = { unit: 'pt', ...pageSettings, mirrorMargins: !['0', 'false', 'off'].includes(wordPageAttribute(mirror, 'val') ?? '') };
+    const unsupported = pageSettings && settings ? elements(settings).filter(item => ['gutterAtTop', 'bookFoldPrinting', 'bookFoldRevPrinting', 'printTwoOnOne'].includes(localName(item.name)) && !['0', 'false', 'off'].includes(attr(item, 'val') ?? 'true')) : [];
     if (unsupported.length) issues.push({ code: 'document-layout-mode-not-imported', severity: 'warning', message: `Physical dimensions are retained, but ${unsupported.map(item => localName(item.name)).join(', ')} layout behaviour is not represented.`, sourcePart: 'word/settings.xml' });
   }
   if (sections.length > 1) issues.push({ code: 'section-page-settings-not-imported', severity: 'warning', message: 'Multiple sections need section-scoped page settings. Their geometry was not flattened into one global page size or margin set.', sourcePart: 'word/document.xml' });
@@ -2237,12 +2239,11 @@ function readWordPageSettings(section: XMLElement, issues: DOCXIssue[]): Documen
   return Object.freeze(result) as unknown as DocumentPageSettings;
 }
 
-function wordPageSettingsXML(node: FountainNode, options: DOCXExportOptions, issues: DOCXIssue[]): string {
-  const source = readDocumentPageSettings(node);
+function wordPageSettingsXML(source: DocumentPageSettings | undefined, options: DOCXExportOptions, issues: DOCXIssue[]): string {
   const landscape = source?.orientation === 'landscape';
   const baseWidth = options.page === 'letter' ? 612 : 595.3;
   const baseHeight = options.page === 'letter' ? 792 : 841.9;
-  const fallback: Required<Omit<DocumentPageSettings, 'orientation'>> = { unit: 'pt',
+  const fallback: Required<Omit<DocumentPageSettings, 'orientation' | 'mirrorMargins'>> = { unit: 'pt',
     width: landscape ? baseHeight : baseWidth, height: landscape ? baseWidth : baseHeight,
     marginTop: 72, marginRight: 72, marginBottom: 72, marginLeft: 72,
     headerDistance: 36, footerDistance: 36, gutter: 0,
@@ -3152,7 +3153,8 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
   }
   if (templates.size) issues.push({ code: 'page-template-projection', severity: 'info', message: 'Headers/footers are stored as separate native parts and reimported after body blocks. Original styles, section geometry and exact template block positions are not certified.' });
   if (templateParts.some(part => part.xml.includes('<w:fldSimple'))) issues.push({ code: 'page-field-recalculation-required', severity: 'warning', message: 'Dynamic PAGE/NUMPAGES fields need recalculation by the receiving layout engine. Cached values are placeholders, not verified page numbers.' });
-  const section = `<w:sectPr>${templateParts.map(part => `<w:${part.kind}Reference w:type="${part.variant}" r:id="${part.id}"/>`).join('')}${wordPageSettingsXML(node, options, issues)}${firstPages ? '<w:titlePg/>' : ''}</w:sectPr>`;
+  const pageSettings = readDocumentPageSettings(node);
+  const section = `<w:sectPr>${templateParts.map(part => `<w:${part.kind}Reference w:type="${part.variant}" r:id="${part.id}"/>`).join('')}${wordPageSettingsXML(pageSettings, options, issues)}${firstPages ? '<w:titlePg/>' : ''}</w:sectPr>`;
   const paragraphNamespaces = context.paragraphBridge.roles.length ? ` xmlns:w14="${WORD_PARAGRAPH_ID_NS}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14"` : '';
   const storyNamespaces = `xmlns:w="${WORD_NS}" xmlns:r="${OFFICE_REL_NS}" xmlns:wp="${WORD_DRAWING_NS}" xmlns:a="${DRAWING_NS}" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"${paragraphNamespaces}`;
   const documentXML = `${XML_DECLARATION}<w:document ${storyNamespaces}><w:body>${body}${section}</w:body></w:document>`;
@@ -3229,7 +3231,8 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
   // retains its additive paragraph-spacing default instead of Word's maximum.
   // Do not compensate by rewriting the author's before/after declarations.
   const threadCompatibility = commentParts?.extended ? '<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>' : '';
-  parts['word/settings.xml'] = strToU8(`<w:settings xmlns:w="${WORD_NS}">${evenPages ? '<w:evenAndOddHeaders/>' : ''}${threadCompatibility}</w:settings>`);
+  const mirror = pageSettings?.mirrorMargins === undefined ? '' : pageSettings.mirrorMargins ? '<w:mirrorMargins/>' : '<w:mirrorMargins w:val="0"/>';
+  parts['word/settings.xml'] = strToU8(`<w:settings xmlns:w="${WORD_NS}">${mirror}${evenPages ? '<w:evenAndOddHeaders/>' : ''}${threadCompatibility}</w:settings>`);
   overrides.push(wordPartType('settings.xml', 'settings'));
   documentRels.push(relationshipXML('rIdSettings', `${OFFICE_REL_NS}/settings`, 'settings.xml'));
   for (const item of context.media) parts[`word/media/${item.fileName}`] = item.bytes;

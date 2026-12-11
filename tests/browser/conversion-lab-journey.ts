@@ -70,7 +70,7 @@ export async function conversionComplexPageFieldsJourney(page: Page, info: TestI
     schema.text(' of '), schema.node('page_field', { kind: 'page-count' }),
   ])]);
   const document = schema.node('doc', {
-    pageSettings: { unit: 'pt', width: 360, height: 432, marginTop: 36, marginRight: 36, marginBottom: 36, marginLeft: 36, footerDistance: 18 },
+    pageSettings: { unit: 'pt', width: 360, height: 432, marginTop: 36, marginRight: 36, marginBottom: 36, marginLeft: 54, footerDistance: 18, mirrorMargins: true },
   }, [paragraph('Draft summary'), paragraph('Review findings', true), paragraph('Closing notes'), footer]);
   const parts = unzipSync(exportDOCX(document).bytes);
   const footerPart = 'word/footer1.xml';
@@ -97,8 +97,17 @@ export async function conversionComplexPageFieldsJourney(page: Page, info: TestI
   const build = preview.getByRole('button', { name: 'Build page preview' });
   await expect(fieldAtoms).toHaveText(['{page}', '{pages}']);
   await expect(workspace.getByText(/Word field instructions were omitted/)).toHaveCount(0);
+  await workspace.getByText(/^Page settings ·/u).click();
+  const mirror = workspace.getByRole('checkbox', { name: 'Mirror margins for facing pages' });
+  await expect(mirror).toBeChecked();
+  await workspace.getByLabel('Left margin (pt)', { exact: true }).fill('60');
+  await workspace.getByRole('button', { name: 'Apply page settings' }).click();
+  await expect(mirror).toBeChecked();
   await build.click();
   await expect(footers).toHaveText(['Page 1 of 2', 'Page 2 of 2']);
+  const sheets = preview.locator('[data-fountain-page]');
+  await expect(sheets.nth(0)).toHaveCSS('padding-left', '80px');
+  await expect(sheets.nth(1)).toHaveCSS('padding-left', '48px');
   await preview.screenshot({ path: info.outputPath('page-fields-before-edit.png') });
 
   await editor.getByText('Review findings', { exact: true }).click();
@@ -117,6 +126,7 @@ export async function conversionComplexPageFieldsJourney(page: Page, info: TestI
   await (await pending).saveAs(saved);
   const nativeFooter = strFromU8(unzipSync(await readFile(saved))[footerPart]!);
   expect(nativeFooter.match(/w:instr="(?:PAGE|NUMPAGES)"/gu)).toEqual(['w:instr="PAGE"', 'w:instr="NUMPAGES"']);
+  expect(strFromU8(unzipSync(await readFile(saved))['word/settings.xml']!)).toContain('<w:mirrorMargins/>');
   await input.setInputFiles(saved);
   const reopened = page.getByRole('region', { name: 'Conversion workspace: fountain-page-fields.docx' });
   const reopenedPreview = reopened.getByRole('region', { name: 'Draft pagination' });

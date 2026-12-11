@@ -335,6 +335,11 @@ changes the editor DOM. It emits an unnamed physical page rule for broad print
 support and a deterministic named equivalent for engines that support named
 pages. Hosts printing multiple geometries in one document can disable those
 rules and own the global print stylesheet.
+
+Pass `{ mirrorMargins: true }` to `renderDOMPagePreview` to swap the physical
+left and right margins on every even sheet in the preview and print output.
+The total printable width stays constant for measuring content.
+
 The editable page controller takes a deliberately narrower path. It inserts
 non-interactive sibling sheets and never clones or reparents editable model
 nodes. Whole top-level source nodes keep their original DOM identity, path,

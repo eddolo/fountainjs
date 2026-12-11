@@ -148,7 +148,7 @@ export function ConversionPagePreview({ editor, document, surface }: {
       source.inert = false;
       const { pages } = renderDOMPagePreview(source, mount, geometry, {
         measurement, layout, presentation, content: projectDOMPageContent(measurement, layout),
-      }, { ariaLabel: 'Paged draft preview' });
+      }, { ariaLabel: 'Paged draft preview', mirrorMargins: settings?.mirrorMargins });
       const warnings = [...measurement.warnings, ...layout.warnings, ...presentation.warnings].map(warning => warning.detail);
       if (unavailable.length) {
         const count = unavailable.length === 1 ? 'One image was' : `${unavailable.length} images were`;

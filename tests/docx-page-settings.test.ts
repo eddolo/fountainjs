@@ -6,6 +6,7 @@ import { StarterKit } from '../src/extensions';
 import { createHistoryPlugin, undo, redo } from '../src/extensions/plugins/history';
 import { pageSettingsGeometry, setDocumentPageSettings } from '../src/pages/settings';
 import { exportDOCX, importDOCX } from '../src/docx';
+import { exportODT, importODT } from '../src/odt';
 import { defaultDOCXPageSettings, withDOCXExportStyles } from './fixtures/docx-page-defaults';
 import { exportLab, importLab, labSchema } from '../examples/react-app/src/conversion-lab';
 
@@ -68,10 +69,29 @@ describe('portable document page settings', () => {
     expect(readDocumentPageSettings(result.document)).toBeUndefined();
     expect(result.report.issues.some(issue => issue.code === 'section-page-settings-not-imported')).toBe(true);
   });
-  it('reports columns and global mirrored-margin modes without claiming their layout', () => {
-    const result = read(fixture(section + '<w:cols w:num="2"/>', '', { 'word/settings.xml': strToU8(`<w:settings xmlns:w="${ns}"><w:mirrorMargins/></w:settings>`) }));
-    expect(readDocumentPageSettings(result.document)).toEqual(sourceSettings);
+  it('retains mirrored margins alongside reports for unsupported document layout modes', () => {
+    const result = read(fixture(section + '<w:cols w:num="2"/>', '', {
+      'word/settings.xml': strToU8(`<w:settings xmlns:w="${ns}"><w:mirrorMargins/><w:gutterAtTop/></w:settings>`),
+    }));
+    expect(readDocumentPageSettings(result.document)).toEqual({ ...sourceSettings, mirrorMargins: true });
     expect(result.report.issues.map(issue => issue.code)).toEqual(['section-layout-not-imported', 'document-layout-mode-not-imported']);
+  });
+  it.each([true, false])('round-trips the native Word mirror setting when it is %s', mirrorMargins => {
+    const original = read(fixture()).document.withAttrs({ pageSettings: { ...sourceSettings, mirrorMargins } });
+    const output = exportDOCX(original);
+    const settings = strFromU8(unzipSync(output.bytes)['word/settings.xml']!);
+    expect(settings).toContain(mirrorMargins ? '<w:mirrorMargins/>' : '<w:mirrorMargins w:val="0"/>');
+    expect(readDocumentPageSettings(read(output.bytes).document)).toEqual({ ...sourceSettings, mirrorMargins });
+  });
+  it('translates Word inside and outside margins to a native mirrored Writer page style', () => {
+    const { headerDistance: _header, footerDistance: _footer, gutter: _gutter, ...paper } = sourceSettings;
+    const pageSettings = { ...paper, marginLeft: 72, marginRight: 40, mirrorMargins: true };
+    const initial = read(fixture()).document.withAttrs({ pageSettings });
+    const odt = exportODT(initial);
+    expect(strFromU8(unzipSync(odt.bytes)['styles.xml']!)).toContain('style:page-usage="mirrored"');
+    const reopened = importODT(odt.bytes, schema).document;
+    expect(readDocumentPageSettings(reopened)).toMatchObject(pageSettings);
+    expect(readDocumentPageSettings(read(exportDOCX(reopened).bytes).document)).toMatchObject(pageSettings);
   });
   it('handles equivalent namespaces, ignores foreign values and rejects ambiguous elements', () => {
     const bytes = fixture(section.replace('w:w="12240"', 'x:w="12240" xmlns:x="urn:foreign"'));

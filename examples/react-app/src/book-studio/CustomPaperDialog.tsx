@@ -8,11 +8,12 @@ const labels = {
 
 function initialPaper(book: Book): CustomBookPaper {
   if (book.customPaper) return book.customPaper;
-  const { size, margins } = bookPrintSetup(book);
+  const { size, margins, word } = bookPrintSetup(book);
   const physical = typeof margins === 'number'
     ? { top: margins, right: margins, bottom: margins, left: margins } : margins;
   const rounded = (value: number) => Number(value.toFixed(6));
   return { unit: 'mm', width: rounded(size.width), height: rounded(size.height),
+    ...(word.mirrorMargins && { mirrorMargins: true }),
     marginTop: rounded(physical.top), marginRight: rounded(physical.right),
     marginBottom: rounded(physical.bottom), marginLeft: rounded(physical.left) };
 }
@@ -48,8 +49,15 @@ export function CustomPaperDialog({ book, apply, close }: {
         <option value="mm">Millimetres (mm)</option>
         <option value="in">Inches (in)</option>
       </select></label>
+      <label className="paper-mirror-control">
+        <input type="checkbox" checked={paper.mirrorMargins ?? false} onChange={event =>
+          setPaper({ ...paper, mirrorMargins: event.currentTarget.checked || undefined })} />
+        Mirror margins for facing pages
+      </label>
       <div className="paper-settings-fields">
-        {paperGeometryFields.map(field => <label key={field}>{labels[field]}
+        {paperGeometryFields.map(field => <label key={field}>
+          {paper.mirrorMargins && field === 'marginLeft' ? 'Inside margin'
+            : paper.mirrorMargins && field === 'marginRight' ? 'Outside margin' : labels[field]}
           <input type="number" inputMode="decimal" step="any" value={Number.isFinite(paper[field]) ? paper[field] : ''}
             onChange={event => {
               setPaper({ ...paper, [field]: event.target.valueAsNumber });

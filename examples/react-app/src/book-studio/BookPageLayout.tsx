@@ -280,7 +280,9 @@ export function BookPageLayout({ book, activeSection, changePaper, live = false 
         const layout = layoutDOMPages(rendered, document, geometry, { omitTrailingCaret: true });
         const win = owner.defaultView;
         const priorScroll = win?.scrollY ?? 0;
-        const preview = renderDOMPagePreview(rendered, target, geometry, layout, { ariaLabel: 'Printed book pages' });
+        const preview = renderDOMPagePreview(rendered, target, geometry, layout, {
+          ariaLabel: 'Printed book pages', mirrorMargins: setup.word.mirrorMargins,
+        });
         focusReadingDestinations(target);
         if (live && priorScroll) win?.scrollTo({ top: priorScroll });
         const invalidTemplates = layout.presentation.warnings.find(warning => warning.code === 'invalid-template-contract');

@@ -19,8 +19,9 @@ await writeFile('report-edited.odt', bytes);
 The editable profile covers paragraphs, headings, common inline styling including
 subscript and superscript, ordinary bullets and decimal lists, web and email
 links, and tables with leading header rows, spans and supported dimensions.
-Simple first-level list indents and single-style paper dimensions and margins
-travel through the document model. PNG, JPEG, GIF
+Simple first-level list indents and single-style paper dimensions and margins,
+including Writer's mirrored inside and outside margins, travel through the
+document model. PNG, JPEG, GIF
 and WebP images declared in the package manifest can be embedded in the
 editable document with their supported dimensions and text alternatives.
 Other embedded object types may supply raster previews. Keep the original file

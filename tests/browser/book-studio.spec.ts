@@ -1164,7 +1164,7 @@ test('page layout previews full sheets and prints the same illustration, cover a
   }
 });
 
-test('saves custom dimensions and individual margins in the project, PDF and Word', async ({ page, context, browserName }, info) => {
+test('saves custom dimensions and facing-page margins in the project, PDF and Word', async ({ page, context, browserName }, info) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Book title', { exact: true }).fill('Harbour field guide');
   await page.getByLabel('Author', { exact: true }).fill('Survey team');
@@ -1195,7 +1195,7 @@ test('saves custom dimensions and individual margins in the project, PDF and Wor
   const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
   const sheets = frame.locator('[data-fountain-page]');
   const printButton = page.getByRole('button', { name: 'Print / Save PDF', exact: true });
-  const checkSheet = async () => {
+  const checkSheet = async (mirrors = false) => {
     await expect(page.getByRole('status').filter({ hasText: '3 pages · Custom 8 × 5 in' })).toBeVisible();
     await expect(printButton).toBeEnabled();
     const dimensions = await sheets.last().evaluate(sheet => {
@@ -1206,6 +1206,13 @@ test('saves custom dimensions and individual margins in the project, PDF and Wor
       expect(Math.abs(dimensions[index] - expected)).toBeLessThan(.1);
     }
     await expect(sheets.last()).toContainText('Take one reading at each tide marker.');
+    const evenInsets = await sheets.nth(1).evaluate(sheet => {
+      const style = getComputedStyle(sheet);
+      return [parseFloat(style.paddingLeft), parseFloat(style.paddingRight)];
+    });
+    for (const [index, expected] of (mirrors ? [76.8, 91.2] : [91.2, 76.8]).entries()) {
+      expect(Math.abs(evenInsets[index] - expected)).toBeLessThan(.1);
+    }
   };
   await checkSheet();
   await paper.selectOption('a5');
@@ -1219,17 +1226,24 @@ test('saves custom dimensions and individual margins in the project, PDF and Wor
   await page.keyboard.press('Escape');
   await expect(edit).toBeFocused();
   await checkSheet();
+  await edit.click();
+  const mirror = dialog.getByRole('checkbox', { name: 'Mirror margins for facing pages' });
+  await mirror.check();
+  await expect(dialog.getByRole('spinbutton', { name: 'Inside margin', exact: true })).toHaveValue('0.95');
+  await expect(dialog.getByRole('spinbutton', { name: 'Outside margin', exact: true })).toHaveValue('0.8');
+  await apply.click();
+  await checkSheet(true);
 
   const saved = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Save project file', exact: true }).click();
   const draft = info.outputPath('custom-trim.fbook');
   await (await saved).saveAs(draft);
-  expect(JSON.parse(await readFile(draft, 'utf8'))).toMatchObject({ printSize: 'custom', customPaper: settings });
+  expect(JSON.parse(await readFile(draft, 'utf8'))).toMatchObject({ printSize: 'custom', customPaper: { ...settings, mirrorMargins: true } });
   await page.getByLabel('Open book project file').setInputFiles(draft);
   await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
     .getByRole('button', { name: 'Harbour field guide', exact: true })).toHaveCount(2);
   await page.getByRole('button', { name: 'Page layout', exact: true }).click();
-  await checkSheet();
+  await checkSheet(true);
   const exported = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export Word document', exact: true }).click();
   const word = info.outputPath('custom-trim.docx');
@@ -1237,6 +1251,7 @@ test('saves custom dimensions and individual margins in the project, PDF and Wor
   const { document } = importDOCX(await readFile(word), bookStudioSchema);
   expect(document.attrs.pageSettings).toMatchObject({
     width: 576, height: 360, orientation: 'landscape', marginTop: 39.6, marginRight: 57.6, marginBottom: 46.8, marginLeft: 68.4,
+    mirrorMargins: true,
   });
 
   if (browserName !== 'chromium') return;
@@ -1253,11 +1268,14 @@ test('saves custom dimensions and individual margins in the project, PDF and Wor
     try {
       const pdf = await task.promise;
       expect(pdf.numPages).toBe(3);
-      const sheet = await pdf.getPage(3);
-      expect(sheet.view[2]).toBeCloseTo(576, 0);
-      expect(sheet.view[3]).toBeCloseTo(360, 0);
-      const body = (await sheet.getTextContent()).items.find(item => 'str' in item && item.str.includes('Take one reading'));
-      expect(body && 'str' in body && body.transform[4]).toBeCloseTo(68.4, 0);
+      const pages = [['Harbour field guide', 68.4], ['Contents', 57.6], ['Take one reading', 68.4]] as const;
+      for (const [index, [line, left]] of pages.entries()) {
+        const sheet = await pdf.getPage(index + 1);
+        expect(sheet.view[2]).toBeCloseTo(576, 0);
+        expect(sheet.view[3]).toBeCloseTo(360, 0);
+        const body = (await sheet.getTextContent()).items.find(item => 'str' in item && item.str.includes(line));
+        expect(body && 'str' in body && body.transform[4]).toBeCloseTo(left, 0);
+      }
     } finally {
       await task.destroy();
     }
@@ -1269,7 +1287,7 @@ test('saves custom dimensions and individual margins in the project, PDF and Wor
 test('keeps imported landscape Word paper and margins through preview, project and Word export', async ({ page }, info) => {
   const pageSettings = {
     unit: 'pt', width: 720, height: 504, orientation: 'landscape', marginTop: 36, marginRight: 54,
-    marginBottom: 48, marginLeft: 72, headerDistance: 24, footerDistance: 27, gutter: 0,
+    marginBottom: 48, marginLeft: 72, headerDistance: 24, footerDistance: 27, gutter: 0, mirrorMargins: true,
   };
   const source = bookStudioSchema.nodeFromJSON({ type: 'doc', attrs: { pageSettings }, content: [
     { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'Harbour readings' }] },

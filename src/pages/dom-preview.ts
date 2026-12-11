@@ -16,6 +16,8 @@ export interface DOMPagePreviewOptions {
   readonly includeAccessibleDocument?: boolean;
   /** Install a named physical page rule for browser printing. Defaults to true. */
   readonly includePrintStyles?: boolean;
+  /** Swap the physical left and right margins on even sheets. */
+  readonly mirrorMargins?: boolean;
   /**
    * Optional trusted host projection for a body placement, useful for custom
    * NodeViews or atomic media that need deterministic print DOM. Return
@@ -523,7 +525,9 @@ export function renderDOMPagePreview(
     sheet.style.boxSizing = 'border-box';
     sheet.style.inlineSize = `${geometry.size.width}px`;
     sheet.style.blockSize = `${geometry.size.height}px`;
-    sheet.style.padding = `${geometry.margins.top}px ${geometry.margins.right}px ${geometry.margins.bottom}px ${geometry.margins.left}px`;
+    const { top, right, bottom, left } = geometry.margins;
+    const mirrored = options.mirrorMargins && contentPage.number % 2 === 0;
+    sheet.style.padding = `${top}px ${mirrored ? left : right}px ${bottom}px ${mirrored ? right : left}px`;
     if (printPageName) sheet.style.setProperty('page', printPageName);
 
     const header = pageRegion(owner, 'fountain-page-preview__header', geometry.headerHeight);

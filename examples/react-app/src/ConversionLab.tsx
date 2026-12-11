@@ -269,8 +269,24 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
       {unrepresentedMedia > 0 && <SourceImageRecovery file={entry.file} parts={unrepresentedParts} editor={editor} />}</section><section><h3>2. Imported document — editable</h3><p>Edit here, then check an export. Undo/redo stays separate for each file.</p><BpmnCanvasButton editor={editor} /><FountainComposer ref={surface} editor={editor} ariaLabel="Imported document editor" />
       {templateReport.templates.length > 0 && <section className="lab-footnotes" aria-label="Page template controls"><h2>Headers and footers</h2><p>Word and Writer exports retain supported templates and live page fields. Open the file in its native application to see the repeated headers and footers.</p><ul>{templateReport.templates.map(item => <li key={`${item.kind}:${item.variant}`}><button onClick={() => { if (selectPageTemplate(editor, item.kind, item.variant)) { surface.current?.focus(); setError(''); } else setError('This template has no text cursor position. Select its content directly in the editor.'); }}>Edit {item.kind} ({item.variant})</button></li>)}</ul></section>}
       <details className="lab-page-settings" aria-label="Document page settings"><summary>Page settings{pageSettings?.width && pageSettings?.height ? ` · ${pageSettings.width} × ${pageSettings.height} pt` : ' · unspecified values use export defaults'}</summary><p>Physical points (72 pt = 1 inch). These values travel with the document and supported Word and Writer exports. They do not change this continuous editor into a paginated Word preview. Header/footer distances are offsets from the page edge, not content heights. Blank values are unspecified.</p>
-        <form key={JSON.stringify(pageSettings)} onSubmit={event => { event.preventDefault(); const data = new FormData(event.currentTarget); const settings: Record<string, unknown> = { unit: 'pt' }; for (const [key] of pageSettingFields) { const value = String(data.get(key) ?? '').trim(); if (value) settings[key] = Number(value); } const orientation = data.get('orientation'); if (orientation) settings.orientation = orientation; if (setDocumentPageSettings(editor, settings as unknown as DocumentPageSettings)) { setError(''); setStatus('Page settings updated. Undo restores the previous settings.'); } else setError('Invalid page settings. Dimensions must be positive; distances must be finite numbers.'); }}>
+        <form key={JSON.stringify(pageSettings)} onSubmit={event => {
+          event.preventDefault();
+          const data = new FormData(event.currentTarget);
+          const settings: Record<string, unknown> = { unit: 'pt' };
+          for (const [key] of pageSettingFields) {
+            const value = String(data.get(key) ?? '').trim();
+            if (value) settings[key] = Number(value);
+          }
+          const orientation = data.get('orientation');
+          if (orientation) settings.orientation = orientation;
+          if (data.has('mirrorMargins') || pageSettings?.mirrorMargins !== undefined) settings.mirrorMargins = data.has('mirrorMargins');
+          if (setDocumentPageSettings(editor, settings as unknown as DocumentPageSettings)) {
+            setError('');
+            setStatus('Page settings updated. Undo restores the previous settings.');
+          } else setError('Invalid page settings. Enter positive dimensions and finite distances.');
+        }}>
           <div className="lab-page-setting-fields">{pageSettingFields.map(([key, label]) => <label key={key}>{label} (pt)<input name={key} type="number" step="any" defaultValue={pageSettings?.[key] ?? ''} /></label>)}<label>Page orientation<select name="orientation" defaultValue={pageSettings?.orientation ?? ''}><option value="">Unspecified</option><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label></div>
+          <label><input type="checkbox" name="mirrorMargins" defaultChecked={pageSettings?.mirrorMargins} /> Mirror margins for facing pages</label>
           <p>Orientation describes the stored dimensions; changing it does not swap width and height.</p><button type="submit">Apply page settings</button>
         </form>
       </details>

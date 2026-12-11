@@ -11,6 +11,7 @@ export function setDocumentPageSettings(editor: Editor, settings: DocumentPageSe
 /** Opt-in bridge to the existing measured Pages layout, not a Word renderer.
  * Header/footer distances are placement offsets, NOT reserved content heights.
  * This geometry cannot honour those offsets, gutters or negative margins yet.
+ * Pass mirrorMargins to the read-only page renderer to position facing sheets.
  * Reject them instead of producing a misleading layout.
  */
 export function pageSettingsGeometry(settings: DocumentPageSettings, options: Pick<PageGeometryOptions, 'unitsPerMillimetre'> = {}): PageGeometry {

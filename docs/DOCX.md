@@ -1255,7 +1255,11 @@ emphasis boundary does not fix remaining layout, theme colours or native equatio
 
 Single-section DOCX import retains explicit `pgSz` and `pgMar` values in
 `doc.attrs.pageSettings`: `unit: 'pt'`, width, height, optional orientation, four
-margins, header/footer distances and gutter. Missing values remain unspecified;
+margins, header/footer distances, gutter and the optional `mirrorMargins`
+flag. With the flag enabled, Word uses the left margin as the inside margin
+and the right margin as the outside margin. [Word mirrored margins](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.mirrormargins?view=openxml-3.0.1)
+
+Missing values remain unspecified;
 they are not silently changed to zero. Values are plain data and work through
 the DOM-free core, ordinary root-attribute transactions and history.
 
@@ -1275,9 +1279,9 @@ explicit; this can change JSON equality without losing content. Sub-twip values
 are rounded with `page-setting-rounded`. Invalid/range-overflow values and
 margins leaving no body area are rejected rather than silently clamped.
 
-The Conversion Lab has a **Page settings** form with Apply, Undo and Redo. It
-does not turn the continuous editor into a Word page preview. JSON and DOCX
-retain the data; lab HTML and Markdown exports report that it is not represented.
+The Conversion Lab has a **Page settings** form with Apply, Undo and Redo.
+**Build page preview** shows the mirrored margins on facing sheets.
+JSON, HTML metadata and DOCX retain the settings. Markdown export reports their omission.
 
 Header/footer distances mean distance from the page edge, not reserved content
 height. The optional `pageSettingsGeometry` bridge to measured Pages layout
@@ -1285,7 +1289,7 @@ requires complete size/margins and rejects nonzero header/footer distances,
 gutters and negative margins until that renderer supports their semantics.
 Negative top/bottom margins can still be retained and exported as source data.
 Multiple sections are not flattened into a misleading global setting; their
-omission, columns, mirrored margins and other recognized unimplemented layout
+omission, columns and other recognized unimplemented layout
 modes are reported. Styles, automatic reflow and native Word layout equivalence
 remain separate open work.
 

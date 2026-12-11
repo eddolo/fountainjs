@@ -11,6 +11,8 @@ export interface DocumentPageSettings {
   readonly marginRight?: number;
   readonly marginBottom?: number;
   readonly marginLeft?: number;
+  /** Treat left/right as inside/outside, swapping them on even sheets. */
+  readonly mirrorMargins?: boolean;
   readonly headerDistance?: number;
   readonly footerDistance?: number;
   readonly gutter?: number;
@@ -24,8 +26,9 @@ export const PAGE_SETTING_LENGTHS = Object.freeze([
 export function isDocumentPageSettings(value: unknown): value is DocumentPageSettings {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const record = value as Record<string, unknown>;
-  if (record.unit !== 'pt' || Object.keys(record).some(key => !['unit', 'orientation', ...PAGE_SETTING_LENGTHS].includes(key))) return false;
+  if (record.unit !== 'pt' || Object.keys(record).some(key => !['unit', 'orientation', 'mirrorMargins', ...PAGE_SETTING_LENGTHS].includes(key))) return false;
   if (record.orientation !== undefined && record.orientation !== 'portrait' && record.orientation !== 'landscape') return false;
+  if (record.mirrorMargins !== undefined && typeof record.mirrorMargins !== 'boolean') return false;
   return PAGE_SETTING_LENGTHS.every(key => {
     const length = record[key];
     if (length === undefined) return true;
