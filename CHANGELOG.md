@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep continued and restarted Writer list numbers and unnumbered list-header text when importing ODT and exporting to ODT or DOCX.
 - Open and position React contextual toolbars inside shadow-root and same-origin iframe editors.
 - Localize the React outline and live character and word counts with the optional Hebrew catalog or host translations.
 - Add an automatic Markdown table export option that uses HTML for tables with reported pipe-format losses.

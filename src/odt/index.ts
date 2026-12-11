@@ -35,6 +35,9 @@ const textOnly = (node: XMLElement | undefined) => node?.children.filter((child)
 const htmlStyle = (rules: readonly string[]) => rules.length ? ` style="${xmlEscape(rules.join(';'))}"` : '';
 const declarations = (properties: Record<string, string | undefined>) => Object.entries(properties)
   .flatMap(([name, value]) => value ? [`${name}:${value}`] : []);
+const validListStart = (value: number) => Number.isInteger(value) && value >= 0 && value < 1e9;
+type ListCounter = { depth: number; style?: string; next?: number };
+type ListFlow = { previous?: ListCounter };
 
 function boundedJoin(parts: Iterable<string>): string {
   let result = '';
@@ -107,6 +110,14 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
     if (!issues.has(key)) issues.set(key, Object.freeze({ code, message, sourcePart }));
   };
   warn('odt-editable-projection', 'The document uses an editable flow. Advanced Writer styling, embedded objects and unsupported features remain in the source archive.');
+  const identified = new Map<string, XMLElement | null>();
+  const listCounters = new WeakMap<XMLElement, ListCounter>();
+  function readIDs(node: XMLElement): void {
+    const id = node.attrs['xml:id'];
+    if (id) identified.set(id, identified.has(id) ? null : node);
+    for (const child of children(node)) readIDs(child);
+  }
+  readIDs(source);
   const stylePart = archive.get('styles.xml');
   const parts = stylePart ? [xmlPart(stylePart), source] : [source];
   const styles = readStyles(parts, warn);
@@ -334,7 +345,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
   }
 
   let cellCount = 0;
-  function table(node: XMLElement, listDepth: number): string {
+  function table(node: XMLElement): string {
     const tableStyle = styles.resolve('table', attr(node, 'table', 'style-name'));
     const grid: number[] = [];
     for (const column of children(node, 'table:table-column')) {
@@ -377,7 +388,7 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
         const appearance = styles.resolve('table-cell', attr(cell, 'table', 'style-name'));
         const span = `${columns > 1 ? ` colspan="${columns}"` : ''}${height > 1 ? ` rowspan="${height}"` : ''}`;
         const paint = appearance.cell ? ` data-fountain-table-appearance="${xmlEscape(JSON.stringify(appearance.cell))}"` : '';
-        const nested = blocks(cell, listDepth) || '<p></p>';
+        const nested = blocks(cell) || '<p></p>';
         const css = htmlStyle(declarations({ 'background-color': appearance.background }));
         return boundedJoin(Array.from({ length: repetitions }, (_, index) => {
           const widths = grid.slice(startingColumn + index, startingColumn + index + columns);
@@ -390,21 +401,35 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
     return `<table${layout}${preference}${placement}${appearance}>${renderRows(node, false)}</table>`;
   }
 
-  function list(node: XMLElement, depth: number, inherited?: string): string {
+  function listStart(node: XMLElement): number | undefined {
+    const raw = attr(node, 'text', 'start-value');
+    if (raw === undefined) return;
+    const start = Number(raw);
+    if (/^\+?\d+$/u.test(raw.trim()) && validListStart(start)) return start;
+    warn('odt-list-start-omitted', 'A list start outside the supported integer range was omitted.');
+  }
+
+  function list(node: XMLElement, depth: number, inherited: string | undefined, flow: ListFlow): string {
     const name = attr(node, 'text', 'style-name') ?? inherited;
     const definition = name ? styles.lists.get(name) : undefined;
     const level = definition && children(definition).find(part => Number(attr(part, 'text', 'level') ?? 1) === depth);
     const ordered = level && kind(level) === 'text:list-level-style-number';
     if (level && (kind(level) === 'text:list-level-style-image'
       || ordered && attr(level, 'style', 'num-format') !== '1')) warn('odt-list-marker-normalized', 'Custom list markers were converted to standard bullets or decimal numbering.');
-    if (attr(node, 'text', 'continue-numbering') === 'true' || attr(node, 'text', 'continue-list')) {
-      warn('odt-list-continuation-omitted', 'A continued list was opened as a separate list.');
-    }
     const items = children(node, 'text:list-item');
-    const start = ordered ? Number((items[0] && attr(items[0], 'text', 'start-value')) ?? attr(level!, 'text', 'start-value') ?? 1) : 1;
-    if (items.slice(1).some(item => attr(item, 'text', 'start-value'))) warn('odt-list-restart-omitted', 'A mid-list numbering restart was omitted.');
     const tag = ordered ? 'ol' : 'ul';
-    const counter = ordered && Number.isSafeInteger(start) && start >= 0 && start < 1e9 ? ` start="${start}"` : '';
+    const reference = attr(node, 'text', 'continue-list');
+    const continuation = attr(node, 'text', 'continue-numbering');
+    const target = reference === undefined ? undefined : identified.get(reference);
+    const sameStyle = flow.previous?.style === name && (continuation === 'true' || continuation === '1');
+    const previous = target ? listCounters.get(target) : reference === undefined && sameStyle ? flow.previous : undefined;
+    const continued = ordered && previous?.depth === depth && validListStart(previous.next ?? -1) ? previous.next : undefined;
+    if (continued !== undefined) {
+      warn('odt-list-continuation-projected', 'Continued numbering was kept as editable list starts. Changing an earlier list does not renumber the later list.');
+    } else if (reference !== undefined) {
+      warn('odt-list-continuation-omitted', 'An unavailable, ambiguous or incompatible list reference could not be continued.');
+    }
+    let next = ordered ? continued ?? listStart(level!) ?? 1 : 1;
     const properties = level && children(level, 'style:list-level-properties')[0];
     const before = properties && points(attr(properties, 'text', 'space-before'));
     const labelWidth = properties && points(attr(properties, 'text', 'min-label-width'));
@@ -415,18 +440,39 @@ export function importODT(input: ArrayBuffer | Uint8Array, schema: Schema): ODTI
         markerStyle: ordered ? 'decimal' : 'literal', markerPrefix: marker,
         markerSuffix: ordered ? attr(level, 'style', 'num-suffix') : undefined,
       }))}"` : '';
-    return `<${tag}${counter}${geometry}>${boundedJoin(items.map(item => `<li>${blocks(item, depth, name) || '<p></p>'}</li>`))}</${tag}>`;
+    const headings = children(node, 'text:list-header');
+    if (headings.length) warn('odt-list-header-projected', 'List header text was kept before its list. Writer-specific header indentation was omitted.');
+    const markup = boundedJoin(function* () {
+      for (const header of headings) yield blocks(header, depth, name);
+      for (let index = 0; index < items.length; index++) {
+        const item = items[index]!;
+        const restart = ordered ? listStart(item) : undefined;
+        if (index === 0 || restart !== undefined) {
+          if (index) yield `</${tag}>`;
+          next = restart ?? next;
+          const start = ordered ? ` start="${next}"` : '';
+          yield `<${tag}${start}${geometry}>`;
+        }
+        yield `<li>${blocks(item, depth, name) || '<p></p>'}</li>`;
+        next++;
+      }
+      if (items.length) yield `</${tag}>`;
+    }());
+    const counter: ListCounter = { depth, style: name, next: ordered && items.length ? next : undefined };
+    listCounters.set(node, counter);
+    flow.previous = counter;
+    return markup;
   }
 
-  function blocks(container: XMLElement, depth = 0, inheritedList?: string): string {
+  function blocks(container: XMLElement, depth = 0, inheritedList?: string, flow: ListFlow = {}): string {
     return boundedJoin(children(container).map(node => {
       switch (kind(node)) {
         case 'text:p': return revisions.paragraphs(node).map(segment => paragraph(segment, false)).join('');
         case 'text:h': return paragraph(node, true);
-        case 'text:list': return list(node, depth + 1, inheritedList);
-        case 'table:table': return table(node, depth);
+        case 'text:list': return list(node, depth + 1, inheritedList, flow);
+        case 'table:table': return table(node);
         case 'draw:frame': return drawing(node, true);
-        case 'text:section': return blocks(node, depth, inheritedList);
+        case 'text:section': return blocks(node, depth, inheritedList, flow);
         case 'office:annotation': return annotations.capture(node, false);
         case 'text:tracked-changes': return '';
         case 'text:sequence-decls': return '';

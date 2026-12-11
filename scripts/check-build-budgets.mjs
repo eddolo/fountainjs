@@ -132,8 +132,9 @@ const limits = Object.freeze({
   // Mixed text and paragraph insertions measure 68,547 / 62,067 bytes.
   // Mixed paragraph deletions measure 69,161 / 62,677 bytes.
   // Explicit comment typography measures 69,402 / 62,895 bytes.
-  'dist/odt.js': 67.875 * kibibyte,
-  'dist/odt.cjs': 61.5 * kibibyte,
+  // Writer list continuation and resets measure 69,546 / 63,125 bytes.
+  'dist/odt.js': 68.125 * kibibyte,
+  'dist/odt.cjs': 61.75 * kibibyte,
   // Complete strict HTML5 character-reference decoding is shared by Markdown
   // and the already bundled server HTML parser. Track that transitive cost
   // explicitly so entry-file sizes cannot hide it.
@@ -764,7 +765,8 @@ const limits = Object.freeze({
   // Automatic Markdown table fallback brings aggregate ESM to 2,021,131 bytes.
   // Localized outline and character count bring aggregate ESM to 2,021,386 bytes.
   // Embedded editor selection and menu handling brings aggregate ESM to 2,022,074 bytes.
-  'all ESM runtime code': 1974.75 * kibibyte,
+  // Writer list numbering brings aggregate ESM to 2,023,085 bytes.
+  'all ESM runtime code': 1976 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -1011,7 +1013,8 @@ const limits = Object.freeze({
   // Automatic Markdown table fallback brings aggregate CommonJS to 1,773,948 bytes.
   // Localized outline and character count bring aggregate CommonJS to 1,774,189 bytes.
   // Embedded editor selection and menu handling brings aggregate CommonJS to 1,774,698 bytes.
-  'all CommonJS runtime code': 1733.25 * kibibyte,
+  // Writer list numbering brings aggregate CommonJS to 1,775,671 bytes.
+  'all CommonJS runtime code': 1734.5 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

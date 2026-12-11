@@ -27,6 +27,11 @@ concurrent offline typing and a paragraph split. Both editors keep the
 same highlight through undo, redo and a room switch.
 [Shared comment anchors](COMMENTS.md#anchors-and-document-changes).
 
+Writer import preserves the visible numbers for supported list continuations
+and mid-list restarts. Local browser journeys edit and reopen the converted
+document, and LibreOffice confirms the same numbered items in both native
+downloads. [Writer numbering profile](ODT.md#numbered-lists).
+
 ## Current programme status — 2026-12-10
 
 The [74 capability rows](#baseline) record **61 Delivered, 11 Partial, 2 Host boundary and 0 Missing**.

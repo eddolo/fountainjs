@@ -27,6 +27,23 @@ editable document with their supported dimensions and text alternatives.
 Other embedded object types may supply raster previews. Keep the original file
 to edit their underlying data.
 
+## Numbered lists
+
+The importer preserves explicit list starts, numbering restarts within a list,
+and supported Writer continuations across separated lists. It reads both
+same-style continuation and references to earlier lists at the same level.
+Missing or ambiguous references appear in the import report. Unnumbered list
+headers become editable text immediately before their lists.
+[OpenDocument list numbering](https://docs.oasis-open.org/office/OpenDocument/v1.3/os/part3-schema/OpenDocument-v1.3-os-part3-schema.pdf#page=572).
+
+Continuation is imported as independent editable list starts. Changes in one
+list therefore leave later lists' starting numbers in place. The report also
+identifies the omitted list-header indentation. The
+[numbering fixture](../tests/fixtures/odt-numbering.ts) opens at 3, continues to
+7 through separated lists, restarts at 12, and resumes at 14. The Conversion
+Lab edits an item and retains those numbers in its ODT and DOCX downloads.
+LibreOffice opens both downloads with the same numbered items as the source.
+
 ## Equations
 
 Supported Writer formula objects import as editable inline or standalone math

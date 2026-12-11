@@ -6,6 +6,7 @@ import { exportLab, importLab, labImages, labKit, labSchema } from '../examples/
 import { exportODT, importODT } from 'fountainjs-editor/odt';
 import { Schema, StarterKit, createEditor, insertText, selectText, textPointToPosition, toggleMark, type Node } from 'fountainjs-editor';
 import { findTrackedSuggestions, resolveTrackedDocument, resolveTrackedSuggestion, toggleTrackedChanges, validateTrackedDocument } from 'fountainjs-editor/tracked-changes';
+import { makeWriterNumberingODT } from './fixtures/odt-numbering';
 
 const fixture = new URL('./fixtures/native-odt/creek-monitoring.odt', import.meta.url);
 const writerFormulas = new URL('./fixtures/native-odt/sampling-variance.odt', import.meta.url);
@@ -40,6 +41,52 @@ function find(node: Node, type: string): Node[] {
 }
 
 describe('ODT body interchange', () => {
+  it('keeps Writer list continuations, resets and unnumbered headers in both office formats', () => {
+    const source = importODT(makeWriterNumberingODT(), labSchema);
+    const expected = [3, 5, 3, 7, 12, 14];
+    expect(source.document.child(0).textContent).toBe('Sampling checklist');
+    expect(source.issues.map(issue => issue.code)).toContain('odt-list-continuation-projected');
+    expect(source.issues.map(issue => issue.code)).not.toContain('odt-list-continuation-omitted');
+    for (const document of [source.document, ...(['odt', 'docx'] as const).map(format =>
+      importLab(exportLab(source.document, format).bytes, format).document)]) {
+      expect(document.child(0).type.name).toBe('paragraph');
+      const lists = find(document, 'ordered_list');
+      expect(lists.map(node => node.attrs.start)).toEqual(expected);
+      expect(lists[4]!.content.map(node => node.textContent)).toEqual(['Store the sample.', 'Record the time.']);
+    }
+  });
+
+  it('reports unresolved list IDs without treating them as implicit continuations', () => {
+    const ordered = (attrs: string, item = '') => `<text:list text:style-name="Steps" ${attrs}><text:list-item ${item}><text:p>Keep this item</text:p></text:list-item></text:list>`;
+    const imported = importODT(makeWriterNumberingODT(
+      ordered('xml:id="duplicate"', 'text:start-value="5"')
+      + ordered('text:continue-list="duplicate" text:continue-numbering="true"')
+      + ordered('xml:id="duplicate"', 'text:start-value="9"')
+      + ordered('text:continue-list="missing" text:continue-numbering="true"')
+      + ordered('text:continue-numbering="true"', 'text:start-value="1e3"')
+      + ordered('', 'text:start-value="0"'),
+    ), labSchema);
+    expect(find(imported.document, 'ordered_list').map(list => list.attrs.start)).toEqual([5, 3, 9, 3, 4, 0]);
+    expect(imported.issues.map(issue => issue.code)).toEqual(expect.arrayContaining(['odt-list-continuation-omitted', 'odt-list-start-omitted']));
+  });
+
+  it('keeps nested and table-cell counters independent of the enclosing list', () => {
+    const imported = importODT(makeWriterNumberingODT(`
+      <text:list text:style-name="Steps">
+        <text:list-item><text:p>Prepare</text:p>
+          <text:list><text:list-item><text:p>Check seal</text:p></text:list-item></text:list>
+          <table:table><table:table-row><table:table-cell>
+            <text:list text:style-name="Steps"><text:list-item><text:p>Cell step</text:p></text:list-item></text:list>
+          </table:table-cell></table:table-row></table:table>
+        </text:list-item>
+        <text:list-item><text:p>Proceed</text:p></text:list-item>
+      </text:list>
+      <text:list text:style-name="Steps" text:continue-numbering="true">
+        <text:list-item><text:p>Follow-up</text:p></text:list-item>
+      </text:list>`), labSchema);
+    expect(find(imported.document, 'ordered_list').map(list => [list.attrs.start, list.childCount])).toEqual([[3, 2], [1, 1], [3, 1], [5, 1]]);
+  });
+
   it.each([
     ['mixed-paragraph-deletion', 1, false],
     ['styled-paragraph-deletion', 3, true],

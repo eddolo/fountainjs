@@ -2,6 +2,52 @@ import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
+import { makeWriterNumberingODT } from '../fixtures/odt-numbering';
+
+test('keeps Writer continuation and reset numbers visible when editing and exporting', async ({ page }, info) => {
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles({
+    name: 'sampling-checklist.odt', mimeType: 'application/vnd.oasis.opendocument.text', buffer: Buffer.from(makeWriterNumberingODT()),
+  });
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: sampling-checklist.odt', exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  const verifyNumbers = async (surface: typeof editor) => {
+    await expect(surface.getByText('Sampling checklist', { exact: true })).toBeVisible();
+    const lists = surface.locator('ol');
+    await expect(lists).toHaveCount(6);
+    expect(await lists.evaluateAll(elements => elements.map(element => (element as HTMLOListElement).start))).toEqual([3, 5, 3, 7, 12, 14]);
+    // CSSOM reports generated counters as expressions, even when the browser paints the number.
+    const markers = await surface.locator('ol > li > p:first-child').evaluateAll(items => items.map(item =>
+      getComputedStyle(item, '::before').content.replaceAll('"', '').trim()));
+    expect(markers).toHaveLength(9);
+    expect(markers.every(marker => marker === 'counter(list-item) .')).toBe(true);
+  };
+  await verifyNumbers(editor);
+  const item = editor.getByText('Store the sample.', { exact: true });
+  await item.click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Refrigerate it.');
+  const updated = 'Store the sample. Refrigerate it.';
+  await expect(editor.getByText(updated, { exact: true })).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(item).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(editor.getByText(updated, { exact: true })).toBeVisible();
+  await verifyNumbers(editor);
+  await editor.screenshot({ path: info.outputPath('writer-numbering-editor.png') });
+
+  const format = workspace.getByRole('combobox', { name: 'Export format' });
+  const preview = workspace.getByRole('textbox', { name: 'Reopened export preview', exact: true });
+  for (const [type, file] of [['odt', 'numbering-export-writer.odt'], ['docx', 'numbering-export-word.docx']] as const) {
+    await format.selectOption(type);
+    const download = page.waitForEvent('download');
+    await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+    await (await download).saveAs(info.outputPath(file));
+    await expect(preview.getByText(updated, { exact: true })).toBeVisible();
+    await verifyNumbers(preview);
+    await preview.screenshot({ path: info.outputPath(`writer-numbering-reopened-${type}.png`) });
+  }
+});
 
 test('edits a LibreOffice ODT and reopens both Writer and Word exports', async ({ page }, info) => {
   const source = await readFile(resolve('tests/fixtures/native-odt/creek-monitoring.odt'));
