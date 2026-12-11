@@ -8,6 +8,14 @@ import { createLabContext } from '../../examples/react-app/src/conversion-lab';
 import { schema as bookStudioSchema, type Book } from '../../examples/react-app/src/book-studio/project';
 import { chartAlt, crossChapterNotes, firstChapter, imagePath, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeNotes, secondChapter } from '../fixtures/epub-fixture';
 
+async function chooseEPUB(page: Page, name: string, bytes: Uint8Array) {
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('button', { name: /Drop or open manuscripts or PDFs/ }).click(),
+  ]);
+  await chooser.setFiles({ name, mimeType: 'application/epub+zip', buffer: Buffer.from(bytes) });
+}
+
 async function openEPUBChapter(page: Page, archive: Record<string, Uint8Array>) {
   await page.route('https://epub.invalid/**', async route => {
     const path = decodeURIComponent(new URL(route.request().url()).pathname.slice(1));
@@ -89,7 +97,7 @@ test('saves a text edit and added emphasis alongside book details in the origina
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('book-studio.html');
   const picker = page.getByLabel('Open book project file');
-  await picker.setInputFiles({ name: 'field-notes.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(epub) });
+  await chooseEPUB(page, 'field-notes.epub', epub);
   const manuscript = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
   const paragraph = manuscript.locator('p').filter({ hasText: 'Hold the "original" sample & log.' });
   await expect(paragraph).toBeVisible();
@@ -173,14 +181,18 @@ test('saves a text edit and added emphasis alongside book details in the origina
   await expect(preview.locator('strong em, em strong').filter({ hasText: /^rising$/ })).toBeVisible();
 });
 
-test('removes italic from selected words while preserving the original bold quote and EPUB layout', async ({ page, context, browserName }, info) => {
-  const original = makeEPUB({ extraMarkup:
-    '<p id="field-quote" style="text-align:center"><strong><em>After rain &#38; wind the river settles.</em></strong></p>' });
+test('removes italic from one of two repeated EPUB quotes while preserving the original layout', async ({ page, context, browserName }, info) => {
+  const originalQuote = '<strong><em>After rain &#38; wind the river settles.</em></strong>';
+  const target = '<p id="field-quote" style="text-align:center">' + originalQuote + '</p>';
+  const original = makeEPUB({ extraMarkup: '<p>Opening epigraph</p>'
+    + '<p id="opening-quote">' + originalQuote + '</p><p>Field observations</p>' + target + '<p>Closing discussion</p>' });
   await page.goto('book-studio.html');
   const picker = page.getByLabel('Open book project file');
-  await picker.setInputFiles({ name: 'field-epigraph.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(original) });
+  await chooseEPUB(page, 'field-epigraph.epub', original);
   const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
-  const quote = writer.locator('p').filter({ hasText: 'After rain & wind the river settles.' });
+  const quotes = writer.locator('p').filter({ hasText: 'After rain & wind the river settles.' });
+  await expect(quotes).toHaveCount(2);
+  const quote = quotes.nth(1);
   await expect(quote.locator('em')).toHaveText('After rain & wind the river settles.');
   await quote.click();
   await page.keyboard.press('Home');
@@ -200,7 +212,7 @@ test('removes italic from selected words while preserving the original bold quot
   await (await pending).saveAs(path);
   const source = unzipSync(original), output = unzipSync(await readFile(path));
   expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(source[firstChapter]!).replace(
-    '<em>After rain &#38; wind the river settles.</em>', '<em>After </em>rain &#38; wind<em> the river settles.</em>'));
+    target, target.replace('<em>After rain &#38; wind the river settles.</em>', '<em>After </em>rain &#38; wind<em> the river settles.</em>')));
   for (const part of Object.keys(source)) {
     if (part !== firstChapter) expect(output[part], part).toEqual(source[part]);
   }
@@ -214,7 +226,8 @@ test('removes italic from selected words while preserving the original bold quot
     await expect(exported.locator('strong')).toHaveCSS('font-style', 'normal');
     await expect(exported.locator('em')).toHaveCount(2);
     await expect(exported.locator('em').first()).toHaveCSS('font-style', 'italic');
-    if (browserName === 'chromium') await exported.screenshot({ path: info.outputPath('epigraph-xhtml.png') });
+    await expect(proof.locator('#opening-quote em')).toHaveText('After rain & wind the river settles.');
+    if (browserName === 'chromium') await proof.screenshot({ path: info.outputPath('epigraph-xhtml.png'), fullPage: true });
   } finally {
     await proof.close();
   }
@@ -222,6 +235,7 @@ test('removes italic from selected words while preserving the original bold quot
   await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
     .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
   await expect(quote.locator('em')).toHaveText(['After', 'the river settles.']);
+  await expect(quotes.first().locator('em')).toHaveText('After rain & wind the river settles.');
 });
 
 test('trims a blank line and reopens a separator in the original EPUB layout', async ({ page }, info) => {
@@ -232,7 +246,7 @@ test('trims a blank line and reopens a separator in the original EPUB layout', a
   const source = makeEPUB({ extraMarkup: '<p>A preface.</p><p class="keep"></p>' + blank + boundary + second + '</p>' });
   await page.goto('book-studio.html');
   const picker = page.getByLabel('Open book project file');
-  await picker.setInputFiles({ name: 'opening.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(source) });
+  await chooseEPUB(page, 'opening.epub', source);
   const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
   await writer.getByText(first, { exact: true }).locator('xpath=ancestor-or-self::p[1]/preceding-sibling::p[1]').evaluate(element => {
     element.closest<HTMLElement>('[contenteditable]')?.focus();

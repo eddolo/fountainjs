@@ -33,12 +33,30 @@ it('preserves a signed archive exactly when unedited and declines to invalidate 
 });
 
 it('keeps an ambiguous text correction in the draft without choosing a duplicate source location', async () => {
-  const book = await project(makeEPUB({ extraMarkup: '<p>' + line + '</p><p>' + line + '</p>' }));
-  book.sections[0].body = JSON.parse(JSON.stringify(book.sections[0].body).replace(line, edited));
+  const passage = '<p>Collect one sample.</p><p>' + line + '</p><p>Log the result.</p>';
+  const book = await project(makeEPUB({ extraMarkup: passage.repeat(2) }));
+  const target = book.sections[0].body.content!.find(node => node.content?.[0]?.text === line)!;
+  target.content![0].text = edited;
   await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('could not be matched uniquely');
   const text = JSON.stringify(book.sections[0].body);
   expect(text).toContain(edited);
   expect(text).toContain(line);
+});
+
+it('uses the full paragraph to locate a correction when the same emphasized run repeats elsewhere', async () => {
+  const repeated = '<p>A separate instruction: Check the reading. Check the reading.</p>';
+  const paragraph = '<p>For this sample, <em>Check the reading.</em> Then record the result.</p>';
+  const source = makeEPUB({ extraMarkup: repeated + paragraph });
+  const book = await project(source);
+  const target = book.sections[0].body.content!.find(node => node.content?.[0]?.text === 'For this sample, ')!;
+  target.content![1].text = edited;
+  const output = unzipSync(await exportOriginalLayoutEPUB(book));
+  const original = unzipSync(source);
+  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(original[firstChapter]!)
+    .replace(paragraph, paragraph.replace(line, edited)));
+  for (const part of Object.keys(original)) {
+    if (part !== firstChapter) expect(output[part], part).toEqual(original[part]);
+  }
 });
 
 it('wraps the exact source entity when adding bold and italic to only one character', async () => {

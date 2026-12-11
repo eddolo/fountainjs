@@ -16,6 +16,7 @@ interface SourceRange {
   lookup: string;
   from: number;
   to: number;
+  paragraph?: ParagraphLocation;
 }
 type SourcePiece = string | readonly [from: number, to: number];
 interface EmphasisChange { add: EmphasisTag[]; remove: EmphasisTag[] }
@@ -24,12 +25,15 @@ type RangeEdit = SourceRange & ({ insert: string } | { emphasis: EmphasisChange 
 interface TextFragment { text: string; emphasis?: EmphasisChange }
 interface TextPatch { from: number; to: number; fragments: TextFragment[] }
 interface LocatedTextPatch extends TextPatch { path: string; node: HTML.TextNode }
+interface TextMatch { priority: number; count: number; patch?: LocatedTextPatch }
 interface ParagraphAddition { previous?: string; next?: string; markup: string }
 interface BlankRemoval { previous?: string; next?: string; count: number; remove: readonly number[] }
-interface ParagraphStyleEdit {
+interface ParagraphLocation {
   key: string;
   previous?: string;
   next?: string;
+}
+interface ParagraphStyleEdit extends ParagraphLocation {
   style: string;
   layout?: ParagraphLayout;
   explicitLeft?: boolean;
@@ -258,11 +262,20 @@ function collect(
     styles.push(change);
   }
   const oldGroups = childGroups(oldChildren), newGroups = childGroups(newChildren);
-  return oldGroups.length === newGroups.length && oldGroups.every((group, index) => {
+  const firstEdit = edits.length;
+  const matched = oldGroups.length === newGroups.length && oldGroups.every((group, index) => {
     const updated = newGroups[index];
     if (Array.isArray(group)) return Array.isArray(updated) && compareRuns(group, updated, edits);
     return !Array.isArray(updated) && collect(group, updated, edits, styles, oldGroups[index - 1], oldGroups[index + 1]);
   });
+  if (matched && edits.length > firstEdit) {
+    const key = modelParagraphKey(before);
+    if (key) {
+      const paragraph = { key, previous: blockGroupKey(previous), next: blockGroupKey(next) };
+      for (const edit of edits.slice(firstEdit)) edit.paragraph = paragraph;
+    }
+  }
+  return matched;
 }
 
 const paragraphTag = /^(?:p|h[1-6])$/u;
@@ -444,6 +457,12 @@ function sourceNeighborKey(node: HTML.Element, direction: -1 | 1) {
     if ('tagName' in sibling) return sourceParagraphKey(sibling, false);
     if ('value' in sibling && !whiteText.test(sibling.value)) return;
   }
+}
+
+function matchesParagraphNeighbors(node: HTML.Element, { previous, next }: ParagraphLocation) {
+  return !!(previous || next)
+    && (!previous || sourceNeighborKey(node, -1) === previous)
+    && (!next || sourceNeighborKey(node, 1) === next);
 }
 
 function paragraphStylePatches(path: string, source: string, node: HTML.Element, edit: ParagraphStyleEdit): Patch[] | undefined {
@@ -644,20 +663,20 @@ function findPatches(
   chapters: ReadonlyMap<string, string>, edits: readonly RangeEdit[],
   additions: readonly ParagraphAddition[], removals: readonly BlankRemoval[], styles: readonly ParagraphStyleEdit[],
 ): Patch[] {
-  const found = edits.map(() => [] as LocatedTextPatch[]);
+  const found = edits.map((): TextMatch => ({ priority: 0, count: 0 }));
+  const sourceNeedsParagraphs = edits.some(edit => edit.paragraph) || styles.length > 0;
   const added = additions.map(() => [] as Patch[]);
   const removed = removals.map(() => [] as (Patch[] | null)[]);
   const styled = styles.map(() => [] as { context: boolean; patches?: Patch[] }[]);
   for (const [path, source] of chapters) {
-    const visit = (node: HTML.Node) => {
+    const visit = (node: HTML.Node, paragraph?: { node: HTML.Element; key: string }) => {
       if ('tagName' in node && ignored.has(node.tagName)) return;
-      if (styles.length && 'tagName' in node && paragraphTag.test(node.tagName)) {
+      if (sourceNeedsParagraphs && 'tagName' in node && paragraphTag.test(node.tagName)) {
         const key = sourceParagraphKey(node);
+        paragraph = key ? { node, key } : undefined;
         styles.forEach((edit, index) => {
           if (edit.key !== key) return;
-          const context = !!(edit.previous || edit.next)
-            && (!edit.previous || sourceNeighborKey(node, -1) === edit.previous)
-            && (!edit.next || sourceNeighborKey(node, 1) === edit.next);
+          const context = matchesParagraphNeighbors(node, edit);
           styled[index].push({ context, patches: paragraphStylePatches(path, source, node, edit) });
         });
       }
@@ -673,8 +692,19 @@ function findPatches(
         let raw: ReturnType<typeof sourceText> | undefined;
         for (const [index, edit] of edits.entries()) {
           const start = text.indexOf(edit.lookup);
-          if (start < 0 || found[index].length > 1) continue;
-          if (text.indexOf(edit.lookup, start + 1) >= 0) throw Error('A text edit occurs more than once in the original XHTML.');
+          if (start < 0) continue;
+          // Prefer the full original paragraph and use readable neighbors to
+          // distinguish repeated paragraphs. A tie at the best match is unsafe.
+          let priority = 0;
+          if (edit.paragraph && paragraph?.key === edit.paragraph.key) {
+            priority = matchesParagraphNeighbors(paragraph.node, edit.paragraph) ? 2 : 1;
+          }
+          const previous = found[index];
+          if (priority < previous.priority || priority === previous.priority && previous.count > 1) continue;
+          const count = (priority === previous.priority ? previous.count : 0)
+            + (text.indexOf(edit.lookup, start + 1) >= 0 ? 2 : 1);
+          const match: TextMatch = found[index] = { priority, count };
+          if (count !== 1) continue;
           const { text: normalized, offsets } = (raw ??= sourceText(source.slice(startOffset, endOffset)));
           if (normalized !== text) continue;
           const from = offsets[start + edit.from], to = offsets[start + edit.to];
@@ -698,17 +728,20 @@ function findPatches(
           } else {
             fragments = ['emphasis' in edit ? { text: source.slice(startXML, endXML), emphasis: edit.emphasis } : { text: edit.insert }];
           }
-          found[index].push({ path, node, from: startXML, to: endXML, fragments });
+          match.patch = { path, node, from: startXML, to: endXML, fragments };
         }
       }
-      if ('childNodes' in node) node.childNodes.forEach(visit);
+      if ('childNodes' in node) node.childNodes.forEach(child => visit(child, paragraph));
     };
     const document = parse(source, { sourceCodeLocationInfo: true, scriptingEnabled: false });
     const root = document.childNodes.find(node => 'tagName' in node && node.tagName === 'html');
     const body = root && 'childNodes' in root && root.childNodes.find(node => 'tagName' in node && node.tagName === 'body');
     if (body) visit(body);
   }
-  if (found.some(matches => matches.length !== 1)) throw Error('A text edit could not be matched uniquely to the original XHTML.');
+  const located = found.map(({ patch, count }) => {
+    if (!patch || count !== 1) throw Error('A text edit could not be matched uniquely to the original XHTML.');
+    return patch;
+  });
   if (added.some(matches => matches.length !== 1)) throw Error('An added paragraph could not be placed uniquely in the original XHTML.');
   if (removed.some(matches => matches.length !== 1 || !matches[0])) throw Error('A blank paragraph could not be removed uniquely from the original XHTML.');
   const formatted = styled.flatMap((matches, index) => {
@@ -720,7 +753,7 @@ function findPatches(
     return candidates[0].patches;
   });
   const byText = new Map<HTML.TextNode, LocatedTextPatch[]>();
-  for (const [match] of found) {
+  for (const match of located) {
     const group = byText.get(match.node);
     if (group) group.push(match);
     else byText.set(match.node, [match]);

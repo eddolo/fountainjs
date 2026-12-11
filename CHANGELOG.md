@@ -8,6 +8,7 @@
 - Resolve supported Word theme colors into editable text, paragraph and table-cell colors that survive DOCX export and reopening.
 - Retain `normal` as a supported paragraph line-height rule when a source clears an inherited line height.
 - Export verified text corrections and added bold or italic in the original EPUB layout from Book Studio, including combined edits within one source run.
+- Locate edits to repeated EPUB passages from their original paragraphs and neighboring text when exporting with the original layout.
 - Save supported title, author, language, and description changes in the original EPUB package while preserving its reading files.
 - Insert new paragraphs at uniquely matched locations when exporting an EPUB with its original layout.
 - Remove identifiable blank paragraphs when exporting an EPUB with its original layout, including when other paragraphs were inserted.
