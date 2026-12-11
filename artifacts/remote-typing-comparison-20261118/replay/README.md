@@ -670,6 +670,30 @@ paste while sync was paused, a peer edit, reconnect, and author undo and redo.
 Chromium used the native clipboard. Firefox and WebKit supplied the paste
 event directly. [Browser journey](../../../tests/browser/collaboration-demo.spec.ts).
 
+### Applying a large paste on the receiver
+
+The [receive benchmark](paste-receiver.mjs) captures a 500-paragraph paste in
+a 5,000-paragraph room and applies the same Yjs update to both builds. It
+alternates build order in one Node process and verifies the entire document,
+Yjs state vector and the receiver's caret in the last paragraph on every
+sample. The timer covers applying the already available update to a headless
+editor.
+
+```sh
+node --expose-gc artifacts/remote-typing-comparison-20261118/replay/paste-receiver.mjs <baseline-dist> <candidate-dist> <result.json>
+```
+
+The profile on `6b26bd89` attributed most of the receiver time to reconstructing
+the retained tree and its text and selection indexes. A trial that consolidated
+node bookkeeping and skipped a second ownership traversal for fully reachable
+trees measured medians of 133.0 ms against 130.8 ms on the baseline, with 14
+samples per build. Separate-process trials varied with run order. The runtime
+experiment was discarded. The paired comparison used seed SHA-256
+`ce31640550f67cefafea693423132563ea3844a5832f4de5c9dfbd4dc7ebe087` and update
+SHA-256 `b9c6bab1de8e50340620a29477d4f930c686a86aa98d13e293221c76b0783939`.
+The checked-in runner also passed all 28 verifications with two copies of the
+restored baseline package. Their medians were 127.5 and 125.9 ms.
+
 ## Verification and experiment decision
 
 A native Chromium writer typed 24 characters into the first or last paragraph. Each engine generated its own seed and incremental updates. Within an engine, every receiver in the four ordered comparisons consumed byte-identical inputs. The first three updates in each receiver warmed it up. The runner checks every mounted DOM edit, every live editor model edit, complete final JSON equality and exact Yjs state-vector equality. It attaches a full editor to the raw Yjs receiver after timing to verify that the resulting state can be opened.
