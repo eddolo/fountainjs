@@ -975,6 +975,54 @@ test('keeps printed pages open while writing and refreshes them through undo', a
   await expect(first).toBeVisible();
 });
 
+test('retries an unavailable print illustration and restores it without changing the manuscript', async ({ page }) => {
+  const link = './print-fixtures/field-illustration.png';
+  const image = Buffer.from(unzipSync(makeEPUB())[imagePath]!);
+  let ready = false;
+  let finishRequest!: () => void;
+  const pending = new Promise<void>(resolve => { finishRequest = resolve; });
+  await page.route('**/print-fixtures/field-illustration.png', async route => {
+    if (!ready) { await route.abort(); return; }
+    await pending;
+    await route.fulfill({ contentType: 'image/png', body: image });
+  });
+  try {
+    const book: Book = {
+      format: 'fountain-book', version: 1, id: 'print-image-retry', title: 'Water levels', author: 'Field team',
+      language: 'en', description: '',
+      sections: [{ id: 'readings', kind: 'chapter', title: 'Readings', body: { type: 'doc', content: [
+        { type: 'image_super', attrs: { src: link, alt: 'Water level chart' } },
+        { type: 'paragraph', content: [{ type: 'text', text: 'End of the field report.' }] },
+      ] } }],
+    };
+    await page.goto('book-studio.html');
+    await page.getByLabel('Open book project file').setInputFiles({
+      name: 'water-levels.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+    });
+    await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+    await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+    const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+    const sheets = frame.locator('[data-fountain-page]');
+    const retry = page.getByRole('button', { name: 'Retry missing images', exact: true });
+    const print = page.getByRole('button', { name: 'Print / Save PDF', exact: true });
+    await expect(page.getByRole('status').filter({ hasText: '1 image could not be loaded' })).toBeVisible();
+    await expect(sheets.getByText('Image unavailable: Water level chart', { exact: true })).toBeVisible();
+    await expect(print).toBeEnabled();
+    ready = true;
+    await retry.focus();
+    await page.keyboard.press('Enter');
+    await expect(print).toBeDisabled();
+    finishRequest();
+    await expect(sheets.getByAltText('Water level chart', { exact: true })).toHaveJSProperty('naturalWidth', 320);
+    await expect(sheets.getByText('Image unavailable: Water level chart', { exact: true })).toHaveCount(0);
+    await expect(sheets.last()).toContainText('End of the field report.');
+    await expect(retry).toHaveCount(0);
+    await expect(print).toBeFocused();
+  } finally {
+    finishRequest();
+  }
+});
+
 test('page layout previews full sheets and prints the same illustration, cover and page breaks', async ({ page, context, browserName }, info) => {
   await page.goto('book-studio.html');
   const illustration = await page.evaluate(() => {
@@ -1034,6 +1082,17 @@ test('page layout previews full sheets and prints the same illustration, cover a
   await expect.poll(() => sheets.filter({ hasText: 'The final observations are recorded here.' }).evaluate(sheet =>
     sheet.getBoundingClientRect().top)).toBeLessThan(30);
   await outline.getByRole('button', { name: /Water column/ }).click();
+  const contentsLink = sheets.locator('a').filter({ hasText: /^Afterword to the survey$/u });
+  await contentsLink.click();
+  await expect.poll(() => sheets.last().evaluate(sheet => {
+    const box = sheet.getBoundingClientRect();
+    return box.top < sheet.ownerDocument.documentElement.clientHeight && box.bottom > 0;
+  })).toBe(true);
+  expect(await frame.locator('html').evaluate(root => root.ownerDocument.URL)).toMatch(/^about:srcdoc#/u);
+  const keyboardLink = frame.getByRole('link', { name: 'Afterword to the survey', exact: true });
+  await keyboardLink.press('Enter');
+  await expect(frame.getByRole('heading', { name: 'Afterword to the survey', exact: true })).toBeFocused();
+  await page.getByLabel('Zoom').focus();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => quotes.evaluate(sheet => {
     const root = sheet.ownerDocument.documentElement;
@@ -1057,7 +1116,12 @@ test('page layout previews full sheets and prints the same illustration, cover a
       await page.getByLabel('Paper size').selectOption(size);
       await expect(page.getByRole('status').filter({ hasText: new RegExp('pages · ' + label) })).toBeVisible();
       const expectedPages = await sheets.count();
-      await print.setContent(await printDocument.evaluate(root => '<!doctype html>' + root.outerHTML));
+      await print.setContent(await printDocument.evaluate(root => {
+        const copy = root.cloneNode(true) as HTMLElement;
+        // Playwright prints a top-level document, so its own URL is the fragment base.
+        copy.querySelector('base')?.remove();
+        return '<!doctype html>' + copy.outerHTML;
+      }));
       const bytes = await print.pdf({ preferCSSPageSize: true, path: info.outputPath('depth-survey-' + label + '.pdf') });
       const task = getDocument({ data: new Uint8Array(bytes) });
       try {
@@ -1065,12 +1129,20 @@ test('page layout previews full sheets and prints the same illustration, cover a
         expect(pdf.numPages).toBe(expectedPages);
         const text: string[] = [];
         const imagePages: number[] = [];
+        const chapterDestinations: number[] = [];
         for (let number = 1; number <= pdf.numPages; number++) {
           const sheet = await pdf.getPage(number);
           expect(Math.abs(sheet.view[2] - width)).toBeLessThan(1.5);
           expect(Math.abs(sheet.view[3] - height)).toBeLessThan(1.5);
           const content = await sheet.getTextContent();
           text.push(content.items.flatMap(item => 'str' in item ? [item.str] : []).join(' ').trim());
+          if (number === 3) {
+            for (const link of (await sheet.getAnnotations()).filter(item => item.subtype === 'Link')) {
+              const destination = typeof link.dest === 'string' ? await pdf.getDestination(link.dest) : link.dest;
+              expect(destination).toBeTruthy();
+              chapterDestinations.push(await pdf.getPageIndex(destination![0]) + 1);
+            }
+          }
           const ops = await sheet.getOperatorList();
           if (ops.fnArray.some(op => op === OPS.paintImageXObject || op === OPS.paintInlineImageXObject)) imagePages.push(number);
         }
@@ -1081,6 +1153,8 @@ test('page layout previews full sheets and prints the same illustration, cover a
         expect(text[3]).toContain('The opening quote uses only a small part of this page.');
         expect(text[4]).toContain('Introduction');
         expect(text.join(' ')).toContain('The survey ends at the seabed.');
+        expect(text.at(-1)).toContain('The final observations are recorded here.');
+        expect(chapterDestinations).toEqual([4, expectedPages]);
       } finally {
         await task.destroy();
       }

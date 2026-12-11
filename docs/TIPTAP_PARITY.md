@@ -1028,6 +1028,10 @@ for several paragraphs in one undoable edit and export those changes to the
 original EPUB when the source paragraphs can be identified. Chromium, Firefox,
 and WebKit verify the editing and reopening workflow. Full stylesheet projection
 and fixed layout remain open. [EPUB](EPUB.md).
+Book Studio retries linked print illustrations and keeps chapter navigation
+inside the page preview. Chromium PDF checks cover A5 and Letter page counts,
+the last chapter, embedded images, and destinations for contents links.
+[Book Studio](BOOK_STUDIO.md).
 Local ODT import and export preserve
 supported body content, basic paper geometry, running page templates, embedded
 raster assets, native footnotes, anchored Writer comments, and supported editable Writer formulas.

@@ -9,6 +9,10 @@
 
 In **Write**, choose **Show pages** to keep that print preview open while editing. The preview refreshes after a pause in typing and keeps the last sheets on screen while it updates. On narrow screens it appears below the editor. Printing is available when the preview reflects the current draft.
 
+If a linked illustration fails to load, the page preview shows its alternative text and reports how many images are missing. Choose **Retry missing images** once the source is reachable. Printing becomes available again after the preview has rebuilt the pages.
+
+Select a chapter in the table of contents inside **Page layout** to jump to that chapter's first page.
+
 Place the cursor in a paragraph or heading, or select several, then choose **Paragraph spacing** in the writing toolbar. Set space before and after in points. For line height, use **Normal**, a multiplier such as `1.5`, or a fixed height such as `18 pt`. Blank fields keep the current values. One undo reverses the whole operation.
 
 The EPUB includes a linked contents page after the title page. It also identifies that contents page and the first chapter after front matter for readers that support navigation landmarks. Moving a chapter changes its place in the contents and, when applicable, the start-of-text destination. Kindle sets its own opening location during conversion. See [Amazon's navigation guidelines](https://kdp.amazon.com/en_US/help/topic/GY3AD8C6C6GAG42N).

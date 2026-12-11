@@ -10,6 +10,7 @@ import { bookPaper, schema, type Book, type BookPaper } from './project';
 const unitsPerMillimetre = 96 / 25.4;
 const previewDocument = `<!doctype html><html><head><meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: blob: https: http:; media-src data: blob: https: http:">
+  <base href="about:srcdoc">
   <style>${editorStyles}</style>
   <style>
     body { margin: 0; color: #202822; background: #e9ebe5; font: 17px/1.65 Georgia, serif; }
@@ -59,19 +60,48 @@ const previewDocument = `<!doctype html><html><head><meta charset="utf-8">
     <main id="book-page-output" class="fountain-editor"></main>
   </body></html>`;
 
+function resolveExternalAddresses(root: HTMLElement, hostBase: string) {
+  // Fragment links stay in the srcdoc frame. Relative document assets and
+  // ordinary links continue to use the host page's address as their base.
+  for (const element of root.querySelectorAll('[href], [src], [poster]')) {
+    for (const name of ['href', 'src', 'poster']) {
+      const value = element.getAttribute(name)?.trim();
+      if (!value || value.startsWith('#') || /^[a-z][a-z\d+.-]*:/iu.test(value)) continue;
+      try { element.setAttribute(name, new URL(value, hostBase).href); } catch { /* Invalid addresses stay inert. */ }
+    }
+  }
+}
+
+function focusReadingDestinations(output: HTMLElement) {
+  const readingCopy = output.querySelector('.fountain-page-preview__accessible');
+  if (!readingCopy) return;
+  for (const link of readingCopy.querySelectorAll('a[href^="#"]')) {
+    const id = link.getAttribute('href')!.slice(1);
+    const bookmark = output.ownerDocument.getElementById(id);
+    if (!bookmark || !readingCopy.contains(bookmark)) continue;
+    const destination = bookmark.closest<HTMLElement>('h1, h2, h3, h4, h5, h6, p') ?? bookmark;
+    if (!destination.id) destination.id = `${id}-reading-target`;
+    if (!destination.hasAttribute('tabindex')) destination.tabIndex = -1;
+    link.setAttribute('href', `#${destination.id}`);
+  }
+}
+
 async function waitForImages(root: HTMLElement, signal: AbortSignal) {
   const images = Array.from(root.querySelectorAll('img'));
   images.forEach(image => { image.loading = 'eager'; });
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let finish = () => {};
   const deadline = new Promise<void>(resolve => {
-    timer = setTimeout(resolve, 2_500);
-    signal.addEventListener('abort', () => resolve(), { once: true });
+    finish = resolve;
+    timer = setTimeout(finish, 2_500);
+    signal.addEventListener('abort', finish, { once: true });
   });
   try {
     await Promise.race([Promise.all([root.ownerDocument.fonts.ready, ...images.map(image => image.decode().catch(() => undefined))]), deadline]);
     return images.filter(image => !image.complete || !image.naturalWidth);
   } finally {
     clearTimeout(timer);
+    signal.removeEventListener('abort', finish);
   }
 }
 
@@ -99,15 +129,23 @@ export function BookPageLayout({ book, activeSection, changeSize, live = false }
   book: Book; activeSection: string; changeSize: (size: BookPaper) => void; live?: boolean;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
+  const printButton = useRef<HTMLButtonElement>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const status = useRef<HTMLParagraphElement>(null);
+  const restoreRetryFocus = useRef(false);
   const [owner, setOwner] = useState<Document>();
   const [zoom, setZoom] = useState('page');
+  const [attempt, setAttempt] = useState(0);
   const [settledBook, setSettledBook] = useState(book);
   const lastJump = useRef<{ owner: Document; section: string } | undefined>(undefined);
-  const [result, setResult] = useState<{ book: Book; owner: Document; pages: number; notice: string; canPrint: boolean }>();
+  const [result, setResult] = useState<{
+    book: Book; owner: Document; attempt: number; pages: number; notice: string; canPrint: boolean; missingImages: number;
+  }>();
   const layoutBook = live ? settledBook : book;
   const size = book.printSize ?? 'a4';
   const shown = result?.owner === owner ? result : undefined;
-  const current = shown?.book === book ? shown : undefined;
+  const current = shown?.book === book && shown.attempt === attempt ? shown : undefined;
+  const canRetry = shown?.book === book && shown.missingImages > 0;
   useEffect(() => {
     if (!live || book === settledBook) return;
     const timer = setTimeout(() => setSettledBook(book), 350);
@@ -116,6 +154,14 @@ export function BookPageLayout({ book, activeSection, changeSize, live = false }
   useEffect(() => {
     if (owner) owner.documentElement.dataset.bookZoom = zoom;
   }, [owner, zoom]);
+  useEffect(() => {
+    if (!current || !restoreRetryFocus.current) return;
+    restoreRetryFocus.current = false;
+    const focus = status.current?.ownerDocument.activeElement;
+    if (focus !== status.current?.ownerDocument.body && focus !== retryButton.current) return;
+    const next = current.missingImages ? retryButton.current : current.canPrint ? printButton.current : status.current;
+    next?.focus({ preventScroll: true });
+  }, [current]);
   useEffect(() => {
     if (!shown?.pages || (live && lastJump.current?.owner === shown.owner && lastJump.current.section === activeSection)) return;
     const win = shown.owner.defaultView;
@@ -163,6 +209,7 @@ export function BookPageLayout({ book, activeSection, changeSize, live = false }
           view?.destroy();
           editor.destroy();
         }
+        resolveExternalAddresses(rendered, iframe.ownerDocument.baseURI);
         source.replaceChildren(rendered);
         for (const textRun of rendered.querySelectorAll('[data-fountain-text-path]')) {
           if (!textRun.closest('[data-fountain-html-flow]')) textRun.classList.add('book-print-text-run');
@@ -187,17 +234,20 @@ export function BookPageLayout({ book, activeSection, changeSize, live = false }
         const win = owner.defaultView;
         const priorScroll = win?.scrollY ?? 0;
         const preview = renderDOMPagePreview(rendered, target, geometry, layout, { ariaLabel: 'Printed book pages' });
+        focusReadingDestinations(target);
         if (live && priorScroll) win?.scrollTo({ top: priorScroll });
         const incomplete = preview.pages.some(page => page.dataset.fountainPageOverflow === 'true') || layout.measurement.warnings.length > 0;
-        const notice = incomplete
-          ? 'Some content could not fit on the selected paper. Choose a larger size or revise the affected content before printing.'
-          : unavailable.length ? 'Unavailable images are shown with their alternative text.' : '';
-        setResult({ book: layoutBook, owner, pages: preview.pages.length, notice, canPrint: !incomplete });
+        const notice = [
+          incomplete && 'Some content could not fit on the selected paper. Choose a larger size or revise the affected content before printing.',
+          unavailable.length > 0 && `${unavailable.length} ${unavailable.length === 1 ? 'image' : 'images'} could not be loaded. The pages show the available alternative text.`,
+        ].filter(Boolean).join(' ');
+        setResult({ book: layoutBook, owner, attempt, pages: preview.pages.length, notice,
+          canPrint: !incomplete, missingImages: unavailable.length });
       } catch (error) {
         if (!signal.aborted) {
           target.replaceChildren();
           lastJump.current = undefined;
-          setResult({ book: layoutBook, owner, pages: 0, canPrint: false,
+          setResult({ book: layoutBook, owner, attempt, pages: 0, canPrint: false, missingImages: 0,
             notice: error instanceof Error ? error.message : 'Could not lay out this manuscript.' });
         }
       } finally {
@@ -209,7 +259,7 @@ export function BookPageLayout({ book, activeSection, changeSize, live = false }
       resize.disconnect();
       source.replaceChildren();
     };
-  }, [layoutBook, owner, live]);
+  }, [layoutBook, owner, live, attempt]);
 
   return <>
     <div className="print-layout-controls">
@@ -220,11 +270,15 @@ export function BookPageLayout({ book, activeSection, changeSize, live = false }
         <option value="page">Fit page</option>
         <option value="width">Fit width</option>
       </select></label>
-      <button disabled={!current?.canPrint} onClick={() => frame.current?.contentWindow?.print()}>Print / Save PDF</button>
+      <button ref={printButton} disabled={!current?.canPrint} onClick={() => frame.current?.contentWindow?.print()}>Print / Save PDF</button>
+      {canRetry && <button ref={retryButton} disabled={!current} onClick={event => {
+        restoreRetryFocus.current = event.currentTarget.ownerDocument.activeElement === event.currentTarget;
+        setAttempt(previous => previous + 1);
+      }}>Retry missing images</button>}
     </div>
-    <p className="preview-note" role="status">{current
+    <p className="preview-note" role="status" ref={status} tabIndex={-1}>{current
       ? [current.pages ? `${current.pages} ${current.pages === 1 ? 'page' : 'pages'} · ${bookPaper[size].label}` : '', current.notice].filter(Boolean).join('. ')
-      : shown?.pages ? 'Updating pages…' : 'Laying out pages…'}</p>
+      : canRetry ? 'Retrying missing images…' : shown?.pages ? 'Updating pages…' : 'Laying out pages…'}</p>
     <iframe ref={frame} className="preview" title="Manuscript page layout" sandbox="allow-same-origin allow-modals"
       srcDoc={previewDocument} onLoad={event => setOwner(event.currentTarget.contentDocument ?? undefined)} />
   </>;
