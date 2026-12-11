@@ -11,7 +11,12 @@ const ignored = new Set(['script', 'style', 'template', 'svg', 'math', 'select',
 const collapse = (text: string) => text.replace(/[\t\n\f\r ]+/gu, ' ');
 const invalidXMLText = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\uD800-\uDFFF\uFFFE\uFFFF]/u;
 
-type EmphasisTag = 'strong' | 'em';
+const inlineFormatTags = { strong: 'strong', em: 'em', subscript: 'sub', superscript: 'sup' } as const;
+type InlineFormat = keyof typeof inlineFormatTags;
+const inlineFormats = Object.keys(inlineFormatTags) as InlineFormat[];
+const sourceInlineFormats = new Map<string, InlineFormat>(inlineFormats.map(type => [inlineFormatTags[type], type]));
+sourceInlineFormats.set('b', 'strong');
+sourceInlineFormats.set('i', 'em');
 interface SourceRange {
   lookup: string;
   from: number;
@@ -19,10 +24,10 @@ interface SourceRange {
   paragraph?: ParagraphLocation;
 }
 type SourcePiece = string | readonly [from: number, to: number];
-interface EmphasisChange { add: EmphasisTag[]; remove: EmphasisTag[] }
-interface StyledRun { emphasis: EmphasisChange; pieces: readonly SourcePiece[] }
-type RangeEdit = SourceRange & ({ insert: string } | { emphasis: EmphasisChange } | { runs: readonly StyledRun[] });
-interface TextFragment { text: string; emphasis?: EmphasisChange }
+interface InlineFormatChange { add: InlineFormat[]; remove: InlineFormat[] }
+interface StyledRun { format: InlineFormatChange; pieces: readonly SourcePiece[] }
+type RangeEdit = SourceRange & ({ insert: string } | { format: InlineFormatChange } | { runs: readonly StyledRun[] });
+interface TextFragment { text: string; format?: InlineFormatChange }
 interface TextPatch { from: number; to: number; fragments: TextFragment[] }
 interface LocatedTextPatch extends TextPatch { path: string; node: HTML.TextNode }
 interface TextMatch { priority: number; count: number; patch?: LocatedTextPatch }
@@ -106,39 +111,42 @@ function replaceText(before: string, after: string): RangeEdit {
   return { ...range(before, from, to), insert: escapeText(after.slice(from, updatedTo)) };
 }
 
-function emphasisChange(before: NodeJSON, after: NodeJSON): EmphasisChange | undefined {
+function inlineFormatChange(before: NodeJSON, after: NodeJSON): InlineFormatChange | undefined {
   if (!same(before.attrs, after.attrs)) return;
   const previous = before.marks ?? [], current = after.marks ?? [];
-  const change: EmphasisChange = { add: [], remove: [] };
-  const emphasis = (mark: (typeof previous)[number]): mark is typeof mark & { type: EmphasisTag } =>
-    mark.attrs === undefined && (mark.type === 'strong' || mark.type === 'em');
+  const change: InlineFormatChange = { add: [], remove: [] };
+  const supported = (mark: (typeof previous)[number]): mark is typeof mark & { type: InlineFormat } =>
+    mark.attrs === undefined && Object.hasOwn(inlineFormatTags, mark.type);
   let cursor = 0;
   for (let index = 0; index < current.length; index++) {
     const mark = current[index];
     const next = previous.findIndex((candidate, position) => position >= cursor && same(candidate, mark));
     if (next < 0) {
       for (const added of current.slice(index)) {
-        if (!emphasis(added)) return;
+        if (!supported(added)) return;
         change.add.push(added.type);
       }
       break;
     }
     for (; cursor < next; cursor++) {
       const removed = previous[cursor];
-      if (!emphasis(removed)) return;
+      if (!supported(removed)) return;
       change.remove.push(removed.type);
     }
     cursor++;
   }
   for (const removed of previous.slice(cursor)) {
-    if (!emphasis(removed)) return;
+    if (!supported(removed)) return;
     change.remove.push(removed.type);
   }
   return change;
 }
 
-function wrapEmphasis(text: string, tags: readonly EmphasisTag[]) {
-  return tags.reduceRight((inner, tag) => `<${tag}>${inner}</${tag}>`, text);
+function wrapInlineFormats(text: string, formats: readonly InlineFormat[]) {
+  return formats.reduceRight((inner, type) => {
+    const tag = inlineFormatTags[type];
+    return `<${tag}>${inner}</${tag}>`;
+  }, text);
 }
 
 function childGroups(children: readonly NodeJSON[]) {
@@ -161,15 +169,15 @@ function addEdit(edits: RangeEdit[], edit: RangeEdit) {
 
 const runText = (runs: readonly NodeJSON[]) => runs.map(node => node.text).join('');
 
-function compareEmphasis(before: NodeJSON[], after: NodeJSON[], edits: RangeEdit[]): boolean {
+function compareInlineFormats(before: NodeJSON[], after: NodeJSON[], edits: RangeEdit[]): boolean {
   let oldIndex = 0, newIndex = 0, from = 0, newFrom = 0;
   while (oldIndex < before.length && newIndex < after.length) {
     const oldRun = before[oldIndex], newRun = after[newIndex];
     const length = Math.min(oldRun.text!.length - from, newRun.text!.length - newFrom);
     if (length > 0) {
-      const emphasis = emphasisChange(oldRun, newRun);
-      if (!emphasis) return false;
-      if (emphasis.add.length || emphasis.remove.length) addEdit(edits, { ...range(oldRun.text!, from, from + length), emphasis });
+      const format = inlineFormatChange(oldRun, newRun);
+      if (!format) return false;
+      if (format.add.length || format.remove.length) addEdit(edits, { ...range(oldRun.text!, from, from + length), format });
     }
     from += length;
     newFrom += length;
@@ -181,21 +189,21 @@ function compareEmphasis(before: NodeJSON[], after: NodeJSON[], edits: RangeEdit
 
 function compareEditedRun(before: NodeJSON, after: NodeJSON[], edits: RangeEdit[]) {
   const original = before.text!, updated = runText(after);
-  if (original === updated) return compareEmphasis([before], after, edits);
+  if (original === updated) return compareInlineFormats([before], after, edits);
   const { from, to, updatedTo } = textChange(original, updated);
   const shift = to - updatedTo;
   const runs: StyledRun[] = [];
   let start = 0;
   for (const node of after) {
-    const emphasis = emphasisChange(before, node);
-    if (!emphasis) return false;
+    const format = inlineFormatChange(before, node);
+    if (!format) return false;
     const end = start + node.text!.length;
     const pieces: SourcePiece[] = [];
     if (start < from) pieces.push([start, Math.min(end, from)]);
     const insertStart = Math.max(start, from), insertEnd = Math.min(end, updatedTo);
     if (insertStart < insertEnd) pieces.push(escapeText(updated.slice(insertStart, insertEnd)));
     if (end > updatedTo) pieces.push([Math.max(start, updatedTo) + shift, end + shift]);
-    runs.push({ emphasis, pieces });
+    runs.push({ format, pieces });
     start = end;
   }
   // Preserve the original spelling of unchanged entities even inside the new markup.
@@ -205,7 +213,7 @@ function compareEditedRun(before: NodeJSON, after: NodeJSON[], edits: RangeEdit[
 
 function compareRuns(before: NodeJSON[], after: NodeJSON[], edits: RangeEdit[]): boolean {
   const original = runText(before), updated = runText(after);
-  if (original === updated) return compareEmphasis(before, after, edits);
+  if (original === updated) return compareInlineFormats(before, after, edits);
   if (before.length === after.length && before.every((node, index) => {
     const { text: _before, ...oldProps } = node;
     const { text: _after, ...newProps } = after[index];
@@ -218,7 +226,7 @@ function compareRuns(before: NodeJSON[], after: NodeJSON[], edits: RangeEdit[]):
   }
 
   // Preserve the original style boundaries when the change belongs to one
-  // source run. At a shared boundary, prefer keeping the existing emphasis.
+  // source run. At a shared boundary, prefer keeping the existing formatting.
   const { from, to } = textChange(original, updated);
   let start = 0;
   const candidates = before.flatMap((node, index) => {
@@ -579,27 +587,26 @@ function sourceText(raw: string) {
   return { text, offsets };
 }
 
-interface EmphasisWrapper {
-  type: EmphasisTag;
+interface InlineFormatWrapper {
+  type: InlineFormat;
   opening: string;
   closing: string;
   start: { startOffset: number; endOffset: number };
   end: { startOffset: number; endOffset: number };
 }
 
-function enclosingEmphasis(node: HTML.TextNode, source: string, fragments: readonly TextFragment[]) {
-  const required = new Map<EmphasisTag, number>();
-  for (const { emphasis } of fragments) {
-    for (const type of ['strong', 'em'] as const) {
-      const count = emphasis?.remove.filter(mark => mark === type).length ?? 0;
+function enclosingInlineFormats(node: HTML.TextNode, source: string, fragments: readonly TextFragment[]) {
+  const required = new Map<InlineFormat, number>();
+  for (const { format } of fragments) {
+    for (const type of inlineFormats) {
+      const count = format?.remove.filter(mark => mark === type).length ?? 0;
       if (count > (required.get(type) ?? 0)) required.set(type, count);
     }
   }
-  const wrappers: EmphasisWrapper[] = [];
+  const wrappers: InlineFormatWrapper[] = [];
   for (let parent = node.parentNode; required.size; parent = parent.parentNode) {
     if (!parent || !('tagName' in parent) || parent.attrs.length || parent.namespaceURI !== 'http://www.w3.org/1999/xhtml') return;
-    const type = parent.tagName === 'strong' || parent.tagName === 'b' ? 'strong'
-      : parent.tagName === 'em' || parent.tagName === 'i' ? 'em' : undefined;
+    const type = sourceInlineFormats.get(parent.tagName);
     const start = parent.sourceCodeLocation?.startTag, end = parent.sourceCodeLocation?.endTag;
     if (!type || !start || !end) return;
     wrappers.unshift({ type, start, end,
@@ -611,7 +618,7 @@ function enclosingEmphasis(node: HTML.TextNode, source: string, fragments: reado
   return wrappers;
 }
 
-function patchEmphasis(source: string, matches: readonly LocatedTextPatch[]): Patch {
+function patchInlineFormats(source: string, matches: readonly LocatedTextPatch[]): Patch {
   const { node, path } = matches[0];
   const location = node.sourceCodeLocation!;
   const fragments: TextFragment[] = [];
@@ -622,13 +629,13 @@ function patchEmphasis(source: string, matches: readonly LocatedTextPatch[]): Pa
     cursor = to;
   }
   fragments.push({ text: source.slice(cursor, location.endOffset) });
-  const wrappers = enclosingEmphasis(node, source, fragments);
+  const wrappers = enclosingInlineFormats(node, source, fragments);
   if (!wrappers) {
-    throw Error('The bold or italic to remove is not in identifiable, plain emphasis tags in the original XHTML.');
+    throw Error('The formatting to remove is not in identifiable, plain formatting tags in the original XHTML.');
   }
 
   // Consume adjacent source tags at the start or end when the text reaches
-  // their boundary. This avoids leaving empty emphasis elements after removal.
+  // their boundary. This avoids leaving empty formatting elements after removal.
   let from = location.startOffset, to = location.endOffset;
   let startDepth = wrappers.length, endDepth = wrappers.length;
   while (startDepth && wrappers[startDepth - 1].start.endOffset === from) from = wrappers[--startDepth].start.startOffset;
@@ -636,16 +643,16 @@ function patchEmphasis(source: string, matches: readonly LocatedTextPatch[]): Pa
 
   const output: string[] = [];
   let open = wrappers.slice(0, startDepth);
-  const transition = (next: EmphasisWrapper[]) => {
+  const transition = (next: InlineFormatWrapper[]) => {
     let shared = 0;
     while (shared < Math.min(open.length, next.length) && open[shared] === next[shared]) shared++;
     for (let index = open.length - 1; index >= shared; index--) output.push(open[index].closing);
     for (let index = shared; index < next.length; index++) output.push(next[index].opening);
     open = next;
   };
-  for (const { text, emphasis } of fragments) {
+  for (const { text, format } of fragments) {
     if (!text) continue;
-    const removed = [...(emphasis?.remove ?? [])];
+    const removed = [...(format?.remove ?? [])];
     const retained = wrappers.slice().reverse().filter(wrapper => {
       const index = removed.indexOf(wrapper.type);
       if (index < 0) return true;
@@ -653,7 +660,7 @@ function patchEmphasis(source: string, matches: readonly LocatedTextPatch[]): Pa
       return false;
     }).reverse();
     transition(retained);
-    output.push(wrapEmphasis(text, emphasis?.add ?? []));
+    output.push(wrapInlineFormats(text, format?.add ?? []));
   }
   transition(wrappers.slice(0, endDepth));
   return { path, from, to, insert: output.join('') };
@@ -721,12 +728,12 @@ function findPatches(
                   return source.slice(startOffset + first, startOffset + last);
                 }
               });
-              if (!pieces.includes(undefined)) return { text: pieces.join(''), emphasis: run.emphasis };
+              if (!pieces.includes(undefined)) return { text: pieces.join(''), format: run.format };
             });
             if (groups.some(group => group === undefined)) continue;
             fragments = groups.filter(group => group !== undefined);
           } else {
-            fragments = ['emphasis' in edit ? { text: source.slice(startXML, endXML), emphasis: edit.emphasis } : { text: edit.insert }];
+            fragments = ['format' in edit ? { text: source.slice(startXML, endXML), format: edit.format } : { text: edit.insert }];
           }
           match.patch = { path, node, from: startXML, to: endXML, fragments };
         }
@@ -759,10 +766,10 @@ function findPatches(
     else byText.set(match.node, [match]);
   }
   const textPatches = [...byText.values()].flatMap(matches => matches.some(match =>
-    match.fragments.some(fragment => fragment.emphasis?.remove.length))
-    ? [patchEmphasis(chapters.get(matches[0].path)!, matches)]
+    match.fragments.some(fragment => fragment.format?.remove.length))
+    ? [patchInlineFormats(chapters.get(matches[0].path)!, matches)]
     : matches.map(({ path, from, to, fragments }) => ({
-      path, from, to, insert: fragments.map(({ text, emphasis }) => wrapEmphasis(text, emphasis?.add ?? [])).join(''),
+      path, from, to, insert: fragments.map(({ text, format }) => wrapInlineFormats(text, format?.add ?? [])).join(''),
     })));
   return [...textPatches, ...added.flat(), ...removed.flatMap(matches => matches[0] ?? []), ...formatted];
 }
@@ -809,7 +816,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     || !source.state.sections.every(({ body, ...section }, index) => {
       const { body: updated, ...props } = current.sections[index];
       return same(section, props) && collectSection(planBlankRemovals(body, updated, removals), updated, edits, additions, styles);
-    })) throw Error('Original-layout export supports text corrections and bold or italic edits, paragraph additions and blank-line removals at uniquely matched locations, paragraph alignment and spacing, and book details. Use Export EPUB for other changes.');
+    })) throw Error('Original-layout export supports text corrections, bold, italic, subscript and superscript, paragraph additions and blank-line removals at uniquely matched locations, paragraph alignment and spacing, and book details. Use Export EPUB for other changes.');
 
   const archive = unpackOriginalEPUB(bytes);
   if (archive['META-INF/signatures.xml']) throw Error('Editing this EPUB would invalidate its package signature.');

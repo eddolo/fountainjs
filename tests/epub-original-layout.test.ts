@@ -4,7 +4,7 @@ import { strFromU8, strToU8, zipSync, unzipSync } from 'fflate';
 import { readEPUB } from '../examples/react-app/src/book-studio/import-manuscript';
 import { exportOriginalLayoutEPUB } from '../examples/react-app/src/book-studio/original-layout-epub';
 import { newBook } from '../examples/react-app/src/book-studio/project';
-import { firstChapter, makeEPUB } from './fixtures/epub-fixture';
+import { firstChapter, makeEPUB, makeLegacyEPUB } from './fixtures/epub-fixture';
 
 const line = 'Check the reading.';
 const edited = 'Check the latest reading.';
@@ -154,13 +154,34 @@ it('combines a text correction with removing emphasis inside a wrapper that span
     '<p><i>Before </i><strong>upstream reading</strong><i> after.</i></p>'));
 });
 
-it.each(['<em id="epigraph">', '<span style="font-style:italic">'])('keeps the draft when removing emphasis would change %s', async opening => {
-  const closing = opening.startsWith('<em') ? '</em>' : '</span>';
+it.each([
+  ['<em id="epigraph">', '</em>'], ['<span style="font-style:italic">', '</span>'], ['<sup id="source-note">', '</sup>'],
+])('keeps the draft when removing formatting would change %s', async (opening, closing) => {
   const book = await project(makeEPUB({ extraMarkup: '<p>' + opening + line + closing + '</p>' }));
   const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text === line)!;
   delete paragraph.content![0].marks;
-  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('plain emphasis tags');
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('plain formatting tags');
   expect(paragraph.content![0].marks).toBeUndefined();
+});
+
+it('writes native script elements into EPUB 2 without changing the NCX or package', async () => {
+  const { mimetype, ...files } = unzipSync(makeLegacyEPUB());
+  const original = '<p>Formula H2O with a reference <sup>A &#38; B</sup>.</p>';
+  files[firstChapter] = strToU8(strFromU8(files[firstChapter]!).replace('</body>', original + '</body>'));
+  const input = zipSync({ mimetype: [mimetype, { level: 0 }], ...files });
+  const book = await project(input);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text === 'Formula H2O with a reference ')!;
+  const [formula, reference, tail] = paragraph.content!;
+  paragraph.content = [
+    { ...formula, text: 'Formula H' }, { ...formula, text: '2', marks: [{ type: 'subscript' }] },
+    { ...formula, text: 'O with a reference A ' }, { ...reference, text: '&' }, { ...tail, text: ' B' + tail.text },
+  ];
+  const source = unzipSync(input), output = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(source[firstChapter]!).replace(original,
+    '<p>Formula H<sub>2</sub>O with a reference A <sup>&#38;</sup> B.</p>'));
+  for (const part of Object.keys(source)) {
+    if (part !== firstChapter) expect(output[part], part).toEqual(source[part]);
+  }
 });
 
 it('inserts styled paragraphs between matching source passages while preserving the surrounding XHTML', async () => {

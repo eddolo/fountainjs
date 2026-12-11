@@ -166,7 +166,7 @@ test('saves a text edit and added emphasis alongside book details in the origina
   await page.keyboard.insertText('A new heading changes the structure.');
   await page.getByRole('button', { name: 'H2 — Heading 2', exact: true }).click();
   await originalLayout.click();
-  await expect(page.getByRole('status').filter({ hasText: 'Original-layout export supports text corrections and bold or italic edits' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Original-layout export supports text corrections' })).toBeVisible();
   await expect(manuscript.getByRole('heading', { name: 'A new heading changes the structure.', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Export EPUB ↓', exact: true })).toBeEnabled();
 
@@ -236,6 +236,81 @@ test('removes italic from one of two repeated EPUB quotes while preserving the o
     .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
   await expect(quote.locator('em')).toHaveText(['After', 'the river settles.']);
   await expect(quotes.first().locator('em')).toHaveText('After rain & wind the river settles.');
+});
+
+test('saves edited subscripts and superscripts in the original EPUB layout', async ({ page, context, browserName }, info) => {
+  const chemistry = '<p id="chemistry" style="text-align:center">The <strong>H2O</strong> sample remained stable.</p>';
+  const area = '<p id="area">The area measured 90 m2 near the inlet.</p>';
+  const code = '<p id="code">Legacy code <sup>V2</sup> was retired.</p>';
+  const source = makeEPUB({ extraMarkup: chemistry + area + code });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'field-units.epub', source);
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const water = writer.locator('p').filter({ hasText: 'The H2O sample remained stable.' });
+  const measurement = writer.locator('p').filter({ hasText: 'The area measured 90 m2 near the inlet.' });
+  const legacy = writer.locator('p').filter({ hasText: 'Legacy code V2 was retired.' });
+  for (const [target, before, selected, after, button] of [
+    [water.locator('strong'), 'H', '2', 'O', /Subscript$/],
+    [measurement, 'The area measured 90 m', '2', ' near the inlet.', /Superscript$/],
+    [legacy.locator('sup'), '', 'V2', '', /Superscript$/],
+  ] as const) {
+    await expect(target).toBeVisible();
+    await target.evaluate((element, { text, from, to }) => {
+      element.closest<HTMLElement>('[contenteditable]')?.focus();
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        if (walker.currentNode.textContent !== text) continue;
+        const range = document.createRange();
+        range.setStart(walker.currentNode, from);
+        range.setEnd(walker.currentNode, to);
+        const selection = document.getSelection()!;
+        selection.removeAllRanges();
+        selection.addRange(range);
+        return;
+      }
+      throw Error('Could not find the expected text run.');
+    }, { text: before + selected + after, from: before.length, to: before.length + selected.length });
+    await page.getByRole('button', { name: button }).click();
+  }
+  await expect(water.locator('strong sub, sub strong')).toHaveText('2');
+  await expect(measurement.locator('sup')).toHaveText('2');
+  await expect(legacy.locator('sup')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(legacy.locator('sup')).toHaveText('V2');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(legacy.locator('sup')).toHaveCount(0);
+
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  const file = info.outputPath('field-units-revised.epub');
+  await (await download).saveAs(file);
+  const input = unzipSync(source), output = unzipSync(await readFile(file));
+  expect(Object.keys(output).sort()).toEqual(Object.keys(input).sort());
+  for (const part of Object.keys(input)) {
+    if (part !== firstChapter) expect(output[part], part).toEqual(input[part]);
+  }
+  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(input[firstChapter]!)
+    .replace(chemistry, chemistry.replace('H2O', 'H<sub>2</sub>O'))
+    .replace(area, area.replace('m2', 'm<sup>2</sup>'))
+    .replace(code, code.replace('<sup>V2</sup>', 'V2')));
+
+  const proof = await context.newPage();
+  try {
+    await openEPUBChapter(proof, output);
+    await expect(proof.locator('#chemistry')).toHaveCSS('text-align', 'center');
+    await expect(proof.locator('#chemistry sub')).toHaveCSS('vertical-align', 'sub');
+    await expect(proof.locator('#area sup')).toHaveCSS('vertical-align', 'super');
+    await expect(proof.locator('#code sup')).toHaveCount(0);
+    if (browserName === 'chromium') await proof.screenshot({ path: info.outputPath('field-units-xhtml.png') });
+  } finally {
+    await proof.close();
+  }
+  await page.getByLabel('Open book project file').setInputFiles(file);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await expect(water.locator('strong sub, sub strong')).toHaveText('2');
+  await expect(measurement.locator('sup')).toHaveText('2');
+  await expect(legacy.locator('sup')).toHaveCount(0);
 });
 
 test('trims a blank line and reopens a separator in the original EPUB layout', async ({ page }, info) => {
