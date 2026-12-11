@@ -1,0 +1,179 @@
+{
+  "fountainCommit": "f3a45fe6bf99d737721bf0bc4d5c84ee2d29c9d4",
+  "tiptapVersion": "2.27.3",
+  "yjsVersion": "13.6.32",
+  "chromium": "151.0.7922.34",
+  "codec": "v1",
+  "browserChunkFingerprints": [
+    {
+      "file": "assets/index-DK41kEcU.js",
+      "sha256": "f74a56475c668779b688d66f466e7193aad805290b03d3214ed643404e410b7f"
+    }
+  ],
+  "verification": {
+    "consumers": 40,
+    "editsPerConsumer": 24
+  },
+  "inputs": [
+    {
+      "engine": "fountain",
+      "size": 5000,
+      "index": 0,
+      "seedBytes": 6383878,
+      "gzipSeedBytes": 512005,
+      "seedHash": "4da24b7810c307a84c8b1cae412946a564cbc0776727aee78a502757b0533fc3",
+      "wireHash": "5ec09e7d87f5c320ed4d5c1c9913a79746d69611e01aca515df13c0d15c8e91d",
+      "jsonHash": "51f641ea27f5561c6eb0034013ffd52fcbac0fe0610c6a80118c0b0a9cf61e7e"
+    },
+    {
+      "engine": "tiptap",
+      "size": 5000,
+      "index": 0,
+      "seedBytes": 260589,
+      "gzipSeedBytes": 39079,
+      "seedHash": "4347e6afb974c081dc75704f95343ea90f0bd313ae6f3d7e95eed4be628dc731",
+      "wireHash": "d57f90d012374c83aaaa331759e8f969a2235f94a599e9d66b8f56b7f3b6e72b",
+      "jsonHash": "69eab8cca63fb4fda16f038f30c90b5589b334347bf4210912f9005ab6c32be2"
+    },
+    {
+      "engine": "fountain",
+      "size": 5000,
+      "index": 4999,
+      "seedBytes": 6383878,
+      "gzipSeedBytes": 511875,
+      "seedHash": "fa5fd242e9becc57252bafeae4eedb974a1798a9e3a6f7a1fbdce31a9c6d6410",
+      "wireHash": "375bd1176e78b3416122d4483a1115603699528f0ea052581ae57af20bf671a5",
+      "jsonHash": "556acf2c20a5f559880a24737f9084593a3c0d54ba3c78f5c498029f7194823b"
+    },
+    {
+      "engine": "tiptap",
+      "size": 5000,
+      "index": 4999,
+      "seedBytes": 275589,
+      "gzipSeedBytes": 39004,
+      "seedHash": "8aec6af51deca65883c9a70e54e40f2c02d9fd3fbac31eb4b5f12b0186e7e2b2",
+      "wireHash": "ca0c5a8727e846677ca9f829fa0dc7397517462bc3ef2684fed2300c1ae95325",
+      "jsonHash": "f0364d8409d1c20612be2a9f486da0b0f104ed12ecd032ba2eaa88e04fe5420d"
+    }
+  ],
+  "runs": [
+    {
+      "engineOrder": [
+        "fountain",
+        "tiptap"
+      ],
+      "date": "2026-12-11T06:43:40.893Z",
+      "opening": {
+        "fountain": {
+          "medianCombinedMs": 265.95,
+          "mounted": [
+            {
+              "seedApplyMs": 127,
+              "openMs": 120.5,
+              "modelOpenMs": 92.3,
+              "mountMs": 28.1
+            },
+            {
+              "seedApplyMs": 133.6,
+              "openMs": 121.9,
+              "modelOpenMs": 93.7,
+              "mountMs": 28.1
+            },
+            {
+              "seedApplyMs": 152.8,
+              "openMs": 150.4,
+              "modelOpenMs": 117.9,
+              "mountMs": 32.5
+            },
+            {
+              "seedApplyMs": 144.3,
+              "openMs": 132.1,
+              "modelOpenMs": 103.1,
+              "mountMs": 28.9
+            }
+          ]
+        },
+        "tiptap": {
+          "medianCombinedMs": 51.85,
+          "mounted": [
+            {
+              "seedApplyMs": 19,
+              "openMs": 32.3
+            },
+            {
+              "seedApplyMs": 17.6,
+              "openMs": 32.3
+            },
+            {
+              "seedApplyMs": 19.7,
+              "openMs": 32.7
+            },
+            {
+              "seedApplyMs": 18.8,
+              "openMs": 34.5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "engineOrder": [
+        "tiptap",
+        "fountain"
+      ],
+      "date": "2026-12-11T06:44:01.262Z",
+      "opening": {
+        "fountain": {
+          "medianCombinedMs": 254.1,
+          "mounted": [
+            {
+              "seedApplyMs": 129.7,
+              "openMs": 120.9,
+              "modelOpenMs": 92.5,
+              "mountMs": 28.3
+            },
+            {
+              "seedApplyMs": 128.9,
+              "openMs": 126.8,
+              "modelOpenMs": 98.4,
+              "mountMs": 28.4
+            },
+            {
+              "seedApplyMs": 150.9,
+              "openMs": 122.3,
+              "modelOpenMs": 92.9,
+              "mountMs": 29.4
+            },
+            {
+              "seedApplyMs": 131.3,
+              "openMs": 121.2,
+              "modelOpenMs": 93.2,
+              "mountMs": 27.9
+            }
+          ]
+        },
+        "tiptap": {
+          "medianCombinedMs": 51.95,
+          "mounted": [
+            {
+              "seedApplyMs": 20.3,
+              "openMs": 34.3
+            },
+            {
+              "seedApplyMs": 16.3,
+              "openMs": 32.1
+            },
+            {
+              "seedApplyMs": 18.4,
+              "openMs": 35
+            },
+            {
+              "seedApplyMs": 18.3,
+              "openMs": 32.2
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

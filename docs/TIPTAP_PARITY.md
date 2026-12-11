@@ -178,6 +178,13 @@ opposite build orders. Chromium, Firefox, and WebKit verified mounted editing,
 sync, undo and redo after opening the same saved room. The headless admission
 timings compare two Fountain builds. [Fixture and build fingerprints](../artifacts/remote-typing-comparison-20261118/replay/README.md#sorting-only-application-attributes-during-room-opening).
 
+The matched Chromium replay on `f3a45fe6` measured 254–266 ms to open the
+same 5,000-paragraph room in FountainJS and about 52 ms in Tiptap 2.27.3.
+Both runs used the same captured inputs in opposite editor orders. Applying
+FountainJS's native Yjs seed accounted for about half of its opening time.
+This remains an open performance gap for the measured workload. [Matched
+opening results](../artifacts/remote-typing-comparison-20261118/replay/README.md#matched-browser-comparison-on-f3a45fe6).
+
 Native mode retention (2026-11-17): the real GitLab integration keeps the same
 owned model/history across unchanged source mode, with hidden view/listener/menu
 cleanup and context/host-option revalidation. The recorded matched pair passes

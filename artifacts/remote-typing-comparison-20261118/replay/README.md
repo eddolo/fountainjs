@@ -37,6 +37,39 @@ keyboard edits and matched the writer's final document and state vector.
 These timings start with the seed in memory and exclude the checkpoint
 authority, transport and paint. [Results and browser fingerprints](current-open-c641449.json).
 
+### Matched browser comparison on `f3a45fe6`
+
+Both editors created the same 5,000 plain paragraphs with their pinned
+starter kits. Chromium 151 used each editor's native Yjs V1 seed. The second
+run reversed editor order and replayed the same captured bytes. Each table
+cell shows the median of four newly mounted receivers per editor and run.
+
+| Order | FountainJS `f3a45fe6` | Tiptap 2.27.3 |
+| --- | ---: | ---: |
+| FountainJS first | 266.0 ms | 51.9 ms |
+| Tiptap first | 254.1 ms | 52.0 ms |
+
+Each timing combines applying the in-memory seed with constructing the
+editor and its view. FountainJS spent 131–139 ms applying the seed and
+122–127 ms constructing and mounting the editor, using the component medians.
+The FountainJS seed measured 6.38 MB (about 512 KB gzip). The corresponding
+Tiptap seeds measured 261–276 KB (about 39 KB gzip). The 40 fresh receivers
+replayed 24 edits apiece and matched their writer's final document and state
+vector. The mounted receivers also checked each visible edit. The timings
+exclude fetch, checkpoint admission, transport and paint. Large-room opening
+remains a performance gap on this fixture. [Samples, hashes and versions](current-open-f3a45fe6.json).
+
+Use the comparison fixture's pinned [manifest](../package.json) and
+[lockfile](../pnpm-lock.yaml). For a local `dist` run, the three development
+tarballs can be omitted from the copied manifest and the lockfile's importer
+dependencies. The remaining package resolutions can then be installed with
+`pnpm install --frozen-lockfile`. Copy `index.html`, `consumer.js`, and
+`run.mjs` into that workspace. With `FOUNTAIN_REPLAY_DIST` and
+`FOUNTAIN_REPLAY_PACKAGE` set as below, run `node run.mjs fountain-first 5000`.
+Then set `FOUNTAIN_REPLAY_INPUT` to `fountain-first/captures` and
+`FOUNTAIN_REPLAY_FIRST_ENGINE` to `tiptap` and run
+`node run.mjs tiptap-first 5000`.
+
 ### Opening the same shared document with a virtualized view
 
 Both modes opened the same 5,000-paragraph retained Yjs snapshot in the same
@@ -544,8 +577,9 @@ browser, fully mounted and virtualized views could navigate to the last
 paragraph, type, sync to another model, undo and redo. The virtualized views
 mounted 56 paragraphs. This build's mounted package fingerprint was
 `1293f39d248531c302f001cf70d6f04f8cd7bebaf55f73bb3aee664e6bb87384`.
-These are local admission and mounted behavior checks. The matched Tiptap
-opening comparison above uses an earlier Fountain build.
+These are local admission and mounted behavior checks. See the separate
+[matched Chromium comparison](#matched-browser-comparison-on-f3a45fe6) for
+the same FountainJS build against Tiptap.
 
 ## Verification and experiment decision
 
