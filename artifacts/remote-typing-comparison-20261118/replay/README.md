@@ -775,6 +775,26 @@ Chromium, Firefox and WebKit also passed the public demo's multi-block
 paste and competing offline wraps, including continued editing after the
 merge. [Browser journey](../../../tests/browser/collaboration-demo.spec.ts).
 
+### Preserving blocks between offline edits
+
+Two offline inserts on opposite sides of an image previously turned the
+entire region into one replacement range when they synchronized together.
+The position map now keeps unique shared blocks in order and maps the
+changed ranges around them. A pending image replacement completes after
+the two inserts without touching a duplicate or deleted target. Chromium,
+Firefox and WebKit verified the replacement and both inserts in mounted
+editors from the built package.
+
+The headless 500-paragraph paste replay recorded 137.4 ms on `c3d39894`
+and 136.5 ms with the mapping fix, with 14 identical applications per build.
+Every sample checked the receiver's target position, full document and
+state vector. The build digests were
+`ff670101a25c9beaef4af086642d24d048228df98f3c5e4f0856798dde19c975`
+and `62dc8e0c7f257d70c574ec56460cd6a53c78bda5c63f2eea8877da2998cf0a59`.
+The seed and captured update digests were
+`0141a84f509149a6429d06e95ce72f87a87b08a4bee9993cef6d0c08cf5f0a9a`
+and `0b6002dbb9b8297e3016abdd4dd19a83097d250c25481ccb15ff4934bb62a374`.
+
 ### Receiving the first edit from a newly joined author
 
 An author editing a room they did not seed can add a format definition along

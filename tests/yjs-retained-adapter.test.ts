@@ -102,7 +102,7 @@ function threePeers(reverse: boolean, content?: NodeJSON, clientIDs?: readonly [
   return { ...pair, third, exchange, sync, destroy() { third.destroy(); thirdDoc.destroy(); pair.destroy(); } };
 }
 
-it.each(['before', 'after', 'both', 'insert block'] as const)(
+it.each(['before', 'after', 'both', 'insert block', 'insert on both sides offline'] as const)(
   'keeps a pending image replacement attached across an unrelated peer update (%s)', async kind => {
     const content: NodeJSON = { type: 'doc', content: [...source.content!, {
       type: 'paragraph', content: [{ type: 'text', text: 'After' }],
@@ -118,7 +118,11 @@ it.each(['before', 'after', 'both', 'insert block'] as const)(
       if (kind === 'before' || kind === 'both') tx.insertText([0, 0], 0, 'Peer ');
       if (kind === 'after' || kind === 'both') tx.insertText([2, 0], 0, 'Peer ');
       if (kind === 'insert block') tx.replace(0, 0, [right.state.schema.node('paragraph', {}, [right.state.schema.text('Peer note')])]);
-      expect(right.dispatch(tx)).toBe(true);
+      if (kind === 'insert on both sides offline') {
+        const note = (text: string) => right.state.schema.node('paragraph', {}, [right.state.schema.text(text)]);
+        expect(right.dispatch(tx.replace(1, 1, [note('Before the image')]))).toBe(true);
+        expect(right.dispatch(right.createTransaction().replace(3, 3, [note('After the image')]))).toBe(true);
+      } else expect(right.dispatch(tx)).toBe(true);
       Y.applyUpdate(leftDoc, Y.encodeStateAsUpdate(rightDoc, Y.encodeStateVector(leftDoc)), 'peer');
       expect(left.getJSON()).toEqual(right.getJSON());
       finishUpload('/review.png');
