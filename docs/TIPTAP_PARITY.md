@@ -247,6 +247,12 @@ FountainJS's native Yjs seed accounted for about half of its opening time.
 This remains an open performance gap for the measured workload. [Matched
 opening results](../artifacts/remote-typing-comparison-20261118/replay/README.md#matched-browser-comparison-on-f3a45fe6).
 
+A 5,000-paragraph room with 250 retained splits now checks its split pool once
+per read. The same saved update opened from bytes in 362–363 ms, down from
+426–431 ms in paired Node runs. Both builds produced the exact same document
+and state vector. The plain-room control had mixed total opening timings.
+[Split-history measurements](../artifacts/remote-typing-comparison-20261118/replay/README.md#opening-a-room-with-split-history).
+
 Fresh retained rooms now append sibling references together. A 5,000-paragraph
 room stores 4,999 fewer Yjs records and 49,447 fewer uncompressed bytes.
 Both builds reopened each other's checkpoint and verified the full document.

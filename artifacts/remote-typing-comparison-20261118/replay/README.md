@@ -800,6 +800,38 @@ passed the public demo's shared typing, author-local undo and caret retention
 during composition events. The timings cover the headless receiver after
 the update has arrived.
 
+### Opening a room with split history
+
+The retained reader checks the split-placement pool once before walking the
+document. It still validates each applicable placement and its owning tokens
+as it projects the tree. The same capacity applies during local edit preflight.
+
+The baseline was `c8a7a3512453728f86f62f58d6a84008422e7597`. A writer used
+`splitBlock` on 250 paragraphs and a single structured paste to produce a
+5,000-paragraph room with 250 split placements. The two packages reopened
+the same 6,916,129-byte Yjs update, checked the complete JSON and state vector,
+and edited a reopened paragraph. The update SHA-256 was
+`a30626495522a366f705f1f690e7357a0dab07565830a6e548b9763626f47693`.
+
+| Isolated Node 24.24.0 opening, median ms | Baseline first | Candidate first |
+| --- | --- | --- |
+| Model construction with split history | 244.3 to 180.2 | 242.5 to 180.4 |
+| Applying saved bytes and constructing the model | 431.2 to 361.6 | 425.7 to 362.6 |
+| Applying saved bytes and constructing a plain control model | 328.2 to 342.9 | 331.6 to 311.4 |
+
+Each column uses five measured pairs after one warmup pair in that order.
+The plain control's total opening timings were mixed. Both builds used the
+same Yjs update for each fixture. These figures exclude transport, browser
+view creation and paint. The earlier matched Tiptap comparison used a
+plain document and remains a separate result. The tested package digests were
+`e6ae1a006cbeca3684283f1b4f85cc5f5a2b7495eace565b1496b3468e0fce57`
+and `ff670101a25c9beaef4af086642d24d048228df98f3c5e4f0856798dde19c975`.
+
+Chromium, Firefox and WebKit opened the edited fixture in two mounted
+package-backed editors. A typed edit synchronized, and undo and redo
+reproduced the expected document and converged state vectors. The local
+collaboration suite passed 792 tests and the package met its size limits.
+
 ## Verification and experiment decision
 
 A native Chromium writer typed 24 characters into the first or last paragraph. Each engine generated its own seed and incremental updates. Within an engine, every receiver in the four ordered comparisons consumed byte-identical inputs. The first three updates in each receiver warmed it up. The runner checks every mounted DOM edit, every live editor model edit, complete final JSON equality and exact Yjs state-vector equality. It attaches a full editor to the raw Yjs receiver after timing to verify that the resulting state can be opened.

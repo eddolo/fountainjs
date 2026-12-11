@@ -13,9 +13,11 @@ import { getNodeAtPath, getTextLeaves, replaceNodeAtPath } from '../core/transac
 import { RetainedNodeStore, retainedNameKey as nameKey, retainedKeyName as keyName, validateRetainedMetadata, type RetainedNodeProjection, type RetainedNodeSeed } from './retained-nodes';
 import { LEAF, ORDER, RetainedTextStore, validateRetainedTextFormat, type RetainedTextRun, type RetainedTextPartition } from './retained-text';
 import { planRetainedNodeStarts, planRetainedText, type RetainedTextPlan } from './retained-mapping';
+import { retainedMapExceeds } from './retained-map-capacity';
 import { assertRetainedWireString } from './retained-wire';
 
 const VERSION = 'fountain-retained-document/3';
+const MAX_SPLIT_PLACEMENTS = 100_000;
 const leafIdentity = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/;
 const EMPTY_ATTRS: Attributes = Object.freeze({});
 const wrapperContent: ReadonlyMap<string, string> = new Map([
@@ -327,7 +329,6 @@ export class RetainedDocumentStore {
   }
 
   private splitPlacement(id: string): SplitPlacement | undefined {
-    if (this.splits.size > 100_000) throw new RangeError('Too many retained split placements.');
     const raw = this.splits.get(id);
     if (raw === undefined) return undefined;
     if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).length !== 4) throw new Error('Invalid retained split placement.');
@@ -485,6 +486,9 @@ export class RetainedDocumentStore {
 
   private acquireFrame(keepIndexes: boolean, prior?: PriorRemoteFrame): ProjectionFrame {
     if (this.metadata.get('version') !== VERSION || this.metadata.get('seeded') !== true) throw new Error('Retained document is not initialized.');
+    // Y.Map.size scans its live entries. Check the shared pool once before
+    // looking up individual split placements during this synchronous read.
+    if (retainedMapExceeds(this.splits, MAX_SPLIT_PLACEMENTS)) throw new RangeError('Too many retained split placements.');
     const projection = this.nodes.project();
     if (projection.issues.some(issue => issue.kind === 'unattached')) throw new Error('Retained document has unattached records.');
     const fields = new Set<string>(), placements = new Map<string, SplitPlacement>();
@@ -976,7 +980,7 @@ export class RetainedDocumentStore {
       origins = nextOrigins;
     }
     this.nodes.checkCapacity(nodes, placements);
-    if (this.splits.size + cuts > 100_000) throw new RangeError('Retained structural pools need compaction before this transaction.');
+    if (retainedMapExceeds(this.splits, MAX_SPLIT_PLACEMENTS - cuts)) throw new RangeError('Retained structural pools need compaction before this transaction.');
     this.text.checkCapacity(partitions, streams, styles, [], formatKeys, growth);
   }
 
