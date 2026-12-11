@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Reuse validated text partitions when a remote structural edit leaves their streams untouched.
 - Speed up multi-block paste in collaborative rooms by inserting consecutive new siblings together at their destination.
 - Reduce the saved size of new collaboration rooms by writing each parent's child references together.
 - Open large saved collaboration rooms faster by sorting only application attributes during retained node reads.

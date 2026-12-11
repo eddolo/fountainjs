@@ -68,6 +68,7 @@ interface ProjectionFrame {
   readonly visibleStreams: ReadonlyMap<string, number>;
   readonly placements: ReadonlyMap<string, SplitPlacement>;
 }
+interface PriorRemoteFrame { readonly frame: ProjectionFrame; readonly transaction: Y.Transaction }
 interface NativeFrameEdit {
   frame: ProjectionFrame;
   partitions: readonly RetainedTextPartition[];
@@ -482,7 +483,7 @@ export class RetainedDocumentStore {
     return { leaf, attrs, marks: [...new Set([...order as string[], ...marks.keys()])].filter(key => marks.has(key)).map(key => marks.get(key)!) };
   }
 
-  private acquireFrame(keepIndexes: boolean): ProjectionFrame {
+  private acquireFrame(keepIndexes: boolean, prior?: PriorRemoteFrame): ProjectionFrame {
     if (this.metadata.get('version') !== VERSION || this.metadata.get('seeded') !== true) throw new Error('Retained document is not initialized.');
     const projection = this.nodes.project();
     if (projection.issues.some(issue => issue.kind === 'unattached')) throw new Error('Retained document has unattached records.');
@@ -516,7 +517,9 @@ export class RetainedDocumentStore {
       return children ? { ...node, content: children } : node;
     };
     const root = this.placeJoinedTails(collect(projection.root)!, placements);
-    const partitions = this.text.projectMany([...fields]);
+    const ids = [...fields];
+    const partitions = prior && this.soleCleanup(prior.transaction)
+      ? this.text.projectAfterRemoteStructure(ids, prior.transaction, prior.frame.partitions) : this.text.projectMany(ids);
     const visibleStreams = new Map<string, number>();
     if (keepIndexes) {
       for (const { streamId } of partitions.values()) visibleStreams.set(streamId, (visibleStreams.get(streamId) ?? 0) + 1);
@@ -529,10 +532,10 @@ export class RetainedDocumentStore {
     return this.normalizeFrame(this.acquireFrame(false), true, 'projection');
   }
 
-  read(validate = true): Node {
+  read(validate = true, prior?: PriorRemoteFrame): Node {
     this.clearFrame();
     const revision = this.sharedRevision;
-    const frame = this.acquireFrame(true), result = this.normalizeFrame(frame, validate);
+    const frame = this.acquireFrame(true, prior), result = this.normalizeFrame(frame, validate);
     this.frame = frame; this.frameCurrent = revision === this.sharedRevision;
     return result;
   }
@@ -543,7 +546,11 @@ export class RetainedDocumentStore {
     transaction.meta.delete(this.remoteFrameKey);
     if (!previous || !eligible || !this.soleCleanup(transaction)) return this.read();
     const refreshed = this.text.refreshRemotePartitions(transaction, previous.partitions, previous.visibleStreams);
-    if (!refreshed || !this.soleCleanup(transaction)) return this.read();
+    if (!this.soleCleanup(transaction)) return this.read();
+    if (!refreshed) {
+      const result = this.read(true, { frame: previous, transaction });
+      return this.soleCleanup(transaction) ? result : this.read();
+    }
     let result = refreshed.length === 1
       ? this.projectTextEdit(previous, refreshed[0], () => this.soleCleanup(transaction)) : undefined;
     if (this.frame !== previous || !this.soleCleanup(transaction)) return this.read();

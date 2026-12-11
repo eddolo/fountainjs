@@ -694,6 +694,32 @@ SHA-256 `b9c6bab1de8e50340620a29477d4f930c686a86aa98d13e293221c76b0783939`.
 The checked-in runner also passed all 28 verifications with two copies of the
 restored baseline package. Their medians were 127.5 and 125.9 ms.
 
+The subsequent text partition change reuses text verified in the immediately
+preceding remote frame when the update leaves its stream untouched. Each
+changed stream and newly visible partition is read again. Replacements and
+deletions in the owner, stream or style maps trigger a full text read.
+Document structure and selection coordinates still go through the full
+projection. A regression test verifies that an untouched paragraph's Y.Text
+is not decoded again during a peer's paste. The style and split test checks
+that a changed stream and a replaced style definition are read again.
+
+| Paired Node.js 24.24.0 replay | `34f246e3` | Unchanged partition reuse |
+| --- | ---: | ---: |
+| Newly captured paste | 143.6 ms | 127.9 ms |
+| Replay of the earlier captured paste | 134.7 ms | 121.1 ms |
+
+Each pair used an identical update across both builds and 14 samples per
+build. The earlier capture uses the hashes above. The new capture's seed and
+update SHA-256 digests were
+`5804cb7ae9d8d080f6bf0cad05de6145d01cf5e1a14e6c14e586e1b55c746899` and
+`66fc3eed5b92d0917d5f023910a72c566890fe3b5e122910425d546895231498`.
+The baseline and candidate ESM package fingerprints were
+`0abb27bb29a4c02b2e8ec2445f8d6a3b99f2b55f2261556199078258228296c2` and
+`96de76ed50ab24017b5b8ea7a06e6ba220d5a404ae6a9551e7ccc9dbd6541796`.
+Chromium, Firefox and WebKit also passed the public demo's multi-block
+paste and competing offline wraps, including continued editing after the
+merge. [Browser journey](../../../tests/browser/collaboration-demo.spec.ts).
+
 ## Verification and experiment decision
 
 A native Chromium writer typed 24 characters into the first or last paragraph. Each engine generated its own seed and incremental updates. Within an engine, every receiver in the four ordered comparisons consumed byte-identical inputs. The first three updates in each receiver warmed it up. The runner checks every mounted DOM edit, every live editor model edit, complete final JSON equality and exact Yjs state-vector equality. It attaches a full editor to the raw Yjs receiver after timing to verify that the resulting state can be opened.

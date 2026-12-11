@@ -593,6 +593,33 @@ it('refuses a pending malformed style definition without repairing it or poisoni
   } finally { pair.destroy(); }
 });
 
+it('rechecks changed streams and existing format definitions during a remote structural read', () => {
+  const pair = peers();
+  try {
+    pair.left.create('independent', 'other', [{ text: 'Keep this partition' }]);
+    pair.sync();
+    const ids = ['first', 'other'], source = pair.right.projectMany(ids);
+    let previous = source;
+    let result: ReturnType<RetainedTextStore['projectMany']> | undefined;
+    pair.rightDoc.on('afterTransaction', transaction => {
+      if (!transaction.local) result = pair.right.projectAfterRemoteStructure(ids, transaction, previous);
+    });
+
+    pair.left.split('first', 'tail', 2);
+    pair.sync();
+    expect(result?.get('first')?.runs.map(run => run.text)).toEqual(['Al']);
+    expect(result?.get('other')).toBe(previous.get('other'));
+    previous = result!;
+
+    const styles = pair.leftDoc.getMap('candidate-text:styles'), key = [...styles.keys()][0];
+    styles.set(key, '{"label":"updated definition"}');
+    pair.sync();
+    expect(result?.get('first')?.runs[0].attributes).toEqual({ label: 'updated definition' });
+    expect(result?.get('other')).not.toBe(previous.get('other'));
+    expect(source.get('first')?.runs[0].text).toBe('Alpha');
+  } finally { pair.destroy(); }
+});
+
 it.each(['owners', 'texts', 'styles'])('retains the global %s bound during an open transaction and a subsequent read', container => {
   const document = new Y.Doc(), store = new RetainedTextStore(document, 'bounds');
   try {

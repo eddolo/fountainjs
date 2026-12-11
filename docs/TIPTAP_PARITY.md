@@ -196,6 +196,11 @@ each other's updates and preserved a peer edit through author undo and redo.
 The public collaboration demo also passed a 30-paragraph paste in the three
 desktop browser engines. [Paste comparison and browser scope](../artifacts/remote-typing-comparison-20261118/replay/README.md#inserting-sibling-blocks-into-an-open-room).
 
+Two paired headless replays of a 500-paragraph paste in a 5,000-paragraph
+room measured 10–11% lower median receive time by reusing validated text from
+untouched streams. Both builds matched the writer's document, state vector
+and mapped receiver selection. [Receive benchmark](../artifacts/remote-typing-comparison-20261118/replay/README.md#applying-a-large-paste-on-the-receiver).
+
 Native mode retention (2026-11-17): the real GitLab integration keeps the same
 owned model/history across unchanged source mode, with hidden view/listener/menu
 cleanup and context/host-option revalidation. The recorded matched pair passes

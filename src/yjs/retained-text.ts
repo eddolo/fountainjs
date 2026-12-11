@@ -398,13 +398,41 @@ export class RetainedTextStore {
     return this.readFrame(ids).partitions;
   }
 
-  private readFrame(ids: readonly string[]): TextRead {
+  /** Reuse validated partitions from the immediately preceding remote frame. */
+  projectAfterRemoteStructure(ids: readonly string[], transaction: Y.Transaction,
+    previous: ReadonlyMap<string, RetainedTextPartition>): Map<string, RetainedTextPartition> {
+    const changedStreams = new Set<string>();
+    for (const [changed, keys] of transaction.changed) {
+      const type: unknown = changed;
+      if (type === this.metadata) return this.projectMany(ids);
+      if (type === this.texts || type === this.owners || type === this.styles) {
+        // A newly allocated map entry has no previous Yjs item for that key.
+        // Replacing or deleting any of these records requires a full read.
+        for (const key of keys) {
+          const item = key === null ? undefined : changed._map.get(key);
+          if (!item || item.deleted || item.left || item.id.clock < (transaction.beforeState.get(item.id.client) ?? 0)) return this.projectMany(ids);
+        }
+      } else if (type instanceof Y.Text && type.parent === this.texts) {
+        const stream = type._item?.parentSub;
+        if (!validId(stream)) return this.projectMany(ids);
+        changedStreams.add(stream);
+      }
+    }
+    return this.readFrame(ids, { previous, changedStreams }).partitions;
+  }
+
+  private readFrame(ids: readonly string[], reuse?: { previous: ReadonlyMap<string, RetainedTextPartition>; changedStreams: ReadonlySet<string> }): TextRead {
     this.assertLive();
     if (ids.length > MAX_PARTITIONS) throw new RangeError('Too many retained text partitions.');
     const streams = new Map<string, StreamRead>(), result = new Map<string, RetainedTextPartition>();
     for (const id of ids) {
       const streamId = this.owners.get(id);
       if (!validId(id) || !validId(streamId)) throw new Error('Unknown retained text partition.');
+      const previous = reuse?.previous.get(id);
+      if (previous?.streamId === streamId && !reuse!.changedStreams.has(streamId)) {
+        result.set(id, previous);
+        continue;
+      }
       let stream = streams.get(streamId);
       if (!stream) {
         const text = this.readStream(streamId), entries = this.scan(streamId, text);
