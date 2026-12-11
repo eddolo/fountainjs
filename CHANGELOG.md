@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Open large saved collaboration rooms faster by sorting only application attributes during retained node reads.
 - Preserve unregistered HTML wrappers as editable inert data in CommonMark source review, including their stored attributes, supported inline formatting, and nested document blocks.
 - Translate the React suggestion popup and search the built-in slash commands in Hebrew or English while keeping the document’s language and direction.
 - Keep long drafts visible during input-method composition and preserve the composing caret through scrolling and peer edits.

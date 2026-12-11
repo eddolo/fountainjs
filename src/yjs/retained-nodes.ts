@@ -404,20 +404,26 @@ export class RetainedNodeStore {
   }
 
   private value(record: Y.Map<unknown>): RetainedNodeValue {
-    const type = record.get('type'), attrs: Attributes = Object.create(null);
-    if (typeof type !== 'string' || !type.length || !key(type) || record.size > 1_005
+    const type = record.get('type');
+    if (typeof type !== 'string' || !type.length || !key(type) || retainedMapExceeds(record, 1_005)
       || record.has('deleted') && typeof record.get('deleted') !== 'boolean') throw new Error('Invalid retained node metadata.');
+    let attributeNames: string[] | undefined;
+    record.forEach((_, name) => {
+      if (name === 'type' || name === 'children' || name === 'deleted' || name === 'marks' || name === 'textLayout') return;
+      if (!name.startsWith('attr:')) throw new Error('Unknown retained node metadata.');
+      (attributeNames ??= []).push(name);
+    });
     // Y.Map key iteration can reflect each peer's arrival order. Metadata
     // projection needs one portable order for equality/fingerprint consumers.
-    for (const [name, entry] of [...record].sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)) {
-      if (name === 'type' || name === 'children' || name === 'deleted' || name === 'marks' || name === 'textLayout') continue;
-      if (!name.startsWith('attr:')) throw new Error('Unknown retained node metadata.');
-      attrs[retainedKeyName(name.slice(5))] = decode(entry);
+    let attrs: Attributes | undefined;
+    if (attributeNames) {
+      attrs = Object.create(null) as Attributes;
+      for (const name of attributeNames.sort()) attrs[retainedKeyName(name.slice(5))] = decode(record.get(name));
     }
     const marks = record.get('marks');
     const decodedMarks = marks === undefined ? undefined : decode(marks);
     if (decodedMarks !== undefined && !Array.isArray(decodedMarks)) throw new Error('Invalid retained node marks.');
-    return { type, ...(Object.keys(attrs).length ? { attrs } : {}),
+    return { type, ...(attrs ? { attrs } : {}),
       ...(decodedMarks === undefined ? {} : { marks: decodedMarks as unknown as readonly MarkJSON[] }),
       ...(record.has('textLayout') ? { textLayout: this.layout(type, record.get('textLayout')) } : {}) };
   }

@@ -514,6 +514,39 @@ both builds. The separate mounted opening comparison remains open.
 In Chromium, Firefox, and WebKit, the SQLite-backed workflow preserved
 both authors' edits through reconnect, author undo and redo, and saving.
 
+### Sorting only application attributes during room opening
+
+Retained node projection now visits live metadata once to collect application
+attribute names. It sorts those names for deterministic serialization and
+uses the existing bounded count for maps with deleted attributes. Fresh and
+previously saved rooms use the same format and validation rules.
+
+The [checkpoint admission runner](checkpoint-join.mjs) used the same
+6,383,878-byte, 5,000-paragraph checkpoint in memory with Node 24.24.0.
+Each median covers three fresh joins. The runner also checked a fresh join
+with an extra application root in each run, all paragraph values, the Yjs
+state vector and the first local edit.
+
+| Build order | `b28d54f5` | Changed reader |
+| --- | ---: | ---: |
+| Baseline, then changed reader | 840.7 ms | 729.5 ms |
+| Changed reader, then baseline | 812.9 ms | 719.8 ms |
+
+The runner recorded checkpoint hash
+`88ff13d75c9fbdce994734886124742fa21b43815e0038e0902ff490c089f9e9`.
+The baseline and changed reader build fingerprints were
+`8f618a889e6cd183c5a5bdb23e7b45d7eb72df3bb1c34f317efee50414ad5138` and
+`0eb7fe204b064f8f647ae4fec140abb6514adc21daff26140e65f3bc335783a4`.
+
+The [mounted opening workflow](virtual-opening/run.mjs) separately checked
+the changed reader in Chromium 151, Firefox 153, and WebKit 26.5. In each
+browser, fully mounted and virtualized views could navigate to the last
+paragraph, type, sync to another model, undo and redo. The virtualized views
+mounted 56 paragraphs. This build's mounted package fingerprint was
+`1293f39d248531c302f001cf70d6f04f8cd7bebaf55f73bb3aee664e6bb87384`.
+These are local admission and mounted behavior checks. The matched Tiptap
+opening comparison above uses an earlier Fountain build.
+
 ## Verification and experiment decision
 
 A native Chromium writer typed 24 characters into the first or last paragraph. Each engine generated its own seed and incremental updates. Within an engine, every receiver in the four ordered comparisons consumed byte-identical inputs. The first three updates in each receiver warmed it up. The runner checks every mounted DOM edit, every live editor model edit, complete final JSON equality and exact Yjs state-vector equality. It attaches a full editor to the raw Yjs receiver after timing to verify that the resulting state can be opened.

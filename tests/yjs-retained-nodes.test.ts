@@ -274,6 +274,24 @@ it('reads pending metadata on every projection without shared repair or stale re
   } finally { pair.destroy(); }
 });
 
+it('counts live metadata toward the projection limit after attribute deletions', () => {
+  const pair = peers();
+  try {
+    const record = pair.leftDoc.getMap('candidate-nodes:nodes').get(pair.paragraph) as Y.Map<unknown>;
+    pair.leftDoc.transact(() => {
+      // The paragraph starts with standard fields. Fill the rest with valid
+      // attribute entries, then add one live entry above the metadata limit.
+      const keys = Array.from({ length: 1_006 - record.size }, (_, index) => `attr:${(index + 0x1000).toString(16)}`);
+      for (const key of keys) record.set(key, 'null');
+      expect(() => pair.left.project()).toThrow('Invalid retained node metadata');
+      for (const key of keys) record.delete(key);
+      const before = Y.encodeStateAsUpdate(pair.leftDoc);
+      expect(pair.left.project().root.content[0].type).toBe('paragraph');
+      expect(Y.encodeStateAsUpdate(pair.leftDoc)).toEqual(before);
+    });
+  } finally { pair.destroy(); }
+});
+
 it('projects pending moves, deletion and restoration without changing earlier ownership snapshots', () => {
   const pair = peers();
   try {

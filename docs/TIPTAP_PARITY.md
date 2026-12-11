@@ -172,6 +172,12 @@ builds produced the same checkpoint hash at every revision and restored
 the exact final document from the saved archive. [Authority write
 comparison](../artifacts/remote-typing-comparison-20261118/replay/README.md#persisting-a-verified-checkpoint).
 
+Sorting only application attributes during retained node projection reduced
+5,000-paragraph fresh admission from 841 to 729 ms and from 813 to 720 ms in
+opposite build orders. Chromium, Firefox, and WebKit verified mounted editing,
+sync, undo and redo after opening the same saved room. The headless admission
+timings compare two Fountain builds. [Fixture and build fingerprints](../artifacts/remote-typing-comparison-20261118/replay/README.md#sorting-only-application-attributes-during-room-opening).
+
 Native mode retention (2026-11-17): the real GitLab integration keeps the same
 owned model/history across unchanged source mode, with hidden view/listener/menu
 cleanup and context/host-option revalidation. The recorded matched pair passes
