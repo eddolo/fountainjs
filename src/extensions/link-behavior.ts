@@ -9,6 +9,7 @@ import {
   type Editor,
   type Mark,
 } from '../core';
+import { replaceOrAppendMark } from '../core/transaction/mark-set';
 import { getNodeAtPath } from '../core/transaction/path';
 import { defineExtension, type FountainExtension } from './extension';
 
@@ -117,10 +118,9 @@ function rewriteActiveLink(editor: Editor, href: string | null, attrs: Omit<Attr
   } catch { return false; }
   const content = parent.content.map((child, index) => {
     if (!child.isText || index < active.from || index > active.to) return child;
-    return child.withMarks([
-      ...child.marks.filter((mark) => mark.type.name !== 'link'),
-      ...(replacement ? [replacement] : []),
-    ]);
+    return child.withMarks(replacement
+      ? replaceOrAppendMark(child.marks, replacement)
+      : child.marks.filter((mark) => mark.type !== linkType));
   });
   const transaction = editor.state.createTransaction().replaceNode(parentPath, [parent.copy(content)]);
   transaction.setSelection(new Selection(selection.path, selection.from, selection.to, selection.endPath));

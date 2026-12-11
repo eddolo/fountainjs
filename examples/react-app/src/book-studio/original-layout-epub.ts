@@ -1,7 +1,7 @@
 import { decodeXML } from 'entities/decode';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { parse, type DefaultTreeAdapterTypes as HTML } from 'parse5';
-import { HTMLExporter, isParagraphLayout, type NodeJSON, type ParagraphLayout } from 'fountainjs-editor';
+import { HTMLExporter, isParagraphLayout, isSafeURL, type MarkJSON, type NodeJSON, type ParagraphLayout } from 'fountainjs-editor';
 import type { EPUBBookDetail } from './epub-package-metadata';
 import { readEPUB } from './import-manuscript';
 import { inReadingOrder, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
@@ -13,10 +13,14 @@ const invalidXMLText = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\uD800-\uDFFF\uFF
 
 const inlineFormatTags = { strong: 'strong', em: 'em', underline: 'u', strike: 's', subscript: 'sub', superscript: 'sup' } as const;
 type InlineFormat = keyof typeof inlineFormatTags;
-const inlineFormats = Object.keys(inlineFormatTags) as InlineFormat[];
-const sourceInlineFormats = new Map<string, InlineFormat>(inlineFormats.map(type => [inlineFormatTags[type], type]));
+type SourceFormat = InlineFormat | 'link';
+const inlineFormats = [...Object.keys(inlineFormatTags) as InlineFormat[], 'link'] as const;
+const sourceInlineFormats = new Map<string, InlineFormat>((Object.keys(inlineFormatTags) as InlineFormat[])
+  .map(type => [inlineFormatTags[type], type]));
 sourceInlineFormats.set('b', 'strong');
 sourceInlineFormats.set('i', 'em');
+interface ExternalLink { href: string; title: string; target: '_blank' | '_self' }
+interface LinkUpdate { previous: ExternalLink; next: ExternalLink }
 interface SourceRange {
   lookup: string;
   from: number;
@@ -24,7 +28,7 @@ interface SourceRange {
   paragraph?: ParagraphLocation;
 }
 type SourcePiece = string | readonly [from: number, to: number];
-interface InlineFormatChange { add: InlineFormat[]; remove: InlineFormat[] }
+interface InlineFormatChange { add: (InlineFormat | ExternalLink)[]; remove: SourceFormat[]; link?: LinkUpdate }
 interface StyledRun { format: InlineFormatChange; pieces: readonly SourcePiece[] }
 type RangeEdit = SourceRange & ({ insert: string } | { format: InlineFormatChange } | { runs: readonly StyledRun[] });
 interface TextFragment { text: string; format?: InlineFormatChange }
@@ -106,6 +110,25 @@ function escapeText(text: string) {
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
+const escapeAttribute = (value: string) => escapeText(value).replaceAll('"', '&quot;');
+
+function externalLinkURL(value: unknown): value is string {
+  return typeof value === 'string' && value === value.trim() && !value.includes('\\')
+    && /^(?:https?:\/\/|mailto:)/iu.test(value) && isSafeURL(value);
+}
+
+function externalLink(mark?: MarkJSON): ExternalLink | undefined {
+  if (mark?.type !== 'link' || !mark.attrs) return;
+  const { href, title = '', target = '_blank', ...rest } = mark.attrs;
+  if (externalLinkURL(href) && typeof title === 'string' && (target === '_blank' || target === '_self')
+    && !Object.keys(rest).length) return { href, title, target };
+}
+
+function editableFormat(mark: MarkJSON) {
+  if (mark.attrs === undefined && Object.hasOwn(inlineFormatTags, mark.type)) return mark.type as InlineFormat;
+  return externalLink(mark);
+}
+
 function replaceText(before: string, after: string): RangeEdit {
   const { from, to, updatedTo } = textChange(before, after);
   return { ...range(before, from, to), insert: escapeText(after.slice(from, updatedTo)) };
@@ -113,40 +136,64 @@ function replaceText(before: string, after: string): RangeEdit {
 
 function inlineFormatChange(before: NodeJSON, after: NodeJSON): InlineFormatChange | undefined {
   if (!same(before.attrs, after.attrs)) return;
-  const previous = before.marks ?? [], current = after.marks ?? [];
+  let previous = before.marks ?? [];
+  const current = after.marks ?? [];
   const change: InlineFormatChange = { add: [], remove: [] };
-  const supported = (mark: (typeof previous)[number]): mark is typeof mark & { type: InlineFormat } =>
-    mark.attrs === undefined && Object.hasOwn(inlineFormatTags, mark.type);
+  const oldLink = previous.find(mark => mark.type === 'link'), newLink = current.find(mark => mark.type === 'link');
+  if (oldLink && newLink && !same(oldLink, newLink)) {
+    const oldDestination = externalLink(oldLink), newDestination = externalLink(newLink);
+    if (!oldDestination || !newDestination) return;
+    change.link = { previous: oldDestination, next: newDestination };
+    previous = previous.map(mark => mark === oldLink ? newLink : mark);
+  }
   let cursor = 0;
   for (let index = 0; index < current.length; index++) {
     const mark = current[index];
     const next = previous.findIndex((candidate, position) => position >= cursor && same(candidate, mark));
     if (next < 0) {
       for (const added of current.slice(index)) {
-        if (!supported(added)) return;
-        change.add.push(added.type);
+        const format = editableFormat(added);
+        if (!format) return;
+        change.add.push(format);
       }
       break;
     }
     for (; cursor < next; cursor++) {
       const removed = previous[cursor];
-      if (!supported(removed)) return;
-      change.remove.push(removed.type);
+      const format = editableFormat(removed);
+      if (!format) return;
+      change.remove.push(typeof format === 'string' ? format : 'link');
     }
     cursor++;
   }
   for (const removed of previous.slice(cursor)) {
-    if (!supported(removed)) return;
-    change.remove.push(removed.type);
+    const format = editableFormat(removed);
+    if (!format) return;
+    change.remove.push(typeof format === 'string' ? format : 'link');
   }
+  if (change.link && (change.remove.includes('link') || change.add.some(format => typeof format !== 'string'))) return;
   return change;
 }
 
-function wrapInlineFormats(text: string, formats: readonly InlineFormat[]) {
+function wrapInlineFormats(text: string, formats: InlineFormatChange['add'], targetAllowed: boolean) {
   return formats.reduceRight((inner, type) => {
-    const tag = inlineFormatTags[type];
-    return inlineTag(tag) + inner + inlineTag(tag, true);
+    if (typeof type === 'string') {
+      const tag = inlineFormatTags[type];
+      return inlineTag(tag) + inner + inlineTag(tag, true);
+    }
+    const href = escapeAttribute(type.href);
+    const title = type.title ? ` title="${escapeAttribute(type.title)}"` : '';
+    const target = linkTargetAttribute(type.target, targetAllowed);
+    return `<a href="${href}"${title}${target}>${inner}</a>`;
   }, text);
+}
+
+function linkTargetAttribute(target: ExternalLink['target'], allowed: boolean) {
+  if (!allowed) {
+    if (target === '_self') throw Error('This EPUB package does not support changing the link opening mode.');
+    return '';
+  }
+  return target === '_blank' ? ' target="_blank" rel="noopener noreferrer"' : ' target="_self"';
 }
 
 function inlineTag(tag: typeof inlineFormatTags[InlineFormat], closing = false) {
@@ -186,7 +233,9 @@ function compareInlineFormats(before: NodeJSON[], after: NodeJSON[], edits: Rang
     if (length > 0) {
       const format = inlineFormatChange(oldRun, newRun);
       if (!format) return false;
-      if (format.add.length || format.remove.length) addEdit(edits, { ...range(oldRun.text!, from, from + length), format });
+      if (format.add.length || format.remove.length || format.link) {
+        addEdit(edits, { ...range(oldRun.text!, from, from + length), format });
+      }
     }
     from += length;
     newFrom += length;
@@ -598,14 +647,27 @@ function sourceText(raw: string) {
 }
 
 interface InlineFormatWrapper {
-  type: InlineFormat;
+  type: SourceFormat;
   opening: string;
   closing: string;
   start: { startOffset: number; endOffset: number };
   end: { startOffset: number; endOffset: number };
 }
 
-function sourceInlineFormat(element: HTML.Element): InlineFormat | undefined {
+function anchorAttribute(element: HTML.Element, name: string) {
+  return element.attrs.find(attr => !attr.namespace && attr.name === name)?.value;
+}
+
+function sourceExternalLink(element: HTML.Element): ExternalLink | undefined {
+  const href = anchorAttribute(element, 'href');
+  if (externalLinkURL(href) && !element.attrs.some(attr => attr.name.startsWith('data-fountain-') && attr.name.endsWith('-href'))) {
+    return { href, title: anchorAttribute(element, 'title') ?? '', target: anchorAttribute(element, 'target') === '_self' ? '_self' : '_blank' };
+  }
+}
+
+function sourceInlineFormat(element: HTML.Element): SourceFormat | undefined {
+  if (element.tagName === 'a' && sourceExternalLink(element) && element.attrs.every(attr => !attr.namespace
+    && ['href', 'title', 'target', 'rel'].includes(attr.name))) return 'link';
   if (!element.attrs.length) return sourceInlineFormats.get(element.tagName);
   const [style] = element.attrs;
   if (element.tagName !== 'span' || element.attrs.length !== 1 || style.name !== 'style' || style.namespace) return;
@@ -616,7 +678,7 @@ function sourceInlineFormat(element: HTML.Element): InlineFormat | undefined {
 }
 
 function enclosingInlineFormats(node: HTML.TextNode, source: string, fragments: readonly TextFragment[]) {
-  const required = new Map<InlineFormat, number>();
+  const required = new Map<SourceFormat, number>();
   for (const { format } of fragments) {
     for (const type of inlineFormats) {
       const count = format?.remove.filter(mark => mark === type).length ?? 0;
@@ -638,7 +700,7 @@ function enclosingInlineFormats(node: HTML.TextNode, source: string, fragments: 
   return wrappers;
 }
 
-function patchInlineFormats(source: string, matches: readonly LocatedTextPatch[]): Patch {
+function patchInlineFormats(source: string, matches: readonly LocatedTextPatch[], targetAllowed: boolean): Patch {
   const { node, path } = matches[0];
   const location = node.sourceCodeLocation!;
   const fragments: TextFragment[] = [];
@@ -680,15 +742,102 @@ function patchInlineFormats(source: string, matches: readonly LocatedTextPatch[]
       return false;
     }).reverse();
     transition(retained);
-    output.push(wrapInlineFormats(text, format?.add ?? []));
+    output.push(wrapInlineFormats(text, format?.add ?? [], targetAllowed));
   }
   transition(wrappers.slice(0, endDepth));
   return { path, from, to, insert: output.join('') };
 }
 
+function enclosingAnchor(node: HTML.TextNode) {
+  for (let parent = node.parentNode; parent && 'tagName' in parent; parent = parent.parentNode) {
+    if (parent.tagName === 'a') return parent;
+  }
+}
+
+/** Changing a destination should keep the authored anchor and all its children.
+ * Only the whole visible label can redirect an existing XHTML anchor. */
+function patchLinkDestinations(
+  chapters: ReadonlyMap<string, string>, located: readonly LocatedTextPatch[], targetAllowed: boolean,
+): Patch[] {
+  const groups = new Map<HTML.Element, { path: string; update: LinkUpdate; matches: LocatedTextPatch[] }>();
+  for (const match of located) {
+    const addedLink = match.fragments.some(({ format }) => format?.add.some(addition => typeof addition !== 'string'));
+    const update = match.fragments.find(({ format }) => format?.link)?.format?.link;
+    if (!addedLink && !update) continue;
+    const anchor = enclosingAnchor(match.node);
+    if (addedLink && anchor) throw Error('The new link overlaps an existing source anchor.');
+    if (!update) continue;
+    if (!anchor || !same(sourceExternalLink(anchor), update.previous)) throw Error('The original external link could not be identified.');
+    if (match.fragments.some(({ format }) => !same(format?.link, update))) {
+      throw Error('Select the whole external link to change its destination in the original layout.');
+    }
+    const existing = groups.get(anchor);
+    if (!existing) groups.set(anchor, { path: match.path, update, matches: [match] });
+    else {
+      if (!same(existing.update, update)) throw Error('Choose one destination for the original external link.');
+      existing.matches.push(match);
+    }
+  }
+
+  const patches: Patch[] = [];
+  for (const [anchor, { path, update, matches }] of groups) {
+    const source = chapters.get(path)!;
+    const start = anchor.sourceCodeLocation?.startTag;
+    if (!start || !anchor.sourceCodeLocation?.endTag) throw Error('The original external link has no complete XHTML tags.');
+    const ranges = new Map<HTML.TextNode, LocatedTextPatch[]>();
+    for (const match of matches) {
+      const pieces = ranges.get(match.node);
+      if (pieces) pieces.push(match);
+      else ranges.set(match.node, [match]);
+    }
+    const covered = (node: HTML.ChildNode): boolean => {
+      if ('tagName' in node) {
+        return /^(?:span|b|strong|i|em|u|s|sub|sup|code|small)$/u.test(node.tagName) && node.childNodes.every(covered);
+      }
+      if (!('value' in node)) return true;
+      const location = node.sourceCodeLocation;
+      if (!location) return whiteText.test(node.value);
+      let cursor = location.startOffset;
+      for (const { from, to } of (ranges.get(node) ?? []).sort((a, b) => a.from - b.from)) {
+        if (!whiteText.test(source.slice(cursor, from))) return false;
+        cursor = to;
+      }
+      return whiteText.test(source.slice(cursor, location.endOffset));
+    };
+    if (!anchor.childNodes.every(covered)) throw Error('Select the whole external link to change its destination in the original layout.');
+
+    let additions = '';
+    const replaceAttribute = (name: string, value: string) => {
+      const attr = anchor.sourceCodeLocation?.attrs?.[name];
+      const markup = `${name}="${escapeAttribute(value)}"`;
+      if (attr) patches.push({ path, from: attr.startOffset, to: attr.endOffset, insert: markup });
+      else additions += ' ' + markup;
+    };
+    const { previous, next } = update;
+    if (previous.href !== next.href) replaceAttribute('href', next.href);
+    if (previous.title !== next.title) replaceAttribute('title', next.title);
+    if (previous.target !== next.target) {
+      linkTargetAttribute(next.target, targetAllowed);
+      if (targetAllowed) {
+        replaceAttribute('target', next.target);
+        if (next.target === '_blank') {
+          const rel = (anchorAttribute(anchor, 'rel') ?? '').split(/\s+/u).filter(Boolean);
+          for (const token of ['noopener', 'noreferrer']) if (!rel.includes(token)) rel.push(token);
+          replaceAttribute('rel', rel.join(' '));
+        }
+      } else if (anchor.sourceCodeLocation?.attrs?.target) {
+        const attr = anchor.sourceCodeLocation.attrs.target;
+        patches.push({ path, from: attr.startOffset, to: attr.endOffset, insert: '' });
+      }
+    }
+    if (additions) patches.push({ path, from: start.endOffset - 1, to: start.endOffset - 1, insert: additions });
+  }
+  return patches;
+}
+
 function findPatches(
   chapters: ReadonlyMap<string, string>, edits: readonly RangeEdit[],
-  additions: readonly ParagraphAddition[], removals: readonly BlankRemoval[], styles: readonly ParagraphStyleEdit[],
+  additions: readonly ParagraphAddition[], removals: readonly BlankRemoval[], styles: readonly ParagraphStyleEdit[], targetAllowed: boolean,
 ): Patch[] {
   const found = edits.map((): TextMatch => ({ priority: 0, count: 0 }));
   const sourceNeedsParagraphs = edits.some(edit => edit.paragraph) || styles.length > 0;
@@ -787,11 +936,12 @@ function findPatches(
   }
   const textPatches = [...byText.values()].flatMap(matches => matches.some(match =>
     match.fragments.some(fragment => fragment.format?.remove.length))
-    ? [patchInlineFormats(chapters.get(matches[0].path)!, matches)]
+    ? [patchInlineFormats(chapters.get(matches[0].path)!, matches, targetAllowed)]
     : matches.map(({ path, from, to, fragments }) => ({
-      path, from, to, insert: fragments.map(({ text, format }) => wrapInlineFormats(text, format?.add ?? [])).join(''),
+      path, from, to, insert: fragments.map(({ text, format }) => wrapInlineFormats(text, format?.add ?? [], targetAllowed)).join(''),
     })));
-  return [...textPatches, ...added.flat(), ...removed.flatMap(matches => matches[0] ?? []), ...formatted];
+  const links = patchLinkDestinations(chapters, located, targetAllowed);
+  return [...links, ...textPatches, ...added.flat(), ...removed.flatMap(matches => matches[0] ?? []), ...formatted];
 }
 
 export function unpackOriginalEPUB(bytes: Uint8Array) {
@@ -836,18 +986,30 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     || !source.state.sections.every(({ body, ...section }, index) => {
       const { body: updated, ...props } = current.sections[index];
       return same(section, props) && collectSection(planBlankRemovals(body, updated, removals), updated, edits, additions, styles);
-    })) throw Error('Original-layout export supports text corrections, bold, italic, underline, strikethrough, subscript and superscript, paragraph additions and blank-line removals at uniquely matched locations, paragraph alignment and spacing, and book details. Use Export EPUB for other changes.');
+    })) throw Error('Original-layout export supports text corrections, bold, italic, underline, strikethrough, subscript, superscript, external web and email links, paragraph additions and blank-line removals at uniquely matched locations, paragraph alignment and spacing, and book details. Use Export EPUB for other changes.');
 
   const archive = unpackOriginalEPUB(bytes);
   if (archive['META-INF/signatures.xml']) throw Error('Editing this EPUB would invalidate its package signature.');
   const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-  if (detailEdits.size) {
-    const { replaceEPUBBookDetails } = await import('./epub-package-metadata');
+  const writesLinks = edits.some(edit => {
+    const formats = 'format' in edit ? [edit.format] : 'runs' in edit ? edit.runs.map(run => run.format) : [];
+    return formats.some(format => format.link || format.add.some(addition => typeof addition !== 'string'));
+  }) || additions.some(addition => addition.markup.includes('<a '));
+  let targetAllowed = true;
+  if (detailEdits.size || writesLinks) {
+    const { replaceEPUBBookDetails, epubPackageAllowsLinkTarget } = await import('./epub-package-metadata');
     const opf = decoder.decode(archive[source.packagePath]);
-    archive[source.packagePath] = strToU8(replaceEPUBBookDetails(opf, detailEdits));
+    if (writesLinks) targetAllowed = epubPackageAllowsLinkTarget(opf);
+    if (detailEdits.size) archive[source.packagePath] = strToU8(replaceEPUBBookDetails(opf, detailEdits));
+    if (!targetAllowed) {
+      for (const addition of additions) addition.markup = addition.markup.replace(/<a [^>]*>/gu, opening => {
+        if (opening.includes(' target="_self"')) throw Error('This EPUB package does not support changing the link opening mode.');
+        return opening.replace(' target="_blank"', '');
+      });
+    }
   }
   const chapters = new Map(edits.length || additions.length || removals.length || styles.length ? source.chapters.map(path => [path, decoder.decode(archive[path])]) : []);
-  const changes = findPatches(chapters, edits, additions, removals, styles).sort((a, b) => b.from - a.from);
+  const changes = findPatches(chapters, edits, additions, removals, styles, targetAllowed).sort((a, b) => b.from - a.from);
   const limits = new Map<string, number>();
   for (const patch of changes) {
     const limit = limits.get(patch.path);

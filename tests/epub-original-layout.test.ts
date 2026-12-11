@@ -230,6 +230,47 @@ it('writes EPUB 2 decorations on existing text and added paragraphs without usin
   }
 });
 
+it('adds a web link to an EPUB 2 chapter without changing the NCX or using a target attribute', async () => {
+  const input = makeLegacyEPUB();
+  const book = await project(input);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text === 'Review these readings.')!;
+  const [run] = paragraph.content!;
+  paragraph.content = [
+    { ...run, text: 'Review ' },
+    { ...run, text: 'these readings', marks: [{ type: 'link', attrs: { href: 'https://example.org/data?year=2025&lang=en', title: 'Lab “data”', target: '_blank' } }] },
+    { ...run, text: '.' },
+  ];
+  const source = unzipSync(input), output = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(source[firstChapter]!).replace('Review these readings.',
+    'Review <a href="https://example.org/data?year=2025&amp;lang=en" title="Lab “data”">these readings</a>.'));
+  for (const part of Object.keys(source)) {
+    if (part !== firstChapter) expect(output[part], part).toEqual(source[part]);
+  }
+});
+
+it('keeps the draft if a link update covers only part of an original anchor', async () => {
+  const source = makeEPUB({ extraMarkup: '<p><a href="https://example.org/old">Read our guide.</a></p>' });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text === 'Read our guide.')!;
+  const [run] = paragraph.content!;
+  paragraph.content = [
+    { ...run, text: 'Read', marks: [{ type: 'link', attrs: { href: 'https://example.org/new', title: '', target: '_blank' } }] },
+    { ...run, text: ' our guide.' },
+  ];
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('Select the whole external link');
+  expect(paragraph.content[0].marks?.[0].attrs?.href).toBe('https://example.org/new');
+});
+
+it('refuses to nest an external link in an unresolved source anchor', async () => {
+  const source = makeEPUB({ extraMarkup: '<p><a href="unavailable.xhtml" data-origin="publisher">Project appendix.</a></p>' });
+  const book = await project(source);
+  const run = book.sections[0].body.content!.flatMap(node => node.content ?? [])
+    .find(node => node.text === 'Project appendix.')!;
+  expect(run).toBeDefined();
+  run.marks = [{ type: 'link', attrs: { href: 'https://example.org/appendix', title: '', target: '_blank' } }];
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('overlaps an existing source anchor');
+});
+
 it('inserts styled paragraphs between matching source passages while preserving the surrounding XHTML', async () => {
   const original = '<p class="begin">The opening line.</p>\r\n    <!-- preserve this -->\r\n    <p id="other">A second line &amp; more.</p>';
   const source = makeEPUB({ extraMarkup: original });

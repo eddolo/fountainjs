@@ -11,9 +11,13 @@ function metadataSpans(source: string) {
   const stack: Pick<ElementSpan, 'tag' | 'start' | 'inner'>[] = [];
   const fields = new Map<string, ElementSpan>();
   let metadata: ElementSpan | undefined;
+  let version = '';
   let start = 0;
   parser.on('opentagstart', () => { start = source.lastIndexOf('<', parser.position - 1); });
-  parser.on('opentag', tag => { stack.push({ tag, start, inner: parser.position }); });
+  parser.on('opentag', tag => {
+    if (!stack.length && tag.uri === opf && tag.local === 'package') version = tag.attributes.version?.value ?? '';
+    stack.push({ tag, start, inner: parser.position });
+  });
   parser.on('closetag', tag => {
     const current = stack.pop()!;
     if (metadata || stack[0]?.tag.uri !== opf || stack[0].tag.local !== 'package') return;
@@ -25,7 +29,11 @@ function metadataSpans(source: string) {
       && tag.uri === dc && !fields.has(tag.local)) fields.set(tag.local, span);
   });
   parser.write(source).close();
-  return { metadata, fields };
+  return { metadata, fields, version };
+}
+
+export function epubPackageAllowsLinkTarget(source: string): boolean {
+  return /^3(?:\.|$)/u.test(metadataSpans(source).version);
 }
 
 /** Preserve the OPF's namespace prefixes, attributes and unrelated entries.

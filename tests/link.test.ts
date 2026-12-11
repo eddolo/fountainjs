@@ -128,7 +128,9 @@ describe('link behavior extension', () => {
         type: 'doc',
         content: [{ type: 'paragraph', content: [
           { type: 'text', text: 'Read ' },
-          { type: 'text', text: 'the docs', marks: [{ type: 'link', attrs: { href: 'https://old.example', title: '', target: '_blank' } }] },
+          { type: 'text', text: 'the docs', marks: [
+            { type: 'link', attrs: { href: 'https://old.example', title: '', target: '_blank' } }, { type: 'em' },
+          ] },
           { type: 'text', text: ' today' },
         ] }],
       },
@@ -137,8 +139,10 @@ describe('link behavior extension', () => {
     expect(getActiveLink(editor)).toEqual(expect.objectContaining({ href: 'https://old.example', text: 'the docs' }));
     expect(editLink(editor, '/guide', { title: 'Guide', target: '_self' })).toBe(true);
     expect(getActiveLink(editor)).toEqual(expect.objectContaining({ href: '/guide', title: 'Guide', target: '_self' }));
+    expect(editor.state.doc.child(0).child(1).marks.map(mark => mark.type.name)).toEqual(['link', 'em']);
     expect(removeLink(editor)).toBe(true);
     expect(getActiveLink(editor)).toBeNull();
+    expect(editor.state.doc.child(0).child(1).marks.map(mark => mark.type.name)).toEqual(['em']);
     expect(editor.getText()).toBe('Read the docs today');
   });
 
