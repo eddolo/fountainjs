@@ -8,7 +8,7 @@ import {
   type ReactNode,
   type SVGProps,
 } from 'react';
-import { isToolbarField } from './toolbar-keyboard';
+import { focusToolbarControl, isToolbarField } from './toolbar-keyboard';
 
 export type FountainToolbarGroupId =
   | 'history'
@@ -165,27 +165,7 @@ export function FountainToolbarRoot({ label = 'Formatting and rich content', cla
     // picker activation and Tab remain native. Text fallbacks keep caret keys.
     if (field.tagName === 'INPUT' && (field as HTMLInputElement).type === 'color') event.preventDefault();
     if (isToolbarField(field)) return;
-    const controls = [...toolbar.querySelectorAll<HTMLElement>(
-      ':is(button,input,select,[tabindex]):not(:disabled,input[type=hidden],input[type=file],[tabindex="-1"])',
-    )].filter(control => control.closest('[role="toolbar"]') === toolbar
-      && !control.closest('[hidden],[inert],[aria-hidden="true"]'));
-    if (!controls.length) return;
-    const focusRoot = toolbar.getRootNode() as Document | ShadowRoot;
-    const current = controls.indexOf(focusRoot.activeElement as HTMLElement);
-    const direction = toolbar.ownerDocument.defaultView?.getComputedStyle(toolbar).direction === 'rtl' ? -1 : 1;
-    const step = event.key === 'Home' ? 1 : event.key === 'End' ? -1
-      : event.key === 'ArrowRight' ? direction : -direction;
-    let target = event.key === 'Home' ? 0
-      : event.key === 'End' ? controls.length - 1
-        : (current < 0 ? step > 0 ? 0 : controls.length - 1 : current + step);
-    event.preventDefault();
-    // CSS can hide a control without changing its attributes. Continue until
-    // the browser confirms a focus move, including within a shadow root.
-    for (let attempted = 0; attempted < controls.length; attempted++, target += step) {
-      const control = controls[(target + controls.length) % controls.length];
-      control.focus();
-      if (focusRoot.activeElement === control) return;
-    }
+    if (focusToolbarControl(toolbar, event.key)) event.preventDefault();
   };
   return <div
     {...props}

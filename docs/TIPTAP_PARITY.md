@@ -2371,6 +2371,14 @@ leaves the focused output panel. The report retains incomplete contrast
 and label-content checks for manual review. Screen readers and physical
 devices still need their own checks. [Results and build fingerprints](../artifacts/suggestion-accessibility-20261129/summary.json).
 
+The public playground now lets keyboard users enter the visible contextual
+toolbar with Alt+F10. In Chromium, Firefox, and WebKit, a selected heading
+received formatting through the keyboard, navigation skipped a hidden
+control, and Escape returned focus with the text selection intact. The
+same shortcut opened the empty-block toolbar. Escape events carrying the
+browser composition flag passed through.
+[Contextual toolbar keys](TOOLBAR.md#contextual-toolbar-keyboard-behavior).
+
 To reproduce on a locally served site build, run
 `scripts/check-browser-interactive-accessibility.mjs` with its HTTP origin,
 output directory and pinned axe-core bundle. Pass

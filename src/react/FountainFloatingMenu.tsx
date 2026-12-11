@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { Editor } from '../core';
+import { isCompositionKey } from '../core/composition-key';
 import {
   type FountainMenuService,
   type FountainMenuSnapshot,
@@ -17,7 +18,7 @@ import {
   placeEditorMenu,
   type EditorMenuPlacementOptions,
 } from '../view/menu-position';
-import { isToolbarField } from './toolbar-keyboard';
+import { focusToolbarControl, isToolbarField } from './toolbar-keyboard';
 
 export interface FountainContextMenuProps {
   editor: Editor;
@@ -106,13 +107,19 @@ function FountainContextMenu({
 
   useEffect(() => {
     if (!visible || !anchorElement) return;
-    const escape = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.key !== 'Escape') return;
-      event.preventDefault();
-      controller.dismiss();
+    const handleEditorKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || isCompositionKey(event)) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        controller.dismiss();
+      } else if (event.key === 'F10' && event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey
+        && event.composedPath()[0] === anchorElement && menuRef.current
+        && focusToolbarControl(menuRef.current, 'Home', true)) {
+        event.preventDefault();
+      }
     };
-    anchorElement.addEventListener('keydown', escape);
-    return () => anchorElement.removeEventListener('keydown', escape);
+    anchorElement.addEventListener('keydown', handleEditorKey);
+    return () => anchorElement.removeEventListener('keydown', handleEditorKey);
   }, [anchorElement, controller, visible]);
 
   if (!visible) return null;
@@ -122,10 +129,11 @@ function FountainContextMenu({
     role="toolbar"
     aria-label={label}
     aria-orientation="horizontal"
+    aria-keyshortcuts="Alt+F10"
     data-side={side}
     style={style}
     onKeyDown={(event) => {
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || isCompositionKey(event.nativeEvent)) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         controller.dismiss();
@@ -133,20 +141,7 @@ function FountainContextMenu({
         return;
       }
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) || isToolbarField(event.target)) return;
-      const toolbar = event.currentTarget;
-      const controls = [...toolbar.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
-      )];
-      if (!controls.length) return;
-      const owner = toolbar.ownerDocument;
-      const current = Math.max(0, controls.indexOf(owner.activeElement as HTMLElement));
-      const direction = owner.defaultView?.getComputedStyle(toolbar).direction === 'rtl' ? -1 : 1;
-      const delta = event.key === 'ArrowRight' ? direction : -direction;
-      const target = event.key === 'Home' ? 0
-        : event.key === 'End' ? controls.length - 1
-          : (current + delta + controls.length) % controls.length;
-      event.preventDefault();
-      controls[target]?.focus();
+      if (focusToolbarControl(event.currentTarget, event.key, true)) event.preventDefault();
     }}
   >
     {typeof children === 'function' ? children(snapshot) : children}

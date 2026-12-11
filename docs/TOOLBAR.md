@@ -110,12 +110,15 @@ preview, comparison, and backup-first restore.
 
 ## Contextual toolbar keyboard behavior
 
-In `FountainBubbleMenu` and `FountainFloatingMenu`, ArrowLeft and ArrowRight
-move between command controls in the menu's rendered direction, including RTL.
-Home and End jump to the first and last controls. Native fields and custom
+Press **Alt+F10** from the editor when a `FountainBubbleMenu` or
+`FountainFloatingMenu` is visible to focus its first available control.
+ArrowLeft and ArrowRight move between controls in the toolbar's rendered
+direction, including RTL. Home and End jump to the first and last
+available controls. Native fields and custom
 controls with textbox, combobox, spinbutton or slider semantics keep their
 own caret and value keys. Escape dismisses the menu and returns focus to its
-editor when the event has not already been handled by the host.
+editor when the event has not already been handled by the host. Keyboard events
+marked as composition pass through to the input method.
 
 The playground regression reproduced lost field focus in Chromium before the
 fix. The field and RTL navigation checks, plus the main toolbar traversal

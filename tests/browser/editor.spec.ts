@@ -5885,6 +5885,55 @@ test('runs accessible bubble and floating menus in the public React playground',
   await expect(editor.locator('h2').last()).toBeAttached();
 });
 
+test('enters contextual toolbars directly with the keyboard and returns to the selection', async ({ page }, info) => {
+  await page.goto('/');
+  const editor = page.getByRole('textbox', { name: 'Rich text editor', exact: true });
+  const firstText = editor.locator('[data-fountain-text-path]').first();
+  await firstText.click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  const before = await page.evaluate(() => document.getSelection()?.toString());
+  expect(before).toContain('Try FountainJS');
+  const bubble = page.getByRole('toolbar', { name: 'Selection actions', exact: true });
+  await expect(bubble).toBeVisible();
+  await page.keyboard.press('Alt+F10');
+  const bold = bubble.getByRole('button', { name: 'Bold selection' });
+  await expect(bold).toBeFocused();
+  await expect(bubble).toHaveAttribute('aria-keyshortcuts', 'Alt+F10');
+
+  await bold.evaluate(element => {
+    const hidden = document.createElement('button');
+    hidden.textContent = 'Unavailable action';
+    hidden.style.display = 'none';
+    element.after(hidden);
+  });
+  await page.keyboard.press('ArrowRight');
+  const italic = bubble.getByRole('button', { name: 'Italic selection' });
+  await expect(italic).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(editor.locator('em').first()).toHaveText(before!);
+  await page.screenshot({ path: info.outputPath('keyboard-contextual-selection.png') });
+  await page.keyboard.press('Escape');
+  await expect(bubble).toHaveCount(0);
+  await expect(editor).toBeFocused();
+  expect(await page.evaluate(() => document.getSelection()?.toString())).toBe(before);
+
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Enter');
+  const floating = page.getByRole('toolbar', { name: 'Empty block actions', exact: true });
+  await expect(floating).toBeVisible();
+  await page.keyboard.press('Alt+F10');
+  await expect(floating.getByRole('button', { name: 'Use paragraph' })).toBeFocused();
+  // Isolate the browser's IME flag without depending on an installed keyboard.
+  const composingEscape = await floating.evaluate(element => element.querySelector('button')!
+    .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true, cancelable: true })));
+  expect(composingEscape).toBe(true);
+  await expect(floating).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(floating).toHaveCount(0);
+  await expect(editor).toBeFocused();
+});
+
 test('skips unavailable host controls during public toolbar keyboard navigation', async ({ page }, info) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Use compact toolbar' }).click();
