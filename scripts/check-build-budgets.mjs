@@ -725,7 +725,8 @@ const limits = Object.freeze({
   // Native EPUB footnote import and export bring aggregate ESM to 2,006,206 bytes.
   // Native mirrored margins bring aggregate ESM to 2,006,674 bytes.
   // Responsive Word body images bring aggregate ESM to 2,007,516 bytes.
-  'all ESM runtime code': 1960.5 * kibibyte,
+  // Virtual keyboard navigation brings aggregate ESM to 2,008,388 bytes.
+  'all ESM runtime code': 1961.5 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -945,7 +946,8 @@ const limits = Object.freeze({
   // Native EPUB footnote import and export bring aggregate CommonJS to 1,761,569 bytes.
   // Native mirrored margins bring aggregate CommonJS to 1,761,979 bytes.
   // Responsive Word body images bring aggregate CommonJS to 1,762,692 bytes.
-  'all CommonJS runtime code': 1721.5 * kibibyte,
+  // Virtual keyboard navigation brings aggregate CommonJS to 1,763,155 bytes.
+  'all CommonJS runtime code': 1722 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

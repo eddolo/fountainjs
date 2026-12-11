@@ -1,0 +1,120 @@
+{
+  "packageFilesSha256": "7540d04203f74539855ef02be496e28241a91ab9b42e9e5c67618e063bbe709c",
+  "seedSha256": "c629305c0fbe39fddbba1563da640158e2b2552001edddc7920bc9f220f7868d",
+  "cases": [
+    {
+      "engine": "chromium",
+      "browser": "151.0.7922.34",
+      "samples": [
+        {
+          "mode": "full",
+          "seedMs": 157.69999998807907,
+          "modelMs": 164.30000001192093,
+          "mountMs": 59.599999994039536,
+          "frameTaskMs": 438.80000001192093,
+          "paragraphs": 5000
+        },
+        {
+          "mode": "virtual",
+          "seedMs": 219.19999998807907,
+          "modelMs": 215.90000000596046,
+          "mountMs": 13.5,
+          "frameTaskMs": 454.19999998807907,
+          "paragraphs": 56
+        },
+        {
+          "mode": "virtual",
+          "seedMs": 158.10000002384186,
+          "modelMs": 120.2999999821186,
+          "mountMs": 7.4000000059604645,
+          "frameTaskMs": 288.7000000178814,
+          "paragraphs": 56
+        },
+        {
+          "mode": "full",
+          "seedMs": 136.5,
+          "modelMs": 120.5,
+          "mountMs": 34.70000001788139,
+          "frameTaskMs": 335.80000001192093,
+          "paragraphs": 5000
+        },
+        {
+          "mode": "full",
+          "seedMs": 138.80000001192093,
+          "modelMs": 110.7999999821186,
+          "mountMs": 35.599999994039536,
+          "frameTaskMs": 328.69999998807907,
+          "paragraphs": 5000
+        },
+        {
+          "mode": "virtual",
+          "seedMs": 135.59999999403954,
+          "modelMs": 110.59999999403954,
+          "mountMs": 7.9000000059604645,
+          "frameTaskMs": 257.30000001192093,
+          "paragraphs": 56
+        },
+        {
+          "mode": "virtual",
+          "seedMs": 138.09999999403954,
+          "modelMs": 110.60000002384186,
+          "mountMs": 7.699999988079071,
+          "frameTaskMs": 259.40000000596046,
+          "paragraphs": 56
+        },
+        {
+          "mode": "full",
+          "seedMs": 137.69999998807907,
+          "modelMs": 114.2000000178814,
+          "mountMs": 35.5,
+          "frameTaskMs": 331.69999998807907,
+          "paragraphs": 5000
+        }
+      ]
+    },
+    {
+      "engine": "firefox",
+      "browser": "153.0",
+      "samples": [
+        {
+          "mode": "full",
+          "seedMs": 316,
+          "modelMs": 159,
+          "mountMs": 44,
+          "frameTaskMs": 576,
+          "paragraphs": 5000
+        },
+        {
+          "mode": "virtual",
+          "seedMs": 216,
+          "modelMs": 151,
+          "mountMs": 11,
+          "frameTaskMs": 392,
+          "paragraphs": 46
+        }
+      ]
+    },
+    {
+      "engine": "webkit",
+      "browser": "26.5",
+      "samples": [
+        {
+          "mode": "full",
+          "seedMs": 172,
+          "modelMs": 208,
+          "mountMs": 48,
+          "frameTaskMs": 524,
+          "paragraphs": 5000
+        },
+        {
+          "mode": "virtual",
+          "seedMs": 164,
+          "modelMs": 211,
+          "mountMs": 9,
+          "frameTaskMs": 413,
+          "paragraphs": 56
+        }
+      ]
+    }
+  ]
+}

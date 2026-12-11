@@ -153,6 +153,7 @@ export class EditorView {
   private readonly virtualScrollTarget?: HTMLElement | Window;
   private virtualPlanKey?: string;
   private virtualForcedRange?: VirtualBlockRange;
+  private virtualEdgeReveal?: () => void;
   private virtualizationSuspended = false;
   private virtualRenderFrame?: number;
   private virtualMeasureFrame?: number;
@@ -644,6 +645,7 @@ export class EditorView {
   private startVirtualization(): void {
     if (!this.virtualLayout || !this.virtualScrollTarget) return;
     this.virtualScrollTarget.addEventListener('scroll', this.onVirtualViewportChange, { passive: true });
+    this.virtualScrollTarget.addEventListener('wheel', this.cancelVirtualEdgeReveal, { passive: true });
     const ownerWindow = this.dom.ownerDocument.defaultView;
     ownerWindow?.addEventListener('resize', this.onVirtualViewportChange, { passive: true });
     ownerWindow?.addEventListener('beforeprint', this.onVirtualBeforePrint);
@@ -662,6 +664,7 @@ export class EditorView {
   private stopVirtualization(): void {
     const ownerWindow = this.dom.ownerDocument.defaultView;
     this.virtualScrollTarget?.removeEventListener('scroll', this.onVirtualViewportChange);
+    this.virtualScrollTarget?.removeEventListener('wheel', this.cancelVirtualEdgeReveal);
     ownerWindow?.removeEventListener('resize', this.onVirtualViewportChange);
     ownerWindow?.removeEventListener('beforeprint', this.onVirtualBeforePrint);
     ownerWindow?.removeEventListener('afterprint', this.onVirtualAfterPrint);
@@ -677,9 +680,11 @@ export class EditorView {
     this.virtualRenderFrame = undefined;
     this.virtualMeasureFrame = undefined;
     this.virtualRestoreTimer = undefined;
+    this.cancelVirtualEdgeReveal();
   }
 
   private onDocumentBoundaryKeyDown = (event: KeyboardEvent): void => {
+    this.cancelVirtualEdgeReveal();
     if (event.defaultPrevented || event.altKey || this.input.composing || isCompositionKey(event)) return;
     const character = event.shiftKey && !event.ctrlKey && !event.metaKey
       && (event.key === 'ArrowLeft' || event.key === 'ArrowRight');
@@ -714,11 +719,22 @@ export class EditorView {
       path = point.kind === 'text' ? point.path : point.parentPath.length ? point.parentPath
         : [Math.max(0, Math.min(this.editor.state.doc.childCount - 1, point.index - (start ? 0 : 1)))];
     }
-    this.dom.querySelector<HTMLElement>(`[data-fountain-path="${path[0]}"]`)
-      ?.scrollIntoView?.({ block: start ? 'start' : 'end', inline: 'nearest' });
+    const reveal = () => this.dom.querySelector<HTMLElement>(`[data-fountain-path="${path[0]}"]`)
+      ?.scrollIntoView?.({ block: start ? 'start' : 'end', inline: 'nearest', behavior: this.virtualized ? 'instant' : undefined });
+    reveal();
+    if (this.virtualized) {
+      const version = this.selectionSyncVersion;
+      this.virtualEdgeReveal = () => {
+        if (version === this.selectionSyncVersion && this.dom.ownerDocument.activeElement === this.dom) reveal();
+      };
+      this.onVirtualViewportChange();
+    }
   };
 
+  private cancelVirtualEdgeReveal = (): void => { this.virtualEdgeReveal = undefined; };
+
   private onVirtualHostPointerDown = (event: PointerEvent): void => {
+    this.cancelVirtualEdgeReveal();
     const path = event.composedPath();
     const target = path[0];
     if (!this.virtualized || event.button !== 0 || !(target instanceof Element)
@@ -753,7 +769,15 @@ export class EditorView {
       // selectionchange reaches the model. A viewport refresh must capture
       // that movement before replacing DOM and restoring a stale selection.
       if (!this.input.composing && this.selections.ownsDOMSelection()) this.selections.capture();
+      const priorPlan = this.virtualPlanKey;
       this.render(this.editor.state.doc, this.decorations, undefined, true, true);
+      // Replacing estimated spacers can move the explicitly revealed edge.
+      // Keep it visible through the measurement pass, then release the scroll.
+      if (this.virtualEdgeReveal && priorPlan !== this.virtualPlanKey) {
+        this.virtualEdgeReveal();
+        this.onVirtualViewportChange();
+      }
+      if (this.virtualMeasureFrame === undefined) this.cancelVirtualEdgeReveal();
       this.syncNodeViewSelection(this.editor.state.selection);
       queueMicrotask(() => this.selections.sync(this.editor.state.selection, this.selections.ownsDOMSelection()));
     });
@@ -765,6 +789,7 @@ export class EditorView {
     this.virtualMeasureFrame = ownerWindow?.requestAnimationFrame(() => {
       this.virtualMeasureFrame = undefined;
       this.measureVirtualBlocks();
+      if (this.virtualRenderFrame === undefined) this.cancelVirtualEdgeReveal();
     });
   }
 

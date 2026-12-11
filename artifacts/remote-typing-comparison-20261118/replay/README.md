@@ -37,6 +37,44 @@ keyboard edits and matched the writer's final document and state vector.
 These timings start with the seed in memory and exclude the checkpoint
 authority, transport and paint. [Results and browser fingerprints](current-open-c641449.json).
 
+### Opening the same shared document with a virtualized view
+
+Both modes opened the same 5,000-paragraph retained Yjs snapshot in the same
+650-pixel scroll pane. The medians use four alternating runs per mode in
+Chromium 151.0.7922.34.
+
+| View | Paragraphs mounted | View construction | First task after an animation frame |
+| --- | ---: | ---: | ---: |
+| Full | 5,000 | 35.6 ms | 333.8 ms |
+| Virtualized | 56 | 7.8 ms | 274.1 ms |
+
+The frame measurement starts before applying the update, with the original
+bytes already in memory. Applying that update and constructing the editor model
+still took a combined 256–264 ms in the two modes using the component medians.
+This comparison isolates a rendering option within FountainJS. It leaves the
+matched Tiptap opening result above open.
+
+The test also exposed a scroll defect. Ctrl+End moved the selection correctly
+but estimated space changed as the newly visible blocks mounted, pushing the
+last paragraph out of the pane. The repaired view keeps the paragraph visible
+after remeasurement. Native typing at that endpoint reached a peer and survived
+collaboration undo and redo in Chromium, Firefox, and WebKit.
+[Samples and build fingerprints](virtual-opening/evidence.json).
+
+Run from the repository root with the browser binaries already installed.
+The first command generates a synthetic retained snapshot with the same
+paragraphs. Its Yjs identities can differ from those in the recorded snapshot.
+
+```powershell
+pnpm build
+$env:FOUNTAIN_SAVE_ADMISSION_FIXTURE = '1'
+node artifacts/remote-typing-comparison-20261118/replay/checkpoint-join.mjs dist seed artifacts/virtual-opening-fixtures/generation.json
+Remove-Item Env:FOUNTAIN_SAVE_ADMISSION_FIXTURE
+node artifacts/remote-typing-comparison-20261118/replay/virtual-opening/run.mjs artifacts/virtual-opening-fixtures/snapshot-5000.bin artifacts/virtual-opening-results chromium
+```
+
+Use `firefox` or `webkit` for the corresponding native smoke test.
+
 ### Cold-open profile on `581cb87`
 
 The replay now times Fountain model construction, including extension

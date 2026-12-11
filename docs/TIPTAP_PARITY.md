@@ -78,6 +78,14 @@ in Chromium. Each editor applied its own in-memory seed. This remains a
 large-room opening gap.
 [Matched browser comparison](../artifacts/remote-typing-comparison-20261118/replay/README.md#matched-browser-comparison-on-c641449).
 
+The same 5,000-paragraph Fountain room mounted 56 paragraphs with
+virtualization enabled. In Chromium the median view construction time fell from
+35.6 to 7.8 ms and the first task after an animation frame moved from 333.8 to
+274.1 ms. The benchmark exposed a Ctrl+End scroll regression in nested panes,
+which now passes in Chromium, Firefox, and WebKit. Initial update application
+and model construction still process the whole room. [Virtualized opening
+evidence](../artifacts/remote-typing-comparison-20261118/replay/README.md#opening-the-same-shared-document-with-a-virtualized-view).
+
 Checkpoint admission now reuses the isolated verified replay for eligible
 fresh clients and reconnects. The 5,000-paragraph checkpoint benchmark
 reduced acknowledged reconnect from 2.83–2.98 seconds to 1.60 seconds.

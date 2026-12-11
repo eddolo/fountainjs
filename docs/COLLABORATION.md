@@ -216,6 +216,25 @@ with `editor.getJSON()`, then let the author restore the version they left or
 explicitly load the reviewed shared version before reconnecting. After joining,
 the author can reapply reviewed draft changes as ordinary collaborative edits.
 
+### Mount a large room inside its own scroll pane
+
+Once the editor has attached to the room, mount its view with the pane as the
+virtualization scroll container. The pane needs a constrained height and
+`overflow: auto`.
+
+```ts
+const view = new EditorView(pane, editor, {
+  ariaLabel: 'Shared document',
+  virtualization: { scrollContainer: pane },
+})
+```
+
+All collaborators still work with the complete model, including blocks outside
+their current viewport. Virtualization reduces browser rendering work after the
+shared update has loaded. The initial Yjs update and model construction still
+process the complete room. Read the [virtualization accessibility guidance](VIRTUALIZATION.md#accessibility-and-product-policy)
+before enabling it on a surface that needs continuous screen-reader access.
+
 ## Provider-free and managed choices
 
 You do not have to host a collaboration service yourself. The application may:
