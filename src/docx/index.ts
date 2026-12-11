@@ -2946,8 +2946,6 @@ function blockXML(node: FountainNode, context: ExportContext, path: readonly num
       if (node.attrs.kind === 'pie' && (node.attrs.categoryAxisTitle || node.attrs.valueAxisTitle)) {
         context.issues.push({ code: 'chart-axis-titles-omitted', severity: 'warning', path, message: 'A Word pie chart has no axes. Fountain JSON and HTML retain the axis titles for switching back.' });
       }
-      if (node.attrs.kind === 'bar' && node.attrs.targetValue != null) context.issues.push({ code: 'chart-target-caption', severity: 'warning', path,
-        message: 'The horizontal Word bar chart shows its target in the chart title. The vertical target marker is restored in Fountain.' });
       if (node.attrs.csvURL || node.attrs.jsonURL) context.issues.push({ code: node.attrs.jsonURL ? 'chart-json-link-omitted' : 'chart-csv-link-omitted', severity: 'warning', path,
         message: 'The chart values are saved in the DOCX. Refreshing them from the original feed address requires the Fountain document.' });
       const linked = Boolean(node.attrs.sourceTableId);
@@ -2961,7 +2959,11 @@ function blockXML(node: FountainNode, context: ExportContext, path: readonly num
         return table;
       }
       const annotations = node.attrs.annotations as readonly { kind: string }[] | undefined;
-      if (annotations?.length && (node.attrs.kind === 'pie' || annotations.some(item => item.kind === 'line' ? node.attrs.kind === 'bar' : !chart.shaded))) {
+      if (chart.marked) context.issues.push({ code: 'chart-reference-plot-projection', severity: 'warning', path,
+        message: 'Visible vertical references are fixed marks behind the editable bars. References outside the axis are listed in the title. Fountain restores their numeric values.' });
+      else if (node.attrs.kind === 'bar' && node.attrs.targetValue != null) context.issues.push({ code: 'chart-target-caption', severity: 'warning', path,
+        message: 'The target is outside the plot and appears in the title.' });
+      if (annotations?.length && (node.attrs.kind === 'pie' || annotations.some(item => item.kind === 'line' ? node.attrs.kind === 'bar' && !chart.marked : !chart.shaded))) {
         context.issues.push({ code: 'chart-annotation-projection', severity: 'warning', path,
           message: node.attrs.kind === 'pie' ? 'A Word pie chart has no value axis. Fountain retains its reference lines and ranges in the file for switching back.'
             : 'Reference lines or ranges without a visible drawing are listed in the Word chart title. Fountain restores them from the chart metadata.' });

@@ -91,7 +91,8 @@ const limits = Object.freeze({
   // Responsive Word body images measure 216,492 ESM bytes in the optional adapter.
   // Editable Word theme text colors measure 218,968 ESM bytes.
   // Themed paragraph and cell shading brings the optional adapter to 219,400 bytes.
-  'dist/docx.js': 214.5 * kibibyte,
+  // Horizontal chart guides bring the optional adapter to 220,056 ESM bytes.
+  'dist/docx.js': 215 * kibibyte,
   // Native formatted Word comments measure 177,660 CommonJS bytes.
   // Comment-local citation relationships bring CommonJS to 178,545 bytes.
   // Native Word line-break review and inherited outline handling measure 178,836 bytes.
@@ -107,7 +108,8 @@ const limits = Object.freeze({
   // Responsive Word body images measure 189,798 CommonJS bytes.
   // Editable Word theme text colors measure 192,004 CommonJS bytes.
   // Themed paragraph and cell shading brings the optional adapter to 192,403 bytes.
-  'dist/docx.cjs': 188 * kibibyte,
+  // Horizontal chart guides bring the optional adapter to 192,977 CommonJS bytes.
+  'dist/docx.cjs': 188.5 * kibibyte,
   // The bounded EPUB stylesheet projection measures 38.6 KiB ESM and 34.9 KiB CommonJS.
   // Scoped EPUB selectors measure 40,656 ESM / 36,715 CommonJS bytes.
   // Inherited paragraph spacing measures 40,856 ESM / 36,921 CommonJS bytes.
@@ -741,7 +743,8 @@ const limits = Object.freeze({
   // Shared composition snapshots bring aggregate ESM to 2,013,668 bytes.
   // Suggestion localization and translated slash search bring aggregate ESM to 2,014,268 bytes.
   // Inert inline discovery and its import rules bring aggregate ESM to 2,014,751 bytes.
-  'all ESM runtime code': 1967.625 * kibibyte,
+  // Horizontal Word chart guides bring aggregate ESM to 2,015,452 bytes.
+  'all ESM runtime code': 1968.25 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -972,7 +975,8 @@ const limits = Object.freeze({
   // Shared composition snapshots bring aggregate CommonJS to 1,767,589 bytes.
   // Suggestion localization and translated slash search bring aggregate CommonJS to 1,768,064 bytes.
   // Inert inline discovery and its import rules bring aggregate CommonJS to 1,768,465 bytes.
-  'all CommonJS runtime code': 1727.125 * kibibyte,
+  // Horizontal Word chart guides bring aggregate CommonJS to 1,769,108 bytes.
+  'all CommonJS runtime code': 1727.6875 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

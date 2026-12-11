@@ -1,6 +1,7 @@
 import type { Node, Schema } from '../core/schema';
 import { chartLayout } from '../charts/layout';
 import { parseChartAnnotations, wordAnnotationSuffix, WORD_ANNOTATION_EXTENSION, type ChartAnnotation } from '../charts/annotations';
+import { CHART_TARGET_EXTENSION } from './chart-properties';
 import { expandedXMLName } from './xml-names';
 import type { XMLElement } from './xml-types';
 
@@ -67,14 +68,17 @@ export function readNativeChart(root: XMLElement, schema: Schema, onUnmappedGrad
     ? one(readBackup?.(), 'extLst') : undefined;
   const saved = children(savedRoot, 'ext');
   const savedAnnotations = one(saved.find(ext => ext.attrs.uri === WORD_ANNOTATION_EXTENSION), 'annotations', 'urn:fountainjs:chart');
-  const savedBands = parseChartAnnotations(text(savedAnnotations));
+  const savedRanges = parseChartAnnotations(text(savedAnnotations));
+  const savedTarget = one(saved.find(ext => ext.attrs.uri === CHART_TARGET_EXTENSION), 'target', 'urn:fountainjs:chart');
+  const savedCaption = kind === 'bar' && savedTarget ? '\n' + (text(savedTarget) || 'Target') + ' · ' + savedTarget.attrs.value : '';
   // A renamed heading is fine. A changed range caption or removal of the
   // native fill means the retained metadata no longer describes this chart.
-  const matchingBackup = gradient && kind !== 'pie' && savedRoot?.attrs.kind === kind && savedBands.some(item => item.kind === 'band') &&
-    title.endsWith(wordAnnotationSuffix(kind, savedBands));
+  const matchingBackup = gradient && kind !== 'pie' && savedRoot?.attrs.kind === kind &&
+    (savedRanges.some(item => item.kind === 'band') || savedAnnotations?.attrs.guides === '1') &&
+    title.endsWith(savedCaption + wordAnnotationSuffix(kind, savedRanges));
   const fromExtension = (uri: string) => extensions.find(ext => ext.attrs.uri === uri)
     ?? (matchingBackup ? saved.find(ext => ext.attrs.uri === uri) : undefined);
-  const extension = fromExtension('{CE69F4BE-F8AD-4158-9ED4-6D3E0B80C163}');
+  const extension = fromExtension(CHART_TARGET_EXTENSION);
   const target = one(extension, 'target', 'urn:fountainjs:chart');
   const annotationElement = one(fromExtension(WORD_ANNOTATION_EXTENSION), 'annotations', 'urn:fountainjs:chart');
   const annotations = parseChartAnnotations(text(annotationElement));
@@ -169,9 +173,10 @@ export function readNativeChart(root: XMLElement, schema: Schema, onUnmappedGrad
     const raw = one(parent, name)?.attrs.val;
     return raw === undefined ? null : raw.trim() ? Number(raw) : NaN;
   };
+  const mappedFill = gradient && (annotationElement?.attrs.guides === '1' || restoredAnnotations.some(item => item.kind === 'band'));
   const restoreBound = (name: 'min' | 'max', saved: string | undefined) => {
     const value = bound(name);
-    return saved && annotations.some(annotation => annotation.kind === 'band') && value === Number(saved) ? null : value;
+    return saved && mappedFill && value === Number(saved) ? null : value;
   };
   const axisMin = restoreBound('min', annotationElement?.attrs.autoMin);
   const axisMax = restoreBound('max', annotationElement?.attrs.autoMax);
@@ -181,9 +186,7 @@ export function readNativeChart(root: XMLElement, schema: Schema, onUnmappedGrad
   const result = schema.node('bar_chart', { kind, targetValue, targetLabel, annotations: restoredAnnotations, axisMin, axisMax, axisInterval, categoryAxisTitle: chartTitle(one(area, 'catAx')),
     valueAxisTitle: chartTitle(one(area, 'valAx')) }, title ? [paragraph(title), table] : [table]);
   if (typeof chartLayout(result) === 'string') return;
-  if (gradient && !restoredAnnotations.some(item => item.kind === 'band')) {
-    onUnmappedGradient();
-  }
+  if (gradient && !mappedFill) onUnmappedGradient();
   return result;
 }
 

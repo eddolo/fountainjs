@@ -16,6 +16,7 @@
 - Reopen an installed offline Book Studio on static hosts that vary asset responses by the request’s Origin header.
 - Restore Book Studio’s manuscript tabs and active chapters after a reload, loading other drafts when their tabs are selected.
 - Keep EPUB and Word conversion notes with their source filenames in Book Studio’s local drafts and project files.
+- Draw visible horizontal-bar chart targets and reference lines inside Word plots and recover their numeric values on reimport.
 - Save supported title, author, language, and description changes in the original EPUB package while preserving its reading files.
 - Insert new paragraphs at uniquely matched locations when exporting an EPUB with its original layout.
 - Remove identifiable blank paragraphs when exporting an EPUB with its original layout, including when other paragraphs were inserted.

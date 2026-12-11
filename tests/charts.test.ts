@@ -732,7 +732,8 @@ it('keeps multiple reference lines and clipped bands apart from editable chart d
     expect(restored.child(0).textContent).toBe('Weekly orders');
     const cells = (table: typeof originalTable) => table.content.map(row => row.content.map(cell => cell.textContent));
     expect(cells(restored.child(1))).toEqual(cells(originalTable));
-    expect(output.report.issues.some(issue => issue.code === 'chart-annotation-projection')).toBe(kind === 'bar' || kind === 'pie');
+    expect(output.report.issues.some(issue => issue.code === 'chart-annotation-projection')).toBe(kind === 'pie');
+    expect(output.report.issues.some(issue => issue.code === 'chart-reference-plot-projection')).toBe(kind === 'bar');
     expect(output.report.issues.some(issue => issue.code === 'chart-shaded-range-projection')).toBe(kind !== 'pie');
     const xml = strFromU8(unzipSync(output.bytes)['word/charts/chart1.xml']!);
     if (kind === 'pie') expect(xml).not.toContain('<a:gradFill>');
@@ -742,6 +743,38 @@ it('keeps multiple reference lines and clipped bands apart from editable chart d
     }
     expect(xml.match(/<a:prstDash val="dash"\/>/g) ?? []).toHaveLength(kind === 'column' || kind === 'line' ? 3 : 0);
   }
+  editor.destroy();
+});
+
+it('draws bar targets and reference lines at the exported axis positions, with their data recoverable', () => {
+  const editor = createEditor({ schema: kit.schema });
+  insertBarChart(editor, 'Weekly orders', [['Monday', 12], ['Tuesday', -4], ['Wednesday', 8]]);
+  setChartValueRange(editor, -8, null);
+  setChartTarget(editor, 4, 'Goal');
+  const annotations: ChartAnnotation[] = [{ kind: 'line', value: -2, label: 'Floor' }, { kind: 'line', value: -20, label: 'Off scale' }];
+  setChartAnnotations(editor, annotations);
+  const output = exportDOCX(editor.state.doc);
+  const parts = unzipSync(output.bytes);
+  const file = 'word/charts/chart1.xml';
+  const xml = strFromU8(parts[file]!);
+  expect(xml).toContain('<c:max val="12"/><c:min val="-8"/>');
+  expect(xml).toContain('<a:gs pos="59750"><a:srgbClr val="983F19"/>');
+  expect(xml).toContain('<a:gs pos="29750"><a:srgbClr val="365D95"/>');
+  expect(xml).not.toContain('val="A13967"');
+  expect(xml).toContain('Off scale · -20');
+  expect(xml).not.toContain('<c:lineChart>');
+  const workbook = Object.entries(parts).find(([name]) => name.endsWith('.xlsx'))![1];
+  const sheet = strFromU8(unzipSync(workbook)['xl/worksheets/sheet1.xml']!);
+  expect(sheet).toContain('<c r="B2"><v>12</v></c>');
+  expect(sheet).not.toContain('r="C2"');
+  expect(output.report.issues).toContainEqual(expect.objectContaining({ code: 'chart-reference-plot-projection' }));
+  const read = () => importDOCX(zipSync(parts), editor.state.schema).document.content.find(node => node.type.name === 'bar_chart')!;
+  expect(read().attrs).toMatchObject({ targetValue: 4, targetLabel: 'Goal', annotations, axisMin: -8, axisMax: null });
+  const resaved = xml.replace(/<c:extLst>[\s\S]*?<\/c:extLst>/u, '');
+  parts[file] = strToU8(resaved);
+  expect(read().attrs).toMatchObject({ targetValue: 4, targetLabel: 'Goal', annotations, axisMin: -8, axisMax: null });
+  parts[file] = strToU8(resaved.replace('Goal · 4', 'Goal · 9'));
+  expect(read().attrs).toMatchObject({ targetValue: null, annotations: [], axisMax: 12 });
   editor.destroy();
 });
 

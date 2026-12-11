@@ -171,7 +171,7 @@ omitted source link. The workbook contains the values saved at export time. Keep
 Fountain JSON or HTML to refresh the chart later. Invalid chart data exports as a table
 with a conversion notice.
 
-Column and line charts with a target export an additional dashed line series. Its values are editable in the embedded workbook. Fountain recognizes its own target when the saved chart contains one constant value across all categories. Horizontal bar charts show the target in the Word title and the export report describes the difference. A pie chart retains the target for switching back. Third-party editors may discard Fountain's target metadata.
+Column and line charts with a target export an additional dashed line series. Its values are editable in the embedded workbook. Fountain recognizes its own target when the saved chart contains one constant value across all categories. In horizontal bar charts, visible targets and reference lines use narrow colored plot fills behind the bars. Their numeric labels remain in the title. The exported axis is fixed to align the marks, so editing the axis in Word requires repositioning the fills. Fountain restores the numeric references for editing. A pie chart retains the target for switching back.
 
 Additional value-axis reference lines use the same native series in column
 and line charts. Each line has a separate worksheet column. Fountain reopens
@@ -184,16 +184,16 @@ restores each automatic bound when reopening if its exported value is still
 present, and honors a bound edited in Word. The export report flags that
 changing the limits in Word requires adjusting the fill there.
 
-Horizontal reference lines are listed in the title. A pie chart keeps the
-annotations for switching back to a chart with axes. Fountain restores the
-annotations from chart metadata. For shaded charts, the export also keeps
+References outside a horizontal bar chart’s exported scale are listed in its
+title. A pie chart keeps annotations for switching back to a chart with axes.
+Fountain restores annotations from chart metadata. For charts with plot fills, the export also keeps
 a copy in standard DOCX custom document properties, tied to the drawing.
 This restores the editable ranges after a LibreOffice Writer 24.2 DOCX save,
 which keeps the visible fill and removes the chart's own metadata. Recovery
-requires the named drawing, same chart type, plot fill and matching range
-captions. A Writer edit to the plotted data comes back alongside the restored
-ranges. The accompanying Word table retains its own values. If both metadata
-copies are unavailable, import reports the missing range data.
+requires the named drawing, same chart type, plot fill and matching reference
+captions. A Writer edit to the plotted values comes back alongside the restored
+references. The accompanying Word table retains its own values. If both metadata
+copies are unavailable, import reports the missing plot-fill information.
 
 With the charts extension installed, Fountain reopens horizontal bars, vertical columns and
 lines with one or more named series on a shared category axis. Each series occupies its own

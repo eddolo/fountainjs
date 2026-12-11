@@ -7,6 +7,7 @@ const typesNS = 'http://schemas.openxmlformats.org/officeDocument/2006/docPropsV
 const propertyName = /^FountainChartV1_(\d{1,7})_(\d{1,2})_(\d{1,2})$/u;
 const drawingName = /^Fountain chart (\d{1,7})$/u;
 const formatId = '{D5CDD505-2E9C-101B-9397-08002B2CF9AE}';
+export const CHART_TARGET_EXTENSION = '{CE69F4BE-F8AD-4158-9ED4-6D3E0B80C163}';
 export const CHART_PROPS_PART = 'docProps/custom.xml';
 export const CHART_PROPS_REL = OFFICE_REL_NS + '/custom-properties';
 export const CHART_PROPS_TYPE = OFFICE_CONTENT_TYPE + 'custom-properties+xml';
