@@ -14,6 +14,7 @@
 - Add, update, and remove external web and email links in original-layout EPUB exports. Updating a whole link preserves its existing XHTML anchor and formatting.
 - Recover Book Studio’s Library when a local draft is unreadable and load the latest saved revision when reopening a closed manuscript.
 - Reopen an installed offline Book Studio on static hosts that vary asset responses by the request’s Origin header.
+- Restore Book Studio’s manuscript tabs and active chapters after a reload, loading other drafts when their tabs are selected.
 - Save supported title, author, language, and description changes in the original EPUB package while preserving its reading files.
 - Insert new paragraphs at uniquely matched locations when exporting an EPUB with its original layout.
 - Remove identifiable blank paragraphs when exporting an EPUB with its original layout, including when other paragraphs were inserted.

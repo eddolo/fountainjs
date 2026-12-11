@@ -1383,6 +1383,7 @@ test('recovers the local Library from an unreadable manuscript and opens the lat
       tx.onabort = () => reject(tx.error);
     });
     db.close();
+    sessionStorage.removeItem('book-studio-workspace');
     localStorage.setItem('book-studio-current', id);
     return id;
   });
@@ -1431,6 +1432,78 @@ test('recovers the local Library from an unreadable manuscript and opens the lat
     };
   }), damagedId);
   expect(stored).toBe(0);
+});
+
+test('restores manuscript tabs and their chapters on reload without loading inactive drafts', async ({ page }, info) => {
+  await page.addInitScript(() => {
+    const reads: string[] = [];
+    Object.defineProperty(window, 'bookStudioDraftReads', { value: reads });
+    const get = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (key) {
+      if (this.name === 'books' && typeof key === 'string') reads.push(key);
+      return get.call(this, key);
+    };
+  });
+  await page.goto('book-studio.html');
+  const title = page.getByLabel('Book title', { exact: true });
+  const chapter = page.getByRole('textbox', { name: 'Section title', exact: true });
+  const text = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const saved = () => expect(page.locator('.save-state')).toHaveText('Saved locally');
+  const currentId = () => page.evaluate(() => localStorage.getItem('book-studio-current')!);
+  await title.fill('Field manual');
+  await chapter.fill('Overview');
+  await text.fill('Record every reading.');
+  await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
+  await chapter.fill('Methods');
+  await text.fill('Calibrate the gauge before sampling.');
+  await saved();
+  const manualId = await currentId();
+
+  const libraryButton = page.getByRole('button', { name: 'Library', exact: true });
+  const library = page.getByRole('region', { name: 'Manuscript library' });
+  await libraryButton.click();
+  await library.getByRole('button', { name: 'New manuscript' }).click();
+  await title.fill('Appendix draft');
+  await text.fill('Include the field measurements here.');
+  await saved();
+  const appendixId = await currentId();
+
+  const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
+  const manualTab = tabs.getByRole('button', { name: 'Field manual', exact: true });
+  const appendixTab = tabs.getByRole('button', { name: 'Appendix draft', exact: true });
+  await manualTab.click();
+  await expect(manualTab).toHaveAttribute('aria-current', 'page');
+  await expect(chapter).toHaveValue('Methods');
+  // The last selection in a different browser tab should not replace this workspace's selection.
+  await page.evaluate(id => localStorage.setItem('book-studio-current', id), appendixId);
+  await page.reload();
+  await expect(tabs.getByRole('button')).toHaveText(['Field manual', 'Appendix draft']);
+  await expect(manualTab).toHaveAttribute('aria-current', 'page');
+  await expect(chapter).toHaveValue('Methods');
+  await expect(text).toHaveText('Calibrate the gauge before sampling.');
+  const draftReads = () => page.evaluate(() => (window as Window & { bookStudioDraftReads?: string[] }).bookStudioDraftReads!);
+  expect(await draftReads()).toContain(manualId);
+  expect(await draftReads()).not.toContain(appendixId);
+  if (info.project.name === 'chromium') await page.screenshot({ path: info.outputPath('restored-workspace.png') });
+
+  await appendixTab.click();
+  await expect(appendixTab).toHaveAttribute('aria-current', 'page');
+  await expect(text).toHaveText('Include the field measurements here.');
+  expect(await draftReads()).toContain(appendixId);
+  await page.reload();
+  await expect(appendixTab).toHaveAttribute('aria-current', 'page');
+  await page.getByRole('button', { name: 'Close tab', exact: true }).click();
+  await expect(tabs).toBeHidden();
+  await expect(title).toHaveValue('Field manual');
+  await expect(chapter).toHaveValue('Methods');
+  await expect(text).toHaveText('Calibrate the gauge before sampling.');
+
+  await page.reload();
+  await expect(title).toHaveValue('Field manual');
+  await expect(tabs).toBeHidden();
+  await libraryButton.click();
+  await library.getByRole('button', { name: /^Appendix draft/u }).click();
+  await expect(text).toHaveText('Include the field measurements here.');
 });
 
 test('carry the cover from authoring through project and EPUB reopening', async ({ page }, info) => {

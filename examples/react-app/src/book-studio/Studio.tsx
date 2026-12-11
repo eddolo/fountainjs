@@ -36,18 +36,35 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const BookPageLayout = lazy(() => import('./BookPageLayout').then(module => ({ default: module.BookPageLayout })));
 const OriginalEPUBPreview = lazy(() => import('./OriginalEPUBPreview').then(module => ({ default: module.OriginalEPUBPreview })));
 type SessionData = { db: IDBDatabase | null; draft: Draft; error?: string; notes?: string[] };
-type ManuscriptTab = { key: string; id: string; session: SessionData; title: string };
+type ManuscriptTab = { key: string; id: string; session?: SessionData; title: string };
+type RememberedWorkspace = { active: string; tabs: Pick<ManuscriptTab, 'id' | 'title'>[] };
 type SaveStatus = 'saving' | 'saved' | 'conflict' | 'failed';
 type WriterJump = { section: string } & ({ bookmark: string } | { footnote: string; referenceIndex?: number });
 type NoteTrail = { id: string; from: string; to: string; index: number };
 const manuscriptExtensions = new Set(manuscriptFiles.split(','));
 const isManuscript = (name: string) => manuscriptExtensions.has('.' + name.split('.').pop()?.toLowerCase());
 const fresh = (book = newBook()): Draft => ({ book, revision: 0, updated: Date.now() });
-async function resume(): Promise<SessionData> {
+const workspaceKey = 'book-studio-workspace';
+
+function rememberedWorkspace(): RememberedWorkspace | undefined {
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(workspaceKey) ?? 'null') as RememberedWorkspace | null;
+    if (!stored || typeof stored.active !== 'string' || !Array.isArray(stored.tabs)) return;
+    const tabs = new Map<string, { id: string; title: string }>();
+    for (const tab of stored.tabs) {
+      if (typeof tab?.id === 'string' && typeof tab.title === 'string') tabs.set(tab.id, { id: tab.id, title: tab.title });
+    }
+    return { active: stored.active, tabs: [...tabs.values()] };
+  } catch { /* Optional preference. */ }
+}
+
+async function resume(preferredId?: string): Promise<SessionData> {
   try {
     const db = await openLibrary();
-    let preferred: string | null = null;
-    try { preferred = localStorage.getItem('book-studio-current'); } catch { /* Optional preference. */ }
+    let preferred = preferredId;
+    if (!preferred) {
+      try { preferred = localStorage.getItem('book-studio-current') ?? undefined; } catch { /* Optional preference. */ }
+    }
     let skipped = false;
     const tryDraft = async (id: string) => {
       try {
@@ -58,7 +75,7 @@ async function resume(): Promise<SessionData> {
         return undefined;
       }
     };
-    let draft = preferred === null ? undefined : await tryDraft(preferred);
+    let draft = preferred === undefined ? undefined : await tryDraft(preferred);
     if (!draft) {
       for (const { id } of await listDrafts(db)) {
         if (id === preferred) continue;
@@ -83,6 +100,8 @@ export function Studio() {
   const activeTab = useRef<HTMLButtonElement>(null);
   const requestedTabFocus = useRef('');
   const importPicker = useRef<HTMLInputElement>(null);
+  const restoringTab = useRef<symbol | null>(null);
+  const [tabStatus, setTabStatus] = useState<{ title: string; error?: string }>();
   const intake = useRef<{ controller: AbortController; files: File[] } | null>(null);
   const [opening, setOpening] = useState<{ name: string; position: number; count: number }>();
   const [importErrors, setImportErrors] = useState<string[]>([]);
@@ -96,17 +115,49 @@ export function Studio() {
   }, []);
   const open = useCallback((session: SessionData, focusTab = false) => {
     const id = stage(session);
+    restoringTab.current = null;
+    setTabStatus(undefined);
     if (focusTab) requestedTabFocus.current = id;
     activate(id);
   }, [stage]);
-  const activateOpenManuscript = (id: string) => {
-    if (!tabs.some(tab => tab.id === id)) return false;
-    requestedTabFocus.current = id;
-    activate(id);
+  const activateOpenManuscript = (id: string, afterOpen?: () => void) => {
+    const tab = tabs.find(item => item.id === id);
+    if (!tab) return false;
+    const activateTab = () => {
+      restoringTab.current = null;
+      setTabStatus(undefined);
+      requestedTabFocus.current = id;
+      activate(id);
+      afterOpen?.();
+    };
+    if (tab.session) {
+      activateTab();
+      return true;
+    }
+    const db = activeManuscript?.session?.db;
+    if (!db) return false;
+    const request = Symbol();
+    restoringTab.current = request;
+    setTabStatus({ title: tab.title });
+    void readDraft(db, id).then(draft => {
+      if (restoringTab.current !== request) return;
+      if (!draft) throw Error('This draft was not saved locally.');
+      setTabs(items => items.map(item => item.key === tab.key
+        ? { ...item, title: draft.book.title, session: { db, draft } }
+        : item));
+      activateTab();
+    }).catch(error => {
+      if (restoringTab.current !== request) return;
+      restoringTab.current = null;
+      setTabs(items => items.filter(item => item.key !== tab.key));
+      setTabStatus({ title: tab.title, error: errorText(error) });
+    });
     return true;
   };
   const openFiles = async (files: File[]) => {
-    if (!activeManuscript || !files.length) return;
+    if (!activeManuscript?.session || !files.length) return;
+    restoringTab.current = null;
+    setTabStatus(undefined);
     if (intake.current && !intake.current.controller.signal.aborted) {
       const pending = intake.current.files;
       pending.push(...files);
@@ -162,11 +213,27 @@ export function Studio() {
     activeTab.current?.focus();
   }, [active]);
   useEffect(() => {
-    void resume().then(open);
-  }, [open]);
+    const workspace = rememberedWorkspace();
+    void resume(workspace?.active).then(session => {
+      const { id, title } = session.draft.book;
+      const remembered = session.db ? (workspace?.tabs ?? []) : [];
+      const tabs: ManuscriptTab[] = remembered
+        .filter(tab => tab.id !== workspace?.active || tab.id === id)
+        .map(tab => ({ ...tab, key: crypto.randomUUID(), ...(tab.id === id && { title, session }) }));
+      if (!tabs.some(tab => tab.id === id)) tabs.unshift({ key: crypto.randomUUID(), id, title, session });
+      setTabs(tabs);
+      activate(id);
+    });
+  }, []);
   useEffect(() => {
     if (active) try { localStorage.setItem('book-studio-current', active); } catch { /* Optional preference. */ }
   }, [active]);
+  useEffect(() => {
+    if (!active || !tabs.length) return;
+    try {
+      sessionStorage.setItem(workspaceKey, JSON.stringify({ active, tabs: tabs.map(({ id, title }) => ({ id, title })) }));
+    } catch { /* Optional preference. */ }
+  }, [active, tabs]);
   const updateTab = useCallback((previousId: string, { id, title }: Book) => {
     setTabs(current => current.map(tab => tab.id === previousId ? { ...tab, id, title } : tab));
     if (id !== previousId) activate(current => current === previousId ? id : current);
@@ -213,16 +280,20 @@ export function Studio() {
     {tabs.length > 1 && <nav className="manuscript-tabs" aria-label="Open manuscripts">
       {tabs.map(({ key, id, title }) => <button key={key} ref={id === active ? activeTab : undefined}
         aria-current={id === active ? 'page' : undefined}
-        onClick={() => activate(id)}>{title || 'Untitled manuscript'}</button>)}
+        onClick={() => activateOpenManuscript(id)}>{title || 'Untitled manuscript'}</button>)}
     </nav>}
+    {tabStatus && <div role="status" className="notice">
+      {tabStatus.error ? 'Could not reopen “' + tabStatus.title + '”. ' + tabStatus.error : 'Opening “' + tabStatus.title + '”…'}
+      {tabStatus.error && <button aria-label="Dismiss reopening message" onClick={() => setTabStatus(undefined)}>×</button>}
+    </div>}
     {!tabs.length && <p>Opening your manuscript…</p>}
     <div ref={outlet} />
-    {tabs.map(({ key, id, session }, i) => <ManuscriptPane key={key} active={id === active} outlet={outlet}>
+    {tabs.map(({ key, id, session }, i) => session && <ManuscriptPane key={key} active={id === active} outlet={outlet}>
       <Workspace session={session} open={open} updateTab={updateTab} importFeedback={importFeedback}
         activateOpenManuscript={activateOpenManuscript}
         chooseFiles={() => importPicker.current?.click()} dropFiles={openFiles} close={tabs.length > 1 ? () => {
-        activate(tabs[i > 0 ? i - 1 : 1].id);
-        setTabs(current => current.filter(tab => tab.key !== key));
+        activateOpenManuscript(tabs[i > 0 ? i - 1 : 1].id,
+          () => setTabs(current => current.filter(tab => tab.key !== key)));
       } : undefined} />
     </ManuscriptPane>)}
   </div>;
