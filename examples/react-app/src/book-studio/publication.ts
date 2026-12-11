@@ -1,8 +1,8 @@
 import { HTMLExporter, Schema, composeExtensions } from 'fountainjs-editor';
-import type { NodeJSON } from 'fountainjs-editor';
+import type { NodeJSON, ParagraphLayout } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { bookContents } from './book-contents';
-import { bookExtensions, inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
+import { bookExtensions, bookMarginMm, bookPaper, inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
 
 const textBlock = (type: string, text: string): NodeJSON => ({
   type,
@@ -31,6 +31,15 @@ function parts(book: Book): Array<Pick<BookSection, 'title' | 'language' | 'dire
   ];
 }
 
+function anchorFirstParagraph(node: NodeJSON | undefined, anchor: NodeJSON): NodeJSON | undefined {
+  if (!node) return;
+  if (node.type === 'paragraph' || node.type === 'heading') return { ...node, content: [anchor, ...(node.content ?? [])] };
+  if (!node.content?.length) return;
+  const [first, ...rest] = node.content;
+  const anchored = anchorFirstParagraph(first, anchor);
+  if (anchored) return { ...node, content: [anchored, ...rest] };
+}
+
 function wordContents(book: Book, chapters: ReturnType<typeof parts>) {
   const authored = bookContents(book);
   const used = new Set<string>();
@@ -44,11 +53,15 @@ function wordContents(book: Book, chapters: ReturnType<typeof parts>) {
     let id = 'book-section-' + sectionNumber++;
     while (used.has(id)) id = 'book-section-' + sectionNumber++;
     used.add(id);
-    const first = chapter.content[0];
+    const start = chapter.content.findIndex(node => node.type !== 'page_break');
+    const position = start < 0 ? chapter.content.length : start;
     const anchor: NodeJSON = { type: 'html_anchor', attrs: { id } };
-    chapter.content = first && (first.type === 'heading' || first.type === 'paragraph')
-      ? [{ ...first, content: [anchor, ...(first.content ?? [])] }, ...chapter.content.slice(1)]
-      : [{ type: 'paragraph', content: [anchor] }, ...chapter.content];
+    const anchored = anchorFirstParagraph(chapter.content[position], anchor);
+    chapter.content = [
+      ...chapter.content.slice(0, position),
+      anchored ?? { type: 'paragraph', content: [anchor] },
+      ...chapter.content.slice(position + Number(!!anchored)),
+    ];
     return id;
   });
   const entry = (label: string, target: string | undefined, depth: number): NodeJSON => ({
@@ -73,27 +86,70 @@ function wordContents(book: Book, chapters: ReturnType<typeof parts>) {
   return { title: 'Contents', content: [textBlock('heading', authored?.title ?? 'Contents'), ...entries] };
 }
 
-export function bookPrintFlow(book: Book) {
-  const [title, ...chapters] = parts(book);
+function pagedParts(book: Book, outline = parts(book)) {
+  const [title, ...chapters] = outline;
   const contents = wordContents(book, chapters);
   const image = separateCover(book);
-  const cover = image ? [{
+  const cover = image ? {
     title: 'Cover', content: [{ type: 'image_super', attrs: { src: image, alt: book.title + ' cover' } }],
-  }] : [];
-  const sections: ReturnType<typeof parts> = [...cover, title, contents, ...chapters];
+  } : undefined;
+  const sections: ReturnType<typeof parts> = [...(cover ? [cover] : []), title, contents, ...chapters];
+  return { title, cover, sections };
+}
+
+function needsPageBreak(previous: NodeJSON | undefined, next: NodeJSON | undefined) {
+  return previous && next && previous.type !== 'page_break' && next.type !== 'page_break'
+    && !(next.attrs?.layout as ParagraphLayout | undefined)?.pageBreakBefore;
+}
+
+export function bookPrintFlow(book: Book) {
+  const { title, cover, sections } = pagedParts(book);
   const flow: { node: NodeJSON; kind?: 'cover' | 'title'; section?: string; lang?: string; dir?: BookSection['direction'] }[] = [];
-  for (const [index, section] of sections.entries()) {
+  for (const section of sections) {
     const first = section.content[0];
-    if (index && flow.at(-1)?.node.type !== 'page_break' && first?.type !== 'page_break') {
+    if (needsPageBreak(flow.at(-1)?.node, first)) {
       flow.push({ node: { type: 'page_break' } });
     }
     const firstContent = section.content.find(node => node.type !== 'page_break');
     for (const node of section.content) flow.push({
-      node, kind: section === title ? 'title' : section === cover[0] ? 'cover' : undefined,
+      node, kind: section === title ? 'title' : section === cover ? 'cover' : undefined,
       section: node === firstContent ? section.id : undefined, lang: section.language, dir: section.direction,
     });
   }
   return { document: schema.nodeFromJSON({ type: 'doc', content: flow.map(item => item.node) }), flow };
+}
+
+function wordDocument(book: Book, outline: ReturnType<typeof parts>) {
+  const { title, sections } = pagedParts(book, outline);
+  const originalTitle = originalTitlePage(book);
+  const content: NodeJSON[] = [];
+  for (const section of sections) {
+    const [first, ...rest] = section.content;
+    if (!first) continue;
+    const breakBefore = needsPageBreak(content.at(-1), first);
+    const headingFont = first.type === 'heading' && (!originalTitle || section !== title);
+    if ((first.type === 'paragraph' || first.type === 'heading') && (breakBefore || headingFont)) {
+      content.push({ ...first, attrs: { ...first.attrs, layout: {
+        unit: 'pt',
+        ...(headingFont && { fontFamily: 'Georgia', fontSize: 26 }),
+        ...(first.attrs?.layout as ParagraphLayout | undefined),
+        ...(breakBefore && { pageBreakBefore: true }),
+      } } });
+    } else {
+      if (breakBefore) content.push({ type: 'page_break' });
+      content.push(first);
+    }
+    content.push(...rest);
+  }
+  // The preview measures millimetres. Word stores whole twips, so convert once
+  // to the nearest representable page geometry before handing it to the adapter.
+  const wordPoints = (mm: number) => Math.round(mm * 1_440 / 25.4) / 20;
+  const paper = bookPaper[book.printSize ?? 'a4'];
+  const margin = wordPoints(bookMarginMm);
+  return schema.nodeFromJSON({ type: 'doc', attrs: { pageSettings: {
+    unit: 'pt', width: wordPoints(paper.width), height: wordPoints(paper.height), orientation: 'portrait',
+    marginTop: margin, marginRight: margin, marginBottom: margin, marginLeft: margin,
+  } }, content });
 }
 
 export function validatePublication(book: Book) {
@@ -111,7 +167,7 @@ const escape = (s: string) =>
   s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 
 const previewStyles = `
-  @page { size: auto; margin: 22mm; }
+  @page { size: auto; margin: ${bookMarginMm}mm; }
   * { box-sizing: border-box; }
   body { max-width: 42em; margin: 0 auto; padding: 8%; font: 17px/1.7 Georgia, serif; color: #202822; overflow-wrap: anywhere; }
   header, section, nav { padding: 2em 0; border-bottom: 1px solid #ddd; }
@@ -236,43 +292,10 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
   const generatedTitleCount = original ? 0 : 1;
   if (kind === 'docx') {
     const { exportDOCX } = await import('fountainjs-editor/docx');
-    const chapters = sections.slice(1);
-    const contents = wordContents(book, chapters);
-    const cover = separateCover(book, original);
-    const wordParts = [
-      ...(cover ? [{ title: 'Cover', content: [
-        { type: 'image_super', attrs: { src: cover, alt: book.title + ' cover' } },
-      ] as NodeJSON[] }] : []),
-      sections[0],
-      contents,
-      ...chapters,
-    ];
-    const doc = schema.nodeFromJSON({
-      type: 'doc',
-      content: wordParts.flatMap((s, index) =>
-        s.content.map((node, position) =>
-          position === 0
-            ? {
-                ...node,
-                attrs: {
-                  ...node.attrs,
-                  layout: {
-                    unit: 'pt',
-                    ...(node.type === 'heading' && (!original || s !== sections[0]) ? { fontFamily: 'Georgia', fontSize: 26 } : {}),
-                    ...(node.attrs?.layout as object),
-                    pageBreakBefore: index > 0,
-                  },
-                },
-              }
-            : node
-        )
-      ),
-    });
-    const result = exportDOCX(doc, {
+    const result = exportDOCX(wordDocument(book, sections), {
       title: book.title,
       creator: book.author,
       description: book.description,
-      page: 'a4',
     });
     return {
       blob: new Blob([Uint8Array.from(result.bytes)], {

@@ -13,6 +13,8 @@ If a linked illustration fails to load, the page preview shows its alternative t
 
 Select a chapter in the table of contents inside **Page layout** to jump to that chapter's first page.
 
+**Export Word document** uses the paper size selected in **Page layout** and the same 22 mm margins. Chapter starts and manual page breaks carry over. Word and LibreOffice paginate the editable content using their own font metrics.
+
 Place the cursor in a paragraph or heading, or select several, then choose **Paragraph spacing** in the writing toolbar. Set space before and after in points. For line height, use **Normal**, a multiplier such as `1.5`, or a fixed height such as `18 pt`. Blank fields keep the current values. One undo reverses the whole operation.
 
 The EPUB includes a linked contents page after the title page. It also identifies that contents page and the first chapter after front matter for readers that support navigation landmarks. Moving a chapter changes its place in the contents and, when applicable, the start-of-text destination. Kindle sets its own opening location during conversion. See [Amazon's navigation guidelines](https://kdp.amazon.com/en_US/help/topic/GY3AD8C6C6GAG42N).

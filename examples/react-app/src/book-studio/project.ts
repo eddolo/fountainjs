@@ -39,6 +39,7 @@ export const bookPaper = {
   '6x9': { label: '6 × 9 in', width: 152.4, height: 228.6 },
 } as const;
 export type BookPaper = keyof typeof bookPaper;
+export const bookMarginMm = 22;
 
 export interface Book {
   format: 'fountain-book';

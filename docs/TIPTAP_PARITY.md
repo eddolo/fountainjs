@@ -1031,6 +1031,9 @@ and fixed layout remain open. [EPUB](EPUB.md).
 Book Studio retries linked print illustrations and keeps chapter navigation
 inside the page preview. Chromium PDF checks cover A5 and Letter page counts,
 the last chapter, embedded images, and destinations for contents links.
+Editable Word export carries the selected paper size and preview margins.
+LibreOffice rendered the A5 test book on four pages, including the manual chapter
+break and table-first chapter, with contents links to both destinations.
 [Book Studio](BOOK_STUDIO.md).
 Local ODT import and export preserve
 supported body content, basic paper geometry, running page templates, embedded

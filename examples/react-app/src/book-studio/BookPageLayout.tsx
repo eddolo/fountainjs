@@ -5,7 +5,7 @@ import { layoutDOMPages } from 'fountainjs-editor/pages/dom';
 import { renderDOMPagePreview } from 'fountainjs-editor/pages/preview';
 import editorStyles from 'fountainjs-editor/styles.css?inline';
 import { bookPrintFlow } from './publication';
-import { bookPaper, schema, type Book, type BookPaper } from './project';
+import { bookMarginMm, bookPaper, schema, type Book, type BookPaper } from './project';
 
 const unitsPerMillimetre = 96 / 25.4;
 const previewDocument = `<!doctype html><html><head><meta charset="utf-8">
@@ -180,7 +180,7 @@ export function BookPageLayout({ book, activeSection, changeSize, live = false }
     if (!owner || !source || !target || !iframe) return;
     const controller = new AbortController();
     const { signal } = controller;
-    const geometry = createPageGeometry({ size: bookPaper[layoutBook.printSize ?? 'a4'], margins: 22, unitsPerMillimetre });
+    const geometry = createPageGeometry({ size: bookPaper[layoutBook.printSize ?? 'a4'], margins: bookMarginMm, unitsPerMillimetre });
     const width = geometry.size.width - geometry.margins.left - geometry.margins.right;
     owner.documentElement.lang = layoutBook.language;
     owner.body.style.setProperty('--book-image-height', `${geometry.bodyHeight - 44}px`);

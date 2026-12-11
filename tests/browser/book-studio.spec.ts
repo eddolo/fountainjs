@@ -5,7 +5,7 @@ import { Schema, StarterKit } from 'fountainjs-editor';
 import { importDOCX } from 'fountainjs-editor/docx';
 import { importEPUB, readEPUBContents } from 'fountainjs-editor/epub';
 import { createLabContext } from '../../examples/react-app/src/conversion-lab';
-import type { Book } from '../../examples/react-app/src/book-studio/project';
+import { schema as bookStudioSchema, type Book } from '../../examples/react-app/src/book-studio/project';
 import { chartAlt, firstChapter, imagePath, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, secondChapter } from '../fixtures/epub-fixture';
 
 for (const width of [1280, 390]) {
@@ -1164,6 +1164,59 @@ test('page layout previews full sheets and prints the same illustration, cover a
   }
 });
 
+test('exports the selected A5 paper and chapter boundaries in Word', async ({ page }, info) => {
+  const paragraph = (text: string, type = 'paragraph'): NonNullable<Book['sections'][number]['body']['content']>[number] => ({
+    type, ...(type === 'heading' && { attrs: { level: 1 } }), content: [{ type: 'text', text }],
+  });
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'word-page-layout', title: 'Harbour field guide', author: 'Survey team',
+    language: 'en', description: '',
+    sections: [
+      { id: 'field-notes', kind: 'chapter', title: 'Field notes', omitTitle: true, body: { type: 'doc', content: [
+        { type: 'page_break' }, paragraph('Field notes', 'heading'), paragraph('Take one reading at each tide marker.'),
+      ] } },
+      { id: 'observations', kind: 'chapter', title: 'Observation table', omitTitle: true, body: { type: 'doc', content: [
+        { type: 'table', content: [{ type: 'table_row', content: [
+          { type: 'table_header', content: [paragraph('Station')] }, { type: 'table_header', content: [paragraph('Reading')] },
+        ] }, { type: 'table_row', content: [
+          { type: 'table_cell', content: [paragraph('East harbour')] }, { type: 'table_cell', content: [paragraph('2.4 metres')] },
+        ] }] }, paragraph('End of the observations.'),
+      ] } },
+    ],
+  };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'harbour.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  await page.getByLabel('Paper size').selectOption('a5');
+  await expect(page.getByRole('status').filter({ hasText: '4 pages · A5' })).toBeVisible();
+  const sheets = page.frameLocator('iframe[title="Manuscript page layout"]').locator('[data-fountain-page]');
+  await expect(sheets.nth(2)).toContainText('Take one reading at each tide marker.');
+  await expect(sheets.nth(3)).toContainText('End of the observations.');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export Word document', exact: true }).click();
+  const review = page.getByRole('status').filter({ hasText: 'Review these export changes' });
+  await expect(review).toContainText('100% page-text-width DOCX preference');
+  await review.getByRole('button', { name: 'Download with these changes', exact: true }).click();
+  const path = info.outputPath('harbour-field-guide-a5.docx');
+  await (await download).saveAs(path);
+  const { document } = importDOCX(await readFile(path), bookStudioSchema);
+  expect(document.attrs.pageSettings).toMatchObject({ width: 419.55, height: 595.3, marginTop: 62.35, marginRight: 62.35, marginBottom: 62.35, marginLeft: 62.35 });
+  const chapter = document.content.findIndex(node => node.type.name === 'heading' && node.textContent === 'Field notes');
+  const table = document.content.findIndex(node => node.type.name === 'table');
+  expect(document.child(chapter - 1).type.name).toBe('page_break');
+  expect(document.child(chapter - 2).textContent).toBe('Observation table');
+  expect(document.child(table - 1).type.name).toBe('page_break');
+  expect(document.child(table - 2).textContent).toBe('Take one reading at each tide marker.');
+  const contentsLink = document.content.find(node => node.type.name === 'paragraph' && node.textContent === 'Observation table');
+  const target = contentsLink?.child(0).marks.find(mark => mark.type.name === 'link')?.attrs.href;
+  expect(target).toMatch(/^#/u);
+  const cell = document.child(table).child(0).child(0).child(0);
+  expect(cell.child(0).attrs.id).toBe(String(target).slice(1));
+});
+
 test('navigate a long manuscript without scrolling past its editor', async ({ page }, info) => {
   const book: Book = {
     format: 'fountain-book', version: 1, id: 'coastal-survey', title: 'Coastal survey',
@@ -1200,7 +1253,7 @@ test('navigate a long manuscript without scrolling past its editor', async ({ pa
 
 test('split Word chapters at Heading 1 and publish the original heading once', async ({ page }, info) => {
   const report = 'tests/fixtures/native-docx/cooling-report.docx';
-  const original = importDOCX(await readFile(report), new Schema(StarterKit.schema)).document.toJSON();
+  const original = importDOCX(await readFile(report), bookStudioSchema).document.toJSON();
   await page.goto('book-studio.html');
   await page.getByLabel('Author', { exact: true }).fill('Field editor');
   await page.getByLabel('Word chapter file').setInputFiles(report);
@@ -1270,7 +1323,7 @@ test('split Word chapters at Heading 1 and publish the original heading once', a
   if (await confirm.isVisible()) await confirm.click();
   const wordPath = info.outputPath('split.docx');
   await (await wordDownload).saveAs(wordPath);
-  const reopened = importDOCX(await readFile(wordPath), new Schema(StarterKit.schema)).document;
+  const reopened = importDOCX(await readFile(wordPath), bookStudioSchema).document;
   const editedHeadings = reopened.content.filter(
     (node) => node.type.name === 'heading' && node.textContent === 'Experimental setup revisited'
   );

@@ -17,6 +17,7 @@
 - Set before and after spacing and line height for selected paragraphs in Book Studio, with undo and original-layout EPUB export for identifiable paragraphs.
 - Retry linked illustrations that failed to load in Book Studio’s print preview.
 - Keep the printed table of contents links inside the Book Studio page preview.
+- Use Book Studio’s selected paper size and print margins in Word exports, and preserve chapter starts when the manuscript already has a page break or opens with a table.
 - Preserve supported EPUB stylesheet formatting, place recognized illustrated title pages and their cover artwork before the contents, and keep the exact original EPUB in Book Studio projects.
 - Serve schema-validated FountainJS draft snapshots through the local HTTP reference and preserve drafts when a newer revision is already saved.
 - Queue review notification events atomically in the SQLite comments reference and deliver signed webhooks with restart-safe retries.
