@@ -5,7 +5,7 @@ import { layoutDOMPages } from 'fountainjs-editor/pages/dom';
 import { renderDOMPagePreview } from 'fountainjs-editor/pages/preview';
 import editorStyles from 'fountainjs-editor/styles.css?inline';
 import { bookPrintFlow } from './publication';
-import { bookMarginMm, bookPaper, schema, type Book, type BookPaper } from './project';
+import { bookPaper, bookPrintSetup, originalWordPaperLabel, schema, type Book, type BookPaper } from './project';
 
 const unitsPerMillimetre = 96 / 25.4;
 const previewDocument = `<!doctype html><html><head><meta charset="utf-8">
@@ -126,7 +126,7 @@ function applyImportedParagraphFont(element: HTMLElement, node: NodeJSON) {
 }
 
 export function BookPageLayout({ book, activeSection, changeSize, live = false }: {
-  book: Book; activeSection: string; changeSize: (size: BookPaper) => void; live?: boolean;
+  book: Book; activeSection: string; changeSize: (size?: BookPaper) => void; live?: boolean;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const printButton = useRef<HTMLButtonElement>(null);
@@ -142,7 +142,7 @@ export function BookPageLayout({ book, activeSection, changeSize, live = false }
     book: Book; owner: Document; attempt: number; pages: number; notice: string; canPrint: boolean; missingImages: number;
   }>();
   const layoutBook = live ? settledBook : book;
-  const size = book.printSize ?? 'a4';
+  const size = book.printSize ?? (book.wordPaper ? 'word' : 'a4');
   const shown = result?.owner === owner ? result : undefined;
   const current = shown?.book === book && shown.attempt === attempt ? shown : undefined;
   const canRetry = shown?.book === book && shown.missingImages > 0;
@@ -180,7 +180,8 @@ export function BookPageLayout({ book, activeSection, changeSize, live = false }
     if (!owner || !source || !target || !iframe) return;
     const controller = new AbortController();
     const { signal } = controller;
-    const geometry = createPageGeometry({ size: bookPaper[layoutBook.printSize ?? 'a4'], margins: bookMarginMm, unitsPerMillimetre });
+    const { size, margins } = bookPrintSetup(layoutBook);
+    const geometry = createPageGeometry({ size, margins, unitsPerMillimetre });
     const width = geometry.size.width - geometry.margins.left - geometry.margins.right;
     owner.documentElement.lang = layoutBook.language;
     owner.body.style.setProperty('--book-image-height', `${geometry.bodyHeight - 44}px`);
@@ -263,7 +264,8 @@ export function BookPageLayout({ book, activeSection, changeSize, live = false }
 
   return <>
     <div className="print-layout-controls">
-      <label>Paper size <select value={size} onChange={event => changeSize(event.target.value as BookPaper)}>
+      <label>Paper size <select value={size} onChange={event => changeSize(event.target.value === 'word' ? undefined : event.target.value as BookPaper)}>
+        {book.wordPaper && <option value="word">{originalWordPaperLabel}</option>}
         {(Object.keys(bookPaper) as BookPaper[]).map(key => <option key={key} value={key}>{bookPaper[key].label}</option>)}
       </select></label>
       <label>Zoom <select value={zoom} onChange={event => setZoom(event.target.value)}>
@@ -277,7 +279,7 @@ export function BookPageLayout({ book, activeSection, changeSize, live = false }
       }}>Retry missing images</button>}
     </div>
     <p className="preview-note" role="status" ref={status} tabIndex={-1}>{current
-      ? [current.pages ? `${current.pages} ${current.pages === 1 ? 'page' : 'pages'} · ${bookPaper[size].label}` : '', current.notice].filter(Boolean).join('. ')
+      ? [current.pages ? `${current.pages} ${current.pages === 1 ? 'page' : 'pages'} · ${bookPrintSetup(book).label}` : '', current.notice].filter(Boolean).join('. ')
       : canRetry ? 'Retrying missing images…' : shown?.pages ? 'Updating pages…' : 'Laying out pages…'}</p>
     <iframe ref={frame} className="preview" title="Manuscript page layout" sandbox="allow-same-origin allow-modals"
       srcDoc={previewDocument} onLoad={event => setOwner(event.currentTarget.contentDocument ?? undefined)} />

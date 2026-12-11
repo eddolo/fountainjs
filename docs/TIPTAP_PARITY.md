@@ -1034,6 +1034,8 @@ the last chapter, embedded images, and destinations for contents links.
 Editable Word export carries the selected paper size and preview margins.
 LibreOffice rendered the A5 test book on four pages, including the manual chapter
 break and table-first chapter, with contents links to both destinations.
+Supported single-section Word files retain their original paper size, orientation,
+and margins through Book Studio's page preview, saved projects, and Word export.
 [Book Studio](BOOK_STUDIO.md).
 Local ODT import and export preserve
 supported body content, basic paper geometry, running page templates, embedded

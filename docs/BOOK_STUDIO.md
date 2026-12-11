@@ -13,7 +13,7 @@ If a linked illustration fails to load, the page preview shows its alternative t
 
 Select a chapter in the table of contents inside **Page layout** to jump to that chapter's first page.
 
-**Export Word document** uses the paper size selected in **Page layout** and the same 22 mm margins. Chapter starts and manual page breaks carry over. Word and LibreOffice paginate the editable content using their own font metrics.
+**Export Word document** uses the paper setup selected in **Page layout**. Standard sizes use 22 mm margins. When you open a Word file as its own manuscript, **Original Word paper** keeps the source dimensions, orientation, and margins if the file has one section with explicit nonnegative margins and no gutter. Choose a standard size at any time and switch back to **Original Word paper** to restore the source setup. The choice and the original setup travel with the saved `.fbook`. Chapter starts and manual page breaks carry over. Word and LibreOffice paginate the editable content using their own font metrics.
 
 Place the cursor in a paragraph or heading, or select several, then choose **Paragraph spacing** in the writing toolbar. Set space before and after in points. For line height, use **Normal**, a multiplier such as `1.5`, or a fixed height such as `18 pt`. Blank fields keep the current values. One undo reverses the whole operation.
 

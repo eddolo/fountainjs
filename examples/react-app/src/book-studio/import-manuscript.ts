@@ -1,5 +1,5 @@
 import { composeExtensions, MarkdownImporter, Schema, type Node, type NodeJSON } from 'fountainjs-editor';
-import { bookExtensions, isBookCover, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, retainOriginalEPUB, schema, section, type Book } from './project';
+import { bookExtensions, isBookCover, isSectionDirection, isSectionLanguage, isWordPaperSettings, maxEPUBBytes, newBook, retainOriginalEPUB, schema, section, type Book } from './project';
 import { openProjectFile } from './project-file';
 import { readChapter } from './WordChapterImport';
 import { addReadingLandmarks } from './publication';
@@ -179,6 +179,9 @@ export async function importManuscript(file: File, signal: AbortSignal): Promise
     const result = await readChapter(file);
     book.sections = result.byHeading.length ? result.byHeading : [result.chapter];
     notes = result.changes;
+    const paper = result.chapter.body.attrs?.pageSettings;
+    if (isWordPaperSettings(paper)) book.wordPaper = paper;
+    else if (paper) notes.push('Studio uses its standard A4 setup because this Word file has incomplete or unsupported page dimensions or margins.');
   } else if (extension === 'md' || extension === 'markdown' || extension === 'txt') {
     const text = await file.text();
     book.sections[0].body = extension === 'txt'

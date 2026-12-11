@@ -1,4 +1,4 @@
-import { composeExtensions, HTMLAnchorExtension, Schema, StarterKit, type NodeJSON } from 'fountainjs-editor';
+import { composeExtensions, HTMLAnchorExtension, isDocumentPageSettings, Schema, StarterKit, type DocumentPageSettings, type NodeJSON } from 'fountainjs-editor';
 import { PagesExtension } from 'fountainjs-editor/pages';
 import type { EPUBContents } from 'fountainjs-editor/epub';
 
@@ -40,6 +40,14 @@ export const bookPaper = {
 } as const;
 export type BookPaper = keyof typeof bookPaper;
 export const bookMarginMm = 22;
+const wordGeometryFields = ['width', 'height', 'marginTop', 'marginRight', 'marginBottom', 'marginLeft'] as const;
+type WordPaperSettings = DocumentPageSettings & Required<Pick<DocumentPageSettings, typeof wordGeometryFields[number]>>;
+
+export function isWordPaperSettings(value: unknown): value is WordPaperSettings {
+  if (!isDocumentPageSettings(value) || value.gutter || !wordGeometryFields.every(key => value[key] !== undefined && value[key] >= 0)) return false;
+  const { width, height, marginTop, marginRight, marginBottom, marginLeft } = value as WordPaperSettings;
+  return width <= 1_584 && height <= 1_584 && width > marginLeft + marginRight && height > marginTop + marginBottom;
+}
 
 export interface Book {
   format: 'fountain-book';
@@ -51,10 +59,31 @@ export interface Book {
   language: string;
   description: string;
   printSize?: BookPaper;
+  wordPaper?: WordPaperSettings;
   coverImage?: string;
   originalEPUB?: { name: string; base64: string };
   contents?: EPUBContents;
   sections: BookSection[];
+}
+
+export const originalWordPaperLabel = 'Original Word paper';
+
+export function bookPrintSetup(book: Book) {
+  if (!book.printSize && book.wordPaper) {
+    const source = book.wordPaper;
+    const mm = (points: number) => points * 25.4 / 72;
+    return { label: originalWordPaperLabel, word: source,
+      size: { width: mm(source.width), height: mm(source.height) },
+      margins: { top: mm(source.marginTop), right: mm(source.marginRight), bottom: mm(source.marginBottom), left: mm(source.marginLeft) },
+    };
+  }
+  const size = bookPaper[book.printSize ?? 'a4'];
+  // Word stores whole twips. Round only the editable export's page setup.
+  const points = (mm: number) => Math.round(mm * 1_440 / 25.4) / 20;
+  const margin = points(bookMarginMm);
+  const word: WordPaperSettings = { unit: 'pt', width: points(size.width), height: points(size.height), orientation: 'portrait',
+    marginTop: margin, marginRight: margin, marginBottom: margin, marginLeft: margin };
+  return { label: size.label, size, margins: bookMarginMm, word };
 }
 export const maxEPUBBytes = 8 * 1024 * 1024;
 
@@ -151,6 +180,7 @@ export function readBook(input: unknown): Book {
   const ids = new Set<string>();
   if (book.coverImage !== undefined && !isBookCover(book.coverImage)) throw Error('Invalid embedded book cover.');
   if (book.printSize !== undefined && !Object.hasOwn(bookPaper, book.printSize)) throw Error('Invalid paper size.');
+  if (book.wordPaper !== undefined && !isWordPaperSettings(book.wordPaper)) throw Error('Invalid original Word paper setup.');
   if (book.originalEPUB !== undefined && !isOriginalEPUB(book.originalEPUB)) throw Error('Invalid retained EPUB file.');
   if (book.contents !== undefined && !validContents(book.contents)) throw Error('Invalid imported book contents.');
   if (book.publicationId !== undefined && typeof book.publicationId !== 'string')

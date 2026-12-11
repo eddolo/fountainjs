@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { Schema, StarterKit } from 'fountainjs-editor';
-import { importDOCX } from 'fountainjs-editor/docx';
+import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { importEPUB, readEPUBContents } from 'fountainjs-editor/epub';
 import { createLabContext } from '../../examples/react-app/src/conversion-lab';
 import { schema as bookStudioSchema, type Book } from '../../examples/react-app/src/book-studio/project';
@@ -1162,6 +1162,59 @@ test('page layout previews full sheets and prints the same illustration, cover a
   } finally {
     await print.close();
   }
+});
+
+test('keeps imported landscape Word paper and margins through preview, project and Word export', async ({ page }, info) => {
+  const pageSettings = {
+    unit: 'pt', width: 720, height: 504, orientation: 'landscape', marginTop: 36, marginRight: 54,
+    marginBottom: 48, marginLeft: 72, headerDistance: 24, footerDistance: 27, gutter: 0,
+  };
+  const source = bookStudioSchema.nodeFromJSON({ type: 'doc', attrs: { pageSettings }, content: [
+    { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'Harbour readings' }] },
+    { type: 'paragraph', content: [{ type: 'text', text: 'Readings were taken along the east harbour.' }] },
+  ] });
+  await page.goto('book-studio.html');
+  const picker = page.getByLabel('Open book project file');
+  await picker.setInputFiles({ name: 'Landscape survey.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    buffer: Buffer.from(exportDOCX(source).bytes) });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('Landscape survey');
+  await page.getByLabel('Author', { exact: true }).fill('Survey team');
+  const checkPaper = async () => {
+    await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: /pages · Original Word paper/u })).toBeVisible();
+    const sheet = page.frameLocator('iframe[title="Manuscript page layout"]').locator('[data-fountain-page]').first();
+    const measures = await sheet.evaluate(element => {
+      const style = getComputedStyle(element);
+      return [style.width, style.height, style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft].map(parseFloat);
+    });
+    for (const [index, expected] of [960, 672, 48, 72, 64, 96].entries()) {
+      expect(Math.abs(measures[index] - expected)).toBeLessThan(0.1);
+    }
+  };
+  await checkPaper();
+  const size = page.getByRole('combobox', { name: 'Paper size', exact: true });
+  await size.selectOption('a5');
+  await expect(page.getByRole('status').filter({ hasText: /pages · A5/u })).toBeVisible();
+  await size.selectOption('word');
+  await expect(page.getByRole('status').filter({ hasText: /pages · Original Word paper/u })).toBeVisible();
+
+  const saved = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save project file', exact: true }).click();
+  const draft = info.outputPath('landscape-survey.fbook');
+  await (await saved).saveAs(draft);
+  expect(JSON.parse(await readFile(draft, 'utf8')).wordPaper).toEqual(pageSettings);
+  await picker.setInputFiles(draft);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Landscape survey', exact: true })).toHaveCount(2);
+  await checkPaper();
+
+  const exported = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export Word document', exact: true }).click();
+  const word = info.outputPath('landscape-survey-reopened.docx');
+  await (await exported).saveAs(word);
+  const { document } = importDOCX(await readFile(word), bookStudioSchema);
+  expect(document.attrs.pageSettings).toEqual(pageSettings);
+  expect(document.textContent).toContain('Readings were taken along the east harbour.');
 });
 
 test('exports the selected A5 paper and chapter boundaries in Word', async ({ page }, info) => {

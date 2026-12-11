@@ -2,7 +2,7 @@ import { HTMLExporter, Schema, composeExtensions } from 'fountainjs-editor';
 import type { NodeJSON, ParagraphLayout } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { bookContents } from './book-contents';
-import { bookExtensions, bookMarginMm, bookPaper, inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
+import { bookExtensions, bookMarginMm, bookPrintSetup, inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
 
 const textBlock = (type: string, text: string): NodeJSON => ({
   type,
@@ -141,15 +141,7 @@ function wordDocument(book: Book, outline: ReturnType<typeof parts>) {
     }
     content.push(...rest);
   }
-  // The preview measures millimetres. Word stores whole twips, so convert once
-  // to the nearest representable page geometry before handing it to the adapter.
-  const wordPoints = (mm: number) => Math.round(mm * 1_440 / 25.4) / 20;
-  const paper = bookPaper[book.printSize ?? 'a4'];
-  const margin = wordPoints(bookMarginMm);
-  return schema.nodeFromJSON({ type: 'doc', attrs: { pageSettings: {
-    unit: 'pt', width: wordPoints(paper.width), height: wordPoints(paper.height), orientation: 'portrait',
-    marginTop: margin, marginRight: margin, marginBottom: margin, marginLeft: margin,
-  } }, content });
+  return schema.nodeFromJSON({ type: 'doc', attrs: { pageSettings: bookPrintSetup(book).word }, content });
 }
 
 export function validatePublication(book: Book) {
