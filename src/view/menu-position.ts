@@ -114,6 +114,7 @@ export interface EditorMenuPlacementOptions {
   readonly gap?: number;
   readonly viewportWidth?: number;
   readonly viewportHeight?: number;
+  readonly dir?: 'ltr' | 'rtl';
 }
 
 export interface EditorMenuPlacement {
@@ -144,7 +145,7 @@ export function placeEditorMenu(
     : reference.bottom + gap;
   const naturalLeft = kind === 'bubble'
     ? reference.left + reference.width / 2 - menu.width / 2
-    : reference.left;
+    : options.dir === 'rtl' ? reference.right - menu.width : reference.left;
   return Object.freeze({
     left: Math.max(edge, Math.min(viewportWidth - menu.width - edge, naturalLeft)),
     top: Math.max(edge, Math.min(viewportHeight - menu.height - edge, naturalTop)),

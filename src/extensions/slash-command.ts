@@ -230,8 +230,8 @@ function replaceEmptyBlock(
 }
 
 /** Default commands are ordinary registry entries and can be omitted or replaced. */
-export function defaultSlashCommandItems(): readonly SlashCommandItem[] {
-  return Object.freeze([
+export function defaultSlashCommandItems(translate?: (source: string) => string | undefined): readonly SlashCommandItem[] {
+  const items: readonly SlashCommandItem[] = [
     textBlockItem('paragraph', 'Text', '¶', 'paragraph'),
     textBlockItem('heading-1', 'Heading 1', 'H1', 'heading', { level: 1 }),
     textBlockItem('heading-2', 'Heading 2', 'H2', 'heading', { level: 2 }),
@@ -295,7 +295,18 @@ export function defaultSlashCommandItems(): readonly SlashCommandItem[] {
         };
       }),
     }),
-  ] satisfies SlashCommandItem[]);
+  ] satisfies SlashCommandItem[];
+  if (!translate) return Object.freeze(items);
+  return Object.freeze(items.map(item => {
+    const label = translate(item.label) || item.label;
+    const description = item.description && (translate(item.description) || item.description);
+    const group = item.group && (translate(item.group) || item.group);
+    const aliases = [...(item.aliases ?? [])];
+    if (label !== item.label) aliases.push(item.label);
+    if (item.description && description !== item.description) aliases.push(item.description);
+    if (item.group && group !== item.group) aliases.push(item.group);
+    return Object.freeze({ ...item, label, description, group, aliases: Object.freeze(aliases) });
+  }));
 }
 
 function executeSlashCommand(editor: Editor, item: SlashCommandItem, match: SuggestionMatch): boolean {

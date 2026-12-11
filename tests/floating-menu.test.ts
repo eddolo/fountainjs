@@ -97,6 +97,12 @@ describe('menu geometry', () => {
       'floating',
       { viewportWidth: 300, viewportHeight: 220 },
     )).toEqual({ left: 132, top: 102, side: 'top' });
+    expect(placeEditorMenu(
+      block.getBoundingClientRect(),
+      { width: 160, height: 60 },
+      'floating',
+      { viewportWidth: 300, viewportHeight: 220, dir: 'rtl' },
+    )).toEqual({ left: 120, top: 102, side: 'top' });
     editor.destroy();
   });
 });

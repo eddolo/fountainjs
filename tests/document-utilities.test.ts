@@ -388,6 +388,17 @@ describe('headless slash command registry', () => {
     editor.destroy();
   });
 
+  it('finds localized built-ins with either the translated or original search terms', () => {
+    const localized = defaultSlashCommandItems(source => source === 'Heading 2' ? 'כותרת 2' : undefined);
+    const expected = [{ id: 'heading-2', label: 'כותרת 2', group: 'Text' }];
+    expect(filterSlashCommandItems(localized, 'כותרת 2')).toMatchObject(expected);
+    expect(filterSlashCommandItems(localized, 'heading 2')).toMatchObject(expected);
+    expect(filterSlashCommandItems(localized, 'ul').map(item => item.id)).toEqual(
+      filterSlashCommandItems(defaultSlashCommandItems(), 'ul').map(item => item.id),
+    );
+    expect(defaultSlashCommandItems().find(item => item.id === 'heading-2')?.label).toBe('Heading 2');
+  });
+
   it('aborts stale async sources and rolls back a command that refuses to run', async () => {
     const requests: Array<{
       query: string;

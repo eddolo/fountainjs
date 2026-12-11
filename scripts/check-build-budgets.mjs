@@ -147,8 +147,9 @@ const limits = Object.freeze({
   'dist/emoji-data.js': 340 * kibibyte,
   'dist/emoji-data.cjs': 280 * kibibyte,
   // Opt-in translation data has its own cap. Package checks enforce bundle isolation.
-  'dist/locales/he.js': 15 * kibibyte,
-  'dist/locales/he.cjs': 15 * kibibyte,
+  // Hebrew suggestion and slash labels measure 16,423 ESM and 16,488 CommonJS bytes.
+  'dist/locales/he.js': 16.125 * kibibyte,
+  'dist/locales/he.cjs': 16.125 * kibibyte,
   // Version confirmation labels and explanations measure 8,479 / 8,544 bytes.
   'dist/locales/he/review.js': 8.3125 * kibibyte,
   'dist/locales/he/review.cjs': 8.375 * kibibyte,
@@ -738,7 +739,8 @@ const limits = Object.freeze({
   // Themed paragraph and cell shading brings aggregate ESM to 2,013,096 bytes.
   // In-place virtual window updates bring aggregate ESM to 2,013,360 bytes.
   // Shared composition snapshots bring aggregate ESM to 2,013,668 bytes.
-  'all ESM runtime code': 1966.5 * kibibyte,
+  // Suggestion localization and translated slash search bring aggregate ESM to 2,014,268 bytes.
+  'all ESM runtime code': 1967.25 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -967,7 +969,8 @@ const limits = Object.freeze({
   // Themed paragraph and cell shading brings aggregate CommonJS to 1,767,136 bytes.
   // In-place virtual window updates bring aggregate CommonJS to 1,767,348 bytes.
   // Shared composition snapshots bring aggregate CommonJS to 1,767,589 bytes.
-  'all CommonJS runtime code': 1726.25 * kibibyte,
+  // Suggestion localization and translated slash search bring aggregate CommonJS to 1,768,064 bytes.
+  'all CommonJS runtime code': 1726.75 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

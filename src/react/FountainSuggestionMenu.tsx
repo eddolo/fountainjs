@@ -5,12 +5,16 @@ import type {
   SuggestionSnapshot,
 } from '../extensions/suggestion';
 import { placeEditorMenu } from '../view/menu-position';
+import { formatMessages, type FountainTranslate } from './messages';
 
 export interface FountainSuggestionMenuProps<Item extends SuggestionItemBase> {
   controller: SuggestionController<Item>;
   label?: string;
   className?: string;
   emptyMessage?: string;
+  lang?: string;
+  dir?: 'ltr' | 'rtl';
+  translate?: FountainTranslate;
   /** Editor DOM used to position the menu next to the decorated query. */
   anchorElement?: HTMLElement | null;
   groupBy?: (item: Item) => string | undefined;
@@ -29,8 +33,10 @@ function anchorStyle(element: HTMLElement | null | undefined, menu: HTMLElement 
   const query = element?.querySelector<HTMLElement>('[data-fountain-suggestion-query]');
   if (!query || !menu) return undefined;
   const viewport = query.ownerDocument.documentElement;
+  const rtl = viewport.ownerDocument.defaultView?.getComputedStyle(menu).direction === 'rtl';
   const { left, top } = placeEditorMenu(query.getBoundingClientRect(), menu.getBoundingClientRect(), 'floating', {
     gap: 7, viewportWidth: viewport.clientWidth, viewportHeight: viewport.clientHeight,
+    dir: rtl ? 'rtl' : 'ltr',
   });
   return { position: 'fixed', left, top };
 }
@@ -49,9 +55,12 @@ function revealActiveOption(menu: HTMLElement | null): void {
 /** Accessible, framework-specific rendering for the headless suggestion controller. */
 export function FountainSuggestionMenu<Item extends SuggestionItemBase>({
   controller,
-  label = 'Suggestions',
+  label,
   className,
-  emptyMessage = 'No matching suggestions.',
+  emptyMessage,
+  lang,
+  dir,
+  translate,
   anchorElement,
   groupBy,
   renderItem,
@@ -62,12 +71,14 @@ export function FountainSuggestionMenu<Item extends SuggestionItemBase>({
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const listboxId = `fountain-suggestions-${useId().replace(/:/g, '')}`;
   const hasOptions = snapshot.items.length > 0;
+  const t = formatMessages(translate);
+  const name = label ?? t('Suggestions');
 
   useLayoutEffect(() => {
     if (!snapshot.open) return;
     setStyle(anchorStyle(anchorElement, menu.current));
     revealActiveOption(menu.current);
-  }, [anchorElement, snapshot]);
+  }, [anchorElement, snapshot, name, emptyMessage, lang, dir, translate]);
 
   useEffect(() => {
     const viewport = anchorElement?.ownerDocument.defaultView;
@@ -140,7 +151,7 @@ export function FountainSuggestionMenu<Item extends SuggestionItemBase>({
     }}
     onClick={() => controller.accept(index)}
   >
-    {renderItem?.(item, snapshot) ?? item.label}
+    {renderItem?.(item, snapshot) ?? <bdi>{item.label}</bdi>}
   </button>;
   return (
     <section
@@ -148,17 +159,19 @@ export function FountainSuggestionMenu<Item extends SuggestionItemBase>({
       onPointerLeave={() => { pointer.current = null; }}
       className={['fountain-suggestion-menu', className].filter(Boolean).join(' ')}
       data-status={snapshot.status}
-      aria-label={label}
+      aria-label={name}
+      lang={lang}
+      dir={dir}
       style={style}
     >
       <header>
-        <strong>{label}</strong>
-        {hasOptions && <><kbd>↑↓</kbd><kbd>Enter</kbd></>}<kbd>Esc</kbd>
+        <strong>{name}</strong>
+        {hasOptions && <><kbd>↑↓</kbd><kbd lang="en">Enter</kbd></>}<kbd lang="en">Esc</kbd>
       </header>
       {(snapshot.status === 'loading' || snapshot.status === 'ready' && !hasOptions) &&
-        <p role="status">{snapshot.status === 'loading' ? 'Loading suggestions…' : emptyMessage}</p>}
+        <p role="status">{snapshot.status === 'loading' ? t('Loading suggestions…') : emptyMessage ?? t('No matching suggestions.')}</p>}
       {snapshot.status === 'error' && <p role="alert">{snapshot.error}</p>}
-      {hasOptions && <div id={listboxId} role="listbox" aria-label={label}>
+      {hasOptions && <div id={listboxId} role="listbox" aria-label={name}>
         {groups.map((group, groupIndex) => groupBy ? <div
           role="group"
           aria-labelledby={group.label ? `${listboxId}-group-${groupIndex}` : undefined}

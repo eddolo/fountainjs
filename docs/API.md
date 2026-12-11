@@ -769,8 +769,9 @@ React hosts can pass the headless controller to `FountainSuggestionMenu` and
 the counting service to `FountainCharacterCount`. The suggestion component
 positions against the decorated query, keeps editor focus, exposes listbox and
 option semantics, and links the contenteditable through `aria-controls`,
-`aria-expanded`, `aria-haspopup`, `aria-autocomplete`, and
-`aria-activedescendant`. See [DOCUMENT_UTILITIES.md](DOCUMENT_UTILITIES.md) for
+`aria-autocomplete` and `aria-activedescendant`. The optional `lang`, `dir`
+and `translate` props configure the popup independently of the document.
+See [DOCUMENT_UTILITIES.md](DOCUMENT_UTILITIES.md) for
 the complete options, lifecycle, format, and accessibility contracts.
 
 ### Slash commands

@@ -137,6 +137,39 @@ When options are available, it links the contenteditable to its listbox with `ar
 `aria-autocomplete`, and `aria-activedescendant`. Groups use
 labelled `role="group"` containers; items use `role="option"`.
 
+## Translate the menu
+
+Pass `lang`, `dir` and `translate` to the React menu for its title,
+loading and empty states. An RTL popup aligns its right edge to the query
+when there is room. The document retains its own language and direction.
+Product command sources supply their own labels, descriptions and groups.
+
+To use localized built-ins, register `defaultSlashCommandItems(translate)`
+and set `includeDefaultItems: false` when creating the extension. The
+translated labels, descriptions and groups participate in search. The
+original English terms and aliases remain searchable.
+
+```tsx
+import { hebrewToolbar } from 'fountainjs-editor/locales/he'
+import {
+  createSlashCommandExtension, defaultSlashCommandItems, type SlashCommandService,
+} from 'fountainjs-editor/document-utilities'
+
+const slash = createSlashCommandExtension({
+  includeDefaultItems: false,
+  items: defaultSlashCommandItems(hebrewToolbar.translate),
+})
+
+// Compose the editor with slash, then pass its service and anchor.
+const service = kit.services.slashCommands as SlashCommandService
+<FountainSlashCommandMenu editor={editor} service={service}
+  anchorElement={editorRef.current?.view?.dom} {...hebrewToolbar} />
+```
+
+For a live locale switch, register a source that returns the current
+catalog and call `service.getController(editor).invalidate()` after changing
+it. The developer guide demonstrates both languages on the same editor.
+
 ## Lifecycle and boundaries
 
 The registry owns registrations, not application data or authorization. A

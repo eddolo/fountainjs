@@ -45,6 +45,49 @@ test('switches the toolbar language without replacing the document or its histor
   await expect(editor).toHaveText(original);
 });
 
+test('finds and runs Hebrew slash commands in the English document', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('./developers.html#localized-toolbar');
+  const example = page.locator('#localized-toolbar');
+  const editor = example.getByRole('textbox', { name: 'Localization example document' });
+  const language = example.getByRole('combobox', { name: 'Editor controls language' });
+  const original = 'Review the launch plan before confirming the launch date.';
+  await expect(editor).toHaveText(original);
+  const mounted = await editor.elementHandle();
+  await language.selectOption('he');
+  await editor.click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('/אין התאמה');
+  const label = 'הוספת בלוק או הפעלת פקודה';
+  const menu = example.getByRole('region', { name: label });
+  await expect(menu.getByRole('status')).toHaveText('לא נמצאו הצעות מתאימות.');
+  await expect(editor).toBeFocused();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  await page.keyboard.insertText('/כותרת 2');
+  const listbox = menu.getByRole('listbox', { name: label });
+  const option = listbox.getByRole('option', { name: /^כותרת 2/ });
+  await expect(listbox).toHaveCSS('direction', 'rtl');
+  await expect(menu).toHaveAttribute('lang', 'he');
+  await expect(option).toHaveAttribute('aria-selected', 'true');
+  const active = await option.getAttribute('id');
+  expect(active).toBeTruthy();
+  await expect(editor).toHaveAttribute('aria-activedescendant', active!);
+  await expect(menu).toBeInViewport({ ratio: 0.95 });
+  await menu.screenshot({ path: info.outputPath('hebrew-slash-command.png') });
+  await page.keyboard.press('Enter');
+  await expect(editor.getByRole('heading', { level: 2 })).toHaveCount(1);
+  await expect(menu).toHaveCount(0);
+  await expect(editor).not.toHaveAttribute('aria-activedescendant');
+  await expect(editor).toHaveAttribute('lang', 'en');
+  await expect(editor).toHaveCSS('direction', 'ltr');
+  expect(await editor.evaluate((element, before) => element === before, mounted)).toBe(true);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(editor.locator('p').last()).toHaveText('/כותרת 2');
+  await expect(editor.locator('p').first()).toHaveText(original);
+});
+
 test('uses packaged Hebrew table and clipboard controls on a narrow viewport', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('./developers.html#localized-toolbar');

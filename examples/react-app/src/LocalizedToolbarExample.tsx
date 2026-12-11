@@ -1,8 +1,9 @@
 import { ClipboardHistoryExtension, StarterKit, composeExtensions } from 'fountainjs-editor';
 import { InMemoryCommentsStore, createCommentsExtension } from 'fountainjs-editor/comments';
+import { createSlashCommandExtension, defaultSlashCommandItems, SlashCommandRegistry, type SlashCommandService } from 'fountainjs-editor/document-utilities';
 import { hebrewToolbar } from 'fountainjs-editor/locales/he';
 import { hebrewReview } from 'fountainjs-editor/locales/he/review';
-import { FountainComposer, useFountain, type FountainEditorHandle } from 'fountainjs-editor/react';
+import { FountainComposer, FountainSlashCommandMenu, useFountain, type FountainEditorHandle } from 'fountainjs-editor/react';
 import { FountainComments } from 'fountainjs-editor/react/comments';
 import { FountainTrackedChanges } from 'fountainjs-editor/react/tracked-changes';
 import { FountainVersions } from 'fountainjs-editor/react/versions';
@@ -17,13 +18,19 @@ const reviewer = { id: 'ada', name: 'Ada' };
 
 export function LocalizedToolbarExample() {
   const composer = useRef<FountainEditorHandle>(null);
+  const language = useRef('en');
   const [lang, setLang] = useState('en');
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [versions, setVersions] = useState<VersionController | null>(null);
   const [kit] = useState(() => {
     const store = new InMemoryCommentsStore();
+    const registry = new SlashCommandRegistry();
+    const englishItems = defaultSlashCommandItems(), hebrewItems = defaultSlashCommandItems(hebrewToolbar.translate);
+    registry.register('localized-defaults', () => language.current === 'he' ? hebrewItems : englishItems);
     return composeExtensions([
       ...StarterKit.extensions,
       ClipboardHistoryExtension,
+      createSlashCommandExtension({ registry, includeDefaultItems: false }),
       createCommentsExtension({ user: reviewer, adapter: () => store.createAdapter() }),
       createTrackedChangesExtension({ user: reviewer, enabled: false }),
     ]);
@@ -35,7 +42,10 @@ export function LocalizedToolbarExample() {
       { type: 'paragraph', content: [{ type: 'text', text: 'Review the launch plan before confirming the launch date.' }] },
     ] },
   });
+  const slash = kit.services.slashCommands as SlashCommandService;
+  const toolbarLocale = lang === 'he' ? hebrewToolbar : { lang: 'en', dir: 'ltr' as const };
   const reviewLocale = lang === 'he' ? hebrewReview : { lang: 'en', dir: 'ltr' as const };
+  useEffect(() => { setAnchor(composer.current?.view?.dom ?? null); }, [editor]);
   useEffect(() => {
     const controller = new VersionController({
       editor, provider: new InMemoryVersionProvider(), documentId: 'localized-example', user: reviewer,
@@ -49,13 +59,18 @@ export function LocalizedToolbarExample() {
   }, [editor, lang]);
   return (
     <>
-      <label>Editor controls language <select value={lang} onChange={event => setLang(event.currentTarget.value)}>
+      <label>Editor controls language <select value={lang} onChange={event => {
+        language.current = event.currentTarget.value;
+        setLang(language.current);
+        slash.getController(editor).invalidate();
+      }}>
         <option value="en" lang="en">English</option>
         <option value="he" lang="he">עברית</option>
       </select></label>
       <FountainComposer ref={composer} editor={editor} ariaLabel="Localization example document"
         attributes={documentAttributes}
-        toolbarProps={lang === 'he' ? hebrewToolbar : { lang: 'en', dir: 'ltr' }} />
+        toolbarProps={toolbarLocale} />
+      <FountainSlashCommandMenu editor={editor} service={slash} anchorElement={anchor} {...toolbarLocale} />
       <details id="localized-review" className="localized-panel-demo">
         <summary>Review this document</summary>
         <div className="localized-review-panels">

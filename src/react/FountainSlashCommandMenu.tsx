@@ -4,15 +4,13 @@ import type {
   SlashCommandService,
 } from '../extensions/slash-command';
 import type { Editor } from '../core';
-import { FountainSuggestionMenu } from './FountainSuggestionMenu';
+import { FountainSuggestionMenu, type FountainSuggestionMenuProps } from './FountainSuggestionMenu';
+import { formatMessages } from './messages';
 
-export interface FountainSlashCommandMenuProps {
+export interface FountainSlashCommandMenuProps extends Pick<FountainSuggestionMenuProps<SlashCommandItem>,
+  'anchorElement' | 'label' | 'className' | 'emptyMessage' | 'lang' | 'dir' | 'translate'> {
   editor: Editor;
   service: SlashCommandService;
-  anchorElement?: HTMLElement | null;
-  label?: string;
-  className?: string;
-  emptyMessage?: string;
   renderItem?: (item: SlashCommandItem) => ReactNode;
 }
 
@@ -20,21 +18,19 @@ export interface FountainSlashCommandMenuProps {
 export function FountainSlashCommandMenu({
   editor,
   service,
-  anchorElement,
-  label = 'Insert a block or run a command',
+  label,
   className,
-  emptyMessage,
   renderItem,
+  ...menu
 }: FountainSlashCommandMenuProps) {
   return <FountainSuggestionMenu<SlashCommandItem>
+    {...menu}
     controller={service.getController(editor)}
-    anchorElement={anchorElement}
-    label={label}
+    label={label ?? formatMessages(menu.translate)('Insert a block or run a command')}
     className={['fountain-slash-command-menu', className].filter(Boolean).join(' ')}
-    emptyMessage={emptyMessage}
     groupBy={(item) => item.group}
     renderItem={(item) => renderItem?.(item) ?? <>
-      <span className="fountain-slash-command-menu__icon" aria-hidden="true">{item.icon ?? '↳'}</span>
+      <span className="fountain-slash-command-menu__icon" aria-hidden="true" dir="ltr">{item.icon ?? '↳'}</span>
       <span className="fountain-slash-command-menu__copy">
         <strong>{item.label}</strong>
         {item.description && <small>{item.description}</small>}
