@@ -679,13 +679,13 @@ function Developers() {
             <div className="dev-starters">
               <article id="starter-plain-dom">
                 <h3>Plain JavaScript</h3>
-                <p>Run <code>npm run dev</code> to mount an editor with <code>EditorView</code>. Insert a callout, undo it, and inspect the document JSON.</p>
+                <p>Run <code>npm run dev</code> to mount an editor with <code>EditorView</code>. Insert a custom callout, then download and reopen the document.</p>
                 <StarterDownload kind="plain-dom" label="Download plain DOM starter" />
                 <a href="./demos/plain-dom-notes.html">Explore the plain DOM demo →</a>
               </article>
               <article id="starter-react">
                 <h3>React</h3>
-                <p>Run <code>npm run dev</code> to try <code>useFountain</code> and <code>FountainComposer</code>. Edit with the supplied toolbar and read each change as JSON.</p>
+                <p>Run <code>npm run dev</code> to try <code>useFountain</code> and <code>FountainComposer</code>. Format text with the toolbar, then download and reopen the document.</p>
                 <StarterDownload kind="react" label="Download React starter" />
                 <a href="./demos/react-article.html">Explore the React demo →</a>
               </article>

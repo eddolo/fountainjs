@@ -4,8 +4,8 @@ Download a project from the developer guide, or copy its directory from
 this repository. Each is a standalone npm project that uses the published
 FountainJS beta.
 
-- [Plain DOM](plain-dom) uses `EditorView` and defines a custom callout.
-- [React](react) uses `useFountain` and the supplied editor and toolbar.
+- [Plain DOM](plain-dom) uses `EditorView` and saves and reopens a custom callout.
+- [React](react) uses the supplied toolbar and saves and reopens formatted text.
 - [Vue](vue) binds rich-text release review notes with `v-model`.
 - [Svelte](svelte) submits rich-text handoff notes through native `FormData` and
   reopens the saved document in the browser.
@@ -53,7 +53,13 @@ website ZIPs and ran each browser starter, including saving and reopening
 the Vue, Svelte, and Angular forms and completing a template as a respondent.
 The separate Node.js run converted Markdown and HTML without browser globals.
 
+The plain DOM and React file workflows also passed in Chromium, Firefox, and
+WebKit. They reopened a downloaded document after reload, kept the previous
+draft available through Undo, and rejected a newer document version without
+changing the current draft. The plain DOM check also held a file read while
+typing and verified that the arriving file could not overwrite the new edit.
+
 With the pinned beta.9 archive, the plain DOM and React production builds
-emit main JavaScript chunks of about 555 kB and 802 kB before compression.
+emit main JavaScript chunks of about 562 kB and 809 kB before compression.
 Both trigger Vite's chunk-size warning. The React starter includes the full
 toolbar.

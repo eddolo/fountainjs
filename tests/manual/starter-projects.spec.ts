@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 
 const errors = new WeakMap<Page, string[]>();
 test.beforeEach(({ page }) => {
@@ -19,6 +20,42 @@ async function openStarter(page: Page, port: number) {
   const editor = page.getByRole('textbox', { name: 'Starter editor', exact: true });
   await expect(editor).toBeEditable();
   return { editor, loadMs: Math.round(performance.now() - started) };
+}
+
+async function downloadAndReopen(page: Page, editor: Locator, info: TestInfo, saved: Locator, text: string) {
+  const document = JSON.parse(await page.locator('details pre').innerText());
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download document', exact: true }).click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toBe('fountain-document.json');
+  const path = info.outputPath(download.suggestedFilename());
+  await download.saveAs(path);
+  const envelope = JSON.parse(await readFile(path, 'utf8'));
+  expect(envelope).toEqual({ format: 'fountainjs', version: 1, document });
+
+  await page.reload();
+  const opening = page.getByLabel('Open document');
+  const status = page.locator('#file-status');
+  const paragraph = editor.locator('p').first();
+  await paragraph.click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Unsaved draft.');
+  await expect(paragraph).toContainText('Unsaved draft.');
+  const draft = await paragraph.innerText();
+  await opening.setInputFiles(path);
+  await expect(status).toHaveText('Opened fountain-document.json.');
+  await expect(saved).toHaveText(text);
+  await expect(editor).not.toContainText('Unsaved draft.');
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(paragraph).toHaveText(draft);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(saved).toHaveText(text);
+  await opening.setInputFiles({ name: 'future.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ ...envelope, version: 999 })) });
+  await expect(status).toContainText('Could not open the document.');
+  await expect(saved).toHaveText(text);
+  return envelope;
 }
 
 test('uses a custom block in the installed plain DOM starter', async ({ page }, info) => {
@@ -43,6 +80,28 @@ test('uses a custom block in the installed plain DOM starter', async ({ page }, 
   const json = page.locator('details pre');
   await expect(json).toContainText('Write your callout here. Evidence.');
   expect(JSON.parse(await json.innerText()).content[1]).toMatchObject({ type: 'callout' });
+  const envelope = await downloadAndReopen(page, editor, info, callout, 'Write your callout here. Evidence.');
+  // Hold just the file read so a real edit can arrive before a valid load.
+  await page.evaluate(() => {
+    const read = File.prototype.text;
+    File.prototype.text = async function () {
+      if (this.name === 'slow.json') {
+        await new Promise(resolve => document.addEventListener('finish-test-read', resolve, { once: true }));
+      }
+      return read.call(this);
+    };
+  });
+  await page.getByLabel('Open document').setInputFiles({ name: 'slow.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)) });
+  await expect(page.locator('#file-status')).toHaveText('Opening slow.json…');
+  const paragraph = editor.locator('p').first();
+  await paragraph.click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Kept my latest edit.');
+  await page.evaluate(() => document.dispatchEvent(new Event('finish-test-read')));
+  await expect(page.locator('#file-status')).toContainText('The editor changed while reading the file.');
+  await expect(paragraph).toContainText('Kept my latest edit.');
+  await expect(callout).toHaveText('Write your callout here. Evidence.');
   await info.attach('local-run-times', { body: JSON.stringify({ loadMs, insertMs }), contentType: 'application/json' });
   await page.screenshot({ path: info.outputPath('plain-dom-starter.png'), fullPage: true });
 });
@@ -65,6 +124,7 @@ test('edits and formats a document in the installed React starter', async ({ pag
   expect(JSON.parse(await json.innerText()).content[0].content).toEqual(expect.arrayContaining([
     expect.objectContaining({ text: 'Review', marks: [expect.objectContaining({ type: 'strong' })] }),
   ]));
+  await downloadAndReopen(page, editor, info, editor.locator('strong'), 'Review');
   await info.attach('local-run-times', { body: JSON.stringify({ loadMs }), contentType: 'application/json' });
   await page.screenshot({ path: info.outputPath('react-starter.png'), fullPage: true });
 });

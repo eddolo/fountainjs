@@ -31,6 +31,9 @@ Version 0.5.0-beta.9 was published from `fe4a99701655`.
 The developer-guide starters now pin that release. All seven install from the
 integrity-checked npm archive. Chromium verifies every download and browser
 starter, and the separate Node.js workflow verifies headless conversion.
+The plain JavaScript and React starters now reopen their versioned downloads
+with the custom callout or formatting intact. Chromium, Firefox, and WebKit
+verify reload, undo, redo, and rejection of an unsupported document version.
 [Starter verification](../examples/starters/README.md).
 [Local typing](https://github.com/eddolo/fountainjs/pull/27) and
 [remote update processing](https://github.com/eddolo/fountainjs/pull/28) have
