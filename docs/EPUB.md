@@ -33,7 +33,18 @@ Export uses native MathML when a semantic expression is available. Pass `resolve
 
 Footnotes from `PagesExtension` export as EPUB footnotes with a return link for each reference, including references in another chapter. On reimport with the extension enabled, the generated links stay out of the editable note. [Kindle footnote guidelines](https://kdp.amazon.com/en_US/help/topic/GH4DRT75GWWAGBTU)
 
-The importer also recognizes EPUB 3 numbered references to footnote asides or sections in the same reading file. Multiple references can share one editable note. Fountain numbers the notes by first reference and keeps the original markers in the source file. Cross-file references and custom symbols in external EPUBs keep their readable text and resolvable book links when the schema supports them.
+The importer recognizes numbered EPUB 3 references to footnote asides or
+sections in the same file or another linear reading file. References in
+multiple chapters can share one editable note. Fountain preserves the note
+in its source chapter and numbers it by first reference. On export, the note
+gets a return link for each reference. Custom symbols and ambiguous destinations
+use the existing link fallback. [EPUB note and reference semantics](https://www.w3.org/TR/epub-ssv-11/#references).
+
+In Book Studio, choose a marker to edit its note, then use **Back to reference**
+to return to the marker you followed. The writing, preview, and export views
+number notes in manuscript order. The whole-note removal command is available
+for notes contained in one chapter, where one undo action restores the note
+and its references.
 
 The export generates filenames and a new reading layout. Imported NCX contents become EPUB 3 links. The original NCX file, supplementary NCX lists, contents styling, landmarks, page lists, stylesheets, and fixed pagination stay with the source file. Fountain JSON retains the editable chapter blocks and authored contents data. The lab's Word and Markdown exports preserve the chapter content in reading order and report the loss of chapter boundaries.
 

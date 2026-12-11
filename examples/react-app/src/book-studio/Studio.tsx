@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo
 import { createPortal } from 'react-dom';
 import { createEditor, nodeRangeAtPath, selectionAtPosition, type Editor } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
+import { selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import type { FountainEditorHandle } from 'fountainjs-editor/react';
 import { bookContents } from './book-contents';
 import { DraftConflict, DraftWriter, drafts, openLibrary, type Draft } from './library';
@@ -23,8 +24,9 @@ import {
   type CustomBookPaper,
 } from './project';
 import { previewHTML, publication } from './publication';
+import { chapterFootnotes, publicationFootnoteLabels } from './publication-footnotes';
 import { WordChapterImport } from './WordChapterImport';
-import { BookWritingSurface } from './BookWritingSurface';
+import { BookWritingSurface, selectBookFootnoteReference } from './BookWritingSurface';
 import { OfflineAccess } from './OfflineAccess';
 import { ColumnDivider, restoreColumnWidths } from './ColumnDivider';
 import { BookCover } from './BookCover';
@@ -37,6 +39,8 @@ const OriginalEPUBPreview = lazy(() => import('./OriginalEPUBPreview').then(modu
 type SessionData = { db: IDBDatabase | null; draft: Draft; error?: string; notes?: string[] };
 type ManuscriptTab = { key: string; id: string; session: SessionData; title: string };
 type SaveStatus = 'saving' | 'saved' | 'conflict' | 'failed';
+type WriterJump = { section: string } & ({ bookmark: string } | { footnote: string; referenceIndex?: number });
+type NoteTrail = { id: string; from: string; to: string; index: number };
 const manuscriptExtensions = new Set(manuscriptFiles.split(','));
 const isManuscript = (name: string) => manuscriptExtensions.has('.' + name.split('.').pop()?.toLowerCase());
 const fresh = (book = newBook()): Draft => ({ book, revision: 0, updated: Date.now() });
@@ -324,10 +328,21 @@ function Workspace({ session, open, updateTab, chooseFiles, dropFiles, importFee
   const [mounted, setMounted] = useState<{ id: string; editor: Editor }>();
   const editor = mounted?.id === active.id ? mounted.editor : undefined;
   const composer = useRef<FountainEditorHandle>(null);
-  const [jump, setJump] = useState<{ section: string; bookmark: string }>();
+  const [jump, setJump] = useState<WriterJump>();
+  const [noteTrail, setNoteTrail] = useState<NoteTrail>();
   useEffect(() => {
     const view = composer.current?.view;
     if (!jump || mode !== 'write' || jump.section !== active.id || !editor || !view) return;
+    if ('footnote' in jump) {
+      const found = jump.referenceIndex === undefined ? selectFootnoteDefinition(editor, jump.footnote)
+        : selectBookFootnoteReference(editor, jump.footnote, jump.referenceIndex);
+      if (found) {
+        view.focus();
+        view.scrollSelectionIntoView();
+      }
+      setJump(undefined);
+      return;
+    }
     const { doc } = editor.state;
     let target: number[] | undefined;
     doc.descendants((node, path) => {
@@ -406,6 +421,15 @@ function Workspace({ session, open, updateTab, chooseFiles, dropFiles, importFee
     select(id);
     if (openWriter) setMode('write');
   };
+  const openOtherFootnote = (id: string, referenceIndex: number) => {
+    const destinations = current.current.sections.filter(section => section.id !== active.id && chapterFootnotes(section).definitions.has(id));
+    if (destinations.length !== 1) return false;
+    const [section] = destinations;
+    setNoteTrail({ id, from: active.id, to: section.id, index: referenceIndex });
+    go(section.id, true);
+    setJump({ section: section.id, footnote: id });
+    return true;
+  };
   const field = (key: 'title' | 'author' | 'description' | 'language', value: string) =>
     change({ ...current.current, [key]: value });
   const changePaper = (printSize?: BookPrintSize, customPaper: CustomBookPaper | undefined = current.current.customPaper) =>
@@ -413,6 +437,7 @@ function Workspace({ session, open, updateTab, chooseFiles, dropFiles, importFee
   const changeNumbering = (pageNumbering?: BookPageNumbering) => change({ ...current.current, pageNumbering });
   const changePrintScope = (printScope: Book['printScope']) => change({ ...current.current, printScope });
   const ordered = inReadingOrder(book);
+  const footnoteLabels = useMemo(() => publicationFootnoteLabels(inReadingOrder(book)), [book]);
   const [showContents, setShowContents] = useState(false);
   const imported = useMemo(() => showContents ? bookContents(book) : undefined, [book, showContents]);
   const goToEntry = (entry: EPUBContentsEntry) => {
@@ -711,7 +736,22 @@ function Workspace({ session, open, updateTab, chooseFiles, dropFiles, importFee
                     }
                   />
                 )}
-                {editor && <BookWritingSurface key={active.id} editor={editor} composer={composer} />}
+                {editor && <BookWritingSurface key={active.id} editor={editor} composer={composer} chapterNotes={{
+                  labels: footnoteLabels,
+                  open: openOtherFootnote,
+                  isShared: id => book.sections.some(section => {
+                    if (section.id === active.id) return false;
+                    const { references, definitions } = chapterFootnotes(section);
+                    return references.has(id) || definitions.has(id);
+                  }),
+                  returnTo: noteTrail?.to === active.id && book.sections.some(section => section.id === noteTrail.from)
+                    ? { id: noteTrail.id, open: () => {
+                      go(noteTrail.from, true);
+                      setJump({ section: noteTrail.from, footnote: noteTrail.id, referenceIndex: noteTrail.index });
+                      setNoteTrail(undefined);
+                    } }
+                    : undefined,
+                }} />}
               </article>
               {showPages && <aside className="writing-pages" aria-label="Live page preview">
                 <Suspense fallback={<p className="preview-note" role="status">Opening page layout…</p>}>

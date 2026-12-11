@@ -13,7 +13,7 @@ import { collectEPUBNavigation } from './navigation';
 import { chapterNode } from './chapter';
 import { bindEPUBContents, readNCXContents, readSourceContents } from './contents';
 import { applyEPUBStyles, epubStylesheetLimit } from './styles';
-import { importChapterFootnotes, reserveEPUBFootnoteIds, restoreEPUBFootnotes } from './footnotes';
+import { collectEPUBFootnotes, restoreEPUBFootnotes } from './footnotes';
 
 export { exportEPUB, type EPUBExportOptions, type EPUBExportResult } from './export';
 export { EPUBChapterExtension } from './chapter';
@@ -366,32 +366,20 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
     readingBytes += bytes.length;
     if (readingBytes > MAX_EXPANDED_BYTES) throw new RangeError('EPUB exceeds the expanded reading-order limit.');
   }
-  const supportsFootnotes = schema.nodes.footnote_reference && schema.nodes.footnote_definition;
-  const noteIds = new Set<string>();
-  const chapterNumbers = new Map<string, number>();
-  if (supportsFootnotes) for (const [index, chapter] of chapters.entries()) {
-    if (chapterNumbers.has(chapter)) { chapterNumbers.set(chapter, 0); continue; }
-    chapterNumbers.set(chapter, index + 1);
-    const raw = decoder.decode(archive.get(chapter)!);
-    const body = /data-fountain-footnote-(?:definition|reference)/iu.test(raw) ? chapterBody(raw) : undefined;
-    if (body) reserveEPUBFootnoteIds(body, noteIds);
-  }
+  const noteMarkup = /\b(?:noteref|footnote)\b/iu;
+  const projectFootnotes = schema.nodes.footnote_reference && schema.nodes.footnote_definition
+    ? collectEPUBFootnotes(chapters, chapter => {
+      const raw = decoder.decode(archive.get(chapter)!);
+      return noteMarkup.test(raw) ? chapterBody(raw) : undefined;
+    }, partPath)
+    : undefined;
   const readBody = (chapter: string) => {
     const raw = decoder.decode(archive.get(chapter)!);
     const body = chapterBody(raw);
-    if (body && supportsFootnotes) {
+    if (body && projectFootnotes && noteMarkup.test(raw)) {
       restoreEPUBFootnotes(body);
-      const chapterNumber = chapterNumbers.get(chapter);
-      if (chapterNumber && /\b(?:noteref|footnote)\b/u.test(raw)) {
-        let next = 1;
-        const importedNotes = importChapterFootnotes(body, chapter, () => {
-          let id: string;
-          do { id = `epub-note-${chapterNumber}-${next++}`; } while (noteIds.has(id));
-          return id;
-        }, partPath);
-        if (importedNotes) report('epub-footnotes-numbered-by-reference',
-          'Imported EPUB footnotes use numbering in order of first reference. The original marker text remains in the source EPUB.', chapter);
-      }
+      if (projectFootnotes(body, chapter)) report('epub-footnotes-numbered-by-reference',
+        'Imported EPUB footnotes use numbering in order of first reference. The original marker text remains in the source EPUB.', chapter);
     }
     return body;
   };

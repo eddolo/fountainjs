@@ -6,7 +6,7 @@ import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { importEPUB, readEPUBContents } from 'fountainjs-editor/epub';
 import { createLabContext } from '../../examples/react-app/src/conversion-lab';
 import { schema as bookStudioSchema, type Book } from '../../examples/react-app/src/book-studio/project';
-import { chartAlt, firstChapter, imagePath, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeNotes, secondChapter } from '../fixtures/epub-fixture';
+import { chartAlt, crossChapterNotes, firstChapter, imagePath, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeNotes, secondChapter } from '../fixtures/epub-fixture';
 
 async function openEPUBChapter(page: Page, archive: Record<string, Uint8Array>) {
   await page.route('https://epub.invalid/**', async route => {
@@ -1958,6 +1958,7 @@ test('prints imported Word running headers, footers and page fields', async ({ p
 
 test('opens an external EPUB footnote as an editable note and republishes its links', async ({ page }, info) => {
   await page.goto('book-studio.html');
+  await expect(page.getByRole('button', { name: /Drop or open manuscripts or PDFs/ })).toBeVisible();
   const file = page.getByLabel('Open book project file');
   await file.setInputFiles({ name: 'external-notes.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(makeEPUB({ extraMarkup: nativeNotes })) });
   const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
@@ -1986,6 +1987,44 @@ test('opens an external EPUB footnote as an editable note and republishes its li
   await file.setInputFiles(exportPath);
   await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Creek discharge field report', exact: true })).toHaveCount(2);
   await expect(note).toHaveText('The sensor was calibrated on Monday. Recorded by the survey team.');
+});
+
+test('follows a cross-chapter EPUB footnote in Book Studio and returns to the original marker', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await expect(page.getByRole('button', { name: /Drop or open manuscripts or PDFs/ })).toBeVisible();
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'cross-chapter.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(makeEPUB(crossChapterNotes)),
+  });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const references = editor.locator('[data-fountain-footnote-reference]');
+  await expect(references).toHaveText(['1', '1']);
+  await references.last().locator('a').click();
+  const note = editor.locator('[data-fountain-footnote-definition]');
+  await expect(note).toHaveAttribute('aria-label', 'Footnote 1');
+  await expect(editor).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Back to reference', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove footnote', exact: true })).toHaveCount(0);
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Checked in Book Studio.');
+  await expect(note).toContainText('Checked in Book Studio.');
+  await page.screenshot({ path: info.outputPath('cross-chapter-note-edit.png') });
+  await page.getByRole('button', { name: 'Back to reference', exact: true }).click();
+  await expect(references).toHaveText(['1', '1']);
+  await expect(editor).toBeFocused();
+  await page.keyboard.insertText(' Second reading confirmed.');
+  await expect(references.last().locator('..')).toContainText('Second reading confirmed.');
+  await expect(references.first().locator('..')).not.toContainText('Second reading confirmed.');
+
+  await page.getByLabel('Author', { exact: true }).fill('Survey team');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  const path = info.outputPath('book-studio-cross-chapter-note.epub');
+  await (await download).saveAs(path);
+  const files = unzipSync(await readFile(path));
+  const chapter = Object.keys(files).filter(name => name.endsWith('.xhtml')).map(name => strFromU8(files[name]))
+    .find(source => source.includes('Checked in Book Studio.'));
+  expect(chapter).toContain('epub:type="footnote"');
+  expect((chapter?.match(/role="doc-backlink"/gu) ?? [])).toHaveLength(2);
 });
 
 test('writes and revisits a footnote without replacing selected manuscript text', async ({ page }, info) => {

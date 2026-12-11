@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
 import { nodeRangeAtPath, Selection, selectionAtPosition, textPointToPosition, type Editor } from 'fountainjs-editor';
 import { inspectFootnotes, insertFootnote, insertPageBreak, removeFootnote, selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import { FountainComposer, FountainToolbarButton, FountainToolbarGroup, useFountainState, type FountainEditorHandle } from 'fountainjs-editor/react';
@@ -10,9 +10,47 @@ function referenceMarker(target: EventTarget | null) {
     : undefined;
 }
 
-export function BookWritingSurface({ editor, composer }: { editor: Editor; composer: RefObject<FountainEditorHandle | null> }) {
+export function selectBookFootnoteReference(editor: Editor, id: string, index: number) {
+  const state = editor.state;
+  const references = inspectFootnotes(state.doc).references.filter(item => item.id === id);
+  const target = references[index] ?? references[0];
+  if (!target) return false;
+  const caret = selectionAtPosition(state.doc, nodeRangeAtPath(state.doc, target.path).to);
+  return state.selection.eq(caret) || editor.dispatch(state.createTransaction().setSelection(caret).setMeta('addToHistory', false));
+}
+
+interface ChapterNoteNavigation {
+  labels: ReadonlyMap<string, string>;
+  open(id: string, referenceIndex: number): boolean;
+  isShared(id: string): boolean;
+  returnTo?: { id: string; open: () => void };
+}
+
+export function BookWritingSurface({ editor, composer, chapterNotes }: {
+  editor: Editor;
+  composer: RefObject<FountainEditorHandle | null>;
+  chapterNotes: ChapterNoteNavigation;
+}) {
   const { doc, selection } = useFountainState(editor)!;
   const footnotes = useMemo(() => inspectFootnotes(doc), [doc]);
+  const labels = chapterNotes.labels;
+  useEffect(() => {
+    const view = composer.current?.view;
+    if (!view) return;
+    return view.addDOMProjection(() => {
+      for (const marker of view.dom.querySelectorAll<HTMLElement>(
+        '[data-fountain-footnote-reference],[data-fountain-footnote-definition]',
+      )) {
+        const id = marker.dataset.fountainFootnoteReference ?? marker.dataset.fountainFootnoteDefinition!;
+        const label = labels.get(id);
+        if (!label || marker.dataset.fountainFootnoteNumber === label) continue;
+        marker.dataset.fountainFootnoteNumber = label;
+        const link = marker.dataset.fountainFootnoteReference && marker.querySelector('a[role="doc-noteref"]');
+        if (link) link.textContent = label;
+        (link || marker).setAttribute('aria-label', 'Footnote ' + label);
+      }
+    });
+  }, [composer, editor, labels]);
   const caret = selection.isCollapsed && (selection.kind === 'text' && selection.path.length
     ? textPointToPosition(doc, selection.path, selection.from)
     : selection.kind === 'range' ? selection.anchor : undefined);
@@ -35,7 +73,7 @@ export function BookWritingSurface({ editor, composer }: { editor: Editor; compo
 
   const editNote = (id: string, index = 0) => {
     if (!selectFootnoteDefinition(editor, id)) {
-      report('This footnote has no editable text.');
+      if (!chapterNotes.open(id, index)) report('This footnote has no editable text.');
       return;
     }
     returnTo.current = { id, index };
@@ -68,14 +106,11 @@ export function BookWritingSurface({ editor, composer }: { editor: Editor; compo
   };
 
   const returnToReference = (id: string) => {
-    const references = footnotes.references.filter(item => item.id === id);
     const saved = returnTo.current;
-    const target = references[saved?.id === id ? saved.index : 0] ?? references[0];
-    if (!target) return false;
-    const state = editor.state;
-    const caret = selectionAtPosition(state.doc, nodeRangeAtPath(state.doc, target.path).to);
-    return editor.dispatch(state.createTransaction().setSelection(caret).setMeta('addToHistory', false));
+    return selectBookFootnoteReference(editor, id, saved?.id === id ? saved.index : 0);
   };
+  const externalReturn = definition && returnTo.current?.id !== definition.id
+    && chapterNotes.returnTo?.id === definition.id ? chapterNotes.returnTo : undefined;
 
   const activateReference = (event: MouseEvent<HTMLDivElement> | KeyboardEvent<HTMLDivElement>) => {
     const marker = referenceMarker(event.target);
@@ -120,17 +155,18 @@ export function BookWritingSurface({ editor, composer }: { editor: Editor; compo
       {reference && <FountainToolbarButton label="Edit footnote" onAction={() => {
         editNote(reference.id, footnotes.references.filter(item => item.id === reference.id).indexOf(reference));
       }} />}
-      {definition && footnotes.references.some(item => item.id === definition.id) &&
+      {definition && (externalReturn || footnotes.references.some(item => item.id === definition.id)) &&
         <FountainToolbarButton label="Back to reference" onAction={() => {
-          if (returnToReference(definition.id)) focusEditor();
+          if (externalReturn) externalReturn.open();
+          else if (returnToReference(definition.id)) focusEditor();
         }} />}
-      <FountainToolbarButton label="Remove footnote" title="Remove the footnote and all of its references" onAction={() => {
+      {!chapterNotes.isShared(active.id) && <FountainToolbarButton label="Remove footnote" title="Remove the footnote and all of its references" onAction={() => {
         if (definition) returnToReference(active.id);
         if (removeFootnote(editor, active.id)) {
           report('Footnote and its references removed. Undo restores them.');
           focusEditor();
         } else report('Could not remove this footnote.');
-      }} />
+      }} />}
     </div>}
     <p className="footnote-notice" role="status">{notice?.doc === doc ? notice.message : ''}</p>
   </div>;

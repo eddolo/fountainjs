@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { createLabContext, labImages, labSchema, detectLabFormat, exportLab, importLab } from '../examples/react-app/src/conversion-lab';
 import { exportEPUB, importEPUB, readEPUBContents } from 'fountainjs-editor/epub';
-import { chartAlt, firstChapter, imagePath, legacyContentsPath, legacyNCXSource, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeMath, nativeNotes, secondChapter } from './fixtures/epub-fixture';
+import { chartAlt, crossChapterNotes, firstChapter, imagePath, legacyContentsPath, legacyNCXSource, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeMath, nativeNotes, secondChapter } from './fixtures/epub-fixture';
 
 describe('reflowable EPUB import', () => {
   it('opens external EPUB notes as editable chapter footnotes and preserves unsupported linked symbols', () => {
@@ -20,22 +20,65 @@ describe('reflowable EPUB import', () => {
       if (node.type.name === 'footnote_reference') referenceIds.push(String(node.attrs.id));
       if (node.marks.some(mark => mark.type.name === 'link')) retainedLinks.push(node.textContent);
     });
-    expect(referenceIds).toEqual(['epub-note-1-2', 'epub-note-1-2']);
+    expect(referenceIds).toEqual(['epub-note-1-2', 'epub-note-1-2', 'epub-note-2-1']);
     const definition = first.content.find(node => node.type.name === 'footnote_definition');
     expect(definition?.textContent.trim()).toBe('The sensor was calibrated on Monday.');
     expect(retainedLinks).toContain('Calibration details');
     expect(retainedLinks).toContain('†');
-    expect(retainedLinks).toContain('9');
+    expect(retainedLinks).not.toContain('9');
     expect(first.textContent).toContain('Manual annotation.');
-    expect(imported.document.child(1).content.filter(node => node.type.name === 'footnote_definition')).toHaveLength(1);
+    expect(imported.document.child(1).content.filter(node => node.type.name === 'footnote_definition').map(node => node.attrs.id))
+      .toEqual(['epub-note-1-1', 'epub-note-2-1']);
     expect(imported.issues).toContainEqual(expect.objectContaining({
       code: 'epub-footnotes-numbered-by-reference', sourcePart: firstChapter,
     }));
     const exported = exportEPUB(imported.document, imported.metadata);
     const chapter = strFromU8(unzipSync(exported.bytes)['EPUB/chapter-1.xhtml']!);
-    expect((chapter.match(/epub:type="noteref"/gu) ?? [])).toHaveLength(2);
+    expect((chapter.match(/epub:type="noteref"/gu) ?? [])).toHaveLength(3);
     expect((chapter.match(/role="doc-backlink"/gu) ?? [])).toHaveLength(2);
     expect(chapter).toContain('The sensor was calibrated on Monday.');
+  });
+
+  it('matches numbered notes and return links across chapter paths while retaining authored links', () => {
+    const { schema } = createLabContext({ epubNavigation: true });
+    const source = importEPUB(makeEPUB({
+      ...crossChapterNotes,
+      extraMethodMarkup: '<p>Method check <a role="doc-noteref" href="#cross-note">[9]</a></p>'
+        + crossChapterNotes.extraMethodMarkup,
+    }), schema);
+    const notes = source.document.child(1).content.filter(node => node.type.name === 'footnote_definition');
+    expect(notes).toHaveLength(1);
+    expect(notes[0].content.map(node => node.textContent)).toEqual([
+      'The reference gauge was checked before recording.', 'See the original reading for context.',
+    ]);
+    const references: string[] = [];
+    source.document.descendants(node => {
+      if (node.type.name === 'footnote_reference') references.push(String(node.attrs.id));
+    });
+    expect(references).toEqual([notes[0].attrs.id, notes[0].attrs.id, notes[0].attrs.id]);
+    const files = unzipSync(exportEPUB(source.document, source.metadata).bytes);
+    const first = strFromU8(files['EPUB/chapter-1.xhtml']!);
+    const second = strFromU8(files['EPUB/chapter-2.xhtml']!);
+    expect((first.match(/epub:type="noteref"/gu) ?? [])).toHaveLength(2);
+    expect(first).toContain(`href="chapter-2.xhtml#fountain-footnote-${notes[0].attrs.id}"`);
+    expect([...second.matchAll(/role="doc-backlink" href="([^"]+)"/gu)].map(match => match[1])).toEqual([
+      'chapter-1.xhtml#footnote-reference-1', 'chapter-1.xhtml#footnote-reference-2', '#footnote-reference-3',
+    ]);
+    expect(second).toContain('original reading');
+  });
+
+  it('keeps ambiguous cross-chapter note targets out of the editable footnote model', () => {
+    const { schema } = createLabContext({ epubNavigation: true });
+    const imported = importEPUB(makeEPUB({
+      ...crossChapterNotes,
+      extraMethodMarkup: crossChapterNotes.extraMethodMarkup
+        + '<aside role="doc-footnote" id="cross-note"><p>A distinct second note.</p></aside>',
+    }), schema);
+    const first = imported.document.child(0);
+    const second = imported.document.child(1);
+    expect(first.content.some(node => node.textContent.includes('[9]'))).toBe(true);
+    expect(second.textContent).toContain('A distinct second note.');
+    imported.document.descendants(node => expect(node.type.name).not.toMatch(/^footnote_/u));
   });
 
   it('writes semantic footnote jumps and one return link per reference without retaining export-only paragraphs', () => {

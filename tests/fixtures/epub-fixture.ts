@@ -19,6 +19,18 @@ export const nativeNotes = `<section xmlns:ops="http://www.idpf.org/2007/ops">
   <aside ops:type="footnote" role="doc-footnote" id="symbol-note"><p><a role="doc-backlink" href="#symbol-marker">†</a> Manual annotation.</p></aside>
 </section>`;
 
+export const crossChapterNotes = {
+  extraMarkup: `<p>The calibration readings are annotated.<sup id="first-note-marker"><a
+    epub:type="noteref" href="./method.xhtml#cross%2Dnote">9</a></sup></p>
+    <p>Compare the second set. <a id="second-note-marker" role="doc-noteref" href="method.xhtml#cross-note">[9]</a></p>`,
+  extraMethodMarkup: `<aside role="doc-footnote" id="cross-note">
+    <p><a role="doc-backlink" href="observations.xhtml#first-note-marker">Return to the first reading</a></p>
+    <p>The reference gauge was checked before recording.</p>
+    <p>See the <a href="observations.xhtml#first-note-marker">original reading</a> for context.</p>
+    <p><a epub:type="backlink" href="./observations.xhtml#second-note-marker">Return to the second reading</a></p>
+  </aside>`,
+};
+
 function pngChunk(name: string, bytes: Uint8Array): Buffer {
   const length = Buffer.alloc(4);
   length.writeUInt32BE(bytes.length);

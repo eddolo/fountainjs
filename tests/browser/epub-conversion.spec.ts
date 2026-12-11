@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
-import { chartAlt, firstChapter, imagePath, makeEPUB, nativeMath } from '../fixtures/epub-fixture';
+import { chartAlt, crossChapterNotes, firstChapter, imagePath, makeEPUB, nativeMath } from '../fixtures/epub-fixture';
 
 async function serveBook(page: Page, prefix: string, parts: Record<string, Uint8Array>) {
   await page.route(`**${prefix}**`, async route => {
@@ -12,6 +12,59 @@ async function serveBook(page: Page, prefix: string, parts: Record<string, Uint8
     await route.fulfill({ body: Buffer.from(bytes), contentType });
   });
 }
+
+test('edits an EPUB footnote stored in another chapter and reopens its return links', async ({ page }, info) => {
+  const source = Buffer.from(makeEPUB(crossChapterNotes));
+  const sourcePrefix = '/epub-cross-note-source/';
+  await serveBook(page, sourcePrefix, unzipSync(source));
+  await page.goto(sourcePrefix + firstChapter);
+  await page.getByRole('link', { name: '9', exact: true }).click();
+  await expect(page).toHaveURL(url => url.pathname.endsWith('/method.xhtml') && decodeURIComponent(url.hash) === '#cross-note');
+  await expect(page.getByText('The reference gauge was checked before recording.')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('01-original-note.png') });
+
+  await page.goto('/conversion-lab.html');
+  await page.getByLabel('Choose documents').setInputFiles({
+    name: 'cross-chapter-note.epub', mimeType: 'application/epub+zip', buffer: source,
+  });
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: cross-chapter-note.epub', exact: true });
+  const editor = workspace.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  const references = editor.locator('[data-fountain-footnote-reference]');
+  const note = editor.locator('[data-fountain-footnote-definition]');
+  await expect(references).toHaveCount(2);
+  const id = (await references.first().getAttribute('data-fountain-footnote-reference'))!;
+  await expect(references.last()).toHaveAttribute('data-fountain-footnote-reference', id);
+  await expect(note).toHaveAttribute('data-fountain-footnote-definition', id);
+  await expect(note.getByRole('link', { name: 'original reading' })).toBeVisible();
+  const paragraph = note.getByText('The reference gauge was checked before recording.', { exact: true });
+  await paragraph.click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Verified in the field.');
+  await expect(note).toContainText('Verified in the field.');
+
+  const download = page.waitForEvent('download');
+  await workspace.getByRole('button', { name: 'Download export', exact: true }).click();
+  const output = info.outputPath('cross-chapter-note-converted.epub');
+  await (await download).saveAs(output);
+  const preview = workspace.getByRole('textbox', { name: 'Reopened export preview', exact: true });
+  await expect(preview.locator('[data-fountain-footnote-reference]')).toHaveCount(2);
+  await expect(preview.locator('[data-fountain-footnote-definition]')).toContainText('Verified in the field.');
+
+  const exportPrefix = '/epub-cross-note-export/';
+  await serveBook(page, exportPrefix, unzipSync(await readFile(output)));
+  await page.goto(exportPrefix + 'EPUB/chapter-1.xhtml');
+  const readerReferences = page.locator('[role="doc-noteref"]');
+  await expect(readerReferences).toHaveCount(2);
+  await readerReferences.first().click();
+  await expect(page).toHaveURL(new RegExp('chapter-2\\.xhtml#fountain-footnote-' + id + '$'));
+  const readerNote = page.locator('[role="doc-footnote"]');
+  await expect(readerNote).toContainText('Verified in the field.');
+  const returnLinks = readerNote.locator('[role="doc-backlink"]');
+  await expect(returnLinks).toHaveCount(2);
+  await page.screenshot({ path: info.outputPath('02-exported-note.png') });
+  await returnLinks.last().click();
+  await expect(page).toHaveURL(/chapter-1\.xhtml#footnote-reference-2$/);
+});
 
 test('reads, edits and exports the chapters and embedded chart of a real EPUB file', async ({ page }, info) => {
   const source = Buffer.from(makeEPUB({ layout: '<meta name="cover" content="chart"/>', contents: `<nav epub:type="toc"><h1>Field guide</h1>

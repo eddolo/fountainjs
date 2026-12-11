@@ -108,8 +108,8 @@ const limits = Object.freeze({
   // Scoped EPUB selectors measure 40,656 ESM / 36,715 CommonJS bytes.
   // Inherited paragraph spacing measures 40,856 ESM / 36,921 CommonJS bytes.
   // Native EPUB footnote import and export measure 45,970 ESM / 41,254 CommonJS bytes.
-  'dist/epub.js': 45 * kibibyte,
-  'dist/epub.cjs': 40.5 * kibibyte,
+  'dist/epub.js': 45.5 * kibibyte,
+  'dist/epub.cjs': 41 * kibibyte,
   // Formatted Writer annotations measure 61,830 ESM and 56,840 CommonJS bytes.
   // Writer-compatible citation fields measure 62,310 / 57,132 bytes.
   // Native list-item and table-cell revisions measure 63,123 / 57,664 bytes.
@@ -726,7 +726,8 @@ const limits = Object.freeze({
   // Native mirrored margins bring aggregate ESM to 2,006,674 bytes.
   // Responsive Word body images bring aggregate ESM to 2,007,516 bytes.
   // Virtual keyboard navigation brings aggregate ESM to 2,008,388 bytes.
-  'all ESM runtime code': 1961.5 * kibibyte,
+  // External EPUB footnotes across chapters bring aggregate ESM to 2,008,917 bytes.
+  'all ESM runtime code': 1962 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -947,7 +948,8 @@ const limits = Object.freeze({
   // Native mirrored margins bring aggregate CommonJS to 1,761,979 bytes.
   // Responsive Word body images bring aggregate CommonJS to 1,762,692 bytes.
   // Virtual keyboard navigation brings aggregate CommonJS to 1,763,155 bytes.
-  'all CommonJS runtime code': 1722 * kibibyte,
+  // External EPUB footnotes across chapters bring aggregate CommonJS to 1,763,715 bytes.
+  'all CommonJS runtime code': 1722.5 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });
