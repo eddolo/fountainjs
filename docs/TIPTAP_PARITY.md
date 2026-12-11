@@ -35,6 +35,30 @@ The plain JavaScript and React starters now reopen their versioned downloads
 with the custom callout or formatting intact. Chromium, Firefox, and WebKit
 verify reload, undo, redo, and rejection of an unsupported document version.
 [Starter verification](../examples/starters/README.md).
+
+### Local development qualification — 2026-12-11
+
+The clean source commit `0f9455c9ee8d1c70464663dd789d190e085b4206`
+passed `pnpm check` on Windows with Node 24.22.3. The check includes
+7,836 tests in 453 files, shipped ESM and CommonJS, the public API snapshot,
+Node and workerd interchange, native DOCX reopening, framework types,
+package size, performance and retained heap.
+
+A local build served at `/fountainjs/` identified the same source commit
+on all 27 public pages before JavaScript ran. Twenty-one production-build
+browser checks passed across Chromium, Firefox and WebKit, covering the
+build label and framework descriptions, downloadable starters, Hebrew
+slash commands, illustrated EPUB title pages, original-layout EPUB
+preview and download, and mixed-manuscript import. Lean 4.30.0 accepted a
+valid proof and reported an invalid one on a serial rerun following an
+initial Windows timeout while browser checks were running. Hosted CI and
+physical-device qualification remain open for this commit.
+
+The default CommonMark semantic projection matched 563 of 652 examples.
+The explicit complete-source body profile with inactive URI capture
+matched 652 of 652 on LF and CRLF and passed 1,304 separate exact-source
+checks.
+
 [Local typing](https://github.com/eddolo/fountainjs/pull/27) and
 [remote update processing](https://github.com/eddolo/fountainjs/pull/28) have
 separate post-tag measurements against Tiptap. Each shows an improvement over
