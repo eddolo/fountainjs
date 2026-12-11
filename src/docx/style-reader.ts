@@ -3,7 +3,7 @@ import { expandedXMLName as expanded } from './xml-names';
 import { createWordRunStyleCascade, WORD_PARAGRAPH_BORDER_SIDES, type WordFontDeclaration, type WordFontSlot, type WordParagraphBorder, type WordParagraphBorderSide, type WordParagraphFormatting, type WordRunFormatting, type WordStyleDefinition, type WordToggle } from './style-cascade';
 import type { XMLElement } from './xml-types';
 import { createWordTableStyleCascade } from './table-style';
-import { WORD_RUN_THEME_COLOR_ATTRIBUTES, type WordThemeColorResolver } from './theme-fonts';
+import { WORD_FILL_THEME_COLOR_ATTRIBUTES, WORD_RUN_THEME_COLOR_ATTRIBUTES, type WordThemeColorResolver } from './theme-fonts';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const TOGGLES: Readonly<Record<string, WordToggle>> = { b: 'bold', i: 'italic', strike: 'strike', caps: 'caps', smallCaps: 'smallCaps', outline: 'outline', shadow: 'shadow', emboss: 'emboss', imprint: 'imprint', vanish: 'vanish', bCs: 'boldCS', iCs: 'italicCS' };
@@ -19,7 +19,8 @@ export interface WordStyleReadIssue {
  * stay in Word units until the format-projection boundary. Attributes cascade
  * independently, matching Word's spacing and indentation inheritance model.
  */
-export function readWordParagraphFormatting(properties: XMLElement | undefined, issues: WordStyleReadIssue[], styleId?: string): WordParagraphFormatting {
+export function readWordParagraphFormatting(properties: XMLElement | undefined, issues: WordStyleReadIssue[], styleId?: string,
+  resolveThemeColor?: WordThemeColorResolver): WordParagraphFormatting {
   if (properties && expanded(properties) !== `${W}|pPr`) throw new Error('Invalid Word paragraph-properties root.');
   const result: { -readonly [K in keyof WordParagraphFormatting]: WordParagraphFormatting[K] } = {};
   const borders: Partial<Record<WordParagraphBorderSide, WordParagraphBorder | null>> = {};
@@ -70,10 +71,19 @@ export function readWordParagraphFormatting(properties: XMLElement | undefined, 
       if (value === undefined) issue('invalid-paragraph-property', local);
       else Object.assign(result, { [local]: value });
     } else if (local === 'shd') {
-      take('val'); const fill = take('fill');
-      if (fill === undefined || fill === 'auto') result.background = null;
-      else if (/^[\da-f]{6}$/i.test(fill)) result.background = fill.toUpperCase();
-      else issue('invalid-paragraph-property', 'shd/fill');
+      const pattern = take('val') ?? 'clear';
+      const fill = take('fill'), foreground = take('color');
+      const solid = pattern === 'solid';
+      const themeColor = pattern === 'nil' ? undefined : resolveThemeColor?.(element, solid ? undefined : 'fill');
+      const inactive = solid ? WORD_FILL_THEME_COLOR_ATTRIBUTES : WORD_RUN_THEME_COLOR_ATTRIBUTES;
+      const active = solid ? WORD_RUN_THEME_COLOR_ATTRIBUTES : WORD_FILL_THEME_COLOR_ATTRIBUTES;
+      inactive.forEach(take);
+      if (themeColor || pattern === 'nil') active.forEach(take);
+      if (pattern !== 'clear' && pattern !== 'solid' && pattern !== 'nil') issue('unresolved-paragraph-properties', 'shd/pattern');
+      const rgb = themeColor ?? (solid ? foreground : fill);
+      if (pattern === 'nil' || rgb === undefined || rgb === 'auto') result.background = null;
+      else if (/^[\da-f]{6}$/i.test(rgb)) result.background = rgb.toUpperCase();
+      else issue('invalid-paragraph-property', solid ? 'shd/color' : 'shd/fill');
     } else if (local === 'pBdr') {
       for (const border of children(element)) {
         const sideName = expanded(border);
@@ -205,7 +215,7 @@ export function readWordStyleSheet(document: XMLElement, limits: { readonly maxS
   if (styleElements.length > maxStyles) throw new Error(`Word styles exceed ${maxStyles} definitions.`);
   const defaultsRoot = single(root, 'docDefaults');
   const defaults = readWordRunFormatting(single(single(defaultsRoot, 'rPrDefault'), 'rPr'), issues, undefined, resolveThemeColor);
-  const paragraphDefaults = readWordParagraphFormatting(single(single(defaultsRoot, 'pPrDefault'), 'pPr'), issues);
+  const paragraphDefaults = readWordParagraphFormatting(single(single(defaultsRoot, 'pPrDefault'), 'pPr'), issues, undefined, resolveThemeColor);
   const styles: WordStyleDefinition[] = [];
   const numbering = new Map<string, string>();
   const ids = new Set<string>();
@@ -234,7 +244,7 @@ export function readWordStyleSheet(document: XMLElement, limits: { readonly maxS
     if (reference?.id !== undefined) numbering.set(id, reference.id);
     const paragraph = readWordParagraphFormatting(reference && properties ? { ...properties,
       children: properties.children.filter(item => typeof item === 'string' || expanded(item) !== `${W}|numPr`),
-    } : properties, issues, id);
+    } : properties, issues, id, resolveThemeColor);
     styles.push(Object.freeze({ id, kind, isDefault, ...(basedOn === undefined ? {} : { basedOn }), run, paragraph }));
   }
   const cascade = createWordRunStyleCascade({ styles, defaults, paragraphDefaults, ...limits });

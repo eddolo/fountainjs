@@ -1217,7 +1217,7 @@ normal block emphasis is explicit. Theme references use the same safe font
 projection. A same-declaration named fallback remains available when its theme
 cannot be resolved; an obsolete ancestor's font is not revived.
 
-### Editable theme text colors
+### Editable theme colors and backgrounds
 
 Fountain resolves text colors from the document's related DrawingML theme and
 Word color mapping. Supported slots use RGB or stored system-color RGB. The
@@ -1233,6 +1233,21 @@ The Conversion Lab regression edits and reopens a seven-color fixture in
 Chromium, Firefox and WebKit. LibreOffice renders the automatic-cache theme
 fixture in black. Its PDF for a companion source with explicit RGB caches
 matches the exported PDF's seven text colors exactly, including the edited run.
+
+Word paragraph and table-cell shading uses the same palette and lightness
+resolution. Clear shading uses the background color and solid shading uses the
+foreground color. Direct and inherited fills survive Word export as explicit
+RGB. Explicit `nil` clears an inherited fill. Patterned shading keeps the
+available background color and produces a warning.
+[Word table-cell shading rules](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oi29500/4f0cccae-70c2-492a-bc94-3ccc39172119).
+
+Chromium, Firefox and WebKit verified the Conversion Lab import, edit,
+download and reopen workflow. The exported DOCX rendered all five expected
+fill colors in LibreOffice, matching the same five RGB values in the cached
+source. In this fixture LibreOffice needed explicit caches to show the theme
+colors and displayed inherited fills on the source's `nil` samples. The
+browser editor and the LibreOffice rendering of Fountain's export showed both
+cleared samples without shading.
 The fixture leaves fonts unspecified, so the source and export use different
 default fonts. Paragraph and cell backgrounds still use cached RGB where
 available. [Browser workflow](../tests/browser/docx-research-workflow.spec.ts).

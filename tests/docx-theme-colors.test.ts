@@ -4,7 +4,7 @@ import { strFromU8, unzipSync } from 'fflate';
 import { Schema, type Node } from '../src/core';
 import { StarterKit } from '../src/extensions';
 import { exportDOCX, importDOCX } from '../src/docx';
-import { makeThemeColorDOCX, wordThemeSamples } from './fixtures/docx-theme-colors';
+import { makeThemeColorDOCX, makeThemeShadingDOCX, wordThemeCellFills, wordThemeParagraphFills, wordThemeSamples } from './fixtures/docx-theme-colors';
 
 const schema = new Schema(StarterKit.schema);
 function colors(document: Node) {
@@ -42,4 +42,33 @@ it.each([
   const result = importDOCX(makeThemeColorDOCX({ ...options, withStyles: false }), schema);
   expect(colors(result.document).get('Direct accent color')).toBe('#223344');
   expect(result.report.issues).toContainEqual(expect.objectContaining({ code: 'theme-color-not-resolved', severity: 'warning', path: [3] }));
+});
+
+it('retains themed paragraph and cell backgrounds as editable RGB through export and reopen', () => {
+  const imported = importDOCX(makeThemeShadingDOCX(), schema);
+  const verify = (document: Node) => {
+    for (const [index, [label, expected]] of wordThemeParagraphFills.entries()) {
+      const paragraph = document.child(index);
+      expect(paragraph.textContent).toBe(label);
+      expect((paragraph.attrs.layout as { background?: string }).background).toBe(expected ?? undefined);
+    }
+    for (const [index, [label, expected]] of wordThemeCellFills.entries()) {
+      const cell = document.child(3).child(0).child(index);
+      expect(cell.textContent).toBe(label);
+      expect(cell.attrs.background).toBe(expected ?? '');
+    }
+  };
+  verify(imported.document);
+  expect(imported.report.issues.filter(issue => /theme|shd/i.test(issue.code + issue.message))).toEqual([
+    expect.objectContaining({ code: 'theme-color-materialized', severity: 'info' }),
+  ]);
+  verify(importDOCX(exportDOCX(imported.document).bytes, schema).document);
+});
+
+it('resolves a direct paragraph fill without styles and uses its cache when the theme is unavailable', () => {
+  const resolved = importDOCX(makeThemeShadingDOCX({ withStyles: false }), schema);
+  expect(resolved.document.child(1).attrs.layout).toMatchObject({ background: '#4bacc6' });
+  const fallback = importDOCX(makeThemeShadingDOCX({ withStyles: false, cached: true, directTheme: 'unknown' }), schema);
+  expect(fallback.document.child(1).attrs.layout).toMatchObject({ background: '#4bacc6' });
+  expect(fallback.report.issues).toContainEqual(expect.objectContaining({ code: 'unresolved-paragraph-properties', path: [1] }));
 });

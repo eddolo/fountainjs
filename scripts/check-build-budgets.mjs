@@ -90,7 +90,8 @@ const limits = Object.freeze({
   // Retain all independent semantic, CSS, runtime and heap gates.
   // Responsive Word body images measure 216,492 ESM bytes in the optional adapter.
   // Editable Word theme text colors measure 218,968 ESM bytes.
-  'dist/docx.js': 214 * kibibyte,
+  // Themed paragraph and cell shading brings the optional adapter to 219,400 bytes.
+  'dist/docx.js': 214.5 * kibibyte,
   // Native formatted Word comments measure 177,660 CommonJS bytes.
   // Comment-local citation relationships bring CommonJS to 178,545 bytes.
   // Native Word line-break review and inherited outline handling measure 178,836 bytes.
@@ -105,7 +106,8 @@ const limits = Object.freeze({
   // Native mirrored margins measure 189,085 CommonJS bytes.
   // Responsive Word body images measure 189,798 CommonJS bytes.
   // Editable Word theme text colors measure 192,004 CommonJS bytes.
-  'dist/docx.cjs': 187.75 * kibibyte,
+  // Themed paragraph and cell shading brings the optional adapter to 192,403 bytes.
+  'dist/docx.cjs': 188 * kibibyte,
   // The bounded EPUB stylesheet projection measures 38.6 KiB ESM and 34.9 KiB CommonJS.
   // Scoped EPUB selectors measure 40,656 ESM / 36,715 CommonJS bytes.
   // Inherited paragraph spacing measures 40,856 ESM / 36,921 CommonJS bytes.
@@ -733,7 +735,8 @@ const limits = Object.freeze({
   // Retained composition through peer edits brings aggregate ESM to 2,009,938 bytes.
   // Deleted shared selections recover as carets at 2,010,188 ESM bytes.
   // Editable Word theme text colors bring aggregate ESM to 2,012,664 bytes.
-  'all ESM runtime code': 1965.75 * kibibyte,
+  // Themed paragraph and cell shading brings aggregate ESM to 2,013,096 bytes.
+  'all ESM runtime code': 1966 * kibibyte,
   // Empty styled-text runs add ~0.2 KiB CJS; ESM remains within its ceiling.
   // Multiline math editing and selected-control caret protection measure
   // 1320.8 KiB ESM / 1102.3 KiB CJS. Only the aggregate CJS cap rises 1 KiB;
@@ -959,7 +962,8 @@ const limits = Object.freeze({
   // Retained composition through peer edits brings aggregate CommonJS to 1,764,321 bytes.
   // Deleted shared selections recover as carets at 1,764,531 CommonJS bytes.
   // Editable Word theme text colors bring aggregate CommonJS to 1,766,737 bytes.
-  'all CommonJS runtime code': 1725.5 * kibibyte,
+  // Themed paragraph and cell shading brings aggregate CommonJS to 1,767,136 bytes.
+  'all CommonJS runtime code': 1725.75 * kibibyte,
 });
 
 const entries = await readdir('dist', { withFileTypes: true });

@@ -32,7 +32,8 @@ const MAPPED_COLOR_SLOTS = new Map([
   ['hyperlink', ['hyperlink', 'hyperlink']], ['followedHyperlink', ['followedHyperlink', 'followedHyperlink']],
 ]);
 export const WORD_RUN_THEME_COLOR_ATTRIBUTES = ['themeColor', 'themeTint', 'themeShade'] as const;
-export type WordThemeColorResolver = (element: XMLElement) => string | undefined;
+export const WORD_FILL_THEME_COLOR_ATTRIBUTES = ['themeFill', 'themeFillTint', 'themeFillShade'] as const;
+export type WordThemeColorResolver = (element: XMLElement, target?: 'fill') => string | undefined;
 
 /** A Word tint/shade changes the HSL lightness at a constant hue and saturation. */
 function shadeThemeColor(rgb: string, amount: number, tint: boolean): string {
@@ -59,13 +60,14 @@ export function readWordThemeColors(document: XMLElement, settings?: XMLElement)
     const rgb = attribute && Object.hasOwn(color.attrs, attribute) ? color.attrs[attribute] : undefined;
     if (rgb && /^[\da-f]{6}$/iu.test(rgb)) palette.set(token, rgb.toUpperCase());
   }
-  return element => {
-    const token = wordAttribute(element, 'themeColor');
+  return (element, target) => {
+    const [themeAttribute, tintAttribute, shadeAttribute] = target === 'fill' ? WORD_FILL_THEME_COLOR_ATTRIBUTES : WORD_RUN_THEME_COLOR_ATTRIBUTES;
+    const token = wordAttribute(element, themeAttribute);
     if (!token) return;
     const alias = MAPPED_COLOR_SLOTS.get(token);
     const rgb = palette.get(alias ? wordAttribute(mapping, alias[0]!) ?? alias[1]! : token);
     if (!rgb) return;
-    const tint = wordAttribute(element, 'themeTint'), shade = wordAttribute(element, 'themeShade');
+    const tint = wordAttribute(element, tintAttribute), shade = wordAttribute(element, shadeAttribute);
     const modifier = tint ?? shade;
     if (modifier === undefined) return rgb;
     if (/^[\da-f]{2}$/iu.test(modifier)) return shadeThemeColor(rgb, Number.parseInt(modifier, 16) / 255, tint !== undefined);

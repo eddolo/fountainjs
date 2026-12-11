@@ -4,6 +4,7 @@ import { createWordRunStyleCascade, WORD_PARAGRAPH_BORDER_SIDES, type WordTableT
 import type { XMLElement } from './xml-types';
 import type { Node } from '../core/schema';
 import { wordStyleChild, wordStyleReference } from './style-projection';
+import type { WordThemeColorResolver } from './theme-fonts';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const SUPPORTED = new Set(['jc', 'bidi', 'outlineLvl', 'spacing', 'ind', 'keepNext', 'keepLines', 'pageBreakBefore', 'contextualSpacing', 'shd', 'pBdr']);
@@ -59,7 +60,8 @@ function paragraphIssue(issue: WordStyleReadIssue) {
  */
 export function projectWordParagraphStyle(properties: XMLElement | undefined,
   sheet: ReturnType<typeof readWordStyleSheet> | undefined,
-  warn: (code: string, message: string) => void, table?: WordTableTextFormatting, numberingProperties?: XMLElement) {
+  warn: (code: string, message: string) => void, table?: WordTableTextFormatting, numberingProperties?: XMLElement,
+  resolveThemeColor?: WordThemeColorResolver) {
   const paragraphStyle = wordStyleReference(properties, 'pStyle');
   const filtered = properties && {
     ...properties,
@@ -67,12 +69,12 @@ export function projectWordParagraphStyle(properties: XMLElement | undefined,
       || SUPPORTED.has(item.name.slice(item.name.indexOf(':') + 1)) && isWord(item, item.name.slice(item.name.indexOf(':') + 1))),
   };
   const directIssues: WordStyleReadIssue[] = [];
-  const direct = readWordParagraphFormatting(filtered, directIssues);
+  const direct = readWordParagraphFormatting(filtered, directIssues, undefined, resolveThemeColor);
   const numberingIssues: WordStyleReadIssue[] = [];
   // The list boundary resolves numbering tabs separately from paragraph styles.
   const numbering = readWordParagraphFormatting(numberingProperties && { ...numberingProperties,
     children: numberingProperties.children.filter(item => typeof item === 'string' || !isWord(item, 'tabs')),
-  }, numberingIssues);
+  }, numberingIssues, undefined, resolveThemeColor);
   for (const issue of numberingIssues) warn(issue.code, `Word numbering paragraph formatting: ${issue.property} is not fully represented.`);
   const resolved = (sheet ?? EMPTY_STYLES).resolveParagraph({ paragraphStyle, direct, table, numbering });
   if (table?.paragraphs.length && resolved.paragraphChain.includes('Normal')) warn('table-normal-style-precedence-unverified',

@@ -59,3 +59,42 @@ export function makeThemeColorDOCX({ withStyles = true, externalTheme = false, d
   if (withStyles) entries['word/styles.xml'] = styles;
   return zipSync(Object.fromEntries(Object.entries(entries).map(([path, contents]) => [path, strToU8(contents)])));
 }
+
+export const wordThemeParagraphFills = [
+  ['Inherited paragraph fill', '#95b3d7'],
+  ['Direct paragraph fill', '#4bacc6'],
+  ['Cleared paragraph fill', null],
+] as const;
+
+export const wordThemeCellFills = [
+  ['Styled cell fill', '#b7dee8'],
+  ['Direct cell shade', '#404040'],
+  ['Solid cell fill', '#f79646'],
+  ['Cleared cell fill', null],
+] as const;
+
+export function makeThemeShadingDOCX({ cached = false, withStyles = true, directTheme = 'accent5' } = {}) {
+  const entries = unzipSync(makeThemeColorDOCX({ withStyles }));
+  const fill = (theme: string, rgb: string, modifier = '') =>
+    `<w:shd w:val="clear" w:fill="${cached ? rgb : 'auto'}" w:themeFill="${theme}"${modifier}/>`;
+  const cleared = '<w:shd w:val="nil"/>';
+  const styled = withStyles ? '<w:pStyle w:val="Tinted"/>' : '';
+  const solid = `<w:shd w:val="solid" w:color="${cached ? 'F79646' : 'auto'}" w:themeColor="accent6" w:fill="FFFFFF"/>`;
+  const cellShading = ['', fill('dark2', '404040', ' w:themeFillShade="80"'), solid, cleared];
+  const cells = wordThemeCellFills.map(([label], index) => `<w:tc><w:tcPr><w:tcW w:w="2160" w:type="dxa"/>${cellShading[index]}</w:tcPr>
+    ${line(label, index === 1 ? '<w:color w:val="FFFFFF"/>' : '')}</w:tc>`).join('');
+  const body = [
+    line(wordThemeParagraphFills[0][0], '', styled),
+    line(wordThemeParagraphFills[1][0], '', styled + fill(directTheme, '4BACC6')),
+    line(wordThemeParagraphFills[2][0], '', styled + cleared),
+    `<w:tbl><w:tblPr>${withStyles ? '<w:tblStyle w:val="Palette"/>' : ''}<w:tblW w:w="8640" w:type="dxa"/></w:tblPr>
+      <w:tblGrid>${'<w:gridCol w:w="2160"/>'.repeat(4)}</w:tblGrid><w:tr>${cells}</w:tr></w:tbl>`,
+  ].join('');
+  const xml = strFromU8(entries['word/document.xml']!);
+  entries['word/document.xml'] = strToU8(xml.replace(/<w:body>[\s\S]*?<w:sectPr>/, `<w:body>${body}<w:sectPr>`));
+  if (withStyles) entries['word/styles.xml'] = strToU8(`<w:styles xmlns:w="${word}">
+    <w:style w:type="paragraph" w:styleId="Tinted"><w:name w:val="Tinted"/><w:pPr>${fill('accent1', '95B3D7', ' w:themeFillTint="99"')}</w:pPr></w:style>
+    <w:style w:type="table" w:styleId="Palette"><w:name w:val="Palette"/><w:tcPr>${fill('accent5', 'B7DEE8', ' w:themeFillTint="66"')}</w:tcPr></w:style>
+    </w:styles>`);
+  return zipSync(entries);
+}

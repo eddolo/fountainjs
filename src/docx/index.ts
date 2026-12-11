@@ -22,7 +22,7 @@ import { isParagraphLayout, PARAGRAPH_BORDER_SIDES, type ParagraphLayout } from 
 import { isMathExpression } from '../core/math-expression';
 import { serializeDOCXMath, type DOCXMathExpression } from './math';
 import { docxMathToTeX, parseDOCXMath } from './math-parser';
-import { readWordThemeColors, readWordThemeFonts, WORD_RUN_THEME_COLOR_ATTRIBUTES, type WordThemeColorResolver } from './theme-fonts';
+import { readWordThemeColors, readWordThemeFonts, WORD_FILL_THEME_COLOR_ATTRIBUTES, WORD_RUN_THEME_COLOR_ATTRIBUTES, type WordThemeColorResolver } from './theme-fonts';
 import { readWordStyleSheet } from './style-reader';
 import { readWordTableText } from './table-text';
 import type { WordTableTextFormatting } from './style-cascade';
@@ -853,7 +853,7 @@ function parseParagraph(element: XMLElement, schema: Schema, media: ImportMediaC
   const isQuote = /^(?:(?:intense)?quote|FountainExplicitQuote)$/i.test(style) && Boolean(schema.nodes.blockquote);
   const { align, alignExplicit, dir, layout: geometry, outlineLevel, styleId } = projectWordParagraphStyle(properties, media.styles, (code, message) => {
     issues.push({ code, severity: 'warning', message, path });
-  }, media.tableText, definition?.properties);
+  }, media.tableText, definition?.properties, media.resolveThemeColor);
   const heading = /^heading([1-6])$/i.exec(style);
   const headingLevel = outlineLevel === undefined ? heading && Number(heading[1]) : outlineLevel < 6 ? outlineLevel + 1 : undefined;
   // Word can attach an invisible outline level to a heading style. Explicit
@@ -1216,12 +1216,16 @@ function parseBlocks(container: XMLElement, schema: Schema, media: ImportMediaCo
   return blocks;
 }
 
-function tableShading(shading: XMLElement | undefined, issues: DOCXIssue[], path: readonly number[]): string {
-  if (!shading || attr(shading, 'val') === 'nil') return '';
-  const pattern = attr(shading, 'val') ?? 'clear';
+function tableShading(shading: XMLElement | undefined, issues: DOCXIssue[], path: readonly number[],
+  resolveThemeColor?: WordThemeColorResolver): string {
+  if (!shading) return '';
+  const pattern = wordPageAttribute(shading, 'val') ?? 'clear';
+  if (pattern === 'nil') return '';
   const solid = pattern === 'solid';
-  const value = attr(shading, solid ? 'color' : 'fill');
-  if (Object.keys(shading.attrs).some(key => /(?:^|:)theme/.test(key))) {
+  const themeColor = resolveThemeColor?.(shading, solid ? undefined : 'fill');
+  const value = themeColor ?? wordPageAttribute(shading, solid ? 'color' : 'fill');
+  const themeAttributes = solid ? WORD_RUN_THEME_COLOR_ATTRIBUTES : WORD_FILL_THEME_COLOR_ATTRIBUTES;
+  if (!themeColor && themeAttributes.some(name => wordPageAttribute(shading, name) !== undefined)) {
     issues.push({ code: 'unresolved-table-shading-theme', severity: 'warning', message: 'Table shading theme references are not resolved; the explicit RGB fallback is retained when available.', path });
   }
   if (!['clear', 'solid'].includes(pattern)) {
@@ -1487,7 +1491,7 @@ function parseTable(element: XMLElement, schema: Schema, media: ImportMediaConte
       const mergeValue = attr(merge, 'val');
       const continuation = Boolean(merge) && mergeValue !== 'restart';
       const shading = readWordTableProperty([directCellProperties, exceptions, directProperties, inheritedCell, inherited?.table], 'shd', warn);
-      const background = tableShading(shading, issues, [...path, rowIndex, cellIndex]);
+      const background = tableShading(shading, issues, [...path, rowIndex, cellIndex], media.resolveThemeColor);
       if (continuation) {
         const origin = active.get(column);
         if (origin) {
@@ -1821,8 +1825,8 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
   const themeFonts = theme.xml && !themeSettings.unavailable ? readWordThemeFonts(theme.xml, themeSettings.xml) : undefined;
   const themeColors = theme.xml && !themeSettings.unavailable ? readWordThemeColors(theme.xml, themeSettings.xml) : undefined;
   let materializedThemeColor = false;
-  const resolveThemeColor: WordThemeColorResolver | undefined = themeColors && (element => {
-    const color = themeColors(element);
+  const resolveThemeColor: WordThemeColorResolver | undefined = themeColors && ((element, target) => {
+    const color = themeColors(element, target);
     if (color) materializedThemeColor = true;
     return color;
   });
