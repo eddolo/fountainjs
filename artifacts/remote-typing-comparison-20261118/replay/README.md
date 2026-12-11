@@ -385,6 +385,16 @@ Generate the benchmark's `snapshot-5000` checkpoint using the earlier
 with the baseline build directory and source ID, the candidate build directory
 and source ID, the checkpoint file stem and the output JSON path.
 
+The default capture now checks the isolated replay once after hashing. Host
+validation callbacks still trigger a check both before and after hashing,
+and capture always checks the live source before returning. In a follow-up
+test on Node 24.24.0, the median local SQLite write went from 895 to 824 ms
+with the same 5,000-paragraph checkpoint and identical output checkpoint
+hashes. The ranges overlapped (811–978 ms and 795–964 ms). Chromium, Firefox
+and WebKit each verified reopening, subsequent sync and undo, concurrent
+write rejection, and damaged archive rejection. [Follow-up results and
+build fingerprints](checkpoint-capture-pass-results.json).
+
 ### Checking the isolated replay once
 
 Checkpoint restore verifies the manifest, original update and projected

@@ -4,7 +4,7 @@ import * as Y from 'yjs';
 import { CoreExtension, Selection, composeExtensions, createEditor, insertText, redoCollaboration, toggleQuote, undoCollaboration } from '../src';
 import { createRetainedYjsCollaborationExtension } from '../src/yjs/retained-adapter';
 import { RetainedDocumentStore } from '../src/yjs/retained-document';
-import { assertRetainedCheckpointState, captureRetainedCheckpoint, checkpointWire, restoreRetainedCheckpoint, type RetainedCheckpoint } from '../src/yjs/retained-checkpoint';
+import { assertRetainedCheckpointState, captureRetainedCheckpoint, captureRetainedCheckpointWithProjection, checkpointWire, restoreRetainedCheckpoint, type RetainedCheckpoint } from '../src/yjs/retained-checkpoint';
 
 const content = { type: 'doc', attrs: { title: 'Checkpoint', nested: { source: true } }, content: [
   { type: 'paragraph', attrs: { nodeId: 'intro' }, content: [{ type: 'text', text: 'Alpha' }] },
@@ -258,6 +258,21 @@ it('detects source writes made by a host schema callback during clone validation
     await expect(captureRetainedCheckpoint(pair.document, pair.schema, 'schema-1')).rejects.toThrow('changed shared state');
     expect(pair.document.getMap('host-callback').get('touched')).toBe(true);
   } finally { spec.validate = validate; pair.destroy(); }
+});
+
+it.each(['synchronous', 'microtask'] as const)('rejects a %s host write to the isolated checkpoint replay', async timing => {
+  const pair = fixture();
+  try {
+    const before = wire(pair.document);
+    const capture = captureRetainedCheckpointWithProjection(pair.document, pair.schema, 'schema-1', 'fountain', replay => {
+      const write = () => { replay.getMap('host-callback').set('touched', true); };
+      if (timing === 'microtask') queueMicrotask(write);
+      else write();
+    });
+    await expect(capture).rejects.toThrow('changed shared state');
+    expect(wire(pair.document)).toEqual(before);
+    expect(pair.document.share.has('host-callback')).toBe(false);
+  } finally { pair.destroy(); }
 });
 
 it.each(['\uD800', '\uDC00'] as const)('refuses raw shared text containing unpaired %j instead of replacing it on reopen', async value => {

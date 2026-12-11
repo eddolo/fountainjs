@@ -175,7 +175,8 @@ async function checkpointReplay(document: Y.Doc, schema: Schema, room: string, p
     let result: RetainedCheckpoint | Node;
     if (archive) {
       const json = stableJSON(projected.node.toJSON());
-      assertUnchanged(copy, update, projected.roots);
+      // Check before hashing if host validation received the replay document.
+      if (plan.check) assertUnchanged(copy, update, projected.roots);
       const [updateSha256, documentSha256] = await Promise.all([digest(update), digest(new TextEncoder().encode(json))]);
       const body = { format: FORMAT, room, roomId, schemaVersion: plan.schemaVersion, guid, gc, roots: projected.roots, bytes: update.length, updateSha256, documentSha256 } as const;
       const checkpointSha256 = await digest(new TextEncoder().encode(stableJSON(body)));

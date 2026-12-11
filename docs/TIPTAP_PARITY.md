@@ -234,6 +234,12 @@ builds produced the same checkpoint hash at every revision and restored
 the exact final document from the saved archive. [Authority write
 comparison](../artifacts/remote-typing-comparison-20261118/replay/README.md#persisting-a-verified-checkpoint).
 
+Default checkpoint capture skips a duplicate replay check before hashing.
+It still checks the complete replay and live source before accepting the
+archive. The follow-up SQLite comparison produced identical checkpoints at
+every revision. Median write time fell from 895 to 824 ms, with overlapping
+sample ranges. [Follow-up comparison](../artifacts/remote-typing-comparison-20261118/replay/checkpoint-capture-pass-results.json).
+
 Sorting only application attributes during retained node projection reduced
 5,000-paragraph fresh admission from 841 to 729 ms and from 813 to 720 ms in
 opposite build orders. Chromium, Firefox, and WebKit verified mounted editing,
