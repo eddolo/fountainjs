@@ -1,5 +1,31 @@
 # Performance and memory contract
 
+## Initial Yjs update encoding — 2026-12-12
+
+Run `pnpm build` followed by `node scripts/compare-yjs-opening.mjs` with
+Playwright Chromium installed. The script creates a single 5,000-paragraph
+retained room and encodes the same state twice. It records the browser bundle
+and snapshot hashes, browser and Node versions, raw samples and medians.
+Each pair alternates which codec goes first. The first two pairs warm up
+the run and the remaining ten supply the medians.
+
+| Initial snapshot | Bytes | Node encode | Chromium apply | Apply + editor creation |
+| --- | ---: | ---: | ---: | ---: |
+| V1 | 4,058,357 | 71.7 ms | 222.3 ms | 377.4 ms |
+| V2 | 3,632,983 | 48.7 ms | 188.4 ms | 326.7 ms |
+
+Local results used the library from `79b6f65a`, Chromium 151.0.7922.34 and
+Node 24.24.0. Each fresh page checked all paragraph texts and edited the last
+one. A separate check in each format's first pair exchanged concurrent edits
+with a V1 peer and verified that undo preserved the peer's work. Browser
+timings exclude transport, DOM mounting, provider admission and verification.
+These samples vary with host load and room history. Compare within the same
+run. The previous diagnostic below used a different saved room.
+
+The [two-editor example](../examples/react-app/src/CollaborationDemo.tsx)
+uses V2 for its initial in-memory copy only. This measurement does not establish
+faster hosted admission or parity with another editor.
+
 ## Retained room opening diagnostic — 2026-12-12
 
 In local Chromium, projecting the same loaded 5,000-paragraph retained tree

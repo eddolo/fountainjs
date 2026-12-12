@@ -85,6 +85,15 @@ The retained adapter now refuses an empty local document with a provider before
 seeding or calling that provider. Load an admitted checkpoint first. The host
 still must bind the provider to the correct room and enforce transport fences.
 
+For a direct local copy where the application owns both peers, the
+[collaboration demo](../examples/react-app/src/CollaborationDemo.tsx) uses
+`Y.applyUpdateV2(rightDocument, Y.encodeStateAsUpdateV2(leftDocument))` once
+before attaching the second editor. The regular Yjs `update` event and
+reconnection deltas still use `Y.applyUpdate`. Match each decoder to the
+encoder that produced the bytes. Keep the verified checkpoint and authority
+payloads unchanged, including their checksums. See the
+[opening benchmark](PERFORMANCE.md#initial-yjs-update-encoding--2026-12-12).
+
 A host observer can restore local text synchronously when the checkpoint arrives.
 The adapter checks the visible draft again after installing the checkpoint and
 setting up the room, before showing shared content or opening transport.

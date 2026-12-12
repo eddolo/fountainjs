@@ -156,7 +156,9 @@ function createSession(room: DemoRoom) {
   const editor = createEditor({ schema: seed.schema, plugins: seed.plugins, content });
   let comments: InMemoryCommentsStore;
   try {
-    Y.applyUpdate(rightDocument, Y.encodeStateAsUpdate(leftDocument));
+    // This in-memory pair controls both ends of the initial snapshot.
+    // Subsequent provider updates and reconnect deltas still use V1.
+    Y.applyUpdateV2(rightDocument, Y.encodeStateAsUpdateV2(leftDocument));
     const createdAt = new Date().toISOString();
     // Open a saved thread with the absolute coordinates used by older clients.
     comments = new InMemoryCommentsStore(room === 'launch' ? [{
