@@ -8,7 +8,7 @@ export interface BookContentsEntry extends EPUBContentsEntry {
   readonly children: readonly BookContentsEntry[];
 }
 
-function openingBookmarks(section: BookSection) {
+export function openingBookmarks(section: BookSection) {
   const ids: string[] = [];
   for (const child of section.body.content?.[0]?.content ?? []) {
     if (child.type !== 'html_anchor') break;

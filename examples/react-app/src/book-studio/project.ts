@@ -26,6 +26,8 @@ export interface BookSection {
   titleFromHeading?: boolean;
   /** Source title used to distinguish linked chapter labels from custom navigation. */
   importedTitle?: string;
+  /** Position in the imported manuscript, including sections split from one file. */
+  importedSectionIndex?: number;
   /** A source title page that precedes the book's contents. */
   titlePage?: true;
   /** This section has an outline label and no extra heading in reader output. */
@@ -279,6 +281,7 @@ export function readBook(input: unknown): Book {
       typeof item.title !== 'string' ||
       (item.language !== undefined && !isSectionLanguage(item.language)) ||
       (item.direction !== undefined && !isSectionDirection(item.direction)) ||
+      (item.importedSectionIndex !== undefined && (!Number.isSafeInteger(item.importedSectionIndex) || item.importedSectionIndex < 0)) ||
       (item.importedTitle !== undefined && (typeof item.importedTitle !== 'string' || item.importedTitle.length > 512)) ||
       (item.titleFromHeading !== undefined && typeof item.titleFromHeading !== 'boolean') ||
       (item.titlePage !== undefined && (item.titlePage !== true || item.kind !== 'front')) ||

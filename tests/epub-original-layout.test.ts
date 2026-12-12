@@ -19,6 +19,41 @@ async function project(bytes: Uint8Array) {
   return book;
 }
 
+it('moves the spine and styled contents links without moving chapter text between publisher files', async () => {
+  const input = makeEPUB({ extraMarkup: '<p class="note">' + line + '</p>',
+    contents: '<nav epub:type="toc"><ol><li class="lead"><a href="Text/observations.xhtml">Observations</a></li>' +
+      '<li><a href="Text/method.xhtml"><em>Sampling method</em></a></li></ol></nav>' });
+  const book = await project(input);
+  book.sections.reverse();
+  const output = await exportOriginalLayoutEPUB(book);
+  const files = unzipSync(output);
+  for (const [path, data] of Object.entries(unzipSync(input))) {
+    if (path !== packagePath && path !== 'OEBPS/nav.xhtml') expect(files[path]).toEqual(data);
+  }
+  expect(strFromU8(files['OEBPS/nav.xhtml']!)).toContain('<em>Sampling method</em></a></li><li class="lead">');
+  expect((await project(output)).sections.map(item => item.title)).toEqual(['Method', 'Observations']);
+  book.sections[1].body = JSON.parse(JSON.stringify(book.sections[1].body).replace(line, edited));
+  const corrected = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(corrected[firstChapter]!)).toBe(strFromU8(files[firstChapter]!).replace(line, edited));
+  expect(corrected[secondChapter]).toEqual(files[secondChapter]);
+});
+
+it('recovers moved chapters from opening bookmarks in drafts saved before import indexes', async () => {
+  const book = await project(makeEPUB());
+  for (const section of book.sections) delete section.importedSectionIndex;
+  book.sections.reverse();
+  const reopened = await project(await exportOriginalLayoutEPUB(book));
+  expect(reopened.sections.map(section => section.title)).toEqual(['Method', 'Observations']);
+});
+
+it('redirects ambiguous moves to rebuilt export instead of swapping chapter bodies', async () => {
+  const book = await project(makeLegacyEPUB());
+  book.sections.reverse();
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('Use Export EPUB');
+  book.sections[1].importedSectionIndex = 1;
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('Use Export EPUB');
+});
+
 it('corrects XHTML body language and direction without rewriting unrelated markup or archive parts', async () => {
   const { mimetype, ...files } = unzipSync(makeEPUB());
   const xhtml = strFromU8(files[secondChapter]!).replace('<body>', `<body class="main" xml:lang='de' dir = "ltr"><p lang="fr" dir="ltr">Bonjour</p>`);

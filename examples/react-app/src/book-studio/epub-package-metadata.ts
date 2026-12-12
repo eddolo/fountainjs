@@ -13,7 +13,7 @@ function metadataSpans(source: string, inspectCover = false) {
   const fields = new Map<string, ElementSpan>();
   let metadata: ElementSpan | undefined;
   let manifest: ElementSpan | undefined;
-  const items: ElementSpan[] = [];
+  const items: ElementSpan[] = [], spine: ElementSpan[] = [];
   const covers: ElementSpan[] = [], legacy: ElementSpan[] = [];
   const ids = new Set<string>(), names = new Set<string>();
   const attributes = new Map<SaxesTagNS, Map<string, { from: number; to: number }>>();
@@ -53,6 +53,7 @@ function metadataSpans(source: string, inspectCover = false) {
     if (inspectCover && tag.uri === opf) {
       if (stack.length === 1 && tag.local === 'manifest') manifest = span;
       if (stack.length === 2 && stack[1].tag.uri === opf) {
+        if (stack[1].tag.local === 'spine' && tag.local === 'itemref') spine.push(span);
         if (stack[1].tag.local === 'manifest' && tag.local === 'item') {
           items.push(span);
           if (tag.attributes.properties?.value.split(/\s+/u).includes('cover-image')) covers.push(span);
@@ -66,7 +67,7 @@ function metadataSpans(source: string, inspectCover = false) {
       && tag.uri === dc && !fields.has(tag.local)) fields.set(tag.local, span);
   });
   parser.write(source).close();
-  return { metadata, fields, version, manifest, covers, legacy, ids, names, attributes, items };
+  return { metadata, fields, version, manifest, covers, legacy, ids, names, attributes, items, spine };
 }
 
 export function isEPUB3Package(source: string): boolean {
@@ -340,4 +341,73 @@ export function renameEPUBChapters(
     });
   }
   for (const write of writeFiles) write();
+}
+
+/** Move entire publisher elements, keeping their attributes and inner markup. */
+export function reorderEPUBChapters(archive: Record<string, Uint8Array>, packagePath: string, paths: readonly string[]) {
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+  const encoder = new TextEncoder();
+  const source = decoder.decode(archive[packagePath]);
+  const { version, items, spine } = metadataSpans(source, true);
+  const unsupported = () => Error('Use Export EPUB to reorder this book. Original layout requires one file and one flat EPUB 3 contents link per chapter.');
+  const nav = items.filter(({ tag }) => tag.attributes.properties?.value.split(/\s+/u).includes('nav'));
+  if (!version.startsWith('3.') || nav.length !== 1 ||
+    items.some(({ tag }) => tag.attributes['media-type']?.value === 'application/x-dtbncx+xml')) throw unsupported();
+  const resources = new Map(items.map(({ tag }) => [tag.attributes.id?.value,
+    epubPreviewAddress(packagePath, tag.attributes.href?.value ?? '')?.path]));
+  const file = resources.get(nav[0].tag.attributes.id?.value);
+  if (!file || !Object.hasOwn(archive, file) || paths.includes(file)) throw unsupported();
+
+  type Slot = { start: number; end: number; path?: string };
+  function move(xml: string, slots: Slot[]) {
+    const parts = new Map(slots.map(slot => [slot.path, xml.slice(slot.start, slot.end)]));
+    if (slots.length !== paths.length || parts.size !== paths.length) throw unsupported();
+    let cursor = 0;
+    const output = slots.map(({ start, end }, index) => {
+      const replacement = parts.get(paths[index]);
+      if (!replacement || start < cursor) throw unsupported();
+      const part = xml.slice(cursor, start) + replacement;
+      cursor = end;
+      return part;
+    });
+    return output.join('') + xml.slice(cursor);
+  }
+  const xml = decoder.decode(archive[file]);
+  const parser = new SaxesParser({ xmlns: true });
+  const slots: Slot[] = [];
+  let start = 0, depth = 0, toc = 0, list = 0, lists = 0;
+  let slot: Slot | undefined;
+  parser.on('opentagstart', () => { start = xml.lastIndexOf('<', parser.position - 1); });
+  parser.on('opentag', tag => {
+    depth++;
+    if (tag.attributes['xml:base'] || tag.local === 'base') throw unsupported();
+    if (tag.uri !== 'http://www.w3.org/1999/xhtml') return;
+    if (tag.local === 'nav' && Object.values(tag.attributes).some(attr =>
+      attr.uri === 'http://www.idpf.org/2007/ops' && attr.local === 'type' && attr.value.split(/\s+/u).includes('toc'))) toc = depth;
+    if (!toc) return;
+    if (tag.local === 'ol') {
+      if (++lists !== 1 || depth !== toc + 1) throw unsupported();
+      list = depth;
+    } else if (tag.local === 'li') {
+      if (!list || depth !== list + 1) throw unsupported();
+      slot = { start, end: 0 };
+    } else if (tag.local === 'a') {
+      if (!slot || slot.path || !tag.attributes.href) throw unsupported();
+      slot.path = epubPreviewAddress(file, tag.attributes.href.value)?.path;
+      if (!slot.path) throw unsupported();
+    }
+  });
+  parser.on('closetag', () => {
+    if (slot && depth === list + 1) {
+      slots.push({ ...slot, end: parser.position });
+      slot = undefined;
+    }
+    if (depth === list) list = 0;
+    if (depth === toc) toc = 0;
+    depth--;
+  });
+  parser.write(xml).close();
+  archive[file] = encoder.encode(move(xml, slots));
+  archive[packagePath] = encoder.encode(move(source, spine.map(({ start, end, tag }) =>
+    ({ start, end, path: resources.get(tag.attributes.idref?.value) }))));
 }

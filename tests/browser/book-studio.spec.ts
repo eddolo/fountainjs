@@ -1957,6 +1957,36 @@ test('moves chapters by position and drag while retaining the active editor and 
   }
 });
 
+test('moves a publisher chapter and reopens the original layout with working contents', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const input = makeEPUB();
+  await chooseEPUB(page, 'report.epub', input);
+  const outline = page.getByRole('navigation', { name: 'Manuscript sections' });
+  await outline.getByRole('button', { name: 'Method', exact: true }).click();
+  await page.getByRole('button', { name: 'Move up', exact: true }).click();
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await expect(outline.getByRole('button', { name: 'Method', exact: true })).toBeVisible();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const path = info.outputPath('moved.epub');
+  await (await download).saveAs(path);
+  const bytes = await readFile(path);
+  const files = unzipSync(bytes), original = unzipSync(input);
+  for (const chapter of [firstChapter, secondChapter]) expect(files[chapter]).toEqual(original[chapter]);
+  await chooseEPUB(page, 'moved.epub', bytes);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report', exact: true })).toHaveCount(2);
+  await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+  const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  const links = preview.getByRole('navigation', { name: 'Contents' }).getByRole('link');
+  await expect(links).toHaveText(['Sampling method', 'Observations']);
+  await links.first().click();
+  await expect(preview.getByRole('heading', { name: 'Sampling method', exact: true })).toBeInViewport();
+  await page.screenshot({ path: info.outputPath('reopened.png') });
+});
+
 test('keeps imported contents links in spine order when a nested chapter moves before its parent', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const source = makeEPUB({ layout: '<dc:creator>Field team</dc:creator>', extraMarkup: '<h2 id="survey">Survey details</h2>',

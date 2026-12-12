@@ -166,6 +166,7 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
     notes.add('The illustrated title page and its cover artwork were kept before the table of contents.');
     if (split) notes.add('The single reading file was split at its top-level headings.');
   }
+  inReadingOrder(book).forEach((item, index) => { item.importedSectionIndex = index; });
   if (retainOriginal) book.originalEPUB = await retainOriginalEPUB(file);
   return { notes: [...notes], inferredCover: !!original && !result.coverImage, packagePath: result.packagePath, chapters: result.chapters,
     sectionPaths: inReadingOrder(book).map(item => readingFiles.get(item.id)!) };

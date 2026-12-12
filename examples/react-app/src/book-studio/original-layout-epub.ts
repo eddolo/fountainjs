@@ -4,7 +4,7 @@ import { parse, type DefaultTreeAdapterTypes as HTML } from 'parse5';
 import { HTMLExporter, isImageSize, isParagraphLayout, isSafeURL, type MarkJSON, type NodeJSON, type ParagraphLayout } from 'fountainjs-editor';
 import type { EPUBBookDetail } from './epub-package-metadata';
 import { epubPreviewAddress } from './epub-preview-document';
-import { linkedContents } from './book-contents';
+import { bookContents, linkedContents, openingBookmarks } from './book-contents';
 import { readEPUB } from './import-manuscript';
 import { PublicationFieldError, inReadingOrder, isBookCover, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
 
@@ -105,7 +105,8 @@ function snapshot(book: Book, sourceLinks?: readonly ExternalLink[]) {
     importReports: _importReports, coverImage, title, author, description, language, ...settings } = book;
   return {
     settings, coverImage, details: { title, creator: author, description, language },
-    sections: inReadingOrder(book).map(({ id: _sectionId, importedTitle: _importedTitle, body, ...props }) => ({ ...props, body: canonical(body, sourceLinks) })),
+    sections: inReadingOrder(book).map(({ id: _sectionId, importedTitle: _importedTitle, importedSectionIndex: _index, body, ...props }) =>
+      ({ ...props, body: canonical(body, sourceLinks) })),
   };
 }
 
@@ -1936,6 +1937,43 @@ function applySectionSettings(source: string, edits: SectionSettings, modern: bo
   return source;
 }
 
+// Generated bookmark numbers follow the spine. Compare actual anchor locations
+// and the destinations of links and contents entries after moving chapters.
+function byDestination(state: ReturnType<typeof snapshot>) {
+  const result = structuredClone(state);
+  const anchors = new Map<string, string>();
+  const links: NodeJSON[] = [];
+  function visit(node: NodeJSON) {
+    const id = node.attrs?.id;
+    if (node.type === 'html_anchor' && typeof id === 'string' && id.startsWith('epub-bookmark-')) {
+      if (anchors.has(id)) throw Error('Duplicate chapter bookmark. Use Export EPUB.');
+      const key = 'anchor-' + anchors.size;
+      anchors.set(id, key);
+      node.attrs = { ...node.attrs, id: key };
+    }
+    if (node.marks?.length) links.push(node);
+    node.content?.forEach(visit);
+  }
+  result.sections.forEach(section => visit(section.body));
+  function destination(id: string) {
+    const key = anchors.get(id);
+    if (!key) throw Error('Missing chapter bookmark. Use Export EPUB.');
+    return key;
+  }
+  for (const node of links) for (const mark of node.marks!) {
+    const href = mark.attrs?.href;
+    if (mark.type === 'link' && typeof href === 'string' && href.startsWith('#epub-bookmark-')) {
+      mark.attrs = { ...mark.attrs, href: '#' + destination(href.slice(1)) };
+    }
+  }
+  const contents = result.settings.contents;
+  if (contents) result.settings.contents = { ...contents, entries: contents.entries.map(entry => {
+    if (!entry.target || entry.children.length) throw Error('Use Export EPUB for nested contents.');
+    return { ...entry, target: destination(entry.target) };
+  }) };
+  return result;
+}
+
 /** Patch and reopen the original EPUB before offering it as an edited edition. */
 export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = false) {
   const original = book.originalEPUB;
@@ -1944,14 +1982,41 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     const copy = newBook();
     copy.title = original.name.replace(/\.epub$/i, '');
     const { chapters, packagePath, sectionPaths, inferredCover } = await readEPUB(new File([bytes], original.name, { type: mime }), copy, false);
-    return { state: snapshot(copy, sourceLinks), chapters, packagePath, sectionPaths, inferredCover };
+    return { state: snapshot(copy, sourceLinks), chapters, packagePath, sectionPaths, inferredCover,
+      openings: inReadingOrder(copy).map(openingBookmarks) };
   };
   const bytes = originalEPUBBytes(original);
   const source = await read(bytes);
   const { chapters: readingOrder, packagePath } = source;
   if (useImportedSource) return { bytes, chapters: readingOrder, packagePath };
   const current = snapshot(book);
-  if (same(source.state, current)) return { bytes, chapters: readingOrder, packagePath };
+  const sections = inReadingOrder(book);
+  const legacy = sections.every(section => section.importedSectionIndex === undefined);
+  const owners = new Map<string, number>();
+  if (legacy) source.openings.forEach((ids, index) => {
+    for (const id of ids) owners.set(id, owners.has(id) ? -1 : index);
+  });
+  const order = sections.map((section, index) => {
+    if (!legacy) return section.importedSectionIndex;
+    // Older projects have no import index. Recover moves only from unambiguous
+    // original bookmarks, never from the editable title or paragraph text.
+    const ids = openingBookmarks(section);
+    const owner = owners.get(ids[0]);
+    if (owner !== undefined && owner >= 0 && ids.every(id => owners.get(id) === owner)) return owner;
+    if (section.importedTitle && section.importedTitle !== source.state.sections[index]?.title) {
+      throw Error('Use Export EPUB because the original chapter order could not be recovered.');
+    }
+    return index;
+  });
+  const moved = order.some((position, index) => position !== index);
+  const paths = moved ? order.map(index => index === undefined ? '' : source.sectionPaths[index]) : readingOrder;
+  if (moved && (paths.length !== source.sectionPaths.length || paths.some(path => !path)
+    || new Set(paths).size !== paths.length || !book.contents)) {
+    throw Error('Use Export EPUB to reorder shared files or change the chapter list.');
+  }
+  const originalOrder = current.sections.slice();
+  if (moved) order.forEach((position, index) => { originalOrder[position!] = current.sections[index]; });
+  if (!moved && same(source.state, current)) return { bytes, chapters: readingOrder, packagePath };
   const detailEdits = new Map<EPUBBookDetail, string>();
   for (const name of Object.keys(current.details) as EPUBBookDetail[]) {
     const value = current.details[name];
@@ -1976,7 +2041,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   const desired = new Map<string, SectionSettings>();
   if (!same(source.state.settings, current.settings) || source.state.sections.length !== current.sections.length
     || !source.state.sections.every(({ body, language, direction, ...section }, index) => {
-      const { body: updated, language: nextLanguage, direction: nextDirection, ...props } = current.sections[index];
+      const { body: updated, language: nextLanguage, direction: nextDirection, ...props } = originalOrder[index];
       if (!same(section, { ...props, title: section.title })) return false;
       const path = source.sectionPaths[index];
       if (section.title !== props.title) {
@@ -2073,15 +2138,23 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     const { renameEPUBChapters } = await import('./epub-package-metadata');
     renameEPUBChapters(archive, packagePath, titles);
   }
+  if (moved) {
+    const { reorderEPUBChapters } = await import('./epub-package-metadata');
+    reorderEPUBChapters(archive, packagePath, paths);
+  }
   const { mimetype, ...entries } = archive;
   const rebuilt = Uint8Array.from(zipSync({ mimetype: [mimetype, { level: 0 }], ...entries }, { level: 6 }));
-  const expected = titles.size && book.contents ? snapshot({ ...book, contents: linkedContents(book) }, sourceLinks)
+  const ordered = moved && bookContents(book);
+  const expected = ordered ? snapshot({ ...book, contents: { title: ordered.title, entries: ordered.entries } }, sourceLinks)
+    : titles.size && book.contents ? snapshot({ ...book, contents: linkedContents(book) }, sourceLinks)
     : sourceLinks.length ? snapshot(book, sourceLinks) : current;
-  if (rebuilt.length > maxEPUBBytes ||
-    !same((await read(rebuilt, sourceLinks)).state, expected)) {
+  if (rebuilt.length > maxEPUBBytes) throw Error('The edited EPUB exceeds the size limit.');
+  const reopened = await read(rebuilt, sourceLinks);
+  if (moved ? !same(paths, reopened.chapters) || !same(byDestination(reopened.state), byDestination(expected))
+    : !same(reopened.state, expected)) {
     throw Error('The edited EPUB did not reproduce the current manuscript when reopened.');
   }
-  return { bytes: rebuilt, chapters: readingOrder, packagePath };
+  return { bytes: rebuilt, chapters: reopened.chapters, packagePath };
 }
 
 export async function exportOriginalLayoutEPUB(book: Book): Promise<Uint8Array<ArrayBuffer>> {
