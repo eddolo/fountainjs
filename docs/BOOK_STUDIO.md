@@ -33,7 +33,9 @@ Place the cursor in a paragraph or heading, or select several, then choose **Par
 
 To reorder the book, drag a chapter in the outline and drop it above or below another chapter. The line shows where it will land. You can also use **Section settings → Move up** or **Move down**. For groups of three or more, enter the final position, check the destination title and press **Enter** or **Move**. Moving a section shifts the intervening sections and keeps the current editor open. Front matter moves within its own group. The title page stays first. Use **Export EPUB** to publish a new reading order.
 
-For imported EPUB 3 books with one reading file and one top-level contents link per chapter, **Export EPUB with original layout** can move chapters too. Studio moves the original spine entries and contents links together, then reopens the result to check the order and link destinations. Moving a chapter alone leaves its XHTML unchanged. For nested contents, shared reading files, legacy NCX navigation or an uncertain match in an older project, use **Export EPUB** to rebuild the book.
+**Export EPUB with original layout** can reorder imported EPUB 2 and EPUB 3 books when each chapter has its own reading file and top-level contents entry. Subheadings move with the chapter if they link into that same file. Studio updates the reading order, the EPUB 3 contents and any legacy NCX navigation, including playback numbers. It reopens the result to check the order and link destinations. Moving a chapter alone leaves its XHTML unchanged.
+
+Use **Export EPUB** to rebuild books with shared reading files, groups spanning multiple chapters, separate NCX page or navigation lists, or uncertain matches in an older project.
 
 The EPUB includes a linked contents page after the title page. It also identifies that contents page and the first chapter after front matter for readers that support navigation landmarks. Moving a chapter changes its place in the contents and, when applicable, the start-of-text destination. Kindle sets its own opening location during conversion. See [Amazon's navigation guidelines](https://kdp.amazon.com/en_US/help/topic/GY3AD8C6C6GAG42N).
 

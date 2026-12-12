@@ -343,20 +343,47 @@ export function renameEPUBChapters(
   for (const write of writeFiles) write();
 }
 
+/** Keep quote style and all other attributes intact. Some EPUB 3 NCX files
+ * omit playOrder entirely. Equal values refer to the same reading position. */
+function renumberNCX(xml: string) {
+  const parser = new SaxesParser({ xmlns: true });
+  const ranks = new Map<string, number>();
+  const pieces: string[] = [];
+  let cursor = 0, points = 0, numbered = 0, from = 0, to = 0;
+  parser.on('attribute', attr => {
+    if (attr.name !== 'playOrder') return;
+    to = parser.position - 1;
+    from = xml.lastIndexOf(xml[to], to - 1) + 1;
+  });
+  parser.on('opentag', tag => {
+    if (tag.uri !== 'http://www.daisy.org/z3986/2005/ncx/' || tag.local !== 'navPoint') return;
+    points++;
+    const order = tag.attributes.playOrder?.value;
+    if (order === undefined) return;
+    if (!/^[1-9]\d*$/u.test(order)) throw Error('Use Export EPUB for invalid NCX numbering.');
+    numbered++;
+    if (!ranks.has(order)) ranks.set(order, ranks.size + 1);
+    pieces.push(xml.slice(cursor, from), String(ranks.get(order)));
+    cursor = to;
+  });
+  parser.write(xml).close();
+  if (numbered && numbered !== points) throw Error('Use Export EPUB for partially numbered NCX contents.');
+  return pieces.join('') + xml.slice(cursor);
+}
+
 /** Move entire publisher elements, keeping their attributes and inner markup. */
 export function reorderEPUBChapters(archive: Record<string, Uint8Array>, packagePath: string, paths: readonly string[]) {
   const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
   const encoder = new TextEncoder();
   const source = decoder.decode(archive[packagePath]);
   const { version, items, spine } = metadataSpans(source, true);
-  const unsupported = () => Error('Use Export EPUB to reorder this book. Original layout requires one file and one flat EPUB 3 contents link per chapter.');
+  const unsupported = () => Error('Use Export EPUB to reorder this book. Original layout requires a separate file and contents group for each chapter.');
   const nav = items.filter(({ tag }) => tag.attributes.properties?.value.split(/\s+/u).includes('nav'));
-  if (!version.startsWith('3.') || nav.length !== 1 ||
-    items.some(({ tag }) => tag.attributes['media-type']?.value === 'application/x-dtbncx+xml')) throw unsupported();
+  const legacy = items.filter(({ tag }) => tag.attributes['media-type']?.value === 'application/x-dtbncx+xml');
+  if (version.startsWith('3.') ? nav.length !== 1 || legacy.length > 1
+    : !version.startsWith('2.') || nav.length || legacy.length !== 1) throw unsupported();
   const resources = new Map(items.map(({ tag }) => [tag.attributes.id?.value,
     epubPreviewAddress(packagePath, tag.attributes.href?.value ?? '')?.path]));
-  const file = resources.get(nav[0].tag.attributes.id?.value);
-  if (!file || !Object.hasOwn(archive, file) || paths.includes(file)) throw unsupported();
 
   type Slot = { start: number; end: number; path?: string };
   function move(xml: string, slots: Slot[]) {
@@ -372,42 +399,64 @@ export function reorderEPUBChapters(archive: Record<string, Uint8Array>, package
     });
     return output.join('') + xml.slice(cursor);
   }
-  const xml = decoder.decode(archive[file]);
-  const parser = new SaxesParser({ xmlns: true });
-  const slots: Slot[] = [];
-  let start = 0, depth = 0, toc = 0, list = 0, lists = 0;
-  let slot: Slot | undefined;
-  parser.on('opentagstart', () => { start = xml.lastIndexOf('<', parser.position - 1); });
-  parser.on('opentag', tag => {
-    depth++;
-    if (tag.attributes['xml:base'] || tag.local === 'base') throw unsupported();
-    if (tag.uri !== 'http://www.w3.org/1999/xhtml') return;
-    if (tag.local === 'nav' && Object.values(tag.attributes).some(attr =>
-      attr.uri === 'http://www.idpf.org/2007/ops' && attr.local === 'type' && attr.value.split(/\s+/u).includes('toc'))) toc = depth;
-    if (!toc) return;
-    if (tag.local === 'ol') {
-      if (++lists !== 1 || depth !== toc + 1) throw unsupported();
-      list = depth;
-    } else if (tag.local === 'li') {
-      if (!list || depth !== list + 1) throw unsupported();
-      slot = { start, end: 0 };
-    } else if (tag.local === 'a') {
-      if (!slot || slot.path || !tag.attributes.href) throw unsupported();
-      slot.path = epubPreviewAddress(file, tag.attributes.href.value)?.path;
-      if (!slot.path) throw unsupported();
-    }
-  });
-  parser.on('closetag', () => {
-    if (slot && depth === list + 1) {
-      slots.push({ ...slot, end: parser.position });
-      slot = undefined;
-    }
-    if (depth === list) list = 0;
-    if (depth === toc) toc = 0;
-    depth--;
-  });
-  parser.write(xml).close();
-  archive[file] = encoder.encode(move(xml, slots));
+
+  // Move a whole subtree only when every link stays inside the same chapter.
+  // Both navigation formats must agree, even if the reader prefers just one.
+  const seen = new Set([packagePath, ...paths]);
+  for (const item of [...nav, ...legacy]) {
+    const file = resources.get(item.tag.attributes.id?.value);
+    if (!file || !Object.hasOwn(archive, file) || seen.has(file)) throw unsupported();
+    seen.add(file);
+    const ncx = legacy.includes(item);
+    const xml = decoder.decode(archive[file]);
+    const parser = new SaxesParser({ xmlns: true });
+    const slots: Slot[] = [];
+    let start = 0, depth = 0, toc = 0, list = 0, lists = 0;
+    let slot: Slot | undefined;
+    parser.on('opentagstart', () => { start = xml.lastIndexOf('<', parser.position - 1); });
+    parser.on('opentag', tag => {
+      depth++;
+      if (tag.attributes['xml:base'] || tag.local === 'base') throw unsupported();
+      if (tag.uri !== (ncx ? 'http://www.daisy.org/z3986/2005/ncx/' : 'http://www.w3.org/1999/xhtml')) return;
+      if (ncx) {
+        // These additional indexes also participate in global playOrder.
+        if (tag.local === 'pageList' || tag.local === 'navList') throw unsupported();
+        if (tag.local === 'navMap') {
+          if (++lists !== 1) throw unsupported();
+          list = depth;
+        }
+      } else {
+        if (tag.local === 'nav' && Object.values(tag.attributes).some(attr =>
+          attr.uri === 'http://www.idpf.org/2007/ops' && attr.local === 'type' && attr.value.split(/\s+/u).includes('toc'))) toc = depth;
+        if (!toc) return;
+        if (tag.local === 'ol' && !slot) {
+          if (++lists !== 1 || depth !== toc + 1) throw unsupported();
+          list = depth;
+        }
+      }
+      if (tag.local === (ncx ? 'navPoint' : 'li') && !slot) {
+        if (!list || depth !== list + 1) throw unsupported();
+        slot = { start, end: 0 };
+      } else if (tag.local === (ncx ? 'content' : 'a')) {
+        const href = tag.attributes[ncx ? 'src' : 'href']?.value;
+        const path = href && epubPreviewAddress(file, href)?.path;
+        if (!slot || !path || (slot.path && path !== slot.path)) throw unsupported();
+        slot.path = path;
+      }
+    });
+    parser.on('closetag', () => {
+      if (slot && depth === list + 1) {
+        slots.push({ ...slot, end: parser.position });
+        slot = undefined;
+      }
+      if (depth === list) list = 0;
+      if (depth === toc) toc = 0;
+      depth--;
+    });
+    parser.write(xml).close();
+    const moved = move(xml, slots);
+    archive[file] = encoder.encode(ncx ? renumberNCX(moved) : moved);
+  }
   archive[packagePath] = encoder.encode(move(source, spine.map(({ start, end, tag }) =>
     ({ start, end, path: resources.get(tag.attributes.idref?.value) }))));
 }

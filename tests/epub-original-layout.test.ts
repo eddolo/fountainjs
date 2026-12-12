@@ -46,8 +46,40 @@ it('recovers moved chapters from opening bookmarks in drafts saved before import
   expect(reopened.sections.map(section => section.title)).toEqual(['Method', 'Observations']);
 });
 
+it.each([false, true])('moves nested NCX entries and keeps playback order in sync (modern navigation %s)', async modern => {
+  const ncx = legacyNCXSource.replace('playOrder="3"', "playOrder = '3'");
+  const input = makeLegacyEPUB({ modern, ncx });
+  const book = await project(input);
+  book.sections.reverse();
+  const output = await exportOriginalLayoutEPUB(book);
+  const files = unzipSync(output);
+  const original = unzipSync(input);
+  const method = ncx.slice(ncx.indexOf('<navPoint id="method"'), ncx.lastIndexOf('</navPoint>') + '</navPoint>'.length);
+  const observations = ncx.slice(ncx.indexOf('<navPoint id="observations"'), ncx.indexOf(method)).trimEnd();
+  expect(strFromU8(files[legacyContentsPath]!)).toBe(ncx.replace(observations, method.replace("'3'", "'1'"))
+    .replace(method, observations.replace('playOrder="2"', 'playOrder="3"').replace('playOrder="1"', 'playOrder="2"')));
+  if (modern) expect(strFromU8(files['OEBPS/nav.xhtml']!)).toContain('Sampling method</a></li><li><a href="Text/observations.xhtml">');
+  for (const path of [firstChapter, secondChapter]) expect(files[path]).toEqual(original[path]);
+  const reopened = await project(output);
+  expect(reopened.sections.map(item => item.title)).toEqual(['Method', 'Observations']);
+  if (!modern) expect(reopened.contents?.entries[1].children[0].label).toBe('Readings & trend');
+});
+
+it('moves an XHTML contents subtree intact when its subheadings belong to the same file', async () => {
+  const group = '<li><a href="Text/observations.xhtml">Observations</a>' +
+    '<ol><li><a href="Text/observations.xhtml#detail">Detail</a></li></ol></li>';
+  const method = '<li><a href="Text/method.xhtml">Method</a></li>';
+  const book = await project(makeEPUB({ extraMarkup: '<h2 id="detail">Detail</h2>',
+    contents: '<nav epub:type="toc"><ol>' + group + method + '</ol></nav>' }));
+  book.sections.reverse();
+  const output = await exportOriginalLayoutEPUB(book);
+  expect(strFromU8(unzipSync(output)['OEBPS/nav.xhtml']!)).toContain(method + group);
+  expect((await project(output)).contents?.entries[1].children[0].label).toBe('Detail');
+});
+
 it('redirects ambiguous moves to rebuilt export instead of swapping chapter bodies', async () => {
-  const book = await project(makeLegacyEPUB());
+  const book = await project(makeLegacyEPUB({ modern: true,
+    ncx: legacyNCXSource.replace('observations.xhtml#readings', 'method.xhtml#procedure') }));
   book.sections.reverse();
   await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('Use Export EPUB');
   book.sections[1].importedSectionIndex = 1;

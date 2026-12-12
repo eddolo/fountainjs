@@ -1141,6 +1141,11 @@ test('keeps legacy EPUB contents links after editing and reordering chapters', a
     await expect(preview.getByRole('heading', { name: 'Updated Readings and trend', exact: true })).toBeInViewport();
   };
   await checkPreview();
+  const retained = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const retainedPath = info.outputPath('reordered-legacy.epub');
+  await (await retained).saveAs(retainedPath);
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export EPUB ↓' }).click();
   const path = info.outputPath('revised-legacy-book.epub');
@@ -1154,6 +1159,10 @@ test('keeps legacy EPUB contents links after editing and reordering chapters', a
   await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
   await checkPreview();
   await page.locator('iframe[title="Manuscript reading preview"]').screenshot({ path: info.outputPath('legacy-contents-reopened.png') });
+  await chooseEPUB(page, 'reordered-legacy.epub', await readFile(retainedPath));
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(3);
+  await checkPreview();
+  await page.locator('iframe[title="Manuscript reading preview"]').screenshot({ path: info.outputPath('legacy-original-reopened.png') });
 });
 
 test('inserts a new section into its reading position within an imported EPUB contents group', async ({ page }, info) => {
@@ -1959,7 +1968,7 @@ test('moves chapters by position and drag while retaining the active editor and 
 
 test('moves a publisher chapter and reopens the original layout with working contents', async ({ page }, info) => {
   await page.goto('book-studio.html');
-  const input = makeEPUB();
+  const input = makeLegacyEPUB({ modern: true });
   await chooseEPUB(page, 'report.epub', input);
   const outline = page.getByRole('navigation', { name: 'Manuscript sections' });
   await outline.getByRole('button', { name: 'Method', exact: true }).click();

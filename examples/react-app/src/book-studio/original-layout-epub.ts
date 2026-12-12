@@ -1967,10 +1967,14 @@ function byDestination(state: ReturnType<typeof snapshot>) {
     }
   }
   const contents = result.settings.contents;
-  if (contents) result.settings.contents = { ...contents, entries: contents.entries.map(entry => {
-    if (!entry.target || entry.children.length) throw Error('Use Export EPUB for nested contents.');
-    return { ...entry, target: destination(entry.target) };
-  }) };
+  type Entries = NonNullable<typeof contents>['entries'];
+  function resolve(entries: Entries): Entries {
+    return entries.map(entry => {
+      const children = resolve(entry.children);
+      return entry.target ? { ...entry, children, target: destination(entry.target) } : { ...entry, children };
+    });
+  }
+  if (contents) result.settings.contents = { ...contents, entries: resolve(contents.entries) };
   return result;
 }
 
