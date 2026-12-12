@@ -28,6 +28,7 @@ interface SourceRange {
   to: number;
   paragraph?: ParagraphLocation;
   paragraphOffset?: number;
+  inFootnote?: boolean;
 }
 type SourcePiece = string | readonly [from: number, to: number];
 interface InlineFormatChange { add: (InlineFormat | ExternalLink)[]; remove: SourceFormat[]; link?: LinkUpdate }
@@ -392,6 +393,9 @@ function collect(
     if (group.type === 'hard_break') textOffset++;
     return !Array.isArray(updated) && collect(group, updated, edits, styles, removals, boundaries, oldGroups[index - 1], oldGroups[index + 1]);
   });
+  if (matched && before.type === 'footnote_definition') {
+    for (const edit of edits.slice(firstEdit)) edit.inFootnote = true;
+  }
   if (matched && passage && edits.length > firstEdit) {
     const paragraph = { ...passage, previous: blockGroupKey(previous), next: blockGroupKey(next) };
     for (const edit of edits.slice(firstEdit)) edit.paragraph = paragraph;
@@ -939,6 +943,29 @@ function locateTextPatch(
   return { path, node, from: startXML, to: endXML, fragments };
 }
 
+function sourceFootnote(node: HTML.Element): boolean {
+  if (node.tagName !== 'aside' && node.tagName !== 'section') return false;
+  if (anchorAttribute(node, 'data-fountain-footnote-definition')
+    || anchorAttribute(node, 'role')?.split(/\s+/u).includes('doc-footnote')) return true;
+  for (const attr of node.attrs) {
+    const prefix = /^([^:]+):type$/u.exec(attr.name)?.[1];
+    if (!prefix || !attr.value.split(/\s+/u).includes('footnote')) continue;
+    for (let parent: HTML.ParentNode | null = node; parent && 'tagName' in parent; parent = parent.parentNode) {
+      const namespace = anchorAttribute(parent, 'xmlns:' + prefix);
+      if (namespace !== undefined) return namespace === 'http://www.idpf.org/2007/ops';
+    }
+  }
+  return false;
+}
+
+// A publisher's return link can change the source paragraph key. Give
+// the correct text context precedence over even a full paragraph match.
+// Non-numbered notes may still be imported as ordinary manuscript prose.
+function matchPriority(edit: RangeEdit, inFootnote: boolean, paragraph?: HTML.Element) {
+  const context = Boolean(edit.inFootnote) === inFootnote ? 3 : 0;
+  return context + (paragraph && edit.paragraph ? matchesParagraphNeighbors(paragraph, edit.paragraph) ? 2 : 1 : 0);
+}
+
 function recordTextMatch(found: TextMatch[], index: number, priority: number, count: number): TextMatch | undefined {
   const previous = found[index];
   if (priority < previous.priority || priority === previous.priority && previous.count > 1) return;
@@ -1054,7 +1081,7 @@ function patchTextSpans(
 }
 
 function locateTextAcrossSpans(
-  path: string, source: string, paragraph: HTML.Element,
+  path: string, source: string, paragraph: HTML.Element, inFootnote: boolean,
   candidates: readonly { edit: RangeEdit; index: number }[], found: TextMatch[],
 ) {
   const spans: SourceTextSpan[] = [];
@@ -1075,7 +1102,8 @@ function locateTextAcrossSpans(
   if (!spans.length) return;
   const text = chunks.join('');
   for (const { edit, index } of candidates) {
-    const priority = matchesParagraphNeighbors(paragraph, edit.paragraph!) ? 2 : 1;
+    if (edit.inFootnote && !inFootnote) continue;
+    const priority = matchPriority(edit, inFootnote, paragraph);
     if (edit.paragraphOffset !== undefined) {
       const start = edit.paragraphOffset;
       // An ordinary space is only identifiable inside an exact paragraph text
@@ -1540,14 +1568,15 @@ function findPatches(
   const styled = styles.map(() => [] as { context: boolean; patches?: Patch[] }[]);
   const structural = boundaries.map(() => [] as { context: boolean; patches?: Patch[] }[]);
   const images: HTML.Element[] = [];
-  const visit = (node: HTML.Node, paragraph?: { node: HTML.Element; key: string }) => {
+  const visit = (node: HTML.Node, paragraph?: { node: HTML.Element; key: string }, inFootnote = false) => {
     if ('tagName' in node && ignored.has(node.tagName)) return;
+    if (!inFootnote && 'tagName' in node && sourceFootnote(node)) inFootnote = true;
     if (plan.edits.size && 'tagName' in node && node.tagName === 'img') images.push(node);
     if (sourceNeedsParagraphs && 'tagName' in node && paragraphTag.test(node.tagName)) {
       const key = sourceParagraphKey(node, false);
       paragraph = key ? { node, key } : undefined;
       const candidates = key && paragraphEdits.get(key);
-      if (candidates) locateTextAcrossSpans(path, source, node, candidates, found);
+      if (candidates) locateTextAcrossSpans(path, source, node, inFootnote, candidates, found);
       styles.forEach((edit, index) => {
         if (edit.key !== key || !node.sourceCodeLocation?.endTag) return;
         const context = matchesParagraphNeighbors(node, edit);
@@ -1579,15 +1608,12 @@ function findPatches(
       const { startOffset, endOffset } = node.sourceCodeLocation;
       let raw: ReturnType<typeof sourceText> | undefined;
       for (const [index, edit] of edits.entries()) {
-        if (edit.paragraphOffset !== undefined) continue;
+        if (edit.paragraphOffset !== undefined || edit.inFootnote && !inFootnote) continue;
         const start = text.indexOf(edit.lookup);
         if (start < 0) continue;
         // Prefer the full original paragraph and use readable neighbors to
         // distinguish repeated paragraphs. A tie at the best match is unsafe.
-        let priority = 0;
-        if (edit.paragraph && paragraph?.key === edit.paragraph.key) {
-          priority = matchesParagraphNeighbors(paragraph.node, edit.paragraph) ? 2 : 1;
-        }
+        const priority = matchPriority(edit, inFootnote, paragraph?.key === edit.paragraph?.key ? paragraph?.node : undefined);
         const match = recordTextMatch(found, index, priority, text.indexOf(edit.lookup, start + 1) >= 0 ? 2 : 1);
         if (match) {
           const patch = locateTextPatch(path, source, node, start, edit,
@@ -1596,7 +1622,7 @@ function findPatches(
         }
       }
     }
-    if ('childNodes' in node) node.childNodes.forEach(child => visit(child, paragraph));
+    if ('childNodes' in node) node.childNodes.forEach(child => visit(child, paragraph, inFootnote));
   };
   const document = parse(source, { sourceCodeLocationInfo: true, scriptingEnabled: false });
   const root = document.childNodes.find(node => 'tagName' in node && node.tagName === 'html');

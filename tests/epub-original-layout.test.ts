@@ -4,7 +4,7 @@ import { strFromU8, strToU8, zipSync, unzipSync } from 'fflate';
 import { readEPUB } from '../examples/react-app/src/book-studio/import-manuscript';
 import { exportOriginalLayoutEPUB } from '../examples/react-app/src/book-studio/original-layout-epub';
 import { newBook } from '../examples/react-app/src/book-studio/project';
-import { firstChapter, secondChapter, makeEPUB, makeLegacyEPUB, imagePath } from './fixtures/epub-fixture';
+import { firstChapter, secondChapter, makeEPUB, makeLegacyEPUB, imagePath, nativeNotes, crossChapterNotes } from './fixtures/epub-fixture';
 
 const line = 'Check the reading.';
 const edited = 'Check the latest reading.';
@@ -982,4 +982,41 @@ it('declines unexpected image layout values before inserting CSS into the source
   const image = book.sections[0].body.content!.find(node => node.type === 'image_super')!;
   image.attrs = { ...image.attrs, width: '50%;color:red' };
   await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow(/image size/i);
+});
+
+it('corrects a footnote independently of matching prose and keeps its publisher backlink', async () => {
+  const sentence = 'The sensor was calibrated on Monday.';
+  const source = makeEPUB({ extraMarkup: '<p>' + sentence + '</p>' + nativeNotes.replace('</a> The sensor', '</a>The sensor') });
+  const book = await project(source);
+  const note = book.sections[0].body.content!.find(node => node.type === 'footnote_definition')!;
+  note.content![0].content!.find(node => node.type === 'text')!.text = sentence.replace('Monday', 'Tuesday');
+  const files = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(files[firstChapter])).toBe(strFromU8(unzipSync(source)[firstChapter])
+    .replace('Monday.</p></aside>', 'Tuesday.</p></aside>'));
+});
+
+it('keeps repeated prose separate from a cross-chapter footnote with two return links', async () => {
+  const text = 'The reference gauge was checked before recording.';
+  const source = makeEPUB({ ...crossChapterNotes, extraMethodMarkup: '<p>' + text + '</p>' + crossChapterNotes.extraMethodMarkup });
+  const book = await project(source);
+  const blocks = book.sections[1].body.content!;
+  const note = blocks.find(node => node.type === 'footnote_definition')!;
+  const paragraph = blocks.find(node => node.content?.[0].text === text)!;
+  paragraph.content![0].text = 'See the calibration log.';
+  note.content!.find(node => node.content?.some(child => child.text === text))!.content!
+    .find(child => child.text === text)!.text = 'Checked twice before recording.';
+  const before = unzipSync(source), after = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(after[firstChapter]).toEqual(before[firstChapter]);
+  expect(strFromU8(after[secondChapter])).toBe(strFromU8(before[secondChapter])
+    .replace(text, 'See the calibration log.').replace(text, 'Checked twice before recording.'));
+});
+
+it('declines a correction when two footnotes match equally well', async () => {
+  const note = (number: number) => `<p>See <a role="doc-noteref" href="#note-${number}">${number}</a></p>
+    <aside role="doc-footnote" id="note-${number}"><p>See appendix.</p></aside>`;
+  const book = await project(makeEPUB({ extraMarkup: note(1) + note(2) }));
+  const notes = book.sections[0].body.content!.filter(node => node.type === 'footnote_definition');
+  expect(notes).toHaveLength(2);
+  notes[1].content![0].content!.find(node => node.type === 'text')!.text = 'See appendix B.';
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('could not be matched uniquely');
 });

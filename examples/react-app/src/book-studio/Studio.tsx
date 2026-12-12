@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { createEditor, nodeRangeAtPath, selectionAtPosition, selectNode, selectText, type Editor } from 'fountainjs-editor';
+import { createEditor, JSONExporter, nodeRangeAtPath, selectionAtPosition, selectNode, selectText, type Editor, type NodeJSON } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import type { FountainEditorHandle } from 'fountainjs-editor/react';
@@ -50,6 +50,17 @@ const manuscriptExtensions = new Set(manuscriptFiles.split(','));
 const isManuscript = (name: string) => manuscriptExtensions.has('.' + name.split('.').pop()?.toLowerCase());
 const fresh = (book = newBook()): Draft => ({ book, revision: 0, updated: Date.now() });
 const workspaceKey = 'book-studio-workspace';
+
+function manuscriptBody(doc: Editor['state']['doc']): NodeJSON {
+  const tail = doc.content.at(-1);
+  if (tail?.type.name === 'paragraph' && !tail.textContent) {
+    // Ask the exporter about the tail alone so a keystroke never has to
+    // stringify all the chapter's embedded artwork. Authored blanks survive.
+    const probe: NodeJSON = JSON.parse(JSONExporter.export(doc.copy([tail]), 0, { omitTrailingCaret: true }));
+    if (!probe.content?.length) return doc.copy(doc.content.slice(0, -1)).toJSON();
+  }
+  return doc.toJSON();
+}
 
 function rememberedWorkspace(): RememberedWorkspace | undefined {
   try {
@@ -570,7 +581,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     const unsubscribe = selected.subscribe((state, transaction) => {
       if (transaction.docChanged) {
         const latest = current.current;
-        const body = state.doc.toJSON();
+        const body = manuscriptBody(state.doc);
         change({
           ...latest,
           sections: latest.sections.map((s) => {

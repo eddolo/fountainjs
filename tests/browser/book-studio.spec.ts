@@ -3491,11 +3491,31 @@ test('prints imported Word running headers, footers and page fields', async ({ p
   }
 });
 
+test('saves an authored blank paragraph at the end of a manuscript', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'spacing.epub', makeEPUB({ extraMarkup: '<p>Last sentence.</p>' }));
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await editor.getByText('Last sentence.', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save project file', exact: true }).click();
+  const saved = info.outputPath('spacing.fbook');
+  await (await pending).saveAs(saved);
+  const project: Book = JSON.parse(await readFile(saved, 'utf8'));
+  const blocks = project.sections[0].body.content!;
+  expect(blocks.at(-2)?.content?.[0].text).toBe('Last sentence.');
+  expect(blocks.at(-1)?.type).toBe('paragraph');
+  expect(blocks.at(-1)?.content?.map(node => node.text).join('') ?? '').toBe('');
+});
+
 test('opens an external EPUB footnote as an editable note and republishes its links', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await expect(page.getByRole('button', { name: /Drop or open manuscripts or PDFs/ })).toBeVisible();
   const file = page.getByLabel('Open book project file');
-  await file.setInputFiles({ name: 'external-notes.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(makeEPUB({ extraMarkup: nativeNotes })) });
+  const sentence = 'The sensor was calibrated on Monday.';
+  const source = makeEPUB({ extraMarkup: '<p>' + sentence + '</p>' + nativeNotes.replace('</a> The sensor', '</a>The sensor') });
+  await file.setInputFiles({ name: 'external-notes.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(source) });
   const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
   const references = editor.locator('[data-fountain-footnote-reference]');
   const note = editor.locator('[data-fountain-footnote-definition]');
@@ -3507,6 +3527,27 @@ test('opens an external EPUB footnote as an editable note and republishes its li
   await page.keyboard.type(' Recorded by the survey team.');
   await expect(note).toHaveText('The sensor was calibrated on Monday. Recorded by the survey team.');
   await expect(editor).toContainText('Manual annotation.');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const originalLayout = info.outputPath('annotated-original.epub');
+  await (await download).saveAs(originalLayout);
+  const originalChapter = strFromU8(unzipSync(source)[firstChapter]);
+  expect(strFromU8(unzipSync(await readFile(originalLayout))[firstChapter])).toBe(originalChapter
+    .replace('Monday.</p></aside>', 'Monday. Recorded by the survey team.</p></aside>'));
+  await file.setInputFiles(originalLayout);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report', exact: true })).toHaveCount(2);
+  await expect(editor.getByText(sentence, { exact: true })).toBeVisible();
+  await expect(note).toHaveText(sentence + ' Recorded by the survey team.');
+  await references.last().locator('a').click();
+  await expect(page.getByRole('button', { name: 'Back to reference', exact: true })).toBeInViewport();
+  await page.screenshot({ path: info.outputPath('note.png') });
+  await expect.poll(() => note.evaluate(element => {
+    const paragraph = element.querySelector('p')!.getBoundingClientRect();
+    const controls = document.querySelector('.book-footnote-actions')!.getBoundingClientRect();
+    return paragraph.top >= 0 && paragraph.bottom <= controls.top;
+  })).toBe(true);
   await page.getByLabel('Author', { exact: true }).fill('Survey team');
 
   const ready = page.waitForEvent('download');
@@ -3520,7 +3561,7 @@ test('opens an external EPUB footnote as an editable note and republishes its li
   expect(chapter).toContain('Manual annotation.');
   expect((chapter?.match(/role="doc-backlink"/gu) ?? [])).toHaveLength(2);
   await file.setInputFiles(exportPath);
-  await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Creek discharge field report', exact: true })).toHaveCount(2);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Creek discharge field report', exact: true })).toHaveCount(3);
   await expect(note).toHaveText('The sensor was calibrated on Monday. Recorded by the survey team.');
 });
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
 import { nodeRangeAtPath, Selection, selectionAtPosition, textPointToPosition, type Editor } from 'fountainjs-editor';
 import { inspectFootnotes, insertFootnote, insertPageBreak, removeFootnote, selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import { FountainComposer, FountainToolbarButton, FountainToolbarGroup, useFountainState, type FountainEditorHandle } from 'fountainjs-editor/react';
@@ -63,6 +63,21 @@ export function BookWritingSurface({ editor, composer, chapterNotes }: {
     }) : undefined;
   const definition = footnotes.definitions.find(item => item.path.length === 1 && item.path[0] === selection.path[0]);
   const active = reference ?? definition;
+  const controls = useRef<HTMLDivElement>(null);
+  const activePath = active?.path.join('.');
+  useLayoutEffect(() => {
+    const view = composer.current?.view;
+    if (!view || !controls.current || !activePath) return;
+    // The sticky controls mount after the editor initially reveals the caret.
+    // Account for their actual height, including wrapped buttons on mobile.
+    const marker = view.dom.querySelector<HTMLElement>(`[data-fountain-path="${activePath}"]`);
+    if (!marker) return;
+    const target = marker.querySelector('p') ?? marker;
+    const bounds = target.getBoundingClientRect();
+    if (bounds.top < 0 || bounds.bottom > controls.current.getBoundingClientRect().top) {
+      target.scrollIntoView({ block: 'center', inline: 'nearest' });
+    }
+  }, [activePath, composer, editor]);
   const returnTo = useRef<{ id: string; index: number } | undefined>(undefined);
   const [notice, setNotice] = useState<{ doc: typeof doc; message: string }>();
   const report = (message: string) => setNotice({ doc: editor.state.doc, message });
@@ -151,7 +166,7 @@ export function BookWritingSurface({ editor, composer, chapterNotes }: {
         </>,
       }}
     />
-    {active && <div className="book-footnote-actions" role="group" aria-label="Current footnote">
+    {active && <div ref={controls} className="book-footnote-actions" role="group" aria-label="Current footnote">
       {reference && <FountainToolbarButton label="Edit footnote" onAction={() => {
         editNote(reference.id, footnotes.references.filter(item => item.id === reference.id).indexOf(reference));
       }} />}
