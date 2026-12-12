@@ -149,6 +149,24 @@ export function Studio() {
   const [importErrors, setImportErrors] = useState<string[]>([]);
   const [pdfs, setPDFs] = useState<{ id: string; file: File }[]>([]);
   const activeManuscript = tabs.find(tab => tab.id === active);
+  useEffect(() => {
+    // Inactive editors stay mounted in detached portals. Route shortcuts
+    // through the one visible workspace, including when a tab has focus.
+    const shortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.ctrlKey === event.metaKey
+        || event.altKey || event.shiftKey || document.querySelector('dialog[open]')) return;
+      const key = event.key.toLowerCase();
+      if (key !== 's' && key !== 'o') return;
+      const save = outlet.current?.querySelector<HTMLButtonElement>('[data-save-project]');
+      if (!save) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      if (key === 's') save.click();
+      else importPicker.current?.click();
+    };
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, []);
   const focusActiveManuscript = useCallback(() => {
     (activeTab.current ?? outlet.current?.querySelector<HTMLButtonElement>('[data-manuscript-library]'))?.focus();
   }, []);
@@ -1103,7 +1121,8 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
           <button ref={libraryTrigger} data-manuscript-library aria-expanded={!!library} aria-controls={library ? libraryId : undefined}
             onClick={listing}>Library</button>
           <a href="./pdf-workspace.html" target="_blank" rel="noopener">Open PDF</a>
-          <button onClick={saveProject}>Save project file</button>
+          <button data-save-project onClick={saveProject} aria-keyshortcuts="Control+S Meta+S"
+            title="Download the current .fbook project (Ctrl+S or Command+S)">Save project file</button>
           {book.originalEPUB && <button onClick={() => downloadOriginalEPUB(book.originalEPUB!)}>Download original EPUB</button>}
           {status === 'failed' && session.db && <button onClick={() => save(current.current)}>Retry local save</button>}
           {status === 'conflict' && <button onClick={saveLocalCopy}>Save as local copy</button>}
@@ -1135,7 +1154,6 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             <button ref={libraryClose} onClick={closeLibrary}>Close</button>
           </div>
           {session.db && recoverySource && <Versions key={'recover-' + recoverySource.id} recovery={recoverySource} open={openVersion} />}
-          {session.db && <Versions key={book.id} book={book} open={openVersion} />}
           {library.map((d) => (
             <button className="library-entry" key={d.id} onClick={() => void openFromLibrary(d)}>
               <strong>{d.title || 'Untitled manuscript'}</strong>
@@ -1149,13 +1167,15 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
           }}>
             New manuscript
           </button>
+          {session.db && <Versions key={book.id} book={book} open={openVersion} />}
           <OfflineAccess />
         </section>
       )}
       <main className="workbench">
         <section aria-label="Manuscript outline" className="binder" id={'binder-' + book.id}>
           <div className="binder-inner">
-            <button className="manuscript-drop" data-dragging={dragging} onClick={chooseFiles}
+            <button className="manuscript-drop" aria-keyshortcuts="Control+O Meta+O"
+              title="Open files in new tabs (Ctrl+O or Command+O)" data-dragging={dragging} onClick={chooseFiles}
               onDragOver={event => {
                 if (!event.dataTransfer.types.includes('Files')) return;
                 event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; setDragging(true);

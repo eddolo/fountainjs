@@ -46,6 +46,44 @@ async function openEPUBChapter(page: Page, archive: Record<string, Uint8Array>) 
   await page.goto('https://epub.invalid/' + firstChapter);
 }
 
+test('saves only the active manuscript and opens project backups by keyboard', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const title = page.getByLabel('Book title', { exact: true });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const downloads: string[] = [];
+  page.on('download', item => downloads.push(item.suggestedFilename()));
+  await title.fill('Harbour');
+  await editor.click();
+  await page.keyboard.insertText('First manuscript.');
+  const save = async (keys: string, name: string) => {
+    const pending = page.waitForEvent('download');
+    await page.keyboard.press(keys);
+    const file = await pending;
+    expect(file.suggestedFilename()).toBe(name);
+    const path = info.outputPath(name);
+    await file.saveAs(path);
+    return path;
+  };
+  const first = await save('Control+s', 'Harbour.fbook');
+  await expect(editor).toBeFocused();
+  await page.keyboard.insertText(' Keep this edit.');
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await page.getByRole('button', { name: 'New manuscript', exact: true }).click();
+  await title.fill('Estuary');
+  const second = await save('Meta+s', 'Estuary.fbook');
+  expect(JSON.parse(await readFile(second, 'utf8')).title).toBe('Estuary');
+  await expect(title).toBeFocused();
+  const picker = page.waitForEvent('filechooser');
+  await page.keyboard.press('Control+o');
+  await (await picker).setFiles(first);
+  await expect(editor).toHaveText('First manuscript.');
+  const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
+  await expect(tabs.getByRole('button')).toHaveCount(3);
+  await tabs.getByRole('button', { name: 'Harbour', exact: true }).first().click();
+  await expect(editor).toHaveText('First manuscript. Keep this edit.');
+  expect(downloads).toEqual(['Harbour.fbook', 'Estuary.fbook']);
+});
+
 for (const width of [1280, 390]) {
   test(`keeps keyboard focus when opening and switching manuscripts at ${width}px`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 900 });
@@ -81,6 +119,10 @@ for (const width of [1280, 390]) {
     const existing = library.getByRole('button', { name: /^Field guide/ });
     await expect(existing).toBeFocused();
     await page.keyboard.press('Tab');
+    await expect(library.getByRole('button', { name: 'New manuscript', exact: true })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(library.locator('.book-versions summary')).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
     await expect(library.getByRole('button', { name: 'New manuscript', exact: true })).toBeFocused();
     await page.screenshot({ path: info.outputPath('keyboard-library.png') });
     await page.keyboard.press('Enter');
