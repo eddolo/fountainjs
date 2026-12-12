@@ -31,6 +31,7 @@ import { chapterFootnotes, publicationFootnoteLabels } from './publication-footn
 import { SectionOrder, useSectionDrag } from './SectionOrder';
 import { splitChapter } from './split-chapter';
 import { hasSeparateTitle, mergeChapters } from './merge-chapters';
+import { ImportedContents } from './ImportedContents';
 import { SectionLanguage } from './SectionLanguage';
 import { WordChapterImport } from './WordChapterImport';
 import { BookWritingSurface, selectBookFootnoteReference } from './BookWritingSurface';
@@ -1366,6 +1367,11 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                   return { ...rest, ...settings };
                 }),
               })} />
+            {book.contents && <ImportedContents book={book} apply={contents => {
+              if (JSON.stringify(contents) === JSON.stringify(current.current.contents)) return;
+              setMerge(undefined);
+              change({ ...current.current, contents });
+            }} />}
             {!book.contents && !active.titlePage && <details className="contents-settings">
               <summary>Table of contents</summary>
               {active.kind === 'front' && <label className="merge-title">

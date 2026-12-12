@@ -51,7 +51,11 @@ Use **Export EPUB** to rebuild books with shared reading files, groups spanning 
 
 For a book with automatically generated contents, open **Section settings → Table of contents**. Enter a shorter **Contents label** to keep a long chapter heading on the page while using a short link in the contents. Clear the field to follow the section title again. For a dedication or other front matter, uncheck **Include in contents** to keep the page in the book without a link in the list.
 
-These choices apply to Book preview, Page layout, print, Word and **Export EPUB**. Save a project file to keep all settings, including labels on hidden entries. Reopening a Studio EPUB restores its visible labels and hidden front matter. Imported publisher-defined navigation trees keep their original hierarchy and labels. Use **Export EPUB** for changes to the generated contents list.
+These choices apply to Book preview, Page layout, print, Word and **Export EPUB**. Save a project file to keep all settings, including labels on hidden entries. Reopening a Studio EPUB restores its visible labels and hidden front matter. Use **Export EPUB** for changes to the generated contents list.
+
+For imported publisher navigation, choose **Section settings → Edit contents labels**. Rename the contents heading, group titles and individual links. The dialog shows the imported hierarchy and destination chapters so you can distinguish identical labels. The manuscript headings and bookmarks stay in place. Choose **Save labels** and follow the links in **Book preview**.
+
+**Export EPUB with original layout** can update labels within a single source text run in an EPUB 3 navigation document or an EPUB 2 NCX file. Use **Export EPUB** when a heading is absent from the source, a change crosses styling boundaries, or the publisher included both navigation formats.
 
 The EPUB includes a linked contents page after the title page. It also identifies that contents page and the first chapter after front matter for readers that support navigation landmarks. Moving a chapter changes its place in the contents and, when applicable, the start-of-text destination. Kindle sets its own opening location during conversion. See [Amazon's navigation guidelines](https://kdp.amazon.com/en_US/help/topic/GY3AD8C6C6GAG42N).
 

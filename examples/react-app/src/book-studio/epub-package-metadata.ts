@@ -1,3 +1,4 @@
+import type { EPUBContents, EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { epubPreviewAddress } from './epub-preview-document';
 import { SaxesParser, type SaxesTagNS } from 'saxes';
 
@@ -215,18 +216,26 @@ interface ChapterTitleChange { before: string; after: string }
  * namespace prefixes, link destinations, nested navigation and whitespace. */
 export function renameEPUBChapters(
   archive: Record<string, Uint8Array>, packagePath: string, titles: ReadonlyMap<string, ChapterTitleChange>,
+  labels?: { before: EPUBContents; after: EPUBContents },
 ) {
   const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
   const encoder = new TextEncoder();
   const files = new Set(titles.keys());
+  const navigation = new Set<string>();
+  const mismatch = () => Error('Use Export EPUB because the original navigation labels could not be matched safely.');
   const { items } = metadataSpans(decoder.decode(archive[packagePath]), true);
   for (const { tag } of items) {
     const attrs = tag.attributes;
     if (attrs['media-type']?.value !== 'application/x-dtbncx+xml' &&
       !attrs.properties?.value.split(/\s+/u).includes('nav')) continue;
     const path = epubPreviewAddress(packagePath, attrs.href?.value ?? '')?.path;
-    if (path && Object.hasOwn(archive, path)) files.add(path);
+    if (path && Object.hasOwn(archive, path)) {
+      files.add(path);
+      navigation.add(path);
+    }
   }
+  // A secondary NCX can have different targets even when its labels match.
+  if (labels && navigation.size !== 1) throw mismatch();
   const xhtml = 'http://www.w3.org/1999/xhtml';
   const ncx = 'http://www.daisy.org/z3986/2005/ncx/';
   const inline = new Set(['span', 'i', 'b', 'em', 'strong', 'u', 's', 'small', 'sub', 'sup', 'bdi', 'bdo', 'cite', 'code', 'mark']);
@@ -242,6 +251,9 @@ export function renameEPUBChapters(
       anchor?: Frame; runs?: Run[]; href?: string; label?: Frame; to?: number;
     };
     const stack: Frame[] = [];
+    const explicit = labels && navigation.has(path) ? labels : undefined;
+    const rows: { frame: Frame; depth: number }[] = [];
+    let heading: Frame | undefined;
     const replace = (label: Frame, change?: ChapterTitleChange) => {
       if (!change || label.to === undefined || label.text.trim().replace(/\s+/gu, ' ') !== change.before) return;
       let from = label.from, to = label.to, value = change.after;
@@ -290,12 +302,23 @@ export function renameEPUBChapters(
         parent.href = tag.attributes.src?.value;
       }
       const frame: Frame = { tag, from: parser.position, text: '', toc };
-      if (toc && tag.uri === xhtml && tag.local === 'a') frame.runs = [];
+      const group = explicit && toc && parent?.tag.local === 'li' && tag.local === 'span';
+      const title = explicit && toc && parent?.tag.local === 'nav' && /^h[1-6]$/u.test(tag.local);
+      if (toc && tag.uri === xhtml && (tag.local === 'a' || group || title)) frame.runs = [];
       else if (parent?.runs || parent?.anchor) {
         frame.anchor = parent.anchor ?? parent;
         if (tag.uri !== xhtml || !inline.has(tag.local)) {
           frame.anchor.runs = undefined;
           frame.anchor.text = '';
+        }
+      }
+      if (explicit) {
+        if (tag.uri === xhtml && frame.runs) {
+          if (title) heading = frame;
+          else rows.push({ frame, depth: stack.filter(f => f.tag.local === 'li').length });
+        } else if (tag.uri === ncx && tag.local === 'text' && parent?.tag.local === 'navLabel') {
+          if (stack.at(-2)?.tag.local === 'navMap') heading = frame;
+          if (stack.at(-2)?.tag.local === 'navPoint') rows.push({ frame, depth: stack.filter(f => f.tag.local === 'navPoint').length });
         }
       }
       stack.push(frame);
@@ -328,6 +351,28 @@ export function renameEPUBChapters(
       if (tag.local === 'navPoint' && frame.label) link(frame.label, frame.href);
     });
     parser.write(source).close();
+    if (explicit) {
+      // Match by structural position, never by label alone. Re-import also
+      // checks that all bookmark destinations and child lists are unchanged.
+      const patch = (frame: Frame | undefined, before: string, after: string) => {
+        if (!frame || frame.text.trim().replace(/\s+/gu, ' ') !== before) throw mismatch();
+        if (before !== after) replace(frame, { before, after });
+      };
+      if (explicit.before.title !== explicit.after.title) patch(heading, explicit.before.title, explicit.after.title);
+      let index = 0;
+      const visit = (before: readonly EPUBContentsEntry[], after: readonly EPUBContentsEntry[], depth: number) => {
+        if (before.length !== after.length) throw mismatch();
+        before.forEach((entry, i) => {
+          const row = rows[index++], next = after[i];
+          if (!row || row.depth !== depth || entry.target !== next.target) throw mismatch();
+          patch(row.frame, entry.label, next.label);
+          visit(entry.children, next.children, depth + 1);
+        });
+      };
+      visit(explicit.before.entries, explicit.after.entries, 1);
+      if (index !== rows.length) throw mismatch();
+      links.length = 0;
+    }
     // Navigation can precede its destination in the spine. Wait until all
     // chapter openings are known so a matching subsection keeps its label.
     if (patches.length || links.length) writeFiles.push(() => {

@@ -5093,6 +5093,58 @@ test('review and edit a Word chapter with embedded images in an existing book', 
   ).toBe(true);
 });
 
+test('edits imported contents labels without changing duplicate links, styles or chapter headings', async ({ page }, info) => {
+  const toc = '<nav epub:type="toc"><h1>Contents</h1><ol><li><span>Field work</span><ol>' +
+    '<li><a href="Text/observations.xhtml"><i>Notes</i></a></li>' +
+    '<li><a href="Text/method.xhtml">Notes</a></li></ol></li></ol></nav>';
+  const source = makeEPUB({ contents: toc });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'field.epub', source);
+  const edit = page.getByRole('button', { name: 'Edit contents labels' });
+  await edit.click();
+  const dialog = page.getByRole('dialog', { name: 'Edit contents labels' });
+  await dialog.getByLabel('Contents heading').fill('Book map');
+  await dialog.getByLabel('Group 1').fill('Research');
+  const first = dialog.getByLabel('Link 1.1');
+  await first.fill('   ');
+  await dialog.getByRole('button', { name: 'Save labels' }).click();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await first.fill('Water & weather');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await expect(dialog.locator('.contents-destination bdi')).toHaveText(['Observations', 'Method']);
+  await page.screenshot({ path: info.outputPath('labels.png') });
+  await dialog.getByRole('button', { name: 'Save labels' }).click();
+  await expect(page.getByLabel('Section title', { exact: true })).toHaveValue('Observations');
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await page.getByRole('button', { name: 'Book preview' }).click();
+  const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  const nav = preview.getByRole('navigation', { name: 'Contents' });
+  await expect(nav.getByRole('heading')).toHaveText('Book map');
+  await expect(nav).toContainText('Research');
+  await expect(nav.getByRole('link')).toHaveText(['Water & weather', 'Notes']);
+  await nav.getByRole('link', { name: 'Notes' }).click();
+  await expect(preview.getByRole('heading', { name: 'Sampling method' })).toBeInViewport();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const file = info.outputPath('labels.epub');
+  await (await download).saveAs(file);
+  const input = unzipSync(source), output = unzipSync(await readFile(file));
+  const path = 'OEBPS/nav.xhtml';
+  expect(strFromU8(output[path])).toBe(strFromU8(input[path]).replace(toc,
+    toc.replace('Contents', 'Book map').replace('Field work', 'Research').replace('Notes', 'Water &amp; weather')));
+  for (const name of Object.keys(input)) if (name !== path) expect(output[name]).toEqual(input[name]);
+  await page.getByLabel('Open book project file').setInputFiles(file);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await edit.click();
+  await expect(dialog.getByLabel('Link 1.1')).toHaveValue('Water & weather');
+  await expect(dialog.getByLabel('Link 1.2')).toHaveValue('Notes');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(edit).toBeFocused();
+});
+
 test('customizes generated contents without removing front matter or renaming the chapter', async ({ page }, info) => {
   test.setTimeout(90000);
   await page.goto('book-studio.html');

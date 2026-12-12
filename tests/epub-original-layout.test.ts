@@ -1354,6 +1354,32 @@ it('keeps identical repeated runs ambiguous when their full paragraphs also tie'
   await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('could not be matched uniquely');
 });
 
+it('edits nested NCX labels independently of chapter titles and preserves destinations and play order', async () => {
+  const source = makeLegacyEPUB();
+  const book = await project(source);
+  const [first, second] = book.contents!.entries;
+  book.contents = { ...book.contents!, entries: [
+    { ...first, children: [{ ...first.children[0], label: 'Current & tide' }] }, second,
+  ] };
+  const output = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(output[legacyContentsPath])).toBe(legacyNCXSource.replace('Readings &amp; trend', 'Current &amp; tide'));
+  const before = unzipSync(source);
+  for (const name of Object.keys(before)) if (name !== legacyContentsPath) expect(output[name]).toEqual(before[name]);
+});
+
+it('refuses retargeting disguised as a contents label change', async () => {
+  const book = await project(makeLegacyEPUB());
+  const [first, second] = book.contents!.entries;
+  book.contents = { ...book.contents!, entries: [{ ...first, target: second.target, label: 'New title' }, second] };
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow(/navigation labels/);
+});
+
+it('does not guess which secondary NCX labels correspond to EPUB 3 links', async () => {
+  const book = await project(makeLegacyEPUB({ modern: true }));
+  book.contents = { ...book.contents!, title: 'New heading' };
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow(/navigation labels/);
+});
+
 it('renames the original chapter and linked contents label while preserving a custom label and its destination', async () => {
   const source = makeEPUB();
   const book = await project(source);

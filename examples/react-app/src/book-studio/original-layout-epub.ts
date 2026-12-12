@@ -2098,7 +2098,11 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   const titles = new Map<string, { before: string; after: string }>();
   const sectionChanges = new Map<string, SectionSettings>();
   const desired = new Map<string, SectionSettings>();
-  if (!same(source.state.settings, current.settings) || source.state.sections.length !== current.sections.length
+  const previousContents = source.state.settings.contents;
+  const labels = previousContents && book.contents && !same(previousContents, book.contents)
+    ? { before: previousContents, after: linkedContents(book)! } : undefined;
+  const settings = labels ? { ...current.settings, contents: previousContents } : current.settings;
+  if (!same(source.state.settings, settings) || source.state.sections.length !== current.sections.length
     || !source.state.sections.every(({ body, language, direction, ...section }, index) => {
       const { body: updated, language: nextLanguage, direction: nextDirection, ...props } = originalOrder[index];
       if (section.contentsLabel !== props.contentsLabel || section.omitFromContents !== props.omitFromContents) {
@@ -2196,9 +2200,9 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     if (!modern && settings.direction === 'auto') throw Error('Choose a fixed direction for EPUB 2 or use Export EPUB.');
     archive[path] = strToU8(applySectionSettings(decoder.decode(archive[path]), settings, modern));
   }
-  if (titles.size) {
+  if (titles.size || labels) {
     const { renameEPUBChapters } = await import('./epub-package-metadata');
-    renameEPUBChapters(archive, packagePath, titles);
+    renameEPUBChapters(archive, packagePath, titles, labels);
   }
   if (moved) {
     const { reorderEPUBChapters } = await import('./epub-package-metadata');

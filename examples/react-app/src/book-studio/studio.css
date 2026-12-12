@@ -614,6 +614,10 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
 }
 .inspector .merge-title input { display: inline-block; width: 16px; height: 16px; margin: 0 5px 0 0; vertical-align: middle; accent-color: var(--pine); }
 .inspector .merge-title { font-size: 15px; color: inherit; overflow-wrap: anywhere; }
+.contents-destination { font-weight: 600; color: var(--pine); }
+.contents-editor ol { list-style: none; margin: 0; padding: 0; }
+.contents-editor ol ol { border-inline-start: 1px solid var(--line); padding-inline-start: min(1rem, 2vw); }
+.contents-editor .paragraph-spacing-actions { position: sticky; bottom: 0; background: #fffefa; padding-block: 8px; }
 .inspector .contents-settings { margin: 12px 0; }
 .inspector .contents-settings summary { font-weight: 500; font-family: inherit; font-size: 14px; }
 .inspector .split-chapter { display: block; margin-top: 10px; }
