@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add optional `onUnresolvedLink(href, chapterIndex)` and `onOmittedImage(src, chapterIndex)` callbacks to EPUB export. Issues can include `chapterIndexes` in zero-based reading-file order. Callback values can contain private document data.
+- Jump from Book Studio export warnings to affected sections, unresolved EPUB links and omitted Word or EPUB images. Keep the image panel in sync after replacing a file.
+- Preserve figure placement and caption alignment across EPUB export and reimport. Keep inline image proportions for automatic dimensions in Word.
+- Set section language and reading direction in Book Studio. Original-layout EPUB edits preserve unrelated files, and fixed section direction carries into Word paragraphs and headings.
+- Retry interrupted local manuscript saves and protect unsaved work when switching or closing tabs.
+
 - Export selected whiteboard objects as SVG or PNG with their internal connectors and bounds.
 - Allow hosts to include an authorized document frame preview in whiteboard SVG and PNG exports. The launch board shows its saved checklist and table.
 - Preserve unchanged blocks when receiving shared widget values, so pending image replacements stay attached through offline edits.
