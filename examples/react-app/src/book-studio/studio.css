@@ -700,6 +700,8 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
 .artwork-comparison img { width: 100%; height: 12rem; object-fit: contain; }
 .version-comparison .row { flex-wrap: wrap; gap: 8px; }
 .version-comparison section { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 1rem; }
+.recover-contents { min-inline-size: 0; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+.recover-contents legend { font-weight: 600; }
 .version-comparison .recover-selection { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; cursor: pointer; }
 .recover-selection input { width: 18px; height: 18px; flex: none; }
 .recover-version { background: #eef4ee; border-radius: 6px; padding: 8px 14px 12px; }

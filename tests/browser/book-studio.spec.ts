@@ -5603,6 +5603,59 @@ test('review and edit a Word chapter with embedded images in an existing book', 
   ).toBe(true);
 });
 
+test('recovers one nested contents label without reverting other labels or chapter edits', async ({ page }, info) => {
+  const toc = '<nav epub:type="toc"><h1>Contents</h1><ol><li><span>Field work</span><ol>' +
+    '<li><a href="Text/observations.xhtml">Notes</a></li>' +
+    '<li><a href="Text/method.xhtml">Notes</a></li></ol></li></ol></nav>';
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'field.epub', makeEPUB({ contents: toc }));
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const library = page.getByRole('region', { name: 'Manuscript library' });
+  const show = async () => {
+    await button('Library').click();
+    await library.getByText('Saved versions of this manuscript', { exact: true }).click();
+  };
+  const title = page.getByLabel('Section title', { exact: true });
+  await expect(title).toHaveValue('Observations');
+  await show();
+  await library.getByLabel('Version name').fill('Imported outline');
+  await button('Save version').click();
+  await expect(library.getByRole('status')).toContainText('Version saved');
+  await library.getByRole('button', { name: 'Close', exact: true }).click();
+  await title.fill('Latest observations');
+  await button('Edit contents labels').click();
+  const edit = page.getByRole('dialog', { name: 'Edit contents labels' });
+  await edit.getByLabel('Contents heading').fill('Guide');
+  await edit.getByLabel('Group 1').fill('Measurements');
+  await edit.getByLabel('Link 1.1').fill('Site notes');
+  await edit.getByLabel('Link 1.2').fill('Methods');
+  await button('Save labels').click();
+  await show();
+  await button('Compare').click();
+  const dialog = page.getByRole('dialog', { name: 'Compare manuscript' });
+  await expect(dialog.locator('.contents-destination bdi')).toHaveText(['Latest observations', 'Method']);
+  await dialog.getByRole('checkbox', { name: /Link 1.2/ }).check();
+  await dialog.getByRole('checkbox', { name: /Contents heading/ }).check();
+  await dialog.screenshot({ path: info.outputPath('labels.png') });
+  await button('Open recovered copy (2)').click();
+  await expect(title).toHaveValue('Latest observations');
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await expect(title).toHaveValue('Latest observations');
+  await button('Book preview').click();
+  const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  const nav = preview.getByRole('navigation', { name: 'Contents' });
+  await expect(nav.getByRole('heading')).toHaveText('Contents');
+  await expect(nav).toContainText('Measurements');
+  await expect(nav.getByRole('link')).toHaveText(['Site notes', 'Notes']);
+  await nav.getByRole('link', { name: 'Notes', exact: true }).click();
+  await expect(preview.getByRole('heading', { name: 'Sampling method' })).toBeInViewport();
+  const pending = page.waitForEvent('download');
+  await button('Export EPUB with original layout').click();
+  const files = unzipSync(await readFile(await (await pending).path()));
+  expect(strFromU8(files['OEBPS/nav.xhtml'])).toContain(toc.replace('Field work', 'Measurements').replace('Notes', 'Site notes'));
+});
+
 test('updates paired navigation and follows the edited link through either reader path', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'both.epub', makeLegacyEPUB({

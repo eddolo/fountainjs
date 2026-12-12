@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { compareVersionDocuments, versionContentFingerprint, type VersionChange } from 'fountainjs-editor/versions';
-import { recoverVersion, recoveryGroups } from './recover-version';
+import { contentsDestinations } from './book-contents';
+import { contentsComparison, recoverVersion, recoveryGroups } from './recover-version';
 import { inReadingOrder, isBookCover, schema, type Book, type BookSection } from './project';
 
 function sectionChanges(saved: Book, current: Book) {
@@ -148,7 +149,10 @@ export function VersionComparison({ saved, current, label, close, open }: {
   const [selected, setSelected] = useState(new Set<string>());
   const [restoreCover, setRestoreCover] = useState(false);
   const coverChanged = saved.coverImage !== current.coverImage;
-  const count = selected.size + Number(coverChanged && restoreCover);
+  const [labels, setLabels] = useState(new Set<string>());
+  const contents = useMemo(() => current.contents === saved.contents ? undefined : contentsComparison(current, saved), [current, saved]);
+  const destinations = useMemo(() => contents?.changes.length ? contentsDestinations(current.sections) : undefined, [contents, current.sections]);
+  const count = selected.size + Number(coverChanged && restoreCover) + labels.size;
   const [problem, setProblem] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
   const [expanded, setExpanded] = useState<string>();
@@ -156,7 +160,7 @@ export function VersionComparison({ saved, current, label, close, open }: {
   const sections = useMemo(() => sectionChanges(saved, current), [saved, current]);
   const fields = (['title', 'author', 'language', 'description'] as const).filter(key => saved[key] !== current[key]);
   const settings = [
-    ['Contents', JSON.stringify(saved.contents) !== JSON.stringify(current.contents)],
+    ['Contents', !contents && JSON.stringify(saved.contents) !== JSON.stringify(current.contents)],
     ['Print settings', (['printSize', 'printScope', 'wordPaper', 'customPaper', 'pageNumbering'] as const)
       .some(key => JSON.stringify(saved[key]) !== JSON.stringify(current[key]))],
   ] as const;
@@ -172,8 +176,24 @@ export function VersionComparison({ saved, current, label, close, open }: {
       <Artwork source={current.coverImage} label="Current cover" />
     </div>}
     {settings.map(([name, changed]) => changed && <p key={name}>{name} changed</p>)}
+    {!!contents?.changes.length && <fieldset className="recover-contents">
+      <legend>Restore saved contents labels</legend>
+      <p>Labels that follow chapter titles will use the chapter titles in the recovered copy.</p>
+      {contents.changes.map(({ key, name, target, previous, current }) => <label className="recover-selection" key={key}>
+        <input type="checkbox" checked={labels.has(key)} onChange={event => {
+          const next = new Set(labels);
+          if (event.target.checked) next.add(key);
+          else next.delete(key);
+          setLabels(next);
+          setProblem('');
+        }} />
+        <span><strong>{name}</strong>{' '}<del><bdi>{previous}</bdi></del>{' '}<ins><bdi>{current}</bdi></ins>
+          {target && <span className="contents-destination"> {'\u2192'} <bdi>{destinations?.get(target) || 'Destination unavailable'}</bdi></span>}
+        </span>
+      </label>)}
+    </fieldset>}
     {!sections.length && <p>No section changes.</p>}
-    {(coverChanged || sections.some(section => section.recoverable)) && <div className="recover-version">
+    {(coverChanged || !!contents?.changes.length || sections.some(section => section.recoverable)) && <div className="recover-version">
       <p>Restore selected items in a new copy. Everything else keeps your current edits.</p>
       {coverChanged && <label className="recover-selection">
         <input type="checkbox" checked={restoreCover} onChange={event => {
@@ -183,7 +203,7 @@ export function VersionComparison({ saved, current, label, close, open }: {
         {saved.coverImage ? 'Restore saved cover' : 'Remove cover in the copy'}
       </label>}
       <button className="primary" disabled={!count} onClick={() => {
-        try { open(recoverVersion(current, saved, selected, { cover: coverChanged && restoreCover })); }
+        try { open(recoverVersion(current, saved, selected, { cover: coverChanged && restoreCover, labels })); }
         catch (error) { setProblem(error instanceof Error ? error.message : 'Could not restore these sections.'); }
       }}>Open recovered copy ({count})</button>
       {problem && <p role="alert">{problem}</p>}

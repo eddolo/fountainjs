@@ -1,7 +1,6 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { NodeJSON } from 'fountainjs-editor';
 import type { EPUBContents, EPUBContentsEntry } from 'fountainjs-editor/epub';
-import { linkedContents } from './book-contents';
+import { contentsDestinations, linkedContents } from './book-contents';
 import type { Book } from './project';
 
 const clean = (value: string) => value.trim().replace(/\s+/gu, ' ');
@@ -14,18 +13,7 @@ export function ImportedContents({ book, apply }: { book: Book; apply: (contents
   useLayoutEffect(() => {
     if (view) dialog.current?.showModal();
   }, [view]);
-  const destinations = useMemo(() => {
-    const result = new Map<string, string>();
-    if (!view) return result;
-    for (const section of book.sections) {
-      const visit = (node: NodeJSON) => {
-        if (node.type === 'html_anchor' && typeof node.attrs?.id === 'string') result.set(node.attrs.id, section.title);
-        node.content?.forEach(visit);
-      };
-      visit(section.body);
-    }
-    return result;
-  }, [view, book.sections]);
+  const destinations = useMemo(() => view ? contentsDestinations(book.sections) : new Map<string, string>(), [view, book.sections]);
   const fields = (entries: readonly EPUBContentsEntry[], prefix: string) => (
     <ol>{entries.map((entry, index) => {
       const key = prefix + (index + 1);

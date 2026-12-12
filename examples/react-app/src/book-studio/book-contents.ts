@@ -8,6 +8,18 @@ export interface BookContentsEntry extends EPUBContentsEntry {
   readonly children: readonly BookContentsEntry[];
 }
 
+export function contentsDestinations(sections: readonly BookSection[]) {
+  const titles = new Map<string, string>();
+  for (const section of sections) {
+    const visit = (node: NodeJSON) => {
+      if (node.type === 'html_anchor' && typeof node.attrs?.id === 'string') titles.set(node.attrs.id, section.title);
+      node.content?.forEach(visit);
+    };
+    visit(section.body);
+  }
+  return titles;
+}
+
 export function openingBookmarks(section: BookSection) {
   const ids: string[] = [];
   for (const child of section.body.content?.[0]?.content ?? []) {

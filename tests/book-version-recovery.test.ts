@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { newBook, schema, section } from '../examples/react-app/src/book-studio/project';
 import { mergeChapters } from '../examples/react-app/src/book-studio/merge-chapters';
-import { recoverVersion } from '../examples/react-app/src/book-studio/recover-version';
+import { contentsComparison, recoverVersion } from '../examples/react-app/src/book-studio/recover-version';
 
 it('restores consecutive deletions around surviving siblings and retains the active publication', () => {
   const saved = newBook();
@@ -33,6 +33,30 @@ it('can revert to no cover independently or alongside a chapter without mutating
   expect(both.sections).toEqual(saved.sections);
   expect(current.coverImage).toBe(cover);
   expect(() => recoverVersion(current, newBook(), new Set(), { cover: true })).toThrow('this manuscript');
+});
+
+it('restores nested contents labels only when their original destinations still match', () => {
+  const saved = newBook();
+  const target = 'epub-bookmark-1';
+  saved.sections[0].body = schema.node('doc', {}, [schema.node('paragraph', {}, [
+    schema.node('html_anchor', { id: target }), schema.text('Original'),
+  ])]).toJSON();
+  const outline = (label: string, id = target) => ({ title: 'Contents', entries: [
+    { label: 'Fieldwork', children: [{ label, target: id, children: [] }] },
+  ] });
+  saved.contents = outline('Map');
+  const current = { ...saved, contents: { ...outline('New label'), title: 'Guide' } };
+  const labels = new Set(['1.1']);
+  const restore = () => recoverVersion(current, saved, new Set(), { labels });
+  expect(restore().contents).toEqual({ ...saved.contents, title: 'Guide' });
+  expect(current.contents.entries[0].children[0].label).toBe('New label');
+  current.contents = outline('New label', 'epub-bookmark-2');
+  expect(contentsComparison(current, saved)).toBeUndefined();
+  expect(restore).toThrow('no longer match');
+  current.contents = outline('New label');
+  current.sections = [section('chapter', 'Lost target')];
+  expect(restore).toThrow('no destination');
+  expect(recoverVersion(current, saved, new Set([saved.sections[0].id]), { labels }).contents).toEqual(saved.contents);
 });
 
 it('rejects duplicate bookmarks and unresolved contents destinations', () => {

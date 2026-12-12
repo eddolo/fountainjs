@@ -1,5 +1,6 @@
 import type { NodeJSON } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
+import { linkedContents } from './book-contents';
 import { chapterFootnotes, distinctPublicationFootnotes } from './publication-footnotes';
 import { inReadingOrder, readBook, type Book, type BookSection } from './project';
 
@@ -85,15 +86,54 @@ export function recoveryGroups(current: Book, saved: Book) {
   return groups;
 }
 
-export function recoverVersion(current: Book, saved: Book, selected: ReadonlySet<string>, { cover = false } = {}): Book {
-  if (current.id !== saved.id || (!selected.size && !cover)) throw Error('Choose saved content from this manuscript.');
+// Match by the imported outline and bookmark, never by label. Publishers
+// often repeat a label under different parts of a book.
+export function contentsComparison(current: Book, saved: Book, selected: ReadonlySet<string> = new Set()) {
+  if (!saved.contents || !current.contents) return;
+  const before = linkedContents(saved)!, after = linkedContents(current)!;
+  const changes: { key: string; name: string; target?: string; previous: string; current: string }[] = [];
+  const heading = 'heading';
+  if (before.title !== after.title) changes.push({ key: heading, name: 'Contents heading', previous: before.title, current: after.title });
+  let compatible = true;
+  function visit(old: readonly EPUBContentsEntry[], now: readonly EPUBContentsEntry[],
+    oldLabels: readonly EPUBContentsEntry[], nowLabels: readonly EPUBContentsEntry[], prefix: string): readonly EPUBContentsEntry[] {
+    if (old.length !== now.length) { compatible = false; return now; }
+    return now.map((entry, index) => {
+      const prior = old[index];
+      if (prior.target !== entry.target) { compatible = false; return entry; }
+      const key = prefix + (index + 1);
+      // A chapter rename alone belongs in the chapter comparison. Restore
+      // the original stored value so automatic title tracking survives.
+      if (prior.label !== entry.label) changes.push({ key, target: entry.target, name: (entry.target ? 'Link ' : 'Group ') + key,
+        previous: oldLabels[index].label, current: nowLabels[index].label });
+      return { ...entry, label: selected.has(key) ? prior.label : entry.label,
+        children: visit(prior.children, entry.children, oldLabels[index].children, nowLabels[index].children, key + '.') };
+    });
+  }
+  const entries = visit(saved.contents.entries, current.contents.entries, before.entries, after.entries, '');
+  if (!compatible) return;
+  return { changes, contents: { title: selected.has(heading) ? before.title : after.title, entries } };
+}
+
+export function recoverVersion(current: Book, saved: Book, selected: ReadonlySet<string>,
+  { cover = false, labels = new Set<string>() }: { cover?: boolean; labels?: ReadonlySet<string> } = {}): Book {
+  if (current.id !== saved.id || (!selected.size && !cover && !labels.size)) throw Error('Choose saved content from this manuscript.');
   const draft = { ...current, id: crypto.randomUUID(), publicationId: current.publicationId ?? current.id };
   if (cover) {
     if (saved.coverImage === undefined) delete draft.coverImage;
     else draft.coverImage = saved.coverImage;
   }
-  // A cover-only recovery leaves the chapter order and references untouched.
-  if (!selected.size) return readBook(draft);
+  if (labels.size) {
+    const result = contentsComparison(current, saved, labels);
+    if (!result || result.changes.filter(change => labels.has(change.key)).length !== labels.size)
+      throw Error('The contents entries no longer match. Open a full copy to review their destinations.');
+    draft.contents = result.contents;
+  }
+  if (!selected.size) {
+    const copy = readBook(draft);
+    if (labels.size) checkReferences(copy);
+    return copy;
+  }
   const earlier = inReadingOrder(saved);
   const restore = new Map(earlier.filter(section => selected.has(section.id)).map(section => [section.id, section]));
   if (restore.size !== selected.size) {
