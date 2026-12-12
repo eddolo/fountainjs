@@ -1,5 +1,5 @@
 import { createApp, defineComponent, h, ref, shallowRef } from 'vue';
-import { FountainDocumentField, FountainEditor, useFountain, useFountainState } from 'fountainjs-editor/vue';
+import { FountainDocumentField, FountainEditor, useFountain, useFountainState, type FountainDocumentFieldHandle } from 'fountainjs-editor/vue';
 import {
   StarterKit, HTMLExporter, MarkdownExporter, insertList, insertTable,
   toggleMark, toggleQuote, undo, redo, canUndo, canRedo, isMarkActive, isInsideNode,
@@ -19,6 +19,8 @@ const ReleaseReviewForm = defineComponent({
     const disabled = ref(false);
     const readOnly = ref(false);
     const submitted = shallowRef<Record<string, unknown> | null>(null);
+    const field = shallowRef<FountainDocumentFieldHandle | null>(null);
+    const snapshot = useFountainState(() => field.value?.editor ?? null);
     const config = { schema: StarterKit.schema, plugins: StarterKit.plugins };
     const options = {
       attributes: { 'aria-labelledby': 'vue-review-notes-label' },
@@ -30,14 +32,29 @@ const ReleaseReviewForm = defineComponent({
       const notes = data.get('notes');
       submitted.value = { release: data.get('release'), ...(typeof notes === 'string' ? { notes: JSON.parse(notes) } : {}) };
     };
+    const command = (label: string, run: (editor: Editor) => unknown, enabled: boolean, pressed?: boolean) => h('button', {
+      type: 'button', disabled: !enabled, 'aria-pressed': pressed,
+      onMousedown: (event: MouseEvent) => event.preventDefault(),
+      onClick: () => { if (!disabled.value && !readOnly.value && field.value?.editor?.editable) run(field.value.editor); },
+    }, label);
+    const formatting = () => {
+      const editor = snapshot.value && !disabled.value && !readOnly.value ? field.value?.editor : null;
+      return h('div', { class: 'demo-controls', role: 'group', 'aria-label': 'Notes formatting' }, [
+        command('Undo', undo, !!editor && canUndo(editor)),
+        command('Redo', redo, !!editor && canRedo(editor)),
+        command('Bold', current => toggleMark(current, 'strong'), !!editor, !!editor && isMarkActive(editor, 'strong')),
+      ]);
+    };
     return () => h('section', { class: 'vue-document-form', 'aria-label': 'Release review form' }, [
       h('h2', 'Release review form'),
       h('form', { onSubmit: submit, onReset: () => { model.value = initial; disabled.value = false; readOnly.value = false; submitted.value = null; } }, [
         h('label', ['Release', h('input', { name: 'release', defaultValue: 'November update', required: true })]),
         h('div', { class: 'vue-review-notes' }, [
           h('span', { id: 'vue-review-notes-label' }, 'Review notes'),
+          formatting(),
           h(FountainDocumentField, {
             class: 'bare-editor',
+            ref: field,
             config,
             options,
             disabled: disabled.value,

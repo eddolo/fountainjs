@@ -1,6 +1,6 @@
 import {
   ChangeDetectionStrategy, Component, computed, createComponent, effect,
-  input, signal, provideZonelessChangeDetection, DestroyRef, inject, untracked,
+  input, signal, provideZonelessChangeDetection, DestroyRef, inject, untracked, viewChild,
 } from '@angular/core';
 import { createApplication } from '@angular/platform-browser';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
@@ -63,6 +63,20 @@ export class CampaignEditor {
   readonly briefConfig = { schema: StarterKit.schema, plugins: StarterKit.plugins };
   readonly briefReadOnly = signal(false);
   readonly savedBrief = signal<string | null>(null);
+  private readonly briefField = viewChild(FountainDocumentField);
+  private readonly briefEditor = computed(() => this.briefField()?.editor() ?? null);
+  private readonly briefSnapshot = fountainState(this.briefEditor);
+  readonly briefFormatting = computed(() => {
+    this.briefSnapshot();
+    const editor = this.briefEditor();
+    if (!editor || this.briefState().disabled || this.briefReadOnly()) {
+      return { editable: false, undo: false, redo: false, bold: false };
+    }
+    return { editable: true, undo: canUndo(editor), redo: canRedo(editor), bold: isMarkActive(editor, 'strong') };
+  });
+  readonly briefUndo = undo;
+  readonly briefRedo = redo;
+  readonly briefBold = (editor: Editor) => toggleMark(editor, 'strong');
   readonly editor = createFountain(() => ({
     schema: StarterKit.schema, content: this.content(),
     plugins: [...StarterKit.plugins, new Plugin({ props: {
@@ -131,6 +145,10 @@ export class CampaignEditor {
     });
   }
   run(command: (editor: Editor) => unknown): void { const editor = this.editor(); if (editor) command(editor); }
+  runBrief(command: (editor: Editor) => boolean): void {
+    const editor = this.briefEditor();
+    if (editor?.editable && this.briefFormatting().editable) command(editor);
+  }
   saveBrief(): void {
     if (this.brief.disabled) return;
     if (this.brief.invalid) { this.brief.markAsTouched(); return; }

@@ -1,18 +1,35 @@
 <script lang="ts">
-  import { StarterKit, type NodeJSON } from 'fountainjs-editor';
-  import { fountainDocumentField } from 'fountainjs-editor/svelte';
+  import { canRedo, canUndo, isMarkActive, Plugin, redo, StarterKit, toggleMark, undo, type Editor, type NodeJSON } from 'fountainjs-editor';
+  import { fountainDocumentField, fountainState } from 'fountainjs-editor/svelte';
+  import { writable } from 'svelte/store';
 
   const initial: NodeJSON = { type: 'doc', content: [{ type: 'paragraph', content: [
     { type: 'text', text: 'Availability review', marks: [{ type: 'strong' }] },
     { type: 'text', text: ' is ready.' },
   ] }] };
-  const config = { schema: StarterKit.schema, plugins: StarterKit.plugins };
+  const editor = writable<Editor | null>(null);
+  const snapshot = fountainState(editor);
+  const config = { schema: StarterKit.schema, plugins: [...StarterKit.plugins, new Plugin({ props: {
+    onCreate: editor.set,
+    onDestroy: () => editor.set(null),
+  } })] };
   const options = { ariaLabel: 'Handoff notes' };
   let notes = $state.raw<NodeJSON>(initial);
   let mode = $state<'edit' | 'read' | 'disabled'>('edit');
   let touched = $state(false);
   let submitted = $state<{ ticket: FormDataEntryValue | null; notes?: NodeJSON }>();
+  let controls = $derived.by(() => {
+    const current = $editor;
+    if (!$snapshot || !current || mode !== 'edit') {
+      return { undo: false, redo: false, bold: false, editable: false };
+    }
+    return { undo: canUndo(current), redo: canRedo(current), bold: isMarkActive(current, 'strong'), editable: true };
+  });
 
+  function run(command: (current: Editor) => boolean) {
+    if ($editor?.editable && mode === 'edit') command($editor);
+  }
+  function keepSelection(event: MouseEvent) { event.preventDefault(); }
   function submit(event: SubmitEvent) {
     event.preventDefault();
     const data = new FormData(event.currentTarget as HTMLFormElement);
@@ -38,6 +55,12 @@
         <option value="read">Read only</option>
         <option value="disabled">Disabled</option>
       </select></label>
+    </div>
+    <div class="demo-controls" role="group" aria-label="Notes formatting">
+      <button type="button" disabled={!controls.undo} onmousedown={keepSelection} onclick={() => run(undo)}>Undo</button>
+      <button type="button" disabled={!controls.redo} onmousedown={keepSelection} onclick={() => run(redo)}>Redo</button>
+      <button type="button" disabled={!controls.editable} aria-pressed={controls.bold}
+        onmousedown={keepSelection} onclick={() => run(current => toggleMark(current, 'strong'))}>Bold</button>
     </div>
     <div class="bare-editor" use:fountainDocumentField={{ config, options, value: notes,
       onChange: value => { notes = value; }, onBlur: () => { touched = true; },

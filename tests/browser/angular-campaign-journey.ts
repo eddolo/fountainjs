@@ -1,3 +1,4 @@
+import { checkResetControls, formatFieldSuffix } from './form-formatting';
 import { expect, type Page, type TestInfo } from '@playwright/test';
 import { recordMediaSelection } from './media-selection-diagnostics';
 
@@ -83,6 +84,7 @@ export async function angularCampaignJourney(page: Page, info: TestInfo) {
 export async function angularBriefFormJourney(page: Page, info: TestInfo) {
   await page.goto('/demos/angular-media.html');
   const form = page.getByRole('region', { name: 'Campaign brief form' });
+  const controls = form.getByRole('group', { name: 'Brief formatting' });
   const editor = form.getByRole('textbox', { name: 'Campaign brief' });
   const surface = form.locator('fountain-document-field [role="textbox"]');
   await expect(editor).toBeVisible();
@@ -91,16 +93,18 @@ export async function angularBriefFormJourney(page: Page, info: TestInfo) {
   await editor.click();
   await page.keyboard.type('Review launch artwork.');
   await expect(editor).toHaveText('Review launch artwork.');
+  await formatFieldSuffix(editor, controls, 'Review launch artwork.');
   await expect(form.getByRole('alert')).toHaveCount(0);
   await form.getByRole('button', { name: 'Save brief', exact: true }).click();
   await expect(form.getByRole('status')).toHaveText('Brief saved for this session.');
-  expect(JSON.parse((await form.getByLabel('Saved campaign brief').textContent())!).brief.content[0].content[0].text)
-    .toBe('Review launch artwork.');
+  expect(JSON.parse((await form.getByLabel('Saved campaign brief').textContent())!).brief.content[0].content)
+    .toMatchObject([{ text: 'Review launch artwork.', marks: [{ type: 'strong' }] }]);
   await form.screenshot({ path: info.outputPath('angular-brief-saved.png') });
 
   const mounted = await surface.elementHandle();
   const readOnly = form.getByRole('button', { name: 'Read-only brief' });
   await readOnly.click();
+  await expect(controls.locator('button:disabled')).toHaveCount(3);
   await expect(editor).toHaveAttribute('aria-readonly', 'true');
   await editor.focus();
   await expect(editor).toBeFocused();
@@ -114,6 +118,7 @@ export async function angularBriefFormJourney(page: Page, info: TestInfo) {
   await editor.focus();
   await form.getByRole('button', { name: 'Disable brief editing' }).evaluate(button => (button as HTMLElement).click());
   await expect(surface).toHaveAttribute('contenteditable', 'false');
+  await expect(controls.locator('button:disabled')).toHaveCount(3);
   await expect(form.getByRole('button', { name: 'Save brief', exact: true })).toBeDisabled();
   await surface.evaluate(element => (element as HTMLElement).focus());
   await expect(surface).not.toBeFocused();
@@ -130,6 +135,7 @@ export async function angularBriefFormJourney(page: Page, info: TestInfo) {
   await page.keyboard.insertText(' Draft.');
   await expect(editor).toContainText('Draft.');
   await form.getByRole('button', { name: 'Reset brief' }).click();
+  await checkResetControls(controls);
   await editor.click();
   await page.keyboard.press('Control+z');
   await expect(editor).toHaveText('');

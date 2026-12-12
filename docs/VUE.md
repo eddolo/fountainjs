@@ -117,6 +117,12 @@ uses the schema and plugins supplied on mount. The component emits `blur` when
 focus leaves the entire field, and its template ref exposes the owned editor
 and `focus()` through `FountainDocumentFieldHandle`.
 
+The [review form](../examples/react-app/src/vue-runbook.ts) watches the field
+with `useFountainState(() => field.value?.editor ?? null)`. Use that snapshot
+to refresh the controls and run commands on the field's own editor. Give each
+button `type="button"` to avoid submitting the form and prevent the default
+`mousedown` action to keep the text selection.
+
 Bind `:disabled` to make the field inert and block local document changes.
 Use `:read-only` when readers should be able to focus the field, select text and
 copy it. Both modes accept parent updates and provider-designated remote changes.

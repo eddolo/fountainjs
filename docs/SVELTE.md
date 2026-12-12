@@ -117,6 +117,12 @@ Keep `config` and `options` identities stable and use a keyed host for a differe
 schema or plugin configuration. The live Svelte report includes a ticket handoff
 form to try editing, submission, read-only mode, disabling and reset.
 
+The [handoff form](../examples/react-app/src/SvelteReportForm.svelte) uses a
+plugin's `onCreate` to put the field editor in a writable store and clears it
+in `onDestroy`. Subscribe with `fountainState(editor)` to refresh Bold, Undo
+and Redo as the selection and history change. Run commands on that same
+editor only while the field is editable.
+
 ## Saving, collaboration and reader policy
 
 Save accepted document changes with `EditorConfig.onUpdate`, checking

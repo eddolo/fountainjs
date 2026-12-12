@@ -96,6 +96,12 @@ live collaborative editing session.
 The campaign demo includes a brief form with validation, a JSON submission
 preview, read-only and disabled modes, a sample value, and reset.
 
+The [campaign controls](../examples/angular/campaign.ts) query the field with
+`viewChild(FountainDocumentField)` and pass its editor signal through
+`fountainState`. That keeps Bold, Undo and Redo tied to the brief even when
+another editor is mounted. Check the form control's disabled state and the
+read-only signal before enabling commands.
+
 ## Ownership and reactive state
 
 - Call the helpers in an Angular injection context, normally component field

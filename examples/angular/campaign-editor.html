@@ -42,6 +42,12 @@
   <div class="surface-label"><h2 id="campaign-brief-title">Campaign brief form</h2><i>Angular Reactive Forms</i></div>
   <p id="campaign-brief-help" class="angular-campaign-status">Enter a brief to save the document as JSON in this demo.</p>
   <form [formGroup]="briefForm" (ngSubmit)="saveBrief()">
+    <div class="demo-controls" role="group" aria-label="Brief formatting">
+      <button type="button" [disabled]="!briefFormatting().undo" (mousedown)="keepSelection($event)" (click)="runBrief(briefUndo)">Undo</button>
+      <button type="button" [disabled]="!briefFormatting().redo" (mousedown)="keepSelection($event)" (click)="runBrief(briefRedo)">Redo</button>
+      <button type="button" [disabled]="!briefFormatting().editable" [attr.aria-pressed]="briefFormatting().bold"
+        (mousedown)="keepSelection($event)" (click)="runBrief(briefBold)">Bold</button>
+    </div>
     <div class="bare-editor">
       <fountain-document-field formControlName="brief"
         [fountainConfig]="briefConfig" [fountainOptions]="briefOptions" [fountainReadOnly]="briefReadOnly()" />
