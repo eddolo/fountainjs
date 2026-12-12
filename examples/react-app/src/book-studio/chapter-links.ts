@@ -1,3 +1,4 @@
+import { renderedLinkDestination } from '../../../../src/core/link-destination';
 import type { NodeJSON } from 'fountainjs-editor';
 import { isRunningTemplate } from './page-numbering';
 import { isFootnoteDefinition } from './publication-footnotes';
@@ -11,7 +12,7 @@ function bookmark(id: string) {
   return prefix + id.replace(/[^a-zA-Z0-9-]/gu, character => '_' + character.codePointAt(0)!.toString(16) + '_');
 }
 
-function linkInventory(book: Book, removing?: string) {
+function linkInventory(book: Book, removing?: string, collect?: (section: string, href: string) => void) {
   const existing = new Map<string, BookSection>();
   const removed = new Set<string>();
   const references = new Set<string>();
@@ -23,13 +24,36 @@ function linkInventory(book: Book, removing?: string) {
       if (inside) removed.add(id);
     }
     if (!inside) for (const mark of node.marks ?? []) {
-      const href = mark.attrs?.href;
-      if (mark.type === 'link' && typeof href === 'string' && href.startsWith('#')) references.add(href.slice(1));
+      if (mark.type !== 'link' || typeof mark.attrs?.href !== 'string') continue;
+      const href = renderedLinkDestination(mark.attrs.href, mark.attrs.htmlHref).trim();
+      if (!href.startsWith('#')) continue;
+      references.add(href.slice(1));
+      if (node.type === 'text') collect?.(section.id, href);
     }
     for (const child of node.content ?? []) visit(child, section);
   };
   for (const section of book.sections) visit(section.body, section);
   return { existing, references, removed };
+}
+
+// Run on request, never on each keystroke. Resolve forward references only
+// after collecting all explicit bookmarks and generated section destinations.
+export function missingChapterLinks(book: Book) {
+  const links = new Map<string, Set<string>>();
+  const inventory = linkInventory(book, undefined, (section, href) => {
+    const sources = links.get(section) ?? new Set<string>();
+    sources.add(href);
+    links.set(section, sources);
+  });
+  const generated = new Set(sectionTargets(book, true, inventory).values());
+  for (const [section, sources] of links) {
+    for (const href of sources) {
+      const id = href.slice(1);
+      if (id && (generated.has(id) || inventory.existing.has(id))) sources.delete(href);
+    }
+    if (!sources.size) links.delete(section);
+  }
+  return links;
 }
 
 export function hasIncomingLinks(book: Book, sectionId: string) {

@@ -2243,9 +2243,9 @@ test('locates invalid original-layout EPUB metadata without trimming the author 
   expect(strFromU8(Object.entries(files).find(([path]) => path.endsWith('.opf'))![1])).toContain('Research team');
 });
 
-test('links EPUB export warnings to affected chapters and invalidates the download on edit', async ({ page }) => {
+function coastalNotesWithBrokenLinks(): Book {
   const broken = { type: 'link', attrs: { href: '#absent' } };
-  const book: Book = {
+  return {
     format: 'fountain-book', version: 1, id: 'link-review', title: 'Coastal notes', author: 'Field team',
     language: 'en', description: '',
     sections: ['North', 'Central', 'South'].map((title, index) => ({
@@ -2258,6 +2258,42 @@ test('links EPUB export warnings to affected chapters and invalidates the downlo
       ] : [{ type: 'text', text: title + ' station', marks: index === 1 ? [] : [broken] }] }] },
     })),
   };
+}
+
+test('checks links before export and repairs a formatted reference in another chapter', async ({ page }, info) => {
+  const book = coastalNotesWithBrokenLinks();
+  book.sections[0].body = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Start' }] }] };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'coastal.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  const check = page.getByRole('button', { name: 'Check chapter links' });
+  await check.click();
+  const find = page.getByRole('button', { name: /^Find link/ });
+  await expect(find).toHaveText(['Find link · South station']);
+  await page.locator('.publish').screenshot({ path: info.outputPath('link-check.png') });
+  await find.click();
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(writer).toBeFocused();
+  await page.getByRole('button', { name: 'Link to chapter', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Link to chapter' });
+  await expect(dialog).toContainText('No matching chapter or bookmark');
+  await dialog.getByLabel('Destination').selectOption({ label: '2. Central' });
+  await dialog.getByRole('button', { name: 'Apply link' }).click();
+  await expect(find).toHaveCount(0);
+  await expect(writer).toHaveText('Map of South station');
+  await expect(writer.locator('a[href="#absent"]')).toHaveCount(0);
+  await expect(writer.locator('strong')).toHaveText('South');
+  await check.click();
+  await expect(page.getByText('No missing chapter or bookmark destinations found.')).toBeVisible();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await check.click();
+  await expect(find).toHaveText(['Find link · South station']);
+});
+
+test('links EPUB export warnings to affected chapters and invalidates the download on edit', async ({ page }) => {
+  const book = coastalNotesWithBrokenLinks();
   await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles({
     name: 'coastal.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),

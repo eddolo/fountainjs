@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { chapterLinkChoices, chapterDestinations, hasIncomingLinks } from '../examples/react-app/src/book-studio/chapter-links';
+import { chapterLinkChoices, missingChapterLinks, chapterDestinations, hasIncomingLinks } from '../examples/react-app/src/book-studio/chapter-links';
 import { mergeChapters } from '../examples/react-app/src/book-studio/merge-chapters';
 import { newBook, section, schema } from '../examples/react-app/src/book-studio/project';
 import { chapterFootnotes } from '../examples/react-app/src/book-studio/publication-footnotes';
@@ -70,9 +70,12 @@ it.each([true, false])('keeps a chapter link at the join after merging (keep hea
     { type: 'page_break' },
     { type: 'paragraph', content: [{ type: 'text', text: 'The delta begins here.' }] },
   ] };
+  expect(missingChapterLinks(book).size).toBe(0);
+  expect(missingChapterLinks({ ...book, sections: [third, first] })).toEqual(new Map([[third.id, new Set(['#' + id])]]));
   expect(hasIncomingLinks(book, second.id)).toBe(true);
   expect(hasIncomingLinks(book, first.id)).toBe(false);
   const { result, boundary, recovery } = mergeChapters(book, second.id, keepTitle);
+  expect(missingChapterLinks({ ...result, sections: [...result.sections].reverse() }).size).toBe(0);
   expect(hasIncomingLinks(result, first.id)).toBe(true);
   expect(chapterLinkChoices(result, third.id, id).hint).toContain('bookmark in “River”');
   expect(chapterLinkChoices(book, third.id, id).selected).toBe(id);

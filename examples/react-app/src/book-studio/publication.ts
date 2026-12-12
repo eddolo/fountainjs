@@ -1,4 +1,4 @@
-import { chapterDestinations, withBookmark } from './chapter-links';
+import { chapterDestinations, missingChapterLinks, withBookmark } from './chapter-links';
 import { addReaderMargins } from './epub-margins';
 import { MAX_ARCHIVE_BYTES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES } from '../../../../src/epub/profile';
 import { HTMLExporter, Schema, composeExtensions } from 'fountainjs-editor';
@@ -370,6 +370,10 @@ function recordOmission(omitted: Omissions, id: string | undefined, source: stri
   const sources = omitted.get(id) ?? new Set<string>();
   sources.add(source);
   omitted.set(id, sources);
+}
+
+export function checkChapterLinks(book: Book) {
+  return reviewSections(book, missingChapterLinks(book), 'link');
 }
 
 // Use the editable paths, since generated headings and title pages offset export paths.

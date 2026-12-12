@@ -29,7 +29,7 @@ import {
   type BookSection,
   type CustomBookPaper,
 } from './project';
-import { previewHTML, publication, type ReviewLocations, type ReviewTarget } from './publication';
+import { checkChapterLinks, previewHTML, publication, type ReviewLocations, type ReviewTarget } from './publication';
 import { chapterFootnotes, importedFootnotes, publicationFootnoteLabels } from './publication-footnotes';
 import { SectionOrder, useSectionDrag } from './SectionOrder';
 import { splitChapter } from './split-chapter';
@@ -483,6 +483,8 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     if (library && document.activeElement === libraryTrigger.current) libraryClose.current?.focus();
   }, [library]);
   const [busy, setBusy] = useState(false);
+  const [linkCheck, setLinkCheck] = useState<Map<string, ReviewTarget[]>>();
+  const linkCheckId = useId();
   const [prepared, setPrepared] = useState<{ trigger: HTMLButtonElement; announce: boolean; blob: Blob; name: string; warnings: string[]; locations?: Map<string, Set<string>>; targets?: ReviewLocations } | null>(null);
   const reviewTitle = useRef<HTMLHeadingElement>(null);
   const reviewId = useId();
@@ -570,6 +572,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
         return section && !section.title.trim() ? error : undefined;
       });
       setPrepared(null);
+      setLinkCheck(undefined);
       save(next);
     },
     [save, updateTab]
@@ -1535,6 +1538,30 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
           </section>
           <section className="publish">
             <h2>Publish manuscript</h2>
+            <button aria-controls={linkCheckId} onClick={() => setLinkCheck(checkChapterLinks(current.current))}>
+              Check chapter links
+            </button>
+            <div id={linkCheckId} className="export-review">
+              <div role="status">
+                {linkCheck && (linkCheck.size
+                  ? 'Missing chapter or bookmark destinations in ' + linkCheck.size + (linkCheck.size === 1 ? ' section.' : ' sections.')
+                  : 'No missing chapter or bookmark destinations found.')}
+              </div>
+              {!!linkCheck?.size && <ul>
+                {ordered.map((section, index) => {
+                  const targets = linkCheck.get(section.id);
+                  return targets && <li key={section.id}>
+                    {index + 1}. {section.title || 'Untitled'}
+                    {targets.map(target => (
+                      <button key={target.path.join('.')} onClick={() => {
+                        go(section.id, true);
+                        setJump({ section: section.id, target });
+                      }}>Find link · {target.label.slice(0, 80)}</button>
+                    ))}
+                  </li>;
+                })}
+              </ul>}
+            </div>
             <button className="primary" aria-disabled={busy} onClick={event => void exportBook('epub', event.currentTarget)}>
               Export EPUB ↓
             </button>
