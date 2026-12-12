@@ -287,6 +287,11 @@ opposite build orders. Chromium, Firefox, and WebKit verified mounted editing,
 sync, undo and redo after opening the same saved room. The headless admission
 timings compare two Fountain builds. [Fixture and build fingerprints](../artifacts/remote-typing-comparison-20261118/replay/README.md#sorting-only-application-attributes-during-room-opening).
 
+A later change reduced the 5,000-paragraph fixture's raw initial Yjs
+snapshot by 30.6% and its gzip size by 3.4%. Both still contain 100,009
+records. Isolated browser timings overlap, so the opening gap remains.
+[Snapshot sizes and mixed-version verification](YJS_RETAINED_COMPACTION_DIAGNOSTIC.md#room-scoped-initial-identities).
+
 The 2026-12-12 matched replay measured 286.1 ms to open 5,000 paragraphs
 in FountainJS and 60.5 ms in Tiptap 2.27.3. The retained reader now skips
 cycle resolution when it proves the entire tree is connected without

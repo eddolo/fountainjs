@@ -3,7 +3,7 @@ import type { Node, Schema } from '../core/schema';
 import { assertRetainedCheckpointState, captureRetainedCheckpoint, restoreRetainedCheckpoint, type RetainedCheckpoint } from './retained-checkpoint';
 import { validateRetainedRoomCheckpoint } from './retained-room-store';
 import { RetainedDocumentStore } from './retained-document';
-import { retainedIdentityAllocator } from './retained-nodes';
+import { retainedSeedAllocator } from './retained-nodes';
 import { retainSelection, restoreSelection, type RetainedSelection } from './retained-selection';
 import { YjsStructuredAttributeStore, type YjsStructuredAttributesOptions } from './structured-attributes';
 import { declareRetainedStructuredMap, retainedStructuredMap } from './retained-structured-map';
@@ -97,7 +97,7 @@ export async function buildRetainedMigrationCandidate(checkpoint: RetainedCheckp
     metadata(from, room);
     sourceStore = new RetainedDocumentStore(from, room, schema, () => { throw new Error('Migration source cannot allocate identities.'); });
     const document = sourceStore.read();
-    targetStore = new RetainedDocumentStore(target, room, schema, retainedIdentityAllocator(globalThis.crypto.randomUUID()));
+    targetStore = new RetainedDocumentStore(target, room, schema, retainedSeedAllocator(target));
     targetStore.seed(document);
     const gate = new Y.XmlElement('fountain-retained-room'); gate.setAttribute('format', 'fountain-retained-document/3'); gate.setAttribute('room', `r-${globalThis.crypto.randomUUID()}`);
     target.getXmlFragment(room).insert(0, [gate]);

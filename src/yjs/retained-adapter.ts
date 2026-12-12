@@ -5,7 +5,7 @@ import { createCollaborationExtension, type CollaborationAdapter, type Collabora
   type CollaborationLocalUpdate, type CollaborationPresence, type CollaborationUser } from '../extensions/collaboration';
 import type { YjsAwareness, YjsExtensionOptions } from './types';
 import { RetainedDocumentStore, validateRetainedDocument } from './retained-document';
-import { retainedIdentityAllocator } from './retained-nodes';
+import { retainedIdentityAllocator, retainedSeedAllocator } from './retained-nodes';
 import { removesOnlyDuplicateProvenance } from './retained-text';
 import { retainSelection, restoreSelection, type RetainedSelection } from './retained-selection';
 import { YjsStructuredAttributeStore } from './structured-attributes';
@@ -129,9 +129,7 @@ export class RetainedYjsCollaborationAdapter implements CollaborationAdapter {
     this.roomConflict = error;
     this.releaseDirection?.();
     this.releaseDirection = undefined;
-    if (this.presenceTimer !== undefined) clearTimeout(this.presenceTimer);
-    this.presenceTimer = undefined;
-    this.pendingPresence = undefined;
+    this.cancelPendingPresence();
     if (this.published !== undefined) {
       this.published = undefined;
       this.awareness()?.setLocalStateField(this.field, null);
@@ -303,7 +301,8 @@ export class RetainedYjsCollaborationAdapter implements CollaborationAdapter {
         this.store ??= new RetainedDocumentStore(this.options.document, this.room, context.editor.state.schema, this.allocateIdentity, this.origin);
         if (this.store.schema !== context.editor.state.schema) throw new Error('Retained adapter belongs to another editor schema.');
         if (fresh) {
-          this.store.seed(context.editor.state.doc); this.structured?.synchronize(context.editor.state.doc);
+          this.store.seed(context.editor.state.doc, retainedSeedAllocator(this.options.document));
+          this.structured?.synchronize(context.editor.state.doc);
           const mapName = this.structuredMapName;
           if (mapName && this.options.document.share.get(mapName) === this.structured?.map) {
             declareRetainedStructuredMap(this.options.document, this.room, mapName);
@@ -369,8 +368,7 @@ export class RetainedYjsCollaborationAdapter implements CollaborationAdapter {
     const published = this.published !== undefined;
     this.options.document.off('afterTransaction', this.sharedChanged); this.awareness()?.off('change', this.awarenessChanged);
     this.options.provider?.off?.('status', this.providerStatus); this.releaseDirection?.(); this.releaseDirection = undefined;
-    if (this.presenceTimer !== undefined) clearTimeout(this.presenceTimer);
-    this.presenceTimer = undefined; this.pendingPresence = undefined; this.published = undefined; this.lastPresence = Number.NEGATIVE_INFINITY;
+    this.cancelPendingPresence(); this.published = undefined; this.lastPresence = Number.NEGATIVE_INFINITY;
     this.context = undefined; if (published) this.awareness()?.setLocalStateField(this.field, null);
     if (this.providerActive) { this.providerActive = false; return this.options.provider?.disconnect?.(); }
   }
@@ -396,7 +394,7 @@ export class RetainedYjsCollaborationAdapter implements CollaborationAdapter {
     this.localSelection = retainSelection(this.store, document, selection);
     if (!this.awareness()) return;
     const value = { user: this.localUser, selection: this.localSelection }, signature = JSON.stringify(value);
-    if (signature === this.published) { if (this.presenceTimer !== undefined) clearTimeout(this.presenceTimer); this.presenceTimer = undefined; this.pendingPresence = undefined; }
+    if (signature === this.published) this.cancelPendingPresence();
     else if (signature !== this.pendingPresence?.signature) {
       const elapsed = Date.now() - this.lastPresence;
       if (!this.throttle || elapsed >= this.throttle) this.publish(value, signature);
@@ -429,9 +427,13 @@ export class RetainedYjsCollaborationAdapter implements CollaborationAdapter {
     } catch { return null; }
   }
 
-  private publish(value: Record<string, unknown>, signature: string): void {
+  private cancelPendingPresence(): void {
     if (this.presenceTimer !== undefined) clearTimeout(this.presenceTimer);
     this.presenceTimer = undefined; this.pendingPresence = undefined;
+  }
+
+  private publish(value: Record<string, unknown>, signature: string): void {
+    this.cancelPendingPresence();
     this.published = signature; this.lastPresence = Date.now(); this.awareness()?.setLocalStateField(this.field, value);
   }
   private presences(): void {

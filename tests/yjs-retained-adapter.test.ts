@@ -72,6 +72,34 @@ function peers(content = source, extensions: Parameters<typeof composeExtensions
   }, destroy: () => { left.destroy(); right.destroy(); leftDoc.destroy(); rightDoc.destroy(); } };
 }
 
+it('keeps compact seed identities separate from later edits by the original writer and a peer', () => {
+  const { left, right, leftDoc, rightDoc, sync, destroy } = peers(source, [CoreExtension], {}, [36, 37]);
+  const keys = (doc: Y.Doc) => [...doc.getMap('fountain-nodes:identities').keys()];
+  try {
+    const seed = keys(leftDoc);
+    expect(seed).toHaveLength(3);
+    expect(seed.every(key => /^s10-[0-9a-z]+$/.test(key))).toBe(true);
+    for (const editor of [left, right]) {
+      editor.dispatch(editor.createTransaction().setSelection(Selection.cursor([0, 0], editor === left ? 1 : 4)));
+      expect(splitBlock(editor)).toBe(true);
+    }
+    const additions = [leftDoc, rightDoc].map(doc => keys(doc).filter(key => !seed.includes(key)));
+    for (const ids of additions) {
+      expect(ids.length).toBeGreaterThan(0);
+      expect(ids.every(key => /^[a-z0-9]{26,}$/.test(key))).toBe(true);
+    }
+    expect(new Set(additions.flat()).size).toBe(additions.flat().length);
+    sync();
+    expect(left.state.doc.childCount).toBe(4);
+    expect(undoCollaboration(left)).toBe(true);
+    sync(true);
+    expect(undoCollaboration(right)).toBe(true);
+    sync();
+    expect(keys(leftDoc).filter(key => seed.includes(key))).toEqual(seed);
+    expect(left.state.doc.child(0).textContent).toBe('Alpha');
+  } finally { destroy(); }
+});
+
 function threePeers(reverse: boolean, content?: NodeJSON, clientIDs?: readonly [number, number, number?]) {
   const pair = peers(content, undefined, undefined, clientIDs && [clientIDs[0], clientIDs[1]]);
   const thirdDoc = new Y.Doc();

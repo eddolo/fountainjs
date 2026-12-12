@@ -18,6 +18,14 @@ export function retainedIdentityAllocator(uuid: string): () => string {
   return () => prefix + (sequence++).toString(36);
 }
 
+// The room gate admits one initial tree. Its private IDs occupy a separate
+// namespace from all later, independently allocated edits.
+export function retainedSeedAllocator(document: Y.Doc): () => string {
+  const prefix = 's' + document.clientID.toString(36) + '-';
+  let sequence = 0;
+  return () => prefix + (sequence++).toString(36);
+}
+
 interface Placement { readonly parent: string; readonly token: string }
 interface Reference { readonly id: string; readonly token: string }
 export interface RetainedTextLayout { readonly field: string; readonly empty: boolean }

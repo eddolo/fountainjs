@@ -389,6 +389,38 @@ Applying the seed alone took 193.1 ms versus 20.8 ms. The browser bundle
 SHA-256 was `6d7d161f525955f526b53c7b7534b066e139565af7951a7f0ac9b7c79240e81e`.
 The memory result does not establish a faster collaboration startup.
 
+### Room-scoped initial identities
+
+A newly authored retained room has a single initial tree. Its private IDs
+start with `s`, the initial Yjs writer ID in base 36, and a hyphen, followed
+by a base-36 counter. For example, writer 873142 starts at `sippy-0`.
+These keys are scoped to a room. The UUID room gate still separates rooms,
+including rooms created with the same Yjs client ID. Both migration paths
+use the same scheme for their fresh destination. Subsequent user edits
+retain independent UUID-based counters, even for the original writer.
+Existing rooms need no conversion.
+
+With the same fixture and writer as the fixed-width comparison above,
+the initial snapshot changed as follows relative to `ae9df290`.
+
+| Measure | UUID-based seed | Room-scoped seed |
+| --- | ---: | ---: |
+| Yjs V1 bytes | 5,899,425 | 4,094,425 |
+| Node gzip bytes | 509,082 | 491,909 |
+| Yjs records | 100,009 | 100,009 |
+
+The writer ID length affects the exact savings. A mixed pair exchanged
+offline splits, undid and redid each author's split, then reopened with
+both readers, with each build taking a turn as initial writer. Chromium,
+Firefox and WebKit also synchronized a split and its undo and redo from
+the shorter snapshot with the previous reader.
+
+For the isolated `Y.applyUpdate` step, Chromium 151.0.7922.34 measured
+152 ms versus 147 ms median across 12 alternating pairs after two warm-up
+pairs. Each trial used a fresh Y.Doc with the bytes already in memory.
+The samples overlap substantially. The measurable benefit is a smaller
+snapshot. The work of integrating 100,009 records remains.
+
 ### Why styled insertions keep their explicit marks
 
 An experiment removed the explicit mark fields from new insertions and kept

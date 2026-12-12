@@ -417,7 +417,7 @@ export class RetainedDocumentStore {
     if (!same(before?.marks ?? [], marks)) this.nodes.setMarks(id, marks.length ? marks : undefined);
   }
 
-  seed(source: Node): Node {
+  seed(source: Node, allocate = this.createId): Node {
     this.validate(source);
     const root = this.nodes.project().root;
     if (this.metadata.get('seeded') === true || root.content.length) throw new Error('Retained document is already initialized.');
@@ -426,7 +426,7 @@ export class RetainedDocumentStore {
         const result: RetainedNodeSeed[] = [];
         for (let index = 0; index < node.childCount;) {
           const child = node.child(index);
-          const id = this.createId();
+          const id = allocate();
           if (!child.isText) {
             result.push({ id, type: child.type.name, attrs: { ...child.attrs }, marks: serializeMarks(child), content: visit(child) });
             index++; continue;
@@ -434,7 +434,7 @@ export class RetainedDocumentStore {
           const content: Node[] = [child]; index++;
           if (child.nodeSize) while (hasNonemptyTextAt(node, index)) content.push(node.child(index++));
           result.push({ id, type: 'text', attrs: { ...child.attrs }, marks: serializeMarks(child), textLayout: { field: id, empty: child.nodeSize === 0 }, content: [] });
-          texts.push({ stream: this.createId(), id, runs: content.filter(text => text.nodeSize).map(text => ({ text: text.text!, attributes: format(text, this.createId()) })) });
+          texts.push({ stream: allocate(), id, runs: content.filter(text => text.nodeSize).map(text => ({ text: text.text!, attributes: format(text, allocate()) })) });
         }
         return result;
     };
