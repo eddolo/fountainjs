@@ -482,6 +482,12 @@ closed.
 - page templates as separate native header/footer parts and active first/even
   variants, with explicit field-recalculation and projection reports.
 
+In the development build, inline image sizes in `em` use the paragraph's explicit
+point size or the generated document default of 11 pt. With an automatic dimension
+and known raster dimensions, the adapter keeps the picture proportional and fits
+it within the page body. Word receives a fixed drawing size. Later changes to
+font size in Word do not resize the drawing.
+
 Unsupported inline atoms, non-raster media, custom blocks, and custom marks are
 converted to readable text and named in the report. Ordered-list starts outside
 the supported range are normalized to 1 and reported. Raster data URLs embed

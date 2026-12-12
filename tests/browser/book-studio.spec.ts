@@ -910,7 +910,7 @@ test('inserts a new section into its reading position within an imported EPUB co
   await check();
 });
 
-test('repairs omitted EPUB images individually even when inline and block images share a source', async ({ page }, info) => {
+for (const format of ['Word', 'EPUB']) test(`repairs omitted ${format} images individually even when inline and block images share a source`, async ({ page }, info) => {
   const src = './print-fixtures/field-illustration.png';
   const image = Buffer.from(unzipSync(makeEPUB())[imagePath]!);
   await page.route('**/print-fixtures/field-illustration.png', route => route.abort());
@@ -929,7 +929,7 @@ test('repairs omitted EPUB images individually even when inline and block images
     name: 'illustrations.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
   });
   await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
-  const publish = page.getByRole('button', { name: 'Export EPUB ↓', exact: true });
+  const publish = page.getByRole('button', { name: format === 'Word' ? 'Export Word document' : 'Export EPUB ↓', exact: true });
   const review = page.getByRole('status').filter({ hasText: 'Review these export changes' });
   const labels = ['Water level chart', 'Day chart'];
   for (const [i, label] of labels.entries()) {
@@ -950,7 +950,23 @@ test('repairs omitted EPUB images individually even when inline and block images
   await page.locator('.sheet').screenshot({ path: info.outputPath('recovered-images.png') });
   const pending = page.waitForEvent('download');
   await publish.click();
-  const files = unzipSync(await readFile(await (await pending).path()));
+  const file = info.outputPath(format === 'Word' ? 'recovered.docx' : 'recovered.epub');
+  await (await pending).saveAs(file);
+  const bytes = await readFile(file);
+  const files = unzipSync(bytes);
+  if (format === 'Word') {
+    const xml = strFromU8(files['word/document.xml']!);
+    expect(xml.match(/<w:drawing>/g)).toHaveLength(2);
+    expect(xml).toContain('<wp:extent cx="372533" cy="139700"');
+    expect(files['word/media/image1.png']).toEqual(Uint8Array.from(image));
+    const { document } = importDOCX(bytes, bookStudioSchema);
+    const photos: string[] = [];
+    document.descendants(node => {
+      if (['image_super', 'inline_image'].includes(node.type.name)) photos.push(String(node.attrs.alt));
+    });
+    expect(photos).toEqual(labels);
+    return;
+  }
   const body = strFromU8(files['EPUB/chapter-2.xhtml']!);
   for (const label of labels) expect(body).toContain('alt="' + label + '"');
   expect(body).not.toContain(src);

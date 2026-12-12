@@ -319,6 +319,13 @@ export interface ReviewTarget {
 export type ReviewLocations = Map<string, Map<string, ReviewTarget[]>>;
 type Omissions = Map<string, Set<string>>;
 
+function recordOmission(omitted: Omissions, id: string | undefined, source: string) {
+  if (!id) return;
+  const sources = omitted.get(id) ?? new Set<string>();
+  sources.add(source);
+  omitted.set(id, sources);
+}
+
 // Use the editable paths, since generated headings and title pages offset export paths.
 function reviewSections(book: Book, omitted: Omissions, kind: ReviewTarget['kind']) {
   const sections = new Map<string, ReviewTarget[]>();
@@ -362,6 +369,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
     ids.add(id);
     locations.set(message, ids);
   };
+  const targets: ReviewLocations = new Map();
   if (kind === 'docx') {
     const { exportDOCX } = await import('fountainjs-editor/docx');
     const { document, sectionIds } = wordDocument(book, sections, authored);
@@ -370,13 +378,26 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
       creator: book.author,
       description: book.description,
     });
+    const imagesByWarning = new Map<string, Omissions>();
     for (const issue of result.report.issues) {
       if (issue.code === 'page-settings-defaulted') continue;
       warnings.push(issue.message);
-      const index = issue.path?.[0];
-      if (index !== undefined) locate(issue.message, sectionIds[index]);
+      if (!issue.path?.length) continue;
+      const id = sectionIds[issue.path[0]];
+      locate(issue.message, id);
+      if (!id || !['image-source-unavailable', 'unsupported-image-type', 'image-type-mismatch', 'image-resolver-failed'].includes(issue.code)) continue;
+      // The Word body can include synthetic pages, headings and navigation anchors.
+      // Resolve its path here, then locate the source in the editable manuscript.
+      let node: typeof document | undefined = document;
+      for (const index of issue.path) node = node?.content[index];
+      if (node?.type.name !== 'image_super' && node?.type.name !== 'inline_image') continue;
+      const omitted = imagesByWarning.get(issue.message) ?? new Map();
+      recordOmission(omitted, id, String(node.attrs.src));
+      imagesByWarning.set(issue.message, omitted);
     }
+    for (const [message, omitted] of imagesByWarning) targets.set(message, reviewSections(book, omitted, 'image'));
     return {
+      targets,
       blob: new Blob([Uint8Array.from(result.bytes)], {
         type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       }),
@@ -401,13 +422,8 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
   const isUUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(publicationId);
   const omittedLinks: Omissions = new Map();
   const omittedImages: Omissions = new Map();
-  const collect = (omitted: Omissions) => (source: string, index: number) => {
-    const id = sections[index]?.id;
-    if (!id) return;
-    const sources = omitted.get(id) ?? new Set<string>();
-    sources.add(source);
-    omitted.set(id, sources);
-  };
+  const collect = (omitted: Omissions) => (source: string, index: number) =>
+    recordOmission(omitted, sections[index]?.id, source);
   const result = exportEPUB(doc, {
     onUnresolvedLink: collect(omittedLinks),
     onOmittedImage: collect(omittedImages),
@@ -496,7 +512,6 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
   files['EPUB/nav.xhtml'] = serialize(nav);
   const { mimetype, ...entries } = files;
   const bytes = zipSync({ mimetype: [mimetype, { level: 0 }], ...entries }, { level: 6 });
-  const targets: ReviewLocations = new Map();
   for (const issue of result.issues) {
     if (issue.code === 'epub-reflowable-export') continue;
     warnings.push(issue.message);

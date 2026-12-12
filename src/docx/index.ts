@@ -2298,6 +2298,7 @@ function wordPageSettingsXML(values: ReturnType<typeof wordPageLayout>, source: 
 }
 
 interface ExportedMedia {
+  readonly intrinsic: ReturnType<typeof rasterDimensions>;
   readonly relationshipId: string;
   readonly fileName: string;
   readonly bytes: Uint8Array;
@@ -2378,6 +2379,10 @@ function dataImage(source: string, maxBytes: number): { bytes: Uint8Array; conte
 
 function imageMedia(node: FountainNode, context: ExportContext, path: readonly number[]): ExportedMedia | undefined {
   const source = String(node.attrs.src ?? '');
+  function fallback(code: string, reason: string) {
+    context.issues.push({ code, severity: 'warning', message: reason + '; readable image text was exported instead.', path });
+    return undefined;
+  }
   const existing = context.mediaBySource.get(source);
   if (existing) return existing;
   let supplied: DOCXExportImage | undefined;
@@ -2386,28 +2391,25 @@ function imageMedia(node: FountainNode, context: ExportContext, path: readonly n
   else {
     try { supplied = context.options.resolveImage?.(source, node, path); }
     catch {
-      context.issues.push({ code: 'image-resolver-failed', severity: 'warning', message: 'The host image resolver failed; readable image text was exported instead.', path });
-      return undefined;
+      return fallback('image-resolver-failed', 'The host image resolver failed');
     }
   }
   if (!supplied) {
-    context.issues.push({ code: 'image-source-unavailable', severity: 'warning', message: 'DOCX export does not fetch image URLs. Supply resolveImage or use a raster data URL; readable image text was exported instead.', path });
-    return undefined;
+    return fallback('image-source-unavailable', 'DOCX export does not fetch image URLs. Supply resolveImage or use a raster data URL');
   }
   const bytes = supplied.bytes instanceof Uint8Array ? new Uint8Array(supplied.bytes) : new Uint8Array(supplied.bytes);
   const detected = rasterType(bytes);
   if (!detected) {
-    context.issues.push({ code: 'unsupported-image-type', severity: 'warning', message: 'The supplied image was not a verified PNG, JPEG, GIF, or WebP file; readable image text was exported instead.', path });
-    return undefined;
+    return fallback('unsupported-image-type', 'The supplied image was not a verified PNG, JPEG, GIF, or WebP file');
   }
   if (supplied.contentType && supplied.contentType !== detected) {
-    context.issues.push({ code: 'image-type-mismatch', severity: 'warning', message: `The supplied ${supplied.contentType} label did not match its ${detected} bytes; readable image text was exported instead.`, path });
-    return undefined;
+    return fallback('image-type-mismatch', `The supplied ${supplied.contentType} label did not match its ${detected} bytes`);
   }
   if (context.media.length >= context.maxMediaFiles) throw new RangeError(`DOCX export exceeds ${context.maxMediaFiles} media files.`);
   if (context.mediaBytes + bytes.byteLength > context.maxMediaBytes) throw new RangeError(`DOCX export media exceeds ${context.maxMediaBytes} bytes.`);
   const number = context.media.length + 1;
   const media: ExportedMedia = Object.freeze({
+    intrinsic: rasterDimensions(bytes, detected),
     relationshipId: `rIdImage${number}`,
     fileName: `image${number}.${extensionFor(detected)}`,
     bytes,
@@ -2419,9 +2421,9 @@ function imageMedia(node: FountainNode, context: ExportContext, path: readonly n
   return media;
 }
 
-function imagePixels(value: unknown, fallback: number): number {
-  const match = /^(\d+(?:\.\d+)?)px$/.exec(String(value ?? ''));
-  const pixels = match ? Number(match[1]) : fallback;
+function imagePixels(value: unknown, fallback: number, em: number): number {
+  const match = /^(\d+(?:\.\d+)?)(px|em)$/.exec(String(value));
+  const pixels = match ? Number(match[1]) * (match[2] === 'em' ? em : 1) : fallback;
   return Math.max(1, Math.min(4096, pixels));
 }
 
@@ -2437,18 +2439,29 @@ function wordHyperlinkId(href: string | undefined, context: ExportContext, path:
   return id;
 }
 
-function imageRun(node: FountainNode, context: ExportContext, path: readonly number[]): string | undefined {
+function imageRun(node: FountainNode, context: ExportContext, path: readonly number[], points = 11): string | undefined {
   const media = imageMedia(node, context, path);
   if (!media) return undefined;
   const block = node.type.name === 'image_super';
   const size = String(node.attrs.width);
-  let width = imagePixels(size, block ? 640 : 160);
-  let height = imagePixels(node.attrs.height, block ? 360 : 120);
-  if (block && path.length === 1) {
+  const em = points * 4 / 3;
+  let width = imagePixels(size, block ? 640 : 160, em);
+  let height = imagePixels(node.attrs.height, block ? 360 : 120, em);
+  const { intrinsic } = media;
+  if (!block) {
+    if (intrinsic) {
+      if (size === 'auto') width = node.attrs.height === 'auto' ? intrinsic[0] : height * intrinsic[0] / intrinsic[1];
+      if (node.attrs.height === 'auto') height = width * intrinsic[1] / intrinsic[0];
+      if (size === 'auto' || node.attrs.height === 'auto') {
+        const scale = Math.min(1, context.pageBodyWidth / width, context.pageBodyHeight / height);
+        width *= scale;
+        height *= scale;
+      }
+    }
+  } else if (path.length === 1) {
     const fraction = /^(\d+(?:\.\d+)?)%$/u.exec(size);
     const responsive = size === 'auto' || fraction;
     if (responsive || node.attrs.height === 'auto') {
-      const intrinsic = rasterDimensions(media.bytes, media.contentType);
       const layout = isParagraphLayout(node.attrs.imageLayout) ? node.attrs.imageLayout : undefined;
       if (responsive) {
         const indent = (layout?.indentStart ?? 0) + (layout?.indentEnd ?? 0) + Math.max(0, layout?.firstLineIndent ?? 0);
@@ -2600,13 +2613,14 @@ function textRuns(node: FountainNode, context: ExportContext, path: readonly num
   }
   const paragraphFont = paragraphFontProperties(isParagraphLayout(layout) ? layout : undefined, context.issues, path);
   const render = (inline: FountainNode, index: number, deleted: boolean, formatting?: WordFormattingRevision): string => {
+    const runPath = [...path, index];
     if (inline.type.name === 'html_anchor') {
       const content = inline.content.map(child => render(child, index, deleted, formatting)).join('');
       const identifier = String(inline.attrs.id || inline.attrs.name || '');
       const name = !deleted && context.sourcePart === 'word/document.xml' && context.bookmarks.get(identifier);
       if (!name || context.writtenBookmarks.has(name)) {
         if (identifier) context.issues.push({ code: 'word-bookmark-omitted', severity: 'warning',
-          message: 'A duplicate or unsupported bookmark was omitted. Its readable content remains.', path: [...path, index] });
+          message: 'A duplicate or unsupported bookmark was omitted. Its readable content remains.', path: runPath });
         return content;
       }
       context.writtenBookmarks.add(name);
@@ -2614,39 +2628,38 @@ function textRuns(node: FountainNode, context: ExportContext, path: readonly num
       return `<w:bookmarkStart w:id="${id}" w:name="${name}"/>${content}<w:bookmarkEnd w:id="${id}"/>`;
     }
     if (inline.type.name === 'page_field') {
-      const props = runProperties(inline.marks, context.issues, [...path, index], node.attrs.emphasis === 'explicit', paragraphFont, defaults);
-      if (props.hyperlink || props.unsupported.length) context.issues.push({ code: 'page-field-mark-omitted', severity: 'warning', message: 'Unsupported marks or links on a page field were omitted.', path: [...path, index] });
+      const props = runProperties(inline.marks, context.issues, runPath, node.attrs.emphasis === 'explicit', paragraphFont, defaults);
+      if (props.hyperlink || props.unsupported.length) context.issues.push({ code: 'page-field-mark-omitted', severity: 'warning', message: 'Unsupported marks or links on a page field were omitted.', path: runPath });
       const instruction = inline.attrs.kind === 'page-count' ? 'NUMPAGES' : 'PAGE';
       return `<w:fldSimple w:instr="${instruction}" w:dirty="true"><w:r>${props.xml}<w:t>1</w:t></w:r></w:fldSimple>`;
     }
     if (inline.type.name === 'footnote_reference') {
       const note = context.footnotes.get(String(inline.attrs.id));
       if (!note) throw new Error('DOCX footnote reference has no exportable definition.');
-      const properties = runProperties(inline.marks, context.issues, [...path, index], node.attrs.emphasis === 'explicit', paragraphFont, defaults);
-      if (properties.hyperlink || properties.unsupported.length) context.issues.push({ code: 'footnote-reference-mark-omitted', severity: 'warning', message: 'Unsupported marks or a hyperlink on the footnote marker were not exported.', path: [...path, index] });
+      const properties = runProperties(inline.marks, context.issues, runPath, node.attrs.emphasis === 'explicit', paragraphFont, defaults);
+      if (properties.hyperlink || properties.unsupported.length) context.issues.push({ code: 'footnote-reference-mark-omitted', severity: 'warning', message: 'Unsupported marks or a hyperlink on the footnote marker were not exported.', path: runPath });
       const style = '<w:rStyle w:val="FootnoteReference"/>';
       const rPr = properties.xml ? properties.xml.replace('<w:rPr>', `<w:rPr>${style}`) : `<w:rPr>${style}</w:rPr>`;
       return `<w:r>${rPr}<w:footnoteReference w:id="${note.id}"/></w:r>`;
     }
     if (inline.type.name === 'inline_math') {
-      const math = nativeMath(inline, context, [...path, index]);
+      const math = nativeMath(inline, context, runPath);
       if (math) return math;
     }
     const hardBreak = inline.type.name === 'hard_break';
     if (inline.type.name === 'inline_image') {
-      const drawing = imageRun(inline, context, [...path, index]);
+      const drawing = imageRun(inline, context, runPath, isParagraphLayout(layout) ? layout.fontSize : undefined);
       if (drawing) return drawing;
     }
     if (!inline.isText && !hardBreak) {
-      context.issues.push({ code: 'inline-fallback', severity: 'warning', message: `${inline.type.name} was exported as readable fallback text.`, path: [...path, index] });
+      context.issues.push({ code: 'inline-fallback', severity: 'warning', message: `${inline.type.name} was exported as readable fallback text.`, path: runPath });
     }
     let value = inline.textContent;
     if (node.type.name === 'code_block' && value.includes('\r')) {
-      context.issues.push({ code: 'code-line-endings-normalized', severity: 'warning', path: [...path, index],
+      context.issues.push({ code: 'code-line-endings-normalized', severity: 'warning', path: runPath,
         message: 'CR/CRLF code line endings became native Word line breaks; reimport uses LF. Retain Fountain JSON for exact original line-ending bytes.' });
       value = value.replace(/\r\n?/g, '\n');
     }
-    const runPath = [...path, index];
     const marks = context.revisions ? inline.marks.filter(mark => mark.type.name !== TRACKED_CHANGE_MARK) : inline.marks;
     const explicitEmphasis = !hardBreak && node.attrs.emphasis === 'explicit';
     const { xml, hyperlink, unsupported } = runProperties(marks, context.issues, runPath, explicitEmphasis, paragraphFont, defaults);
@@ -3097,7 +3110,7 @@ const rootRelationships = (chartProperties: boolean) => XML_DECLARATION + relati
 );
 
 const HEADING_SIZES = [64, 52, 44, 36, 30, 26] as const;
-const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="160" w:line="276" w:lineRule="auto"/></w:pPr><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/></w:rPr></w:style>${HEADING_SIZES.map((size, index) => `<w:style w:type="paragraph" w:styleId="Heading${index + 1}"><w:name w:val="heading ${index + 1}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="${index === 0 ? 360 : 240}" w:after="160"/></w:pPr><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:b/><w:sz w:val="${size}"/><w:szCs w:val="${size}"/></w:rPr></w:style>`).join('')}<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:pPr><w:jc w:val="left"/><w:ind w:left="360" w:right="360"/><w:pBdr><w:left w:val="single" w:sz="18" w:space="12" w:color="7047FF"/></w:pBdr><w:spacing w:before="160" w:after="200"/></w:pPr><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:color w:val="51476A"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="Caption"/><w:basedOn w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Code"><w:name w:val="Code"/><w:basedOn w:val="Normal"/><w:pPr><w:shd w:val="clear" w:fill="F2EFF8"/><w:spacing w:before="120" w:after="160"/></w:pPr><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/><w:sz w:val="20"/></w:rPr></w:style><w:style w:type="character" w:styleId="CodeChar"><w:name w:val="Code Char"/><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/><w:shd w:val="clear" w:fill="F2EFF8"/></w:rPr></w:style><w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/></w:style></w:styles>`;
+const STYLES = `${XML_DECLARATION}<w:styles xmlns:w="${WORD_NS}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="160" w:line="276" w:lineRule="auto"/></w:pPr><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/></w:rPr></w:style>${HEADING_SIZES.map((size, index) => `<w:style w:type="paragraph" w:styleId="Heading${index + 1}"><w:name w:val="heading ${index + 1}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="${index === 0 ? 360 : 240}" w:after="160"/></w:pPr><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:b/><w:sz w:val="${size}"/><w:szCs w:val="${size}"/></w:rPr></w:style>`).join('')}<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:pPr><w:jc w:val="left"/><w:ind w:left="360" w:right="360"/><w:pBdr><w:left w:val="single" w:sz="18" w:space="12" w:color="7047FF"/></w:pBdr><w:spacing w:before="160" w:after="200"/></w:pPr><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:color w:val="51476A"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="Caption"/><w:basedOn w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Code"><w:name w:val="Code"/><w:basedOn w:val="Normal"/><w:pPr><w:shd w:val="clear" w:fill="F2EFF8"/><w:spacing w:before="120" w:after="160"/></w:pPr><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/><w:sz w:val="20"/></w:rPr></w:style><w:style w:type="character" w:styleId="CodeChar"><w:name w:val="Code Char"/><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/><w:shd w:val="clear" w:fill="F2EFF8"/></w:rPr></w:style><w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/></w:style></w:styles>`;
 
 
 export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}): DOCXExportResult {

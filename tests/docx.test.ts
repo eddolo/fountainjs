@@ -295,6 +295,22 @@ describe('DOCX interchange', () => {
     expect(shortFigure.attrs).toMatchObject({ width: '170.666667px', height: '64px' });
   });
 
+  it('sizes inline images from the paragraph em and intrinsic proportions in Word', () => {
+    const raster = unzipSync(makeEPUB())[imagePath]!;
+    const src = 'data:image/png;base64,' + Buffer.from(raster).toString('base64');
+    const picture = (width: string, height: string) => schema.node('inline_image', { src, width, height });
+    const document = schema.node('doc', {}, [
+      schema.node('paragraph', { layout: { unit: 'pt', fontSize: 12 } }, [
+        schema.text('See '), picture('auto', '1.5em'), picture('80px', 'auto'), picture('2em', '18px'),
+      ]),
+      schema.node('paragraph', {}, [schema.text('Default '), picture('auto', '1em')]),
+    ]);
+    const { bytes } = exportDOCX(document);
+    const xml = strFromU8(unzipSync(bytes)['word/document.xml']!);
+    const extents = Array.from(xml.matchAll(/<wp:extent cx="(\d+)" cy="(\d+)"/g), m => [+m[1], +m[2]]);
+    expect(extents).toEqual([[64 * 9525, 24 * 9525], [80 * 9525, 30 * 9525], [32 * 9525, 18 * 9525], [372533, 139700]]);
+  });
+
   it('retains Word run hyperlinks on line breaks and pictures, including image-only paragraphs', () => {
     const href = 'https://example.com/evidence';
     const link = schema.mark('link', { href, title: '', target: '_blank' });
