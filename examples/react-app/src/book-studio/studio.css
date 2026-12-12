@@ -608,6 +608,7 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
   color: #496e58;
   margin-top: 10px;
 }
+.inspector .split-chapter { display: block; margin-top: 10px; }
 .section-recovery {
   margin-top: 8px;
   padding: 12px;

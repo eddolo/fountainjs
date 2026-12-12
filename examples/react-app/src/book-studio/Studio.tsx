@@ -28,6 +28,7 @@ import {
 import { previewHTML, publication, type ReviewLocations, type ReviewTarget } from './publication';
 import { chapterFootnotes, publicationFootnoteLabels } from './publication-footnotes';
 import { SectionOrder, useSectionDrag } from './SectionOrder';
+import { splitChapter } from './split-chapter';
 import { SectionLanguage } from './SectionLanguage';
 import { WordChapterImport } from './WordChapterImport';
 import { BookWritingSurface, selectBookFootnoteReference } from './BookWritingSurface';
@@ -667,7 +668,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     });
     return () => {
       unsubscribe();
-      if (!current.current.sections.some(section => section.id === active.id)) {
+      if (!editors.current.has(active.id) || !current.current.sections.some(section => section.id === active.id)) {
         selected.destroy();
         editors.current.delete(active.id);
       }
@@ -769,6 +770,45 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     setMoveStatus('Moved “' + (moved.title || 'Untitled section') + '” to position ' + (group.indexOf(moved) + 1) + ' of ' + group.length + '.');
   };
   const dragProps = useSectionDrag(move);
+  const [split, setSplit] = useState<{ source: BookSection; first: BookSection; next: BookSection }>();
+  const canRestoreSplit = split && book.sections.includes(split.first) && book.sections.includes(split.next);
+  const splitHere = () => {
+    if (!editor) return;
+    const latest = current.current;
+    const sections = inReadingOrder(latest);
+    const index = sections.findIndex(item => item.id === active.id);
+    if (index < 0) return;
+    const source = sections[index];
+    try {
+      const titles = new Set(sections.map(item => item.title));
+      let number = peers.indexOf(active) + 2;
+      while (titles.has('Chapter ' + number)) number++;
+      const { first, next } = splitChapter({ ...source, body: manuscriptBody(editor.state.doc) }, editor.state, 'Chapter ' + number);
+      sections.splice(index, 1, first, next);
+      // The cached editor contains both halves. Its history must never put
+      // the moved text back into the first chapter after the split.
+      editors.current.delete(source.id);
+      setSplit({ source, first, next });
+      change({ ...latest, sections });
+      go(next.id, true);
+      setReviewTarget(next.id);
+    } catch (error) {
+      setNotice(errorText(error));
+    }
+  };
+  const undoSplit = () => {
+    if (!split || !canRestoreSplit) return;
+    const latest = current.current;
+    if (!latest.sections.includes(split.first) || !latest.sections.includes(split.next)) return;
+    const sections = latest.sections.filter(item => item !== split.next)
+      .map(item => item === split.first ? split.source : item);
+    editors.current.get(split.first.id)?.destroy();
+    editors.current.delete(split.first.id);
+    setSplit(undefined);
+    change({ ...latest, sections });
+    go(split.source.id, true);
+    setReviewTarget(split.source.id);
+  };
   const append = (items: BookSection[], useStarter = false, report?: BookImportReport) => {
     const latest = current.current;
     const replace = useStarter && hasEmptyStarter(latest);
@@ -1210,6 +1250,12 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               })} />
             <SectionOrder key={'order-' + active.id} active={active} peers={peers} move={move} />
             <span className="move-status" role="status">{moveStatus}</span>
+            {mode === 'write' && active.kind === 'chapter' &&
+              <button className="split-chapter" disabled={!editor} onMouseDown={event => event.preventDefault()} onClick={splitHere}>Split chapter at cursor</button>}
+            {canRestoreSplit && active === split.next && <div className="section-recovery">
+              <p role="status">Split from “<bdi>{split.first.title}</bdi>”. You can undo before editing either chapter.</p>
+              <button onClick={undoSplit}>Undo split</button>
+            </div>}
             <button
               className="text-button"
               onClick={remove}

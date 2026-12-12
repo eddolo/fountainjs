@@ -1,0 +1,53 @@
+import type { Editor, NodeJSON } from 'fountainjs-editor';
+import { schema, section, type BookSection } from './project';
+
+/** Partition one chapter without publishing a half-completed editor transaction. */
+export function splitChapter(source: BookSection, state: Editor['state'], fallbackTitle: string) {
+  const { selection, doc } = state;
+  if (source.kind !== 'chapter' || selection.kind !== 'text' || !selection.isCollapsed || selection.path.length !== 2) {
+    throw Error('Place the cursor in a chapter paragraph or at the start of a heading.');
+  }
+  const [index, run] = selection.path;
+  const block = doc.content[index];
+  const leaf = block?.content[run];
+  if (!leaf?.isText || !['paragraph', 'heading'].includes(block.type.name)) {
+    throw Error('Place the cursor in a paragraph or at the start of a heading.');
+  }
+  const blocks = source.body.content ?? [];
+  const before = blocks.slice(0, index);
+  const after = blocks.slice(index + 1);
+  const offset = selection.from;
+  const text = leaf.text ?? '';
+  if (/[\uD800-\uDBFF]/u.test(text[offset - 1] ?? '') && /[\uDC00-\uDFFF]/u.test(text[offset] ?? '')) {
+    throw Error('Move the cursor to the edge of the character.');
+  }
+  const atStart = !offset && block.content.slice(0, run).every(n => n.type.name === 'html_anchor' || (n.isText && !n.text));
+  const atEnd = offset === text.length && block.content.slice(run + 1).every(n => n.isText && !n.text);
+  if (!blocks[index]) throw Error('Place the cursor before the content for the new chapter.');
+  if (atStart) after.unshift(blocks[index]);
+  else if (atEnd) before.push(blocks[index]);
+  else {
+    if (block.type.name !== 'paragraph') throw Error('Place the cursor at the start of the heading to use it as the new chapter title.');
+    const left = block.content.slice(0, run);
+    const right = block.content.slice(run + 1);
+    if (offset) left.push(leaf.withText(text.slice(0, offset)));
+    if (offset < text.length) right.unshift(leaf.withText(text.slice(offset)));
+    const attrs = Object.fromEntries(Object.entries(block.attrs)
+      .filter(([key]) => key !== 'nodeId' && block.type.spec.attrs?.[key]?.keepOnSplit !== false));
+    before.push(block.copy(left).toJSON());
+    after.unshift(block.type.create(attrs, right).toJSON());
+  }
+  if (!before.length || !after.length) throw Error('Place the cursor between the two parts of the chapter.');
+  function body(content: NodeJSON[]) {
+    const result = { ...source.body, content };
+    schema.validate(schema.nodeFromJSON(result));
+    return result;
+  }
+  const heading = after[0].type === 'heading' && schema.nodeFromJSON(after[0]).textContent.trim();
+  const next = section('chapter', heading || fallbackTitle);
+  if (heading) next.titleFromHeading = true;
+  if (source.language) next.language = source.language;
+  if (source.direction) next.direction = source.direction;
+  next.body = body(after);
+  return { first: { ...source, body: body(before) }, next };
+}

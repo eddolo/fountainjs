@@ -1908,6 +1908,64 @@ test('links EPUB export warnings to affected chapters and invalidates the downlo
   expect(south).not.toContain('#absent');
 });
 
+test('splits a formatted chapter at the caret, restores it, and keeps both halves after reload', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'draft', title: 'Journey', author: 'Ada', language: 'en', description: '',
+    sections: [{ id: 'one', kind: 'chapter', title: 'Island', body: { type: 'doc', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'ForestRiver', marks: [{ type: 'strong' }] }] },
+      { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Shore' }] },
+      { type: 'paragraph', content: [{ type: 'text', text: 'The tide rose.' }] },
+    ] } }],
+  };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'journey.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const outline = page.getByRole('navigation', { name: 'Manuscript sections' });
+  const titles = outline.locator('.section-link bdi');
+  const split = page.getByRole('button', { name: 'Split chapter at cursor' });
+  const cut = async () => {
+    await editor.locator('strong').click();
+    await page.keyboard.press('Home');
+    for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');
+    await split.click();
+    await expect(titles).toHaveText(['Island', 'Chapter 2']);
+    await expect(editor.locator('strong')).toHaveText('River');
+    await expect(editor.getByRole('heading')).toHaveText('Shore');
+  };
+  await cut();
+  await page.getByRole('button', { name: 'Undo split' }).click();
+  await expect(titles).toHaveText(['Island']);
+  await expect(editor.locator('strong')).toHaveText('ForestRiver');
+  await cut();
+  await page.getByLabel('Section title', { exact: true }).fill('River');
+  await expect(page.getByRole('button', { name: 'Undo split' })).toHaveCount(0);
+  await editor.getByRole('heading').click();
+  await page.keyboard.press('Home');
+  await split.click();
+  await expect(titles).toHaveText(['Island', 'River', 'Shore']);
+  await expect(editor.getByRole('heading')).toHaveText('Shore');
+  await expect(editor.locator('p')).toHaveText('The tide rose.');
+  await page.screenshot({ path: info.outputPath('split.png') });
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await expect(titles).toHaveText(['Island', 'River', 'Shore']);
+  for (const [title, text] of [['Island', 'Forest'], ['River', 'River']]) {
+    await outline.getByRole('button', { name: title, exact: true }).click();
+    await expect(editor).toHaveText(text);
+    await expect(editor.locator('strong')).toHaveText(text);
+  }
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  const path = info.outputPath('split.epub');
+  await (await download).saveAs(path);
+  const files = unzipSync(await readFile(path));
+  expect(strFromU8(files['EPUB/chapter-2.xhtml']!)).toContain('<strong>Forest</strong>');
+  expect(strFromU8(files['EPUB/chapter-3.xhtml']!)).toContain('<strong>River</strong>');
+  expect(strFromU8(files['EPUB/chapter-4.xhtml']!).match(/>Shore<\/h/g)).toHaveLength(1);
+});
+
 test('moves chapters by position and drag while retaining the active editor and exported reading order', async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('book-studio.html');
