@@ -193,13 +193,13 @@ existing style reference. That removes another 20,000 Yjs Items and
 715,322 bytes in the 5,000-paragraph fixture. Both reader versions replayed
 both representations. [Plain text seed comparison](../artifacts/remote-typing-comparison-20261118/replay/README.md#one-plain-run-per-fresh-stream).
 
-Fresh nodes share their private identity with their first placement. This
+An earlier change shared each node's private identity with its first placement. This
 removes another 10,000 Yjs Items and 624,341 bytes in the 5,000-paragraph
 fixture. Chromium verified all 24 mixed-build replays, and a separate
 check covered cross-build moves, undo, splits and checkpoint reopening.
 [Mixed-build and seed-size evidence](../artifacts/remote-typing-comparison-20261118/replay/README.md#one-identity-per-fresh-node-and-its-first-placement).
 
-The same allocation rule now applies to nodes created during editing. A
+That rule still applies to nodes created during editing. A
 500-paragraph insertion into an existing room sent 9.7% fewer bytes, and
 24 editing cycles in a separate 1,000-paragraph room added 72 identity
 records instead of 108. Both builds reopened their checkpoints and
@@ -287,12 +287,13 @@ opposite build orders. Chromium, Firefox, and WebKit verified mounted editing,
 sync, undo and redo after opening the same saved room. The headless admission
 timings compare two Fountain builds. [Fixture and build fingerprints](../artifacts/remote-typing-comparison-20261118/replay/README.md#sorting-only-application-attributes-during-room-opening).
 
-A later change reduced the 5,000-paragraph fixture's raw initial Yjs
-snapshot by 30.6% and its gzip size by 3.4%. Both still contain 100,009
-records. Isolated browser timings overlap, so the opening gap remains.
-[Snapshot sizes and mixed-version verification](YJS_RETAINED_COMPACTION_DIAGNOSTIC.md#room-scoped-initial-identities).
+New 5,000-paragraph rooms now need 90,010 Yjs records, down from
+100,009 after sharing the initial placement token. In a fresh Chromium
+comparison, median opening took 237.4 ms for FountainJS and 58.1 ms for
+Tiptap 2.27.3. The gap remains substantial. [Snapshot sizes, timing boundaries
+and mixed-version checks](YJS_RETAINED_COMPACTION_DIAGNOSTIC.md#one-placement-token-for-the-initial-tree).
 
-The 2026-12-12 matched replay measured 286.1 ms to open 5,000 paragraphs
+An earlier 2026-12-12 matched replay measured 286.1 ms to open 5,000 paragraphs
 in FountainJS and 60.5 ms in Tiptap 2.27.3. The retained reader now skips
 cycle resolution when it proves the entire tree is connected without
 deletions. Mounted model construction measured 99.1 ms versus 113.0 ms

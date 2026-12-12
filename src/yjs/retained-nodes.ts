@@ -151,7 +151,7 @@ export class RetainedNodeStore {
     this.valid();
     if (retainedMapExceeds(this.identities, MAX_REFERENCES - 1)) throw new RangeError('Too many retained identities.');
     const next = this.createId();
-    if (!id(next) || next === ROOT || this.identities.has(next)) throw new Error('ID factory must supply a fresh retained identity.');
+    if (!id(next) || next === ROOT || this.nodes.has(next) || this.identities.has(next)) throw new Error('ID factory must supply a fresh retained identity.');
     return next;
   }
 
@@ -278,7 +278,9 @@ export class RetainedNodeStore {
 
   private place(nodeId: string, parent: string, token: string, target?: { array: Y.Array<unknown>; index: number }): Reference {
     const reference = { id: nodeId, token };
-    this.identities.set(token, true);
+    // The first seed node registers the shared token. Later moves and
+    // new nodes still reserve an individual identity.
+    if (target || token === nodeId) this.identities.set(token, true);
     target?.array.insert(target.index, [reference]);
     this.placements.set(nodeId, { parent, token });
     return reference;
@@ -310,7 +312,7 @@ export class RetainedNodeStore {
   }
 
   /** Validate a complete fresh tree before writing; never reuse a live-tree cache. */
-  seed(content: readonly RetainedNodeSeed[]): void {
+  seed(content: readonly RetainedNodeSeed[], shareToken = false): void {
     const empty = () => {
       this.valid();
       if (this.nodes.size || this.placements.size || this.identities.size || this.rootChildren.length) throw new Error('Retained node seed requires empty pools.');
@@ -331,6 +333,9 @@ export class RetainedNodeStore {
       });
     };
     const prepared = prepare(content, 0);
+    // Placement validity is scoped to (node ID, token). Every seed node
+    // starts with exactly one reference, including across nested parents.
+    const initial = shareToken ? prepared[0]?.id : undefined;
     // Input getters can run during preflight; refuse intervening pool writes.
     empty();
     this.document.transact(() => {
@@ -339,7 +344,7 @@ export class RetainedNodeStore {
         const references = values.map(value => {
           const children = new Y.Array<unknown>();
           this.nodes.set(value.id, this.createRecord(value, children));
-          const reference = this.place(value.id, parent, value.id);
+          const reference = this.place(value.id, parent, initial ?? value.id);
           visit(value.content, value.id, children);
           return reference;
         });

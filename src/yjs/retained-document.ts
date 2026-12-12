@@ -440,7 +440,7 @@ export class RetainedDocumentStore {
     };
     const content = visit(source);
     this.document.transact(() => {
-      this.metadataFor('root', root, source); this.nodes.seed(content);
+      this.metadataFor('root', root, source); this.nodes.seed(content, true);
       this.text.seed(texts);
       this.metadata.set('seeded', true);
     }, this.origin);

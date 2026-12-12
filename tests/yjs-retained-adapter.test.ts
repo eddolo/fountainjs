@@ -74,10 +74,12 @@ function peers(content = source, extensions: Parameters<typeof composeExtensions
 
 it('keeps compact seed identities separate from later edits by the original writer and a peer', () => {
   const { left, right, leftDoc, rightDoc, sync, destroy } = peers(source, [CoreExtension], {}, [36, 37]);
-  const keys = (doc: Y.Doc) => [...doc.getMap('fountain-nodes:identities').keys()];
+  const keys = (doc: Y.Doc) => [...doc.getMap('fountain-nodes:nodes').keys()];
   try {
     const seed = keys(leftDoc);
     expect(seed).toHaveLength(3);
+    expect([...leftDoc.getMap('fountain-nodes:identities').keys()]).toEqual([seed[0]]);
+    expect(leftDoc.getMap('fountain-nodes:placements').size).toBe(seed.length);
     expect(seed.every(key => /^s10-[0-9a-z]+$/.test(key))).toBe(true);
     for (const editor of [left, right]) {
       editor.dispatch(editor.createTransaction().setSelection(Selection.cursor([0, 0], editor === left ? 1 : 4)));

@@ -421,6 +421,46 @@ pairs. Each trial used a fresh Y.Doc with the bytes already in memory.
 The samples overlap substantially. The measurable benefit is a smaller
 snapshot. The work of integrating 100,009 records remains.
 
+### One placement token for the initial tree
+
+A seed contains each node exactly once. The initial references share the
+first node's token, registered once in the identity pool. The placement
+register and the reference both still identify the individual node. Moves
+allocate fresh tokens. Later allocations check both node and token pools
+because a seed sibling's ID may no longer have its own token record.
+The transaction capacity check still counts physical child slots. Existing
+rooms need no rewrite, and readers continue to accept individual tokens.
+
+Compared with `cb7aad2e` on the fixed writer fixture above, this removes
+9,999 Yjs records without sharing text leaf IDs or style definitions.
+Those IDs distinguish adjacent text when paragraphs join.
+
+| Measure | Individual tokens | Shared initial token |
+| --- | ---: | ---: |
+| Yjs records | 100,009 | 90,010 |
+| Yjs V1 bytes | 4,094,425 | 3,653,348 |
+| Node gzip bytes | 491,909 | 398,164 |
+
+Chromium 151.0.7922.34 measured median seed application of 101.9 and
+95.8 ms respectively over 12 alternating pairs after two warm-ups.
+The samples overlap. Fresh writers in the mounted comparison used varying
+Yjs client IDs, so those snapshots differed in byte size from the fixed
+fixture. Across four mounted trials per editor, the median time from
+starting Yjs application through mounting was 237.4 ms for FountainJS
+and 58.1 ms for Tiptap 2.27.3. This measures local opening and excludes
+network transport and paint. The results do not isolate a causal change
+in total opening time compared with earlier runs.
+
+The replay used `cb7aad2e` with Git blobs `c67314755a2a8a136cf5d16ff3d56e1674ff8416`
+for `retained-nodes.ts` and `378fedc2e901db9edd0f094b6b738b44a4927db7`
+for `retained-document.ts`. Browser bundle SHA-256
+`26a535921d90208ec7a9b970e1b8ce729c47807fbb75321333b03e42a8e3e3d6`.
+All 20 receivers matched document JSON and Yjs state vectors. Mixed-version
+offline splits, undo, redo and reopening passed in both writer orders.
+Chromium, Firefox and WebKit also synchronized a split, undo and redo
+with the previous reader. Recovery tests remove two placement registers
+at different depths, then move one node independently after recovery.
+
 ### Why styled insertions keep their explicit marks
 
 An experiment removed the explicit mark fields from new insertions and kept

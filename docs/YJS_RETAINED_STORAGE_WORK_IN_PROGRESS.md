@@ -38,8 +38,8 @@ relative anchors and reopening encoded shared state without local caches.
 remain in a pool while tree placements hold references. One atomic placement
 register chooses the visible owner of a concurrently moved node. Attribute
 fields merge separately; reparenting does not detach the original record or its
-descendants. Node/placement identities come from an injected globally unique
-ID factory. Local visible cycles are refused. Concurrent cycles are projected
+descendants. Initial node IDs are room-scoped and share one placement token.
+Later edits allocate separate identities from a per-controller UUID and counter. Local visible cycles are refused. Concurrent cycles are projected
 deterministically by lifting the greatest participating ID to the root, with a
 diagnostic and no repair writes. Duplicate active references render once and
 produce a diagnostic. Unattached records are reported, not declared preserved

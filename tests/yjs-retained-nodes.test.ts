@@ -51,6 +51,32 @@ it('seeds nested identities, opaque metadata and text layouts that reopen and re
   } finally { document.destroy(); remote.destroy(); }
 });
 
+it('recovers initial placements by node and rejects reuse of a sibling ID absent from the token pool', () => {
+  const document = new Y.Doc(), remote = new Y.Doc();
+  try {
+    const store = new RetainedNodeStore(document, 'seed', factory('writer'));
+    store.seed([seedNode('first', [seedNode('inner')]), seedNode('second')], true);
+    const before = store.project();
+    expect([...document.getMap('seed:identities').keys()]).toEqual(['first']);
+    const placements = document.getMap('seed:placements');
+    placements.delete('inner');
+    placements.delete('second');
+    Y.applyUpdate(remote, Y.encodeStateAsUpdate(document));
+    const peer = new RetainedNodeStore(remote, 'seed', () => 'inner');
+    expect(peer.project()).toEqual(before);
+    expect(() => peer.create({ type: 'paragraph' })).toThrow('fresh retained identity');
+    expect(() => peer.move('second', 'first', 0)).toThrow('fresh retained identity');
+    expect(peer.project()).toEqual(before);
+    store.move('inner', 'second', 0);
+    expect(store.placementIdentity('inner')).toBe('writer-0');
+    expect(store.placementIdentity('second')).toBe('first');
+    Y.applyUpdate(remote, Y.encodeStateAsUpdate(document, Y.encodeStateVector(remote)));
+    expect(peer.project()).toEqual(store.project());
+    expect(peer.childrenOf('second')).toEqual(['inner']);
+    expect(peer.childrenOf('first')).toEqual([]);
+  } finally { document.destroy(); remote.destroy(); }
+});
+
 it('stores fresh sibling references together and preserves order through later peer moves and reopening', () => {
   const document = new Y.Doc(), remote = new Y.Doc();
   try {
