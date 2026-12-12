@@ -9,6 +9,7 @@ import { Versions } from './Versions';
 import { DraftConflict, DraftWriter, UnreadableDraft, listDrafts, openLibrary, readDraft, restoreSection, type DeletedSection, type Draft, type DraftListing } from './library';
 import {
   downloadFile,
+  downloadProject,
   downloadOriginalEPUB,
   bookKit,
   filename,
@@ -1000,8 +1001,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   };
   const saveProject = () => {
     try {
-      const snapshot = current.current;
-      downloadFile(new Blob([JSON.stringify(snapshot)], { type: 'application/json' }), filename(snapshot) + '.fbook');
+      downloadProject(current.current);
     } catch (e) {
       setNotice('Could not create the project file. ' + errorText(e));
     }

@@ -3508,6 +3508,16 @@ test('saves named manuscript versions and opens independent copies after reload'
   await show();
   const row = versions.getByRole('listitem').filter({ hasText: 'Before review' });
   await expect(row).toBeVisible();
+  const [backup] = await Promise.all([
+    page.waitForEvent('download'),
+    row.getByRole('button', { name: 'Download .fbook' }).click(),
+  ]);
+  expect(backup.suggestedFilename()).toBe('First edition - Before review.fbook');
+  const backupPath = info.outputPath(backup.suggestedFilename());
+  await backup.saveAs(backupPath);
+  await expect(versions.getByRole('status')).toContainText('Project download started for Before review');
+  await expect(title).toHaveValue('Revised edition');
+  await expect(editor).toHaveText('A quiet opening. A new scene.');
   await page.screenshot({ path: info.outputPath('versions.png') });
   await row.getByRole('button', { name: 'Open copy' }).click();
   await expect(title).toHaveValue('First edition');
@@ -3534,6 +3544,12 @@ test('saves named manuscript versions and opens independent copies after reload'
   await expect(versions.getByLabel('Version name')).toBeEditable();
   await expect(row).toHaveCount(0);
   await expect(tabs.getByRole('button', { name: 'Alternative ending', exact: true })).toBeVisible();
+  await library.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByLabel('Open book project file').setInputFiles(backupPath);
+  await expect(title).toHaveValue('First edition');
+  await expect(editor).toHaveText('A quiet opening.');
+  await tabs.getByRole('button', { name: 'Revised edition', exact: true }).click();
+  await expect(editor).toHaveText('A quiet opening. A new scene.');
 });
 
 test('recover edits from a stale browser tab as a separate local manuscript', async ({ page, context }) => {

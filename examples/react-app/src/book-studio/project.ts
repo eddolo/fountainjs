@@ -337,7 +337,11 @@ export function downloadFile(blob: Blob, name: string) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
-export function filename(book: Book) {
+export function downloadProject(book: Book, version?: string) {
+  const suffix = version ? ' - ' + filename({ title: version }).slice(0, 80) : '';
+  downloadFile(new Blob([JSON.stringify(book)], { type: 'application/json' }), filename(book) + suffix + '.fbook');
+}
+export function filename(book: Pick<Book, 'title'>) {
   return (
     book.title
       .trim()

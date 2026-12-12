@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { VersionComparison } from './VersionComparison';
-import { readBook, type Book } from './project';
+import { downloadProject, readBook, type Book } from './project';
 
 // A separate on-demand store keeps full manuscripts out of autosave and
 // Library scans. Listing uses only keys, even for image-heavy projects.
@@ -67,11 +67,15 @@ export function Versions({ book, open }: { book: Book; open: (copy: Book, notice
     setLabel('');
     setMessage('Version saved on this device.');
   };
-  const inspect = async (key: VersionKey, compare: boolean) => {
+  const inspect = async (key: VersionKey, action: 'compare' | 'download' | 'open') => {
     const saved = readBook(await versions('readonly', store => store.get(key)));
     if (saved.id !== book.id) throw Error('Mismatched manuscript.');
     if (panel.current?.isConnected && panel.current.open) {
-      if (compare) setComparison({ saved, label: key[3] });
+      if (action === 'compare') setComparison({ saved, label: key[3] });
+      else if (action === 'download') {
+        downloadProject(saved, key[3]);
+        setMessage('Project download started for ' + key[3] + '.');
+      }
       else open({ ...saved, id: crypto.randomUUID(), publicationId: saved.publicationId ?? saved.id }, 'Opened a separate copy of ' + key[3] + '. Your draft is unchanged.');
     }
   };
@@ -85,7 +89,7 @@ export function Versions({ book, open }: { book: Book; open: (copy: Book, notice
 
   return <details className="book-versions" ref={panel} onToggle={event => setExpanded(event.currentTarget.open)}>
     <summary>Saved versions of this manuscript</summary>
-    <p>Versions stay in this browser. Open a copy to work from an earlier version without replacing this draft.</p>
+    <p>Versions stay in this browser. Download a project file for a backup or open a copy to edit separately.</p>
     <form onSubmit={event => {
       event.preventDefault();
       if (!pending && label.trim()) void run(save);
@@ -101,9 +105,10 @@ export function Versions({ book, open }: { book: Book; open: (copy: Book, notice
       <div><strong>{key[3]}</strong><small>{new Date(key[1]).toLocaleString()}</small></div>
       <button disabled={pending} onClick={event => {
         compareButton.current = event.currentTarget;
-        void run(() => inspect(key, true));
+        void run(() => inspect(key, 'compare'));
       }}>Compare</button>
-      <button disabled={pending} onClick={() => void run(() => inspect(key, false))}>Open copy</button>
+      <button disabled={pending} onClick={() => void run(() => inspect(key, 'open'))}>Open copy</button>
+      <button disabled={pending} onClick={() => void run(() => inspect(key, 'download'))}>Download .fbook</button>
       <button className="delete-version" disabled={pending} onClick={() => void run(() => remove(key))}>Delete version</button>
     </li>)}</ul>}
     {comparison && <VersionComparison {...comparison} current={book}
