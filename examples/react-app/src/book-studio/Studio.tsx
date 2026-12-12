@@ -543,14 +543,14 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     if ('query' in jump) {
       if (jump.title) {
         const title = sheet.current?.querySelector<HTMLInputElement>('.chapter-title');
-        const start = title && titleMatches(title.value, jump.query)[jump.index];
-        if (title && start != null) {
+        const match = title && titleMatches(title.value, jump.query, jump.options)[jump.index];
+        if (title && match) {
           title.focus();
-          title.setSelectionRange(start, start + jump.query.length);
+          title.setSelectionRange(match.from, match.to);
           title.scrollIntoView({ block: 'center' });
         }
       } else {
-        const match = findText(editor.state.doc, jump.query)[jump.index];
+        const match = findText(editor.state.doc, jump.query, jump.options)[jump.index];
         if (match) {
           const selection = Selection.range(match.path, match.from, match.endPath, match.to);
           editor.dispatch(editor.state.createTransaction().setSelection(selection).setMeta('addToHistory', false));

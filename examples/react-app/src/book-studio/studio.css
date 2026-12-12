@@ -343,7 +343,7 @@ button:disabled,
   border: 1px solid var(--line);
   border-radius: 6px;
 }
-.book-search input {
+.book-search input[type="text"] {
   flex: 1 1 160px;
   min-width: 0;
   padding: 7px 10px;
@@ -351,9 +351,18 @@ button:disabled,
   border-radius: 5px;
   font: inherit;
 }
+.book-search-options {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 13px;
+}
+.book-search-options label { display: flex; align-items: center; gap: 5px; min-height: 26px; cursor: pointer; }
+.book-search-options input { margin: 0; accent-color: var(--pine); }
 .book-search [role='status'] { font-size: 13px; color: var(--muted); }
 @container (width < 480px) {
-  .book-search input { flex-basis: 70%; }
+  .book-search input[type="text"] { flex-basis: 70%; }
   .book-search [role='status'] { margin-inline-end: auto; }
 }
 .preview-note {

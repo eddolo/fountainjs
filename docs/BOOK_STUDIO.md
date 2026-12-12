@@ -37,9 +37,9 @@ Each chapter and front-matter section gets its own reading file in the EPUB. The
 
 ## Find text across chapters
 
-In **Write**, choose **Find in book** and type a phrase. Search follows the reading order of the open manuscript, including front matter, section titles and editable text, even when a phrase spans bold or italic text. It ignores letter case and treats punctuation literally.
+In **Write**, choose **Find in book** and type a phrase. Search follows the reading order of the open manuscript, including front matter, section titles and editable text, even when a phrase spans bold or italic text. Punctuation is literal. Turn on **Match case** to distinguish “Rose” from “rose” and **Whole words** to skip “Rosemary”. Both options apply to section titles and body text.
 
-Press **Enter** for the first match or **Shift+Enter** for the last. Studio opens the section and selects the text for editing. Use **Next** or **Previous** to continue, or press **F3** or **Shift+F3** in the writing area. The search wraps at either end. **Escape** closes it. The toolbar’s **Find and replace** still applies only to the active section’s editor.
+Press **Enter** for the first match or **Shift+Enter** for the last. Studio opens the section and selects the text for editing. Use **Next** or **Previous** to continue, or press **F3** or **Shift+F3** in the writing area. Type over a selected match to correct it. **Next** then selects the following occurrence, even if the correction changed the result count. The search wraps at either end. **Escape** closes it. The toolbar’s **Find and replace** still applies only to the active section’s editor.
 
 ## Manuscripts and backups
 

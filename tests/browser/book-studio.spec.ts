@@ -1304,6 +1304,44 @@ test('finds manuscript text across chapters, titles and formatting without creat
   await expect(toggle).toBeFocused();
 });
 
+test('proofreads exact names across section titles and prose without skipping the next occurrence', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'names.epub', makeEPUB({
+    extraMarkup: '<p>Rosemary gave a rose to <strong>Ro</strong>se.</p>',
+    extraMethodMarkup: '<p>Rose arrived early. Rose stayed late.</p>',
+  }));
+  const title = page.getByLabel('Section title', { exact: true });
+  await expect(title).toHaveValue('Observations');
+  await title.fill('Rose and Rosemary');
+  await page.getByRole('button', { name: 'Find in book' }).click();
+  const search = page.getByRole('search', { name: 'Find in book' });
+  const status = search.getByRole('status');
+  const next = search.getByRole('button', { name: 'Next book match' });
+  await search.getByRole('textbox').fill('Rose');
+  await expect(status).toHaveText('7 matches');
+  await search.getByLabel('Whole words').check();
+  await expect(status).toHaveText('5 matches');
+  await search.getByLabel('Match case').check();
+  await expect(status).toHaveText('4 matches');
+  await next.click();
+  await expect(title).toBeFocused();
+  await expect.poll(() => title.evaluate((el: HTMLInputElement) => [el.selectionStart, el.selectionEnd])).toEqual([0, 4]);
+  await next.click();
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('Rose');
+  await page.keyboard.insertText('Lily');
+  await expect(page.locator('.sheet')).toContainText('Rosemary gave a rose to Lily.');
+  await expect(status).toHaveText('3 matches');
+  await page.keyboard.press('F3');
+  await expect(title).toHaveValue('Method');
+  await expect(status).toHaveText('2 of 3');
+  await page.keyboard.insertText('Lily');
+  await expect(page.locator('.sheet')).toContainText('Lily arrived early. Rose stayed late.');
+  await page.keyboard.press('F3');
+  await expect(status).toHaveText('2 of 2');
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('Rose');
+  await page.screenshot({ path: info.outputPath('names.png') });
+});
+
 test('corrects a repeated instruction only in the selected EPUB reading file', async ({ page }, info) => {
   const passage = '<p>Collect one sample.</p><p>Check the reading.</p><p>Log the result.</p>';
   const source = makeEPUB({ extraMarkup: passage, extraMethodMarkup: passage });
