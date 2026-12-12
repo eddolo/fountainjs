@@ -1,11 +1,31 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { RetainedNodeStore, type RetainedNodeProjection, type RetainedNodeSeed } from '../src/yjs/retained-nodes';
+import { retainedIdentityAllocator, RetainedNodeStore, type RetainedNodeProjection, type RetainedNodeSeed } from '../src/yjs/retained-nodes';
 
 const factory = (prefix: string) => { let value = 0; return () => `${prefix}-${value++}`; };
 const flatten = (node: RetainedNodeProjection): readonly RetainedNodeProjection[] => [node, ...node.content.flatMap(flatten)];
 const seedNode = (id: string, content: readonly RetainedNodeSeed[] = []): RetainedNodeSeed => ({ id, type: 'paragraph', content });
+
+it('keeps all controller bits separate from the sequence across counter width changes', () => {
+  const ids = new Set<string>();
+  for (const uuid of ['00000000-0000-4000-8000-000000000000', '00000000-0000-4000-8000-000000000001',
+    'ffffffff-ffff-4fff-bfff-ffffffffffff', 'ffffffff-ffff-4fff-bfff-fffffffffffe']) {
+    const next = retainedIdentityAllocator(uuid);
+    const expected = BigInt('0x' + uuid.replaceAll('-', ''));
+    for (let i = 0; i <= 1296; i++) {
+      const value = next();
+      if ([0, 35, 36, 1295, 1296].includes(i)) {
+        const controller = [...value.slice(0, 25)].reduce((n, digit) => n * 36n + BigInt(parseInt(digit, 36)), 0n);
+        expect(controller).toBe(expected);
+        expect(value.slice(25)).toBe(i.toString(36));
+        expect(value).toMatch(/^[a-z0-9]{26,28}$/);
+      }
+      ids.add(value);
+    }
+  }
+  expect(ids.size).toBe(4 * 1297);
+});
 
 it('seeds nested identities, opaque metadata and text layouts that reopen and remain editable by a peer', () => {
   const document = new Y.Doc(), remote = new Y.Doc(), origin = {};

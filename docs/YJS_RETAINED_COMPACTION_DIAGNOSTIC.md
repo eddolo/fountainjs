@@ -307,7 +307,7 @@ was visually checked. Compression ratios depend on the update contents.
 
 ### Smaller private identities
 
-New retained node, text and placement identities use a base-36 representation
+Retained node, text and placement identities use a base-36 representation
 of the complete controller UUID and a base-36 counter. Previously stored IDs,
 room gate IDs, application node IDs and wire format versions keep their
 existing meanings. Fresh migration candidates use the same allocator.
@@ -330,6 +330,32 @@ nine recorded Chromium, Firefox and WebKit handoff journeys passed. The
 declaration snapshot changes reflect two private adapter fields.
 These measurements concern structural metadata. Per-keystroke text provenance
 and the need for a long-session compaction policy remain.
+
+### Fixed-width controller IDs
+
+New private IDs use 25 base-36 digits for the full 128-bit controller UUID
+followed by its base-36 counter. Leading zeros keep the boundary fixed.
+Existing IDs, including those beginning with `i-`, stay unchanged.
+
+The December 12 comparison used `a491d489` and the same source with
+`retained-nodes.ts` Git blob `9796931546503d5104ef9b6ae4cecf92ad0509bc`.
+Both created 5,000 StarterKit paragraphs numbered from `Paragraph 0` through
+`Paragraph 4999`, with Yjs client 873142 and controller UUID
+`e106afef-2004-49fe-bb3d-5292c0c00b23` held fixed in the local fixture.
+
+| Seed measure | Previous | Fixed width |
+| --- | ---: | ---: |
+| Yjs V1 bytes | 6,184,425 | 5,899,425 |
+| Node gzip bytes | 508,420 | 509,082 |
+| Yjs records | 100,009 | 100,009 |
+
+This saves 285,000 uncompressed bytes. Gzip size rose slightly and the
+paired seed-application timings overlapped. The room-opening gap remains.
+With each build acting as the initial writer, the two readers split opposite
+ends offline, exchanged changes, undid and redid both splits independently,
+then reopened the combined state and compared document JSON. A mixed pair
+also opened the new seed and synchronized a split, undo and redo in
+Chromium, Firefox and WebKit.
 
 ### Why styled insertions keep their explicit marks
 

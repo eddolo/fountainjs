@@ -11,7 +11,9 @@ const MAX_REFERENCES = 1_000_000;
 
 /** Compact private node, placement and text IDs without discarding UUID bits. */
 export function retainedIdentityAllocator(uuid: string): () => string {
-  const prefix = `i-${BigInt(`0x${uuid.replaceAll('-', '')}`).toString(36)}:`;
+  // 36^24 < 2^128 < 36^25. A fixed 25-digit prefix separates every
+  // controller from its variable-width counter, even for leading-zero UUIDs.
+  const prefix = BigInt('0x' + uuid.replaceAll('-', '')).toString(36).padStart(25, '0');
   let sequence = 0;
   return () => prefix + (sequence++).toString(36);
 }
