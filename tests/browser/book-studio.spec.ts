@@ -2367,6 +2367,19 @@ test('retains a chapter link at the join through merge, undo, reload and EPUB ex
   const anchor = chapter.indexOf('id="' + href.slice(1) + '"');
   expect(anchor).toBeGreaterThan(chapter.indexOf('River notes'));
   expect(anchor).toBeLessThan(chapter.indexOf('Delta notes'));
+
+  await page.getByRole('button', { name: 'Write', exact: true }).click();
+  await outline.getByRole('button', { name: 'Index', exact: true }).click();
+  await writer.locator('a[href]').click();
+  await page.getByRole('button', { name: 'Link to chapter', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Link to chapter' });
+  await expect(picker).toContainText('bookmark in \u201cRiver\u201d');
+  await picker.screenshot({ path: info.outputPath('joined-picker.png') });
+  await picker.getByRole('button', { name: 'Remove link' }).click();
+  await expect(writer.locator('a[href]')).toHaveCount(0);
+  await expect(writer).toHaveText('Index notes');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(writer.locator('a[href]')).toHaveAttribute('href', href);
 });
 
 test('merges imported chapters, undoes and publishes working cross-references in one chapter', async ({ page }, info) => {

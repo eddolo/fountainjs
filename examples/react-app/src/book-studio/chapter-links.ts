@@ -1,7 +1,7 @@
 import type { NodeJSON } from 'fountainjs-editor';
 import { isRunningTemplate } from './page-numbering';
 import { isFootnoteDefinition } from './publication-footnotes';
-import { inReadingOrder, type Book } from './project';
+import { inReadingOrder, type Book, type BookSection } from './project';
 
 const prefix = 'fjs-chapter-';
 
@@ -12,22 +12,23 @@ function bookmark(id: string) {
 }
 
 function linkInventory(book: Book, removing?: string) {
-  const existing = new Set<string>();
+  const existing = new Map<string, BookSection>();
   const removed = new Set<string>();
   const references = new Set<string>();
-  const visit = (node: NodeJSON, inside: boolean) => {
+  const visit = (node: NodeJSON, section: BookSection) => {
+    const inside = section.id === removing;
     if (node.type === 'html_anchor') {
       const id = String(node.attrs?.id || node.attrs?.name || '');
-      existing.add(id);
+      if (!existing.has(id)) existing.set(id, section);
       if (inside) removed.add(id);
     }
     if (!inside) for (const mark of node.marks ?? []) {
       const href = mark.attrs?.href;
       if (mark.type === 'link' && typeof href === 'string' && href.startsWith('#')) references.add(href.slice(1));
     }
-    for (const child of node.content ?? []) visit(child, inside);
+    for (const child of node.content ?? []) visit(child, section);
   };
-  for (const section of book.sections) visit(section.body, section.id === removing);
+  for (const section of book.sections) visit(section.body, section);
   return { existing, references, removed };
 }
 
@@ -39,7 +40,24 @@ export function hasIncomingLinks(book: Book, sectionId: string) {
 }
 
 export function chapterDestinations(book: Book, referencedOnly: boolean) {
-  const { existing, references } = linkInventory(book);
+  return sectionTargets(book, referencedOnly, linkInventory(book));
+}
+
+export function chapterLinkChoices(book: Book, activeId: string, target: string) {
+  const inventory = linkInventory(book);
+  const destinations = sectionTargets(book, false, inventory);
+  const currentSection = inventory.existing.get(target);
+  const self = destinations.get(activeId) === target;
+  destinations.delete(activeId);
+  const selected = [...destinations.values()].includes(target) ? target : '';
+  const hint = !target || selected ? ''
+    : currentSection ? 'This link points to a bookmark in “' + (currentSection.title || 'Untitled') + '”.'
+    : self ? 'This link points to the start of this section.'
+    : 'No matching chapter or bookmark was found for this link.';
+  return { destinations, selected, hint };
+}
+
+function sectionTargets(book: Book, referencedOnly: boolean, { existing, references }: ReturnType<typeof linkInventory>) {
   const destinations = new Map<string, string>();
   for (const section of inReadingOrder(book)) {
     if (section.titlePage) continue;

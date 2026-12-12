@@ -75,7 +75,7 @@ Each chapter and front-matter section gets its own reading file in the EPUB. The
 
 ## Link to another chapter
 
-In **Write**, select words, choose **Link to chapter**, pick a destination and choose **Apply link**. With an empty caret, Studio inserts the destination title. The picker lists other chapters and front matter in reading order. Click inside an existing link to change its destination, or use **Remove link** to keep just the text.
+In **Write**, select words, choose **Link to chapter**, pick a destination and choose **Apply link**. With an empty caret, Studio inserts the destination title. The picker lists other chapters and front matter in reading order. Click inside an existing link and open **Link to chapter** to change its destination or choose **Remove link** to keep just the text. For a bookmark inside a merged chapter, the dialog names the section containing the bookmark. If the destination is missing, Studio tells you so. Choose **Cancel** to leave the link untouched.
 
 The destination follows the section through renames and moves. When another section links to a section you are about to delete, the confirmation warns you before breaking those links. The words you linked stay as written. Follow the link in **Book preview** or **Page layout**. Use **Export EPUB** or **Export Word document** to publish newly added chapter links. Original-layout EPUB editing has a narrower set of supported changes.
 

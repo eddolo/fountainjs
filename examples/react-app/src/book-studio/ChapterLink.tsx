@@ -1,8 +1,8 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { editLink, getActiveLink, type Editor, type EditorState, type ActiveLink } from 'fountainjs-editor';
+import { editLink, getActiveLink, removeLink, type Editor, type EditorState, type ActiveLink } from 'fountainjs-editor';
 import { FountainToolbarButton } from 'fountainjs-editor/react';
-import { chapterDestinations } from './chapter-links';
+import { chapterLinkChoices } from './chapter-links';
 import { inReadingOrder, type Book } from './project';
 
 export function ChapterLink({ editor, book, activeId, focusEditor }: {
@@ -10,20 +10,19 @@ export function ChapterLink({ editor, book, activeId, focusEditor }: {
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
-  const [draft, setDraft] = useState<{ state: EditorState; active: ActiveLink | null; destinations: Map<string, string> }>();
+  const [draft, setDraft] = useState<{ state: EditorState; active: ActiveLink | null; hint: string; destinations: Map<string, string> }>();
   const [error, setError] = useState('');
   const [destination, setDestination] = useState('');
   useLayoutEffect(() => {
     if (draft && !dialog.current?.open) dialog.current?.showModal();
   }, [draft]);
   function open() {
-    const destinations = chapterDestinations(book, false);
-    destinations.delete(activeId);
     const active = getActiveLink(editor);
     const existing = active?.href.startsWith('#') ? active.href.slice(1) : '';
-    setDestination([...destinations.values()].includes(existing) ? existing : '');
+    const { destinations, selected, hint } = chapterLinkChoices(book, activeId, existing);
+    setDestination(selected);
     setError('');
-    setDraft({ state: editor.state, active, destinations });
+    setDraft({ state: editor.state, active, destinations, hint });
   }
   function restore() {
     if (!draft || draft.state.doc !== editor.state.doc) return false;
@@ -32,6 +31,13 @@ export function ChapterLink({ editor, book, activeId, focusEditor }: {
       editor.dispatch(editor.state.createTransaction().setSelection(selection).setMeta('addToHistory', false));
     }
     return selection.eq(editor.state.selection);
+  }
+  function unlink() {
+    if (!restore() || !removeLink(editor)) {
+      setError('Could not remove the link. Check the manuscript selection and try again.');
+      return;
+    }
+    dialog.current?.close();
   }
   function apply() {
     const section = book.sections.find(item => draft?.destinations.get(item.id) === destination);
@@ -49,9 +55,11 @@ export function ChapterLink({ editor, book, activeId, focusEditor }: {
       aria-labelledby={title} onClose={() => { restore(); setDraft(undefined); focusEditor(); }}>
       <h2 id={title}>Link to chapter</h2>
       <form onSubmit={event => { event.preventDefault(); apply(); }}>
+        {draft.hint && <p>{draft.hint}</p>}
         {!draft.destinations.size ? <p>No other sections are available. Add a chapter or front matter page to link to.</p>
           : <><p>{draft.state.selection.isCollapsed
-            ? draft.active ? 'Change the destination and keep the current link text.' : 'Insert the section title at the cursor.'
+            ? draft.hint ? 'Choose a new destination or remove the link to keep just the text.'
+              : draft.active ? 'Change the destination and keep the current link text.' : 'Insert the section title at the cursor.'
             : 'Use the selected words as the link text.'}</p>
           <label>Destination
             <select required value={destination} onChange={event => setDestination(event.target.value)}>
@@ -61,7 +69,8 @@ export function ChapterLink({ editor, book, activeId, focusEditor }: {
             </select>
           </label></>}
         {error && <p role="alert">{error}</p>}
-        <div className="paragraph-spacing-actions">
+        <div className="paragraph-spacing-actions" style={{ flexWrap: 'wrap' }}>
+          {draft.active && draft.state.selection.isCollapsed && <button type="button" onClick={unlink}>Remove link</button>}
           <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
           <button type="submit" className="primary" disabled={!destination}>Apply link</button>
         </div>
