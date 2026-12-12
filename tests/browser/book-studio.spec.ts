@@ -911,14 +911,18 @@ test('inserts a new section into its reading position within an imported EPUB co
 });
 
 test('links EPUB export warnings to affected chapters and invalidates the download on edit', async ({ page }) => {
+  const broken = { type: 'link', attrs: { href: '#absent' } };
   const book: Book = {
     format: 'fountain-book', version: 1, id: 'link-review', title: 'Coastal notes', author: 'Field team',
     language: 'en', description: '',
     sections: ['North', 'Central', 'South'].map((title, index) => ({
       id: 'coast-' + index, title, kind: 'chapter',
-      body: { type: 'doc', content: [{ type: 'paragraph', content: [{
-        type: 'text', text: title + ' station', marks: index === 1 ? [] : [{ type: 'link', attrs: { href: '#absent' } }],
-      }] }] },
+      body: { type: 'doc', content: [{ type: 'paragraph', content: index === 2 ? [
+        { type: 'text', text: 'Map', marks: [{ type: 'link', attrs: { href: 'https://example.org/map' } }] },
+        { type: 'text', text: ' of ' },
+        { type: 'text', text: 'South', marks: [broken, { type: 'strong' }] },
+        { type: 'text', text: ' station', marks: [broken] },
+      ] : [{ type: 'text', text: title + ' station', marks: index === 1 ? [] : [broken] }] }] },
     })),
   };
   await page.goto('book-studio.html');
@@ -929,13 +933,32 @@ test('links EPUB export warnings to affected chapters and invalidates the downlo
   await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
   const review = page.getByRole('status').filter({ hasText: 'Review these export changes' });
   const affected = review.getByRole('listitem').filter({ hasText: 'Unresolved links' });
-  await expect(affected.getByRole('button')).toHaveText(['View section 1 · North', 'View section 3 · South']);
-  await affected.getByRole('button', { name: /South/ }).click();
-  await expect(page.getByRole('article', { name: 'South' })).toBeFocused();
+  await expect(affected.getByRole('button', { name: /^View section/ })).toHaveText(['View section 1 · North', 'View section 3 · South']);
+  await affected.getByRole('button', { name: 'Find link · South station' }).click();
   const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
-  await expect(editor).toHaveText('South station');
-  await editor.fill('South station corrected');
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveText('Map of South station');
+  await page.getByRole('button', { name: 'Add or edit link', exact: true }).click();
+  await expect(page.getByLabel('Link URL')).toHaveValue('#absent');
+  await page.getByLabel('Link URL').fill('https://example.org/south');
+  await page.getByRole('button', { name: 'Save link', exact: true }).click();
   await expect(review).toHaveCount(0);
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  await expect(affected.getByRole('button', { name: /^Find link/ })).toHaveText(['Find link · North station']);
+  await affected.getByRole('button', { name: 'Find link · North station' }).click();
+  await expect(editor).toHaveText('North station');
+  await page.getByRole('button', { name: 'Remove link', exact: true }).click();
+  await expect(review).toHaveCount(0);
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  const files = unzipSync(await readFile(await (await pending).path()));
+  expect(strFromU8(files['EPUB/chapter-2.xhtml']!)).toContain('North station');
+  expect(strFromU8(files['EPUB/chapter-2.xhtml']!)).not.toContain('#absent');
+  const south = strFromU8(files['EPUB/chapter-4.xhtml']!);
+  expect(south).toContain('href="https://example.org/south"');
+  expect(south).toContain('href="https://example.org/map"');
+  expect(south).toContain('<strong>');
+  expect(south).not.toContain('#absent');
 });
 
 test('keeps imported contents links in spine order when a nested chapter moves before its parent', async ({ page }, info) => {

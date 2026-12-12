@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { createEditor, nodeRangeAtPath, selectionAtPosition, type Editor } from 'fountainjs-editor';
+import { createEditor, nodeRangeAtPath, selectionAtPosition, selectText, type Editor } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import type { FountainEditorHandle } from 'fountainjs-editor/react';
@@ -24,7 +24,7 @@ import {
   type BookSection,
   type CustomBookPaper,
 } from './project';
-import { previewHTML, publication } from './publication';
+import { previewHTML, publication, type LinkReview } from './publication';
 import { chapterFootnotes, publicationFootnoteLabels } from './publication-footnotes';
 import { WordChapterImport } from './WordChapterImport';
 import { BookWritingSurface, selectBookFootnoteReference } from './BookWritingSurface';
@@ -42,7 +42,7 @@ type ManuscriptTab = { key: string; id: string; session?: SessionData; title: st
 type TabActivation = { trigger?: HTMLButtonElement; canActivate?: () => boolean };
 type RememberedWorkspace = { active: string; tabs: Pick<ManuscriptTab, 'id' | 'title'>[] };
 type SaveStatus = 'saving' | 'saved' | 'conflict' | 'failed';
-type WriterJump = { section: string } & ({ bookmark: string } | { footnote: string; referenceIndex?: number });
+type WriterJump = { section: string } & ({ linkPath: number[] } | { bookmark: string } | { footnote: string; referenceIndex?: number });
 type NoteTrail = { id: string; from: string; to: string; index: number };
 const manuscriptExtensions = new Set(manuscriptFiles.split(','));
 const isManuscript = (name: string) => manuscriptExtensions.has('.' + name.split('.').pop()?.toLowerCase());
@@ -399,7 +399,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     if (library && document.activeElement === libraryTrigger.current) libraryClose.current?.focus();
   }, [library]);
   const [busy, setBusy] = useState(false);
-  const [prepared, setPrepared] = useState<{ blob: Blob; name: string; warnings: string[]; locations?: Map<string, Set<string>> } | null>(null);
+  const [prepared, setPrepared] = useState<{ blob: Blob; name: string; warnings: string[]; locations?: Map<string, Set<string>>; linksToReview?: LinkReview } | null>(null);
   const editors = useRef(new Map<string, Editor>());
   const dirty = useRef(false);
   const pendingCopy = useRef(false);
@@ -471,6 +471,13 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   useEffect(() => {
     const view = composer.current?.view;
     if (!jump || mode !== 'write' || jump.section !== active.id || !editor || !view) return;
+    if ('linkPath' in jump) {
+      selectText(editor, jump.linkPath, 0);
+      view.focus();
+      view.scrollSelectionIntoView();
+      setJump(undefined);
+      return;
+    }
     if ('footnote' in jump) {
       const found = jump.referenceIndex === undefined ? selectFootnoteDefinition(editor, jump.footnote)
         : selectBookFootnoteReference(editor, jump.footnote, jump.referenceIndex);
@@ -1021,12 +1028,22 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                       {w}
                       {prepared.locations && ordered.map((section, index) =>
                         prepared.locations?.get(w)?.has(section.id) && (
-                          <button key={section.id} onClick={() => {
-                            go(section.id, true);
-                            setReviewTarget(section.id);
-                          }}>
-                            View section {index + 1} · {section.title || 'Untitled'}
-                          </button>
+                          <div key={section.id}>
+                            <button onClick={() => {
+                              go(section.id, true);
+                              setReviewTarget(section.id);
+                            }}>
+                              View section {index + 1} · {section.title || 'Untitled'}
+                            </button>
+                            {prepared.linksToReview?.message === w && prepared.linksToReview.sections.get(section.id)?.map(link => (
+                              <button key={link.path.join('.')} onClick={() => {
+                                go(section.id, true);
+                                setJump({ section: section.id, linkPath: link.path });
+                              }}>
+                                Find link · {link.label.slice(0, 80)}
+                              </button>
+                            ))}
+                          </div>
                         ))}
                     </li>
                   ))}

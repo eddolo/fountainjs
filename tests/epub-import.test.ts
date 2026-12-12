@@ -85,9 +85,11 @@ describe('reflowable EPUB import', () => {
     const { schema } = createLabContext({ epubNavigation: true });
     const broken = schema.node('paragraph', {}, [schema.text('Missing', [schema.mark('link', { href: '#absent' })])]);
     const chapter = (title: string, content: typeof broken[]) => schema.node('epub_chapter', { title }, content);
+    const omitted: [string, number][] = [];
     const { issues } = exportEPUB(schema.node('doc', {}, [
       chapter('First', [broken, broken]), chapter('Middle', [schema.node('paragraph')]), chapter('Last', [broken]),
-    ]));
+    ]), { onUnresolvedLink: (href, index) => omitted.push([href, index]) });
+    expect(omitted).toEqual([['#absent', 0], ['#absent', 0], ['#absent', 2]]);
     const links = issues.filter(issue => issue.code === 'epub-link-omitted');
     expect(links).toHaveLength(1);
     expect(links[0].chapterIndexes).toEqual([0, 2]);

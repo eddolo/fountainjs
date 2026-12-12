@@ -21,6 +21,8 @@ export interface EPUBExportOptions {
   readonly modified?: Date;
   /** Embedded raster image to identify as the publication cover. */
   readonly coverImage?: string;
+  /** Called for each omitted anchor. The index is zero-based in reading-file order. */
+  readonly onUnresolvedLink?: (href: string, chapterIndex: number) => void;
   /** Optional host compiler for TeX equations that do not carry a semantic tree. */
   readonly resolveMath?: (latex: string, display: boolean) => MathExpression;
 }
@@ -282,7 +284,10 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
       if (href && (destination || remoteDestination.test(href) && isSafeURL(href))) {
         output.push(` href="${escape(destination && destination !== part.file ? destination + href : href)}"`);
         if (noteLinks.has(node)) output.push(' epub:type="noteref"');
-      } else if (href) report('epub-link-omitted', 'Unresolved links retain only their labels.');
+      } else if (href) {
+        report('epub-link-omitted', 'Unresolved links retain only their labels.');
+        options.onUnresolvedLink?.(href, chapterIndex!);
+      }
     }
     const returns = noteReturns.get(node);
     if (returns) {
