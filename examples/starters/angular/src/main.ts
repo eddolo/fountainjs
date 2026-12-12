@@ -1,10 +1,10 @@
 import { JsonPipe } from '@angular/common';
-import { Component, computed, signal, viewChild } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { Component, computed, ElementRef, signal, viewChild } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, type ValidatorFn } from '@angular/forms';
 import { bootstrapApplication } from '@angular/platform-browser';
 import {
-  Schema, createHistoryPlugin, doc, isMarkActive, paragraph, strong, text, toggleMark, type NodeJSON,
+  Schema, canRedo, canUndo, redo, undo, createHistoryPlugin, doc, isMarkActive, paragraph, strong, text, toggleMark, type Editor, type NodeJSON,
 } from 'fountainjs-editor';
 import { fountainState } from 'fountainjs-editor/angular';
 import { FountainDocumentField } from 'fountainjs-editor/angular/forms';
@@ -40,8 +40,14 @@ const requiredNotes: ValidatorFn = control => hasText(control.value) ? null : { 
         <section class="notes" aria-labelledby="notes-heading">
           <h2 id="notes-heading">Handoff notes</h2>
           <label class="include"><input type="checkbox" [checked]="includeNotes()" (change)="setNotesIncluded($event)"> Include notes in the handoff</label>
-          <button type="button" [disabled]="!includeNotes() || !editor()" [attr.aria-pressed]="boldActive()"
-            (mousedown)="$event.preventDefault()" (click)="bold()">Bold</button>
+          <div class="actions" role="group" aria-label="Notes formatting">
+            <button type="button" [disabled]="!controls().undo"
+              (mousedown)="$event.preventDefault()" (click)="run(undo)">Undo</button>
+            <button type="button" [disabled]="!controls().redo"
+              (mousedown)="$event.preventDefault()" (click)="run(redo)">Redo</button>
+            <button type="button" [disabled]="!controls().editable" [attr.aria-pressed]="controls().bold"
+              (mousedown)="$event.preventDefault()" (click)="run(bold)">Bold</button>
+          </div>
           <fountain-document-field formControlName="notes" [fountainConfig]="config" [fountainOptions]="options" />
           @if (submitted() && form.controls.notes.invalid) {
             <p class="error" role="alert">Add handoff notes or clear the checkbox to omit them.</p>
@@ -74,13 +80,20 @@ export class IncidentHandoff {
   readonly notesField = viewChild(FountainDocumentField);
   readonly editor = computed(() => this.notesField()?.editor() ?? null);
   readonly state = fountainState(this.editor);
-  readonly boldActive = computed(() => {
-    this.state();
+  private readonly notesHost = viewChild<FountainDocumentField, ElementRef<HTMLElement>>(FountainDocumentField, { read: ElementRef });
+  readonly undo = undo;
+  readonly redo = redo;
+  readonly bold = (editor: Editor) => toggleMark(editor, 'strong');
+  readonly controls = computed(() => {
     const editor = this.editor();
-    return editor ? isMarkActive(editor, 'strong') : false;
+    if (!editor || !this.state() || !this.includeNotes()) {
+      return { editable: false, undo: false, redo: false, bold: false };
+    }
+    return { editable: true, undo: canUndo(editor), redo: canRedo(editor), bold: isMarkActive(editor, 'strong') };
   });
 
   constructor() {
+    this.form.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.status.set(''));
     try {
       const stored = localStorage.getItem(storageKey);
       if (stored === null) return;
@@ -108,9 +121,11 @@ export class IncidentHandoff {
     else this.form.controls.notes.disable();
   }
 
-  bold() {
+  run(command: (editor: Editor) => boolean) {
     const editor = this.editor();
-    if (editor && this.includeNotes()) toggleMark(editor, 'strong');
+    if (!editor?.editable || !this.includeNotes()) return;
+    command(editor);
+    this.notesHost()?.nativeElement.querySelector<HTMLElement>('[role="textbox"]')?.focus();
   }
 
   save() {
@@ -132,7 +147,7 @@ export class IncidentHandoff {
     this.form.reset({ incident: '', notes: null });
     this.updateNotesMode(true);
     this.submitted.set(false);
-    this.status.set('Form reset. Your last saved handoff is still available.');
+    this.status.set('Form reset. Saved data is unchanged.');
   }
 }
 

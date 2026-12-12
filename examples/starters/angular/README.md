@@ -13,7 +13,10 @@ Open the address printed by the Angular CLI. Run `npm run build` to compile a
 production build into `dist/`.
 
 Enter an incident name and use the rich-text field to prepare handoff notes.
-Bold applies to the text you select. Save and reload to reopen the handoff.
+Select a phrase and choose **Bold**. Try **Undo** and **Redo** to change the
+formatting while keeping the incident name. Save and reload to reopen the
+handoff with fresh history. Editing the form clears the save confirmation.
+Use **Reset form** to clear the working copy without deleting saved data.
 **Angular form value** shows the submitted shape. Clearing **Include notes in
 the handoff** disables that control and omits it from the value.
 

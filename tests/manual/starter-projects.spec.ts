@@ -251,6 +251,7 @@ test('validates, saves and reopens a handoff in the installed Angular starter', 
   for (let offset = 0; offset < 10; offset++) await notes.press('Shift+ArrowLeft');
   await page.getByRole('button', { name: 'Bold', exact: true }).click();
   await expect(notes.locator('strong')).toHaveText('ingest job');
+  await checkNotesHistory(page, notes, 'ingest job');
   await notes.press('ControlOrMeta+z');
   await expect(notes.locator('strong')).toHaveCount(0);
   await notes.press('ControlOrMeta+Shift+z');
@@ -263,13 +264,22 @@ test('validates, saves and reopens a handoff in the installed Angular starter', 
   }));
   await save.click();
   await expect(status).toHaveText('Handoff saved in this browser.');
+  await notes.press('End');
+  await page.keyboard.type(' Unsaved.');
+  await expect(status).toBeEmpty();
+  await expect(notes).toContainText('Unsaved.');
   await page.reload();
+  await expect(notes).not.toContainText('Unsaved.');
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Redo' })).toBeDisabled();
   await expect(status).toHaveText('Opened your saved handoff.');
   await expect(incident).toHaveValue('Queue delay');
   await expect(notes.locator('strong')).toHaveText('ingest job');
   await page.screenshot({ path: info.outputPath('angular-saved-handoff.png'), fullPage: true });
 
   await includeNotes.uncheck();
+  await expect(status).toBeEmpty();
+  await expect(page.getByRole('group', { name: 'Notes formatting' }).locator('button:disabled')).toHaveCount(3);
   await expect(notes).not.toBeEditable();
   await page.getByText('Angular form value', { exact: true }).click();
   expect(JSON.parse(await formValue.innerText())).toEqual({ incident: 'Queue delay' });
