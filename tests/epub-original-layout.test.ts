@@ -631,6 +631,19 @@ it('refuses to nest an external link in an unresolved source anchor', async () =
   await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('overlaps an existing source anchor');
 });
 
+it.each([['p', 'h2'], ['h2', 'h3'], ['h3', 'p']])('changes %s to %s in place without losing publisher markup', async (from, to) => {
+  const passage = (tag: string) => `<${tag} id="methods" class="topic" data-editor="publisher"><em>Rain &#38; wind</em><!--keep--></${tag}>`;
+  const source = makeEPUB({ extraMarkup: passage(from) });
+  const book = await project(source);
+  const block = book.sections[0].body.content!.find(node => node.content?.some(child => child.text === 'Rain & wind'))!;
+  const { level: _level, ...shared } = block.attrs ?? {};
+  block.type = to === 'p' ? 'paragraph' : 'heading';
+  block.attrs = to === 'p' ? shared : { ...shared, level: Number(to[1]) };
+  const initial = unzipSync(source), output = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(output[firstChapter])).toBe(strFromU8(initial[firstChapter]).replace(passage(from), passage(to)));
+  for (const path of Object.keys(initial)) if (path !== firstChapter) expect(output[path], path).toEqual(initial[path]);
+});
+
 it('inserts a page break before an anchored introduction without rewriting the publisher layout', async () => {
   const heading = '<h2 id="intro">Introduction</h2>';
   const source = makeEPUB({ extraMarkup: '<p class="quote">An epigraph.</p><!--publisher-->' + heading });

@@ -59,6 +59,7 @@ interface ParagraphLocation {
   text?: string;
 }
 interface ParagraphStyleEdit extends ParagraphLocation {
+  tag?: string;
   style: string;
   layout?: ParagraphLayout;
   explicitLeft?: boolean;
@@ -547,9 +548,13 @@ function paragraphSpacingStyles(previous: unknown, layout: unknown): string[] | 
 
 function paragraphStyle(before: NodeJSON, after: NodeJSON, neighbors: { previous?: string; next?: string }): ParagraphStyleEdit | undefined {
   const key = modelParagraphKey(before);
-  const { layout: previous, align: oldAlignment, alignExplicit: wasExplicit, ...oldAttrs } = before.attrs ?? {};
-  const { layout, align, alignExplicit, ...newAttrs } = after.attrs ?? {};
-  if (!key || before.type !== after.type || !same(before.marks, after.marks) || !same(oldAttrs, newAttrs)) return;
+  const { level: oldLevel, layout: previous, align: oldAlignment, alignExplicit: wasExplicit, ...oldAttrs } = before.attrs ?? {};
+  const { level, layout, align, alignExplicit, ...newAttrs } = after.attrs ?? {};
+  if (!key || !same(before.marks, after.marks) || !same(oldAttrs, newAttrs)) return;
+  const tag = before.type !== after.type || oldLevel !== level
+    ? after.type === 'heading' ? 'h' + level : after.type === 'paragraph' ? 'p' : ''
+    : undefined;
+  if (tag !== undefined && !paragraphTag.test(tag)) return;
   const styles = paragraphSpacingStyles(previous, layout);
   if (!styles) return;
   let explicitLeft: boolean | undefined;
@@ -559,8 +564,8 @@ function paragraphStyle(before: NodeJSON, after: NodeJSON, neighbors: { previous
     styles.push(`text-align:${align}!important`);
     explicitLeft = align === 'left';
   }
-  if (styles.length) return {
-    key, ...neighbors, style: styles.join(';'), explicitLeft,
+  if (styles.length || tag) return {
+    key, ...neighbors, tag, style: styles.join(';'), explicitLeft,
     layout: !same(previous, layout) && isParagraphLayout(layout) ? layout : undefined,
   };
 }
@@ -568,7 +573,7 @@ function paragraphStyle(before: NodeJSON, after: NodeJSON, neighbors: { previous
 function paragraphAddition(nodes: NodeJSON[], previous: NodeJSON | undefined, next: NodeJSON | undefined) {
   const left = modelParagraphKey(previous), right = modelParagraphKey(next);
   if ((!left && !right) || (previous && !left) || (next && !right)) return;
-  if (nodes.some(node => node.type !== 'page_break' && (node.type !== 'paragraph'
+  if (nodes.some(node => node.type !== 'page_break' && (node.type !== 'paragraph' && node.type !== 'heading'
     || node.content?.some(child => child.type !== 'text' && child.type !== 'hard_break')))) return;
   // Use the same formatting as a normal export, and keep the fragment XML-compatible.
   const markup = HTMLExporter.export(schema.nodeFromJSON({ type: 'doc', content: nodes }), { document: false })
@@ -577,7 +582,7 @@ function paragraphAddition(nodes: NodeJSON[], previous: NodeJSON | undefined, ne
     // the EPUB exporter's invisible rule and support older reading engines.
     .replace(/<hr\b[^>]*>/gu, '<hr data-fountain-page-break="true" aria-hidden="true" style="display:block;border:0;height:0;margin:0;page-break-after:always;break-after:page"/>')
     .replace(/<(\/?)(u|s)>/gu, (_, slash: string, tag: 'u' | 's') => inlineTag(tag, Boolean(slash)));
-  if (invalidXMLText.test(markup)) throw Error('An added paragraph cannot be written to the original XHTML.');
+  if (invalidXMLText.test(markup)) throw Error('An added block cannot be written to the original XHTML.');
   return { previous: left, next: right, markup };
 }
 
@@ -830,6 +835,16 @@ function paragraphStylePatches(path: string, source: string, node: HTML.Element,
   const isQuoted = (end: number) => source[end - 1] === '"' || source[end - 1] === "'";
   if (style && !isQuoted(style.endOffset)) return;
   const patches: Patch[] = [];
+  if (edit.tag) {
+    const end = node.sourceCodeLocation?.endTag;
+    if (!end) return;
+    for (const from of [tag.startOffset + 1, end.startOffset + 2]) {
+      const to = from + node.tagName.length;
+      if (source.slice(from, to).toLowerCase() !== node.tagName) return;
+      patches.push({ path, from, to, insert: edit.tag });
+    }
+    if (!edit.style) return patches;
+  }
   let newAttributes = style ? '' : ` style="${edit.style}"`;
   if (style) patches.push({ path, from: style.endOffset - 1, to: style.endOffset - 1, insert: ';' + edit.style });
   const explicitName = 'data-fountain-align-explicit';
@@ -1830,7 +1845,7 @@ function findPatches(
     spanLinks.push({ path, from, to, insert: wrapInlineFormats(source.slice(from, to), [link], targetAllowed) });
     return [];
   });
-  if (added.some(matches => matches.length !== 1)) throw Error('An added paragraph or page break could not be placed uniquely in the original XHTML. Use Export EPUB instead.');
+  if (added.some(matches => matches.length !== 1)) throw Error('An added paragraph, heading or page break could not be placed uniquely in the original XHTML. Use Export EPUB instead.');
   if (blanks.some(matches => matches.length !== 1 || !matches[0])) throw Error('A blank paragraph could not be removed uniquely from the original XHTML.');
   if (removed.some((matches, i) => removals[i].keys[0] === breakKey && (matches.length !== 1 || !matches[0]))) {
     throw Error('A page break could not be removed safely from the original XHTML. Use Export EPUB instead.');
@@ -1842,7 +1857,7 @@ function findPatches(
     const node = styled.resolve(edit);
     const patches = node && paragraphStylePatches(path, source, node, edit);
     if (!patches) {
-      const type = edit.explicitLeft === undefined ? 'spacing' : 'alignment';
+      const type = edit.tag ? 'or heading' : edit.explicitLeft === undefined ? 'spacing' : 'alignment';
       throw Error(`A paragraph ${type} edit could not be matched uniquely to the original XHTML.`);
     }
     return patches;
@@ -2003,7 +2018,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
       for (const captureChanges of collectChanges) captureChanges();
       if (plan.edits.size || Object.values(local).some(items => items.length)) byPath.set(path, local);
       return true;
-    })) throw Error('Original-layout export supports text corrections, bold, italic, underline, strikethrough, subscript, superscript, external web and email links, standalone page breaks, paragraph additions, removals, splits and joins at uniquely matched locations, paragraph alignment and spacing, and book details. Use Export EPUB for other changes.');
+    })) throw Error('Original-layout export supports text corrections, bold, italic, underline, strikethrough, subscript, superscript, external web and email links, standalone page breaks, heading level changes and additions, paragraph additions, removals, splits and joins at uniquely matched locations, paragraph alignment and spacing, and book details. Use Export EPUB for other changes.');
 
   const archive = unpackOriginalEPUB(bytes);
   if (archive['META-INF/signatures.xml']) throw Error('Editing this EPUB would invalidate its package signature.');

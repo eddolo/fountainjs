@@ -250,12 +250,22 @@ test('saves a text edit and added emphasis alongside book details in the origina
   await page.keyboard.press('Enter');
   await page.keyboard.insertText('A new heading changes the structure.');
   await page.getByRole('button', { name: 'H2 — Heading 2', exact: true }).click();
+  const withHeading = page.waitForEvent('download');
+  await originalLayout.click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const extended = info.outputPath('with-heading.epub');
+  await (await withHeading).saveAs(extended);
+  expect(strFromU8(unzipSync(await readFile(extended))[firstChapter])).toContain(
+    '<h2><mark style="background-color:#f0f2ef;color:inherit"><strong>A new heading changes the structure.</strong></mark></h2>');
+
+  // Adding a whole reading file still needs a rebuilt EPUB.
+  await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
   await originalLayout.click();
   await expect(page.getByRole('status').filter({ hasText: 'Original-layout export supports text corrections' })).toBeVisible();
-  await expect(manuscript.getByRole('heading', { name: 'A new heading changes the structure.', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Export EPUB ↓', exact: true })).toBeEnabled();
 
-  await picker.setInputFiles(result);
+  await picker.setInputFiles(extended);
+  await expect(manuscript.getByRole('heading', { name: 'A new heading changes the structure.', level: 2 })).toBeVisible();
   await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('Amended & annotated field notes');
   await expect(description).toHaveValue('An updated <field> edition.');
   await expect(paragraph).toHaveText('Hold the "original" sample & log. Review <twice>.');
@@ -264,6 +274,34 @@ test('saves a text edit and added emphasis alongside book details in the origina
   const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
   await expect(preview.getByText('Review <twice>.', { exact: true })).toBeVisible();
   await expect(preview.locator('strong em, em strong').filter({ hasText: /^rising$/ })).toBeVisible();
+});
+
+test('promotes an imported paragraph to a centered heading and reopens its original layout', async ({ page }, info) => {
+  const passage = '<p id="topic" class="section"><em>Rain &#38; wind</em></p>';
+  const input = makeEPUB({ extraMarkup: passage });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'weather.epub', input);
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await editor.getByText('Rain & wind', { exact: true }).click();
+  await page.getByRole('button', { name: 'H2 — Heading 2', exact: true }).click();
+  await page.getByRole('button', { name: 'Align center', exact: true }).click();
+  const heading = editor.getByRole('heading', { name: 'Rain & wind', level: 2 });
+  await expect(heading).toHaveCSS('text-align', 'center');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const file = info.outputPath('weather-heading.epub');
+  await (await pending).saveAs(file);
+  const bytes = await readFile(file);
+  expect(strFromU8(unzipSync(bytes)[firstChapter])).toBe(strFromU8(unzipSync(input)[firstChapter]).replace(passage,
+    '<h2 id="topic" class="section" style="text-align:center!important"><em>Rain &#38; wind</em></h2>'));
+  await chooseEPUB(page, 'weather-heading.epub', bytes);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await expect(heading).toHaveCSS('text-align', 'center');
+  await expect(heading.locator('em')).toHaveText('Rain & wind');
+  await heading.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('reopened-heading.png') });
 });
 
 test('removes italic from one of two repeated EPUB quotes while preserving the original layout', async ({ page, context, browserName }, info) => {
