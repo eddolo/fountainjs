@@ -1642,6 +1642,62 @@ test('reviews replacements across sections, restores both chapters and reopens s
   await expect(writer).toContainText('Rosemary gave a rose to Lily.');
 });
 
+test('spares individual title and body matches across formatting during replacement', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'selective.epub', makeEPUB({
+    extraMarkup: '<p>Rose gave <em>Ro</em>se a rose.</p>',
+  }));
+  const title = page.getByLabel('Section title', { exact: true });
+  await expect(title).toHaveValue('Observations');
+  await title.fill('Rose and Rose');
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await page.getByRole('button', { name: 'Find in book' }).click();
+  const search = page.getByRole('search', { name: 'Find in book' });
+  await search.getByRole('textbox').fill('Rose');
+  await search.getByRole('button', { name: 'Replace in book…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Replace in book' });
+  await dialog.getByLabel('Replace with').fill('Violet Lake');
+  await dialog.getByRole('button', { name: 'Review changes' }).click();
+  const heading = dialog.getByRole('group', { name: 'Original title in Rose and Rose' });
+  const body = dialog.getByRole('group', { name: 'Original text in Rose and Rose' });
+  const chapter = dialog.getByRole('checkbox', { name: 'Include Rose and Rose', exact: true });
+  for (const [group, matches] of [[heading, 2], [body, 3]] as const) {
+    for (let i = 0; i < matches; i++) {
+      await group.getByLabel('Include match').uncheck();
+      await group.getByRole('button', { name: 'Next original passage' }).click();
+    }
+  }
+  await expect(chapter).not.toBeChecked();
+  await expect(dialog.getByRole('button', { name: 'Replace selected' })).toBeDisabled();
+  await chapter.check();
+  await expect(dialog).toContainText('Replace 5 matches across 1 section');
+  await heading.getByLabel('Include match').uncheck();
+  await expect(dialog).toContainText('Rose and Violet Lake');
+  const next = body.getByRole('button', { name: 'Next original passage' });
+  const include = body.getByLabel('Include match');
+  await next.click();
+  await include.uncheck();
+  await next.click();
+  await expect(include).toBeChecked();
+  await expect(body.locator('mark')).toHaveText('rose');
+  await include.uncheck();
+  await body.getByRole('button', { name: 'Previous original passage' }).click();
+  await expect(include).not.toBeChecked();
+  await expect(dialog).toContainText('Replace 2 matches across 1 section');
+  await chapter.uncheck();
+  await chapter.check();
+  await expect(include).not.toBeChecked();
+  await expect(dialog).toContainText('2 of 5');
+  await page.screenshot({ path: info.outputPath('individual.png') });
+  await dialog.getByRole('button', { name: 'Replace selected' }).click();
+  await expect(title).toHaveValue('Rose and Violet Lake');
+  await expect(writer).toContainText('Violet Lake gave Rose a rose.');
+  await expect(writer.locator('em').filter({ hasText: /^Ro$/ })).toHaveCount(1);
+  await search.getByRole('button', { name: 'Undo replacements' }).click();
+  await expect(title).toHaveValue('Rose and Rose');
+  await expect(writer).toContainText('Rose gave Rose a rose.');
+});
+
 test('keeps chapter history through batch undo and allows independent local undo and redo', async ({ page }) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'history.epub', makeEPUB({

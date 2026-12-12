@@ -12,12 +12,16 @@ export function titleMatches(title: string, query: string, options: SearchOption
 
 export type Replacement = { before: BookSection; after: BookSection; count: number };
 
-type Review = Replacement & { passages: ReturnType<typeof findText>; included: boolean };
+type Match = ReturnType<typeof findText>[number];
+type Review = Replacement & {
+  passages: Match[];
+  titles: Match[];
+  skipped: ReadonlySet<Match>;
+  included: boolean;
+};
 
-function PassagePreview({ section }: { section: Review }) {
-  const [index, setIndex] = useState(0);
-  const { before, passages } = section;
-  const hit = passages[index];
+function context(before: BookSection, hit: Match, title: boolean) {
+  if (title) return { left: before.title.slice(0, hit.from), right: before.title.slice(hit.to) };
   // Render one occurrence at a time. Offsets are local to each formatted run.
   let block = before.body;
   for (const child of hit.path.slice(0, -1)) block = block.content![child];
@@ -28,15 +32,32 @@ function PassagePreview({ section }: { section: Review }) {
   let right = runs[end].text!.slice(hit.to, hit.to + 61);
   for (let i = start - 1; i >= 0 && left.length <= 60 && runs[i].text; i--) left = runs[i].text!.slice(-61) + left;
   for (let i = end + 1; i < runs.length && right.length <= 60 && runs[i].text; i++) right += runs[i].text!.slice(0, 61);
-  return <div className="original-passage" role="group" aria-label={'Original text in ' + before.title}>
+  return { left, right };
+}
+
+function PassagePreview({ section, title = false, toggle }: {
+  section: Review; title?: boolean; toggle: (hit: Match) => void;
+}) {
+  const [index, setIndex] = useState(0);
+  const { before, included, skipped } = section;
+  const passages = title ? section.titles : section.passages;
+  const hit = passages[index];
+  const { left, right } = context(before, hit, title);
+  const name = title ? 'Original title' : 'Original text';
+  return <div className="original-passage" role="group" aria-label={name + ' in ' + before.title}>
     <div className="passage-controls">
-      Original text {index + 1} of {passages.length}
+      {name} {index + 1} of {passages.length}
       {passages.length > 1 && <>
         <button type="button" aria-label="Previous original passage"
           onClick={() => setIndex((index + passages.length - 1) % passages.length)}>Previous</button>
         <button type="button" aria-label="Next original passage"
           onClick={() => setIndex((index + 1) % passages.length)}>Next</button>
       </>}
+      {section.titles.length + section.passages.length > 1 && <label>
+        <input type="checkbox" disabled={!included} checked={included && !skipped.has(hit)}
+          onChange={() => toggle(hit)} />
+        Include match
+      </label>}
     </div>
     <p dir="auto" aria-live="polite">
       {left.length > 60 ? '\u2026' + left.slice(-60).replace(/^[\uDC00-\uDFFF]/, '') : left}
@@ -46,33 +67,39 @@ function PassagePreview({ section }: { section: Review }) {
   </div>;
 }
 
-// Prepare immutable sections first. A failed validation must leave every live editor intact.
+// Always use the original offsets. Skipping a match must also undo any length
+// change it contributed, without shifting later matches or rewriting other chapters.
+function prepareSection(before: BookSection, titles: Match[], passages: Match[], replacement: string,
+  skipped = new Set<Match>(), doc = schema.nodeFromJSON(before.body)): Review {
+  let title = before.title;
+  for (let i = titles.length - 1; i >= 0; i--) {
+    const hit = titles[i];
+    if (!skipped.has(hit)) title = title.slice(0, hit.from) + replacement + title.slice(hit.to);
+  }
+  const body = passages.filter(hit => !skipped.has(hit));
+  if (body.length) {
+    const blocks = [...doc.content];
+    for (let i = body.length - 1; i >= 0; i--) {
+      const hit = body[i];
+      const [index, ...start] = hit.path;
+      const step = new ReplaceTextRangeStep(start, hit.from, hit.endPath.slice(1), hit.to, replacement);
+      blocks[index] = step.apply(blocks[index]);
+    }
+    doc = doc.copy(blocks);
+  }
+  schema.validate(doc);
+  if (usesBodyHeading(before) && body.some(hit => hit.path[0] === 0)) title = doc.child(0).textContent.trim();
+  const after = { ...before, title, body: body.length ? doc.toJSON() : before.body };
+  return { before, after, titles, passages, skipped, included: true, count: titles.length + passages.length - skipped.size };
+}
+
 function planChanges(book: Book, query: string, replacement: string, options: SearchOptions) {
   const changes: Review[] = [];
   for (const before of inReadingOrder(book)) {
-    const linked = usesBodyHeading(before);
-    const titles = linked ? [] : titleMatches(before.title, query, options).filter(hit => hit.text !== replacement);
-    let title = before.title;
-    for (const hit of titles.reverse()) title = title.slice(0, hit.from) + replacement + title.slice(hit.to);
-    let doc = schema.nodeFromJSON(before.body);
+    const titles = usesBodyHeading(before) ? [] : titleMatches(before.title, query, options).filter(hit => hit.text !== replacement);
+    const doc = schema.nodeFromJSON(before.body);
     const body = findText(doc, query, options).filter(hit => hit.text !== replacement);
-    if (!titles.length && !body.length) continue;
-    if (body.length) {
-      // Matches stay inside one text block. Copy the chapter array only once,
-      // even when the same name appears in thousands of paragraphs.
-      const blocks = [...doc.content];
-      for (let i = body.length - 1; i >= 0; i--) {
-        const hit = body[i];
-        const [index, ...start] = hit.path;
-        const step = new ReplaceTextRangeStep(start, hit.from, hit.endPath.slice(1), hit.to, replacement);
-        blocks[index] = step.apply(blocks[index]);
-      }
-      doc = doc.copy(blocks);
-    }
-    schema.validate(doc);
-    if (linked) title = doc.child(0).textContent.trim();
-    const after = { ...before, title, body: body.length ? doc.toJSON() : before.body };
-    changes.push({ before, after, included: true, passages: body, count: titles.length + body.length });
+    if (titles.length || body.length) changes.push(prepareSection(before, titles, body, replacement, new Set(), doc));
   }
   return changes;
 }
@@ -93,12 +120,12 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
   const reviewedSections = useRef<Book['sections'] | undefined>(undefined);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const selected = plan?.filter(item => item.included);
+  const selected = plan?.filter(item => item.included && item.count);
   const count = selected?.reduce((sum, item) => sum + item.count, 0) ?? 0;
   const invalidTitle = selected?.find(({ before, after }) => before.title !== after.title
     && (!after.title.trim() || after.title.length > 512));
   const action = !plan ? 'Review changes' : !replacement ? 'Delete matches'
-    : selected?.length === plan.length ? 'Replace all' : 'Replace selected';
+    : plan.every(item => item.included && !item.skipped.size) ? 'Replace all' : 'Replace selected';
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [options, setOptions] = useState<SearchOptions>({});
@@ -220,13 +247,29 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
           <p aria-live="polite">{replacement ? 'Replace ' : 'Delete '}{count} {count === 1 ? 'match' : 'matches'} across {selected.length} {selected.length === 1 ? 'section' : 'sections'}?</p>
           <ul className="replacement-list">{plan.map(item => {
             const { before, after, count, included } = item;
+            const toggle = (hit?: Match) => {
+              const skipped = new Set(hit ? item.skipped : []);
+              if (hit && !skipped.delete(hit)) skipped.add(hit);
+              try {
+                const next = prepareSection(before, item.titles, item.passages, replacement, skipped);
+                setPlan(plan.map(entry => entry === item ? next : entry));
+                setError('');
+              } catch (reason) {
+                setError(reason instanceof Error ? reason.message : 'Unable to update this match.');
+              }
+            };
             return <li key={before.id}>
               <label>
-                <input type="checkbox" checked={included} aria-label={'Include ' + before.title}
-                  onChange={() => setPlan(plan.map(entry => entry === item ? { ...item, included: !included } : entry))} />
-                <span>{before.title || 'Untitled section'}{after.title !== before.title && <> &rarr; {after.title}</>} ({count})</span>
+                <input type="checkbox" checked={included && count > 0} aria-label={'Include ' + before.title}
+                  onChange={() => {
+                    if (!count) toggle();
+                    else setPlan(plan.map(entry => entry === item ? { ...item, included: !included } : entry));
+                  }} />
+                <span>{before.title || 'Untitled section'}{included && after.title !== before.title && <> &rarr; {after.title}</>} ({included ? count : 0} of {item.titles.length + item.passages.length})</span>
               </label>
-              {!!item.passages.length && <PassagePreview section={item} />}
+              {!!item.titles.length && item.titles.length + item.passages.length > 1 &&
+                <PassagePreview section={item} title toggle={toggle} />}
+              {!!item.passages.length && <PassagePreview section={item} toggle={toggle} />}
             </li>;
           })}</ul>
           {invalidTitle && <p role="alert">Exclude &ldquo;{invalidTitle.before.title}&rdquo; or change the replacement to keep its title between 1 and 512 characters.</p>}
