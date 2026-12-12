@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { nodeRangeAtPath, Selection, selectionAtPosition, textPointToPosition, type Editor } from 'fountainjs-editor';
 import { inspectFootnotes, insertFootnote, insertPageBreak, removeFootnote, selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import { FountainComposer, FountainToolbarButton, FountainToolbarGroup, useFountainState, type FountainEditorHandle } from 'fountainjs-editor/react';
+import { ChapterLink } from './ChapterLink';
+import type { Book } from './project';
 import { ParagraphSpacing } from './ParagraphSpacing';
 
 function referenceMarker(target: EventTarget | null) {
@@ -26,7 +28,8 @@ interface ChapterNoteNavigation {
   returnTo?: { id: string; open: () => void };
 }
 
-export function BookWritingSurface({ editor, composer, chapterNotes }: {
+export function BookWritingSurface({ editor, composer, chapterNotes, book, activeId }: {
+  book: Book; activeId: string;
   editor: Editor;
   composer: RefObject<FountainEditorHandle | null>;
   chapterNotes: ChapterNoteNavigation;
@@ -157,6 +160,7 @@ export function BookWritingSurface({ editor, composer, chapterNotes }: {
         dir: 'ltr',
         groups: ['history', 'block-types', 'marks', 'alignment', 'insert', 'table'],
         extraActions: <>
+          <ChapterLink editor={editor} book={book} activeId={activeId} focusEditor={focusEditor} />
           <ParagraphSpacing editor={editor} focusEditor={focusEditor} />
           <FountainToolbarButton actionId="insert-page-break" label="Insert page break"
             title="Insert a page break after this block" onAction={() => insertPageBreak(editor)} />

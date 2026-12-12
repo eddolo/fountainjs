@@ -1,3 +1,4 @@
+import { chapterDestinations } from './chapter-links';
 import { addReaderMargins } from './epub-margins';
 import { MAX_ARCHIVE_BYTES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES } from '../../../../src/epub/profile';
 import { HTMLExporter, Schema, composeExtensions } from 'fountainjs-editor';
@@ -21,15 +22,16 @@ function separateCover(book: Book, titlePage = originalTitlePage(book)) {
     && node.attrs?.src === book.coverImage) || node.content?.some(matches) === true;
   return book.coverImage && (!titlePage || !matches(titlePage.body)) ? book.coverImage : undefined;
 }
-function parts(book: Book, positions?: Map<NodeJSON, number>): Array<Pick<BookSection, 'title' | 'language' | 'direction' | 'contentsLabel' | 'omitFromContents'> & { id?: string; content: readonly NodeJSON[] }> {
+function parts(book: Book, positions?: Map<NodeJSON, number>): Array<Pick<BookSection, 'title' | 'language' | 'direction' | 'contentsLabel' | 'omitFromContents'> & { id?: string; bookmark?: string; content: readonly NodeJSON[] }> {
   const originalTitle = originalTitlePage(book);
+  const links = chapterDestinations(book, true);
   return [
     ...(!originalTitle ? [{ title: 'Title page', content: [textBlock('heading', book.title), textBlock('paragraph', book.author)] }] : []),
     ...distinctPublicationFootnotes(inReadingOrder(book)).map(s => {
       const body = s.body.content ?? [];
       if (positions) body.forEach((node, index) => positions.set(node, index));
       return {
-        id: s.id,
+        id: s.id, bookmark: links.get(s.id),
         title: s.titlePage ? 'Title page' : s.title,
         contentsLabel: s.contentsLabel,
         omitFromContents: s.omitFromContents,
@@ -50,6 +52,21 @@ function anchorFirstParagraph(node: NodeJSON | undefined, anchor: NodeJSON): Nod
   if (anchored) return { ...node, content: [anchored, ...rest] };
 }
 
+function withBookmark(content: readonly NodeJSON[], id: string, positions?: Map<NodeJSON, number>) {
+  const start = content.findIndex(node => node.type !== 'page_break' && !isRunningTemplate(node) && !isFootnoteDefinition(node));
+  const position = start < 0 ? content.length : start;
+  const anchor: NodeJSON = { type: 'html_anchor', attrs: { id } };
+  const anchored = anchorFirstParagraph(content[position], anchor);
+  const original = content[position];
+  const index = original && positions?.get(original);
+  if (anchored && index !== undefined) positions?.set(anchored, index);
+  return [
+    ...content.slice(0, position),
+    anchored ?? { type: 'paragraph', content: [anchor] },
+    ...content.slice(position + Number(!!anchored)),
+  ];
+}
+
 function wordContents(book: Book, chapters: ReturnType<typeof parts>, authored: ReturnType<typeof bookContents>, positions?: Map<NodeJSON, number>) {
   const used = new Set<string>();
   const visit = (node: NodeJSON) => {
@@ -59,21 +76,10 @@ function wordContents(book: Book, chapters: ReturnType<typeof parts>, authored: 
   for (const chapter of chapters) chapter.content.forEach(visit);
   let sectionNumber = 1;
   const destinations = chapters.map(chapter => {
-    let id = 'book-section-' + sectionNumber++;
+    let id = chapter.bookmark ?? 'book-section-' + sectionNumber++;
     while (used.has(id)) id = 'book-section-' + sectionNumber++;
     used.add(id);
-    const start = chapter.content.findIndex(node => node.type !== 'page_break');
-    const position = start < 0 ? chapter.content.length : start;
-    const anchor: NodeJSON = { type: 'html_anchor', attrs: { id } };
-    const anchored = anchorFirstParagraph(chapter.content[position], anchor);
-    const original = chapter.content[position];
-    const index = original && positions?.get(original);
-    if (anchored && index !== undefined) positions?.set(anchored, index);
-    chapter.content = [
-      ...chapter.content.slice(0, position),
-      anchored ?? { type: 'paragraph', content: [anchor] },
-      ...chapter.content.slice(position + Number(!!anchored)),
-    ];
+    chapter.content = withBookmark(chapter.content, id, positions);
     return id;
   });
   const entry = (label: string, target: string | undefined, depth: number): NodeJSON => ({
@@ -330,6 +336,7 @@ export function addReadingLandmarks(nav: Document, firstChapter: string) {
   nav.getElementsByTagName('body')[0].append(landmarks);
 }
 export function previewHTML(book: Book) {
+  const links = chapterDestinations(book, true);
   const sections = distinctPublicationFootnotes(inReadingOrder(book));
   const authored = bookContents(book);
   const item = (label: string, href: string) => '<li><a href="' + href + '">' + escape(label) + '</a></li>';
@@ -351,6 +358,7 @@ export function previewHTML(book: Book) {
         i + '"' + (s.titlePage ? ' class="title-page"' : '') +
         (s.language ? ' lang="' + escape(s.language) + '"' : '') +
         (s.direction ? ' dir="' + s.direction + '"' : '') + '>' +
+        (links.has(s.id) ? '<a id="' + links.get(s.id) + '"></a>' : '') +
         (s.titlePage || s.omitTitle || usesBodyHeading(s) ? '' : '<h1>' + escape(s.title) + '</h1>') +
         HTMLExporter.export(schema.nodeFromJSON({ ...s.body, content: s.body.content?.filter(node => !isRunningTemplate(node)) }), { document: false }) +
         '</section>'
@@ -484,7 +492,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
     content: sections.map((s) => ({
       type: 'epub_chapter',
       attrs: { title: s.title, language: s.language ?? '', direction: s.direction ?? '' },
-      content: s.content,
+      content: s.bookmark ? withBookmark(s.content, s.bookmark) : s.content,
     })),
   });
   const publicationId = book.publicationId ?? book.id;

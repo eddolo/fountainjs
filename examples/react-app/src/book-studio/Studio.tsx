@@ -1359,7 +1359,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                     }
                   />
                 )}
-                {editor && <BookWritingSurface key={active.id} editor={editor} composer={composer} chapterNotes={{
+                {editor && <BookWritingSurface key={active.id} book={book} activeId={active.id} editor={editor} composer={composer} chapterNotes={{
                   labels: footnoteLabels,
                   open: openOtherFootnote,
                   isShared: id => book.sections.some(section => {

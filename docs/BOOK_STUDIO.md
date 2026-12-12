@@ -73,6 +73,12 @@ The EPUB includes a linked contents page after the title page. It also identifie
 
 Each chapter and front-matter section gets its own reading file in the EPUB. The title page, packaging files and embedded images also count toward the 1,200-file archive limit. Text-heavy and image-heavy books can reach the byte or document-structure limits first. The editable `.fbook` preserves the full project if export reaches a limit.
 
+## Link to another chapter
+
+In **Write**, select words, choose **Link to chapter**, pick a destination and choose **Apply link**. With an empty caret, Studio inserts the destination title. The picker lists other chapters and front matter in reading order. Click inside an existing link to change its destination, or use **Remove link** to keep just the text.
+
+The destination follows the section through renames and moves. The words you linked stay as written. Follow the link in **Book preview** or **Page layout**. Use **Export EPUB** or **Export Word document** to publish newly added chapter links. Original-layout EPUB editing has a narrower set of supported changes.
+
 ## Find text across chapters
 
 In **Write**, choose **Find in book** or press **Ctrl+F** (**Command+F** on Mac) in the section title or manuscript. Select a single line of text first to search for that phrase (up to 512 characters). You can also type a new phrase in the search field. Search follows the reading order of the open manuscript, including front matter, section titles and editable text, even when a phrase spans bold or italic text. Punctuation is literal. Turn on **Match case** to distinguish “Rose” from “rose” and **Whole words** to skip “Rosemary”. Both options apply to section titles and body text.

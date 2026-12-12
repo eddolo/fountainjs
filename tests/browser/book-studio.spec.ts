@@ -6672,6 +6672,111 @@ test('customizes generated contents without removing front matter or renaming th
   await expect(label).toHaveValue(privateLabel);
 });
 
+test('inserts a chapter title at the caret and retargets it without rewriting the label', async ({ page }) => {
+  await page.goto('book-studio.html');
+  const title = page.getByLabel('Section title', { exact: true });
+  await title.fill('Survey');
+  for (const name of ['Methods', 'Results']) {
+    await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
+    await title.fill(name);
+  }
+  await page.getByRole('navigation', { name: 'Manuscript sections' }).getByRole('button', { name: 'Survey', exact: true }).click();
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await writer.click();
+  await page.keyboard.insertText('Read the ');
+  const open = page.getByRole('button', { name: 'Link to chapter', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Link to chapter' });
+  const destination = dialog.getByLabel('Destination');
+  const apply = dialog.getByRole('button', { name: 'Apply link' });
+  await open.click();
+  await destination.selectOption({ label: '2. Methods' });
+  await apply.click();
+  const link = writer.locator('a[href]');
+  await expect(link).toHaveText('Methods');
+  const first = (await link.getAttribute('href'))!;
+  await link.click();
+  await open.click();
+  await expect(destination).toHaveValue(first.slice(1));
+  await destination.selectOption({ label: '3. Results' });
+  await apply.click();
+  await expect(link).not.toHaveAttribute('href', first);
+  await expect(writer).toHaveText('Read the Methods');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(link).toHaveAttribute('href', first);
+});
+
+test('links selected words to a renamed and reordered chapter across preview, EPUB and Word', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Book title', { exact: true }).fill('Tidal atlas');
+  await page.getByLabel('Author', { exact: true }).fill('Field team');
+  const title = page.getByLabel('Section title', { exact: true });
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await title.fill('Methods');
+  await writer.fill('See the readings');
+  await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
+  await title.fill('Records');
+  await writer.fill('Water level at dawn');
+  const outline = page.getByRole('navigation', { name: 'Manuscript sections' });
+  await outline.getByRole('button', { name: 'Methods', exact: true }).click();
+  await writer.click();
+  await page.keyboard.press('Control+a');
+  await page.getByRole('button', { name: 'Link to chapter', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Link to chapter' });
+  await dialog.getByLabel('Destination').selectOption({ label: '2. Records' });
+  await dialog.screenshot({ path: info.outputPath('chapter-picker.png') });
+  await dialog.getByRole('button', { name: 'Apply link' }).click();
+  const link = writer.locator('a[href]');
+  await expect(link).toHaveText('See the readings');
+  const href = (await link.getAttribute('href'))!;
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(link).toHaveCount(0);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(link).toHaveAttribute('href', href);
+  await outline.getByRole('button', { name: 'Records', exact: true }).click();
+  await title.fill('Observations');
+  await page.getByRole('button', { name: 'Move up' }).click();
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+  const frame = page.frameLocator('iframe');
+  await frame.getByRole('link', { name: 'See the readings' }).click();
+  await expect(frame.locator(href).locator('..')).toContainText('Water level at dawn');
+  await expect.poll(() => frame.locator('html').evaluate(root => root.ownerDocument.location.hash)).toBe(href);
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const printed = frame.locator('[data-fountain-page="4"] a').filter({ hasText: 'See the readings' });
+  await printed.click();
+  await expect(frame.locator('[data-fountain-page="3"]')).toBeInViewport();
+  const publish = async (name: string) => {
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name, exact: true }).click();
+    return readFile(await (await download).path());
+  };
+  const bytes = await publish('Export EPUB ↓');
+  const epub = unzipSync(bytes);
+  expect(strFromU8(epub['EPUB/chapter-3.xhtml']!)).toContain('href="chapter-2.xhtml' + href + '"');
+  const destination = strFromU8(epub['EPUB/chapter-2.xhtml']!);
+  expect(destination).toContain('id="' + href.slice(1) + '"');
+  expect(destination).toContain('Observations');
+  const word = unzipSync(await publish('Export Word document'));
+  const xml = strFromU8(word['word/document.xml']!);
+  const target = await page.evaluate(source => {
+    const doc = new DOMParser().parseFromString(source, 'application/xml');
+    const ref = [...doc.getElementsByTagNameNS('*', 'hyperlink')].find(a => a.textContent === 'See the readings');
+    const id = ref?.getAttribute('w:anchor');
+    return [...doc.getElementsByTagNameNS('*', 'bookmarkStart')].find(a => a.getAttribute('w:name') === id)?.parentElement?.textContent;
+  }, xml);
+  expect(target).toContain('Observations');
+  await chooseEPUB(page, 'atlas.epub', bytes);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Tidal atlas' })).toHaveCount(2);
+  await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+  const reopened = frame.getByRole('link', { name: 'See the readings' });
+  await expect(reopened).toHaveAttribute('href', /^#epub-bookmark-/u);
+  await reopened.click();
+  const targetId = (await reopened.getAttribute('href'))!.slice(1);
+  expect(await frame.locator('html').evaluate((root, id) =>
+    root.ownerDocument.getElementById(id)?.closest('section')?.textContent, targetId)).toContain('Water level at dawn');
+});
+
 test('write, rearrange, resume and publish a local manuscript', async ({ page, browserName }, info) => {
   test.setTimeout(90000);
   await page.goto('book-studio.html');
