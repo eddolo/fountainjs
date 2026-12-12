@@ -264,6 +264,36 @@ const previewStyles = `
   }
 `;
 
+function contentsEntry(list: Element, label: string, href?: string, children: Element[] = []) {
+  const nav = list.ownerDocument;
+  const li = nav.createElementNS(list.namespaceURI, 'li');
+  const text = nav.createElementNS(list.namespaceURI, href ? 'a' : 'span');
+  if (href) text.setAttribute('href', href);
+  text.textContent = label;
+  li.append(text);
+  if (children.length) {
+    const nested = nav.createElementNS(list.namespaceURI, 'ol');
+    nested.append(...children);
+    li.append(nested);
+  }
+  return li;
+}
+
+export function writeGeneratedContents(list: Element,
+  sections: readonly { title: string; contentsLabel?: string; omitFromContents?: boolean }[],
+  chapterFiles: readonly string[]) {
+  if (sections.some(s => s.omitFromContents || s.contentsLabel?.trim())) {
+    list.parentElement!.setAttribute('data-fountain-book-contents', 'custom');
+  } else list.parentElement!.removeAttribute('data-fountain-book-contents');
+  list.replaceChildren(...sections.flatMap((s, i) => {
+    if (s.omitFromContents) return [];
+    const label = s.contentsLabel?.trim();
+    const item = contentsEntry(list, label || s.title, chapterFiles[i]);
+    if (label) item.firstElementChild!.setAttribute('data-fountain-label', 'custom');
+    return [item];
+  }));
+}
+
 export function addReadingLandmarks(nav: Document, firstChapter: string) {
   const epub = 'http://www.idpf.org/2007/ops';
   const element = (tag: string) => nav.createElementNS(nav.documentElement.namespaceURI, tag);
@@ -490,19 +520,6 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
     if (!file) throw Error('A chapter is missing from the EPUB manifest.');
     return file;
   });
-  const contentsEntry = (label: string, href?: string, children: Element[] = []) => {
-    const li = nav.createElementNS(list.namespaceURI, 'li');
-    const text = nav.createElementNS(list.namespaceURI, href ? 'a' : 'span');
-    if (href) text.setAttribute('href', href);
-    text.textContent = label;
-    li.append(text);
-    if (children.length) {
-      const nested = nav.createElementNS(list.namespaceURI, 'ol');
-      nested.append(...children);
-      li.append(nested);
-    }
-    return li;
-  };
   if (authored) {
     // Use only the destinations that survived the EPUB exporter's validation.
     const destinations = new Map<string, string>();
@@ -514,7 +531,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
     const render = (entries: readonly BookContentsEntry[]): Element[] => entries.flatMap(entry => {
       const href = entry.sectionIndex === undefined ? destinations.get(entry.target ?? '') : chapterFiles[entry.sectionIndex + generatedTitleCount];
       const children = render(entry.children);
-      return href || children.length ? [contentsEntry(entry.label, href, children)] : [];
+      return href || children.length ? [contentsEntry(list, entry.label, href, children)] : [];
     });
     if (authored.entries.some(function hasDestination(entry): boolean {
       return !!entry.target && destinations.has(entry.target) || entry.children.some(hasDestination);
@@ -524,16 +541,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
       files['EPUB/book.css'] = strToU8(strFromU8(files['EPUB/book.css']) + '\n' + authoredContentsStyle);
     }
   } else {
-    if (sections.some(s => s.omitFromContents || s.contentsLabel?.trim())) {
-      list.parentElement!.setAttribute('data-fountain-book-contents', 'custom');
-    }
-    list.replaceChildren(...sections.flatMap((s, i) => {
-      if (s.omitFromContents) return [];
-      const label = s.contentsLabel?.trim();
-      const item = contentsEntry(label || s.title, chapterFiles[i]);
-      if (label) item.firstElementChild!.setAttribute('data-fountain-label', 'custom');
-      return [item];
-    }));
+    writeGeneratedContents(list, sections, chapterFiles);
   }
   // The title page precedes the author's sections in the package.
   const firstChapter = inReadingOrder(book).findIndex((section) => section.kind === 'chapter');

@@ -5229,6 +5229,7 @@ test('customizes generated contents without removing front matter or renaming th
   const download = async (name: string, extension: string) => {
     const pending = page.waitForEvent('download');
     await page.getByRole('button', { name, exact: true }).click();
+    if (name === 'Export EPUB with original layout') await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
     const file = info.outputPath('shore.' + extension);
     await (await pending).saveAs(file);
     return file;
@@ -5261,6 +5262,38 @@ test('customizes generated contents without removing front matter or renaming th
     await page.getByRole('button', { name: 'Book preview' }).click();
     await expect(links).toHaveText(['Sea & cliff']);
   }
+  await page.getByRole('button', { name: 'Write', exact: true }).click();
+  await settings.getByLabel('Include in contents').check();
+  await outline.getByRole('button', { name: full, exact: true }).click();
+  await label.fill('Cliffs & tides');
+  const edited = await download('Export EPUB with original layout', 'updated.epub');
+  const updated = unzipSync(await readFile(edited));
+  const index = strFromU8(updated['EPUB/nav.xhtml']);
+  expect(index).toContain('Cliffs &amp; tides');
+  expect(index).toContain('Dedication');
+  expect(index).toContain('href="chapter-3.xhtml">Start of text</a>');
+  for (const [path, bytes] of Object.entries(files)) {
+    if (path !== 'EPUB/nav.xhtml') expect(updated[path]).toEqual(bytes);
+  }
+  await page.getByLabel('Open book project file').setInputFiles(edited);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Shore notes' })).toHaveCount(4);
+  await page.getByRole('button', { name: 'Book preview' }).click();
+  await expect(links).toHaveText(['Dedication', 'Cliffs & tides']);
+  await links.last().click();
+  await expect(frame.getByRole('heading', { name: full })).toBeInViewport();
+  await page.screenshot({ path: info.outputPath('updated-contents.png') });
+  await page.getByRole('button', { name: 'Write', exact: true }).click();
+  await outline.getByRole('button', { name: 'Dedication', exact: true }).click();
+  await settings.locator('summary').click();
+  await settings.getByLabel('Include in contents').uncheck();
+  await outline.getByRole('button', { name: full, exact: true }).click();
+  await label.clear();
+  const restored = await download('Export EPUB with original layout', 'restored.epub');
+  const restoredNav = strFromU8(unzipSync(await readFile(restored))['EPUB/nav.xhtml']);
+  expect(restoredNav).not.toContain('Dedication');
+  expect(restoredNav).not.toContain('Cliffs &amp; tides');
+  expect(restoredNav).toContain(full);
 });
 
 test('write, rearrange, resume and publish a local manuscript', async ({ page, browserName }, info) => {

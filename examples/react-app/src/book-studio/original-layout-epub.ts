@@ -2098,6 +2098,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   const titles = new Map<string, { before: string; after: string }>();
   const sectionChanges = new Map<string, SectionSettings>();
   const desired = new Map<string, SectionSettings>();
+  let updateGeneratedList = false;
   const previousContents = source.state.settings.contents;
   const labels = previousContents && book.contents && !same(previousContents, book.contents)
     ? { before: previousContents, after: linkedContents(book)! } : undefined;
@@ -2105,11 +2106,16 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   if (!same(source.state.settings, settings) || source.state.sections.length !== current.sections.length
     || !source.state.sections.every(({ body, language, direction, ...section }, index) => {
       const { body: updated, language: nextLanguage, direction: nextDirection, ...props } = originalOrder[index];
-      if (section.contentsLabel !== props.contentsLabel || section.omitFromContents !== props.omitFromContents) {
-        throw Error('Use Export EPUB to change contents labels or include different front matter in the contents list.');
-      }
-      if (!same(section, { ...props, title: section.title })) return false;
       const path = source.sectionPaths[index];
+      const { contentsLabel, omitFromContents, ...rest } = section;
+      const { contentsLabel: nextLabel, omitFromContents: nextOmit, ...next } = props;
+      if (contentsLabel !== nextLabel || omitFromContents !== nextOmit) {
+        if (!generatedContents || previousContents || section.titlePage || (nextOmit && nextLabel)) {
+          throw Error('Use Export EPUB to change contents labels or include different front matter in the contents list.');
+        }
+        updateGeneratedList = true;
+      }
+      if (!same(rest, { ...next, title: section.title })) return false;
       if (section.title !== props.title) {
         if (!path || source.sectionPaths.indexOf(path) !== source.sectionPaths.lastIndexOf(path)) {
           throw Error('These sections share one reading file. Use Export EPUB to rename them separately.');
@@ -2209,6 +2215,29 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     reorderEPUBChapters(archive, packagePath, paths, generatedContents
       ? sectionFiles[sections.findIndex(section => section.kind === 'chapter')] : undefined);
   }
+  if (updateGeneratedList) {
+    // Import verified the generated page structure. Keep its landmarks and
+    // use the actual spine filenames, which may have moved since creation.
+    const parser = new DOMParser();
+    const opf = parser.parseFromString(decoder.decode(archive[packagePath]), 'application/xml');
+    if (opf.querySelector('item[media-type="application/x-dtbncx+xml"]')
+      || sectionFiles.some(path => !/^EPUB\/chapter-\d+\.xhtml$/u.test(path))) {
+      throw Error('Use Export EPUB to regenerate the contents for this edition.');
+    }
+    const file = 'EPUB/nav.xhtml';
+    const nav = parser.parseFromString(decoder.decode(archive[file]), 'application/xhtml+xml');
+    const { writeGeneratedContents } = await import('./publication');
+    const rows = sections.map((section, i) => ({
+      title: section.titlePage ? 'Title page' : section.title,
+      contentsLabel: section.contentsLabel, omitFromContents: section.omitFromContents,
+      href: sectionFiles[i].slice('EPUB/'.length),
+    }));
+    if (!sections[0].titlePage) rows.unshift({
+      title: 'Title page', href: 'chapter-1.xhtml', contentsLabel: undefined, omitFromContents: undefined,
+    });
+    writeGeneratedContents(nav.querySelector('nav#toc > ol')!, rows, rows.map(row => row.href));
+    archive[file] = strToU8(new XMLSerializer().serializeToString(nav));
+  }
   const { mimetype, ...entries } = archive;
   const rebuilt = Uint8Array.from(zipSync({ mimetype: [mimetype, { level: 0 }], ...entries }, { level: 6 }));
   const ordered = moved && bookContents(book);
@@ -2217,7 +2246,27 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     : sourceLinks.length ? snapshot(book, sourceLinks) : current;
   if (rebuilt.length > maxEPUBBytes) throw Error('The edited EPUB exceeds the size limit.');
   const reopened = await read(rebuilt, sourceLinks);
-  if (moved ? !same(paths, reopened.chapters) || !same(byDestination(reopened.state), byDestination(expected))
+  if (updateGeneratedList) {
+    // A file listed for the first time gains an opening bookmark on import.
+    // Remove only that single extra anchor from the comparison copy. Any
+    // manuscript link depending on it will still fail byDestination below.
+    for (const [i, section] of expected.sections.entries()) {
+      const before = source.state.sections[order[i]!];
+      if (before.omitFromContents === section.omitFromContents) continue;
+      const after = reopened.state.sections[i];
+      if (!after) continue;
+      const [listed, hidden] = section.omitFromContents ? [section, after] : [after, section];
+      const runs = listed.body.content?.[0]?.content;
+      const count = (content?: readonly NodeJSON[]) => content?.filter(node => node.type === 'html_anchor').length ?? 0;
+      if (runs?.[0]?.type === 'html_anchor' && String(runs[0].attrs?.id).startsWith('epub-bookmark-')
+        && count(runs) === count(hidden.body.content?.[0]?.content) + 1) {
+        const [opening, ...rest] = listed.body.content!;
+        listed.body = canonical({ ...listed.body, content: [{ ...opening, content: runs.slice(1) }, ...rest] });
+      }
+    }
+  }
+  if (moved || updateGeneratedList
+    ? !same(paths, reopened.chapters) || !same(byDestination(reopened.state), byDestination(expected))
     : !same(reopened.state, expected)) {
     throw Error('The edited EPUB did not reproduce the current manuscript when reopened.');
   }
