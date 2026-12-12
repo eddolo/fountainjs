@@ -142,6 +142,19 @@ function fitWordOpeningImage(node: NodeJSON, maxWidth: number, maxHeight: number
   return { ...node, attrs: { ...node.attrs, width: pixels(width), height: pixels(height) } };
 }
 
+// Word stores fixed reading direction on paragraphs. Carry section defaults
+// through lists, quotes and table cells, respecting explicit local overrides.
+function wordDirection(node: NodeJSON, inherited: 'ltr' | 'rtl'): NodeJSON {
+  const dir = node.attrs?.dir ?? inherited;
+  if (dir !== 'ltr' && dir !== 'rtl') return node;
+  if (node.type === 'paragraph' || node.type === 'heading') {
+    return { ...node, attrs: { ...node.attrs, dir } };
+  }
+  return node.content?.length
+    ? { ...node, content: node.content.map(child => wordDirection(child, dir)) }
+    : node;
+}
+
 function wordDocument(book: Book, outline: ReturnType<typeof parts>, authored: ReturnType<typeof bookContents>) {
   const { title, cover, sections, stories } = pagedParts(book, outline, authored);
   const originalTitle = originalTitlePage(book);
@@ -169,6 +182,11 @@ function wordDocument(book: Book, outline: ReturnType<typeof parts>, authored: R
       content.push(first);
     }
     content.push(...rest);
+    if (section.direction === 'ltr' || section.direction === 'rtl') {
+      for (let index = sectionIds.length; index < content.length; index++) {
+        content[index] = wordDirection(content[index], section.direction);
+      }
+    }
     // Index the emitted Word body, including generated headings and page breaks.
     // Synthetic cover, contents and detached stories have no editable section.
     while (sectionIds.length < content.length) sectionIds.push(section.id);
@@ -378,6 +396,12 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
       creator: book.author,
       description: book.description,
     });
+    for (const section of sections) {
+      if (section.direction !== 'auto') continue;
+      const message = 'Word cannot detect section direction from text. Choose a fixed reading direction to preserve it in Word.';
+      warnings.push(message);
+      locate(message, section.id);
+    }
     const imagesByWarning = new Map<string, Omissions>();
     for (const issue of result.report.issues) {
       if (issue.code === 'page-settings-defaulted') continue;

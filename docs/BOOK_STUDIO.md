@@ -65,6 +65,10 @@ An imported EPUB can link several contents entries to headings within the same r
 
 When a chapter move separates a subentry from its group, Studio moves that link to the nearest level that follows the reading order. Review the nesting change before downloading the EPUB or Word edition. The imported contents tree stays in the draft.
 
+In the development build, select a chapter or front matter item and open **Section settings → Language and direction**. Enter a language code such as `ar` or `pt-BR`, choose the reading direction, then select **Apply to section**. Leave the language blank to follow the book language. **Inherit** clears the direction override. **Detect from text** lets the reader determine the direction. Language and direction are independent.
+
+Use **Export EPUB** for these changes. Original-layout export requires unchanged section settings. Word export carries fixed section direction into paragraphs and headings, including those inside lists and tables. It respects explicit local overrides and reports automatic section direction for review. Section language does not set Word proofing language.
+
 Studio keeps each imported EPUB chapter's declared language and reading direction in the writing view, **Book preview**, saved `.fbook` projects, and EPUB export. A chapter can use a different language from the main publication. Explicit direction on a supported paragraph or other block still applies within that chapter.
 
 Use **Insert page break** to start the next block on a new page. **Page layout** shows the remaining blank area before the break. The writing view and scrolling **Book preview** show a labeled marker. Book preview also previews the linked contents and continuous reading flow. EPUB import keeps supported explicit page breaks editable, and EPUB, Word, and print exports carry those boundaries into the output. A reflowable EPUB’s page count depends on the reader’s screen and text settings.

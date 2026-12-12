@@ -26,6 +26,7 @@ import {
 } from './project';
 import { previewHTML, publication, type ReviewLocations, type ReviewTarget } from './publication';
 import { chapterFootnotes, publicationFootnoteLabels } from './publication-footnotes';
+import { SectionLanguage } from './SectionLanguage';
 import { WordChapterImport } from './WordChapterImport';
 import { BookWritingSurface, selectBookFootnoteReference } from './BookWritingSurface';
 import { OfflineAccess } from './OfflineAccess';
@@ -989,7 +990,16 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             <BookCover image={book.coverImage} change={coverImage => change({ ...current.current, coverImage })} />
           </details>
           <section>
-            <h2>Section order</h2>
+            <h2>Section settings</h2>
+            <SectionLanguage key={active.id} section={active} bookLanguage={book.language} original={!!book.originalEPUB}
+              apply={settings => change({
+                ...current.current,
+                sections: current.current.sections.map(section => {
+                  if (section.id !== active.id) return section;
+                  const { language: _language, direction: _direction, ...rest } = section;
+                  return { ...rest, ...settings };
+                }),
+              })} />
             <div className="controls">
               <button disabled={!position} onClick={() => move(-1)}>
                 Move up

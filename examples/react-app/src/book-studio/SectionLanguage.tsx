@@ -1,0 +1,67 @@
+import { useId, useRef, useState } from 'react';
+import { isSectionDirection, isSectionLanguage, type BookSection } from './project';
+
+type Settings = Pick<BookSection, 'language' | 'direction'>;
+
+export function SectionLanguage({ section, bookLanguage, original, apply }: {
+  section: BookSection; bookLanguage: string; original: boolean; apply: (settings: Settings) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useId();
+  const [error, setError] = useState('');
+  return <>
+    <button type="button" aria-haspopup="dialog" onClick={event => {
+      // WebKit can leave focus in the manuscript after a pointer click.
+      // Give the native dialog an explicit focus return point.
+      event.currentTarget.focus({ preventScroll: true });
+      setError('');
+      dialog.current?.querySelector('form')?.reset();
+      dialog.current?.showModal();
+    }}>Language and direction</button>
+    <dialog ref={dialog} className="paper-settings-dialog" aria-labelledby={heading}>
+      <h2 id={heading}>Section language and direction</h2>
+      <p>Applies only to <strong><bdi>{section.title || 'this section'}</bdi></strong>.</p>
+      <form key={JSON.stringify([section.language, section.direction])} onSubmit={event => {
+        event.preventDefault();
+        const fields = new FormData(event.currentTarget);
+        const language = String(fields.get('language')).trim();
+        const direction = fields.get('direction');
+        const settings: Settings = {};
+        if (language) {
+          try {
+            if (!isSectionLanguage(language)) throw new RangeError();
+            Intl.getCanonicalLocales(language);
+          } catch {
+            setError('Enter a language code such as en, ar or pt-BR, or leave it blank to use the book language.');
+            event.currentTarget.querySelector('input')?.focus();
+            return;
+          }
+          settings.language = language;
+        }
+        if (isSectionDirection(direction)) settings.direction = direction;
+        if (section.language !== settings.language || section.direction !== settings.direction) apply(settings);
+        dialog.current?.close();
+      }}>
+        <label>Section language code
+          <input name="language" defaultValue={section.language} placeholder={bookLanguage || 'en'}
+            maxLength={64} spellCheck={false} autoCapitalize="none" aria-describedby={heading + '-hint'} aria-invalid={!!error} onChange={() => setError('')} />
+        </label>
+        <p id={heading + '-hint'} className="paper-settings-note">Leave blank to follow the book language. Examples include en, ar and pt-BR.</p>
+        <label>Reading direction
+          <select name="direction" defaultValue={section.direction ?? ''}>
+            <option value="">Inherit</option>
+            <option value="auto">Detect from text</option>
+            <option value="ltr">Left to right</option>
+            <option value="rtl">Right to left</option>
+          </select>
+        </label>
+        {original && <p className="paper-settings-note">Use Export EPUB for changes to section language or direction. Original-layout export requires the original settings.</p>}
+        {error && <p role="alert">{error}</p>}
+        <div className="paragraph-spacing-actions">
+          <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
+          <button type="submit" className="primary">Apply to section</button>
+        </div>
+      </form>
+    </dialog>
+  </>;
+}
