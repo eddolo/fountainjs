@@ -9,7 +9,7 @@ import { readParagraphLayout, type ParagraphLayout } from '../core/paragraph-lay
 import { ServerHTMLImporter } from '../html/server';
 import { CONTAINER, DC, MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MIME, OPF } from './profile';
 import { MATHML, mathAttribute, readMathML } from '../mathml/presentation';
-import { collectEPUBNavigation } from './navigation';
+import { collectEPUBNavigation, flowContainers } from './navigation';
 import { chapterNode } from './chapter';
 import { bindEPUBContents, readNCXContents, readSourceContents } from './contents';
 import { applyEPUBStyles, epubStylesheetLimit } from './styles';
@@ -20,7 +20,6 @@ export { EPUBChapterExtension } from './chapter';
 export { readEPUBContents, type EPUBContents, type EPUBContentsEntry } from './contents';
 
 const excluded = new Set(['audio', 'video', 'iframe', 'embed', 'object', 'script', 'style', 'svg', 'link', 'source', 'base', 'template']);
-const blockMathParents = new Set(['article', 'aside', 'blockquote', 'body', 'dd', 'div', 'footer', 'header', 'li', 'main', 'section', 'td', 'th']);
 const breakBlocks = new Set(['article', 'aside', 'blockquote', 'div', 'figure', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'ol', 'p', 'pre', 'section', 'table', 'ul']);
 const pageBreakAttribute = 'data-fountain-page-break';
 const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -178,7 +177,7 @@ function prepareChapter(
   };
   const projectMath = (node: DefaultTreeAdapterTypes.Element, parent: DefaultTreeAdapterTypes.Element, paragraph = false): DefaultTreeAdapterTypes.ChildNode => {
     const display = mathAttribute(node, 'display') === 'block';
-    const block = display && blockMathParents.has(parent.tagName);
+    const block = display && flowContainers.has(parent.tagName);
     const kind = block ? 'block' : 'inline';
     const type = block ? 'math_block' : 'inline_math';
     const info = readMathML(node);
@@ -227,7 +226,7 @@ function prepareChapter(
         const significant = node.childNodes.filter(child => 'tagName' in child || 'value' in child && child.value.trim());
         const only = significant[0];
         if (significant.length === 1 && only && isMathML(only) && mathAttribute(only, 'display') === 'block'
-          && blockMathParents.has(parent.tagName)) return [projectMath(only, parent, true)];
+          && flowContainers.has(parent.tagName)) return [projectMath(only, parent, true)];
       }
       if (excluded.has(node.tagName)) {
         issue('epub-resource-omitted', `An unsupported ${node.tagName} element was omitted.`);
@@ -238,7 +237,7 @@ function prepareChapter(
       const breaks = styledBreak(node);
       const standalone = node.tagName === 'hr' && (breaks?.hidden || attr('hidden') !== undefined);
       const hasBreak = ownBreak || !!breaks;
-      const canInsertBreak = hasBreak && schema.nodes.page_break && blockMathParents.has(parent.tagName) && breakBlocks.has(node.tagName);
+      const canInsertBreak = hasBreak && schema.nodes.page_break && flowContainers.has(parent.tagName) && breakBlocks.has(node.tagName);
       if (canInsertBreak && (ownBreak || standalone)) {
         const marker = pageBreak(parent);
         marker.attrs.push(...node.attrs.filter(value => value.name === 'id' || value.name === 'name'));

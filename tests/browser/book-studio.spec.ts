@@ -2509,6 +2509,34 @@ test('keeps imported contents links in spine order when a nested chapter moves b
   await checkOrder();
 });
 
+test('imports publisher spacing and indents as editable values matching the source XHTML', async ({ page, context }, info) => {
+  const files = unzipSync(makeEPUB({ extraMarkup: '<p class="verse" style="margin-left:1pt;margin-inline-start:24px">Evening on the river.</p>' }));
+  files[firstChapter] = strToU8(strFromU8(files[firstChapter]!).replace('</head>',
+    '<style>.verse{margin:3pt 6pt 9pt;margin-inline-end:12pt!important;margin-block-start:8px}</style></head>'));
+  const reader = await context.newPage();
+  const margins = (paragraph: Locator) => paragraph.evaluate(el => {
+    const css = getComputedStyle(el);
+    return [css.marginTop, css.marginRight, css.marginBottom, css.marginLeft];
+  });
+  await openEPUBChapter(reader, files);
+  const expected = await margins(reader.locator('.verse'));
+  expect(expected).toEqual(['8px', '16px', '12px', '24px']);
+  await reader.close();
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'verses.epub', zipSync(files, { level: 0 }));
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const paragraph = editor.locator('p').filter({ hasText: 'Evening on the river.' });
+  await paragraph.click();
+  expect(await margins(paragraph)).toEqual(expected);
+  await page.getByRole('button', { name: 'Paragraph spacing and indents', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Paragraph spacing and indents' });
+  await expect(dialog.getByLabel('Space before (pt)')).toHaveValue('6');
+  await expect(dialog.getByLabel('Space after (pt)')).toHaveValue('9');
+  await expect(dialog.getByLabel('Start indent (pt)')).toHaveValue('18');
+  await expect(dialog.getByLabel('End indent (pt)')).toHaveValue('12');
+  await dialog.screenshot({ path: info.outputPath('publisher-margins.png') });
+});
+
 test('exports paragraph margins for older readers from a new manuscript', async ({ page, context }, info) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Author', { exact: true }).fill('Field team');

@@ -1,15 +1,12 @@
+import { attribute } from './attribute';
 import { defaultTreeAdapter, html, type DefaultTreeAdapterTypes as Tree } from 'parse5';
 import type { Node } from '../core/schema';
 
 const bookmark = /^epub-bookmark-[1-9]\d{0,5}$/u;
 const textBlock = /^(?:p|h[1-6]|figcaption|dt)$/u;
-const flow = new Set(['body', 'article', 'aside', 'div', 'section', 'main', 'footer', 'header', 'blockquote', 'li', 'dd', 'td', 'th']);
+export const flowContainers = new Set(['body', 'article', 'aside', 'div', 'section', 'main', 'footer', 'header', 'blockquote', 'li', 'dd', 'td', 'th']);
 const ignored = new Set(['audio', 'video', 'iframe', 'object', 'embed', 'script', 'style', 'svg', 'math', 'template']);
 type Issue = (code: string, message: string) => void;
-
-function attribute(node: Tree.Element, name: string): string | undefined {
-  return node.attrs.find(attr => attr.name === name)?.value;
-}
 
 export function* epubContentElements(root: Tree.Element): Iterable<Tree.Element> {
   const pending = [root];
@@ -49,16 +46,16 @@ function placeMarker(target: Tree.Element, marker: Tree.Element): boolean {
     markStart(target, marker);
     return true;
   }
-  if (flow.has(target.tagName)) {
+  if (flowContainers.has(target.tagName)) {
     const first = target.childNodes.find(child => 'tagName' in child || 'value' in child && child.value.trim());
     markStart(first && 'tagName' in first && textBlock.test(first.tagName) ? first : target, marker);
     return true;
   }
   for (let parent = target.parentNode; parent && 'tagName' in parent; parent = parent.parentNode) {
-    if (textBlock.test(parent.tagName) || flow.has(parent.tagName)) {
+    if (textBlock.test(parent.tagName) || flowContainers.has(parent.tagName)) {
       const owner = target.parentNode;
       if (!owner || !('tagName' in owner)) return false;
-      defaultTreeAdapter.insertBefore(owner, flow.has(owner.tagName) ? paragraphMarker(marker) : marker, target);
+      defaultTreeAdapter.insertBefore(owner, flowContainers.has(owner.tagName) ? paragraphMarker(marker) : marker, target);
       return true;
     }
     // A bookmark cannot be a direct child of a list or part of a table grid.

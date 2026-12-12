@@ -1,3 +1,4 @@
+import { attribute } from './attribute';
 import { html, type DefaultTreeAdapterTypes as Tree } from 'parse5';
 import type { Node } from '../core/schema';
 import { xmlEscape } from '../docx/opc';
@@ -25,10 +26,6 @@ const bookmark = /^epub-bookmark-[1-9]\d{0,5}$/u;
 const badText = /[\u0000-\u001f\u007f\ud800-\udfff\ufffe\uffff]/u;
 const maxDepth = 16;
 const omittedContent = new Set(['script', 'style', 'template', 'iframe', 'object']);
-
-function attribute(node: Tree.Element, name: string): string | undefined {
-  return node.attrs.find(value => value.name === name)?.value;
-}
 
 function elements(node: Tree.Element): Tree.Element[] {
   return node.childNodes.filter((child): child is Tree.Element => 'tagName' in child && child.namespaceURI === html.NS.HTML);

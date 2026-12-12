@@ -1,3 +1,4 @@
+import { attribute as getAttribute } from './attribute';
 import { strToU8, zipSync, type Zippable } from 'fflate';
 import { parseFragment, type DefaultTreeAdapterTypes as HTML } from 'parse5';
 import { HTMLExporter } from '../core/exporters/html-exporter';
@@ -53,10 +54,6 @@ const heading = /^h[1-6]$/;
 const safeID = /^[A-Za-z_][\w.:-]*$/;
 const remoteDestination = /^(?:https?:\/\/|mailto:)/i;
 const imageSource = /^data:(image\/(?:png|jpe?g|gif|webp));base64,([a-z0-9+/=\s]+)$/i;
-
-function getAttribute(node: HTML.Element, name: string): string | undefined {
-  return node.attrs.find(attr => attr.name === name)?.value;
-}
 
 function plainText(node: HTML.ChildNode): string {
   if ('value' in node) return node.value;

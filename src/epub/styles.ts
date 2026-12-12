@@ -1,3 +1,4 @@
+import { attribute } from './attribute';
 import type { DefaultTreeAdapterTypes } from 'parse5';
 import { isParagraphLayout, type ParagraphLayout } from '../core/paragraph-layout';
 import { splitStyleDeclarations } from '../html/style-declarations';
@@ -18,7 +19,6 @@ const supported: Readonly<Record<string, RegExp>> = {
   color, 'background-color': color,
   'line-height': /^(?:[1-9]\d{0,2}(?:\.\d{1,4})?(?:pt|px)?|0\.\d{1,4})$/i,
   'padding-top': length, 'padding-bottom': length,
-  'margin-top': length, 'margin-bottom': length, 'margin-left': length, 'margin-right': length,
   'text-indent': length,
   'break-before': breakValue, 'break-after': breakValue,
   display: /^(?:none|contents|(?:inline-)?(?:block|flex|grid|table)|inline|list-item|flow-root|initial|inherit|unset|revert(?:-layer)?)$/i,
@@ -52,6 +52,15 @@ function declarations(source: string): Declaration[] {
     const match = /^\s*([a-z-]+)\s*:\s*(.*?)\s*(!\s*important)?\s*$/iu.exec(item);
     if (!match) return [];
     const name = match[1].toLowerCase().replace(/^page-(?=break-(?:before|after)$)/u, ''), value = match[2];
+    const margin = /^margin(?:-(top|right|bottom|left|(?:inline|block)(?:-start|-end)?))?$/.exec(name);
+    if (margin) {
+      const edge = margin[1];
+      const edges = !edge ? ['top', 'right', 'bottom', 'left'] : edge === 'inline' || edge === 'block'
+        ? [edge + '-start', edge + '-end'] : [edge];
+      const parts = value.split(/\s+/);
+      if (parts.length > edges.length || !parts.every(part => length.test(part))) return [];
+      return edges.map((side, i) => ({ name: side, value: parts[i] ?? parts[i % 2] ?? parts[0], important: !!match[3] }));
+    }
     return Object.hasOwn(supported, name) && (supported[name].test(value)
       || inheritedProperty.test(name) && (inheritValue.test(value) || /^initial$/i.test(value))
       || name === 'line-height' && /^normal$/i.test(value))
@@ -81,7 +90,6 @@ function readRules(source: string, add: (selectors: string, body: string) => voi
   }
 }
 
-const attribute = (element: Element, name: string) => element.attrs.find(value => value.name === name)?.value;
 function setAttribute(element: Element, name: string, value: string) {
   const attr = element.attrs.find(item => item.name === name);
   if (attr) attr.value = value;
@@ -92,12 +100,18 @@ function points(value: string | undefined) {
   return Number.parseFloat(value) * (/px$/i.test(value) ? .75 : 1);
 }
 
-function apply(winners: Map<string, Winner>, values: Declaration[], specificity: number, order: number) {
+function apply(winners: Map<string, Winner>, values: Declaration[], specificity: number, order: number, rtl: boolean) {
   for (const declaration of values) {
     const weight = specificity + (declaration.important ? 1_000_000 : 0);
-    const prior = winners.get(declaration.name);
+    // Margin edges use short keys until projection. Resolve inline edges
+    // before comparing weights so physical and logical rules compete.
+    const key = declaration.name;
+    const name = key === 'inline-start' ? rtl ? 'right' : 'left'
+      : key === 'inline-end' ? rtl ? 'left' : 'right'
+      : key === 'block-start' ? 'top' : key === 'block-end' ? 'bottom' : key;
+    const prior = winners.get(name);
     if (!prior || weight > prior.weight || weight === prior.weight && order >= prior.order) {
-      winners.set(declaration.name, { ...declaration, weight, order });
+      winners.set(name, { ...declaration, name, weight, order });
     }
   }
 }
@@ -179,6 +193,8 @@ export function applyEPUBStyles(body: Element, sources: readonly string[]) {
   const root = body.parentNode && 'tagName' in body.parentNode ? body.parentNode : body;
   const visit = (element: Element, parent: InheritedLayout, rtl: boolean, depth: number): void => {
     if (depth > 128) throw new RangeError('EPUB chapter exceeds the allowed nesting depth.');
+    const dir = attribute(element, 'dir')?.toLowerCase();
+    if (dir === 'ltr' || dir === 'rtl') rtl = dir === 'rtl';
     const subject = order ? matchElement(element) : undefined;
     const winners = new Map<string, Winner>();
     if (subject) {
@@ -187,12 +203,12 @@ export function applyEPUBStyles(body: Element, sources: readonly string[]) {
       for (const rule of candidates) {
         const selector = rule.selector;
         if (matchesPart(selector[selector.length - 1], subject) && (selector.length === 1 || matchesScope(selector, ancestors))) {
-          apply(winners, rule.declarations, rule.specificity, rule.order);
+          apply(winners, rule.declarations, rule.specificity, rule.order, rtl);
         }
       }
     }
     const inline = attribute(element, 'style') ?? '';
-    if (inline) apply(winners, declarations(withoutComments(inline)), 100_000, order);
+    if (inline) apply(winners, declarations(withoutComments(inline)), 100_000, order, rtl);
     const value = (name: string) => winners.get(name)?.value;
     const boundary = pageBreak(winners);
     if (boundary) breaks.set(element, boundary);
@@ -201,14 +217,12 @@ export function applyEPUBStyles(body: Element, sources: readonly string[]) {
       lineHeight: inherited(value('line-height'), parent.lineHeight, 'normal'),
       indent: inherited(value('text-indent'), parent.indent, '0'),
     };
-    const dir = attribute(element, 'dir');
-    if (dir === 'ltr' || dir === 'rtl') rtl = dir === 'rtl';
     if (paragraph.test(element.tagName) && !attribute(element, 'data-fountain-paragraph-layout')) {
       const scalar = scope.lineHeight;
-      const before = points(value('padding-top')) ?? points(value('margin-top'));
-      const after = points(value('padding-bottom')) ?? points(value('margin-bottom'));
-      const start = points(value(rtl ? 'margin-right' : 'margin-left'));
-      const end = points(value(rtl ? 'margin-left' : 'margin-right'));
+      const before = points(value('padding-top')) ?? points(value('top'));
+      const after = points(value('padding-bottom')) ?? points(value('bottom'));
+      const start = points(value(rtl ? 'right' : 'left'));
+      const end = points(value(rtl ? 'left' : 'right'));
       const indent = points(scope.indent);
       const line = scalar ? points(scalar) ?? Number(scalar) : undefined;
       const layout: ParagraphLayout = {
@@ -227,7 +241,7 @@ export function applyEPUBStyles(body: Element, sources: readonly string[]) {
       }
     }
     const projected = [...winners.values()].flatMap(({ name, value: current }) =>
-      breakProperty.test(name) ? [] : [name + ':' + current]);
+      breakProperty.test(name) ? [] : [(/^(top|bottom|left|right)$/.test(name) ? 'margin-' : '') + name + ':' + current]);
     if (scope.align && scope.align !== value('text-align') && paragraph.test(element.tagName)) projected.push('text-align:' + scope.align);
     if (projected.length) setAttribute(element, 'style', [inline, ...projected].filter(Boolean).join(';'));
     if (subject) ancestors.push(subject);

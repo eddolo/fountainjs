@@ -1,3 +1,4 @@
+import { attribute } from './attribute';
 import { defaultTreeAdapter, type DefaultTreeAdapterTypes as Tree } from 'parse5';
 import { epubContentElements } from './navigation';
 
@@ -6,19 +7,15 @@ const definition = 'data-fountain-footnote-definition';
 export const epubFootnoteReturns = 'data-fountain-epub-note-returns';
 const epubNamespace = 'http://www.idpf.org/2007/ops';
 
-export function footnoteAttribute(node: Tree.Element, name: string): string | undefined {
-  return node.attrs.find(attr => attr.name === name)?.value;
-}
-
 export function epubNoteTarget(node: Tree.Element): string | undefined {
-  const id = node.tagName === 'aside' && footnoteAttribute(node, definition);
+  const id = node.tagName === 'aside' && attribute(node, definition);
   return id ? 'fountain-footnote-' + id : undefined;
 }
 
 export function epubNoteReference(node: Tree.Element): string | undefined {
   const parent = node.parentNode;
   const id = node.tagName === 'a' && parent && 'tagName' in parent && parent.tagName === 'sup'
-    && footnoteAttribute(parent, reference);
+    && attribute(parent, reference);
   return id ? 'fountain-footnote-' + id : undefined;
 }
 
@@ -27,7 +24,7 @@ function epubType(node: Tree.Element) {
     const prefix = /^([^:]+):type$/u.exec(attr.name)?.[1];
     if (!prefix) return false;
     for (let ancestor: Tree.ParentNode | null = node; ancestor && 'tagName' in ancestor; ancestor = ancestor.parentNode) {
-      const namespace = footnoteAttribute(ancestor, 'xmlns:' + prefix);
+      const namespace = attribute(ancestor, 'xmlns:' + prefix);
       if (namespace !== undefined) return namespace === epubNamespace;
     }
     return false;
@@ -47,7 +44,7 @@ function noteLink(href: string | undefined, chapter: string, resolvePath: Resolv
 
 function hasRole(node: Tree.Element, type: string) {
   return epubType(node)?.value.split(/\s+/u).includes(type)
-    || footnoteAttribute(node, 'role')?.split(/\s+/u).includes('doc-' + type);
+    || attribute(node, 'role')?.split(/\s+/u).includes('doc-' + type);
 }
 
 function referenceLabel(node: Tree.Element): string {
@@ -84,7 +81,7 @@ function referenceMarker(node: Tree.Element): Tree.Element {
   const parent = node.parentNode;
   if (!parent || !('tagName' in parent) || parent.tagName !== 'sup'
     || parent.childNodes.some(child => child !== node && (!('value' in child) || child.value.trim()))) return node;
-  const outerId = footnoteAttribute(parent, 'id'), innerId = footnoteAttribute(node, 'id');
+  const outerId = attribute(parent, 'id'), innerId = attribute(node, 'id');
   return outerId && innerId && outerId !== innerId ? node : parent;
 }
 
@@ -105,10 +102,10 @@ export function collectEPUBFootnotes(
     const ids = new Map<string, Tree.Element | null>();
     const candidates: Tree.Element[] = [];
     for (const node of epubContentElements(body)) {
-      const nativeId = footnoteAttribute(node, reference) ?? footnoteAttribute(node, definition);
+      const nativeId = attribute(node, reference) ?? attribute(node, definition);
       if (nativeId) reserved.add(nativeId);
       if (!number) continue;
-      const id = footnoteAttribute(node, 'id');
+      const id = attribute(node, 'id');
       if (id) ids.set(id, ids.has(id) ? null : node);
       if (numberedReference(node)) candidates.push(node);
     }
@@ -117,10 +114,10 @@ export function collectEPUBFootnotes(
     for (const [id, node] of ids) if (node && externalNote(node)) entries.set(id, undefined);
     targets.set(chapter, entries);
     for (const node of candidates) {
-      const destination = noteLink(footnoteAttribute(node, 'href'), chapter, resolvePath);
+      const destination = noteLink(attribute(node, 'href'), chapter, resolvePath);
       if (!destination) continue;
       const marker = referenceMarker(node);
-      const id = footnoteAttribute(marker, 'id') ?? footnoteAttribute(node, 'id');
+      const id = attribute(marker, 'id') ?? attribute(node, 'id');
       const owner = id && ids.get(id);
       references.push({ chapter, ...destination, ...(owner === marker || owner === node ? { returnId: id } : {}) });
     }
@@ -149,26 +146,26 @@ export function collectEPUBFootnotes(
     const nodes = [...epubContentElements(root)];
     for (const node of nodes) {
       if (!numbers.get(chapter) || !numberedReference(node)) continue;
-      const destination = noteLink(footnoteAttribute(node, 'href'), chapter, resolvePath);
+      const destination = noteLink(attribute(node, 'href'), chapter, resolvePath);
       const note = destination && targets.get(destination.path)?.get(destination.fragment);
       if (!note) continue;
       const marker = referenceMarker(node);
-      const sourceId = footnoteAttribute(node, 'id');
+      const sourceId = attribute(node, 'id');
       const markerType = epubType(marker);
       marker.nodeName = marker.tagName = 'sup';
       marker.attrs = marker.attrs.filter(attr => attr !== markerType && attr.name !== 'href' && attr.name !== 'role');
-      if (sourceId && !footnoteAttribute(marker, 'id')) marker.attrs.push({ name: 'id', value: sourceId });
+      if (sourceId && !attribute(marker, 'id')) marker.attrs.push({ name: 'id', value: sourceId });
       marker.attrs.push({ name: reference, value: note.id });
       marker.childNodes = [];
       converted = true;
     }
     for (const node of nodes) {
       if (!externalNote(node)) continue;
-      const note = targets.get(chapter)?.get(footnoteAttribute(node, 'id') ?? '');
+      const note = targets.get(chapter)?.get(attribute(node, 'id') ?? '');
       if (!note) continue;
       for (const child of [...epubContentElements(node)]) {
         if (child.tagName !== 'a' || !(hasRole(child, 'backlink') || hasRole(child, 'noteref'))) continue;
-        const destination = noteLink(footnoteAttribute(child, 'href'), chapter, resolvePath);
+        const destination = noteLink(attribute(child, 'href'), chapter, resolvePath);
         if (!destination || !note.returnIds.get(destination.path)?.has(destination.fragment)) continue;
         const parent = child.parentNode;
         defaultTreeAdapter.detachNode(child);
@@ -205,13 +202,13 @@ export function restoreEPUBFootnotes(root: Tree.Element): void {
     if (epubNoteTarget(node)) {
       node.attrs = node.attrs.filter(attr => attr.name !== 'epub:type' || attr.value !== 'footnote');
       node.childNodes = node.childNodes.filter(child => {
-        if (!('tagName' in child) || child.tagName !== 'p' || footnoteAttribute(child, epubFootnoteReturns) !== 'true') return true;
+        if (!('tagName' in child) || child.tagName !== 'p' || attribute(child, epubFootnoteReturns) !== 'true') return true;
         // Drop only the generated paragraph, never prose or authored links.
         return !child.childNodes.every(item => 'value' in item && /^\s*[·]?\s*$/u.test(item.value)
-          || 'tagName' in item && item.tagName === 'a' && footnoteAttribute(item, 'role') === 'doc-backlink');
+          || 'tagName' in item && item.tagName === 'a' && attribute(item, 'role') === 'doc-backlink');
       });
     }
-    if (epubNoteReference(node) && footnoteAttribute(node, 'epub:type') === 'noteref') {
+    if (epubNoteReference(node) && attribute(node, 'epub:type') === 'noteref') {
       node.attrs = node.attrs.filter(attr => !['epub:type', 'href'].includes(attr.name));
     }
   }

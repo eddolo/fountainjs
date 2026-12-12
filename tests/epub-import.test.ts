@@ -172,6 +172,25 @@ describe('reflowable EPUB import', () => {
     expect(unsupported.chapters).toEqual([firstChapter, secondChapter]);
   });
 
+  it('imports publisher margins in cascade order across physical and logical declarations', () => {
+    const files = unzipSync(makeEPUB({ extraMarkup:
+      '<p class="verse" style="margin-left:1pt;margin-inline-start:16px">Verse</p>'
+      + '<div dir="rtl"><p class="verse" style="margin-inline-start:1pt;margin-right:9pt">Translated</p></div>'
+      + '<p style="margin:3pt 6pt 9pt 12pt;margin-block:6pt 8pt;margin-inline:5pt">Credit</p>' }));
+    files[firstChapter] = strToU8(strFromU8(files[firstChapter]!).replace('</head>',
+      '<style>.verse{margin:2pt 4pt 6pt;margin-inline-end:7pt!important;margin-block-start:8px}</style></head>'));
+    const { document } = importEPUB(zipSync(files, { level: 0 }), labSchema);
+    const layouts: unknown[] = [];
+    document.descendants(node => {
+      if (node.type.name === 'paragraph' && /^(Verse|Translated|Credit)$/.test(node.textContent)) layouts.push(node.attrs.layout);
+    });
+    expect(layouts).toMatchObject([
+      { spacingBefore: 6, spacingAfter: 6, indentStart: 12, indentEnd: 7 },
+      { spacingBefore: 6, spacingAfter: 6, indentStart: 9, indentEnd: 7 },
+      { spacingBefore: 6, spacingAfter: 8, indentStart: 5, indentEnd: 5 },
+    ]);
+  });
+
   it('projects scoped quote styles with the original cascade and without styling other passages', () => {
     const { document } = importEPUB(makeScopedStyleEPUB(), labSchema);
     const styles: unknown[] = [];
