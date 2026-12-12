@@ -1144,6 +1144,87 @@ for (const format of ['Word', 'EPUB']) test(`repairs omitted ${format} images in
   expect(files['EPUB/images/image-1.png']).toEqual(Uint8Array.from(image));
 });
 
+test('corrects missing publication details and an untitled chapter from preview before downloading', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('book-studio.html');
+  const title = page.getByLabel('Book title', { exact: true });
+  const author = page.getByLabel('Author', { exact: true });
+  const language = page.getByLabel('Language', { exact: true });
+  const section = page.getByLabel('Section title', { exact: true });
+  const publish = page.getByRole('button', { name: 'Export EPUB ↓', exact: true });
+  await title.fill('');
+  await language.fill('en_US');
+  await page.getByText('Book details', { exact: true }).click();
+  await section.fill(' ');
+  await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
+  await section.fill('Afterword');
+  await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+  for (const [field, message, value] of [
+    [title, /book title/, 'Coastal notes'], [author, /author/, 'Field team'],
+    [language, /valid publication language/, 'en'], [section, /table of contents/, 'First observations'],
+  ] as const) {
+    await publish.press('Enter');
+    await expect(field).toBeFocused();
+    await expect(field).toBeInViewport();
+    await expect(field).toHaveAccessibleDescription(message);
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+    await field.fill(value);
+    await expect(field).not.toHaveAttribute('aria-invalid', 'true');
+  }
+  const download = page.waitForEvent('download');
+  await publish.press('Enter');
+  const files = unzipSync(await readFile(await (await download).path()));
+  expect(strFromU8(files['EPUB/nav.xhtml']!)).toMatch(/First observations[\s\S]*Afterword/u);
+});
+
+test('corrects an imported heading used as a section title before Word export', async ({ page }) => {
+  await page.goto('book-studio.html');
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'field-book', title: 'Field book', author: 'Field team',
+    language: 'en', description: '', sections: [
+      { id: 'one', kind: 'chapter', title: 'Start', body: { type: 'doc', content: [{ type: 'paragraph' }] } },
+      { id: 'two', kind: 'chapter', title: '', titleFromHeading: true, body: { type: 'doc', content: [
+        { type: 'heading', attrs: { level: 2 } }, { type: 'paragraph', content: [{ type: 'text', text: 'Keep this paragraph.' }] },
+      ] } },
+    ],
+  };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'field.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const publish = page.getByRole('button', { name: 'Export Word document' });
+  await publish.press('Enter');
+  const editor = page.getByRole('textbox', { name: 'Manuscript text' });
+  await expect(editor).toBeFocused();
+  await expect(page.getByRole('alert')).toContainText('table of contents');
+  await page.keyboard.insertText('Tidal zone');
+  await expect(editor.getByRole('heading')).toHaveText('Tidal zone');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  const download = page.waitForEvent('download');
+  await publish.press('Enter');
+  const reopened = importDOCX(await readFile(await (await download).path()), bookStudioSchema);
+  expect(reopened.document.textContent).toContain('Tidal zoneKeep this paragraph.');
+});
+
+test('locates invalid original-layout EPUB metadata without trimming the author silently', async ({ page }) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'study.epub', makeEPUB({ layout: '<dc:creator>Field team</dc:creator>' }));
+  const author = page.getByLabel('Author', { exact: true });
+  await expect(author).toHaveValue('Field team');
+  await author.fill('Research team ');
+  const publish = page.getByRole('button', { name: 'Export EPUB with original layout' });
+  await publish.press('Enter');
+  await expect(author).toBeFocused();
+  await expect(author).toHaveAccessibleDescription(/trailing spaces/);
+  await expect(author).toHaveValue('Research team ');
+  await author.fill('Research team');
+  const download = page.waitForEvent('download');
+  await publish.press('Enter');
+  const files = unzipSync(await readFile(await (await download).path()));
+  expect(strFromU8(Object.entries(files).find(([path]) => path.endsWith('.opf'))![1])).toContain('Research team');
+});
+
 test('links EPUB export warnings to affected chapters and invalidates the download on edit', async ({ page }) => {
   const broken = { type: 'link', attrs: { href: '#absent' } };
   const book: Book = {

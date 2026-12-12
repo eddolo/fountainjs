@@ -4,7 +4,7 @@ import { parse, type DefaultTreeAdapterTypes as HTML } from 'parse5';
 import { HTMLExporter, isParagraphLayout, isSafeURL, type MarkJSON, type NodeJSON, type ParagraphLayout } from 'fountainjs-editor';
 import type { EPUBBookDetail } from './epub-package-metadata';
 import { readEPUB } from './import-manuscript';
-import { inReadingOrder, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
+import { PublicationFieldError, inReadingOrder, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
 
 const mime = 'application/epub+zip';
 const ignored = new Set(['script', 'style', 'template', 'svg', 'math', 'select', 'textarea', 'title']);
@@ -1497,7 +1497,10 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     const value = current.details[name];
     if (source.state.details[name] === value) continue;
     if (value !== value.trim() || name === 'title' && !value || name === 'language' && !isSectionLanguage(value)) {
-      throw Error('Use a nonempty title, a valid publication language, and book details without surrounding whitespace.');
+      const field = name === 'creator' ? 'author' : name;
+      throw new PublicationFieldError(field, value !== value.trim()
+        ? 'Remove leading or trailing spaces from the ' + field + ' before exporting the original layout.'
+        : name === 'title' ? 'Enter a book title before exporting.' : 'Enter a valid publication language, such as en or it.');
     }
     detailEdits.set(name, escapeText(value));
   }

@@ -14,6 +14,7 @@ import {
   hasEmptyStarter,
   inReadingOrder,
   newBook,
+  PublicationFieldError,
   recordImport,
   section,
   usesBodyHeading,
@@ -431,6 +432,14 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     return () => URL.revokeObjectURL(url);
   }, [book, mode]);
   const metadata = useRef<HTMLDetailsElement>(null);
+  const [problem, setProblem] = useState<PublicationFieldError>();
+  const problemId = useId();
+  const invalidField = (field: PublicationFieldError['field']) =>
+    problem?.field === field && (field !== 'section' || problem.sectionId === active.id)
+      ? { 'aria-invalid': true, 'aria-describedby': problemId } as const : {};
+  const fieldMessage = (field: PublicationFieldError['field']) => invalidField(field)['aria-invalid'] && (
+    <p className="publication-error" id={problemId} role="alert">{problem?.message}</p>
+  );
   const save = useCallback(
     (next: Book) => {
       dirty.current = true;
@@ -463,6 +472,12 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       if (prior.id !== next.id || prior.title !== next.title) updateTab(prior.id, next);
       current.current = next;
       setBook(next);
+      setProblem(error => {
+        if (!error) return;
+        if (error.field !== 'section') return prior[error.field] === next[error.field] ? error : undefined;
+        const section = next.sections.find(item => item.id === error.sectionId);
+        return section && !section.title.trim() ? error : undefined;
+      });
       setPrepared(null);
       save(next);
     },
@@ -472,6 +487,29 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const editor = mounted?.id === active.id ? mounted.editor : undefined;
   const composer = useRef<FountainEditorHandle>(null);
   const sheet = useRef<HTMLElement>(null);
+  const focusProblem = useRef(false);
+  useEffect(() => {
+    if (!problem || !focusProblem.current) return;
+    if (problem.field === 'section') {
+      if (active.id !== problem.sectionId || !editor || !sheet.current) return;
+      if (usesBodyHeading(active)) {
+        const view = composer.current?.view;
+        if (!view) return;
+        // Empty headings have no text leaf. A text position there would resolve
+        // to the following paragraph and redirect the author's correction.
+        if (!editor.state.doc.content[0].childCount) selectNode(editor, [0]);
+        else selectText(editor, [0, 0], 0);
+        view.focus();
+        view.scrollSelectionIntoView();
+      } else {
+        sheet.current.querySelector<HTMLInputElement>('.chapter-title')?.focus();
+      }
+    } else if (metadata.current) {
+      metadata.current.open = true;
+      metadata.current.querySelector<HTMLElement>('[aria-describedby="' + problemId + '"]')?.focus();
+    }
+    focusProblem.current = false;
+  }, [problem, problemId, active, editor]);
   const [reviewTarget, setReviewTarget] = useState<string>();
   useLayoutEffect(() => {
     if (!reviewTarget || active.id !== reviewTarget || !editor || !sheet.current) return;
@@ -695,6 +733,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     if (busy) return;
     const snapshot = current.current;
     setBusy(true);
+    setProblem(undefined);
     setNotice('');
     setPrepared(null);
     try {
@@ -712,8 +751,16 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
         setNotice(name + ' is ready in your downloads.');
       }
     } catch (e) {
-      setNotice(errorText(e));
-      if (metadata.current) metadata.current.open = true;
+      if (current.current !== snapshot) {
+        setNotice('The manuscript changed during export. Export the current draft again.');
+      } else if (e instanceof PublicationFieldError &&
+        (document.activeElement === trigger || (trigger.isConnected && document.activeElement === document.body))) {
+        if (e.sectionId) go(e.sectionId, true);
+        focusProblem.current = true;
+        setProblem(e);
+      } else {
+        setNotice(errorText(e));
+      }
     } finally {
       setBusy(false);
     }
@@ -914,10 +961,12 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                 <div className="section-kind" lang="en" dir="ltr">
                   {active.titlePage ? 'Title page' : active.kind === 'chapter' ? 'Chapter ' + (position + 1) : 'Front matter'}
                 </div>
+                {fieldMessage('section')}
                 {!usesBodyHeading(active) && (
                   <input
                     className="chapter-title"
                     aria-label="Section title"
+                    {...invalidField('section')}
                     value={active.title}
                     maxLength={512}
                     onChange={(e) =>
@@ -978,28 +1027,34 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             <summary>Book details</summary>
             <label>
               Book title
-              <input maxLength={512} value={book.title} onChange={(e) => field('title', e.target.value)} />
+              <input maxLength={512} {...invalidField('title')} value={book.title} onChange={(e) => field('title', e.target.value)} />
             </label>
+            {fieldMessage('title')}
             <label>
               Author
-              <input value={book.author} onChange={(e) => field('author', e.target.value)} />
+              <input {...invalidField('author')} value={book.author} onChange={(e) => field('author', e.target.value)} />
             </label>
+            {fieldMessage('author')}
             <label>
               Language
               <input
+                {...invalidField('language')}
                 value={book.language}
                 placeholder="en"
                 onChange={(e) => field('language', e.target.value)}
               />
             </label>
+            {fieldMessage('language')}
             <label>
               Description
               <textarea
                 rows={3}
+                {...invalidField('description')}
                 value={book.description}
                 onChange={(e) => field('description', e.target.value)}
               />
             </label>
+            {fieldMessage('description')}
             <BookCover image={book.coverImage} change={coverImage => change({ ...current.current, coverImage })} />
           </details>
           <section>

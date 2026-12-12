@@ -6,7 +6,7 @@ import { contentsHierarchyMessage } from '../../../../src/epub/contents-order';
 import { bookContents, type BookContentsEntry } from './book-contents';
 import { distinctPublicationFootnotes, isFootnoteDefinition } from './publication-footnotes';
 import { isRunningTemplate, publicationTemplates } from './page-numbering';
-import { bookExtensions, bookMarginMm, bookPrintSetup, inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
+import { PublicationFieldError, bookExtensions, bookMarginMm, bookPrintSetup, inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
 
 const textBlock = (type: string, text: string): NodeJSON => ({
   type,
@@ -196,15 +196,15 @@ function wordDocument(book: Book, outline: ReturnType<typeof parts>, authored: R
 }
 
 export function validatePublication(book: Book) {
-  if (!book.title.trim() || !book.author.trim())
-    throw Error('Enter a book title and author under Book details before exporting.');
+  if (!book.title.trim()) throw new PublicationFieldError('title', 'Enter a book title before exporting.');
+  if (!book.author.trim()) throw new PublicationFieldError('author', 'Enter an author before exporting.');
   try {
     if (!Intl.getCanonicalLocales(book.language).length) throw Error();
   } catch {
-    throw Error('Enter a valid publication language, such as en or it.');
+    throw new PublicationFieldError('language', 'Enter a valid publication language, such as en or it.');
   }
-  if (book.sections.some((s) => !s.title.trim()))
-    throw Error('Give every section a title for the table of contents.');
+  const untitled = inReadingOrder(book).find(section => !section.title.trim());
+  if (untitled) throw new PublicationFieldError('section', 'Enter a section title for the table of contents.', untitled.id);
 }
 const escape = (s: string) =>
   s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');

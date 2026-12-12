@@ -521,6 +521,8 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
   color: #844d42;
   margin-top: 6px;
 }
+.publication-error { color: #84361f; font: 600 14px/1.4 'Segoe UI', system-ui, sans-serif; margin: .5rem 0; }
+.inspector [aria-invalid="true"], .sheet .chapter-title[aria-invalid="true"] { outline: 2px solid #84361f; }
 .export-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .export-review h3 { font-size: 1rem; margin-bottom: 0; scroll-margin-top: 1rem; }
 .export-review h3:focus { outline: 2px solid var(--pine); outline-offset: 3px; }

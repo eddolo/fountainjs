@@ -5,6 +5,16 @@ import type { EPUBContents } from 'fountainjs-editor/epub';
 export const bookExtensions = [...StarterKit.extensions, HTMLAnchorExtension, PagesExtension];
 export const bookKit = composeExtensions(bookExtensions);
 export const schema = new Schema(bookKit.schema);
+export class PublicationFieldError extends Error {
+  constructor(
+    readonly field: 'title' | 'author' | 'language' | 'description' | 'section',
+    message: string,
+    readonly sectionId?: string,
+  ) {
+    super(message);
+  }
+}
+
 export interface BookSection {
   id: string;
   kind: 'front' | 'chapter';
