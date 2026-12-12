@@ -948,6 +948,24 @@ it('maps paired indents to physical edges only when direction is fixed', async (
   expect(tag('Single')).not.toContain('margin-inline-end');
 });
 
+it('lets an author release a publisher keep rule and keep a different passage intact', async () => {
+  const source = makeEPUB({ extraMarkup: '<h2 style="page-break-after:avoid">Evening song</h2><p>Verse one.</p>' });
+  const book = await project(source);
+  const find = (draft: typeof book, text: string) => draft.sections[0].body.content!.find(node => node.content?.[0]?.text === text)!;
+  const title = find(book, 'Evening song');
+  expect(title.attrs?.layout).toMatchObject({ keepWithNext: true });
+  title.attrs = { ...title.attrs, layout: { unit: 'pt', keepWithNext: false } };
+  const verse = find(book, 'Verse one.');
+  verse.attrs = { ...verse.attrs, layout: { unit: 'pt', keepLinesTogether: true } };
+  const bytes = await exportOriginalLayoutEPUB(book);
+  const html = strFromU8(unzipSync(bytes)[firstChapter]!);
+  expect(html).toContain('page-break-after:auto!important;break-after:auto!important');
+  expect(html).toContain('page-break-inside:avoid!important;break-inside:avoid!important');
+  const reopened = await project(bytes);
+  expect(find(reopened, 'Evening song').attrs?.layout).toMatchObject({ keepWithNext: false });
+  expect(find(reopened, 'Verse one.').attrs?.layout).toMatchObject({ keepLinesTogether: true });
+});
+
 it('replaces shared Studio margins when spacing and reading direction change together', async () => {
   const source = makeEPUB({ extraMarkup: '<p class="fjm0" style="line-height:1.15;margin-left:12pt;margin-right:18pt;margin-inline-start:18pt;margin-inline-end:12pt">Observation</p>' });
   const files = unzipSync(source);

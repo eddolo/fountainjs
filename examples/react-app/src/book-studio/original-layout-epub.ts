@@ -531,12 +531,18 @@ function paragraphSpacingStyles(previous: unknown, layout: unknown): string[] | 
   if (same(previous, layout)) return [];
   if (!isParagraphLayout(layout) || previous !== undefined && !isParagraphLayout(previous)) return;
   const split = (value: ParagraphLayout | undefined) => {
-    const { spacingBefore, spacingAfter, indentStart, indentEnd, firstLineIndent, hangingIndent, lineHeight, lineHeightUnit, lineHeightRule, ...untouched } = value ?? { unit: 'pt' };
-    return { spacingBefore, spacingAfter, indentStart, indentEnd, firstLineIndent, hangingIndent, line: [lineHeight, lineHeightUnit, lineHeightRule] as const, untouched };
+    const { spacingBefore, spacingAfter, indentStart, indentEnd, firstLineIndent, hangingIndent, lineHeight, lineHeightUnit, lineHeightRule, keepWithNext, keepLinesTogether, ...untouched } = value ?? { unit: 'pt' };
+    return { spacingBefore, spacingAfter, indentStart, indentEnd, firstLineIndent, hangingIndent, keepWithNext, keepLinesTogether, line: [lineHeight, lineHeightUnit, lineHeightRule] as const, untouched };
   };
   const old = split(previous), next = split(layout);
   if (!same(old.untouched, next.untouched)) return;
   const styles: string[] = [];
+  for (const [field, edge] of [['keepWithNext', 'after'], ['keepLinesTogether', 'inside']] as const) {
+    if (old[field] === next[field]) continue;
+    if (next[field] === undefined) return;
+    const rule = 'break-' + edge + ':' + (next[field] ? 'avoid' : 'auto') + '!important';
+    styles.push('page-' + rule, rule);
+  }
   for (const [field, property] of [['spacingBefore', 'padding-top'], ['spacingAfter', 'padding-bottom'],
     ['indentStart', 'margin-inline-start'], ['indentEnd', 'margin-inline-end']] as const) {
     if (old[field] === next[field]) continue;
@@ -898,7 +904,7 @@ function paragraphStylePatches(path: string, source: string, node: HTML.Element,
   }
   const carrier = attrs?.['data-fountain-paragraph-layout'];
   // Preserve logical margins when reopening, including in RTL sections.
-  if (!carrier && edit.layout && edit.style.includes('margin-inline-')) {
+  if (!carrier && edit.layout && /margin-inline-|break-(after|inside):/.test(edit.style)) {
     newAttributes += ' data-fountain-paragraph-layout="' + escapeText(JSON.stringify(edit.layout)).replaceAll('"', '&quot;') + '"';
   }
   if (newAttributes) patches.push({ path, from: tag.endOffset - 1, to: tag.endOffset - 1, insert: newAttributes });

@@ -123,6 +123,23 @@ describe('DOM page measurement adapter', () => {
     expect(Object.isFrozen(snapshot)).toBe(true);
   });
 
+  it('separates touching Firefox hard-break boxes without splitting inline runs on the same line', () => {
+    const model = schema();
+    const doc = model.node('doc', {}, [model.node('paragraph', {}, [model.text('Verse')])]);
+    const root = window.document.createElement('div');
+    root.innerHTML = '<p data-fountain-path="0">First<br>Second<br>Third</p>';
+    vi.spyOn(root.firstElementChild!, 'getBoundingClientRect').mockReturnValue(rectangle(0, 57));
+    const rects = [0, 18.99, 38].flatMap(top => [
+      { ...rectangle(top, 19), width: 0, right: 0 },
+      rectangle(top + 2, 15), rectangle(top + 2, 15),
+    ]);
+    vi.spyOn(window.document, 'createRange').mockReturnValue({
+      selectNodeContents() {}, getClientRects: () => rects, detach() {},
+    } as unknown as Range);
+    const flow = measureDOMPageFlow(root, doc);
+    expect(flow.items[0]?.fragments).toHaveLength(3);
+  });
+
   it('turns real footnote line boxes into legal continuation fragments', () => {
     const document = schema().nodeFromJSON({
       type: 'doc',

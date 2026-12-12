@@ -8,12 +8,19 @@ const labels = {
   spacingBefore: 'Space before (pt)', spacingAfter: 'Space after (pt)',
   indentStart: 'Start indent (pt)', indentEnd: 'End indent (pt)', firstLineIndent: 'First line (pt)', lineHeight: 'Line height',
 };
+const pageOptions = [
+  ['keepWithNext', 'Keep with next paragraph'],
+  ['keepLinesTogether', 'Keep lines together'],
+] as const;
+type PageOptions = Partial<Record<typeof pageOptions[number][0], boolean>>;
+
 type SelectionSnapshot = { doc: Node; selection: AnySelection };
 
 export function ParagraphSpacing({ editor, focusEditor }: { editor: Editor; focusEditor: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const label = useId(), instructions = useId();
-  const [draft, setDraft] = useState<SelectionSnapshot & { targets: ReturnType<typeof selectedParagraphs>; initial: SpacingFields }>();
+  const [draft, setDraft] = useState<SelectionSnapshot & { targets: ReturnType<typeof selectedParagraphs>; initial: SpacingFields; pagination: PageOptions }>();
+  const [pagination, setPagination] = useState<PageOptions>({});
   const applied = useRef<SelectionSnapshot | undefined>(undefined);
   const [values, setValues] = useState<SpacingFields>({ spacingBefore: '', spacingAfter: '', indentStart: '', indentEnd: '', firstLineIndent: '', lineHeight: '' });
   const [error, setError] = useState('');
@@ -29,10 +36,16 @@ export function ParagraphSpacing({ editor, focusEditor }: { editor: Editor; focu
       spacingBefore: shared('spacingBefore'), spacingAfter: shared('spacingAfter'),
       indentStart: shared('indentStart'), indentEnd: shared('indentEnd'), firstLineIndent: shared('firstLineIndent'), lineHeight: shared('lineHeight'),
     };
+    const pagination: PageOptions = {};
+    for (const [key] of pageOptions) {
+      const settings = targets.map(({ layout, node }) => layout?.[key] ?? (key === 'keepWithNext' && node.type.name === 'heading'));
+      if (settings.every(value => value === settings[0])) pagination[key] = settings[0];
+    }
+    setPagination(pagination);
     setValues(initial);
     setError('');
     applied.current = undefined;
-    setDraft({ doc: state.doc, selection: state.selection, targets, initial });
+    setDraft({ doc: state.doc, selection: state.selection, targets, initial, pagination });
   };
 
   useLayoutEffect(() => {
@@ -47,7 +60,10 @@ export function ParagraphSpacing({ editor, focusEditor }: { editor: Editor; focu
       return;
     }
     try {
-      const changes = spacingChange(values, draft.initial);
+      const changes = { ...spacingChange(values, draft.initial) };
+      for (const [key] of pageOptions) {
+        if (pagination[key] !== draft.pagination[key]) changes[key] = pagination[key];
+      }
       if (Object.keys(changes).length) {
         const transaction = state.createTransaction().setSelection(draft.selection);
         for (const { path, node, layout } of draft.targets) {
@@ -93,6 +109,15 @@ export function ParagraphSpacing({ editor, focusEditor }: { editor: Editor; focu
               onChange={event => setValues({ ...values, [field]: event.target.value })} />
           </label>)}
         </div>
+        <fieldset className="paragraph-pagination">
+          <legend>Page breaks</legend>
+          {pageOptions.map(([key, title]) => <label key={key}>
+            <input type="checkbox" checked={pagination[key] ?? false}
+              ref={input => { if (input) input.indeterminate = pagination[key] === undefined; }}
+              onChange={event => setPagination({ ...pagination, [key]: event.target.checked })} />
+            {title}
+          </label>)}
+        </fieldset>
         {error && <p role="alert">{error}</p>}
         <div className="paragraph-spacing-actions">
           <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>

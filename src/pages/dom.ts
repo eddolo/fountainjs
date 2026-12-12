@@ -355,7 +355,10 @@ function lineBands(rects: readonly RectLike[]): readonly RectLike[] {
   const sorted = [...rects].sort((left, right) => left.top - right.top || left.left - right.left);
   const bands: Array<{ top: number; bottom: number; left: number; right: number }> = [];
   sorted.forEach((rect) => {
-    const match = bands.find((band) => rect.top < band.bottom + 1 && rect.bottom > band.top - 1);
+    // Firefox gives each <br> the full line box. Touching edges (including
+    // subpixel rounding) must not join successive lines into a single band.
+    // Sorted tops mean only the earlier band's lower edge can separate us.
+    const match = bands.find(band => band.bottom - rect.top > Math.min(0.5, rect.height / 2));
     if (match) {
       match.top = Math.min(match.top, rect.top);
       match.bottom = Math.max(match.bottom, rect.bottom);

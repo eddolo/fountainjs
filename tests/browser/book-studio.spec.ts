@@ -2537,6 +2537,83 @@ test('imports publisher spacing and indents as editable values matching the sour
   await dialog.screenshot({ path: info.outputPath('publisher-margins.png') });
 });
 
+test('keeps a caption and its verse on the same A5 page with one undo', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1600, height: 960 });
+  await page.goto('book-studio.html');
+  const line = { unit: 'pt', lineHeight: 18, lineHeightUnit: 'pt', lineHeightRule: 'exact', spacingBefore: 0, spacingAfter: 0 };
+  const draft: Book = {
+    format: 'fountain-book', version: 1, id: 'verse', title: 'River songs', author: 'Field team',
+    language: 'en', description: '', printSize: 'a5',
+    sections: [{ id: 'evening', kind: 'chapter', title: 'Evening', body: { type: 'doc', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'Evening songs' }] },
+      { type: 'page_break' },
+      { type: 'paragraph', attrs: { layout: { ...line, spacingAfter: 350 } }, content: [{ type: 'text', text: 'Notes from the ferry.' }] },
+      { type: 'paragraph', attrs: { layout: line }, content: [{ type: 'text', text: 'Song of the river' }] },
+      { type: 'paragraph', attrs: { layout: line }, content: ['The water turns', 'Beyond the bend', 'Where evening falls',
+        'On silver reeds', 'The ferry sways', 'A bell rings twice', 'And far away', 'A lantern glows', 'Across the bay.'].flatMap((text, index) =>
+        [...(index ? [{ type: 'hard_break' }] : []), { type: 'text', text }]) },
+    ] } }],
+  };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'songs.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(draft)),
+  });
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const caption = writer.locator('p').filter({ hasText: 'Song of the river' });
+  await expect(caption).toBeVisible();
+  await page.getByRole('button', { name: 'Show pages', exact: true }).click();
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const sheets = frame.locator('[data-fountain-page]');
+  const start = sheets.filter({ hasText: 'Notes from the ferry.' });
+  const end = frame.locator('[data-fountain-page="5"]');
+  await expect(end).toContainText('Across the bay.');
+  await expect(start).toContainText('Song of the river');
+  await expect(start).toContainText('The water turns');
+  await expect(end).not.toContainText('Song of the river');
+  await caption.evaluate(p => {
+    p.closest<HTMLElement>('[contenteditable]')!.focus();
+    const verse = p.nextElementSibling!;
+    getSelection()!.setBaseAndExtent(p, 0, verse, verse.childNodes.length);
+  });
+  const settings = page.getByRole('button', { name: 'Paragraph spacing and indents', exact: true });
+  await settings.click();
+  const dialog = page.getByRole('dialog', { name: 'Paragraph spacing and indents' });
+  await expect(dialog).toContainText('2 paragraphs selected');
+  await dialog.getByLabel('Keep with next paragraph').check();
+  await dialog.getByLabel('Keep lines together').check();
+  await dialog.screenshot({ path: info.outputPath('keep-settings.png') });
+  await dialog.getByRole('button', { name: 'Apply spacing' }).click();
+  await expect(end).toContainText('Song of the river');
+  await expect(end).toContainText('The water turns');
+  await expect(start).not.toContainText('Song of the river');
+  await end.screenshot({ path: info.outputPath('kept-verse.png') });
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(start).toContainText('Song of the river');
+  await expect(start).toContainText('The water turns');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(end).toContainText('Song of the river');
+  await caption.click();
+  await settings.click();
+  await dialog.getByLabel('Keep lines together').uncheck();
+  await dialog.getByRole('button', { name: 'Apply spacing' }).click();
+  await caption.evaluate(p => {
+    p.closest<HTMLElement>('[contenteditable]')!.focus();
+    const verse = p.nextElementSibling!;
+    getSelection()!.setBaseAndExtent(verse, verse.childNodes.length, p, 0);
+  });
+  await settings.click();
+  await expect(dialog.getByLabel('Keep lines together')).toBeChecked({ indeterminate: true });
+  await expect(dialog.getByLabel('Keep with next paragraph')).toBeChecked();
+  await dialog.getByLabel('Space before (pt)').fill('2');
+  await dialog.getByRole('button', { name: 'Apply spacing' }).click();
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export Word document', exact: true }).click();
+  await page.getByRole('button', { name: 'Download with these changes' }).click();
+  const word = importDOCX(await readFile(await (await pending).path()), bookStudioSchema).document;
+  const saved = (text: string) => word.content.find(block => block.textContent.startsWith(text))?.attrs.layout;
+  expect(saved('Song of the river')).toMatchObject({ spacingBefore: 2, keepWithNext: true, keepLinesTogether: false });
+  expect(saved('The water turns')).toMatchObject({ spacingBefore: 2, keepWithNext: true, keepLinesTogether: true });
+});
+
 test('preserves margins in a compact single-chapter EPUB without logical CSS', async ({ page, context }, info) => {
   const book: Book = {
     format: 'fountain-book', version: 1, id: 'logbook', title: 'River log', author: 'Field team',
