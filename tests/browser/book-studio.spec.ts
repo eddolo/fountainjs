@@ -2345,6 +2345,14 @@ test('keeps imported page breaks editable and exports an authored break in the E
   expect(await previewBreaks.first().evaluate(marker => getComputedStyle(marker, '::after').content)).toBe('"Page break"');
   await previewBreaks.first().scrollIntoViewIfNeeded();
   await page.locator('iframe[title="Manuscript reading preview"]').screenshot({ path: info.outputPath('stylesheet-page-break.png') });
+  const originalDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const originalOutput = info.outputPath('original-page-breaks.epub');
+  await (await originalDownload).saveAs(originalOutput);
+  const originalChapter = strFromU8(unzipSync(await readFile(originalOutput))[firstChapter]);
+  expect(originalChapter).toContain('<hr class="page-marker"/>');
+  expect(originalChapter).toMatch(/After the boundary\.<\/p><hr data-fountain-page-break="true"[^>]+break-after:page"\/><p>Final passage\./u);
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export EPUB ↓' }).click();
   const output = info.outputPath('page-breaks.epub');
@@ -2356,6 +2364,12 @@ test('keeps imported page breaks editable and exports an authored break in the E
   await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button')).toHaveCount(3);
   await page.getByRole('button', { name: 'Write', exact: true }).click();
   await expect(breaks).toHaveCount(2);
+  await picker.setInputFiles(originalOutput);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button')).toHaveCount(4);
+  await expect(breaks).toHaveCount(2);
+  await expect(breaks.last().locator('+ p')).toHaveText('Final passage.');
+  await breaks.last().scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('reopened-original-breaks.png') });
 });
 
 test('publish and reopen a long book with every chapter and contents link in order', async ({ page }, info) => {

@@ -631,6 +631,45 @@ it('refuses to nest an external link in an unresolved source anchor', async () =
   await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('overlaps an existing source anchor');
 });
 
+it('inserts a page break before an anchored introduction without rewriting the publisher layout', async () => {
+  const heading = '<h2 id="intro">Introduction</h2>';
+  const source = makeEPUB({ extraMarkup: '<p class="quote">An epigraph.</p><!--publisher-->' + heading });
+  const book = await project(source);
+  const blocks = [...book.sections[0].body.content!];
+  const at = blocks.findIndex(node => node.content?.some(child => child.text === 'Introduction'));
+  expect(at).toBeGreaterThan(0);
+  blocks.splice(at, 0, { type: 'page_break' });
+  book.sections[0].body.content = blocks;
+  const initial = unzipSync(source), output = unzipSync(await exportOriginalLayoutEPUB(book));
+  const marker = '<hr data-fountain-page-break="true" aria-hidden="true" style="display:block;border:0;height:0;margin:0;page-break-after:always;break-after:page"/>';
+  expect(strFromU8(output[firstChapter])).toBe(strFromU8(initial[firstChapter]).replace(heading, marker + heading));
+  for (const path of Object.keys(initial)) if (path !== firstChapter) expect(output[path], path).toEqual(initial[path]);
+});
+
+it('keeps the page break when both surrounding paragraphs are revised', async () => {
+  const source = makeEPUB({ extraMarkup: '<p>Last quote.</p><p class="opening">First sentence.</p>' });
+  const book = await project(source);
+  const blocks = [...book.sections[0].body.content!];
+  const at = blocks.findIndex(node => node.content?.[0]?.text === 'First sentence.');
+  blocks[at - 1].content![0].text = 'Closing quote.';
+  blocks[at].content![0].text = 'New opening.';
+  blocks.splice(at, 0, { type: 'page_break' });
+  book.sections[0].body.content = blocks;
+  const output = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(output[firstChapter])).toMatch(/Closing quote\.<\/p><hr data-fountain-page-break="true"[^>]+\/><p class="opening">New opening\./u);
+});
+
+it('refuses to guess which repeated boundary should receive a page break', async () => {
+  const source = makeEPUB({ extraMarkup: '<p>Before.</p><p>After.</p>'.repeat(2) });
+  const book = await project(source);
+  const blocks = [...book.sections[0].body.content!];
+  const at = blocks.findIndex(node => node.content?.[0]?.text === 'After.');
+  blocks.splice(at, 0, { type: 'page_break' });
+  book.sections[0].body.content = blocks;
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('could not be placed uniquely');
+  expect(blocks[at].type).toBe('page_break');
+});
+
 it('inserts styled paragraphs between matching source passages while preserving the surrounding XHTML', async () => {
   const original = '<p class="begin">The opening line.</p>\r\n    <!-- preserve this -->\r\n    <p id="other">A second line &amp; more.</p>';
   const source = makeEPUB({ extraMarkup: original });

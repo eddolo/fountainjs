@@ -568,11 +568,14 @@ function paragraphStyle(before: NodeJSON, after: NodeJSON, neighbors: { previous
 function paragraphAddition(nodes: NodeJSON[], previous: NodeJSON | undefined, next: NodeJSON | undefined) {
   const left = modelParagraphKey(previous), right = modelParagraphKey(next);
   if ((!left && !right) || (previous && !left) || (next && !right)) return;
-  if (nodes.some(node => node.type !== 'paragraph'
-    || node.content?.some(child => child.type !== 'text' && child.type !== 'hard_break'))) return;
+  if (nodes.some(node => node.type !== 'page_break' && (node.type !== 'paragraph'
+    || node.content?.some(child => child.type !== 'text' && child.type !== 'hard_break')))) return;
   // Use the same formatting as a normal export, and keep the fragment XML-compatible.
   const markup = HTMLExporter.export(schema.nodeFromJSON({ type: 'doc', content: nodes }), { document: false })
     .trim().replaceAll('<br>', '<br/>')
+    // Only page breaks can emit an hr in the allowed blocks above. Match
+    // the EPUB exporter's invisible rule and support older reading engines.
+    .replace(/<hr\b[^>]*>/gu, '<hr data-fountain-page-break="true" aria-hidden="true" style="display:block;border:0;height:0;margin:0;page-break-after:always;break-after:page"/>')
     .replace(/<(\/?)(u|s)>/gu, (_, slash: string, tag: 'u' | 's') => inlineTag(tag, Boolean(slash)));
   if (invalidXMLText.test(markup)) throw Error('An added paragraph cannot be written to the original XHTML.');
   return { previous: left, next: right, markup };
@@ -677,7 +680,7 @@ function collectSection(
   const old = before.content ?? [], updated = after.content ?? [];
   let remaining = updated.length - old.length;
   if (remaining <= 0) return collect(before, after, edits, styles, removals, boundaries);
-  if (remaining > 64) throw Error('There are too many added paragraphs for one original-layout export.');
+  if (remaining > 64) throw Error('There are too many added paragraphs or page breaks for one original-layout export.');
   const { content: _before, ...oldProps } = before;
   const { content: _after, ...newProps } = after;
   if (!same(oldProps, newProps)) return false;
@@ -696,7 +699,15 @@ function collectSection(
         const match = cursor + offset + 1;
         if (!add(cursor, match, old[index - 1], original)) return false;
         cursor = match;
-      } else if (!updated[cursor] || !collect(original, updated[cursor], edits, styles, removals, boundaries, old[index - 1], old[index + 1])) return false;
+      } else {
+        // The next paragraph may have been edited too. A new break cannot
+        // stand for a paragraph, so anchor it before comparing the revision.
+        if (remaining && updated[cursor]?.type === 'page_break' && modelParagraphKey(original)) {
+          if (!add(cursor, cursor + 1, old[index - 1], original)) return false;
+          cursor++;
+        }
+        if (!updated[cursor] || !collect(original, updated[cursor], edits, styles, removals, boundaries, old[index - 1], old[index + 1])) return false;
+      }
     }
     cursor++;
   }
@@ -1773,7 +1784,7 @@ function findPatches(
     spanLinks.push({ path, from, to, insert: wrapInlineFormats(source.slice(from, to), [link], targetAllowed) });
     return [];
   });
-  if (added.some(matches => matches.length !== 1)) throw Error('An added paragraph could not be placed uniquely in the original XHTML.');
+  if (added.some(matches => matches.length !== 1)) throw Error('An added paragraph or page break could not be placed uniquely in the original XHTML. Use Export EPUB instead.');
   if (blanks.some(matches => matches.length !== 1 || !matches[0])) throw Error('A blank paragraph could not be removed uniquely from the original XHTML.');
   if (removed.some(matches => matches.length !== 1 || !matches[0])) {
     throw Error('A deleted paragraph could not be removed safely from the original XHTML. It may repeat or contain a bookmark, internal link, comment, or specialized markup.');
@@ -1943,7 +1954,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
       for (const captureChanges of collectChanges) captureChanges();
       if (plan.edits.size || Object.values(local).some(items => items.length)) byPath.set(path, local);
       return true;
-    })) throw Error('Original-layout export supports text corrections, bold, italic, underline, strikethrough, subscript, superscript, external web and email links, paragraph additions, removals, splits and joins at uniquely matched locations, paragraph alignment and spacing, and book details. Use Export EPUB for other changes.');
+    })) throw Error('Original-layout export supports text corrections, bold, italic, underline, strikethrough, subscript, superscript, external web and email links, inserted page breaks, paragraph additions, removals, splits and joins at uniquely matched locations, paragraph alignment and spacing, and book details. Use Export EPUB for other changes.');
 
   const archive = unpackOriginalEPUB(bytes);
   if (archive['META-INF/signatures.xml']) throw Error('Editing this EPUB would invalidate its package signature.');
