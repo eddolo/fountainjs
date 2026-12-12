@@ -55,7 +55,7 @@ export function SectionLanguage({ section, bookLanguage, original, apply }: {
             <option value="rtl">Right to left</option>
           </select>
         </label>
-        {original && <p className="paper-settings-note">Use Export EPUB for changes to section language or direction. Original-layout export requires the original settings.</p>}
+        {original && <p className="paper-settings-note">For original-layout export, sections that share one XHTML file must use the same settings.</p>}
         {error && <p role="alert">{error}</p>}
         <div className="paragraph-spacing-actions">
           <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>

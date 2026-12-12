@@ -32,7 +32,7 @@ function metadataSpans(source: string) {
   return { metadata, fields, version };
 }
 
-export function epubPackageAllowsLinkTarget(source: string): boolean {
+export function isEPUB3Package(source: string): boolean {
   return /^3(?:\.|$)/u.test(metadataSpans(source).version);
 }
 

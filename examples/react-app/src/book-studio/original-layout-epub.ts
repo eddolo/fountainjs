@@ -4,7 +4,7 @@ import { parse, type DefaultTreeAdapterTypes as HTML } from 'parse5';
 import { HTMLExporter, isParagraphLayout, isSafeURL, type MarkJSON, type NodeJSON, type ParagraphLayout } from 'fountainjs-editor';
 import type { EPUBBookDetail } from './epub-package-metadata';
 import { readEPUB } from './import-manuscript';
-import { inReadingOrder, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
+import { inReadingOrder, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
 
 const mime = 'application/epub+zip';
 const ignored = new Set(['script', 'style', 'template', 'svg', 'math', 'select', 'textarea', 'title']);
@@ -1438,6 +1438,44 @@ export function unpackOriginalEPUB(bytes: Uint8Array) {
   } });
 }
 
+type SectionSettings = { language?: string; direction?: string };
+
+// Edit only the effective XHTML declarations. Leave inner language switches,
+// whitespace, namespace prefixes and unrelated attributes in the source.
+function applySectionSettings(source: string, edits: SectionSettings, modern: boolean) {
+  const doc = parse(source, { sourceCodeLocationInfo: true, scriptingEnabled: false });
+  const root = doc.childNodes.find((node): node is HTML.Element => 'tagName' in node && node.tagName === 'html');
+  const body = root?.childNodes.find((node): node is HTML.Element => 'tagName' in node && node.tagName === 'body');
+  const htmlTag = root?.sourceCodeLocation;
+  const bodyTag = body?.sourceCodeLocation;
+  if (!htmlTag?.startTag || !bodyTag?.startTag) throw Error('Missing XHTML section tags. Use Export EPUB for this section.');
+  const patches: Omit<Patch, 'path'>[] = [];
+  for (const tag of [htmlTag, bodyTag]) {
+    let append = '';
+    const update = (names: string[], value: string, defaults: string[]) => {
+      const declared = names.filter(name => tag.attrs?.[name]);
+      const owner = names.some(name => bodyTag?.attrs?.[name]) ? bodyTag : htmlTag;
+      if (value && owner !== tag) return;
+      for (const name of declared) {
+        const attr = tag.attrs![name];
+        const raw = source.slice(attr.startOffset, attr.endOffset);
+        const parts = /^([^=]+=\s*)(["'])([\s\S]*)\2$/u.exec(raw);
+        if (!parts || !raw.startsWith(name)) throw Error('Unsupported XHTML attribute. Use Export EPUB for this section.');
+        patches.push({ from: attr.startOffset, to: attr.endOffset,
+          insert: value ? parts[1] + parts[2] + escapeAttribute(value) + parts[2] : '' });
+      }
+      if (value && !declared.length) for (const name of defaults) append += ` ${name}="${escapeAttribute(value)}"`;
+    };
+    if (edits.language !== undefined) update(['lang', 'xml:lang'], edits.language, modern ? ['lang', 'xml:lang'] : ['xml:lang']);
+    if (edits.direction !== undefined) update(['dir'], edits.direction, ['dir']);
+    if (append) patches.push({ from: tag.startTag!.endOffset - 1, to: tag.startTag!.endOffset - 1, insert: append });
+  }
+  for (const patch of patches.sort((a, b) => b.from - a.from)) {
+    source = source.slice(0, patch.from) + patch.insert + source.slice(patch.to);
+  }
+  return source;
+}
+
 /** Patch and reopen the original EPUB before offering it as an edited edition. */
 export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = false) {
   const original = book.originalEPUB;
@@ -1445,8 +1483,8 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   const read = async (bytes: Uint8Array<ArrayBuffer>, sourceLinks?: readonly ExternalLink[]) => {
     const copy = newBook();
     copy.title = original.name.replace(/\.epub$/i, '');
-    const { chapters, packagePath } = await readEPUB(new File([bytes], original.name, { type: mime }), copy, false);
-    return { state: snapshot(copy, sourceLinks), chapters, packagePath };
+    const { chapters, packagePath, sectionPaths } = await readEPUB(new File([bytes], original.name, { type: mime }), copy, false);
+    return { state: snapshot(copy, sourceLinks), chapters, packagePath, sectionPaths };
   };
   const bytes = originalEPUBBytes(original);
   const source = await read(bytes);
@@ -1469,10 +1507,26 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   const removals: ParagraphRemoval[] = [];
   const styles: ParagraphStyleEdit[] = [];
   const boundaries: ParagraphBoundary[] = [];
+  const sectionChanges = new Map<string, SectionSettings>();
+  const desired = new Map<string, SectionSettings>();
   if (!same(source.state.settings, current.settings) || source.state.sections.length !== current.sections.length
-    || !source.state.sections.every(({ body, ...section }, index) => {
-      const { body: updated, ...props } = current.sections[index];
+    || !source.state.sections.every(({ body, language, direction, ...section }, index) => {
+      const { body: updated, language: nextLanguage, direction: nextDirection, ...props } = current.sections[index];
       if (!same(section, props)) return false;
+      const path = source.sectionPaths[index];
+      const shared = desired.get(path);
+      if (shared && (shared.language !== nextLanguage || shared.direction !== nextDirection)) {
+        throw Error('These sections share one XHTML file. Use matching language and direction settings or choose Export EPUB.');
+      }
+      desired.set(path, { language: nextLanguage, direction: nextDirection });
+      if (language !== nextLanguage || direction !== nextDirection) {
+        if (!path || (nextLanguage !== undefined && !isSectionLanguage(nextLanguage))
+          || (nextDirection !== undefined && !isSectionDirection(nextDirection))) return false;
+        sectionChanges.set(path, {
+          language: language === nextLanguage ? undefined : nextLanguage ?? '',
+          direction: direction === nextDirection ? undefined : nextDirection ?? '',
+        });
+      }
       const withoutBlanks = planBlankRemovals(body, updated, blankRemovals);
       return collectSection(withoutBlanks, updated, edits, additions, styles, removals, boundaries);
     })) throw Error('Original-layout export supports text corrections, bold, italic, underline, strikethrough, subscript, superscript, external web and email links, paragraph additions, removals, splits and joins at uniquely matched locations, paragraph alignment and spacing, and book details. Use Export EPUB for other changes.');
@@ -1485,10 +1539,12 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     return formats.some(format => format.link || format.add.some(addition => typeof addition !== 'string'));
   }) || additions.some(addition => addition.markup.includes('<a '));
   let targetAllowed = true;
-  if (detailEdits.size || writesLinks) {
-    const { replaceEPUBBookDetails, epubPackageAllowsLinkTarget } = await import('./epub-package-metadata');
+  let modern = false;
+  if (detailEdits.size || writesLinks || sectionChanges.size) {
+    const { replaceEPUBBookDetails, isEPUB3Package } = await import('./epub-package-metadata');
     const opf = decoder.decode(archive[source.packagePath]);
-    if (writesLinks) targetAllowed = epubPackageAllowsLinkTarget(opf);
+    if (writesLinks || sectionChanges.size) modern = isEPUB3Package(opf);
+    if (writesLinks) targetAllowed = modern;
     if (detailEdits.size) archive[source.packagePath] = strToU8(replaceEPUBBookDetails(opf, detailEdits));
     if (!targetAllowed) {
       for (const addition of additions) addition.markup = addition.markup.replace(/<a [^>]*>/gu, opening => {
@@ -1512,6 +1568,10 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   }
   for (const [path, xhtml] of chapters) {
     if (xhtml !== decoder.decode(archive[path])) archive[path] = strToU8(xhtml);
+  }
+  for (const [path, settings] of sectionChanges) {
+    if (!modern && settings.direction === 'auto') throw Error('Choose a fixed direction for EPUB 2 or use Export EPUB.');
+    archive[path] = strToU8(applySectionSettings(decoder.decode(archive[path]), settings, modern));
   }
   const { mimetype, ...entries } = archive;
   const rebuilt = Uint8Array.from(zipSync({ mimetype: [mimetype, { level: 0 }], ...entries }, { level: 6 }));

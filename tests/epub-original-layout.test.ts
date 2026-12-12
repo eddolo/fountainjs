@@ -4,7 +4,7 @@ import { strFromU8, strToU8, zipSync, unzipSync } from 'fflate';
 import { readEPUB } from '../examples/react-app/src/book-studio/import-manuscript';
 import { exportOriginalLayoutEPUB } from '../examples/react-app/src/book-studio/original-layout-epub';
 import { newBook } from '../examples/react-app/src/book-studio/project';
-import { firstChapter, makeEPUB, makeLegacyEPUB } from './fixtures/epub-fixture';
+import { firstChapter, secondChapter, makeEPUB, makeLegacyEPUB } from './fixtures/epub-fixture';
 
 const line = 'Check the reading.';
 const edited = 'Check the latest reading.';
@@ -17,6 +17,64 @@ async function project(bytes: Uint8Array) {
   book.originalEPUB = { name: file.name, base64: Buffer.from(bytes).toString('base64') };
   return book;
 }
+
+it('corrects XHTML body language and direction without rewriting unrelated markup or archive parts', async () => {
+  const { mimetype, ...files } = unzipSync(makeEPUB());
+  const xhtml = strFromU8(files[secondChapter]!).replace('<body>', `<body class="main" xml:lang='de' dir = "ltr"><p lang="fr" dir="ltr">Bonjour</p>`);
+  files[secondChapter] = strToU8(xhtml);
+  const book = await project(zipSync({ mimetype: [mimetype!, { level: 0 }], ...files }));
+  expect(book.sections[1].language).toBe('de');
+  book.sections[1].language = 'ar';
+  book.sections[1].direction = 'rtl';
+  const output = unzipSync(await exportOriginalLayoutEPUB(book));
+  for (const [path, data] of Object.entries(files)) {
+    if (path !== secondChapter) expect(output[path]).toEqual(data);
+  }
+  expect(strFromU8(output[secondChapter]!)).toBe(xhtml.replace("xml:lang='de'", "xml:lang='ar'").replace('dir = "ltr"', 'dir = "rtl"'));
+});
+
+it('adds and clears section defaults and retains a text correction in the same XHTML file', async () => {
+  const { mimetype, ...files } = unzipSync(makeEPUB({ extraMarkup: '<p>' + line + '</p>' }));
+  const xhtml = strFromU8(files[firstChapter]!).replace(' lang="en" xml:lang="en"', '');
+  files[firstChapter] = strToU8(xhtml);
+  const book = await project(zipSync({ mimetype: [mimetype!, { level: 0 }], ...files }));
+  book.sections[0].language = 'ar';
+  book.sections[0].direction = 'rtl';
+  book.sections[0].body = JSON.parse(JSON.stringify(book.sections[0].body).replace(line, edited));
+  const bytes = await exportOriginalLayoutEPUB(book);
+  expect(strFromU8(unzipSync(bytes)[firstChapter]!)).toContain('lang="ar" xml:lang="ar" dir="rtl"');
+  const reopened = await project(bytes);
+  delete reopened.sections[0].language;
+  delete reopened.sections[0].direction;
+  const cleared = strFromU8(unzipSync(await exportOriginalLayoutEPUB(reopened))[firstChapter]!);
+  expect(cleared).not.toMatch(/(?:lang|dir)="/u);
+  expect(cleared).toContain(edited);
+});
+
+it('declines automatic direction on a legacy spine and supports fixed direction', async () => {
+  const book = await project(makeLegacyEPUB());
+  book.sections[1].direction = 'auto';
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('fixed direction for EPUB 2');
+  book.sections[1].direction = 'rtl';
+  expect(strFromU8(unzipSync(await exportOriginalLayoutEPUB(book))[secondChapter]!)).toContain('dir="rtl"');
+});
+
+it('requires consistent settings across sections that share one reading file', async () => {
+  const { mimetype, ...files } = unzipSync(makeEPUB());
+  files[packagePath] = strToU8(strFromU8(files[packagePath]!).replace('<itemref idref="method"/>', ''));
+  files[firstChapter] = strToU8(strFromU8(files[firstChapter]!).replace(/<body>[\s\S]*<\/body>/u, `<body>
+    <p style="text-align:center">Creek discharge</p>
+    <p style="text-align:center"><img src="../Images/discharge%20chart.png" alt="Cover" width="320" height="480"/></p>
+    <hr style="display:none;page-break-before:always;"/>
+    <h2>North</h2><p>High water</p><h2>South</h2><p>Low water</p></body>`));
+  const book = await project(zipSync({ mimetype: [mimetype!, { level: 0 }], ...files }));
+  expect(book.sections).toHaveLength(3);
+  book.sections[1].direction = 'rtl';
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('share one XHTML file');
+  for (const section of book.sections) section.direction = 'rtl';
+  const output = await project(await exportOriginalLayoutEPUB(book));
+  expect(output.sections.map(section => section.direction)).toEqual(['rtl', 'rtl', 'rtl']);
+});
 
 it('preserves a signed archive exactly when unedited and declines to invalidate its signature', async () => {
   const { mimetype, ...files } = unzipSync(makeEPUB({ extraMarkup: '<p>' + line + '</p>' }));

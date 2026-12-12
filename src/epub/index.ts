@@ -143,7 +143,7 @@ function chapterMetadata(body: DefaultTreeAdapterTypes.Element | undefined) {
   const title = titleElement && 'tagName' in titleElement
     ? titleElement.childNodes.map(node => 'value' in node ? node.value : '').join('').replace(/[\s\u0000-\u001f\u007f]+/gu, ' ').trim().slice(0, 512)
     : '';
-  const rawLanguage = mathAttribute(body!, 'lang') || mathAttribute(root, 'lang') || mathAttribute(root, 'xml:lang') || '';
+  const rawLanguage = mathAttribute(body!, 'lang') || mathAttribute(body!, 'xml:lang') || mathAttribute(root, 'lang') || mathAttribute(root, 'xml:lang') || '';
   const language = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/u.test(rawLanguage) && rawLanguage.length <= 64 ? rawLanguage : '';
   const dir = (mathAttribute(body!, 'dir') || mathAttribute(root, 'dir') || '').toLowerCase();
   return { title, language, direction: ['ltr', 'rtl', 'auto'].includes(dir) ? dir : '' };

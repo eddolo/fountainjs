@@ -1,5 +1,5 @@
 import { composeExtensions, MarkdownImporter, Schema, type Node, type NodeJSON } from 'fountainjs-editor';
-import { bookExtensions, isBookCover, isSectionDirection, isSectionLanguage, isWordPaperSettings, maxEPUBBytes, newBook, recordImport, retainOriginalEPUB, schema, section, type Book } from './project';
+import { bookExtensions, isBookCover, isSectionDirection, isSectionLanguage, isWordPaperSettings, inReadingOrder, maxEPUBBytes, newBook, recordImport, retainOriginalEPUB, schema, section, type Book } from './project';
 import { openProjectFile } from './project-file';
 import { readChapter } from './WordChapterImport';
 import { addReadingLandmarks } from './publication';
@@ -122,11 +122,14 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
     : undefined;
   const { start, mainText } = front ?? { start: 0, mainText: 0 };
   if (!front || front.authored) book.contents = readEPUBContents(result.document);
+  // Front matter can be generated or split, so section indexes are not spine indexes.
+  const readingFiles = new Map<string, string>();
   const makeSection = (node: Node, i: number, body = node.content, defaultTitle?: string) => {
     const heading = body[0];
     const label = defaultTitle ?? String(node.attrs.title || heading?.textContent || 'Chapter ' + (i - start + 1));
     const titlePage = front?.retained && i === 0;
     const item = section(titlePage || i < mainText ? 'front' : 'chapter', label);
+    readingFiles.set(item.id, result.chapters[i]);
     if (titlePage) item.titlePage = true;
     if (front?.retained && i >= start && i < mainText && heading?.type.name !== 'heading') item.omitTitle = true;
     item.body = { type: 'doc', content: body.map(block => block.toJSON()) };
@@ -162,7 +165,8 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
     if (split) notes.add('The single reading file was split at its top-level headings.');
   }
   if (retainOriginal) book.originalEPUB = await retainOriginalEPUB(file);
-  return { notes: [...notes], packagePath: result.packagePath, chapters: result.chapters };
+  return { notes: [...notes], packagePath: result.packagePath, chapters: result.chapters,
+    sectionPaths: inReadingOrder(book).map(item => readingFiles.get(item.id)!) };
 }
 
 export async function importManuscript(file: File, signal: AbortSignal): Promise<Book> {

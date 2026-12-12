@@ -834,6 +834,40 @@ test('authors section language and direction without changing the rest of the bo
   await expect(editor).toHaveCSS('direction', 'ltr');
 });
 
+test('corrects chapter settings in the original EPUB while keeping other files intact', async ({ page }, info) => {
+  const { mimetype, ...source } = unzipSync(makeEPUB());
+  const phrase = 'سجّلوا عمق المياه.';
+  const xhtml = strFromU8(source[secondChapter]!).replace('Record the water depth.', phrase)
+    .replace('</body>', '<p dir="ltr" lang="en">Station A-17</p></body>');
+  source[secondChapter] = strToU8(xhtml);
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'field-notes.epub', zipSync({ mimetype: [mimetype!, { level: 0 }], ...source }));
+  const method = page.getByRole('navigation', { name: 'Manuscript sections' })
+    .getByRole('button', { name: 'Method', exact: true });
+  await method.click();
+  await page.getByRole('button', { name: 'Language and direction', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Section language and direction' });
+  await dialog.getByLabel('Section language code').fill('ar');
+  await dialog.getByLabel('Reading direction').selectOption('rtl');
+  await dialog.getByRole('button', { name: 'Apply to section' }).click();
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  const path = info.outputPath('corrected-original.epub');
+  await (await pending).saveAs(path);
+  const files = unzipSync(await readFile(path));
+  expect(strFromU8(files[secondChapter]!)).toBe(xhtml.replace('lang="en" xml:lang="en"', 'lang="ar" xml:lang="ar" dir="rtl"'));
+  for (const [name, bytes] of Object.entries(source)) {
+    if (name !== secondChapter) expect(files[name]).toEqual(bytes);
+  }
+  await page.getByLabel('Open book project file').setInputFiles(path);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report', exact: true })).toHaveCount(2);
+  await method.click();
+  await expect(page.locator('.sheet')).toHaveAttribute('lang', 'ar');
+  await expect(page.locator('.sheet').getByText(phrase, { exact: false })).toHaveCSS('direction', 'rtl');
+  await expect(page.locator('.sheet').getByText('Station A-17')).toHaveCSS('direction', 'ltr');
+});
+
 test('retains chapter language and reading direction through editing and EPUB export', async ({ page }, info) => {
   const { mimetype, ...source } = unzipSync(makeEPUB());
   const chapterTitle = 'طريقة أخذ العينات';
