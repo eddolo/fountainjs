@@ -1241,6 +1241,46 @@ test('corrects an imported heading used as a section title before Word export', 
   expect(reopened.document.textContent).toContain('Tidal zoneKeep this paragraph.');
 });
 
+test('resizes an EPUB figure and reopens its directly edited caption in the original layout', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'sizing.epub', makeEPUB());
+  const sheet = page.locator('.sheet');
+  const image = sheet.getByRole('img', { name: chartAlt });
+  await image.click();
+  await page.getByRole('button', { name: 'Edit selected image' }).click();
+  const panel = page.locator('.fountain-toolbar__popover.is-image');
+  await panel.getByLabel('Image width').fill('240px');
+  await panel.getByLabel('Image height').fill('auto');
+  await panel.getByLabel('Image alignment').selectOption('right');
+  await panel.getByRole('button', { name: 'Save image' }).click();
+  const caption = sheet.getByRole('textbox', { name: 'Image caption' });
+  await caption.fill('Wet & dry readings');
+  await caption.press('Tab');
+  const edited = sheet.locator('[data-fountain-image-caption-content]');
+  await expect(edited).toHaveText('Wet & dry readings');
+  await expect(image).toHaveCSS('width', '240px');
+  await page.getByRole('button', { name: 'EPUB preview', exact: true }).click();
+  const frame = page.frameLocator('iframe[title="Original-layout EPUB preview"]');
+  const preview = frame.getByRole('img', { name: chartAlt });
+  await expect(preview).toHaveCSS('width', '240px');
+  await expect(preview).toHaveCSS('height', '90px');
+  await expect(frame.locator('figcaption')).toHaveText('Wet & dry readings');
+  expect(await frame.locator('figure').evaluate(figure =>
+    Math.abs(figure.parentElement!.getBoundingClientRect().right - figure.getBoundingClientRect().right))).toBeLessThan(1);
+  await page.locator('iframe[title="Original-layout EPUB preview"]').screenshot({ path: info.outputPath('figure.png') });
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download this EPUB', exact: true }).click();
+  const file = info.outputPath('resized.epub');
+  await (await pending).saveAs(file);
+  await page.getByLabel('Open book project file').setInputFiles(file);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await expect(edited).toHaveText('Wet & dry readings');
+  await expect(image).toHaveCSS('width', '240px');
+  await expect(image).toHaveCSS('height', '90px');
+  await expect(sheet.locator('figure')).toHaveAttribute('data-align', 'right');
+});
+
 test('proofreads plain and formatted figure captions and image titles in an original EPUB', async ({ page }, info) => {
   const markup = '<figure><img src="../Images/discharge%20chart.png" alt="Winter readings" width="320" height="120"/>' +
     '<figcaption id="winter"><em>Winter</em> measurements.</figcaption></figure>';

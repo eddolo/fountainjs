@@ -1,7 +1,7 @@
 import { decodeXML } from 'entities/decode';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { parse, type DefaultTreeAdapterTypes as HTML } from 'parse5';
-import { HTMLExporter, isParagraphLayout, isSafeURL, type MarkJSON, type NodeJSON, type ParagraphLayout } from 'fountainjs-editor';
+import { HTMLExporter, isImageSize, isParagraphLayout, isSafeURL, type MarkJSON, type NodeJSON, type ParagraphLayout } from 'fountainjs-editor';
 import type { EPUBBookDetail } from './epub-package-metadata';
 import { epubPreviewAddress } from './epub-preview-document';
 import { readEPUB } from './import-manuscript';
@@ -1329,7 +1329,11 @@ interface IllustrationEdit {
   image?: string;
   alt?: string;
   title?: string;
-  caption?: { before: string; after: string };
+  caption?: { before: string; after: string; direct: boolean };
+  width?: string;
+  height?: string;
+  align?: 'left' | 'center' | 'right';
+  independentCaption?: boolean;
 }
 
 interface IllustrationPlan {
@@ -1354,8 +1358,26 @@ function planIllustrations(before: NodeJSON, after: NodeJSON, plan: Illustration
       if (!next || node.type !== next.type || !node.attrs || !next.attrs) return node;
       const { src, alt, title, caption } = node.attrs;
       const { src: image, alt: label, title: tooltip, caption: description } = next.attrs;
-      if (typeof src !== 'string' || (src === image && alt === label && title === tooltip && caption === description)) return node;
+      const { width, height, align } = next.attrs;
+      const resized = width !== node.attrs.width || height !== node.attrs.height || align !== node.attrs.align;
+      // Editing the textarea beneath an image promotes a plain caption into
+      // an editable text child. Preserve that representation when reopening.
+      const direct = node.type === 'image_super' && !node.content?.length && next.content?.length === 1
+        && next.content[0].type === 'text' && !next.content[0].marks?.length && description === '';
+      if (typeof src !== 'string' || (!resized && !direct && src === image && alt === label && title === tooltip && caption === description)) return node;
       const edit: IllustrationEdit = { original: src };
+      if (resized) {
+        if (!isImageSize(width) || !isImageSize(height)) throw Error('Invalid image size for EPUB export.');
+        if (align !== 'left' && align !== 'right' && align !== 'center') throw Error('Invalid image alignment.');
+        if (height !== node.attrs.height) edit.height = String(height);
+        if (width !== node.attrs.width || align !== node.attrs.align) {
+          edit.width = String(width);
+          if (node.type === 'image_super') {
+            edit.align = align;
+            edit.independentCaption = node.attrs.captionLayout !== undefined;
+          } else if (align !== node.attrs.align) throw Error('Inline images follow their paragraph alignment.');
+        }
+      }
       if (src !== image) {
         if (!isBookCover(image)) throw Error('Choose a JPEG or PNG up to 4 MiB for original-layout image replacement.');
         edit.image = image;
@@ -1369,14 +1391,17 @@ function planIllustrations(before: NodeJSON, after: NodeJSON, plan: Illustration
         if (typeof tooltip !== 'string' || /[\r\n\t]/u.test(tooltip)) throw Error('Enter a single-line image title for original-layout export.');
         edit.title = tooltip;
       }
-      if (caption !== description) {
+      if (direct || caption !== description) {
         if (node.content?.length || typeof caption !== 'string' || typeof description !== 'string') {
           throw Error('Edit the formatted caption directly beneath the image.');
         }
-        edit.caption = { before: caption, after: description };
+        edit.caption = { before: caption, after: direct ? next.content![0].text! : description, direct };
       }
       plan.edits.set(position, edit);
-      return { ...node, attrs: { ...node.attrs, src: image, alt: label, title: tooltip, ...(edit.caption && { caption: description }) } };
+      return { ...node, ...(direct && { content: next.content }), attrs: {
+        ...node.attrs, src: image, alt: label, title: tooltip, ...(resized && { width, height, align }),
+        ...(edit.caption && { caption: description }),
+      } };
     }
     if (!node.content) return node;
     const content = node.content.map(visit);
@@ -1428,19 +1453,24 @@ function illustrationPatches(
     if (!tag || !bytes || !edit.original.startsWith('data:image/')) throw mismatch();
     const original = atob(edit.original.slice(edit.original.indexOf(',') + 1));
     if (bytes.length !== original.length || !bytes.every((byte, i) => byte === original.charCodeAt(i))) throw mismatch();
-    let extra = '';
-    const write = (name: 'src' | 'alt' | 'title', value: string) => {
-      const attr = element.sourceCodeLocation?.attrs?.[name];
+    const additions = new Map<HTML.Element, string>();
+    const write = (target: HTML.Element, name: string, value: string) => {
+      const attr = target.sourceCodeLocation?.attrs?.[name];
       if (!attr) {
         if (name === 'src') throw mismatch();
-        extra += ' ' + name + '="' + escapeAttribute(value) + '"';
+        additions.set(target, (additions.get(target) ?? '') + ' ' + name + '="' + escapeAttribute(value) + '"');
         return;
       }
       const quote = source[attr.endOffset - 1];
       if (quote !== '"' && quote !== "'") throw mismatch();
       const start = source.indexOf(quote, attr.startOffset);
       if (start >= attr.endOffset - 1) throw mismatch();
-      patches.push({ path, from: start + 1, to: attr.endOffset - 1, insert: escapeAttribute(value).replaceAll("'", '&apos;') });
+      const insert = escapeAttribute(value).replaceAll("'", '&apos;');
+      if (name === 'style') {
+        patches.push({ path, from: attr.endOffset - 1, to: attr.endOffset - 1, insert: ';' + insert });
+      } else {
+        patches.push({ path, from: start + 1, to: attr.endOffset - 1, insert });
+      }
     };
     if (edit.image) {
       if (element.attrs.some(attr => attr.name === 'srcset') ||
@@ -1450,13 +1480,35 @@ function illustrationPatches(
       const base = path.split('/').slice(0, -1), target = resources.get(edit.image)!.split('/');
       let common = 0;
       while (common < base.length && base[common] === target[common]) common++;
-      write('src', '../'.repeat(base.length - common) + target.slice(common).map(encodeURIComponent).join('/'));
+      write(element, 'src', '../'.repeat(base.length - common) + target.slice(common).map(encodeURIComponent).join('/'));
     }
-    if (edit.alt !== undefined) write('alt', edit.alt);
-    if (edit.title !== undefined) write('title', edit.title);
-    if (extra) {
-      const end = tag.endOffset - (source[tag.endOffset - 2] === '/' ? 2 : 1);
-      patches.push({ path, from: end, to: end, insert: extra });
+    if (edit.alt !== undefined) write(element, 'alt', edit.alt);
+    if (edit.title !== undefined) write(element, 'title', edit.title);
+    const styles: string[] = [];
+    if (edit.align || edit.caption?.direct) {
+      const figure = element.parentNode;
+      if (!figure || !('tagName' in figure) || figure.tagName !== 'figure') {
+        throw Error('Use Export EPUB for an image without an original figure wrapper.');
+      }
+      if (edit.caption?.direct) write(figure, 'data-fountain-rich-caption', 'true');
+      if (edit.align) {
+        const left = edit.align === 'left' ? '0' : 'auto', right = edit.align === 'right' ? '0' : 'auto';
+        const placement = 'width:' + edit.width + ';max-width:100%;margin-left:' + left + ';margin-right:' + right;
+        write(figure, 'data-align', edit.align);
+        if (edit.independentCaption) styles.push('display:block', placement);
+        else {
+          write(figure, 'style', placement);
+          styles.push('width:100%');
+        }
+      }
+    } else if (edit.width) styles.push('width:' + edit.width);
+    if (edit.height) styles.push('height:' + edit.height);
+    if (styles.length) write(element, 'style', styles.join(';'));
+    for (const [target, insert] of additions) {
+      const start = target.sourceCodeLocation?.startTag;
+      if (!start) throw mismatch();
+      const end = start.endOffset - (source[start.endOffset - 2] === '/' ? 2 : 1);
+      patches.push({ path, from: end, to: end, insert });
     }
     if (edit.caption) patches.push(captionPatch(path, source, element, edit.caption));
   }

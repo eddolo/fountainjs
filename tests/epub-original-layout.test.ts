@@ -917,3 +917,43 @@ it('does not overwrite structured caption content with a plain image attribute',
   image.attrs = { ...image.attrs, caption: 'Revised' };
   await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow(/formatted caption/i);
 });
+
+it('keeps a resized right-aligned figure, direct caption edit and unrelated XHTML styles', async () => {
+  const { mimetype, ...files } = unzipSync(makeEPUB());
+  const raw = strFromU8(files[firstChapter]).replace('<figure>', '<figure id="flow" style="padding:0;width:320px" data-align="left">')
+    .replace('<img ', '<img style="height:120px;border:0" ');
+  files[firstChapter] = strToU8(raw);
+  const book = await project(zipSync({ mimetype: [mimetype, { level: 0 }], ...files }));
+  const image = book.sections[0].body.content!.find(node => node.type === 'image_super')!;
+  image.attrs = { ...image.attrs, width: '45%', height: 'auto', align: 'right', caption: '' };
+  image.content = [{ type: 'text', text: 'Wet & dry readings' }];
+  const bytes = await exportOriginalLayoutEPUB(book);
+  const after = unzipSync(bytes);
+  const chapter = strFromU8(after[firstChapter]);
+  expect(chapter).toContain('id="flow" style="padding:0;');
+  expect(chapter).toContain('data-align="right"');
+  expect(chapter).toContain('border:0');
+  expect(chapter).toContain('<figcaption>Wet &amp; dry readings</figcaption>');
+  expect(after[imagePath]).toEqual(files[imagePath]);
+  expect(after[packagePath]).toEqual(files[packagePath]);
+  const reopened = await project(bytes);
+  expect(reopened.sections[0].body).toEqual(book.sections[0].body);
+});
+
+it('resizes inline artwork independently of its paragraph and adds the title in the same edit', async () => {
+  const markup = '<p dir="rtl">Read <img src="../Images/discharge%20chart.png" alt="Icon" width="24" height="9"/> here.</p>';
+  const source = makeEPUB({ extraMarkup: markup });
+  const book = await project(source);
+  const image = book.sections[0].body.content!.at(-1)!.content!.find(node => node.type === 'inline_image')!;
+  image.attrs = { ...image.attrs, width: '4em', height: '1.5em', title: 'Gauge' };
+  const files = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(files[firstChapter])).toBe(strFromU8(unzipSync(source)[firstChapter])
+    .replace('height="9"/>', 'height="9" title="Gauge" style="width:4em;height:1.5em"/>'));
+});
+
+it('declines unexpected image layout values before inserting CSS into the source', async () => {
+  const book = await project(makeEPUB());
+  const image = book.sections[0].body.content!.find(node => node.type === 'image_super')!;
+  image.attrs = { ...image.attrs, width: '50%;color:red' };
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow(/image size/i);
+});
