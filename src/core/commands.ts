@@ -427,52 +427,50 @@ export function deleteSelection(editor: Editor): boolean {
 }
 
 export function deleteBackward(editor: Editor): boolean {
-  if (!editor.editable) return false;
-  if (!editor.state.selection.isCollapsed) return deleteSelection(editor);
-  if (editor.state.selection instanceof RangeSelection) return editor.runCommandBatch(() => prepareRangeCaret(editor) && deleteBackward(editor));
-  if (editor.state.selection instanceof GapSelection) {
-    const { parentPath, index } = editor.state.selection;
-    if (index === 0) return false;
-    return replaceNodeSelection(editor, new NodeSelection(editor.state.doc, [...parentPath, index - 1]));
-  }
-  const { state } = editor;
-  const { path, from } = state.selection;
-  const deleted = deleteTextGrapheme(editor, path, from, true);
-  if (deleted !== undefined) return deleted;
-  if (deleteInlineSibling(editor, path, (path.at(-1) as number) - 1)) return true;
-  const leaves = getTextLeaves(state.doc);
-  const index = leaves.findIndex((leaf) => comparePaths(leaf.path, path) === 0);
-  const previous = leaves[index - 1];
-  if (!previous) return joinBackward(editor);
-  const sameParent = path.slice(0, -1).every((part, pathIndex) => part === previous.path[pathIndex])
-    && path.length === previous.path.length;
-  if (!sameParent) return joinBackward(editor);
-  return false;
+  return deleteAtCaret(editor, true);
 }
 
 export function deleteForward(editor: Editor): boolean {
+  return deleteAtCaret(editor, false);
+}
+
+function deleteAtCaret(editor: Editor, backward: boolean): boolean {
   if (!editor.editable) return false;
-  if (!editor.state.selection.isCollapsed) return deleteSelection(editor);
-  if (editor.state.selection instanceof RangeSelection) return editor.runCommandBatch(() => prepareRangeCaret(editor) && deleteForward(editor));
-  if (editor.state.selection instanceof GapSelection) {
-    const { parentPath, index } = editor.state.selection;
-    const parent = getNodeAtPath(editor.state.doc, parentPath);
-    if (index >= parent.childCount) return false;
-    return replaceNodeSelection(editor, new NodeSelection(editor.state.doc, [...parentPath, index]));
+  const { selection, doc } = editor.state;
+  if (!selection.isCollapsed) return deleteSelection(editor);
+  if (selection instanceof RangeSelection) return editor.runCommandBatch(() => prepareRangeCaret(editor) && deleteAtCaret(editor, backward));
+  if (selection instanceof GapSelection) {
+    const { parentPath, index } = selection;
+    const target = backward ? index - 1 : index;
+    if (target < 0 || target >= getNodeAtPath(doc, parentPath).childCount) return false;
+    return replaceNodeSelection(editor, new NodeSelection(doc, [...parentPath, target]));
   }
-  const { state } = editor;
-  const { path, from } = state.selection;
-  const deleted = deleteTextGrapheme(editor, path, from, false);
+  const { path, from } = selection;
+  const deleted = deleteTextGrapheme(editor, path, from, backward);
   if (deleted !== undefined) return deleted;
-  if (deleteInlineSibling(editor, path, (path.at(-1) as number) + 1)) return true;
-  const leaves = getTextLeaves(state.doc);
+  const direction = backward ? -1 : 1;
+  const sibling = path.at(-1)! + direction;
+  if (deleteInlineSibling(editor, path, sibling)) return true;
+
+  // Delete only the marker at a block edge. The transaction maps the
+  // caret into the same paragraph even when its index shifts backward.
+  if (path.length >= 2) {
+    const parentPath = path.slice(0, -2);
+    const parent = getNodeAtPath(doc, parentPath);
+    const index = path.at(-2)!;
+    const marker = parent.content[index + direction];
+    if (marker?.type.name === 'page_break' && marker.type.spec.atom && !marker.childCount
+      && (backward ? sibling < 0 : sibling === parent.child(index).childCount)) {
+      return dispatchIfValid(editor, editor.createTransaction().replaceNode([...parentPath, index + direction]));
+    }
+  }
+
+  const leaves = getTextLeaves(doc);
   const index = leaves.findIndex((leaf) => comparePaths(leaf.path, path) === 0);
-  const next = leaves[index + 1];
-  if (!next) return false;
-  const sameParent = path.slice(0, -1).every((part, pathIndex) => part === next.path[pathIndex])
-    && path.length === next.path.length;
-  if (!sameParent) return joinForward(editor);
-  return false;
+  const adjacent = leaves[index + direction];
+  if (!adjacent) return backward && joinBackward(editor);
+  if (path.length === adjacent.path.length && path.slice(0, -1).every((part, i) => part === adjacent.path[i])) return false;
+  return backward ? joinBackward(editor) : joinForward(editor);
 }
 
 export function setContent(editor: Editor, content: Node): boolean {

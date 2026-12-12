@@ -9,6 +9,8 @@ import {
   Selection,
   composeExtensions,
   createEditor,
+  deleteBackward,
+  deleteForward,
   redo,
   undo,
 } from '../src';
@@ -48,6 +50,52 @@ describe('portable page intent', () => {
     expect(() => schema.node('footnote_reference', { id: 'spaces are not portable' })).toThrow(/id/);
     expect(() => schema.node('footnote_definition', { id: 'valid-id' }, [])).not.toThrow();
     expect(() => schema.validate(schema.node('footnote_definition', { id: 'valid-id' }, []))).toThrow(/block\+/);
+  });
+
+  it.each([
+    ['Backspace', deleteBackward, 2, 0],
+    ['Delete', deleteForward, 0, 6],
+  ] as const)('%s removes only the adjacent page break and preserves the caret through history', (_, remove, index, offset) => {
+    const { schema, plugins } = pagesKit(HistoryExtension);
+    const editor = createEditor({ schema, plugins, content: { type: 'doc',
+      content: [paragraph('Before'), { type: 'page_break' }, paragraph('After')] } });
+    editor.dispatch(editor.createTransaction().setSelection(Selection.cursor([index, 0], offset)));
+    const original = editor.getJSON();
+    expect(remove(editor)).toBe(true);
+    expect(editor.state.doc.content.map(node => node.textContent)).toEqual(['Before', 'After']);
+    expect(editor.state.selection).toMatchObject({ path: [index ? 1 : 0, 0], from: offset });
+    expect(undo(editor)).toBe(true);
+    expect(editor.getJSON()).toEqual(original);
+    expect(editor.state.selection).toMatchObject({ path: [index, 0], from: offset });
+    expect(redo(editor)).toBe(true);
+    expect(editor.state.selection).toMatchObject({ path: [index ? 1 : 0, 0], from: offset });
+    editor.destroy();
+  });
+
+  it('deletes a trailing break from an empty paragraph without removing that paragraph', () => {
+    const { schema, plugins } = pagesKit();
+    const editor = createEditor({ schema, plugins, content: { type: 'doc',
+      content: [paragraph(''), { type: 'page_break' }] } });
+    editor.dispatch(editor.createTransaction().setSelection(Selection.cursor([0, 0], 0)));
+    expect(deleteForward(editor)).toBe(true);
+    expect(editor.state.doc.childCount).toBe(1);
+    expect(editor.state.doc.child(0).type.name).toBe('paragraph');
+    editor.destroy();
+  });
+
+  it('keeps the marker when deleting text inside the paragraph and removes only one at the boundary', () => {
+    const { schema, plugins } = pagesKit();
+    const marker = { type: 'page_break' };
+    const editor = createEditor({ schema, plugins, content: { type: 'doc',
+      content: [paragraph('Before'), marker, marker, paragraph('After')] } });
+    editor.dispatch(editor.createTransaction().setSelection(Selection.cursor([3, 0], 1)));
+    expect(deleteBackward(editor)).toBe(true);
+    expect(editor.state.doc.childCount).toBe(4);
+    expect(editor.state.doc.child(3).textContent).toBe('fter');
+    expect(deleteBackward(editor)).toBe(true);
+    expect(editor.state.doc.content.map(node => node.type.name)).toEqual(['paragraph', 'page_break', 'paragraph']);
+    expect(editor.state.selection).toMatchObject({ path: [2, 0], from: 0 });
+    editor.destroy();
   });
 
   it('inserts page breaks and complete footnotes as undoable transactions in pure Node', () => {

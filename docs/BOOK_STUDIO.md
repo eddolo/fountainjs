@@ -71,7 +71,7 @@ Choose **Export EPUB with original layout** after correcting text or applying bo
 
 To start an introduction on a new page, click the last paragraph before it and choose **Insert page break**. **Export EPUB with original layout** can add this break between uniquely identifiable paragraphs or headings in the same reading file. You can revise the text on both sides. If the same pair of passages repeats, Studio keeps your draft and asks you to use **Export EPUB** instead.
 
-To remove a page break, put the caret at the start of the paragraph after it, press **Left Arrow** to select the break, then **Backspace**. To move it, insert a break at the new location. Original-layout export supports removing or moving a uniquely matched standalone marker while keeping the surrounding paragraphs. Use **Export EPUB** if the break comes from a paragraph style or carries a bookmark or publisher metadata.
+To remove a page break, press **Backspace** at the start of the paragraph after it or **Delete** at the end of the paragraph before it. Both paragraphs stay separate. **Undo** restores the break. To move it, insert a break at the new location. Original-layout export supports removing or moving a uniquely matched standalone marker while keeping the surrounding paragraphs. Use **Export EPUB** if the break comes from a paragraph style or carries a bookmark or publisher metadata.
 
 To center a long passage or adjust its spacing, select the paragraphs in **Write**, apply the formatting and choose **Export EPUB with original layout**. You can format more than 64 paragraphs at once. For repeated lines such as em dashes between quotes, Studio uses the surrounding text to identify each occurrence.
 
