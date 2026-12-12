@@ -89,6 +89,34 @@ The [Conversion Lab audit](../tests/manual/nested-direction-real.spec.ts)
 checks the toolbar, native typing, undo and redo, JSON, and exported HTML.
 [Direction model and format boundaries](HTML_CONTAINERS.md#format-only-list-and-quote-changes).
 
+### Local development qualification — 2026-12-12
+
+On Windows with Node 24.24.0, clean source
+`d691b524066390379b69b7f91db35ea050f2296f` passed all 7,925 tests in
+453 files in a single unit run. The package, 516 public declarations,
+Node and workerd interchange, headless boundary, Markdown, math reference,
+DOCX interoperability, bundle limits and framework type checks passed.
+
+The first `pnpm check` on this source stopped at server HTML parsing.
+The 1,000- and 10,000-block p95 values were 120.69 and 1,047.08 ms
+against 120 and 900 ms limits. An isolated `pnpm test:performance` on
+the same build passed at 89.33 and 550.63 ms, including the retention
+checks. We then ran `pnpm typecheck` and `pnpm test` separately.
+Timing variability remains a qualification risk. No limits changed.
+
+All 24 local production checks passed across Chromium, Firefox and WebKit.
+They identified this build on 27 pages, checked print visibility, framework
+descriptions and the Hebrew outline, and kept parallel Writer and Markdown
+drafts independent. Book Studio checks covered authoring bilingual sections,
+correcting language in original-layout EPUBs and replacing omitted images
+in Word and EPUB downloads. Hosted CI, physical devices and Kindle rendering
+of these changes remain unverified. The published beta is unchanged.
+
+To repeat the website checks after building the package, run
+`pnpm exec playwright test --config playwright.qualification.config.ts`.
+The configuration selects the same eight journeys per engine as the local
+audit. It uses the local production build under `/fountainjs/`.
+
 ### Local development qualification — 2026-12-11
 
 The clean source commit `90965033020fc2459f7b3abc7a1b5387053c9236`
