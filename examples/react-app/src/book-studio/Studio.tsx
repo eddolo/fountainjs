@@ -1056,6 +1056,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             </label>
             {fieldMessage('description')}
             <BookCover image={book.coverImage} change={coverImage => change({ ...current.current, coverImage })} />
+            {book.originalEPUB && <p className="cover-note">Original-layout export changes the library cover. It keeps title-page artwork and previous image files in the EPUB.</p>}
           </details>
           <section>
             <h2>Section settings</h2>

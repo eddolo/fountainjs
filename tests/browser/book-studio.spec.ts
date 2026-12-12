@@ -1241,6 +1241,53 @@ test('corrects an imported heading used as a section title before Word export', 
   expect(reopened.document.textContent).toContain('Tidal zoneKeep this paragraph.');
 });
 
+test('replaces a shared library cover in the original EPUB without changing manuscript artwork', async ({ page }, info) => {
+  const { mimetype, ...entries } = unzipSync(makeEPUB());
+  const opf = 'OEBPS/book.opf';
+  entries[opf] = strToU8(strFromU8(entries[opf]).replace('id="chart"', 'id="chart" properties="cover-image"'));
+  const original = zipSync({ mimetype: [mimetype, { level: 0 }], ...entries });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'rivers.epub', original);
+  const cover = page.getByRole('img', { name: 'Manuscript cover' });
+  const before = 'data:image/png;base64,' + Buffer.from(entries[imagePath]).toString('base64');
+  await expect(cover).toHaveAttribute('src', before);
+  const replacement = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 480;
+    canvas.height = 720;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#123a43';
+    ctx.fillRect(0, 0, 480, 720);
+    ctx.fillStyle = '#f9edd2';
+    ctx.font = '52px Georgia';
+    ctx.fillText('Creek discharge', 48, 175);
+    ctx.fillText('field report', 48, 237);
+    ctx.font = '24px Georgia';
+    ctx.fillText('REVISED EDITION', 48, 628);
+    return canvas.toDataURL('image/jpeg');
+  });
+  await page.getByLabel('Book cover', { exact: true }).setInputFiles({
+    name: 'revised.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(replacement.split(',')[1], 'base64'),
+  });
+  await expect(cover).toHaveAttribute('src', replacement);
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const file = info.outputPath('revised.epub');
+  await (await pending).saveAs(file);
+  const files = unzipSync(await readFile(file));
+  expect(strFromU8(files[opf]).match(/cover-image/g)).toHaveLength(1);
+  for (const path of Object.keys(entries)) if (path !== opf) expect(files[path], path).toEqual(entries[path]);
+  await page.getByLabel('Open book project file').setInputFiles(file);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await expect(cover).toHaveAttribute('src', replacement);
+  await expect(cover).toHaveJSProperty('naturalWidth', 480);
+  await expect(page.getByRole('img', { name: chartAlt })).toHaveAttribute('src', before);
+  await cover.scrollIntoViewIfNeeded();
+  await page.locator('.inspector').screenshot({ path: info.outputPath('reopened.png') });
+});
+
 test('locates invalid original-layout EPUB metadata without trimming the author silently', async ({ page }) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'study.epub', makeEPUB({ layout: '<dc:creator>Field team</dc:creator>' }));

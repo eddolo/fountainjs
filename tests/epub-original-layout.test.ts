@@ -4,7 +4,7 @@ import { strFromU8, strToU8, zipSync, unzipSync } from 'fflate';
 import { readEPUB } from '../examples/react-app/src/book-studio/import-manuscript';
 import { exportOriginalLayoutEPUB } from '../examples/react-app/src/book-studio/original-layout-epub';
 import { newBook } from '../examples/react-app/src/book-studio/project';
-import { firstChapter, secondChapter, makeEPUB, makeLegacyEPUB } from './fixtures/epub-fixture';
+import { firstChapter, secondChapter, makeEPUB, makeLegacyEPUB, imagePath } from './fixtures/epub-fixture';
 
 const line = 'Check the reading.';
 const edited = 'Check the latest reading.';
@@ -736,4 +736,79 @@ it('removes plain optional package metadata and refuses to erase embedded source
   book.author = 'Another author';
   await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('metadata contains markup');
   expect(book.author).toBe('Another author');
+});
+
+const replacementCover = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+for (const modern of [true, false]) {
+  it('adds, replaces and clears an EPUB ' + (modern ? 3 : 2) + ' library cover while retaining the illustration', async () => {
+    const source = makeLegacyEPUB({ modern });
+    const before = unzipSync(source);
+    const book = await project(source);
+    book.coverImage = 'data:image/png;base64,' + Buffer.from(before[imagePath]).toString('base64');
+    const added = await exportOriginalLayoutEPUB(book);
+    const next = await project(added);
+    expect(next.coverImage).toBe(book.coverImage);
+    const png = replacementCover;
+    next.coverImage = png;
+    next.author = 'New edition';
+    const replaced = await exportOriginalLayoutEPUB(next);
+    const files = unzipSync(replaced);
+    const opf = strFromU8(files[packagePath]);
+    expect(opf.match(modern ? /cover-image/g : /name="cover"/g)).toHaveLength(1);
+    for (const name of Object.keys(before)) if (name !== packagePath) expect(files[name], name).toEqual(before[name]);
+    const last = await project(replaced);
+    expect(last.coverImage).toBe(png);
+    expect(last.author).toBe(next.author);
+    delete last.coverImage;
+    const cleared = await exportOriginalLayoutEPUB(last);
+    expect((await project(cleared)).coverImage).toBeUndefined();
+    expect(unzipSync(cleared)[imagePath]).toEqual(before[imagePath]);
+  });
+}
+
+function sharedCover(legacy: string) {
+  const { mimetype, ...files } = unzipSync(makeEPUB());
+  files[packagePath] = strToU8(strFromU8(files[packagePath])
+    .replace('</metadata>', `<meta name="cover" content='${legacy}'/></metadata>`)
+    .replace('id="chart"', `id="chart" properties = 'cover-image'`)
+    .replace('</manifest>', '<item id="studio-cover-1" href="studio-cover-2.png" media-type="image/png"/></manifest>'));
+  files['OEBPS/studio-cover-2.png'] = files[imagePath];
+  return zipSync({ mimetype: [mimetype, { level: 0 }], ...files });
+}
+
+it('updates both declarations of a shared cover without changing the original figure or reusing a filename', async () => {
+  const source = sharedCover('chart');
+  const book = await project(source);
+  expect(book.coverImage).toBeTruthy();
+  book.coverImage = replacementCover;
+  const files = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(files[packagePath])).toContain("content='studio-cover-3'");
+  expect(strFromU8(files[packagePath])).toContain('href="studio-cover-3.png"');
+  expect(files[imagePath]).toEqual(unzipSync(source)[imagePath]);
+  expect(files[firstChapter]).toEqual(unzipSync(source)[firstChapter]);
+});
+
+it('stops before changing conflicting EPUB cover declarations', async () => {
+  const book = await project(sharedCover('studio-cover-1'));
+  delete book.coverImage;
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('cover declaration');
+});
+
+it('keeps inferred title-page artwork distinct from a new library cover', async () => {
+  const { mimetype, ...files } = unzipSync(makeEPUB());
+  files[firstChapter] = strToU8(strFromU8(files[firstChapter]).replace('<body>', `<body>
+    <p style="text-align:center">Creek discharge</p>
+    <p style="text-align:center"><img src="../Images/discharge%20chart.png" alt="Title art" width="320" height="480"/></p>
+    <hr style="display:none;page-break-before:always;"/>`));
+  const source = zipSync({ mimetype: [mimetype, { level: 0 }], ...files });
+  const book = await project(source);
+  expect(book.sections[0].titlePage).toBe(true);
+  expect(book.coverImage).toBeDefined();
+  delete book.coverImage;
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('illustrated title page');
+  book.coverImage = replacementCover;
+  const bytes = await exportOriginalLayoutEPUB(book);
+  expect(unzipSync(bytes)[firstChapter]).toEqual(files[firstChapter]);
+  expect((await project(bytes)).coverImage).toBe(replacementCover);
 });
