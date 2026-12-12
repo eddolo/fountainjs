@@ -4584,10 +4584,38 @@ test('backs up the draft and repeated version labels as independent projects', a
   await expect(versions.getByRole('status')).toContainText('Backup download started');
   await versions.screenshot({ path: info.outputPath('version-backup.png') });
   await library.getByRole('button', { name: 'Close', exact: true }).click();
-  await page.getByLabel('Open book project file').setInputFiles({
-    name: 'version-0002.fbook', mimeType: 'application/json', buffer: Buffer.from(files['version-0002.fbook']),
-  });
+  const picker = page.getByLabel('Open book project file');
+  const zip = await readFile(await download.path());
+  await page.evaluate(data => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([Uint8Array.from(atob(data), c => c.charCodeAt(0))], 'coastal.zip'));
+    document.querySelector('.studio-app')!.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: transfer }));
+  }, zip.toString('base64'));
+  const dialog = page.getByRole('dialog', { name: 'Open a backup' });
+  const choices = dialog.getByRole('combobox');
+  await expect(choices).toHaveValue('current.fbook');
+  await expect(choices.locator('option')).toHaveCount(3);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(editor).toHaveText('Current draft');
+  const damaged = Buffer.from(zip);
+  const offset = damaged.indexOf('First draft');
+  expect(offset).toBeGreaterThan(0);
+  damaged[offset] = 88;
+  await picker.setInputFiles({ name: 'damaged.zip', mimeType: 'application/zip', buffer: damaged });
+  await choices.selectOption('version-0002.fbook');
+  await dialog.getByRole('button', { name: 'Open copy' }).click();
+  await expect(page.getByText(/backup checksum failed/)).toBeVisible();
+  await expect(editor).toHaveText('Current draft');
+  await picker.setInputFiles({ name: 'coastal.zip', mimeType: 'application/zip', buffer: zip });
+  await choices.selectOption('version-0002.fbook');
+  await dialog.screenshot({ path: info.outputPath('restore-version.png') });
+  await dialog.getByRole('button', { name: 'Open copy' }).click();
   await expect(editor).toHaveText('First draft');
+  const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
+  await expect(tabs.getByRole('button', { name: 'Coastal guide' })).toHaveCount(2);
+  await tabs.getByRole('button', { name: 'Coastal guide' }).first().click();
+  await expect(editor).toHaveText('Current draft');
 });
 
 test('saves named manuscript versions and opens independent copies after reload', async ({ page }, info) => {
@@ -4797,7 +4825,8 @@ test('rescues a named version when the latest manuscript is unreadable', async (
   await expect(recovery.getByRole('button', { name: 'Download .fbook' })).toBeVisible();
   const pending = page.waitForEvent('download');
   await recovery.getByRole('button', { name: 'Back up saved versions (ZIP)' }).click();
-  const archive = unzipSync(await readFile(await (await pending).path()));
+  const backupFile = await readFile(await (await pending).path());
+  const archive = unzipSync(backupFile);
   expect(Object.keys(archive).sort()).toEqual(['index.json', 'version-0001.fbook']);
   expect(JSON.parse(strFromU8(archive['index.json'])).current).toBeNull();
   expect(strFromU8(archive['version-0001.fbook'])).toContain('Safe before the storm.');
@@ -4815,6 +4844,14 @@ test('rescues a named version when the latest manuscript is unreadable', async (
   await expect(recovery.getByText('Harbour')).toBeVisible();
   await library.getByRole('button', { name: /^Other work/ }).click();
   await expect(editor).toHaveText('Keep this draft.');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'rescued.zip', mimeType: 'application/zip', buffer: backupFile,
+  });
+  const picker = page.getByRole('dialog', { name: 'Open a backup' });
+  await expect(picker.locator('option')).toHaveCount(1);
+  await expect(picker.getByRole('combobox')).toHaveValue('version-0001.fbook');
+  await picker.getByRole('button', { name: 'Open copy' }).click();
+  await expect(editor).toHaveText('Safe before the storm.');
 });
 
 test('recovers the local Library from an unreadable manuscript and opens the latest saved draft', async ({ page, context }, info) => {

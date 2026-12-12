@@ -148,6 +148,9 @@ export function Studio() {
   const intake = useRef<{ controller: AbortController; files: File[] } | null>(null);
   const [opening, setOpening] = useState<{ name: string; position: number; count: number }>();
   const [importErrors, setImportErrors] = useState<string[]>([]);
+  const [backup, setBackup] = useState<{
+    name: string; choices: { name: string; label: string }[]; choose: (name?: string) => void;
+  }>();
   const [pdfs, setPDFs] = useState<{ id: string; file: File }[]>([]);
   const activeManuscript = tabs.find(tab => tab.id === active);
   useEffect(() => {
@@ -261,7 +264,25 @@ export function Studio() {
         }
         setOpening({ name: file.name, position: position + 1, count: job.files.length });
         try {
-          const book = await importManuscript(file, signal);
+          let manuscript = file;
+          if (/\.zip$/i.test(file.name)) {
+            const { readVersionArchive } = await import('./read-version-archive');
+            const archive = await readVersionArchive(file, signal);
+            signal.throwIfAborted();
+            const selected = await new Promise<string | undefined>(resolve => {
+              const cancel = () => choose();
+              const choose = (name?: string) => {
+                signal.removeEventListener('abort', cancel);
+                setBackup(undefined);
+                resolve(name);
+              };
+              signal.addEventListener('abort', cancel);
+              setBackup({ name: file.name, choices: archive.choices, choose });
+            });
+            if (!selected) continue;
+            manuscript = await archive.read(selected);
+          }
+          const book = await importManuscript(manuscript, signal);
           signal.throwIfAborted();
           const id = stage({ db, draft: fresh(book) });
           firstImported ??= id;
@@ -356,6 +377,27 @@ export function Studio() {
   }} onDrop={event => {
     if (event.dataTransfer.types.includes('Files')) event.preventDefault();
   }}>
+    {backup && <dialog className="paper-settings-dialog paragraph-spacing-dialog" aria-label="Open a backup"
+      ref={dialog => { if (dialog && !dialog.open) dialog.showModal(); }}
+      onCancel={() => backup.choose()}>
+      <h2>Open a backup</h2>
+      <p style={{ overflowWrap: 'anywhere' }}>{backup.name}</p>
+      <form onSubmit={event => {
+        event.preventDefault();
+        backup.choose(String(new FormData(event.currentTarget).get('snapshot')));
+      }}>
+        <label>Manuscript version
+          <select name="snapshot" style={{ minWidth: 0, maxWidth: '100%' }}>
+            {backup.choices.map(item => <option key={item.name} value={item.name}>{item.label}</option>)}
+          </select>
+        </label>
+        <p>The selected version opens as a separate manuscript. Your open drafts stay unchanged.</p>
+        <div className="paragraph-spacing-actions">
+          <button type="button" onClick={() => backup.choose()}>Cancel</button>
+          <button type="submit" className="primary">Open copy</button>
+        </div>
+      </form>
+    </dialog>}
     <input hidden type="file" multiple accept={manuscriptFiles + ',.pdf,application/pdf'}
       ref={importPicker} aria-label="Open book project file" onChange={event => {
         const files = Array.from(event.currentTarget.files ?? []);
@@ -1214,7 +1256,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                 dropFiles(Array.from(event.dataTransfer.files));
               }}>
               <strong>Drop or open manuscripts or PDFs</strong>
-              <small>EPUB, DOCX, FBOOK, Markdown, TXT or PDF</small>
+              <small>EPUB, DOCX, FBOOK, Studio ZIP, Markdown, TXT or PDF</small>
             </button>
             {!!book.importReports?.length && <details className="import-notes"><summary>Import notes</summary>
               <ul>{book.importReports.map(({ filename, notes }, index) => <li key={filename + ':' + index}>

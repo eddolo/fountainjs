@@ -5,7 +5,7 @@ import { openProjectFile } from './project-file';
 import { readChapter } from './WordChapterImport';
 import { addReadingLandmarks } from './publication';
 
-export const manuscriptFiles = '.epub,.docx,.fbook,.md,.markdown,.txt';
+export const manuscriptFiles = '.epub,.docx,.fbook,.zip,.md,.markdown,.txt';
 
 // Only discard front pages Studio can regenerate exactly. An extra paragraph,
 // nested contents entry or styled title makes the original an editable chapter.

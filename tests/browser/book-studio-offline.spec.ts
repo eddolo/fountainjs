@@ -55,9 +55,18 @@ test('reopen a manuscript and use the publishing adapters for the first time off
   await library.getByRole('button', { name: 'Save version' }).click();
   const backup = offline.waitForEvent('download');
   await library.getByRole('button', { name: 'Back up draft and versions (ZIP)' }).click();
-  const snapshots = unzipSync(await readFile(await (await backup).path()));
+  const backupBytes = await readFile(await (await backup).path());
+  const snapshots = unzipSync(backupBytes);
   expect(strFromU8(snapshots['version-0001.fbook'])).toContain('Edited at sea.');
   await library.getByRole('button', { name: 'Close', exact: true }).click();
+  await offline.getByLabel('Open book project file').setInputFiles({
+    name: 'offshore.zip', mimeType: 'application/zip', buffer: backupBytes,
+  });
+  const backupDialog = offline.getByRole('dialog', { name: 'Open a backup' });
+  await expect(backupDialog.getByRole('combobox')).toHaveValue('current.fbook');
+  await backupDialog.getByRole('button', { name: 'Open copy' }).click();
+  await expect(offline.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button')).toHaveCount(2);
+  await expect(editor).toContainText('Edited at sea.');
   await offline
     .getByLabel('Word chapter file')
     .setInputFiles('tests/fixtures/native-docx/cooling-report.docx');

@@ -85,7 +85,7 @@ export function Versions({ book, recovery, open }: VersionSource & { open: (copy
       });
       if (!panel.current?.isConnected || !panel.current.open) return;
       downloadFile(archive, filename(book ?? recovery) + ' - versions.zip');
-      setMessage('Backup download started. Extract the ZIP and open any .fbook file separately.');
+      setMessage('Backup download started. Drop the ZIP into Studio to open a separate copy of a version.');
     } catch {
       setError('Could not back up every version. No ZIP was downloaded. Reopen the list and try again or download individual project files.');
     }
