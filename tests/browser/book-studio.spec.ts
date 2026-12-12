@@ -2537,6 +2537,61 @@ test('imports publisher spacing and indents as editable values matching the sour
   await dialog.screenshot({ path: info.outputPath('publisher-margins.png') });
 });
 
+test('updates printed contents page numbers when the paper size changes', async ({ page, context, browserName }, info) => {
+  await page.setViewportSize({ width: 1600, height: 960 });
+  await page.goto('book-studio.html');
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'atlas', title: 'River atlas', author: 'Field team',
+    language: 'en', description: '', printSize: 'a5',
+    sections: [
+      { id: 'spring', kind: 'chapter', title: 'The source', body: { type: 'doc', content: Array.from({ length: 20 }, (_, i) => ({
+        type: 'paragraph', attrs: { layout: { unit: 'pt', lineHeight: 24, lineHeightRule: 'exact', lineHeightUnit: 'pt', spacingAfter: 2 } },
+        content: [{ type: 'text', text: 'Observation ' + (i + 1) }],
+      })) } },
+      { id: 'delta', kind: 'chapter', title: 'From the floodplain to the delta and the fishing villages on the coast',
+        body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'The river meets the sea.' }] }] } },
+    ],
+  };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'atlas.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const contents = frame.locator('[data-fountain-page="2"]');
+  const entries = contents.locator('.book-contents-entry');
+  const destination = frame.locator('[data-fountain-page]').filter({ hasText: 'The river meets the sea.' });
+  await expect(entries.first()).toHaveAttribute('data-contents-page', '3');
+  await expect(destination).toHaveAttribute('data-fountain-page', '5');
+  await expect(entries.last()).toHaveAttribute('data-contents-page', '5');
+  await contents.screenshot({ path: info.outputPath('contents.png') });
+  if (browserName === 'chromium') {
+    const print = await context.newPage();
+    try {
+      await print.setContent(await frame.locator('html').evaluate(root => '<!doctype html>' + root.outerHTML));
+      const bytes = await print.pdf({ preferCSSPageSize: true, path: info.outputPath('atlas.pdf') });
+      const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+      const task = getDocument({ data: new Uint8Array(bytes) });
+      try {
+        const pdf = await task.promise;
+        const text = async (number: number) => (await (await pdf.getPage(number)).getTextContent())
+          .items.map(item => 'str' in item ? item.str : '').join(' ');
+        expect(await text(2)).toMatch(/The source\s+3.*villages on the coast\s+5/u);
+        expect(await text(5)).toContain('The river meets the sea.');
+      } finally {
+        await task.destroy();
+      }
+    } finally {
+      await print.close();
+    }
+  }
+  await page.getByLabel('Paper size').selectOption('a4');
+  await expect(destination).toHaveAttribute('data-fountain-page', '4');
+  await expect(entries.last()).toHaveAttribute('data-contents-page', '4');
+  await entries.last().locator('a').click();
+  await expect(destination).toBeInViewport();
+});
+
 test('keeps a caption and its verse on the same A5 page with one undo', async ({ page }, info) => {
   await page.setViewportSize({ width: 1600, height: 960 });
   await page.goto('book-studio.html');

@@ -104,7 +104,7 @@ function pagedParts(book: Book, outline = parts(book), authored = bookContents(b
     title: 'Cover', content: [{ type: 'image_super', attrs: { src: image, alt: book.title + ' cover' } }],
   } : undefined;
   const sections: ReturnType<typeof parts> = [...(cover ? [cover] : []), title, contents, ...chapters];
-  return { title, cover, sections, stories: [...templates, ...footnotes] };
+  return { title, cover, contents, sections, stories: [...templates, ...footnotes] };
 }
 
 function needsPageBreak(previous: NodeJSON | undefined, next: NodeJSON | undefined) {
@@ -113,8 +113,8 @@ function needsPageBreak(previous: NodeJSON | undefined, next: NodeJSON | undefin
 }
 
 export function bookPrintFlow(book: Book) {
-  const { title, cover, sections, stories } = pagedParts(book);
-  const flow: { node: NodeJSON; kind?: 'cover' | 'title'; section?: string; lang?: string; dir?: BookSection['direction'] }[] = [];
+  const { title, cover, contents, sections, stories } = pagedParts(book);
+  const flow: { node: NodeJSON; kind?: 'cover' | 'title' | 'contents'; section?: string; lang?: string; dir?: BookSection['direction'] }[] = [];
   for (const section of sections) {
     const first = section.content[0];
     if (needsPageBreak(flow.at(-1)?.node, first)) {
@@ -122,7 +122,7 @@ export function bookPrintFlow(book: Book) {
     }
     const firstContent = section.content.find(node => node.type !== 'page_break');
     for (const node of section.content) flow.push({
-      node, kind: section === title ? 'title' : section === cover ? 'cover' : undefined,
+      node, kind: section === title ? 'title' : section === cover ? 'cover' : section === contents ? 'contents' : undefined,
       section: node === firstContent ? section.id : undefined, lang: section.language, dir: section.direction,
     });
   }

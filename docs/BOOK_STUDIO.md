@@ -15,7 +15,7 @@ In **Write**, choose **Show pages** to keep that print preview open while editin
 
 If a linked illustration fails to load, the page preview shows its alternative text and reports how many images are missing. Choose **Retry missing images** once the source is reachable. Printing becomes available again after the preview has rebuilt the pages.
 
-Select a chapter in the table of contents inside **Page layout** to jump to that chapter's first page.
+Select a chapter in the table of contents inside **Page layout** to jump to that chapter's first page. The contents list shows destination page numbers in Page layout and **Print / Save PDF**. These count from the first sheet, including any cover, and update when the layout changes. EPUB and Word keep their own navigation links.
 
 Choose **Custom…** under **Paper size** to set the width, height, and all four margins in millimetres or inches. **Custom paper settings** lets you edit a saved size. Studio remembers those settings even when you switch to a preset. The custom size applies to the page preview, PDF and Word. A reflowable EPUB uses the reader's screen and text settings.
 

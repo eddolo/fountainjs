@@ -48,6 +48,14 @@ const previewDocument = `<!doctype html><html><head><meta charset="utf-8">
       inline-size: 25%; border-block-start: 1px solid currentColor;
     }
     :is(#book-page-measure, #book-page-output) a { padding-block: 0; color: #245947; }
+    /* Reserve the number column before measurement so filling it cannot repaginate the book. */
+    :is(#book-page-measure, #book-page-output) .book-contents-entry {
+      position: relative; padding-inline-end: 3.5em;
+    }
+    #book-page-output .book-contents-entry[data-contents-page]::after {
+      content: attr(data-contents-page); position: absolute; inset-inline-end: 0; inset-block-end: 0;
+      font-variant-numeric: tabular-nums;
+    }
     :is(#book-page-measure, #book-page-output) .book-print-text-run { white-space: pre-wrap; }
     :is(#book-page-measure, #book-page-output) img {
       max-width: 100%; max-height: var(--book-image-height); object-fit: contain;
@@ -277,6 +285,7 @@ export function BookPageLayout({ book, activeSection, changePaper, changeNumberi
           const block = child as HTMLElement;
           const item = flow[Number(block.dataset.fountainPath ?? -1)];
           if (item?.kind) block.dataset.bookPageKind = item.kind;
+          if (item?.kind === 'contents' && block.querySelector('a[href^="#"]')) block.classList.add('book-contents-entry');
           if (item?.section) block.dataset.bookPrintSection = item.section;
           if (item?.lang && !block.lang) block.lang = item.lang;
           if (item?.dir && !block.dir) block.dir = item.dir;
@@ -296,6 +305,12 @@ export function BookPageLayout({ book, activeSection, changePaper, changeNumberi
         const preview = renderDOMPagePreview(rendered, target, geometry, layout, {
           ariaLabel: 'Printed book pages', mirrorMargins: setup.word.mirrorMargins,
         });
+        // The preview has now resolved internal links to the actual sheet clones.
+        for (const entry of target.querySelectorAll<HTMLElement>('[data-fountain-page] .book-contents-entry')) {
+          const id = entry.querySelector('a[href^="#"]')?.getAttribute('href')?.slice(1);
+          const sheet = id && owner.getElementById(id)?.closest<HTMLElement>('[data-fountain-page]');
+          if (sheet && sheet.dataset.fountainPage) entry.dataset.contentsPage = sheet.dataset.fountainPage;
+        }
         focusReadingDestinations(target);
         if (live && priorScroll) win?.scrollTo({ top: priorScroll });
         const invalidTemplates = layout.presentation.warnings.find(warning => warning.code === 'invalid-template-contract');
