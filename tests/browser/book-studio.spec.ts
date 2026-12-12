@@ -1039,7 +1039,10 @@ test('recovers original chapter links from older local drafts and project files 
 
 test('renames an imported chapter in both previews and reopens its original-layout navigation', async ({ page }, info) => {
   await page.goto('book-studio.html');
-  await chooseEPUB(page, 'rename.epub', makeEPUB());
+  const contentsMarkup = '<nav epub:type="toc"><h1>Contents</h1><ol>' +
+    '<li><a href="Text/observations.xhtml"><span class="chapter"><i>Observations</i></span></a></li>' +
+    '<li><a href="Text/method.xhtml">Sampling method</a></li></ol></nav>';
+  await chooseEPUB(page, 'rename.epub', makeEPUB({ contents: contentsMarkup }));
   const title = page.getByLabel('Section title', { exact: true });
   await expect(title).toHaveValue('Observations');
   await title.fill('Water & weather');
@@ -1063,6 +1066,8 @@ test('renames an imported chapter in both previews and reopens its original-layo
   await page.getByRole('button', { name: 'Download this EPUB' }).click();
   const file = info.outputPath('renamed.epub');
   await (await download).saveAs(file);
+  const nav = strFromU8(unzipSync(await readFile(file))['OEBPS/nav.xhtml']);
+  expect(nav).toContain(contentsMarkup.replace('Observations', 'Water &amp; weather'));
   await page.getByRole('combobox', { name: 'Edition', exact: true }).selectOption('imported');
   await expect(menu.locator('option')).toHaveText(['Start of reading file', 'Observations', 'Sampling method']);
   await page.getByLabel('Open book project file').setInputFiles(file);

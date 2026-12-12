@@ -210,7 +210,7 @@ export function changePackageCover(source: string, archive: Record<string, Uint8
 
 interface ChapterTitleChange { before: string; after: string }
 
-/** Replace only plain title/label text. Keep the original XML, including
+/** Replace title or label text within a single run. Keep the original XML, including
  * namespace prefixes, link destinations, nested navigation and whitespace. */
 export function renameEPUBChapters(
   archive: Record<string, Uint8Array>, packagePath: string, titles: ReadonlyMap<string, ChapterTitleChange>,
@@ -228,20 +228,42 @@ export function renameEPUBChapters(
   }
   const xhtml = 'http://www.w3.org/1999/xhtml';
   const ncx = 'http://www.daisy.org/z3986/2005/ncx/';
+  const inline = new Set(['span', 'i', 'b', 'em', 'strong', 'u', 's', 'small', 'sub', 'sup', 'bdi', 'bdo', 'cite', 'code', 'mark']);
   const openings = new Map<string, Set<string>>();
   const writeFiles: (() => void)[] = [];
   for (const path of files) {
     const source = decoder.decode(archive[path]);
     const parser = new SaxesParser({ xmlns: true });
     const patches: { from: number; to: number; text: string }[] = [];
-    type Frame = { tag: SaxesTagNS; from: number; text: string; toc: boolean; href?: string; label?: Frame; to?: number };
+    type Run = { from: number; to: number; start: number; end: number };
+    type Frame = {
+      tag: SaxesTagNS; from: number; text: string; toc: boolean;
+      anchor?: Frame; runs?: Run[]; href?: string; label?: Frame; to?: number;
+    };
     const stack: Frame[] = [];
     const replace = (label: Frame, change?: ChapterTitleChange) => {
       if (!change || label.to === undefined || label.text.trim().replace(/\s+/gu, ' ') !== change.before) return;
-      const raw = source.slice(label.from, label.to);
+      let from = label.from, to = label.to, value = change.after;
+      if (label.runs) {
+        // Keep the publisher's choice of styles. A replacement must leave
+        // all text outside one run intact, including any styled prefix.
+        const text = label.text.trim();
+        const offset = label.text.length - label.text.trimStart().length;
+        const candidates = label.runs.filter(run => {
+          const prefix = text.slice(0, run.start - offset);
+          const suffix = text.slice(run.end - offset);
+          return value.length > prefix.length + suffix.length && value.startsWith(prefix) && value.endsWith(suffix);
+        });
+        if (candidates.length !== 1) throw Error('Use Export EPUB to rename a chapter with a formatted contents label.');
+        const run = candidates[0];
+        from = run.from;
+        to = run.to;
+        value = value.slice(run.start - offset, value.length - (text.length + offset - run.end));
+      }
+      const raw = source.slice(from, to);
       if (raw.includes('<')) throw Error('Use Export EPUB to rename a chapter with a formatted contents label.');
-      patches.push({ from: label.from + raw.length - raw.trimStart().length, to: label.to - raw.length + raw.trimEnd().length,
-        text: change.after.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;') });
+      patches.push({ from: from + raw.length - raw.trimStart().length, to: to - raw.length + raw.trimEnd().length,
+        text: value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;') });
     };
     const links: { label: Frame; path: string; id: string }[] = [];
     const link = (label: Frame, href?: string) => {
@@ -266,19 +288,37 @@ export function renameEPUBChapters(
       if (tag.uri === ncx && tag.local === 'content' && parent?.tag.local === 'navPoint') {
         parent.href = tag.attributes.src?.value;
       }
-      stack.push({ tag, from: parser.position, text: '', toc });
+      const frame: Frame = { tag, from: parser.position, text: '', toc };
+      if (toc && tag.uri === xhtml && tag.local === 'a') frame.runs = [];
+      else if (parent?.runs || parent?.anchor) {
+        frame.anchor = parent.anchor ?? parent;
+        if (tag.uri !== xhtml || !inline.has(tag.local)) {
+          frame.anchor.runs = undefined;
+          frame.anchor.text = '';
+        }
+      }
+      stack.push(frame);
     });
     parser.on('text', text => {
       if (text.trim()) opening = false;
       const frame = stack.at(-1);
-      if (frame && ['title', 'a', 'text'].includes(frame.tag.local)) frame.text += text;
+      const anchor = frame?.anchor ?? frame;
+      if (anchor?.runs && frame) {
+        // Saxes emits the text after consuming the next opening '<'.
+        const to = parser.position - 1;
+        if (text.trim()) anchor.runs.push({ from: frame.from, to,
+          start: anchor.text.length + text.length - text.trimStart().length,
+          end: anchor.text.length + text.trimEnd().length });
+        anchor.text += text;
+      } else if (frame && ['title', 'text'].includes(frame.tag.local)) frame.text += text;
     });
     parser.on('closetag', tag => {
       const frame = stack.pop()!;
       opening = false;
+      const parent = stack.at(-1);
+      if (parent && frame.anchor) parent.from = parser.position;
       if (tag.isSelfClosing) return;
       frame.to = source.lastIndexOf('</', parser.position - 1);
-      const parent = stack.at(-1);
       if (tag.uri === xhtml && tag.local === 'title' && parent?.tag.local === 'head') replace(frame, titles.get(path));
       if (tag.uri === xhtml && tag.local === 'a' && frame.toc) link(frame, tag.attributes.href?.value);
       if (tag.uri !== ncx) return;

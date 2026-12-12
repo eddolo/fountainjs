@@ -1073,6 +1073,29 @@ it('renames the original chapter and linked contents label while preserving a cu
   expect(reopened.contents?.entries.map(entry => entry.target)).toEqual(book.contents?.entries.map(entry => entry.target));
 });
 
+it.each([
+  [' <span class="chapter"><i> Observations </i></span> ', 'Water & weather', 'Observations', 'Water &amp; weather'],
+  ['<b>Observ</b><span>ations</span>', 'Observers', 'ations', 'ers'],
+  ['<span>Observ</span>ations', 'Locations', 'Observ', 'Loc'],
+])('keeps original navigation styling when renaming %s', async (label, title, before, after) => {
+  const contents = '<nav epub:type="toc"><ol><li><a href="Text/observations.xhtml">' + label +
+    '</a></li><li><a href="Text/observations.xhtml"><i>Observations</i> appendix</a></li></ol></nav>';
+  const source = makeEPUB({ contents });
+  const book = await project(source);
+  book.sections[0].title = title;
+  const bytes = await exportOriginalLayoutEPUB(book);
+  const nav = 'OEBPS/nav.xhtml';
+  expect(strFromU8(unzipSync(bytes)[nav])).toBe(strFromU8(unzipSync(source)[nav]).replace(label, label.replace(before, after)));
+  expect((await project(bytes)).contents?.entries.map(entry => entry.label)).toEqual([title, 'Observations appendix']);
+});
+
+it('requires a fresh export if a rename would redistribute text across distinct styles', async () => {
+  const contents = '<nav epub:type="toc"><ol><li><a href="Text/observations.xhtml"><b>Observ</b><i>ations</i></a></li></ol></nav>';
+  const book = await project(makeEPUB({ contents }));
+  book.sections[0].title = 'Weather';
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow(/formatted contents label/);
+});
+
 it('keeps a renamed opening heading, its XHTML title and a linked nested contents label together', async () => {
   const { mimetype, ...files } = unzipSync(makeEPUB({ contents: '<nav epub:type="toc"><ol><li><span>Part one</span><ol><li><a href="Text/observations.xhtml#first">Observations</a></li></ol></li></ol></nav>' }));
   files[firstChapter] = strToU8(strFromU8(files[firstChapter]).replace('<h1>Creek discharge observations', '<h1 id="first">Observations'));
