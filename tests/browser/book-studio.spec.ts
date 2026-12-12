@@ -1241,6 +1241,37 @@ test('corrects an imported heading used as a section title before Word export', 
   expect(reopened.document.textContent).toContain('Tidal zoneKeep this paragraph.');
 });
 
+test('corrects a repeated instruction only in the selected EPUB reading file', async ({ page }, info) => {
+  const passage = '<p>Collect one sample.</p><p>Check the reading.</p><p>Log the result.</p>';
+  const source = makeEPUB({ extraMarkup: passage, extraMethodMarkup: passage });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'instructions.epub', source);
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const method = page.getByRole('navigation', { name: 'Manuscript sections' })
+    .getByRole('button', { name: 'Method', exact: true });
+  await expect(writer).toContainText('Check the reading.');
+  await method.click();
+  const target = writer.locator('p').filter({ hasText: 'Check the reading.' });
+  await selectRun(target, 'Check the ', 'reading', '.');
+  await page.keyboard.insertText('second reading');
+  await expect(writer).toContainText('Check the second reading.');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout' }).click();
+  const file = info.outputPath('updated-instructions.epub');
+  await (await pending).saveAs(file);
+  const before = unzipSync(source), after = unzipSync(await readFile(file));
+  expect(after[firstChapter]).toEqual(before[firstChapter]);
+  expect(strFromU8(after[secondChapter])).toBe(strFromU8(before[secondChapter])
+    .replace('Check the reading.', 'Check the second reading.'));
+  await page.getByLabel('Open book project file').setInputFiles(file);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await expect(writer).toContainText('Check the reading.');
+  await method.click();
+  await expect(writer).toContainText('Check the second reading.');
+  await page.locator('.sheet').screenshot({ path: info.outputPath('method.png') });
+});
+
 test('resizes an EPUB figure and reopens its directly edited caption in the original layout', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'sizing.epub', makeEPUB());

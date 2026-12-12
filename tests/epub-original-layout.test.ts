@@ -90,6 +90,32 @@ it('preserves a signed archive exactly when unedited and declines to invalidate 
   await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('invalidate its package signature');
 });
 
+it('corrects identical passages independently in two original reading files', async () => {
+  const passage = '<p>Collect one sample.</p><p>' + line + '</p><p>Log the result.</p>';
+  const source = makeEPUB({ extraMarkup: passage, extraMethodMarkup: passage });
+  const book = await project(source);
+  const corrections = [edited, 'Check the second reading.'];
+  for (const [index, section] of book.sections.entries()) {
+    const target = section.body.content!.find(node => node.content?.[0]?.text === line)!;
+    target.content![0].text = corrections[index];
+  }
+  const before = unzipSync(source), after = unzipSync(await exportOriginalLayoutEPUB(book));
+  for (const [index, path] of [firstChapter, secondChapter].entries()) {
+    expect(strFromU8(after[path])).toBe(strFromU8(before[path]).replace(line, corrections[index]));
+  }
+});
+
+it('limits a paragraph deletion to its own chapter when the next chapter repeats the instructions', async () => {
+  const passage = '<p>Collect one sample.</p><p>' + line + '</p><p>Log the result.</p>';
+  const source = makeEPUB({ extraMarkup: passage, extraMethodMarkup: passage });
+  const book = await project(source);
+  const blocks = book.sections[1].body.content!;
+  book.sections[1].body = { ...book.sections[1].body, content: blocks.filter(node => node.content?.[0]?.text !== line) };
+  const before = unzipSync(source), after = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(after[firstChapter]).toEqual(before[firstChapter]);
+  expect(strFromU8(after[secondChapter])).toBe(strFromU8(before[secondChapter]).replace('<p>' + line + '</p>', ''));
+});
+
 it('keeps an ambiguous text correction in the draft without choosing a duplicate source location', async () => {
   const passage = '<p>Collect one sample.</p><p>' + line + '</p><p>Log the result.</p>';
   const book = await project(makeEPUB({ extraMarkup: passage.repeat(2) }));
