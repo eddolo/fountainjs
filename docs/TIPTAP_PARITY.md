@@ -287,6 +287,14 @@ opposite build orders. Chromium, Firefox, and WebKit verified mounted editing,
 sync, undo and redo after opening the same saved room. The headless admission
 timings compare two Fountain builds. [Fixture and build fingerprints](../artifacts/remote-typing-comparison-20261118/replay/README.md#sorting-only-application-attributes-during-room-opening).
 
+The 2026-12-12 matched replay measured 286.1 ms to open 5,000 paragraphs
+in FountainJS and 60.5 ms in Tiptap 2.27.3. The retained reader now skips
+cycle resolution when it proves the entire tree is connected without
+deletions. Mounted model construction measured 99.1 ms versus 113.0 ms
+on the same inputs before the change. Seed application still dominates
+opening time, and these measurements do not establish a typing-speed gap.
+[Opening samples and build identities](../artifacts/remote-typing-comparison-20261118/replay/README.md#opening-a-fully-connected-retained-tree).
+
 The matched Chromium replay on `f3a45fe6` measured 254–266 ms to open the
 same 5,000-paragraph room in FountainJS and about 52 ms in Tiptap 2.27.3.
 Both runs used the same captured inputs in opposite editor orders. Applying

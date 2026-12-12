@@ -21,6 +21,48 @@ The Fountain seed decoded to 145,008 Yjs Item records, including 55,000 under th
 
 In four fresh mounted receivers per engine, applying the full seed to an empty Y.Doc took 167–214 ms for Fountain and 18–22 ms for Tiptap. Constructing the editor and attaching its view then took 154–193 ms for Fountain and 32–36 ms for Tiptap. The payload was already in memory, and browser layout or paint could continue afterward. [Fresh-open observations](fresh-open/report.json).
 
+### Opening a fully connected retained tree
+
+The 2026-12-12 replay compared `8dff8f9b` with the same source plus
+`src/yjs/retained-nodes.ts` Git blob `1fb0caa4af9cb6d649ac77579580d6a950489214`.
+The reader validates every record and follows active placements from the root.
+When that walk reaches every node and there are no deletions, it can skip
+building a second graph to resolve disconnected cycles. Rooms with missing
+placements, unreachable records or deletions still use the recovery pass.
+
+Chromium 151.0.7922.34, Tiptap 2.27.3 and Yjs 13.6.32. The control ran
+Fountain first. The candidate ran Tiptap first using the control's saved
+V1 seeds and keystrokes via `FOUNTAIN_REPLAY_INPUT`. Both used `run.mjs`
+with 5,000 paragraphs. The runner verified all 24 edits per receiver,
+the final JSON and state vector, and live text in the mounted receivers.
+The table shows medians over four mounted receivers per editor in each run.
+The combined column takes the median of each trial's sum.
+
+| Run | Apply seed (ms) | Construct mounted editor (ms) | Combined (ms) |
+| --- | ---: | ---: | ---: |
+| Control FountainJS | 180.6 | 159.8 | 364.4 |
+| Control Tiptap | 19.4 | 35.9 | 55.3 |
+| Candidate FountainJS | 148.9 | 137.1 | 286.1 |
+| Candidate Tiptap | 20.5 | 40.0 | 60.5 |
+
+The Fountain model-only portion of mounted construction measured 113.0 ms
+in the control and 99.1 ms in the candidate. The change runs after seed
+application. Variation in seed time and in the unchanged Tiptap control
+means the combined difference cannot be attributed to the reader alone.
+The timings exclude network, checkpoint admission and paint.
+
+Control browser bundle SHA-256 `41987a7361726e9c99510b29eed624395165ddb925383222443c80f552482a3e`
+
+- FountainJS combined samples (ms) 416.7, 317.1, 411.7, 305.0
+
+- Tiptap combined samples (ms) 52.6, 58.0, 51.2, 64.5
+
+Candidate browser bundle SHA-256 `11a9e164c57317bd380a71a453ebd765b7296b4c10a977bbf861b7cebcc48b59`
+
+- FountainJS combined samples (ms) 302.6, 279.1, 282.7, 289.6
+
+- Tiptap combined samples (ms) 57.7, 65.7, 63.1, 57.8
+
 ### Matched browser comparison on `c641449`
 
 Fountain and Tiptap 2.27.3 each created the same 5,000-paragraph document in

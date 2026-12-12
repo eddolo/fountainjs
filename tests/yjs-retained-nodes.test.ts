@@ -243,6 +243,41 @@ it('rejects malformed metadata, cycles, bounds and bad identity factories before
   } finally { pair.destroy(); }
 });
 
+it('detects disconnected records even when every visible placement is valid during a transaction', () => {
+  const doc = new Y.Doc();
+  const store = new RetainedNodeStore(doc, 'tree', factory('test'));
+  try {
+    store.seed([seedNode('one', [seedNode('nested')]), seedNode('two')]);
+    const original = store.project();
+    const references = doc.getArray('tree:root-children');
+    doc.transact(() => {
+      const second = references.get(1);
+      references.delete(1, 1);
+      const vector = Y.encodeStateVector(doc);
+      expect(store.project().issues).toEqual([{ kind: 'unattached', id: 'two' }]);
+      expect(Y.encodeStateVector(doc)).toEqual(vector);
+      references.insert(1, [second]);
+      expect(store.project()).toEqual(original);
+    });
+  } finally { doc.destroy(); }
+});
+
+it('validates metadata on a complete tree and rejects an extra reserved record', () => {
+  const doc = new Y.Doc();
+  const store = new RetainedNodeStore(doc, 'tree', factory('test'));
+  try {
+    store.seed([seedNode('one', [seedNode('nested')])]);
+    const nodes = doc.getMap<Y.Map<unknown>>('tree:nodes');
+    const nested = nodes.get('nested')!;
+    nested.set('unexpected', true);
+    expect(() => store.project()).toThrow('Unknown retained node metadata');
+    nested.delete('unexpected');
+    expect(store.project().issues).toEqual([]);
+    nodes.set('root', new Y.Map());
+    expect(() => store.project()).toThrow('Invalid retained node identity');
+  } finally { doc.destroy(); }
+});
+
 it('renders a duplicated active placement once and reports it without destructive repair', () => {
   const pair = peers();
   try {

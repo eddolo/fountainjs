@@ -459,41 +459,60 @@ export class RetainedNodeStore {
 
   project(): { readonly root: RetainedNodeProjection; readonly issues: readonly RetainedNodeIssue[] } {
     this.valid();
-    // One synchronous projection repeatedly encounters the same records and
-    // placements while resolving ownership and then walking the visible tree.
-    // Share those reads only within this call; the next call must see pending
-    // writes even before a caller-owned Yjs transaction has finished.
-    const records = new Map<string, Y.Map<unknown>>(), placements = new Map<string, Placement | undefined>(), alive: string[] = [];
+    const issues: RetainedNodeIssue[] = [], parents = new Map<string, string>(), lifted = new Set<string>();
+    // Deletions need the hidden-subtree proof below. Detect them before
+    // traversing a potentially large visible tree twice.
+    const alive: string[] = [];
+    let deleted = false;
     for (const [nodeId, record] of this.nodes) {
       if (!id(nodeId) || nodeId === ROOT) throw new Error('Invalid retained node identity.');
       if (!(record instanceof Y.Map)) throw new Error('Unknown retained node.');
-      records.set(nodeId, record);
-      if (record.get('deleted') !== true) alive.push(nodeId);
+      if (record.get('deleted') === true) deleted = true;
+      else alive.push(nodeId);
     }
-    records.set(ROOT, this.root); alive.sort();
-    const recordFor = (nodeId: string): Y.Map<unknown> => {
-      const record = records.get(nodeId);
-      if (!record) throw new Error('Unknown retained node.');
-      return record;
+    let recovered: ReadonlyMap<string, Placement> | undefined;
+    const placementFor = (nodeId: string) => recovered?.get(nodeId) ?? this.storedPlacement(nodeId);
+    const visited = new Set<string>();
+    const visit = (nodeId: string, depth = 0): RetainedNodeProjection => {
+      if (depth > 100 || visited.has(nodeId)) throw new Error('Invalid retained node depth or duplicate ownership.');
+      visited.add(nodeId);
+      const children: string[] = [], seen = new Set<string>();
+      const record = this.readRecord(nodeId), array = nodeId === ROOT ? this.rootChildren : record.get('children');
+      if (!(array instanceof Y.Array)) throw new Error('Invalid retained children.');
+      // Projection is a synchronous read. Pool bounds were checked at entry;
+      // validate every reference/record without rescanning global map sizes.
+      let displacedChild = false;
+      if (array.length) for (const reference of this.readReferences(array)) {
+        const child = reference.id, placement = placementFor(child);
+        const parent = recovered ? parents.get(child) : placement?.parent;
+        if (parent !== undefined && parent !== nodeId && this.nodes.has(child)) displacedChild = true;
+        if (placement?.parent !== nodeId || placement.token !== reference.token
+          || this.readRecord(child).get('deleted') === true || parent !== nodeId) continue;
+        if (seen.has(child)) issues.push({ kind: 'duplicate-reference', id: child });
+        else { children.push(child); seen.add(child); }
+      }
+      if (nodeId === ROOT) for (const child of [...lifted].sort()) if (!seen.has(child)) children.push(child);
+      const projection = { id: nodeId, ...this.value(record), content: children.map(child => visit(child, depth + 1)) };
+      return displacedChild ? { ...projection, displacedChild: true } : projection;
     };
-    const placementFor = (nodeId: string): Placement | undefined => {
-      if (placements.has(nodeId)) return placements.get(nodeId);
-      const placement = this.storedPlacement(nodeId);
-      // Stale/unknown references still need validation, but must not grow this
-      // temporary map beyond the bounded node pool.
-      if (records.has(nodeId)) placements.set(nodeId, placement);
-      return placement;
-    };
-    const issues: RetainedNodeIssue[] = [], parents = new Map<string, string>(), lifted = new Set<string>(), missing = new Set<string>();
+    // A rooted tree with a verified placement for every distinct live
+    // record cannot contain a disconnected cycle or an unattached record.
+    if (!deleted) {
+      const root = visit(ROOT);
+      if (visited.size === alive.length + 1) return { root, issues };
+      visited.clear();
+      issues.length = 0;
+    }
+
+    const missing = new Set<string>();
     for (const nodeId of alive) {
-      const placement = placementFor(nodeId);
+      const placement = this.storedPlacement(nodeId);
       if (placement) parents.set(nodeId, placement.parent);
       else missing.add(nodeId);
     }
-    for (const [nodeId, placement] of this.recoverPlacements(missing)) {
-      placements.set(nodeId, placement);
-      parents.set(nodeId, placement.parent);
-    }
+    alive.sort();
+    recovered = this.recoverPlacements(missing);
+    for (const [nodeId, placement] of recovered) parents.set(nodeId, placement.parent);
     const completed = new Set<string>();
     for (const nodeId of alive) {
       const path: string[] = [], local = new Map<string, number>();
@@ -508,29 +527,6 @@ export class RetainedNodeStore {
       }
       path.forEach(entry => completed.add(entry));
     }
-    const visited = new Set<string>();
-    const visit = (nodeId: string, depth = 0): RetainedNodeProjection => {
-      if (depth > 100 || visited.has(nodeId)) throw new Error('Invalid retained node depth or duplicate ownership.');
-      visited.add(nodeId);
-      const children: string[] = [], seen = new Set<string>();
-      const record = recordFor(nodeId), array = nodeId === ROOT ? this.rootChildren : record.get('children');
-      if (!(array instanceof Y.Array)) throw new Error('Invalid retained children.');
-      // Projection is a synchronous read. Pool bounds were checked at entry;
-      // validate every reference/record without rescanning global map sizes.
-      let displacedChild = false;
-      for (const reference of this.readReferences(array)) {
-        const child = reference.id, placement = placementFor(child);
-        const parent = parents.get(child);
-        if (parent !== undefined && parent !== nodeId) displacedChild = true;
-        if (placement?.parent !== nodeId || placement.token !== reference.token
-          || recordFor(child).get('deleted') === true || parent !== nodeId) continue;
-        if (seen.has(child)) issues.push({ kind: 'duplicate-reference', id: child });
-        else { children.push(child); seen.add(child); }
-      }
-      if (nodeId === ROOT) for (const child of [...lifted].sort()) if (!seen.has(child)) children.push(child);
-      const projection = { id: nodeId, ...this.value(record), content: children.map(child => visit(child, depth + 1)) };
-      return displacedChild ? { ...projection, displacedChild: true } : projection;
-    };
     const root = visit(ROOT);
     // A peer can create a child while another author deletes its ancestor.
     // That child remains owned by the deleted subtree, not an orphan. Keep its
@@ -543,16 +539,15 @@ export class RetainedNodeStore {
       while (current !== ROOT && !visited.has(current) && !seen.has(current)) {
         const known = hidden.get(current);
         if (known !== undefined) { result = known; break; }
-        const record = records.get(current);
-        if (!record) break;
+        const record = this.nodes.get(current);
+        if (!(record instanceof Y.Map)) break;
         if (record.get('deleted') === true) { result = true; break; }
         path.push(current); seen.add(current);
-        const placement = placementFor(current), parent = placement && records.get(placement.parent);
-        if (!placement || !parent) break;
+        const placement = placementFor(current);
+        if (!placement || placement.parent !== ROOT && !this.nodes.has(placement.parent)) break;
         let entries = references.get(placement.parent);
         if (!entries) {
-          const children = placement.parent === ROOT ? this.rootChildren : parent.get('children');
-          if (!(children instanceof Y.Array)) throw new Error('Invalid retained children.');
+          const children = this.readChildren(placement.parent);
           entries = new Set(this.readReferences(children).map(reference => `${reference.id}\0${reference.token}`));
           references.set(placement.parent, entries);
         }
