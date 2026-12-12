@@ -51,13 +51,29 @@ it('seeds nested identities, opaque metadata and text layouts that reopen and re
   } finally { document.destroy(); remote.destroy(); }
 });
 
+it('reserves the short seed token once even with a matching custom node ID', () => {
+  const document = new Y.Doc({ gc: false });
+  try {
+    const store = new RetainedNodeStore(document, 'seed', () => 's');
+    store.seed([seedNode('first'), seedNode('s')], true);
+    expect(store.childrenOf('root')).toEqual(['first', 's']);
+    expect(store.placementIdentity('s')).toBe('s');
+    expect(store.placementIdentity('first')).toBe('s');
+    expect(() => store.move('first', 's', 0)).toThrow('fresh retained identity');
+    const tokens = document.getMap('seed:identities');
+    expect([...tokens.keys()]).toEqual(['s']);
+    const writes = [...document.store.clients.values()].flat().filter(item => item instanceof Y.Item && item.parent === tokens);
+    expect(writes).toHaveLength(1);
+  } finally { document.destroy(); }
+});
+
 it('recovers initial placements by node and rejects reuse of a sibling ID absent from the token pool', () => {
   const document = new Y.Doc(), remote = new Y.Doc();
   try {
     const store = new RetainedNodeStore(document, 'seed', factory('writer'));
     store.seed([seedNode('first', [seedNode('inner')]), seedNode('second')], true);
     const before = store.project();
-    expect([...document.getMap('seed:identities').keys()]).toEqual(['first']);
+    expect([...document.getMap('seed:identities').keys()]).toEqual(['s']);
     const placements = document.getMap('seed:placements');
     placements.delete('inner');
     placements.delete('second');
@@ -69,7 +85,7 @@ it('recovers initial placements by node and rejects reuse of a sibling ID absent
     expect(peer.project()).toEqual(before);
     store.move('inner', 'second', 0);
     expect(store.placementIdentity('inner')).toBe('writer-0');
-    expect(store.placementIdentity('second')).toBe('first');
+    expect(store.placementIdentity('second')).toBe('s');
     Y.applyUpdate(remote, Y.encodeStateAsUpdate(document, Y.encodeStateVector(remote)));
     expect(peer.project()).toEqual(store.project());
     expect(peer.childrenOf('second')).toEqual(['inner']);

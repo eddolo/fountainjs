@@ -278,9 +278,9 @@ export class RetainedNodeStore {
 
   private place(nodeId: string, parent: string, token: string, target?: { array: Y.Array<unknown>; index: number }): Reference {
     const reference = { id: nodeId, token };
-    // The first seed node registers the shared token. Later moves and
-    // new nodes still reserve an individual identity.
-    if (target || token === nodeId) this.identities.set(token, true);
+    // A fresh seed can share one token across all of its references.
+    // Register it once, even when a custom node ID equals that token.
+    if (!this.identities.has(token)) this.identities.set(token, true);
     target?.array.insert(target.index, [reference]);
     this.placements.set(nodeId, { parent, token });
     return reference;
@@ -335,7 +335,7 @@ export class RetainedNodeStore {
     const prepared = prepare(content, 0);
     // Placement validity is scoped to (node ID, token). Every seed node
     // starts with exactly one reference, including across nested parents.
-    const initial = shareToken ? prepared[0]?.id : undefined;
+    const initial = shareToken ? 's' : undefined;
     // Input getters can run during preflight; refuse intervening pool writes.
     empty();
     this.document.transact(() => {

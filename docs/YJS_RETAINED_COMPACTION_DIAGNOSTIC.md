@@ -424,7 +424,8 @@ snapshot. The work of integrating 100,009 records remains.
 ### One placement token for the initial tree
 
 A seed contains each node exactly once. The initial references share the
-first node's token, registered once in the identity pool. The placement
+same token, registered once in the identity pool. Earlier writers used
+the first node's ID. New writers use the single character `s`. The placement
 register and the reference both still identify the individual node. Moves
 allocate fresh tokens. Later allocations check both node and token pools
 because a seed sibling's ID may no longer have its own token record.
@@ -460,6 +461,30 @@ offline splits, undo, redo and reopening passed in both writer orders.
 Chromium, Firefox and WebKit also synchronized a split, undo and redo
 with the previous reader. Recovery tests remove two placement registers
 at different depths, then move one node independently after recovery.
+
+### Short initial placement token
+
+The fixed 5,000-paragraph fixture contains 10,000 nodes. Each placement
+and its child reference repeat the token. Replacing `sippy-0` with `s`
+saves six bytes at each of those 20,000 locations and in the identity
+pool. It leaves the writer-specific node, stream and leaf IDs intact.
+
+| Measure | Previous writer on b4e10577 | Short token |
+| --- | ---: | ---: |
+| Raw V1 snapshot | 3,653,348 B | 3,533,342 B |
+| Node gzip | 398,164 B | 398,962 B |
+| Yjs records | 90,010 | 90,010 |
+| Median Chromium apply | 103.2 ms | 99.5 ms |
+
+The smaller raw snapshot costs slightly more under gzip on this fixture.
+Chromium 151.0.7922.34 applied both snapshots to fresh documents in 12
+alternating pairs after two warm-up pairs. The samples overlap. This
+does not establish faster mounted opening.
+
+Each build took a turn seeding the room. The two clients split opposite
+ends offline, exchanged updates, undid and redid both authors' edits,
+and reopened the saved result with both readers. Their document JSON
+and state vectors agreed after synchronization.
 
 ### Why styled insertions keep their explicit marks
 

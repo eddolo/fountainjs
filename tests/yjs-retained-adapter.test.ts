@@ -79,7 +79,7 @@ it('keeps compact seed identities separate from later edits by the original writ
   try {
     const seed = keys(leftDoc);
     expect(seed).toHaveLength(3);
-    expect([...leftDoc.getMap('fountain-nodes:identities').keys()]).toEqual([seed[0]]);
+    expect([...leftDoc.getMap('fountain-nodes:identities').keys()]).toEqual(['s']);
     expect(leftDoc.getMap('fountain-nodes:placements').size).toBe(seed.length);
     expect(seed.every(key => /^s10-[0-9a-z]+$/.test(key))).toBe(true);
     for (const editor of [left, right]) {
