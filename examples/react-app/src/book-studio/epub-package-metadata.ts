@@ -470,6 +470,7 @@ export function reorderEPUBChapters(archive: Record<string, Uint8Array>, package
   const source = decoder.decode(archive[packagePath]);
   const { version, items, spine } = metadataSpans(source, true);
   const unsupported = () => Error('Use Export EPUB to reorder this book. Original layout requires separate chapter files and contents groups that stay within each file.');
+  if (new Set(paths).size !== paths.length) throw unsupported();
   const nav = items.filter(({ tag }) => tag.attributes.properties?.value.split(/\s+/u).includes('nav'));
   const legacy = items.filter(({ tag }) => tag.attributes['media-type']?.value === 'application/x-dtbncx+xml');
   if (version.startsWith('3.') ? nav.length !== 1 || legacy.length > 1
@@ -479,14 +480,21 @@ export function reorderEPUBChapters(archive: Record<string, Uint8Array>, package
 
   type Slot = { start: number; end: number; path?: string };
   function move(xml: string, slots: Slot[], navigation = false) {
-    const parts = new Map(slots.map(slot => [slot.path, xml.slice(slot.start, slot.end)]));
-    // A publisher can omit the cover, copyright or other pages from the TOC.
-    // Preserve that choice independently for the NCX and XHTML indexes.
-    const order = navigation ? paths.filter(path => parts.has(path)) : paths;
-    if (!slots.length || slots.length !== order.length || parts.size !== order.length) throw unsupported();
+    // Spine files occur once. Each index may omit files or list several
+    // headings in one file. Keep those links in their original relative order.
+    const groups = new Map<string, string[]>();
+    for (const { path, start, end } of slots) {
+      if (!path) throw unsupported();
+      const group = groups.get(path) ?? [];
+      if (!navigation && group.length) throw unsupported();
+      group.push(xml.slice(start, end));
+      groups.set(path, group);
+    }
+    const ordered = paths.flatMap(path => groups.get(path) ?? []);
+    if (!slots.length || ordered.length !== slots.length || (!navigation && slots.length !== paths.length)) throw unsupported();
     let cursor = 0;
     const output = slots.map(({ start, end }, index) => {
-      const replacement = parts.get(order[index]);
+      const replacement = ordered[index];
       if (!replacement || start < cursor) throw unsupported();
       const part = xml.slice(cursor, start) + replacement;
       cursor = end;

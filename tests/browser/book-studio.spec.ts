@@ -2280,7 +2280,8 @@ test('moves chapters by position and drag while retaining the active editor and 
 
 test('moves a publisher chapter and reopens the original layout with working contents', async ({ page }, info) => {
   await page.goto('book-studio.html');
-  const input = makeLegacyEPUB({ modern: true });
+  const contents = pairedContents.replace('</a><ol>', '</a></li>').replace('</li></ol></li>', '</li>');
+  const input = makeLegacyEPUB({ modern: true, contents });
   await chooseEPUB(page, 'report.epub', input);
   const outline = page.getByRole('navigation', { name: 'Manuscript sections' });
   await outline.getByRole('button', { name: 'Method', exact: true }).click();
@@ -2302,9 +2303,11 @@ test('moves a publisher chapter and reopens the original layout with working con
   await page.getByRole('button', { name: 'Book preview', exact: true }).click();
   const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
   const links = preview.getByRole('navigation', { name: 'Contents' }).getByRole('link');
-  await expect(links).toHaveText(['Sampling method', 'Observations']);
+  await expect(links).toHaveText(['Field procedure', 'Field observations', 'Readings & trend']);
   await links.first().click();
   await expect(preview.getByRole('heading', { name: 'Sampling method', exact: true })).toBeInViewport();
+  await links.last().click();
+  await expect(preview.getByRole('heading', { name: 'Readings and trend', exact: true })).toBeInViewport();
   await page.screenshot({ path: info.outputPath('reopened.png') });
 });
 

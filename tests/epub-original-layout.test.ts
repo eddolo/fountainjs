@@ -106,6 +106,29 @@ it('moves an XHTML contents subtree intact when its subheadings belong to the sa
   expect((await project(output)).contents?.entries[1].children[0].label).toBe('Detail');
 });
 
+it.each([false, true])('moves multiple top-level links per chapter in publisher order (modern %s)', async modern => {
+  const ncx = legacyNCXSource.replace('<navPoint id="readings"', '</navPoint><navPoint id="readings"')
+    .replace('</navPoint>\n    </navPoint>', '</navPoint>').replace('name="dtb:depth" content="2"', 'name="dtb:depth" content="1"');
+  const contents = pairedContents.replace('</a><ol>', '</a></li>').replace('</li></ol></li>', '</li>');
+  const input = makeLegacyEPUB({ modern, ncx, contents });
+  const book = await project(input);
+  book.sections.reverse();
+  const output = await exportOriginalLayoutEPUB(book);
+  const files = unzipSync(output);
+  const original = unzipSync(input);
+  for (const path of [firstChapter, secondChapter]) expect(files[path]).toEqual(original[path]);
+  expect([...strFromU8(files[legacyContentsPath]).matchAll(/<navPoint id="([^"]+)" playOrder="(\d+)"/gu)]
+    .map(match => match.slice(1))).toEqual([['method', '1'], ['observations', '2'], ['readings', '3']]);
+  if (modern) expect(strFromU8(files['OEBPS/nav.xhtml'])).toContain('<em>Readings &amp; trend</em>');
+  const reopened = await project(output);
+  expect(reopened.contents!.entries.map(entry => entry.label)).toEqual(['Field procedure', 'Field observations', 'Readings & trend']);
+  for (const path of modern ? [legacyContentsPath, 'OEBPS/nav.xhtml'] : [legacyContentsPath]) {
+    const links = (data: Uint8Array) => [...strFromU8(data).matchAll(/(?:src|href)="([^"]+\.xhtml#[^"]+)"/gu)].map(match => match[1]);
+    const [opening, readings, method] = links(original[path]);
+    expect(links(files[path])).toEqual([method, opening, readings]);
+  }
+});
+
 it('redirects ambiguous moves to rebuilt export instead of swapping chapter bodies', async () => {
   const book = await project(makeLegacyEPUB({ modern: true,
     ncx: legacyNCXSource.replace('observations.xhtml#readings', 'method.xhtml#procedure') }));
