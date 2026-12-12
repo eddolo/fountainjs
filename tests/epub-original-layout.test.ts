@@ -948,6 +948,27 @@ it('maps paired indents to physical edges only when direction is fixed', async (
   expect(tag('Single')).not.toContain('margin-inline-end');
 });
 
+it('refreshes inherited fallback margins after reopening and changing only the chapter direction', async () => {
+  const source = makeEPUB({ extraMarkup: '<p style="color:teal">Inherited</p><div dir="ltr"><p>Fixed</p></div>' });
+  const book = await project(source);
+  for (const label of ['Inherited', 'Fixed']) {
+    const node = book.sections[0].body.content!.find(block => block.content?.[0]?.text === label)!;
+    node.attrs = { ...node.attrs, layout: { unit: 'pt', indentStart: 18, indentEnd: 6 } };
+  }
+  let bytes = await exportOriginalLayoutEPUB(book);
+  for (const direction of ['rtl', 'auto', 'ltr'] as const) {
+    const reopened = await project(bytes);
+    reopened.sections[0].direction = direction;
+    bytes = await exportOriginalLayoutEPUB(reopened);
+    const xhtml = strFromU8(unzipSync(bytes)[firstChapter]!);
+    const physical = direction === 'auto' ? '' : direction === 'rtl'
+      ? 'margin-left:6pt!important;margin-right:18pt!important;'
+      : 'margin-left:18pt!important;margin-right:6pt!important;';
+    expect(xhtml).toContain('color:teal;' + physical + 'margin-inline-start:18pt!important;margin-inline-end:6pt!important');
+    expect(xhtml).toContain('<div dir="ltr"><p style="margin-left:18pt!important;margin-right:6pt!important;');
+  }
+});
+
 it('round-trips physical left alignment and its replacement on a right-to-left heading', async () => {
   const heading = 'تقرير المياه';
   const original = `<h2 dir="rtl">${heading}</h2>`;

@@ -2596,6 +2596,27 @@ test('edits first-line and hanging indents and keeps them in original EPUB passa
   await expect(reference).toHaveCSS('margin-inline-end', '16px');
   await expect(reference).toHaveCSS('text-indent', '-24px');
   await expect(opening).toHaveCSS('text-indent', '20px');
+  await page.getByRole('button', { name: 'Language and direction', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Section language and direction' });
+  await settings.getByLabel('Reading direction').selectOption('rtl');
+  await settings.getByRole('button', { name: 'Apply to section' }).click();
+  await expect(reference).toHaveCSS('direction', 'rtl');
+  const rtlDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout' }).click();
+  const rtlFile = info.outputPath('rtl.epub');
+  await (await rtlDownload).saveAs(rtlFile);
+  const rtlProof = await context.newPage();
+  try {
+    await openEPUBChapter(rtlProof, unzipSync(await readFile(rtlFile)));
+    const paragraph = rtlProof.locator('#reference');
+    await expect(paragraph).toHaveCSS('direction', 'rtl');
+    await paragraph.evaluate(el => {
+      el.style.removeProperty('margin-inline-start');
+      el.style.removeProperty('margin-inline-end');
+    });
+    await expect(paragraph).toHaveCSS('margin-right', '32px');
+    await expect(paragraph).toHaveCSS('margin-left', '16px');
+  } finally { await rtlProof.close(); }
 });
 
 test('edits spacing on selected passages and keeps it in the original EPUB', async ({ page }, info) => {

@@ -838,6 +838,13 @@ function styleTargets(styles: readonly ParagraphStyleEdit[]) {
   };
 }
 
+function indentDeclarations(start: string, end: string, direction?: string) {
+  const logical = 'margin-inline-start:' + start + '!important;margin-inline-end:' + end + '!important';
+  if (direction === 'auto') return logical;
+  const [left, right] = direction === 'rtl' ? [end, start] : [start, end];
+  return 'margin-left:' + left + '!important;margin-right:' + right + '!important;' + logical;
+}
+
 // Older readers can ignore logical margins. Only supply a physical pair
 // when both edges are known, so a direction change cannot leave a stray
 // margin on an edge that belongs to the publisher's stylesheet.
@@ -850,14 +857,8 @@ function paragraphCSS(node: HTML.Element, edit: ParagraphStyleEdit, sectionDirec
     const local = ancestor.attrs.find(attr => attr.name === 'dir')?.value.toLowerCase();
     if (local) { direction = local; break; }
   }
-  if (direction === 'auto') return edit.style;
-  const [left, right] = direction === 'rtl' ? [indentEnd, indentStart] : [indentStart, indentEnd];
   const other = edit.style.split(';').filter(rule => !rule.startsWith('margin-inline-'));
-  return [
-    'margin-left:' + left + 'pt!important', 'margin-right:' + right + 'pt!important',
-    'margin-inline-start:' + indentStart + 'pt!important', 'margin-inline-end:' + indentEnd + 'pt!important',
-    ...other,
-  ].join(';');
+  return [indentDeclarations(indentStart + 'pt', indentEnd + 'pt', direction), ...other].join(';');
 }
 
 function paragraphStylePatches(path: string, source: string, node: HTML.Element, edit: ParagraphStyleEdit, sectionDirection?: string): Patch[] | undefined {
@@ -1998,6 +1999,25 @@ function applySectionSettings(source: string, edits: SectionSettings, modern: bo
   const bodyTag = body?.sourceCodeLocation;
   if (!htmlTag?.startTag || !bodyTag?.startTag) throw Error('Missing XHTML section tags. Use Export EPUB for this section.');
   const patches: Omit<Patch, 'path'>[] = [];
+  // Reopening a book and changing only its direction produces no paragraph
+  // edits. Refresh only our paired declarations in passages inheriting dir.
+  if (edits.direction !== undefined && body) {
+    const pending = [...body.childNodes];
+    while (pending.length) {
+      const node = pending.pop()!;
+      if (!('tagName' in node) || node.attrs.some(attr => attr.name === 'dir' && attr.value)) continue;
+      for (const child of node.childNodes) pending.push(child);
+      const attrs = node.sourceCodeLocation?.attrs;
+      if (!attrs?.['data-fountain-paragraph-layout'] || !attrs.style) continue;
+      const { startOffset: from, endOffset: to } = attrs.style;
+      const raw = source.slice(from, to);
+      const insert = raw.replace(
+        /(["';])(?:margin-left:[0-9.]+pt!important;margin-right:[0-9.]+pt!important;)?margin-inline-start:([0-9.]+pt)!important;margin-inline-end:([0-9.]+pt)!important(?=[;"'])/g,
+        (_, prefix, start, end) => prefix + indentDeclarations(start, end, edits.direction),
+      );
+      if (insert !== raw) patches.push({ from, to, insert });
+    }
+  }
   for (const tag of [htmlTag, bodyTag]) {
     let append = '';
     const update = (names: string[], value: string, defaults: string[]) => {
