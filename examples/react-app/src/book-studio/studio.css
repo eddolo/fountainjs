@@ -377,7 +377,13 @@ button:disabled,
   font: inherit;
 }
 .book-search dialog input[type="text"] { flex: none; width: 100%; }
-.replacement-list { max-height: 25vh; overflow: auto; padding-inline-start: 1.5rem; }
+.replacement-list { max-height: 35vh; overflow: auto; padding: 0; list-style: none; }
+.replacement-list li { border-top: 1px solid var(--line); padding: 10px 5px; }
+.replacement-list li label { display: flex; align-items: center; font-weight: 600; cursor: pointer; }
+.replacement-list input { flex: none; accent-color: #214c3e; }
+.passage-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13px; margin: 6px 0; }
+.original-passage p { white-space: pre-wrap; font: 16px/1.5 Georgia, serif; margin: 0; }
+.original-passage mark { background: #ffe39b; color: #33250f; }
 .book-search-options {
   display: flex;
   flex: 1 0 100%;

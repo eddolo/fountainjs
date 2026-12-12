@@ -1593,6 +1593,31 @@ test('reviews replacements across sections, restores both chapters and reopens s
     await expect(dialog).toContainText('Lily and Rosemary');
   };
   await review();
+  const first = dialog.getByRole('group', { name: 'Original text in Rose and Rosemary' });
+  await expect(first.locator('p')).toHaveText('Rosemary gave a rose to Rose.');
+  await expect(first.locator('mark')).toHaveText('Rose');
+  const second = dialog.getByRole('group', { name: 'Original text in Method' });
+  await expect(second.locator('mark')).toHaveJSProperty('previousSibling', null);
+  await second.getByRole('button', { name: 'Next original passage' }).click();
+  await expect(second).toContainText('Original text 2 of 2');
+  expect(await second.locator('mark').evaluate(mark => mark.previousSibling?.textContent)).toBe('Rose arrived early. ');
+  const method = dialog.getByRole('checkbox', { name: 'Include Method' });
+  await method.uncheck();
+  await expect(dialog).toContainText('Replace 2 matches across 1 section');
+  const includeTitle = dialog.getByRole('checkbox', { name: 'Include Rose and Rosemary' });
+  await includeTitle.uncheck();
+  const confirm = dialog.getByRole('button', { name: 'Replace selected' });
+  await expect(confirm).toBeDisabled();
+  await includeTitle.check();
+  await page.screenshot({ path: info.outputPath('partial.png') });
+  await confirm.click();
+  await expect(writer).toContainText('Rose arrived early. Rose stayed late.');
+  await outline.getByRole('button', { name: 'Lily and Rosemary', exact: true }).click();
+  await expect(writer).toContainText('Rosemary gave a rose to Lily.');
+  await search.getByRole('button', { name: 'Undo replacements' }).click();
+  await expect(title).toHaveValue('Rose and Rosemary');
+  await outline.getByRole('button', { name: 'Method', exact: true }).click();
+  await review();
   await page.screenshot({ path: info.outputPath('review.png') });
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
@@ -1679,7 +1704,7 @@ test('keeps chapter history through batch undo and allows independent local undo
 
 test('refuses a blank section title and deletes repeated words without overwriting later edits', async ({ page }) => {
   await page.goto('book-studio.html');
-  await chooseEPUB(page, 'delete.epub', makeEPUB({ extraMarkup: '<p>Draft Draft final.</p>' }));
+  await chooseEPUB(page, 'delete.epub', makeEPUB({ extraMarkup: '<p>Draft Draft final.</p>', extraMethodMarkup: '<p>Drafting notes.</p>' }));
   const title = page.getByLabel('Section title', { exact: true });
   await expect(title).toHaveValue('Observations');
   await title.fill('Draft');
@@ -1690,6 +1715,13 @@ test('refuses a blank section title and deletes repeated words without overwriti
   await search.getByRole('button', { name: 'Replace in book…' }).click();
   await dialog.getByRole('button', { name: 'Review changes' }).click();
   await expect(dialog.getByRole('alert')).toContainText('title');
+  const remove = dialog.getByRole('button', { name: 'Delete matches' });
+  await expect(remove).toBeDisabled();
+  await dialog.getByRole('checkbox', { name: 'Include Draft' }).uncheck();
+  await expect(dialog).toContainText('Delete 1 match across 1 section');
+  await expect(remove).toBeEnabled();
+  await dialog.getByRole('checkbox', { name: 'Include Draft' }).check();
+  await expect(remove).toBeDisabled();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.locator('.sheet')).toContainText('Draft Draft final.');
   await search.getByRole('textbox').fill('Draft ');

@@ -12,9 +12,43 @@ export function titleMatches(title: string, query: string, options: SearchOption
 
 export type Replacement = { before: BookSection; after: BookSection; count: number };
 
+type Review = Replacement & { passages: ReturnType<typeof findText>; included: boolean };
+
+function PassagePreview({ section }: { section: Review }) {
+  const [index, setIndex] = useState(0);
+  const { before, passages } = section;
+  const hit = passages[index];
+  // Render one occurrence at a time. Offsets are local to each formatted run.
+  let block = before.body;
+  for (const child of hit.path.slice(0, -1)) block = block.content![child];
+  const runs = block.content!;
+  const start = hit.path.at(-1)!;
+  const end = hit.endPath.at(-1)!;
+  let left = runs[start].text!.slice(Math.max(0, hit.from - 61), hit.from);
+  let right = runs[end].text!.slice(hit.to, hit.to + 61);
+  for (let i = start - 1; i >= 0 && left.length <= 60 && runs[i].text; i--) left = runs[i].text!.slice(-61) + left;
+  for (let i = end + 1; i < runs.length && right.length <= 60 && runs[i].text; i++) right += runs[i].text!.slice(0, 61);
+  return <div className="original-passage" role="group" aria-label={'Original text in ' + before.title}>
+    <div className="passage-controls">
+      Original text {index + 1} of {passages.length}
+      {passages.length > 1 && <>
+        <button type="button" aria-label="Previous original passage"
+          onClick={() => setIndex((index + passages.length - 1) % passages.length)}>Previous</button>
+        <button type="button" aria-label="Next original passage"
+          onClick={() => setIndex((index + 1) % passages.length)}>Next</button>
+      </>}
+    </div>
+    <p dir="auto" aria-live="polite">
+      {left.length > 60 ? '\u2026' + left.slice(-60).replace(/^[\uDC00-\uDFFF]/, '') : left}
+      <mark>{hit.text}</mark>
+      {right.length > 60 ? right.slice(0, 60).replace(/[\uD800-\uDBFF]$/, '') + '\u2026' : right}
+    </p>
+  </div>;
+}
+
 // Prepare immutable sections first. A failed validation must leave every live editor intact.
 function planChanges(book: Book, query: string, replacement: string, options: SearchOptions) {
-  const changes: Replacement[] = [];
+  const changes: Review[] = [];
   for (const before of inReadingOrder(book)) {
     const linked = usesBodyHeading(before);
     const titles = linked ? [] : titleMatches(before.title, query, options).filter(hit => hit.text !== replacement);
@@ -27,7 +61,8 @@ function planChanges(book: Book, query: string, replacement: string, options: Se
       // Matches stay inside one text block. Copy the chapter array only once,
       // even when the same name appears in thousands of paragraphs.
       const blocks = [...doc.content];
-      for (const hit of body.reverse()) {
+      for (let i = body.length - 1; i >= 0; i--) {
+        const hit = body[i];
         const [index, ...start] = hit.path;
         const step = new ReplaceTextRangeStep(start, hit.from, hit.endPath.slice(1), hit.to, replacement);
         blocks[index] = step.apply(blocks[index]);
@@ -36,11 +71,8 @@ function planChanges(book: Book, query: string, replacement: string, options: Se
     }
     schema.validate(doc);
     if (linked) title = doc.child(0).textContent.trim();
-    if (title !== before.title && (!title.trim() || title.length > 512)) {
-      throw Error('Choose a replacement that keeps the title of “' + before.title + '” between 1 and 512 characters.');
-    }
     const after = { ...before, title, body: body.length ? doc.toJSON() : before.body };
-    changes.push({ before, after, count: titles.length + body.length });
+    changes.push({ before, after, included: true, passages: body, count: titles.length + body.length });
   }
   return changes;
 }
@@ -57,11 +89,16 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
   const dialog = useRef<HTMLDialogElement>(null);
   const label = useId();
   const [replacement, setReplacement] = useState('');
-  const [plan, setPlan] = useState<Replacement[]>();
+  const [plan, setPlan] = useState<Review[]>();
   const reviewedSections = useRef<Book['sections'] | undefined>(undefined);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const count = plan?.reduce((sum, item) => sum + item.count, 0) ?? 0;
+  const selected = plan?.filter(item => item.included);
+  const count = selected?.reduce((sum, item) => sum + item.count, 0) ?? 0;
+  const invalidTitle = selected?.find(({ before, after }) => before.title !== after.title
+    && (!after.title.trim() || after.title.length > 512));
+  const action = !plan ? 'Review changes' : !replacement ? 'Delete matches'
+    : selected?.length === plan.length ? 'Replace all' : 'Replace selected';
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [options, setOptions] = useState<SearchOptions>({});
@@ -158,7 +195,10 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
           return;
         }
         try {
-          if (reviewedSections.current !== book.sections || !apply(plan)) {
+          if (!selected?.length || invalidTitle) return;
+          // Keep preview ranges out of the manuscript's undo history.
+          const changes = selected.map(({ before, after, count }) => ({ before, after, count }));
+          if (reviewedSections.current !== book.sections || !apply(changes)) {
             throw Error('The manuscript changed. Review the matches again.');
           }
         } catch (reason) {
@@ -176,15 +216,25 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
         <label>Replace with<input type="text" autoFocus value={replacement} placeholder="Leave blank to delete matches"
           onChange={event => { setReplacement(event.target.value); setPlan(undefined); setError(''); }} /></label>
         {error && <p role="alert">{error}</p>}
-        {plan && <>
-          <p aria-live="polite">{replacement ? 'Replace ' : 'Delete '}{count} {count === 1 ? 'match' : 'matches'} across {plan.length} {plan.length === 1 ? 'section' : 'sections'}?</p>
-          <ul className="replacement-list">{plan.map(({ before, after, count }) =>
-            <li key={before.id}>{before.title || 'Untitled section'}{after.title !== before.title && <> → {after.title}</>} ({count})</li>)}</ul>
+        {plan && selected && <>
+          <p aria-live="polite">{replacement ? 'Replace ' : 'Delete '}{count} {count === 1 ? 'match' : 'matches'} across {selected.length} {selected.length === 1 ? 'section' : 'sections'}?</p>
+          <ul className="replacement-list">{plan.map(item => {
+            const { before, after, count, included } = item;
+            return <li key={before.id}>
+              <label>
+                <input type="checkbox" checked={included} aria-label={'Include ' + before.title}
+                  onChange={() => setPlan(plan.map(entry => entry === item ? { ...item, included: !included } : entry))} />
+                <span>{before.title || 'Untitled section'}{after.title !== before.title && <> &rarr; {after.title}</>} ({count})</span>
+              </label>
+              {!!item.passages.length && <PassagePreview section={item} />}
+            </li>;
+          })}</ul>
+          {invalidTitle && <p role="alert">Exclude &ldquo;{invalidTitle.before.title}&rdquo; or change the replacement to keep its title between 1 and 512 characters.</p>}
           <p>Undo replacements restores all affected sections. The toolbar’s Undo changes only the current section’s text and ends batch undo.</p>
         </>}
         <div className="paragraph-spacing-actions">
           <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
-          <button className="primary" type="submit">{plan ? replacement ? 'Replace all' : 'Delete matches' : 'Review changes'}</button>
+          <button className="primary" type="submit" disabled={!!plan && (!count || !!invalidTitle)}>{action}</button>
         </div>
       </form>
     </dialog>
