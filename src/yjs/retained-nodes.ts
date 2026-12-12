@@ -20,7 +20,16 @@ export function retainedIdentityAllocator(uuid: string): () => string {
 // The room gate admits one initial tree. Its private IDs occupy a separate
 // namespace from all later, independently allocated edits.
 export function retainedSeedAllocator(document: Y.Doc): () => string {
-  const prefix = 's' + document.clientID.toString(36) + '-';
+  // Encode all 32 writer bits in six characters. The top two bits
+  // select A-D, disjoint from both legacy seed and lowercase edit IDs.
+  // Keep shorter legacy prefixes and never truncate a wider host ID.
+  const client = document.clientID;
+  let prefix = 's' + client.toString(36) + '-';
+  if (prefix.length > 6 && client === (client >>> 0)) {
+    const digits = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    prefix = '';
+    for (let shift = 30; shift >= 0; shift -= 6) prefix += digits[(client >>> shift) & 63];
+  }
   let sequence = 0;
   return () => prefix + (sequence++).toString(36);
 }

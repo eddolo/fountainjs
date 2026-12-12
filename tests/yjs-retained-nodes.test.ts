@@ -1,11 +1,37 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { retainedIdentityAllocator, RetainedNodeStore, type RetainedNodeProjection, type RetainedNodeSeed } from '../src/yjs/retained-nodes';
+import { retainedIdentityAllocator, retainedSeedAllocator, RetainedNodeStore, type RetainedNodeProjection, type RetainedNodeSeed } from '../src/yjs/retained-nodes';
 
 const factory = (prefix: string) => { let value = 0; return () => `${prefix}-${value++}`; };
 const flatten = (node: RetainedNodeProjection): readonly RetainedNodeProjection[] => [node, ...node.content.flatMap(flatten)];
 const seedNode = (id: string, content: readonly RetainedNodeSeed[] = []): RetainedNodeSeed => ({ id, type: 'paragraph', content });
+
+it('preserves writer bits, counter boundaries and disjoint namespaces for compact seed IDs', () => {
+  const doc = new Y.Doc();
+  try {
+    const ids = new Set<string>();
+    for (const client of [0, 873142, 36 ** 4 - 1, 36 ** 4, 0x3fffffff, 0x40000000,
+      0x7fffffff, 0x80000000, 0xbfffffff, 0xc0000000, 0xfffffffe, 0xffffffff, 0x100000000]) {
+      doc.clientID = client;
+      const allocate = retainedSeedAllocator(doc);
+      for (let i = 0; i <= 1296; i++) {
+        const value = allocate();
+        if (client < 36 ** 4 || client > 0xffffffff) {
+          expect(value).toBe('s' + client.toString(36) + '-' + i.toString(36));
+        } else if ([0, 35, 36, 1295, 1296].includes(i)) {
+          expect(value).toMatch(/^[A-D][A-Za-z0-9_-]{5}[0-9a-z]+$/);
+          const bytes = Buffer.alloc(6);
+          bytes.writeUInt32BE(client, 2);
+          expect(value.slice(0, 6)).toBe(bytes.toString('base64url').slice(2));
+          expect(value.slice(6)).toBe(i.toString(36));
+        }
+        ids.add(value);
+      }
+    }
+    expect(ids.size).toBe(13 * 1297);
+  } finally { doc.destroy(); }
+});
 
 it('keeps all controller bits separate from the sequence across counter width changes', () => {
   const ids = new Set<string>();

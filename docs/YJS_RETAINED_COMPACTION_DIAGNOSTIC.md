@@ -391,8 +391,8 @@ The memory result does not establish a faster collaboration startup.
 
 ### Room-scoped initial identities
 
-A newly authored retained room has a single initial tree. Its private IDs
-start with `s`, the initial Yjs writer ID in base 36, and a hyphen, followed
+A newly authored retained room has a single initial tree. The original room-scoped IDs
+started with `s`, the initial Yjs writer ID in base 36, and a hyphen, followed
 by a base-36 counter. For example, writer 873142 starts at `sippy-0`.
 These keys are scoped to a room. The UUID room gate still separates rooms,
 including rooms created with the same Yjs client ID. Both migration paths
@@ -420,6 +420,35 @@ For the isolated `Y.applyUpdate` step, Chromium 151.0.7922.34 measured
 pairs. Each trial used a fresh Y.Doc with the bytes already in memory.
 The samples overlap substantially. The measurable benefit is a smaller
 snapshot. The work of integrating 100,009 records remains.
+
+### Compact writer prefixes for new rooms
+
+The seed allocator uses six characters for a 32-bit writer whenever the
+original prefix would be longer. The high two bits choose A through D.
+Five base64url digits encode the remaining 30 bits. The counter still uses
+base 36. The uppercase first character distinguishes the new IDs from both
+the original seed prefix and later lowercase UUID-based edit identities.
+Short prefixes and wider host IDs keep the earlier representation.
+
+The local comparison used the same two writer numbers as the matched
+5,000-paragraph replay. It seeded fresh rooms with both the previous
+`f55b9d9e` library and the new allocator. All four seeds had 90,010 records.
+
+| Writer | Previous V1 bytes | Compact V1 bytes | Previous gzip | Compact gzip |
+| --- | ---: | ---: | ---: | ---: |
+| 2063923623 | 3,813,348 | 3,683,348 | 401,019 | 399,110 |
+| 4287555668 | 3,878,348 | 3,683,348 | 403,583 | 399,130 |
+
+In each direction, the two versions split opposite ends offline, exchanged
+updates, undid and redid both splits and reopened the result with both
+readers. The test compared document JSON and Yjs state vectors. Chromium,
+Firefox and WebKit also opened the second compact seed and synchronized
+typing, undo and redo between two mounted editors.
+
+In Chromium 151.0.7922.34, applying the second writer's seed to an empty
+Y.Doc took a median 133.15 ms with the earlier prefix and 135.05 ms with
+the compact prefix over 12 alternating samples each after two warmups.
+The smaller payload has no demonstrated decoding speed advantage.
 
 ### One placement token for the initial tree
 
