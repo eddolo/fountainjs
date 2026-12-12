@@ -19,6 +19,14 @@ export type DescendantVisitor = (node: Node, path: number[], parent: Node | null
 // attributes. Weak ownership releases entries with discarded snapshots.
 const nodeSizes = new WeakMap<Node, number>();
 
+// Keep the iterable snapshot semantics even for array subclasses. Empty
+// snapshots can share the same frozen list across text nodes and mark sets.
+const emptyList: readonly never[] = Object.freeze([]);
+function snapshot<T>(items: readonly T[]): readonly T[] {
+  const copy = [...items];
+  return copy.length ? Object.freeze(copy) : emptyList;
+}
+
 export class Node {
   readonly attrs: Readonly<Attributes>;
   readonly content: readonly Node[];
@@ -35,8 +43,8 @@ export class Node {
     if (type.name === 'text' && content.length) throw new Error('Text nodes cannot contain child nodes.');
     if (type.name !== 'text' && text !== undefined) throw new Error(`${type.name} nodes cannot carry text directly.`);
     this.attrs = freezeAttributes(attrs);
-    this.content = Object.freeze([...content]);
-    this.marks = Object.freeze([...marks]);
+    this.content = snapshot(content);
+    this.marks = snapshot(marks);
     // Validation and history reuse these values by identity. TypeScript's
     // readonly modifier alone does not protect a snapshot at runtime.
     Object.freeze(this);

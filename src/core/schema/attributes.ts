@@ -16,6 +16,20 @@ export function hasStableAttributeRule(rule: AttributeSpec): boolean {
     && validate !== undefined && 'value' in validate && validate.value === initial.validate;
 }
 
+// Schema validation checks an existing immutable snapshot. Only factories
+// need a new attribute object containing defaults and undeclared fields.
+export function checkAttrs(specs: Record<string, AttributeSpec> | undefined, supplied: Attributes, result?: Attributes): void {
+  if (specs === undefined) return;
+  for (const [name, spec] of Object.entries(specs)) {
+    const value = Object.hasOwn(supplied, name) ? supplied[name] : spec.default;
+    if (value === undefined && !('default' in spec)) throw new Error(`Missing required attribute: ${name}`);
+    if (spec.validate && !spec.validate(value)) throw new Error(`Invalid value for attribute: ${name}`);
+    // An explicitly undefined default declares an optional attribute. Absence
+    // must stay absence: persisting undefined breaks portable JSON/Yjs values.
+    if (result && value !== undefined) result[name] = value;
+  }
+}
+
 /** Internal attribute processing shared by factories and checked projections. */
 export function computeAttrs(
   specs: Record<string, { default?: unknown; validate?: (value: unknown) => boolean }> = {},
@@ -24,14 +38,7 @@ export function computeAttrs(
   // Attribute names are data, including "__proto__" and "constructor".
   // Use an inert scratch object; freezeAttributes supplies the public clone.
   const result: Attributes = Object.create(null);
-  for (const [name, spec] of Object.entries(specs)) {
-    const value = Object.hasOwn(supplied, name) ? supplied[name] : spec.default;
-    if (value === undefined && !('default' in spec)) throw new Error(`Missing required attribute: ${name}`);
-    if (spec.validate && !spec.validate(value)) throw new Error(`Invalid value for attribute: ${name}`);
-    // An explicitly undefined default declares an optional attribute. Absence
-    // must stay absence: persisting undefined breaks portable JSON/Yjs values.
-    if (value !== undefined) result[name] = value;
-  }
+  checkAttrs(specs, supplied, result);
   for (const [name, value] of Object.entries(supplied)) {
     if (!Object.hasOwn(specs, name)) result[name] = value;
   }

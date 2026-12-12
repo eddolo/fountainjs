@@ -23,11 +23,18 @@ function freezeAttributeValue(value: unknown, ancestors?: ReadonlySet<object>): 
   ));
 }
 
+const emptyAttributes: Readonly<Attributes> = Object.freeze({});
+
 /** Clones and recursively freezes portable attribute arrays and plain objects. */
 export function freezeAttributes(attrs: Attributes): Readonly<Attributes> {
-  return Object.freeze(Object.fromEntries(
-    Object.entries(attrs).map(([name, value]) => [name, freezeAttributeValue(value)]),
-  ));
+  const entries = Object.entries(attrs);
+  if (!entries.length) return emptyAttributes;
+  if (entries.length === 1) {
+    // A computed key defines an own data property even for "__proto__".
+    const [key, value] = entries[0]!;
+    return Object.freeze({ [key]: freezeAttributeValue(value) });
+  }
+  return Object.freeze(Object.fromEntries(entries.map(([name, value]) => [name, freezeAttributeValue(value)])));
 }
 
 export interface AttributeSpec {

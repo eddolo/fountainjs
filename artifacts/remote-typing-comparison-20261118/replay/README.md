@@ -21,6 +21,23 @@ The Fountain seed decoded to 145,008 Yjs Item records, including 55,000 under th
 
 In four fresh mounted receivers per engine, applying the full seed to an empty Y.Doc took 167–214 ms for Fountain and 18–22 ms for Tiptap. Constructing the editor and attaching its view then took 154–193 ms for Fountain and 32–36 ms for Tiptap. The payload was already in memory, and browser layout or paint could continue afterward. [Fresh-open observations](fresh-open/report.json).
 
+### Immutable model construction
+
+A local comparison against `b6defc56` on Chromium 151.0.7922.34 alternated
+12 measured samples per version after two warmups. It checked identical
+serialized output. For a fresh StarterKit schema and 5,000 paragraphs of
+plain text, the median time inside `schema.nodeFromJSON` fell from 22.85 ms
+to 16.25 ms. The observed heap increase while holding the document fell
+from approximately 1.17 MB to 0.78 MB. The probe requested garbage collection
+before and after each sample and measured the browser's used JavaScript heap.
+This includes the document's schema and other retained allocations.
+
+For the separate collaboration measurement, each sample applied the same
+saved update identified below to a fresh Y.Doc before timing `createEditor`.
+Medians were 52.55 and 51.30 ms with substantial overlap between samples.
+The stronger isolated model result does not establish a comparable speedup
+for opening a mounted collaboration room. No wire fields were removed.
+
 ### Reading the retained tree directly
 
 On 2026-12-12 the local Chromium 151.0.7922.34 probe compared the reader at

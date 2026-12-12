@@ -1,12 +1,46 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  CoreSchemaSpec, Node, Schema, Selection, createEditor, createHistoryPlugin,
+  CoreSchemaSpec, Mark, Node, Schema, Selection, createEditor, createHistoryPlugin,
   insertText, redo, undo,
 } from '../src';
 import { freezeAttributes } from '../src/core/schema/node-spec';
 import { isDeeplyImmutable } from '../src/core/schema/attributes';
 
 describe('attribute allocation and deep immutability', () => {
+  it('shares only immutable empty snapshots and preserves single special keys as data', () => {
+    const schema = new Schema({ ...CoreSchemaSpec, marks: { bold: {} } });
+    const attrs: Record<string, string> = {};
+    const marks: Mark[] = [];
+    const text = new Node(schema.nodes.text, attrs, [], 'first', marks);
+    const other = schema.text('second');
+    attrs.name = 'later';
+    marks.push(schema.mark('bold'));
+    expect(text.attrs).toBe(other.attrs);
+    expect(text.content).toBe(other.content);
+    expect(text.marks).toBe(other.marks);
+    expect(text.marks).toEqual([]);
+    expect(text.attrs).toEqual({});
+    for (const value of [text.attrs, text.content, text.marks]) expect(Object.isFrozen(value)).toBe(true);
+    const nested = { array: [1] };
+    const special = freezeAttributes({ ['__proto__']: nested });
+    nested.array.push(2);
+    expect(Object.getPrototypeOf(special)).toBe(Object.prototype);
+    expect(Object.hasOwn(special, '__proto__')).toBe(true);
+    expect(special['__proto__']).toEqual({ array: [1] });
+    expect(isDeeplyImmutable(special)).toBe(true);
+  });
+
+  it('checks required fields and validators on manually constructed nodes and marks', () => {
+    const schema = new Schema({
+      nodes: { doc: {}, text: { inline: true }, box: { attrs: { id: {} } } },
+      marks: { tag: { attrs: { level: { default: 1, validate: value => value === 1 } } } },
+    });
+    expect(() => schema.validate(new Node(schema.nodes.box))).toThrow('Missing required attribute: id');
+    const marked = (attrs: Record<string, unknown>) => schema.text('name', [new Mark(schema.marks.tag, attrs)]);
+    expect(() => schema.validate(marked({ level: 0 }))).toThrow('Invalid value for attribute: level');
+    expect(() => schema.validate(marked({}))).not.toThrow();
+  });
+
   it('does not allocate ancestor sets for primitive attribute values', () => {
     const OriginalSet = globalThis.Set;
     let allocations = 0;

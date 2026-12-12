@@ -4,7 +4,7 @@ import type { Attributes, NodeSpec } from './node-spec';
 import type { MarkSpec } from './mark-spec';
 import { matchesContentExpression } from './content-expression';
 import { captureWideGrammar, copiedValidation, markWideValidated, reusableCopyGrammar, type CopyGrammar } from './copy-validation';
-import { computeAttrs, isDeeplyImmutable } from './attributes';
+import { checkAttrs, computeAttrs, isDeeplyImmutable } from './attributes';
 
 export interface SchemaSpec {
   nodes: Record<string, NodeSpec>;
@@ -103,13 +103,13 @@ export class Schema {
       // invalid, so transactions only need to revisit their newly-created path.
       if (this.validatedNodes.has(current)) return true;
       if (current.type.schema !== this) throw new Error(`Foreign node at ${path.join('.') || 'root'}.`);
-      computeAttrs(current.type.spec.attrs, current.attrs);
+      checkAttrs(current.type.spec.attrs, current.attrs);
       if (current.type.spec.validate && !current.type.spec.validate(current)) {
         throw new Error(`Invalid node invariant: ${current.type.name} at ${path.join('.') || 'root'}`);
       }
       current.marks.forEach((mark) => {
         if (mark.type.schema !== this) throw new Error(`Foreign mark at ${path.join('.') || 'root'}.`);
-        computeAttrs(mark.type.spec.attrs, mark.attrs);
+        checkAttrs(mark.type.spec.attrs, mark.attrs);
       });
       const copy = copiedValidation(current, this);
       let grammar: CopyGrammar | undefined;
