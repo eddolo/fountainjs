@@ -126,20 +126,20 @@ function children(node: XMLElement, namespace: string, local: string): XMLElemen
 }
 
 
+function childElement(parent: DefaultTreeAdapterTypes.ParentNode | null | undefined, tag: string) {
+  return parent?.childNodes.find((node): node is DefaultTreeAdapterTypes.Element => 'tagName' in node && node.tagName === tag);
+}
+
 function chapterBody(html: string): DefaultTreeAdapterTypes.Element | undefined {
   const tree = parse(html, { scriptingEnabled: false });
-  const root = tree.childNodes.find(node => 'tagName' in node && node.tagName === 'html');
-  if (!root || !('tagName' in root)) return;
-  const body = root.childNodes.find(node => 'tagName' in node && node.tagName === 'body');
-  return body && 'tagName' in body ? body : undefined;
+  return childElement(childElement(tree, 'html'), 'body');
 }
 
 function chapterMetadata(body: DefaultTreeAdapterTypes.Element | undefined) {
   const root = body?.parentNode;
   if (!root || !('tagName' in root)) return { title: '', language: '', direction: '' };
-  const head = root.childNodes.find(node => 'tagName' in node && node.tagName === 'head');
-  const titleElement = head && 'tagName' in head && head.childNodes.find(node => 'tagName' in node && node.tagName === 'title');
-  const title = titleElement && 'tagName' in titleElement
+  const titleElement = childElement(childElement(root, 'head'), 'title');
+  const title = titleElement
     ? titleElement.childNodes.map(node => 'value' in node ? node.value : '').join('').replace(/[\s\u0000-\u001f\u007f]+/gu, ' ').trim().slice(0, 512)
     : '';
   const rawLanguage = mathAttribute(body!, 'lang') || mathAttribute(body!, 'xml:lang') || mathAttribute(root, 'lang') || mathAttribute(root, 'xml:lang') || '';
@@ -197,8 +197,8 @@ function prepareChapter(
     return projected;
   };
   const styleSources: string[] = [];
-  const head = body.parentNode?.childNodes.find(node => 'tagName' in node && node.tagName === 'head');
-  if (head && 'tagName' in head && head.childNodes.some(node => 'tagName' in node && excluded.has(node.tagName))) {
+  const head = childElement(body.parentNode, 'head');
+  if (head && head.childNodes.some(node => 'tagName' in node && excluded.has(node.tagName))) {
     let length = 0;
     for (const node of head.childNodes) {
       if (!('tagName' in node)) continue;

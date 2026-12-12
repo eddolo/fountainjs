@@ -172,6 +172,31 @@ describe('reflowable EPUB import', () => {
     expect(unsupported.chapters).toEqual([firstChapter, secondChapter]);
   });
 
+  it('keeps publisher headings with their text and preserves unsplit paragraphs on re-export', () => {
+    const files = unzipSync(makeEPUB({ extraMarkup:
+      '<h2 class="lead">Field journal</h2><p style="break-inside:avoid-page">Short verse</p>'
+      + '<p class="lead" style="break-after:auto;break-inside:avoid-column">Free flow</p>' }));
+    files[firstChapter] = strToU8(strFromU8(files[firstChapter]!).replace('</head>',
+      '<style>.lead{page-break-after:avoid}</style></head>'));
+    const imported = importEPUB(zipSync(files, { level: 0 }), labSchema);
+    const check = (doc: typeof imported.document) => {
+      const layouts = new Map();
+      doc.descendants(node => {
+        if (node.type.name === 'heading' || node.type.name === 'paragraph') layouts.set(node.textContent, node.attrs.layout);
+      });
+      expect(layouts.get('Field journal')).toMatchObject({ keepWithNext: true });
+      expect(layouts.get('Short verse')).toMatchObject({ keepLinesTogether: true });
+      expect(layouts.get('Free flow')?.keepWithNext).toBeUndefined();
+      expect(layouts.get('Free flow')?.keepLinesTogether).toBeUndefined();
+    };
+    check(imported.document);
+    const output = exportEPUB(imported.document, imported.metadata);
+    const chapter = strFromU8(unzipSync(output.bytes)['EPUB/book.xhtml']!);
+    expect(chapter).toContain('page-break-after:avoid');
+    expect(chapter).toContain('page-break-inside:avoid');
+    check(importEPUB(output.bytes, labSchema).document);
+  });
+
   it('imports publisher margins in cascade order across physical and logical declarations', () => {
     const files = unzipSync(makeEPUB({ extraMarkup:
       '<p class="verse" style="margin-left:1pt;margin-inline-start:16px">Verse</p>'

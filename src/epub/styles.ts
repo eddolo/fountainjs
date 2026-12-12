@@ -20,11 +20,11 @@ const supported: Readonly<Record<string, RegExp>> = {
   'line-height': /^(?:[1-9]\d{0,2}(?:\.\d{1,4})?(?:pt|px)?|0\.\d{1,4})$/i,
   'padding-top': length, 'padding-bottom': length,
   'text-indent': length,
-  'break-before': breakValue, 'break-after': breakValue,
+  'break-before': breakValue, 'break-after': breakValue, 'break-inside': /^(?:auto|avoid(?:-page|-column|-region)?|initial|inherit|unset|revert(?:-layer)?)$/i,
   display: /^(?:none|contents|(?:inline-)?(?:block|flex|grid|table)|inline|list-item|flow-root|initial|inherit|unset|revert(?:-layer)?)$/i,
 };
 const paragraph = /^(?:p|h[1-6])$/;
-const breakProperty = /^(?:break-before|break-after|display)$/u;
+const breakProperty = /^(?:break-|display)/u;
 const inheritedProperty = /^(?:text-align|line-height|text-indent)$/u;
 const inheritValue = /^(?:inherit|unset)$/i;
 const withoutComments = (source: string) => source.replace(/\/\*[\s\S]*?\*\//gu, '');
@@ -51,7 +51,7 @@ function declarations(source: string): Declaration[] {
   return splitStyleDeclarations(source).flatMap(item => {
     const match = /^\s*([a-z-]+)\s*:\s*(.*?)\s*(!\s*important)?\s*$/iu.exec(item);
     if (!match) return [];
-    const name = match[1].toLowerCase().replace(/^page-(?=break-(?:before|after)$)/u, ''), value = match[2];
+    const name = match[1].toLowerCase().replace(/^page-(?=break-(?:before|after|inside)$)/u, ''), value = match[2];
     const margin = /^margin(?:-(top|right|bottom|left|(?:inline|block)(?:-start|-end)?))?$/.exec(name);
     if (margin) {
       const edge = margin[1];
@@ -218,6 +218,7 @@ export function applyEPUBStyles(body: Element, sources: readonly string[]) {
       indent: inherited(value('text-indent'), parent.indent, '0'),
     };
     if (paragraph.test(element.tagName) && !attribute(element, 'data-fountain-paragraph-layout')) {
+      const avoid = (name: string) => /^avoid(?:-page)?$/i.test(value(name) ?? '');
       const scalar = scope.lineHeight;
       const before = points(value('padding-top')) ?? points(value('top'));
       const after = points(value('padding-bottom')) ?? points(value('bottom'));
@@ -227,6 +228,8 @@ export function applyEPUBStyles(body: Element, sources: readonly string[]) {
       const line = scalar ? points(scalar) ?? Number(scalar) : undefined;
       const layout: ParagraphLayout = {
         unit: 'pt',
+        ...(avoid('break-after') && { keepWithNext: true }),
+        ...(avoid('break-inside') && { keepLinesTogether: true }),
         ...(before !== undefined && before >= 0 && { spacingBefore: before }),
         ...(after !== undefined && after >= 0 && { spacingAfter: after }),
         ...(start !== undefined && { indentStart: start }),
