@@ -1,4 +1,4 @@
-import { checkResetControls, formatFieldSuffix } from './form-formatting';
+import { checkResetControls, formatFieldSuffix, resetAfterUndo } from './form-formatting';
 import { expect, type Page, type TestInfo } from '@playwright/test';
 
 export async function svelteReportFormJourney(page: Page, info: TestInfo) {
@@ -54,6 +54,7 @@ export async function svelteReportFormJourney(page: Page, info: TestInfo) {
   await submit();
   await expect(output).toContainText(' is ready.');
   await expect(output).not.toContainText('Checks passed.');
+  await resetAfterUndo(editor, controls, form.getByRole('button', { name: 'Reset form' }));
 }
 
 export async function svelteReportJourney(page: Page, info: TestInfo) {

@@ -16,6 +16,7 @@ const ReleaseReviewForm = defineComponent({
       { type: 'paragraph', content: [{ type: 'text', text: 'Confirm the rollback plan.' }] },
     ] };
     const model = shallowRef<NodeJSON | null>(initial);
+    const session = ref(0);
     const disabled = ref(false);
     const readOnly = ref(false);
     const submitted = shallowRef<Record<string, unknown> | null>(null);
@@ -25,6 +26,13 @@ const ReleaseReviewForm = defineComponent({
     const options = {
       attributes: { 'aria-labelledby': 'vue-review-notes-label' },
       placeholder: 'Add a note for the release owner…',
+    };
+    const reset = () => {
+      session.value++;
+      model.value = initial;
+      disabled.value = false;
+      readOnly.value = false;
+      submitted.value = null;
     };
     const submit = (event: SubmitEvent) => {
       event.preventDefault();
@@ -47,13 +55,14 @@ const ReleaseReviewForm = defineComponent({
     };
     return () => h('section', { class: 'vue-document-form', 'aria-label': 'Release review form' }, [
       h('h2', 'Release review form'),
-      h('form', { onSubmit: submit, onReset: () => { model.value = initial; disabled.value = false; readOnly.value = false; submitted.value = null; } }, [
+      h('form', { onSubmit: submit, onReset: reset }, [
         h('label', ['Release', h('input', { name: 'release', defaultValue: 'November update', required: true })]),
         h('div', { class: 'vue-review-notes' }, [
           h('span', { id: 'vue-review-notes-label' }, 'Review notes'),
           formatting(),
           h(FountainDocumentField, {
             class: 'bare-editor',
+            key: session.value,
             ref: field,
             config,
             options,
@@ -73,7 +82,7 @@ const ReleaseReviewForm = defineComponent({
             type: 'checkbox', checked: disabled.value,
             onChange: (event: Event) => { disabled.value = (event.target as HTMLInputElement).checked; },
           }), ' Disable review notes']),
-          h('button', { type: 'button', disabled: disabled.value, onClick: () => { model.value = null; } }, 'Clear notes'),
+          h('button', { type: 'button', disabled: disabled.value || readOnly.value, onClick: () => { session.value++; model.value = null; } }, 'Clear notes'),
           h('button', { type: 'reset' }, 'Reset review'),
           h('button', { type: 'submit' }, 'Preview submission'),
         ]),

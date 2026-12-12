@@ -98,17 +98,24 @@ document starts fresh history. Use `null` for the schema's empty document.
   const options = { ariaLabel: 'Handoff notes' };
   let value = $state.raw<NodeJSON | null>(null);
   let disabled = $state(false);
+  let session = $state(0);
 </script>
 
-<form onreset={() => { value = null; }}>
-  <div use:fountainDocumentField={{
-    config, options, value, disabled, onChange: next => { value = next; },
-  }}></div>
+<form onreset={() => { value = null; session++; }}>
+  {#key session}
+    <div use:fountainDocumentField={{
+      config, options, value, disabled, onChange: next => { value = next; },
+    }}></div>
+  {/key}
   <input type="hidden" name="notes" value={value ? JSON.stringify(value) : ''} {disabled} />
   <button type="reset">Reset notes</button>
   <button type="submit">Save</button>
 </form>
 ```
+
+Change the key on explicit reset or when switching records. That clears both
+undo and redo even if the visible text has already returned to its original
+value. Keep the key stable during edits and mode changes.
 
 Use `onBlur` to track when focus leaves the field. `readOnly` keeps the field
 focusable for reading and selection. `disabled` prevents interaction. Pass the

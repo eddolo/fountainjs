@@ -16,6 +16,7 @@
   const options = { ariaLabel: 'Handoff notes' };
   let notes = $state.raw<NodeJSON>(initial);
   let mode = $state<'edit' | 'read' | 'disabled'>('edit');
+  let session = $state(0);
   let touched = $state(false);
   let submitted = $state<{ ticket: FormDataEntryValue | null; notes?: NodeJSON }>();
   let controls = $derived.by(() => {
@@ -38,6 +39,7 @@
   }
 
   function reset() {
+    session++;
     notes = initial;
     mode = 'edit';
     touched = false;
@@ -62,10 +64,12 @@
       <button type="button" disabled={!controls.editable} aria-pressed={controls.bold}
         onmousedown={keepSelection} onclick={() => run(current => toggleMark(current, 'strong'))}>Bold</button>
     </div>
-    <div class="bare-editor" use:fountainDocumentField={{ config, options, value: notes,
-      onChange: value => { notes = value; }, onBlur: () => { touched = true; },
-      disabled: mode === 'disabled', readOnly: mode === 'read',
-    }}></div>
+    {#key session}
+      <div class="bare-editor" use:fountainDocumentField={{ config, options, value: notes,
+        onChange: value => { notes = value; }, onBlur: () => { touched = true; },
+        disabled: mode === 'disabled', readOnly: mode === 'read',
+      }}></div>
+    {/key}
     <input type="hidden" name="notes" value={JSON.stringify(notes)} disabled={mode === 'disabled'} />
     <div class="demo-controls">
       <button type="submit">Preview submission</button>

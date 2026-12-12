@@ -97,18 +97,27 @@ import 'fountainjs-editor/styles.css'
 
 const emit = defineEmits<{ submit: [notes: NodeJSON | null] }>()
 const notes = shallowRef<NodeJSON | null>(null)
+const session = shallowRef(0)
+function reset() {
+  notes.value = null
+  session.value++
+}
 const config = { schema: StarterKit.schema, plugins: StarterKit.plugins }
 const options = { ariaLabel: 'Review notes' }
 </script>
 
 <template>
-  <form @submit.prevent="emit('submit', notes)" @reset="notes = null">
-    <FountainDocumentField v-model="notes" :config="config" :options="options" />
+  <form @submit.prevent="emit('submit', notes)" @reset="reset">
+    <FountainDocumentField :key="session" v-model="notes" :config="config" :options="options" />
     <button type="reset">Clear notes</button>
     <button type="submit">Submit review</button>
   </form>
 </template>
 ```
+
+Change the key on an explicit reset or when switching records. This discards
+undo and redo even if the incoming document equals the current one. Keep the
+key stable during typing and mode changes so the selection and history survive.
 
 Accepted document edits emit JSON, including root attributes. Vue can reflect
 the same value back without disturbing the caret or undo history. A different

@@ -1,4 +1,4 @@
-import { checkResetControls, formatFieldSuffix } from './form-formatting';
+import { checkResetControls, formatFieldSuffix, resetAfterUndo } from './form-formatting';
 import { expect, type Page, type TestInfo } from '@playwright/test';
 
 export async function vueDocumentFieldJourney(page: Page, info: TestInfo) {
@@ -42,6 +42,7 @@ export async function vueDocumentFieldJourney(page: Page, info: TestInfo) {
   const mounted = await notes.elementHandle();
   const readOnly = form.getByRole('checkbox', { name: 'Read-only review notes' });
   await readOnly.check();
+  await expect(form.getByRole('button', { name: 'Clear notes' })).toBeDisabled();
   await expect(controls.locator('button:disabled')).toHaveCount(3);
   await expect(notes).toHaveAttribute('aria-readonly', 'true');
   await notes.focus();
@@ -88,6 +89,7 @@ export async function vueDocumentFieldJourney(page: Page, info: TestInfo) {
   await expect(readOnly).not.toBeChecked();
   await expect(payload).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Vue runbook editor' })).toContainText('Inspect the packed npm artifact');
+  await resetAfterUndo(notes, controls, form.getByRole('button', { name: 'Reset review' }));
   await form.screenshot({ path: info.outputPath('vue-review-form-reset.png') });
   await page.setViewportSize({ width: 390, height: 844 });
   const narrow = await form.boundingBox();
