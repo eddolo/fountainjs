@@ -242,8 +242,9 @@ function childGroups(children: readonly NodeJSON[]) {
   return groups;
 }
 
+const maxSearchCandidates = 64;
 function addEdit(edits: RangeEdit[], edit: RangeEdit) {
-  if (edits.length >= 64) throw Error('There are too many separate text changes for one original-layout export.');
+  if (edits.length >= maxSearchCandidates) throw Error('Too many changes in one text run. Use Export EPUB instead.');
   edits.push(edit);
 }
 
@@ -392,7 +393,10 @@ function collect(
     if (Array.isArray(group)) {
       const start = textOffset;
       textOffset += runText(group).length;
-      return Array.isArray(updated) && compareRuns(group, updated, start, edits, Boolean(passage));
+      const changes: RangeEdit[] = [];
+      if (!Array.isArray(updated) || !compareRuns(group, updated, start, changes, Boolean(passage))) return false;
+      edits.push(...changes);
+      return true;
     }
     if (group.type === 'hard_break') textOffset++;
     return !Array.isArray(updated) && collect(group, updated, edits, styles, removals, boundaries, oldGroups[index - 1], oldGroups[index + 1]);
@@ -401,7 +405,7 @@ function collect(
     for (const edit of edits.slice(firstEdit)) edit.inFootnote = true;
   }
   if (matched && passage && edits.length > firstEdit) {
-    const paragraph = { ...passage, previous: blockGroupKey(previous), next: blockGroupKey(next) };
+    const paragraph = { ...passage, previous: textNeighborKey(previous), next: textNeighborKey(next) };
     for (const edit of edits.slice(firstEdit)) {
       edit.paragraph = paragraph;
       // Identical marked runs have the same lookup text. Only use their
@@ -437,6 +441,21 @@ function modelParagraph(node: NodeJSON | undefined) {
 const modelParagraphKey = (node?: NodeJSON) => modelParagraph(node)?.key;
 
 const blockGroupKey = (group: BlockGroup) => Array.isArray(group) ? undefined : modelParagraphKey(group);
+
+// A numbered contents entry may precede a synopsis repeated in the chapter.
+// Use plain list text as context only, never as a replacement target.
+function textNeighborKey(group: BlockGroup) {
+  if (!group || Array.isArray(group) || !['ordered_list', 'bullet_list'].includes(group.type)) return blockGroupKey(group);
+  const items: string[] = [];
+  for (const item of group.content ?? []) {
+    if (item.type !== 'list_item' || item.content?.length !== 1) return;
+    const value = modelParagraph(item.content[0])?.text;
+    if (!value) return;
+    items.push(value.trim());
+  }
+  return paragraphKey(group.type === 'ordered_list' ? 'ol' : 'ul', items.join(' '));
+}
+
 
 function boundaryText(node: NodeJSON | undefined): string | undefined {
   if (node?.type !== 'paragraph' || node.content?.some(child => child.type !== 'text' && child.type !== 'hard_break')) return;
@@ -706,7 +725,13 @@ function sourceNeighborKey(node: HTML.Element, direction: -1 | 1) {
     const sibling = siblings[index];
     // XHTML can nest a rule inside a paragraph, which the HTML parser closes
     // implicitly. The readable neighbor is safe as context for a different tag.
-    if ('tagName' in sibling) return sourceParagraphKey(sibling, false);
+    if ('tagName' in sibling) {
+      if (sibling.tagName === 'ol' || sibling.tagName === 'ul') {
+        const items = sibling.childNodes.filter(child => 'tagName' in child && child.tagName === 'li');
+        return paragraphKey(sibling.tagName, items.map(item => sourceVisibleText(item).trim()).join(' '));
+      }
+      return sourceParagraphKey(sibling, false);
+    }
     if ('value' in sibling && !whiteText.test(sibling.value)) return;
   }
 }
@@ -1608,6 +1633,9 @@ function findPatches(
   edits.forEach((edit, index) => {
     if (!edit.paragraph) return;
     const matches = paragraphEdits.get(edit.paragraph.key);
+    if (matches && matches.length >= maxSearchCandidates) {
+      throw Error('Too many changes share the same paragraph text. Use Export EPUB instead.');
+    }
     if (matches) matches.push({ edit, index });
     else paragraphEdits.set(edit.paragraph.key, [{ edit, index }]);
   });
@@ -1618,7 +1646,31 @@ function findPatches(
   const styled = styles.map(() => [] as { context: boolean; patches?: Patch[] }[]);
   const structural = boundaries.map(() => [] as { context: boolean; patches?: Patch[] }[]);
   const images: HTML.Element[] = [];
-  const visit = (node: HTML.Node, paragraph?: { node: HTML.Element; key: string }, inFootnote = false) => {
+  type Passage = { node: HTML.Element; key: string };
+  type SourceText = { node: HTML.TextNode; paragraph?: Passage; inFootnote: boolean };
+  const textNodes: SourceText[] = [];
+  const matchText = ({ node, paragraph, inFootnote }: SourceText,
+    candidates: readonly { edit: RangeEdit; index: number }[], fallback = false) => {
+    const text = collapse(node.value);
+    const { startOffset, endOffset } = node.sourceCodeLocation!;
+    let raw: ReturnType<typeof sourceText> | undefined;
+    for (const { index, edit } of candidates) {
+      if (fallback && paragraph && paragraph.key === edit.paragraph?.key) continue;
+      if (edit.paragraphOffset !== undefined || edit.inFootnote && !inFootnote) continue;
+      const start = text.indexOf(edit.lookup);
+      if (start < 0) continue;
+      // Prefer the full original paragraph and use readable neighbors to
+      // distinguish repeated paragraphs. A tie at the best match is unsafe.
+      const priority = matchPriority(edit, inFootnote, paragraph?.key === edit.paragraph?.key ? paragraph?.node : undefined);
+      const match = recordTextMatch(found, index, priority, text.indexOf(edit.lookup, start + 1) >= 0 ? 2 : 1);
+      if (match) {
+        const patch = locateTextPatch(path, source, node, start, edit,
+          raw ??= sourceText(source.slice(startOffset, endOffset)));
+        if (patch) match.patches = [patch];
+      }
+    }
+  };
+  const visit = (node: HTML.Node, paragraph?: Passage, inFootnote = false) => {
     if ('tagName' in node && ignored.has(node.tagName)) return;
     if (!inFootnote && 'tagName' in node && sourceFootnote(node)) inFootnote = true;
     if (plan.edits.size && 'tagName' in node && node.tagName === 'img') images.push(node);
@@ -1653,24 +1705,11 @@ function findPatches(
         });
       });
     }
-    if ('value' in node && node.sourceCodeLocation) {
-      const text = collapse(node.value);
-      const { startOffset, endOffset } = node.sourceCodeLocation;
-      let raw: ReturnType<typeof sourceText> | undefined;
-      for (const [index, edit] of edits.entries()) {
-        if (edit.paragraphOffset !== undefined || edit.inFootnote && !inFootnote) continue;
-        const start = text.indexOf(edit.lookup);
-        if (start < 0) continue;
-        // Prefer the full original paragraph and use readable neighbors to
-        // distinguish repeated paragraphs. A tie at the best match is unsafe.
-        const priority = matchPriority(edit, inFootnote, paragraph?.key === edit.paragraph?.key ? paragraph?.node : undefined);
-        const match = recordTextMatch(found, index, priority, text.indexOf(edit.lookup, start + 1) >= 0 ? 2 : 1);
-        if (match) {
-          const patch = locateTextPatch(path, source, node, start, edit,
-            raw ??= sourceText(source.slice(startOffset, endOffset)));
-          if (patch) match.patches = [patch];
-        }
-      }
+    if (edits.length && 'value' in node && node.sourceCodeLocation) {
+      const entry = { node, paragraph, inFootnote };
+      const candidates = paragraph && paragraphEdits.get(paragraph.key);
+      if (candidates) matchText(entry, candidates);
+      textNodes.push(entry);
     }
     if ('childNodes' in node) node.childNodes.forEach(child => visit(child, paragraph, inFootnote));
   };
@@ -1678,6 +1717,14 @@ function findPatches(
   const root = document.childNodes.find(node => 'tagName' in node && node.tagName === 'html');
   const body = root && 'childNodes' in root && root.childNodes.find(node => 'tagName' in node && node.tagName === 'body');
   if (body) visit(body);
+  // Same-context paragraph matches outrank every loose text hit. Only
+  // unmatched edits need a bounded second pass over the whole reading file.
+  const fallback = edits.flatMap((edit, index) =>
+    edit.paragraphOffset === undefined && found[index].priority <= 3 ? [{ edit, index }] : []);
+  if (fallback.length > maxSearchCandidates) {
+    throw Error('Too many edits lack matching source paragraphs. Use Export EPUB instead.');
+  }
+  if (fallback.length) for (const entry of textNodes) matchText(entry, fallback, true);
   const imageChanges = plan.edits.size ? illustrationPatches(path, source, images, plan, resources, archive) : [];
   const spanLinks: Patch[] = [], sourceLinks: ExternalLink[] = [];
   const located = found.flatMap(({ patches, count }, index) => {
@@ -1807,7 +1854,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     }
     detailEdits.set(name, escapeText(value));
   }
-  // Keep the book-wide change limits, but resolve each edit only in its
+  // Keep structural change limits book-wide, but resolve each edit only in its
   // original reading file. Several Studio sections may share one file.
   const all = chapterEdits();
   const { edits, additions, blankRemovals, removals, styles, boundaries } = all;
@@ -1899,13 +1946,14 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     const xhtml = decoder.decode(archive[path]);
     const result = findPatches(path, xhtml, local, targetAllowed, illustrations.get(path)!, resources, archive);
     sourceLinks.push(...result.sourceLinks);
-    let text = xhtml, limit = Infinity;
+    const pieces: string[] = [];
+    let limit = Infinity;
     for (const patch of result.changes.sort((a, b) => b.from - a.from)) {
       if (patch.to > limit || patch.from === limit) throw Error('Two edits address overlapping text in the original XHTML.');
+      pieces.push(xhtml.slice(patch.to, limit), patch.insert);
       limit = patch.from;
-      text = text.slice(0, patch.from) + patch.insert + text.slice(patch.to);
     }
-    if (text !== xhtml) archive[path] = strToU8(text);
+    if (pieces.length) archive[path] = strToU8(xhtml.slice(0, limit) + pieces.reverse().join(''));
   }
   for (const [path, settings] of sectionChanges) {
     if (!modern && settings.direction === 'auto') throw Error('Choose a fixed direction for EPUB 2 or use Export EPUB.');

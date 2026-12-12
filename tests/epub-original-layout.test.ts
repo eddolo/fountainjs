@@ -91,6 +91,30 @@ it('preserves a signed archive exactly when unedited and declines to invalidate 
   await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('invalidate its package signature');
 });
 
+it('proofreads hundreds of paragraphs while preserving per-file matches, entities and unindexed text', async () => {
+  const rows = Array.from({ length: 250 }, (_, i) => '<p>Reading ' + i + ': <i>draft</i> &#38; notes.</p>').join('');
+  const source = makeEPUB({ extraMarkup: rows + '<div>Unnumbered draft.</div>', extraMethodMarkup: rows });
+  const book = await project(source);
+  let edits = 0;
+  for (const section of book.sections) {
+    for (const paragraph of section.body.content!) {
+      for (const run of paragraph.content ?? []) {
+        if (run.text?.includes('draft')) {
+          run.text = run.text.replace('draft', section === book.sections[0] ? 'verified' : 'reviewed');
+          edits++;
+        }
+      }
+    }
+  }
+  expect(edits).toBe(501);
+  const before = unzipSync(source), after = unzipSync(await exportOriginalLayoutEPUB(book));
+  for (const path of Object.keys(before)) {
+    if (path === firstChapter || path === secondChapter) {
+      expect(strFromU8(after[path])).toBe(strFromU8(before[path]).replaceAll('draft', path === firstChapter ? 'verified' : 'reviewed'));
+    } else expect(after[path], path).toEqual(before[path]);
+  }
+});
+
 it('corrects identical passages independently in two original reading files', async () => {
   const passage = '<p>Collect one sample.</p><p>' + line + '</p><p>Log the result.</p>';
   const source = makeEPUB({ extraMarkup: passage, extraMethodMarkup: passage });
@@ -115,6 +139,28 @@ it('limits a paragraph deletion to its own chapter when the next chapter repeats
   const before = unzipSync(source), after = unzipSync(await exportOriginalLayoutEPUB(book));
   expect(after[firstChapter]).toEqual(before[firstChapter]);
   expect(strFromU8(after[secondChapter])).toBe(strFromU8(before[secondChapter]).replace('<p>' + line + '</p>', ''));
+});
+
+it.each(['ol', 'ul'])('uses a preceding %s entry to distinguish a repeated chapter synopsis', async tag => {
+  const summary = '<p>' + line + '</p>';
+  const list = '<' + tag + '><li><span>Sampling places</span></li></' + tag + '>';
+  const source = makeEPUB({ extraMarkup: list + summary + '<p></p><h2>Station one</h2>' + summary });
+  const book = await project(source);
+  const target = book.sections[0].body.content!.find(node => node.content?.[0]?.text === line)!;
+  target.content![0].text = edited;
+  const output = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(output[firstChapter])).toBe(strFromU8(unzipSync(source)[firstChapter])
+    .replace(list + summary, list + '<p>' + edited + '</p>'));
+});
+
+it('limits the fallback scan when many edits have no matching XHTML paragraphs', async () => {
+  const source = makeEPUB({ extraMarkup: Array.from({ length: 65 }, (_, i) => '<div>Loose ' + i + '</div>').join('') });
+  const book = await project(source);
+  for (const p of book.sections[0].body.content!) {
+    const run = p.content?.[0];
+    if (run?.text?.startsWith('Loose ')) run.text += ' revised';
+  }
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('Too many edits lack matching source paragraphs');
 });
 
 it('keeps an ambiguous text correction in the draft without choosing a duplicate source location', async () => {

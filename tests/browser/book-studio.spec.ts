@@ -1447,6 +1447,42 @@ test('proofreads exact names across section titles and prose without skipping th
   await page.screenshot({ path: info.outputPath('names.png') });
 });
 
+test('proofreads a long chapter with Replace all and reopens the original publisher layout', async ({ page }, info) => {
+  const rows = Array.from({ length: 120 }, (_, i) => '<p>Station ' + (i + 1) + ': <em>provisional</em> &#38; notes.</p>').join('');
+  const source = makeEPUB({ extraMarkup: rows, extraMethodMarkup: rows });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'stations.epub', source);
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(writer).toContainText('Station 120: provisional & notes.');
+  await page.getByRole('button', { name: 'Find and replace', exact: true }).click();
+  const form = page.getByRole('form', { name: 'Find and replace' });
+  await form.getByRole('textbox', { name: 'Find text' }).fill('provisional');
+  await expect(form.getByText('120 matches')).toBeVisible();
+  await form.getByRole('textbox', { name: 'Replacement text' }).fill('verified');
+  const replace = form.getByRole('button', { name: 'Replace all' });
+  await replace.click();
+  await expect(writer).toContainText('Station 120: verified & notes.');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(writer).not.toContainText('verified');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(writer).not.toContainText('provisional');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const file = info.outputPath('stations.epub');
+  await (await download).saveAs(file);
+  const before = unzipSync(source), after = unzipSync(await readFile(file));
+  expect(strFromU8(after[firstChapter])).toBe(strFromU8(before[firstChapter]).replaceAll('provisional', 'verified'));
+  expect(after[secondChapter]).toEqual(before[secondChapter]);
+  await page.getByLabel('Open book project file').setInputFiles(file);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  const last = writer.locator('p').filter({ hasText: 'Station 120: verified & notes.' });
+  await expect(last.locator('em')).toHaveText('verified');
+  await last.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('stations.png') });
+});
+
 test('proofreads two names in separate publisher spans and reopens both corrections', async ({ page }, info) => {
   const passage = '<p><span class="lead">Rose</span> &#38; Yew met <span class="tail">Rose</span> again.</p>';
   const source = makeEPUB({ extraMarkup: passage });
