@@ -37,13 +37,51 @@ function sectionChanges(saved: Book, current: Book) {
   });
 }
 
+const attributeNames = new Map([
+  ['href', 'Link destination'], ['title', 'Title'], ['alt', 'Alternative text'], ['src', 'Image source'],
+  ['align', 'Alignment'], ['caption', 'Caption'], ['captionAlign', 'Caption alignment'],
+  ['width', 'Width'], ['height', 'Height'], ['target', 'Open in'], ['color', 'Color'],
+]);
+
+function displayValue(value: unknown) {
+  if (value === undefined || value === null || value === '') return '(empty)';
+  if (typeof value !== 'string') return JSON.stringify(value);
+  // Never load an external resource or print a full encoded attachment in a diff.
+  if (/^data:/i.test(value)) return '(embedded file)';
+  return value;
+}
+
+function attributeEdits(before: VersionChange['beforeAttributes'], after: VersionChange['afterAttributes']) {
+  const keys = new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})]);
+  return [...keys].map(key => {
+    const old = before?.[key], next = after?.[key];
+    if (JSON.stringify(old) === JSON.stringify(next)) return null;
+    const label = attributeNames.get(key) ?? key;
+    const from = displayValue(old), to = displayValue(next);
+    return <div key={key}><strong>{label}</strong>{' '}
+      {from === to ? 'changed' : <><del><bdi>{from}</bdi></del>{' '}<ins><bdi>{to}</bdi></ins></>}
+    </div>;
+  });
+}
+
 function describe(change: VersionChange, saved: BookSection) {
   if (change.kind === 'marks-changed') {
     const names = (marks: VersionChange['beforeMarks']) => marks?.map(mark => mark.type).join(', ') || 'plain text';
     const before = names(change.beforeMarks), after = names(change.afterMarks);
-    return before === after ? 'Updated ' + after : before + ' \u2192 ' + after;
+    const old = change.beforeMarks ?? [], next = change.afterMarks ?? [];
+    const types = new Set([...old, ...next].map(mark => mark.type));
+    return <>
+      {before === after ? 'Updated ' + after : before + ' \u2192 ' + after}
+      {change.nodeType === 'inline_image' && ' on inline image'}
+      {[...types].map(type => <div key={type}>{attributeEdits(
+        old.find(mark => mark.type === type)?.attrs, next.find(mark => mark.type === type)?.attrs,
+      )}</div>)}
+    </>;
   }
-  if (change.kind === 'attributes-changed') return 'Updated ' + change.nodeType + ' settings';
+  if (change.kind === 'attributes-changed') return <>
+    Updated {change.nodeType === 'image_super' ? 'image' : change.nodeType.replaceAll('_', ' ')} settings
+    {attributeEdits(change.beforeAttributes, change.afterAttributes)}
+  </>;
   const removed = change.beforeText ?? (change.beforeNode && schema.nodeFromJSON(change.beforeNode).textContent);
   const added = change.afterText ?? (change.afterNode && schema.nodeFromJSON(change.afterNode).textContent);
   const original = change.beforeFrom === undefined ? undefined : change.beforePath?.reduce((node, index) => node.content![index], saved.body).text;

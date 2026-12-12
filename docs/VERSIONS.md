@@ -72,6 +72,10 @@ versions.destroy()
 
 `VersionComparison` contains immutable endpoints, exact change records, and
 counts for inserted, deleted, replaced, formatting, and attribute changes.
+A `marks-changed` entry can refer to an inline object such as a linked
+image. Use `nodeType` and the before and after marks to inspect it.
+Text nodes can also produce `attributes-changed` entries even when
+the letters are identical.
 Records carry complete changed text or complete inserted/deleted node JSON—no
 display ellipsis is introduced by the engine.
 

@@ -124,16 +124,19 @@ function textChange(before: Node, after: Node, beforePath: readonly number[], af
       afterTo: newText.length - suffix,
     });
   }
+}
+
+function compareMarks(before: Node, after: Node, beforePath: readonly number[], afterPath: readonly number[], changes: VersionChange[]): void {
+  if (!before.marks.length && !after.marks.length) return;
   const beforeMarks = marks(before);
   const afterMarks = marks(after);
   if (!same(beforeMarks, afterMarks)) {
     push(changes, {
       kind: 'marks-changed',
-      nodeType: 'text',
+      nodeType: before.type.name,
       beforePath: immutablePath(beforePath),
       afterPath: immutablePath(afterPath),
-      beforeText: oldText,
-      afterText: newText,
+      ...(before.isText ? { beforeText: before.text, afterText: after.text } : {}),
       beforeMarks: deepFreeze(beforeMarks),
       afterMarks: deepFreeze(afterMarks),
     });
@@ -255,10 +258,8 @@ function compareNode(before: Node, after: Node, beforePath: readonly number[], a
     });
     return;
   }
-  if (before.isText && after.isText) {
-    textChange(before, after, beforePath, afterPath, changes);
-    return;
-  }
+  if (before.isText && after.isText) textChange(before, after, beforePath, afterPath, changes);
+  compareMarks(before, after, beforePath, afterPath, changes);
   if (!same(before.attrs, after.attrs)) {
     push(changes, {
       kind: 'attributes-changed',
@@ -269,7 +270,7 @@ function compareNode(before: Node, after: Node, beforePath: readonly number[], a
       afterAttributes: deepFreeze({ ...after.attrs }),
     });
   }
-  compareChildren(before, after, beforePath, afterPath, changes);
+  if (!before.isText) compareChildren(before, after, beforePath, afterPath, changes);
 }
 
 export function compareVersionDocuments(

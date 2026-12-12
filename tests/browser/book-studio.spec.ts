@@ -3306,6 +3306,52 @@ test('retries a failed recovery copy without overwriting the newer manuscript', 
   await expect(text(other)).toHaveText('Newer version');
 });
 
+test('compares changed destinations and illustration descriptions as inert text', async ({ page }, info) => {
+  const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');
+  const before = 'https://example.org/old', after = 'https://example.org/map?station=2&year=2026';
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'audit', title: 'Island survey', author: 'Field team',
+    language: 'en', description: '',
+    sections: [{ id: 'map', kind: 'chapter', title: 'Field map', body: { type: 'doc', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'Survey map', marks: [{ type: 'link', attrs: { href: before } }] }] },
+      { type: 'image_super', attrs: { src, alt: 'First map' } },
+    ] } }],
+  };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'survey.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  const library = page.getByRole('region', { name: 'Manuscript library' });
+  const show = async () => {
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await library.getByText('Saved versions of this manuscript', { exact: true }).click();
+  };
+  await show();
+  await library.getByLabel('Version name').fill('Initial survey');
+  await library.getByRole('button', { name: 'Save version' }).click();
+  await expect(library.getByRole('status')).toContainText('Version saved');
+  await library.getByRole('button', { name: 'Close', exact: true }).click();
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await selectRun(writer.getByRole('link', { name: 'Survey map' }), 'Survey', '', ' map');
+  await page.getByRole('button', { name: 'Add or edit link', exact: true }).click();
+  await page.getByLabel('Link URL').fill(after);
+  await page.getByRole('button', { name: 'Save link', exact: true }).click();
+  await writer.locator('img[alt="First map"]').click();
+  await page.getByRole('button', { name: 'Edit selected image', exact: true }).click();
+  await page.getByLabel('Alternative text', { exact: true }).fill('South shore at low tide');
+  await page.getByRole('button', { name: 'Save image', exact: true }).click();
+  await show();
+  await library.getByRole('button', { name: 'Compare', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Compare manuscript' });
+  await dialog.getByRole('button', { name: 'Show edits' }).click();
+  await expect(dialog.locator('del')).toContainText([before, 'First map']);
+  await expect(dialog.locator('ins')).toContainText([after, 'South shore at low tide']);
+  await expect(dialog.locator('a, img')).toHaveCount(0);
+  await expect(dialog).not.toContainText('base64');
+  await dialog.screenshot({ path: info.outputPath('link-and-image.png') });
+});
+
 test('compares saved manuscripts by section identity without opening another draft', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const title = page.getByLabel('Book title', { exact: true });

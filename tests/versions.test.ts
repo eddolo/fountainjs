@@ -139,6 +139,39 @@ describe('portable document versions', () => {
       });
     });
 
+  it('reports a changed link on an inline illustration even when its image is unchanged', () => {
+    const schema = new Schema(CoreSchemaSpec);
+    const doc = (href: string) => schema.nodeFromJSON({ type: 'doc', content: [{ type: 'paragraph', content: [
+      { type: 'inline_image', attrs: { src: '/map.png', alt: 'Map' }, marks: [{ type: 'link', attrs: { href } }] },
+    ] }] });
+    const before = doc('https://example.org/old'), after = doc('https://example.org/new');
+    const comparison = compareVersionDocuments(before, after,
+      { id: 'v1', label: 'Before', contentFingerprint: versionContentFingerprint(before.toJSON()) },
+      { id: 'v2', label: 'After', contentFingerprint: versionContentFingerprint(after.toJSON()) });
+    expect(comparison.identical).toBe(false);
+    expect(comparison.changes).toHaveLength(1);
+    expect(comparison.changes[0]).toMatchObject({
+      kind: 'marks-changed', nodeType: 'inline_image', beforePath: [0, 0], afterPath: [0, 0],
+      beforeMarks: [{ type: 'link', attrs: { href: 'https://example.org/old' } }],
+      afterMarks: [{ type: 'link', attrs: { href: 'https://example.org/new' } }],
+    });
+  });
+
+  it('reports changed text attributes even with identical letters', () => {
+    const schema = new Schema({ ...CoreSchemaSpec, nodes: { ...CoreSchemaSpec.nodes,
+      text: { ...CoreSchemaSpec.nodes.text, attrs: { language: { default: 'en' } } },
+    } });
+    const doc = (language: string) => schema.nodeFromJSON({ type: 'doc', content: [{ type: 'paragraph', content: [
+      { type: 'text', text: 'Paris', attrs: { language } },
+    ] }] });
+    const before = doc('en'), after = doc('fr');
+    const comparison = compareVersionDocuments(before, after,
+      { id: 'v1', label: 'Before', contentFingerprint: versionContentFingerprint(before.toJSON()) },
+      { id: 'v2', label: 'After', contentFingerprint: versionContentFingerprint(after.toJSON()) });
+    expect(comparison.changes).toMatchObject([{ kind: 'attributes-changed', nodeType: 'text',
+      beforeAttributes: { language: 'en' }, afterAttributes: { language: 'fr' } }]);
+  });
+
   it('reports full text, structure, formatting, and attribute changes without ellipses', () => {
     const schema = new Schema(CoreSchemaSpec);
     const before = schema.nodeFromJSON({
