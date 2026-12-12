@@ -1020,3 +1020,34 @@ it('declines a correction when two footnotes match equally well', async () => {
   notes[1].content![0].content!.find(node => node.type === 'text')!.text = 'See appendix B.';
   await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('could not be matched uniquely');
 });
+
+for (const replacement of ['Lily', 'Rosemary', 'R', 'R&D']) {
+  it('changes only the second identical bold run to ' + replacement, async () => {
+    const passage = '<p>🌿 <b>Rose</b> &#38; <!--keep--><b>Rose</b>.</p>';
+    const source = makeEPUB({ extraMarkup: passage });
+    const book = await project(source);
+    const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text?.startsWith('🌿'))!;
+    paragraph.content!.filter(node => node.text === 'Rose')[1].text = replacement;
+    const after = unzipSync(await exportOriginalLayoutEPUB(book));
+    expect(strFromU8(after[firstChapter])).toBe(strFromU8(unzipSync(source)[firstChapter])
+      .replace('<!--keep--><b>Rose', '<!--keep--><b>' + replacement.replace('&', '&amp;')));
+  });
+}
+
+it('adds emphasis to only the chosen occurrence of a repeated run', async () => {
+  const source = makeEPUB({ extraMarkup: '<p><b>Echo</b> and <b>Echo</b>.</p>' });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text === 'Echo')!;
+  const target = paragraph.content![2];
+  target.marks = [...target.marks!, { type: 'em' }];
+  const after = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(after[firstChapter])).toContain('<p><b>Echo</b> and <b><em>Echo</em></b>.</p>');
+});
+
+it('keeps identical repeated runs ambiguous when their full paragraphs also tie', async () => {
+  const markup = '<p>Before</p><p><b>Echo</b> and <b>Echo</b>.</p><p>After</p>';
+  const book = await project(makeEPUB({ extraMarkup: markup.repeat(2) }));
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text === 'Echo')!;
+  paragraph.content![2].text = 'New';
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('could not be matched uniquely');
+});

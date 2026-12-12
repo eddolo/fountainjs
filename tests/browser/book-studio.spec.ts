@@ -1342,6 +1342,38 @@ test('proofreads exact names across section titles and prose without skipping th
   await page.screenshot({ path: info.outputPath('names.png') });
 });
 
+test('exports only the selected name when a styled name repeats in one EPUB paragraph', async ({ page }, info) => {
+  const passage = '<p id="names"><strong>Ro</strong>se met <strong>Ro</strong>se at the pier.</p>';
+  const source = makeEPUB({ extraMarkup: passage });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'names.epub', source);
+  const paragraph = page.locator('.sheet p').filter({ hasText: 'at the pier.' });
+  await expect(paragraph).toHaveText('Rose met Rose at the pier.');
+  await page.getByRole('button', { name: 'Find in book' }).click();
+  const input = page.getByRole('search', { name: 'Find in book' }).getByRole('textbox');
+  await input.fill('Rose');
+  await input.press('Shift+Enter');
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('Rose');
+  await page.keyboard.insertText('Lily');
+  await expect(paragraph).toHaveText('Rose met Lily at the pier.');
+  await page.getByRole('button', { name: 'Close book search' }).click();
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const file = info.outputPath('names-revised.epub');
+  await (await pending).saveAs(file);
+  const after = unzipSync(await readFile(file));
+  expect(strFromU8(after[firstChapter])).toBe(strFromU8(unzipSync(source)[firstChapter])
+    .replace('met <strong>Ro</strong>se', 'met <strong>Lily</strong>'));
+  await page.getByLabel('Open book project file').setInputFiles(file);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await expect(paragraph).toHaveText('Rose met Lily at the pier.');
+  await expect(paragraph.locator('strong')).toHaveText(['Ro', 'Lily']);
+  await paragraph.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('reopened.png') });
+});
+
 test('corrects a repeated instruction only in the selected EPUB reading file', async ({ page }, info) => {
   const passage = '<p>Collect one sample.</p><p>Check the reading.</p><p>Log the result.</p>';
   const source = makeEPUB({ extraMarkup: passage, extraMethodMarkup: passage });

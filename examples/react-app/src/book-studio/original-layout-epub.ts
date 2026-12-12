@@ -28,6 +28,7 @@ interface SourceRange {
   to: number;
   paragraph?: ParagraphLocation;
   paragraphOffset?: number;
+  runOffset?: number;
   inFootnote?: boolean;
 }
 type SourcePiece = string | readonly [from: number, to: number];
@@ -106,13 +107,13 @@ function snapshot(book: Book, sourceLinks?: readonly ExternalLink[]) {
   };
 }
 
-function range(before: string, from: number, to: number): SourceRange {
+function range(before: string, from: number, to: number, runOffset: number): SourceRange {
   const lead = /^[\t\n\f\r ]*/u.exec(before)![0].length;
   const core = before.slice(lead).replace(/[\t\n\f\r ]+$/u, '');
   if (!core) throw Error('A text change needs a readable match in the original XHTML.');
   return from >= lead && to <= lead + core.length
-    ? { lookup: core, from: from - lead, to: to - lead }
-    : { lookup: before, from, to };
+    ? { lookup: core, from: from - lead, to: to - lead, runOffset: runOffset + lead }
+    : { lookup: before, from, to, runOffset };
 }
 
 function textChange(before: string, after: string) {
@@ -151,9 +152,9 @@ function editableFormat(mark: MarkJSON) {
   return externalLink(mark);
 }
 
-function replaceText(before: string, after: string): RangeEdit {
+function replaceText(before: string, after: string, offset: number): RangeEdit {
   const { from, to, updatedTo } = textChange(before, after);
-  return { ...range(before, from, to), insert: escapeText(after.slice(from, updatedTo)) };
+  return { ...range(before, from, to, offset), insert: escapeText(after.slice(from, updatedTo)) };
 }
 
 function inlineFormatChange(before: NodeJSON, after: NodeJSON): InlineFormatChange | undefined {
@@ -273,7 +274,7 @@ function compareInlineFormats(before: NodeJSON[], after: NodeJSON[], offset: num
           const lookup = oldRun.text!;
           const location = whiteText.test(lookup)
             ? { lookup, from, to: from + length, paragraphOffset: offset }
-            : range(lookup, from, from + length);
+            : range(lookup, from, from + length, offset);
           linked = link ? { index: edits.length, from: start, to: end, link } : undefined;
           addEdit(edits, { ...location, format });
         }
@@ -311,7 +312,7 @@ function compareEditedRun(before: NodeJSON, after: NodeJSON[], offset: number, e
     start = end;
   }
   // Preserve the original spelling of unchanged entities even inside the new markup.
-  addEdit(edits, { ...range(original, 0, original.length), runs, replaced: [from, to] });
+  addEdit(edits, { ...range(original, 0, original.length, offset), runs, replaced: [from, to] });
   return true;
 }
 
@@ -323,8 +324,10 @@ function compareRuns(before: NodeJSON[], after: NodeJSON[], groupOffset: number,
     const { text: _after, ...newProps } = after[index];
     return same(oldProps, newProps);
   })) {
+    let offset = groupOffset;
     before.forEach((node, index) => {
-      if (node.text !== after[index].text) addEdit(edits, replaceText(node.text!, after[index].text!));
+      if (node.text !== after[index].text) addEdit(edits, replaceText(node.text!, after[index].text!, offset));
+      offset += node.text!.length;
     });
     return true;
   }
@@ -398,7 +401,14 @@ function collect(
   }
   if (matched && passage && edits.length > firstEdit) {
     const paragraph = { ...passage, previous: blockGroupKey(previous), next: blockGroupKey(next) };
-    for (const edit of edits.slice(firstEdit)) edit.paragraph = paragraph;
+    for (const edit of edits.slice(firstEdit)) {
+      edit.paragraph = paragraph;
+      // Identical marked runs have the same lookup text. Only use their
+      // offsets when the source paragraph reproduces the full model text.
+      if (edit.runOffset !== undefined && passage.text.indexOf(edit.lookup) !== passage.text.lastIndexOf(edit.lookup)) {
+        edit.paragraphOffset = edit.runOffset;
+      }
+    }
   }
   return matched;
 }
@@ -1106,11 +1116,17 @@ function locateTextAcrossSpans(
     const priority = matchPriority(edit, inFootnote, paragraph);
     if (edit.paragraphOffset !== undefined) {
       const start = edit.paragraphOffset;
-      // An ordinary space is only identifiable inside an exact paragraph text
-      // match. A collapsed paragraph key alone cannot identify its position.
+      // A collapsed paragraph key alone cannot identify an exact position.
       if (text !== edit.paragraph?.text || text.slice(start, start + edit.lookup.length) !== edit.lookup) continue;
       const match = recordTextMatch(found, index, priority, 1);
-      if (match) match.patches = patchTextSpans(path, source, spans, start, edit);
+      if (match) {
+        // At a run boundary the lookup identifies which side owns an insertion.
+        const span = spans.find(part => part.from <= start && part.to >= start + edit.lookup.length);
+        if (span) {
+          const patch = locateTextPatch(path, source, span.node, start - span.from, edit);
+          if (patch) match.patches = [patch];
+        } else match.patches = patchTextSpans(path, source, spans, start, edit);
+      }
       continue;
     }
     if (spans.length < 2) continue;
