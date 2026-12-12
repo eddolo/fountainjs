@@ -312,6 +312,8 @@ button:disabled,
 .section-position small { color: var(--muted); overflow-wrap: anywhere; }
 .move-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .section-link span {
+  flex: none;
+  white-space: nowrap;
   color: #5c705d;
   font: 12px ui-monospace, monospace;
 }
@@ -612,6 +614,8 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
 }
 .inspector .merge-title input { display: inline-block; width: 16px; height: 16px; margin: 0 5px 0 0; vertical-align: middle; accent-color: var(--pine); }
 .inspector .merge-title { font-size: 15px; color: inherit; overflow-wrap: anywhere; }
+.inspector .contents-settings { margin: 12px 0; }
+.inspector .contents-settings summary { font-weight: 500; font-family: inherit; font-size: 14px; }
 .inspector .split-chapter { display: block; margin-top: 10px; }
 .section-recovery {
   margin-top: 8px;

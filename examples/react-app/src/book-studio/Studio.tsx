@@ -795,6 +795,14 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     change({ ...current.current, [key]: value });
   const changePaper = (printSize?: BookPrintSize, customPaper: CustomBookPaper | undefined = current.current.customPaper) =>
     change({ ...current.current, printSize, customPaper });
+  const updateContents = (label: string, omit: boolean) => {
+    const latest = current.current;
+    change({ ...latest, sections: latest.sections.map(section => {
+      if (section.id !== active.id) return section;
+      const { contentsLabel: _label, omitFromContents: _omit, ...rest } = section;
+      return { ...rest, ...(label && { contentsLabel: label }), ...(omit && { omitFromContents: true as const }) };
+    }) });
+  };
   const changeNumbering = (pageNumbering?: BookPageNumbering) => change({ ...current.current, pageNumbering });
   const changePrintScope = (printScope: Book['printScope']) => change({ ...current.current, printScope });
   const footnoteLabels = useMemo(() => publicationFootnoteLabels(inReadingOrder(book)), [book]);
@@ -1358,6 +1366,22 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                   return { ...rest, ...settings };
                 }),
               })} />
+            {!book.contents && !active.titlePage && <details className="contents-settings">
+              <summary>Table of contents</summary>
+              {active.kind === 'front' && <label className="merge-title">
+                <input type="checkbox" checked={!active.omitFromContents}
+                  onChange={e => updateContents(active.contentsLabel ?? '', !e.target.checked)} />
+                Include in contents
+              </label>}
+              {!active.omitFromContents && <label>Contents label
+                <input maxLength={512} value={active.contentsLabel ?? ''} placeholder={active.title || 'Section title'}
+                  onChange={e => updateContents(e.target.value, false)} />
+              </label>}
+              <p className="cover-note">{active.omitFromContents
+                ? 'This page stays in the book. Only its contents link is hidden.'
+                : 'Leave blank to use the section title. The heading in the book stays unchanged.'}</p>
+              {book.originalEPUB && <p className="cover-note">Use Export EPUB for changes to the contents list.</p>}
+            </details>}
             <SectionOrder key={'order-' + active.id} active={active} peers={peers} move={move} />
             <span className="move-status" role="status">{moveStatus}</span>
             {mode === 'write' && active.kind === 'chapter' &&

@@ -32,6 +32,9 @@ export interface BookSection {
   titlePage?: true;
   /** This section has an outline label and no extra heading in reader output. */
   omitTitle?: true;
+  /** Overrides apply only to the generated table of contents. */
+  contentsLabel?: string;
+  omitFromContents?: true;
 }
 
 export function usesBodyHeading(section: BookSection) {
@@ -285,6 +288,9 @@ export function readBook(input: unknown): Book {
       (item.importedTitle !== undefined && (typeof item.importedTitle !== 'string' || item.importedTitle.length > 512)) ||
       (item.titleFromHeading !== undefined && typeof item.titleFromHeading !== 'boolean') ||
       (item.titlePage !== undefined && (item.titlePage !== true || item.kind !== 'front')) ||
+      (item.contentsLabel !== undefined && (typeof item.contentsLabel !== 'string' || item.contentsLabel.length > 512
+        || /[\r\n]/u.test(item.contentsLabel) || item.titlePage || book.contents)) ||
+      (item.omitFromContents !== undefined && (item.omitFromContents !== true || item.kind !== 'front' || item.titlePage || book.contents)) ||
       (item.omitTitle !== undefined && item.omitTitle !== true) ||
       typeof item.id !== 'string' ||
       !item.id ||

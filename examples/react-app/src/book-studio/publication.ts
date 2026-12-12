@@ -19,13 +19,15 @@ function separateCover(book: Book, titlePage = originalTitlePage(book)) {
     && node.attrs?.src === book.coverImage) || node.content?.some(matches) === true;
   return book.coverImage && (!titlePage || !matches(titlePage.body)) ? book.coverImage : undefined;
 }
-function parts(book: Book): Array<Pick<BookSection, 'title' | 'language' | 'direction'> & { id?: string; content: readonly NodeJSON[] }> {
+function parts(book: Book): Array<Pick<BookSection, 'title' | 'language' | 'direction' | 'contentsLabel' | 'omitFromContents'> & { id?: string; content: readonly NodeJSON[] }> {
   const originalTitle = originalTitlePage(book);
   return [
     ...(!originalTitle ? [{ title: 'Title page', content: [textBlock('heading', book.title), textBlock('paragraph', book.author)] }] : []),
     ...distinctPublicationFootnotes(inReadingOrder(book)).map((s) => ({
       id: s.id,
       title: s.titlePage ? 'Title page' : s.title,
+      contentsLabel: s.contentsLabel,
+      omitFromContents: s.omitFromContents,
       language: s.language,
       direction: s.direction,
       content: s.titlePage || s.omitTitle || usesBodyHeading(s)
@@ -83,7 +85,8 @@ function wordContents(book: Book, chapters: ReturnType<typeof parts>, authored: 
   };
   const entries = authored
     ? authored.completeEntries.flatMap(item => nested(item, 0))
-    : chapters.map((chapter, index) => entry(chapter.title, destinations[index], 0));
+    : chapters.flatMap((chapter, index) => chapter.omitFromContents ? [] :
+      [entry(chapter.contentsLabel?.trim() || chapter.title, destinations[index], 0)]);
   return { title: 'Contents', content: [textBlock('heading', authored?.title ?? 'Contents'), ...entries] };
 }
 
@@ -298,7 +301,7 @@ export function previewHTML(book: Book) {
     '<nav aria-label="Contents"' + (authored ? ' data-fountain-book-contents="authored"' : '') + '><h2>' +
     escape(authored?.title ?? 'Contents') + '</h2><ol>' +
     (authored ? entries(authored.completeEntries)
-      : sections.map((s, i) => item(s.title, '#section-' + i)).join('')) +
+      : sections.map((s, i) => s.omitFromContents ? '' : item(s.contentsLabel?.trim() || s.title, '#section-' + i)).join('')) +
     '</ol></nav>';
   const sectionHTML = sections
     .map(
@@ -520,7 +523,18 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
       list.replaceChildren(...render(authored.completeEntries));
       files['EPUB/book.css'] = strToU8(strFromU8(files['EPUB/book.css']) + '\n' + authoredContentsStyle);
     }
-  } else list.replaceChildren(...sections.map((s, i) => contentsEntry(s.title, chapterFiles[i])));
+  } else {
+    if (sections.some(s => s.omitFromContents || s.contentsLabel?.trim())) {
+      list.parentElement!.setAttribute('data-fountain-book-contents', 'custom');
+    }
+    list.replaceChildren(...sections.flatMap((s, i) => {
+      if (s.omitFromContents) return [];
+      const label = s.contentsLabel?.trim();
+      const item = contentsEntry(label || s.title, chapterFiles[i]);
+      if (label) item.firstElementChild!.setAttribute('data-fountain-label', 'custom');
+      return [item];
+    }));
+  }
   // The title page precedes the author's sections in the package.
   const firstChapter = inReadingOrder(book).findIndex((section) => section.kind === 'chapter');
   if (firstChapter < 0) throw Error('The manuscript needs a chapter to mark the start of its main text.');

@@ -47,6 +47,12 @@ When you reopen an EPUB published by Studio, you can move a different chapter to
 
 Use **Export EPUB** to rebuild books with shared reading files, groups spanning multiple chapters, separate NCX page or navigation lists, or uncertain matches in an older project.
 
+### Customize the table of contents
+
+For a book with automatically generated contents, open **Section settings → Table of contents**. Enter a shorter **Contents label** to keep a long chapter heading on the page while using a short link in the contents. Clear the field to follow the section title again. For a dedication or other front matter, uncheck **Include in contents** to keep the page in the book without a link in the list.
+
+These choices apply to Book preview, Page layout, print, Word and **Export EPUB**. Save a project file to keep all settings, including labels on hidden entries. Reopening a Studio EPUB restores its visible labels and hidden front matter. Imported publisher-defined navigation trees keep their original hierarchy and labels. Use **Export EPUB** for changes to the generated contents list.
+
 The EPUB includes a linked contents page after the title page. It also identifies that contents page and the first chapter after front matter for readers that support navigation landmarks. Moving a chapter changes its place in the contents and, when applicable, the start-of-text destination. Kindle sets its own opening location during conversion. See [Amazon's navigation guidelines](https://kdp.amazon.com/en_US/help/topic/GY3AD8C6C6GAG42N).
 
 Each chapter and front-matter section gets its own reading file in the EPUB. The title page, packaging files and embedded images also count toward the 1,200-file archive limit. Text-heavy and image-heavy books can reach the byte or document-structure limits first. The editable `.fbook` preserves the full project if export reaches a limit.

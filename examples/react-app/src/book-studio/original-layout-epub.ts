@@ -2101,6 +2101,9 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   if (!same(source.state.settings, current.settings) || source.state.sections.length !== current.sections.length
     || !source.state.sections.every(({ body, language, direction, ...section }, index) => {
       const { body: updated, language: nextLanguage, direction: nextDirection, ...props } = originalOrder[index];
+      if (section.contentsLabel !== props.contentsLabel || section.omitFromContents !== props.omitFromContents) {
+        throw Error('Use Export EPUB to change contents labels or include different front matter in the contents list.');
+      }
       if (!same(section, { ...props, title: section.title })) return false;
       const path = source.sectionPaths[index];
       if (section.title !== props.title) {

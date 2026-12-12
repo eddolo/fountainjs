@@ -5093,6 +5093,84 @@ test('review and edit a Word chapter with embedded images in an existing book', 
   ).toBe(true);
 });
 
+test('customizes generated contents without removing front matter or renaming the chapter', async ({ page }, info) => {
+  test.setTimeout(90000);
+  await page.goto('book-studio.html');
+  await page.getByLabel('Book title', { exact: true }).fill('Shore notes');
+  await page.getByLabel('Author', { exact: true }).fill('Ada Vale');
+  const title = page.getByRole('textbox', { name: 'Section title' });
+  const body = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const outline = page.getByRole('navigation', { name: 'Manuscript sections' });
+  const settings = page.locator('.contents-settings');
+  const label = settings.getByLabel('Contents label');
+  const full = 'Where the sea meets the cliff';
+  await title.fill(full);
+  await body.click();
+  await page.keyboard.insertText('Follow the coast.');
+  await settings.locator('summary').click();
+  await label.fill('Sea & cliff');
+  await page.getByRole('button', { name: 'Add front matter' }).click();
+  await title.fill('Dedication');
+  await body.click();
+  await page.keyboard.insertText('For the lighthouse keepers.');
+  await settings.getByLabel('Include in contents').uncheck();
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await page.getByRole('button', { name: 'Book preview' }).click();
+  const frame = page.frameLocator('iframe');
+  const links = frame.getByRole('navigation').getByRole('link');
+  await expect(links).toHaveText(['Sea & cliff']);
+  const number = outline.getByRole('button', { name: full, exact: true }).locator('span');
+  await expect(number).toHaveText('01');
+  expect(await number.evaluate(element => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return range.getClientRects().length;
+  })).toBe(1);
+  await links.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('contents-list.png') });
+  await expect(links).toHaveAttribute('href', '#section-1');
+  await expect(frame.getByText('For the lighthouse keepers.')).toBeVisible();
+  await links.click();
+  await expect(frame.getByRole('heading', { name: full })).toBeInViewport();
+  await page.screenshot({ path: info.outputPath('contents.png') });
+  const download = async (name: string, extension: string) => {
+    const pending = page.waitForEvent('download');
+    await page.getByRole('button', { name, exact: true }).click();
+    const file = info.outputPath('shore.' + extension);
+    await (await pending).saveAs(file);
+    return file;
+  };
+  const word = unzipSync(await readFile(await download('Export Word document', 'docx')));
+  const xml = strFromU8(word['word/document.xml']);
+  expect(xml).toContain('Sea &amp; cliff');
+  expect(xml.match(/Dedication/g)).toHaveLength(1);
+  expect(xml).toContain(full);
+  expect(xml).toContain('For the lighthouse keepers.');
+  const file = await download('Export EPUB ↓', 'epub');
+  const files = unzipSync(await readFile(file));
+  const nav = strFromU8(files['EPUB/nav.xhtml']);
+  expect(nav).not.toContain('Dedication');
+  expect(nav).toContain('Sea &amp; cliff');
+  expect(strFromU8(files['EPUB/chapter-2.xhtml'])).toContain('For the lighthouse keepers.');
+  expect(strFromU8(files['EPUB/chapter-3.xhtml'])).toContain(full);
+  const project = await download('Save project file', 'fbook');
+  for (const path of [project, file]) {
+    await page.getByLabel('Open book project file').setInputFiles(path);
+    await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+      .getByRole('button', { name: 'Shore notes' })).toHaveCount(path === project ? 2 : 3);
+    await outline.getByRole('button', { name: full, exact: true }).click();
+    await settings.locator('summary').click();
+    await expect(label).toHaveValue('Sea & cliff');
+    await expect(body).toContainText('Follow the coast.');
+    await outline.getByRole('button', { name: 'Dedication', exact: true }).click();
+    await expect(settings.getByLabel('Include in contents')).not.toBeChecked();
+    await expect(body).toContainText('For the lighthouse keepers.');
+    await page.getByRole('button', { name: 'Book preview' }).click();
+    await expect(links).toHaveText(['Sea & cliff']);
+  }
+});
+
 test('write, rearrange, resume and publish a local manuscript', async ({ page, browserName }, info) => {
   test.setTimeout(90000);
   await page.goto('book-studio.html');
