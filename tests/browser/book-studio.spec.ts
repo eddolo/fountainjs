@@ -2260,6 +2260,45 @@ function coastalNotesWithBrokenLinks(): Book {
   };
 }
 
+test('reviews individual blank image descriptions across chapters and publishes the repaired EPUB', async ({ page }, info) => {
+  const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');
+  const book = coastalNotesWithBrokenLinks();
+  book.sections[2].body = { type: 'doc', content: [
+    { type: 'image_super', attrs: { src, alt: 'North shore' } },
+    { type: 'paragraph', content: [
+      { type: 'text', text: 'Compare ' },
+      { type: 'inline_image', attrs: { src, alt: '  ' } },
+    ] },
+    { type: 'image_super', attrs: { src, alt: '' } },
+  ] };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'coastal.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  const check = page.getByRole('button', { name: 'Check links and images' });
+  await check.click();
+  const find = page.getByRole('button', { name: /^Find image/ });
+  await expect(find).toHaveText(['Find image 2', 'Find image 3']);
+  await expect(page.getByText('1 missing link destination.')).toBeVisible();
+  await page.locator('.publish').screenshot({ path: info.outputPath('illustration-review.png') });
+  for (const label of ['South shore', 'Tide levels']) {
+    await find.first().click();
+    await page.getByRole('button', { name: 'Edit selected image', exact: true }).click();
+    await page.getByLabel('Alternative text', { exact: true }).fill(label);
+    await page.getByRole('button', { name: 'Save image', exact: true }).click();
+    await expect(find).toHaveCount(0);
+    await check.click();
+    await expect(find).toHaveCount(label === 'South shore' ? 1 : 0);
+  }
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  await page.getByRole('button', { name: 'Download with these changes' }).click();
+  const files = unzipSync(await readFile(await (await pending).path()));
+  const html = strFromU8(files['EPUB/chapter-4.xhtml']!);
+  expect(html.match(/alt="[^"]*"/g)).toEqual(['alt="North shore"', 'alt="South shore"', 'alt="Tide levels"']);
+});
+
 test('checks links before export and repairs a formatted reference in another chapter', async ({ page }, info) => {
   const book = coastalNotesWithBrokenLinks();
   book.sections[0].body = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Start' }] }] };
@@ -2268,7 +2307,7 @@ test('checks links before export and repairs a formatted reference in another ch
     name: 'coastal.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
   });
   await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
-  const check = page.getByRole('button', { name: 'Check chapter links' });
+  const check = page.getByRole('button', { name: 'Check links and images' });
   await check.click();
   const find = page.getByRole('button', { name: /^Find link/ });
   await expect(find).toHaveText(['Find link · South station']);
@@ -2286,7 +2325,7 @@ test('checks links before export and repairs a formatted reference in another ch
   await expect(writer.locator('a[href="#absent"]')).toHaveCount(0);
   await expect(writer.locator('strong')).toHaveText('South');
   await check.click();
-  await expect(page.getByText('No missing chapter or bookmark destinations found.')).toBeVisible();
+  await expect(page.getByText('No missing chapter links or blank image descriptions found.')).toBeVisible();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await check.click();
   await expect(find).toHaveText(['Find link · South station']);

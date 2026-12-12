@@ -29,7 +29,7 @@ import {
   type BookSection,
   type CustomBookPaper,
 } from './project';
-import { checkChapterLinks, previewHTML, publication, type ReviewLocations, type ReviewTarget } from './publication';
+import { checkLinksAndImages, previewHTML, publication, type ReviewLocations, type ReviewTarget } from './publication';
 import { chapterFootnotes, importedFootnotes, publicationFootnoteLabels } from './publication-footnotes';
 import { SectionOrder, useSectionDrag } from './SectionOrder';
 import { splitChapter } from './split-chapter';
@@ -483,8 +483,8 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     if (library && document.activeElement === libraryTrigger.current) libraryClose.current?.focus();
   }, [library]);
   const [busy, setBusy] = useState(false);
-  const [linkCheck, setLinkCheck] = useState<Map<string, ReviewTarget[]>>();
-  const linkCheckId = useId();
+  const [manuscriptCheck, setManuscriptCheck] = useState<ReturnType<typeof checkLinksAndImages>>();
+  const manuscriptCheckId = useId();
   const [prepared, setPrepared] = useState<{ trigger: HTMLButtonElement; announce: boolean; blob: Blob; name: string; warnings: string[]; locations?: Map<string, Set<string>>; targets?: ReviewLocations } | null>(null);
   const reviewTitle = useRef<HTMLHeadingElement>(null);
   const reviewId = useId();
@@ -572,7 +572,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
         return section && !section.title.trim() ? error : undefined;
       });
       setPrepared(null);
-      setLinkCheck(undefined);
+      setManuscriptCheck(undefined);
       save(next);
     },
     [save, updateTab]
@@ -1538,25 +1538,30 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
           </section>
           <section className="publish">
             <h2>Publish manuscript</h2>
-            <button aria-controls={linkCheckId} onClick={() => setLinkCheck(checkChapterLinks(current.current))}>
-              Check chapter links
+            <button aria-controls={manuscriptCheckId} onClick={() => setManuscriptCheck(checkLinksAndImages(current.current))}>
+              Check links and images
             </button>
-            <div id={linkCheckId} className="export-review">
+            <div id={manuscriptCheckId} className="export-review">
               <div role="status">
-                {linkCheck && (linkCheck.size
-                  ? 'Missing chapter or bookmark destinations in ' + linkCheck.size + (linkCheck.size === 1 ? ' section.' : ' sections.')
-                  : 'No missing chapter or bookmark destinations found.')}
+                {manuscriptCheck && <>
+                  {manuscriptCheck.links > 0 && <p>{manuscriptCheck.links === 1 ? '1 missing link destination.' : manuscriptCheck.links + ' missing link destinations.'}</p>}
+                  {manuscriptCheck.images > 0 && <p>
+                    {manuscriptCheck.images === 1 ? '1 image has' : manuscriptCheck.images + ' images have'} no alternative text.
+                    Leave it blank for decorative images.
+                  </p>}
+                  {!manuscriptCheck.sections.size && <p>No missing chapter links or blank image descriptions found.</p>}
+                </>}
               </div>
-              {!!linkCheck?.size && <ul>
+              {!!manuscriptCheck?.sections.size && <ul>
                 {ordered.map((section, index) => {
-                  const targets = linkCheck.get(section.id);
+                  const targets = manuscriptCheck.sections.get(section.id);
                   return targets && <li key={section.id}>
                     {index + 1}. {section.title || 'Untitled'}
                     {targets.map(target => (
                       <button key={target.path.join('.')} onClick={() => {
                         go(section.id, true);
                         setJump({ section: section.id, target });
-                      }}>Find link · {target.label.slice(0, 80)}</button>
+                      }}>{target.kind === 'image' ? 'Find image ' + target.label : 'Find link · ' + target.label.slice(0, 80)}</button>
                     ))}
                   </li>;
                 })}

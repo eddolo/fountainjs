@@ -372,8 +372,35 @@ function recordOmission(omitted: Omissions, id: string | undefined, source: stri
   omitted.set(id, sources);
 }
 
-export function checkChapterLinks(book: Book) {
-  return reviewSections(book, missingChapterLinks(book), 'link');
+export function checkLinksAndImages(book: Book) {
+  const sections = reviewSections(book, missingChapterLinks(book), 'link');
+  let links = 0;
+  let images = 0;
+  for (const section of book.sections) {
+    const targets = sections.get(section.id) ?? [];
+    links += targets.length;
+    // Count occurrences, including repeated uses of a single image. Descriptions
+    // belong to the individual placement and may intentionally be empty.
+    let ordinal = 0;
+    const path: number[] = [];
+    function visit(node: NodeJSON) {
+      if (node.type === 'image_super' || node.type === 'inline_image') {
+        ordinal++;
+        if (!String(node.attrs?.alt ?? '').trim()) {
+          images++;
+          targets.push({ kind: 'image', path: [...path], label: String(ordinal) });
+        }
+      }
+      node.content?.forEach((child, index) => {
+        path.push(index);
+        visit(child);
+        path.pop();
+      });
+    }
+    visit(section.body);
+    if (targets.length) sections.set(section.id, targets);
+  }
+  return { sections, links, images };
 }
 
 // Use the editable paths, since generated headings and title pages offset export paths.

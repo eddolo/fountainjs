@@ -77,7 +77,11 @@ Each chapter and front-matter section gets its own reading file in the EPUB. The
 
 In **Write**, select words, choose **Link to chapter**, pick a destination and choose **Apply link**. With an empty caret, Studio inserts the destination title. The picker lists other chapters and front matter in reading order. Click inside an existing link and open **Link to chapter** to change its destination or choose **Remove link** to keep just the text. For a bookmark inside a merged chapter, the dialog names the section containing the bookmark. If the destination is missing, Studio tells you so. Choose **Cancel** to leave the link untouched.
 
-Before publishing, choose **Publish manuscript → Check chapter links**. Studio scans linked text in every section for missing chapter and bookmark destinations. Choose **Find link** to open the passage in **Write**, then use **Link to chapter** to repair it. Editing the manuscript clears the report. Run the check again to verify your changes. This local check skips external URLs and does not replace the format-specific warnings shown during export.
+Before publishing, choose **Publish manuscript → Check links and images**. Studio scans every section for missing chapter and bookmark destinations. Choose **Find link** to open the passage in **Write**, then use **Link to chapter** to repair it.
+
+Choose **Find image** to select an illustration with blank alternative text, then **Edit selected image** to describe it. Image numbers count all illustrations in the section, including ones with descriptions. Reusing the same file in two places lets you describe it differently in each. Leave decorative images blank. The check is advisory and excludes the separate book cover.
+
+Editing the manuscript clears the report. Run the check again to verify your changes. This local check skips external URLs and does not replace the format-specific warnings shown during export.
 
 The destination follows the section through renames and moves. When another section links to a section you are about to delete, the confirmation warns you before breaking those links. The words you linked stay as written. Follow the link in **Book preview** or **Page layout**. Use **Export EPUB** or **Export Word document** to publish newly added chapter links. Original-layout EPUB editing has a narrower set of supported changes.
 
