@@ -26,17 +26,46 @@ export function chapterFootnotes(section: BookSection) {
   return index;
 }
 
-export function publicationFootnoteLabels(sections: readonly BookSection[]) {
+export function publicationFootnoteLabels(sections: readonly BookSection[], active: BookSection) {
+  // Older projects may still contain independent local definitions with the
+  // same ID. Mirror export order without changing their stored chapter data.
+  const owners = new Map<string, BookSection>();
+  for (const section of sections) for (const id of chapterFootnotes(section).definitions) {
+    if (!owners.has(id)) owners.set(id, section);
+  }
   const labels = new Map<string, string>();
-  for (const section of sections) for (const id of chapterFootnotes(section).references) {
-    if (!labels.has(id)) labels.set(id, String(labels.size + 1));
+  let number = 0;
+  for (const section of sections) {
+    const { references, definitions } = chapterFootnotes(section);
+    for (const id of references) {
+      if (definitions.has(id) && owners.get(id) !== section) {
+        number++;
+        if (section === active) labels.set(id, String(number));
+      } else if (!labels.has(id)) labels.set(id, String(++number));
+    }
   }
   return labels;
 }
 
+// Word imports are independent documents. Keep their note numbers separate
+// from existing definitions, outstanding references and the undoable deletion.
+export function importedFootnotes(items: BookSection[], existing: readonly BookSection[]) {
+  const occupied = new Set<string>();
+  for (const section of existing) {
+    const { references, definitions } = chapterFootnotes(section);
+    for (const id of references) occupied.add(id);
+    for (const id of definitions) occupied.add(id);
+  }
+  return renumberFootnotes(items, items, occupied);
+}
+
 /** Separate Word files can use the same numeric ID for unrelated notes. */
 export function distinctPublicationFootnotes(sections: BookSection[], reserveFrom: readonly BookSection[] = sections): BookSection[] {
-  const reserved = new Set<string>();
+  return renumberFootnotes(sections, reserveFrom, new Set());
+}
+
+function renumberFootnotes(sections: BookSection[], reserveFrom: readonly BookSection[], seen: Set<string>) {
+  const reserved = new Set(seen);
   const reserve = (node: NodeJSON) => {
     const id = footnoteId(node);
     if (id !== undefined) reserved.add(id);
@@ -44,7 +73,6 @@ export function distinctPublicationFootnotes(sections: BookSection[], reserveFro
   };
   for (const section of reserveFrom) reserve(section.body);
 
-  const seen = new Set<string>();
   let next = 1;
   return sections.map(section => {
     const local = new Set(section.body.content?.filter(isFootnoteDefinition).map(node => footnoteId(node)!));

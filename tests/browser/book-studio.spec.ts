@@ -5149,6 +5149,74 @@ test('returns from a footnote in a long chapter on a narrow screen', async ({ pa
   await expect(editor).toBeFocused();
 });
 
+test('recovers chapters with reused Word note numbers and follows their exported EPUB destinations', async ({ page }, info) => {
+  const titles = ['Harbour', 'Estuary'];
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'legacy-notes', title: 'Shore readings', author: 'Survey team',
+    language: 'en', description: '',
+    sections: titles.map(title => ({ id: title, kind: 'chapter', title, body: { type: 'doc', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: title + ' observations' }, { type: 'footnote_reference', attrs: { id: '1' } }] },
+      { type: 'footnote_definition', attrs: { id: '1' }, content: [
+        { type: 'paragraph', content: [{ type: 'text', text: title + ' datum.' }] },
+      ] },
+    ] } })),
+  };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'shore.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const library = page.getByRole('region', { name: 'Manuscript library' });
+  const show = async () => {
+    await button('Library').click();
+    await library.getByText('Saved versions of this manuscript', { exact: true }).click();
+  };
+  await show();
+  await library.getByLabel('Version name').fill('Both stations');
+  await button('Save version').click();
+  await expect(library.getByRole('status')).toContainText('Version saved');
+  await library.getByRole('button', { name: 'Close', exact: true }).click();
+  await button('Estuary').click();
+  await expect(page.locator('.sheet [data-fountain-footnote-reference] a')).toHaveText('2');
+  page.once('dialog', dialog => dialog.accept());
+  await button('Delete section').click();
+  await expect(button('Estuary')).toHaveCount(0);
+  await show();
+  await button('Compare').click();
+  await page.getByRole('checkbox', { name: /Restore saved section Estuary/ }).check();
+  await button('Open recovered copy (1)').click();
+  await button('Estuary').click();
+  await expect(page.locator('.sheet [data-fountain-footnote-reference] a')).toHaveText('2');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: /Export EPUB/ }).click();
+  const path = info.outputPath('recovered.epub');
+  await (await pending).saveAs(path);
+  const files = unzipSync(await readFile(path));
+  const reader = await page.context().newPage();
+  try {
+    const base = 'https://epub-reader.invalid/';
+    await reader.route(base + '**', route => {
+      const file = new URL(route.request().url()).pathname.slice(1);
+      return files[file] ? route.fulfill({ contentType: file.endsWith('.css') ? 'text/css' : 'application/xhtml+xml',
+        body: Buffer.from(files[file]) }) : route.fulfill({ status: 404 });
+    });
+    for (const [index, title] of titles.entries()) {
+      await reader.goto(base + 'EPUB/nav.xhtml');
+      await reader.getByRole('link', { name: title, exact: true }).click();
+      const marker = reader.locator('a[role="doc-noteref"]');
+      await expect(marker).toHaveText(String(index + 1));
+      const ref = await marker.getAttribute('id');
+      await marker.click();
+      const note = reader.locator('aside[role="doc-footnote"]:target');
+      await expect(note).toContainText(title + ' datum.');
+      await reader.screenshot({ path: info.outputPath(title + '.png') });
+      await note.getByRole('link', { name: /Back to reference/ }).click();
+      await expect(reader.locator(':target')).toHaveAttribute('id', ref!);
+    }
+  } finally { await reader.close(); }
+});
+
 test('keeps Word footnotes with their chapters and separates IDs from different files', async ({ page, context, browserName }, info) => {
   const word = (name: string, chapters: [string, string, string][]) => {
     const blocks = chapters.flatMap(([heading, , id]) => [
@@ -5178,6 +5246,16 @@ test('keeps Word footnotes with their chapters and separates IDs from different 
 
   await page.getByLabel('Word chapter file').setInputFiles(word('Estuary.docx', [[...fixture[2]]]));
   await page.getByRole('button', { name: 'Add to manuscript', exact: true }).click();
+  await expect(note).toHaveText(fixture[2][1]);
+
+  const marker = page.getByRole('textbox', { name: 'Manuscript text', exact: true })
+    .locator('[data-fountain-footnote-reference] a');
+  await expect(marker).toHaveText('3');
+  await page.getByRole('button', { name: 'Harbour', exact: true }).click();
+  await expect(marker).toHaveText('1');
+  await expect(note).toHaveText(fixture[0][1]);
+  await page.getByRole('button', { name: 'Estuary', exact: true }).click();
+  await expect(marker).toHaveText('3');
   await expect(note).toHaveText(fixture[2][1]);
 
   await page.getByRole('button', { name: 'Page layout', exact: true }).click();

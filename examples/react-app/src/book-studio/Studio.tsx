@@ -29,7 +29,7 @@ import {
   type CustomBookPaper,
 } from './project';
 import { previewHTML, publication, type ReviewLocations, type ReviewTarget } from './publication';
-import { chapterFootnotes, publicationFootnoteLabels } from './publication-footnotes';
+import { chapterFootnotes, importedFootnotes, publicationFootnoteLabels } from './publication-footnotes';
 import { SectionOrder, useSectionDrag } from './SectionOrder';
 import { splitChapter } from './split-chapter';
 import { hasSeparateTitle, mergeChapters } from './merge-chapters';
@@ -809,7 +809,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   };
   const changeNumbering = (pageNumbering?: BookPageNumbering) => change({ ...current.current, pageNumbering });
   const changePrintScope = (printScope: Book['printScope']) => change({ ...current.current, printScope });
-  const footnoteLabels = useMemo(() => publicationFootnoteLabels(inReadingOrder(book)), [book]);
+  const footnoteLabels = useMemo(() => publicationFootnoteLabels(inReadingOrder(book), active), [book, active]);
   const [showContents, setShowContents] = useState(false);
   const imported = useMemo(() => showContents ? bookContents(book) : undefined, [book, showContents]);
   useLayoutEffect(() => {
@@ -932,7 +932,9 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const append = (items: BookSection[], useStarter = false, report?: BookImportReport) => {
     const latest = current.current;
     const replace = useStarter && hasEmptyStarter(latest);
-    change(recordImport({ ...latest, sections: replace ? items : [...latest.sections, ...items] }, report));
+    const existing = replace ? [] : latest.sections;
+    const incoming = report ? importedFootnotes(items, deleted.current ? [...existing, deleted.current.section] : existing) : items;
+    change(recordImport({ ...latest, sections: [...existing, ...incoming] }, report));
     go(items[0].id);
   };
   const add = (kind: BookSection['kind']) =>

@@ -1,6 +1,27 @@
 import type { NodeJSON } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
+import { chapterFootnotes, distinctPublicationFootnotes } from './publication-footnotes';
 import { inReadingOrder, readBook, type Book, type BookSection } from './project';
+
+function recoveredFootnotes(sections: BookSection[]) {
+  const owners = new Set<string>(), repeated = new Set<string>();
+  for (const section of sections) {
+    for (const id of chapterFootnotes(section).definitions) {
+      if (owners.has(id)) repeated.add(id);
+      owners.add(id);
+    }
+  }
+  if (!repeated.size) return sections;
+  // Local references follow their own chapter's definition. A reference
+  // outside those chapters cannot be assigned to either owner safely.
+  for (const section of sections) {
+    const { references, definitions } = chapterFootnotes(section);
+    for (const id of references) if (repeated.has(id) && !definitions.has(id)) {
+      throw Error('A footnote has more than one destination. Open the full saved version instead.');
+    }
+  }
+  return distinctPublicationFootnotes(sections);
+}
 
 function checkReferences(book: Book) {
   const targets = new Set<string>();
@@ -102,7 +123,7 @@ export function recoverVersion(current: Book, saved: Book, selected: ReadonlySet
     ...(insertions.get(section.id) ?? []), restore.get(section.id) ?? section,
   ]);
   sections.push(...pending.front, ...pending.chapter);
-  const copy = readBook({ ...draft, sections: inReadingOrder({ ...current, sections }) });
+  const copy = readBook({ ...draft, sections: recoveredFootnotes(inReadingOrder({ ...current, sections })) });
   checkReferences(copy);
   return copy;
 }

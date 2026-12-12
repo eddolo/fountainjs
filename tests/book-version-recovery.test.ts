@@ -48,6 +48,29 @@ it('rejects duplicate bookmarks and unresolved contents destinations', () => {
   expect(() => recoverVersion(book, saved, new Set([first.id]))).toThrow('no destination');
 });
 
+it('separates chapter-local Word notes and refuses ambiguous cross-chapter references', () => {
+  const saved = newBook();
+  const local = (name: string) => ({ ...section('chapter', name), body: schema.node('doc', {}, [
+    schema.node('paragraph', {}, [schema.text(name), schema.node('footnote_reference', { id: '1' })]),
+    schema.node('footnote_definition', { id: '1' }, [schema.node('paragraph', {}, [schema.text(name + ' note')])]),
+  ]).toJSON() });
+  const first = local('Harbour'), second = local('Estuary');
+  saved.sections = [first, second];
+  const current = { ...saved, sections: [second] };
+  const result = recoverVersion(current, saved, new Set([first.id]));
+  const ids = result.sections.map(chapter => {
+    const [paragraph, definition] = chapter.body.content!;
+    expect(paragraph.content![1].attrs?.id).toBe(definition.attrs?.id);
+    expect(schema.nodeFromJSON(definition).textContent).toBe(chapter.title + ' note');
+    return definition.attrs?.id;
+  });
+  expect(new Set(ids).size).toBe(2);
+  expect(second.body.content![1].attrs?.id).toBe('1');
+  const remote = { ...section('chapter', 'Remote'), body: { type: 'doc', content: [first.body.content![0]] } };
+  expect(() => recoverVersion({ ...current, sections: [second, remote] }, saved, new Set([first.id])))
+    .toThrow('more than one destination');
+});
+
 it('requires the matching footnote definition when restoring a reference across chapters', () => {
   const saved = newBook();
   const [first] = saved.sections;
