@@ -35,14 +35,14 @@ export function publicationFootnoteLabels(sections: readonly BookSection[]) {
 }
 
 /** Separate Word files can use the same numeric ID for unrelated notes. */
-export function distinctPublicationFootnotes(sections: BookSection[]): BookSection[] {
+export function distinctPublicationFootnotes(sections: BookSection[], reserveFrom: readonly BookSection[] = sections): BookSection[] {
   const reserved = new Set<string>();
   const reserve = (node: NodeJSON) => {
     const id = footnoteId(node);
     if (id !== undefined) reserved.add(id);
     node.content?.forEach(reserve);
   };
-  for (const section of sections) reserve(section.body);
+  for (const section of reserveFrom) reserve(section.body);
 
   const seen = new Set<string>();
   let next = 1;

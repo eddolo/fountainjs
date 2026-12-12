@@ -1908,6 +1908,55 @@ test('links EPUB export warnings to affected chapters and invalidates the downlo
   expect(south).not.toContain('#absent');
 });
 
+test('merges imported chapters, undoes and publishes working cross-references in one chapter', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'report.epub', makeEPUB({ layout: '<dc:creator>Ada</dc:creator>' }));
+  const outline = page.getByRole('navigation', { name: 'Manuscript sections' });
+  const titles = outline.locator('.section-link bdi');
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const merge = page.getByRole('button', { name: 'Merge with previous chapter' });
+  const dialog = page.getByRole('dialog', { name: 'Merge chapters' });
+  const confirm = dialog.getByRole('button', { name: 'Merge chapters' });
+  await outline.getByRole('button', { name: 'Method', exact: true }).click();
+  await merge.click();
+  await expect(dialog.getByRole('checkbox')).toBeChecked();
+  await page.screenshot({ path: info.outputPath('merge.png') });
+  await page.keyboard.press('Escape');
+  await expect(merge).toBeFocused();
+  await expect(titles).toHaveText(['Observations', 'Method']);
+  await merge.click();
+  await confirm.click();
+  await expect(titles).toHaveText(['Observations']);
+  await expect(editor.getByRole('heading')).toHaveText(['Creek discharge observations', 'Method', 'Sampling method']);
+  await page.getByRole('button', { name: 'Undo merge' }).click();
+  await expect(titles).toHaveText(['Observations', 'Method']);
+  await expect(editor.getByRole('heading')).toHaveText(['Sampling method']);
+  await merge.click();
+  await dialog.getByRole('checkbox').uncheck();
+  await confirm.click();
+  await expect(editor.getByRole('heading')).toHaveText(['Creek discharge observations', 'Sampling method']);
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await expect(titles).toHaveText(['Observations']);
+  await expect(editor.locator('strong')).toHaveText('rising discharge');
+  await expect(editor.getByRole('listitem')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+  const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  await preview.getByRole('link', { name: 'sampling method', exact: true }).last().click();
+  await expect(preview.getByRole('heading', { name: 'Sampling method', exact: true })).toBeInViewport();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  const path = info.outputPath('merged.epub');
+  await (await download).saveAs(path);
+  const files = unzipSync(await readFile(path));
+  expect(files['EPUB/chapter-3.xhtml']).toBeUndefined();
+  const chapter = strFromU8(files['EPUB/chapter-2.xhtml']!);
+  const target = /href="(?:chapter-2.xhtml)?#([^"]+)"[^>]*>sampling method<\/a>/u.exec(chapter)?.[1];
+  expect(target).toBeTruthy();
+  expect(chapter).toContain('id="' + target + '"');
+  expect(chapter).toContain('Check the upstream gauge.');
+});
+
 test('splits a formatted chapter at the caret, restores it, and keeps both halves after reload', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const book: Book = {

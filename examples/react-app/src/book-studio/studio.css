@@ -608,6 +608,8 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
   color: #496e58;
   margin-top: 10px;
 }
+.inspector .merge-title input { display: inline-block; width: 16px; height: 16px; margin: 0 5px 0 0; vertical-align: middle; accent-color: var(--pine); }
+.inspector .merge-title { font-size: 15px; color: inherit; overflow-wrap: anywhere; }
 .inspector .split-chapter { display: block; margin-top: 10px; }
 .section-recovery {
   margin-top: 8px;

@@ -29,6 +29,7 @@ import { previewHTML, publication, type ReviewLocations, type ReviewTarget } fro
 import { chapterFootnotes, publicationFootnoteLabels } from './publication-footnotes';
 import { SectionOrder, useSectionDrag } from './SectionOrder';
 import { splitChapter } from './split-chapter';
+import { hasSeparateTitle, mergeChapters } from './merge-chapters';
 import { SectionLanguage } from './SectionLanguage';
 import { WordChapterImport } from './WordChapterImport';
 import { BookWritingSurface, selectBookFootnoteReference } from './BookWritingSurface';
@@ -47,7 +48,7 @@ type ManuscriptTab = { key: string; id: string; session?: SessionData; title: st
 type TabActivation = { trigger?: HTMLButtonElement; canActivate?: () => boolean };
 type RememberedWorkspace = { active: string; tabs: Pick<ManuscriptTab, 'id' | 'title'>[] };
 type SaveStatus = 'saving' | 'saved' | 'conflict' | 'failed';
-type WriterJump = BookHit | { section: string } & ({ target: ReviewTarget } | { bookmark: string } | { footnote: string; referenceIndex?: number });
+type WriterJump = BookHit | { section: string } & ({ target: ReviewTarget } | { bookmark: string } | { footnote: string; referenceIndex?: number } | { boundary: number });
 type NoteTrail = { id: string; from: string; to: string; index: number };
 const manuscriptExtensions = new Set(manuscriptFiles.split(','));
 const isManuscript = (name: string) => manuscriptExtensions.has('.' + name.split('.').pop()?.toLowerCase());
@@ -606,6 +607,20 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       setJump(undefined);
       return;
     }
+    if ('boundary' in jump) {
+      const { doc } = editor.state;
+      let start: number[] | undefined;
+      doc.descendants((node, path) => {
+        if (start || path[0] < jump.boundary) return false;
+        if (node.isText) start = path;
+      });
+      if (start) selectText(editor, start, 0);
+      else if (doc.content[jump.boundary]) selectNode(editor, [jump.boundary]);
+      view.focus();
+      view.scrollSelectionIntoView();
+      setJump(undefined);
+      return;
+    }
     if ('target' in jump) {
       if (jump.target.kind === 'image') selectNode(editor, jump.target.path);
       else selectText(editor, jump.target.path, 0);
@@ -771,6 +786,36 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   };
   const dragProps = useSectionDrag(move);
   const [split, setSplit] = useState<{ source: BookSection; first: BookSection; next: BookSection }>();
+  const [merge, setMerge] = useState<ReturnType<typeof mergeChapters>['recovery']>();
+  const mergeDialog = useRef<HTMLDialogElement>(null);
+  const mergeLabel = useId();
+  const previousChapter = active.kind === 'chapter' ? peers[peers.indexOf(active) - 1] : undefined;
+  const combine = (keepTitle: boolean) => {
+    const latest = current.current;
+    try {
+      const { result, boundary, recovery } = mergeChapters(latest, active.id, keepTitle);
+      editors.current.get(recovery.first.id)?.destroy();
+      editors.current.delete(recovery.first.id);
+      setSplit(undefined);
+      setMerge(recovery);
+      change(result);
+      go(recovery.first.id, true);
+      setJump({ section: recovery.first.id, boundary });
+    } catch (error) {
+      setNotice(errorText(error));
+    }
+  };
+  const undoMerge = () => {
+    const latest = current.current;
+    if (!merge || !latest.sections.includes(merge.merged)) return;
+    const sections = inReadingOrder(latest);
+    sections.splice(sections.indexOf(merge.merged), 1, merge.first, merge.second);
+    editors.current.delete(merge.first.id);
+    setMerge(undefined);
+    change(merge.contents ? { ...latest, sections, contents: merge.contents } : { ...latest, sections });
+    go(merge.second.id, true);
+    setReviewTarget(merge.second.id);
+  };
   const canRestoreSplit = split && book.sections.includes(split.first) && book.sections.includes(split.next);
   const splitHere = () => {
     if (!editor) return;
@@ -789,6 +834,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       // the moved text back into the first chapter after the split.
       editors.current.delete(source.id);
       setSplit({ source, first, next });
+      setMerge(undefined);
       change({ ...latest, sections });
       go(next.id, true);
       setReviewTarget(next.id);
@@ -1255,6 +1301,37 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             {canRestoreSplit && active === split.next && <div className="section-recovery">
               <p role="status">Split from “<bdi>{split.first.title}</bdi>”. You can undo before editing either chapter.</p>
               <button onClick={undoSplit}>Undo split</button>
+            </div>}
+            {mode === 'write' && previousChapter && <>
+              <button className="split-chapter" disabled={!editor} aria-haspopup="dialog" onClick={event => {
+                event.currentTarget.focus({ preventScroll: true });
+                mergeDialog.current?.querySelector('form')?.reset();
+                mergeDialog.current?.showModal();
+              }}>Merge with previous chapter</button>
+              <dialog ref={mergeDialog} className="paper-settings-dialog" aria-labelledby={mergeLabel}>
+                <h2 id={mergeLabel}>Merge chapters</h2>
+                <p>Move everything in <strong><bdi>{active.title}</bdi></strong> to the end of <strong><bdi>{previousChapter.title}</bdi></strong>.</p>
+                <form onSubmit={event => {
+                  event.preventDefault();
+                  const retain = new FormData(event.currentTarget).has('keepTitle');
+                  mergeDialog.current?.close();
+                  combine(retain);
+                }}>
+                  {hasSeparateTitle(active) && <label className="merge-title">
+                    <input type="checkbox" name="keepTitle" defaultChecked /> Keep “<bdi>{active.title}</bdi>” as a subheading
+                  </label>}
+                  <p className="paper-settings-note">Existing headings stay in the text. The combined chapter starts a new editing history.</p>
+                  {book.originalEPUB && <p className="paper-settings-note">Use Export EPUB to publish the new structure.</p>}
+                  <div className="paragraph-spacing-actions">
+                    <button type="button" onClick={() => mergeDialog.current?.close()}>Cancel</button>
+                    <button type="submit" className="primary">Merge chapters</button>
+                  </div>
+                </form>
+              </dialog>
+            </>}
+            {merge && active === merge.merged && <div className="section-recovery">
+              <p role="status">Merged “<bdi>{merge.second.title}</bdi>”. You can undo before editing the combined chapter.</p>
+              <button onClick={undoMerge}>Undo merge</button>
             </div>}
             <button
               className="text-button"
