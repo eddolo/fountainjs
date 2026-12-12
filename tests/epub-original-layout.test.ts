@@ -929,6 +929,25 @@ it('writes alignment and spacing only to the repeated separator identified by it
   }
 });
 
+it('maps paired indents to physical edges only when direction is fixed', async () => {
+  const source = makeEPUB({ extraMarkup: '<p>Inherited</p><p dir="ltr">Local</p><p dir="auto">Automatic</p><p>Single</p>' });
+  const book = await project(source);
+  book.sections[0].direction = 'rtl';
+  for (const label of ['Inherited', 'Local', 'Automatic', 'Single']) {
+    const node = book.sections[0].body.content!.find(block => block.content?.[0]?.text === label)!;
+    node.attrs = { ...node.attrs, layout: { unit: 'pt', indentStart: 18, ...(label === 'Single' ? {} : { indentEnd: 6 }) } };
+  }
+  const xhtml = strFromU8(unzipSync(await exportOriginalLayoutEPUB(book))[firstChapter]!);
+  const tag = (label: string) => xhtml.match(new RegExp('<p [^>]+>' + label))![0];
+  expect(tag('Inherited')).toContain('margin-left:6pt!important;margin-right:18pt!important');
+  expect(tag('Local')).toContain('margin-left:18pt!important;margin-right:6pt!important');
+  for (const label of ['Automatic', 'Single']) {
+    expect(tag(label)).toContain('margin-inline-start:18pt!important');
+    expect(tag(label)).not.toMatch(/margin-(left|right):/);
+  }
+  expect(tag('Single')).not.toContain('margin-inline-end');
+});
+
 it('round-trips physical left alignment and its replacement on a right-to-left heading', async () => {
   const heading = 'تقرير المياه';
   const original = `<h2 dir="rtl">${heading}</h2>`;

@@ -2511,7 +2511,7 @@ test('keeps imported contents links in spine order when a nested chapter moves b
 
 test('edits first-line and hanging indents and keeps them in original EPUB passages', async ({ page, context }, info) => {
   await page.goto('book-studio.html');
-  const source = makeEPUB({ extraMarkup: '<p id="reference" style="text-indent:9pt;margin-left:6pt"><em>Field notes.</em> See the appendix for more detail.</p>'
+  const source = makeEPUB({ extraMarkup: '<p id="reference" style="text-indent:9pt;margin-left:6pt"><em>Field notes.</em> See the appendix for more detail. The observations in this chapter were recorded after heavy rain. Compare the upstream gauge with the five readings shown above before drawing conclusions about seasonal changes.</p>'
     + '<p id="opening" style="text-indent:-6pt">Begin the next section.</p>' });
   await chooseEPUB(page, 'indents.epub', source);
   const writer = page.getByRole('textbox', { name: 'Manuscript text' });
@@ -2555,12 +2555,39 @@ test('edits first-line and hanging indents and keeps them in original EPUB passa
   const output = unzipSync(await readFile(file));
   const proof = await context.newPage();
   try {
+    await proof.setViewportSize({ width: 360, height: 760 });
     await openEPUBChapter(proof, output);
     await expect(proof.locator('#reference')).toHaveCSS('margin-left', '32px');
     await expect(proof.locator('#reference')).toHaveCSS('margin-right', '16px');
     await expect(proof.locator('#reference')).toHaveCSS('text-indent', '-24px');
     await expect(proof.locator('#reference em')).toHaveText('Field notes.');
     await expect(proof.locator('#opening')).toHaveCSS('text-indent', '20px');
+    const checkLines = async () => {
+      const starts = await proof.locator('#reference').evaluate(paragraph => {
+        const range = document.createRange();
+        range.selectNodeContents(paragraph);
+        const lines: number[] = [];
+        let bottom = -Infinity;
+        for (const rect of range.getClientRects()) {
+          if (!rect.width || rect.top < bottom) continue;
+          lines.push(rect.left - paragraph.getBoundingClientRect().left);
+          bottom = rect.bottom;
+        }
+        return lines;
+      });
+      expect(starts.length).toBeGreaterThanOrEqual(3);
+      expect(starts[0]).toBeCloseTo(-24, 0);
+      for (const start of starts.slice(1)) expect(start).toBeCloseTo(0, 0);
+    };
+    await checkLines();
+    await proof.locator('#reference').evaluate(el => {
+      el.style.removeProperty('margin-inline-start');
+      el.style.removeProperty('margin-inline-end');
+    });
+    await expect(proof.locator('#reference')).toHaveCSS('margin-left', '32px');
+    await expect(proof.locator('#reference')).toHaveCSS('margin-right', '16px');
+    await checkLines();
+    await proof.screenshot({ path: info.outputPath('wrapped-reference.png') });
   } finally { await proof.close(); }
   await page.getByLabel('Open book project file').setInputFiles(file);
   await expect(page.getByRole('navigation', { name: 'Open manuscripts' })

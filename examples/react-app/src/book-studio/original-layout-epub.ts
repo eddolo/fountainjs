@@ -838,7 +838,29 @@ function styleTargets(styles: readonly ParagraphStyleEdit[]) {
   };
 }
 
-function paragraphStylePatches(path: string, source: string, node: HTML.Element, edit: ParagraphStyleEdit): Patch[] | undefined {
+// Older readers can ignore logical margins. Only supply a physical pair
+// when both edges are known, so a direction change cannot leave a stray
+// margin on an edge that belongs to the publisher's stylesheet.
+function paragraphCSS(node: HTML.Element, edit: ParagraphStyleEdit, sectionDirection?: string) {
+  const { indentStart, indentEnd } = edit.layout ?? {};
+  if (indentStart === undefined || indentEnd === undefined || !edit.style.includes('margin-inline-')) return edit.style;
+  let direction = sectionDirection;
+  for (let ancestor: HTML.ParentNode | null = node; ancestor && 'tagName' in ancestor; ancestor = ancestor.parentNode) {
+    if (ancestor.tagName === 'body' || ancestor.tagName === 'html') break;
+    const local = ancestor.attrs.find(attr => attr.name === 'dir')?.value.toLowerCase();
+    if (local) { direction = local; break; }
+  }
+  if (direction === 'auto') return edit.style;
+  const [left, right] = direction === 'rtl' ? [indentEnd, indentStart] : [indentStart, indentEnd];
+  const other = edit.style.split(';').filter(rule => !rule.startsWith('margin-inline-'));
+  return [
+    'margin-left:' + left + 'pt!important', 'margin-right:' + right + 'pt!important',
+    'margin-inline-start:' + indentStart + 'pt!important', 'margin-inline-end:' + indentEnd + 'pt!important',
+    ...other,
+  ].join(';');
+}
+
+function paragraphStylePatches(path: string, source: string, node: HTML.Element, edit: ParagraphStyleEdit, sectionDirection?: string): Patch[] | undefined {
   const tag = node.sourceCodeLocation?.startTag;
   if (!tag || source[tag.endOffset - 2] === '/') return;
   const attrs = node.sourceCodeLocation?.attrs;
@@ -856,8 +878,9 @@ function paragraphStylePatches(path: string, source: string, node: HTML.Element,
     }
     if (!edit.style) return patches;
   }
-  let newAttributes = style ? '' : ` style="${edit.style}"`;
-  if (style) patches.push({ path, from: style.endOffset - 1, to: style.endOffset - 1, insert: ';' + edit.style });
+  const css = paragraphCSS(node, edit, sectionDirection);
+  let newAttributes = style ? '' : ` style="${css}"`;
+  if (style) patches.push({ path, from: style.endOffset - 1, to: style.endOffset - 1, insert: ';' + css });
   const explicitName = 'data-fountain-align-explicit';
   const explicit = attrs?.[explicitName];
   if (edit.explicitLeft !== undefined) {
@@ -1801,6 +1824,7 @@ function chapterEdits() {
 function findPatches(
   path: string, source: string, { edits, additions, blankRemovals, removals, styles, boundaries }: ReturnType<typeof chapterEdits>,
   targetAllowed: boolean, plan: IllustrationPlan, resources: Map<string, string>, archive: Record<string, Uint8Array>,
+  sectionDirection?: string,
 ): { changes: Patch[]; sourceLinks: ExternalLink[] } {
   const found = edits.map((): TextMatch => ({ priority: 0, count: 0 }));
   const paragraphEdits = new Map<string, { edit: RangeEdit; index: number }[]>();
@@ -1919,7 +1943,7 @@ function findPatches(
   }
   const formatted = styles.flatMap(edit => {
     const node = styled.resolve(edit);
-    const patches = node && paragraphStylePatches(path, source, node, edit);
+    const patches = node && paragraphStylePatches(path, source, node, edit, sectionDirection);
     if (!patches) {
       const type = edit.tag ? 'or heading' : edit.explicitLeft === undefined ? 'spacing' : 'alignment';
       throw Error(`A paragraph ${type} edit could not be matched uniquely to the original XHTML.`);
@@ -2205,7 +2229,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   const sourceLinks: ExternalLink[] = [];
   for (const [path, local] of byPath) {
     const xhtml = decoder.decode(archive[path]);
-    const result = findPatches(path, xhtml, local, targetAllowed, illustrations.get(path)!, resources, archive);
+    const result = findPatches(path, xhtml, local, targetAllowed, illustrations.get(path)!, resources, archive, desired.get(path)?.direction);
     sourceLinks.push(...result.sourceLinks);
     const pieces: string[] = [];
     let limit = Infinity;
