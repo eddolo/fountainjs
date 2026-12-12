@@ -43,6 +43,10 @@ Press **Enter** for the first match or **Shift+Enter** for the last. Studio open
 
 ## Manuscripts and backups
 
+**Section settings → Restore section** brings back the last deleted chapter or front matter in this manuscript. Studio keeps its text, formatting and illustrations and places it before the section that originally followed it when possible. Later edits to other sections stay in place. The restored section starts a fresh undo history.
+
+Wait for **Saved locally** before reloading. Each manuscript keeps one recovery copy in this browser. Deleting another section replaces that copy after confirmation. **Discard recovery copy** clears it. The recovery copy is excluded from project downloads and publication exports. Imported projects can still contain the complete original EPUB, so deleting a section does not redact that source archive.
+
 On a wide screen, drag either divider to resize the chapter outline or book details. Focus a divider and use the arrow keys to resize by keyboard. Double-click a divider to restore its default width. Studio remembers the widths on this browser and stacks the panels on phones.
 
 Choose a JPEG or PNG of up to 4 MiB under **Book details → Book cover**. The image travels with the project and appears in book preview. The EPUB identifies it as the internal cover in the package manifest. KDP collects the store listing cover separately. [Amazon’s cover guidelines](https://kdp.amazon.com/en_US/help/topic/G6GTK3T3NUHKLEFX)

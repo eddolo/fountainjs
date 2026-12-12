@@ -590,6 +590,13 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
   color: #496e58;
   margin-top: 10px;
 }
+.section-recovery {
+  margin-top: 8px;
+  padding: 12px;
+  background: #eff4ee;
+  border-radius: 8px;
+}
+.section-recovery p { margin: 0 0 8px; overflow-wrap: anywhere; font-size: 14px; }
 .notice,
 .library {
   background: #fffbed;

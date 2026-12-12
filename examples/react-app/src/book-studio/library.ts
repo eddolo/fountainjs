@@ -1,8 +1,23 @@
 import { recoverImportedTitles } from './import-manuscript';
-import { readBook, type Book } from './project';
+import { inReadingOrder, readBook, type Book, type BookSection } from './project';
+
+// Local recovery data belongs to the draft, never to the portable book.
+export interface DeletedSection {
+  section: BookSection;
+  index: number;
+  following?: string;
+}
+
+export function restoreSection(book: Book, deleted: DeletedSection): Book {
+  const sections = inReadingOrder(book);
+  const next = sections.findIndex(item => item.id === deleted.following);
+  sections.splice(next < 0 ? deleted.index : next, 0, deleted.section);
+  return readBook({ ...book, sections });
+}
 
 export interface Draft {
   book: Book;
+  deleted?: DeletedSection;
   revision: number;
   updated: number;
 }
@@ -59,12 +74,20 @@ export async function readDraft(db: IDBDatabase, id: string): Promise<Draft | un
     const { revision, updated } = record;
     if (book.id !== id || revision === undefined || !Number.isSafeInteger(revision) || revision < 1
       || updated === undefined || !Number.isFinite(updated)) throw Error('Invalid local draft record.');
-    return { book: await recoverImportedTitles(book), revision, updated };
+    const draft: Draft = { book: await recoverImportedTitles(book), revision, updated };
+    const deleted = record.deleted;
+    if (deleted && Number.isSafeInteger(deleted.index) && deleted.index >= 0) {
+      try {
+        restoreSection(draft.book, deleted);
+        draft.deleted = deleted;
+      } catch { /* A damaged recovery entry must not lock the current book. */ }
+    }
+    return draft;
   } catch (error) {
     throw new UnreadableDraft('This saved manuscript could not be read. It is still in the Library.', { cause: error });
   }
 }
-function persist(db: IDBDatabase, book: Book, revision: number): Promise<void> {
+function persist(db: IDBDatabase, book: Book, revision: number, deleted?: DeletedSection): Promise<void> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction('books', 'readwrite');
     const store = tx.objectStore('books');
@@ -74,7 +97,7 @@ function persist(db: IDBDatabase, book: Book, revision: number): Promise<void> {
       if ((previous.result?.revision ?? 0) !== revision) {
         conflict = true;
         tx.abort();
-      } else store.put({ book, revision: revision + 1, updated: Date.now() } satisfies Draft);
+      } else store.put({ book, deleted, revision: revision + 1, updated: Date.now() } satisfies Draft);
     };
     tx.oncomplete = () => resolve();
     tx.onabort = () =>
@@ -88,11 +111,11 @@ function persist(db: IDBDatabase, book: Book, revision: number): Promise<void> {
 // Coalesce edits made during a write. A transaction checks the revision so a
 // second tab cannot overwrite a newer manuscript.
 export class DraftWriter {
-  private next: Book | undefined;
+  private next: Pick<Draft, 'book' | 'deleted'> | undefined;
   private writing: Promise<void> | undefined;
   constructor(private db: IDBDatabase | null, private revision: number) {}
-  save(book: Book): Promise<void> {
-    this.next = book;
+  save(book: Book, deleted?: DeletedSection): Promise<void> {
+    this.next = { book, deleted };
     if (!this.writing)
       this.writing = this.drain().finally(() => {
         this.writing = undefined;
@@ -102,9 +125,9 @@ export class DraftWriter {
   private async drain() {
     if (!this.db) throw Error('Browser storage is unavailable. Save a project file before leaving.');
     while (this.next) {
-      const book = this.next;
+      const { book, deleted } = this.next;
       this.next = undefined;
-      await persist(this.db, book, this.revision);
+      await persist(this.db, book, this.revision, deleted);
       this.revision++;
     }
   }

@@ -5,7 +5,7 @@ import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import type { FountainEditorHandle } from 'fountainjs-editor/react';
 import { bookContents } from './book-contents';
-import { DraftConflict, DraftWriter, UnreadableDraft, listDrafts, openLibrary, readDraft, type Draft, type DraftListing } from './library';
+import { DraftConflict, DraftWriter, UnreadableDraft, listDrafts, openLibrary, readDraft, restoreSection, type DeletedSection, type Draft, type DraftListing } from './library';
 import {
   downloadFile,
   downloadOriginalEPUB,
@@ -382,7 +382,9 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   updateTab: (id: string, book: Book) => void;
   close?: (trigger: HTMLButtonElement, canClose: () => boolean) => void;
 }) {
-  const [book, setBook] = useState(session.draft.book);
+  const [{ book, deletedSection }, setDraft] = useState({
+    book: session.draft.book, deletedSection: session.draft.deleted,
+  });
   const current = useRef(book);
   const [activeId, select] = useState(() => {
     try {
@@ -461,6 +463,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     setPrepared(null);
   };
   const editors = useRef(new Map<string, Editor>());
+  const deleted = useRef<DeletedSection | undefined>(session.draft.deleted);
   const dirty = useRef(false);
   const pendingCopy = useRef(false);
   const [saveIssue, setSaveIssue] = useState('');
@@ -491,7 +494,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       dirty.current = true;
       setStatus('saving');
       setSaveIssue('');
-      void writer.current!.save(next).then(
+      void writer.current!.save(next, deleted.current).then(
         () => {
           if (current.current === next) {
             dirty.current = false;
@@ -517,7 +520,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       const prior = current.current;
       if (prior.id !== next.id || prior.title !== next.title) updateTab(prior.id, next);
       current.current = next;
-      setBook(next);
+      setDraft({ book: next, deletedSection: deleted.current });
       setProblem(error => {
         if (!error) return;
         if (error.field !== 'section') return prior[error.field] === next[error.field] ? error : undefined;
@@ -770,10 +773,32 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       ),
     ]);
   const remove = () => {
-    if (!window.confirm('Delete “' + active.title + '” and its text from this manuscript?')) return;
-    const remaining = ordered.filter((s) => s.id !== active.id);
-    change({ ...book, sections: remaining });
-    go(remaining[0].id);
+    const latest = current.current;
+    const sections = inReadingOrder(latest);
+    const index = sections.findIndex(item => item.id === active.id);
+    if (index < 0) return;
+    const previous = deleted.current;
+    const warning = previous
+      ? 'This replaces the recovery copy of “' + (previous.section.title || 'Untitled section') + '”.'
+      : 'You can restore it from Section settings until you delete another section.';
+    if (!window.confirm('Delete “' + (sections[index].title || 'Untitled section') + '” from this manuscript? ' + warning)) return;
+    const [section] = sections.splice(index, 1);
+    deleted.current = { section, index, following: sections[index]?.id };
+    change({ ...latest, sections });
+    go(sections[0].id);
+  };
+  const recoverSection = () => {
+    const entry = deleted.current;
+    if (!entry) return;
+    try {
+      const restored = restoreSection(current.current, entry);
+      deleted.current = undefined;
+      change(restored);
+      go(entry.section.id, true);
+      setReviewTarget(entry.section.id);
+    } catch (error) {
+      setNotice('Could not restore the section. ' + errorText(error));
+    }
   };
   const closeLibrary = () => {
     libraryRead.current = null;
@@ -1187,6 +1212,16 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             >
               Delete section
             </button>
+            {deletedSection && <div className="section-recovery">
+              <p role="status">Deleted “<bdi>{deletedSection.section.title || 'Untitled section'}</bdi>”</p>
+              <button onClick={recoverSection}>Restore section</button>
+              <button className="text-button" onClick={() => {
+                if (!window.confirm('Discard this local recovery copy? You will no longer be able to restore this section.')) return;
+                deleted.current = undefined;
+                change({ ...current.current });
+                setReviewTarget(active.id);
+              }}>Discard recovery copy</button>
+            </div>}
           </section>
           <section className="publish">
             <h2>Publish manuscript</h2>
