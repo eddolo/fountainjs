@@ -381,7 +381,7 @@ function collect(
   const { content: newChildren = [], ...newProps } = after;
   if (!same(oldProps, newProps)) {
     const change = paragraphStyle(before, after, { previous: blockGroupKey(previous), next: blockGroupKey(next) });
-    if (!change || styles.length >= 64) return false;
+    if (!change) return false;
     styles.push(change);
   }
   const oldGroups = childGroups(oldChildren), newGroups = childGroups(newChildren);
@@ -718,10 +718,10 @@ function sourceVisibleText(node: HTML.Node, normalizeRuns = false): string {
   return '';
 }
 
-function sourceNeighborKey(node: HTML.Element, direction: -1 | 1) {
+function sourceNeighborKey(node: HTML.Element, direction: -1 | 1, position?: number) {
   const siblings = node.parentNode?.childNodes;
   if (!siblings) return;
-  for (let index = siblings.indexOf(node) + direction; index >= 0 && index < siblings.length; index += direction) {
+  for (let index = (position ?? siblings.indexOf(node)) + direction; index >= 0 && index < siblings.length; index += direction) {
     const sibling = siblings[index];
     // XHTML can nest a rule inside a paragraph, which the HTML parser closes
     // implicitly. The readable neighbor is safe as context for a different tag.
@@ -740,6 +740,43 @@ function matchesParagraphNeighbors(node: HTML.Element, { previous, next }: Parag
   return !!(previous || next)
     && (!previous || sourceNeighborKey(node, -1) === previous)
     && (!next || sourceNeighborKey(node, 1) === next);
+}
+
+// Index only requested paragraphs in this reading file. Repeated passages
+// need an unambiguous neighbor match, even when every occurrence is edited.
+function styleTargets(styles: readonly ParagraphStyleEdit[]) {
+  type Target = { node: HTML.Element; position: number };
+  // Undefined means unseen, a target means unique, and null means repeated.
+  const passages = new Map<string, Target | null | undefined>();
+  for (const edit of styles) passages.set(edit.key, undefined);
+  const contexts = new Map<string, HTML.Element | null>();
+  const record = (key: string, target: Target) => {
+    const previous = sourceNeighborKey(target.node, -1, target.position);
+    const next = sourceNeighborKey(target.node, 1, target.position);
+    const add = (left?: string, right?: string) => {
+      const context = JSON.stringify([key, left, right]);
+      contexts.set(context, contexts.has(context) ? null : target.node);
+    };
+    if (previous) add(previous);
+    if (next) add(undefined, next);
+    if (previous && next) add(previous, next);
+  };
+  return {
+    visit(key: string, node: HTML.Element, position: number) {
+      if (!passages.has(key) || !node.sourceCodeLocation?.endTag) return;
+      const prior = passages.get(key);
+      if (prior === undefined) { passages.set(key, { node, position }); return; }
+      if (prior) {
+        record(key, prior);
+        passages.set(key, null);
+      }
+      record(key, { node, position });
+    },
+    resolve({ key, previous, next }: ParagraphLocation) {
+      const target = passages.get(key);
+      return target === null ? contexts.get(JSON.stringify([key, previous, next])) : target?.node;
+    },
+  };
 }
 
 function paragraphStylePatches(path: string, source: string, node: HTML.Element, edit: ParagraphStyleEdit): Patch[] | undefined {
@@ -1643,7 +1680,7 @@ function findPatches(
   const added = additions.map(() => [] as Patch[]);
   const blanks = blankRemovals.map(() => [] as (Patch[] | null)[]);
   const removed = removals.map(() => [] as (Patch[] | null)[]);
-  const styled = styles.map(() => [] as { context: boolean; patches?: Patch[] }[]);
+  const styled = styleTargets(styles);
   const structural = boundaries.map(() => [] as { context: boolean; patches?: Patch[] }[]);
   const images: HTML.Element[] = [];
   type Passage = { node: HTML.Element; key: string };
@@ -1670,7 +1707,7 @@ function findPatches(
       }
     }
   };
-  const visit = (node: HTML.Node, paragraph?: Passage, inFootnote = false) => {
+  const visit = (node: HTML.Node, paragraph?: Passage, inFootnote = false, position = 0) => {
     if ('tagName' in node && ignored.has(node.tagName)) return;
     if (!inFootnote && 'tagName' in node && sourceFootnote(node)) inFootnote = true;
     if (plan.edits.size && 'tagName' in node && node.tagName === 'img') images.push(node);
@@ -1679,11 +1716,7 @@ function findPatches(
       paragraph = key ? { node, key } : undefined;
       const candidates = key && paragraphEdits.get(key);
       if (candidates) locateTextAcrossSpans(path, source, node, inFootnote, candidates, found);
-      styles.forEach((edit, index) => {
-        if (edit.key !== key || !node.sourceCodeLocation?.endTag) return;
-        const context = matchesParagraphNeighbors(node, edit);
-        styled[index].push({ context, patches: paragraphStylePatches(path, source, node, edit) });
-      });
+      if (key) styled.visit(key, node, position);
     }
     if ('tagName' in node && ((paragraphContainer.test(node.tagName) || node.tagName === 'blockquote')
       && (additions.length || blankRemovals.length || removals.length || boundaries.length))) {
@@ -1711,7 +1744,7 @@ function findPatches(
       if (candidates) matchText(entry, candidates);
       textNodes.push(entry);
     }
-    if ('childNodes' in node) node.childNodes.forEach(child => visit(child, paragraph, inFootnote));
+    if ('childNodes' in node) node.childNodes.forEach((child, index) => visit(child, paragraph, inFootnote, index));
   };
   const document = parse(source, { sourceCodeLocationInfo: true, scriptingEnabled: false });
   const root = document.childNodes.find(node => 'tagName' in node && node.tagName === 'html');
@@ -1744,13 +1777,14 @@ function findPatches(
   if (removed.some(matches => matches.length !== 1 || !matches[0])) {
     throw Error('A deleted paragraph could not be removed safely from the original XHTML. It may repeat or contain a bookmark, internal link, comment, or specialized markup.');
   }
-  const formatted = styled.flatMap((matches, index) => {
-    const candidates = matches.length === 1 ? matches : matches.filter(match => match.context);
-    if (candidates.length !== 1 || !candidates[0].patches) {
-      const type = styles[index].explicitLeft === undefined ? 'spacing' : 'alignment';
+  const formatted = styles.flatMap(edit => {
+    const node = styled.resolve(edit);
+    const patches = node && paragraphStylePatches(path, source, node, edit);
+    if (!patches) {
+      const type = edit.explicitLeft === undefined ? 'spacing' : 'alignment';
       throw Error(`A paragraph ${type} edit could not be matched uniquely to the original XHTML.`);
     }
-    return candidates[0].patches;
+    return patches;
   });
   const boundariesPatched = structural.flatMap(matches => {
     const candidates = matches.length === 1 ? matches : matches.filter(match => match.context);

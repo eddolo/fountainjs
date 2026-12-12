@@ -2191,6 +2191,37 @@ test('splits and joins styled paragraphs in the original EPUB package', async ({
   await verify();
 });
 
+test('centers a long selection and downloads the original EPUB layout', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('book-studio.html');
+  const rows = Array.from({ length: 80 }, (_, i) => '<p class="verse">Verse number ' + (i + 1) + '.</p>').join('');
+  const source = makeEPUB({ extraMarkup: '<p>Keep this introduction.</p>' + rows });
+  await chooseEPUB(page, 'verses.epub', source);
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const verses = editor.locator('p').filter({ hasText: /^Verse number /u });
+  await expect(verses).toHaveCount(80);
+  await verses.first().click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Control+Shift+End');
+  await page.getByRole('button', { name: 'Align center', exact: true }).click();
+  await expect(verses.first()).toHaveCSS('text-align', 'center');
+  await expect(verses.last()).toHaveCSS('text-align', 'center');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  const file = info.outputPath('centered-verses.epub');
+  await (await pending).saveAs(file);
+  const bytes = await readFile(file);
+  const xhtml = strFromU8(unzipSync(source)[firstChapter]);
+  expect(strFromU8(unzipSync(bytes)[firstChapter])).toBe(xhtml.replaceAll('<p class="verse">', '<p class="verse" style="text-align:center!important">'));
+  await chooseEPUB(page, 'centered-verses.epub', bytes);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await expect(verses).toHaveCount(80);
+  await expect(verses.nth(39)).toHaveCSS('text-align', 'center');
+  await verses.nth(39).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('reopened-verses.png') });
+});
+
 test('realigns one imported quote in the original EPUB without changing its stylesheet', async ({ page, context, browserName }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('book-studio.html');

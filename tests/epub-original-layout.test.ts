@@ -656,6 +656,39 @@ it('keeps a paragraph insertion in the draft if the source boundary is repeated'
   expect(blocks[at].content?.[0]?.text).toBe('The new paragraph.');
 });
 
+it('realigns long sections in separate reading files without changing publisher spans or the rest of the archive', async () => {
+  const rows = Array.from({ length: 140 }, (_, i) => '<p class="verse"><i>Reading ' + i + '</i> &#38; notes.</p>').join('');
+  const source = makeEPUB({ extraMarkup: rows, extraMethodMarkup: rows });
+  const book = await project(source);
+  const before = unzipSync(source);
+  for (const [index, section] of book.sections.entries()) {
+    const selected = section.body.content!.filter(node => node.content?.[0]?.text?.startsWith('Reading '));
+    expect(selected).toHaveLength(140);
+    for (const paragraph of selected) paragraph.attrs = { ...paragraph.attrs, align: index ? 'right' : 'center' };
+  }
+  const after = unzipSync(await exportOriginalLayoutEPUB(book));
+  for (const path of Object.keys(before)) {
+    if (path === firstChapter || path === secondChapter) {
+      const align = path === firstChapter ? 'center' : 'right';
+      expect(strFromU8(after[path])).toBe(strFromU8(before[path]).replaceAll('<p class="verse">', '<p class="verse" style="text-align:' + align + '!important">'));
+    } else expect(after[path], path).toEqual(before[path]);
+  }
+});
+
+it('distinguishes repeated separators throughout a long chapter', async () => {
+  const rows = Array.from({ length: 80 }, (_, i) => '<p>Quote ' + i + '.</p><p>—</p>').join('');
+  const source = makeEPUB({ extraMarkup: rows + '<p>Closing quote.</p>' });
+  const book = await project(source);
+  const separators = book.sections[0].body.content!.filter(node => node.content?.[0]?.text === '—');
+  expect(separators).toHaveLength(80);
+  const alignment = (index: number) => index % 2 ? 'center' : 'right';
+  separators.forEach((node, i) => { node.attrs = { ...node.attrs, align: alignment(i) }; });
+  const output = unzipSync(await exportOriginalLayoutEPUB(book));
+  let index = 0;
+  const expected = rows.replaceAll('<p>—</p>', () => '<p style="text-align:' + alignment(index++) + '!important">—</p>');
+  expect(strFromU8(output[firstChapter])).toBe(strFromU8(unzipSync(source)[firstChapter]).replace(rows, expected));
+});
+
 it('writes alignment and spacing only to the repeated separator identified by its neighbors', async () => {
   const dash = '<p class="separator" style="text-align:center;padding-top:12pt!important">—</p>';
   const last = '<p>Third quote.<hr /></p>';
