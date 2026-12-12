@@ -3306,6 +3306,56 @@ test('retries a failed recovery copy without overwriting the newer manuscript', 
   await expect(text(other)).toHaveText('Newer version');
 });
 
+test('compares saved manuscripts by section identity without opening another draft', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const title = page.getByLabel('Book title', { exact: true });
+  const heading = page.getByRole('textbox', { name: 'Section title' });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const library = page.getByRole('region', { name: 'Manuscript library' });
+  const show = async () => {
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await library.getByText('Saved versions of this manuscript', { exact: true }).click();
+  };
+  await title.fill('Island notes');
+  await heading.fill('Arrival');
+  await editor.click();
+  await page.keyboard.insertText('The boat arrived at dawn.');
+  await show();
+  await library.getByLabel('Version name').fill('First draft');
+  await library.getByRole('button', { name: 'Save version' }).click();
+  await expect(library.getByRole('status')).toContainText('Version saved');
+  await library.getByRole('button', { name: 'Close', exact: true }).click();
+  await title.fill('Island journal');
+  await heading.fill('Landing');
+  await editor.fill('The boat arrived at sunset.');
+  await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
+  await heading.fill('Crossing');
+  await page.getByRole('button', { name: 'Move up', exact: true }).click();
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await show();
+  const compare = library.getByRole('button', { name: 'Compare', exact: true });
+  await compare.click();
+  const dialog = page.getByRole('dialog', { name: 'Compare manuscript' });
+  await expect(dialog).toContainText('Island notes');
+  await expect(dialog).toContainText('Island journal');
+  await expect(dialog.locator('section').filter({ hasText: 'Crossing' })).toContainText('Added');
+  const chapter = dialog.locator('section').filter({ hasText: 'Landing' });
+  await expect(chapter).toContainText('Arrival');
+  await expect(chapter).toContainText('Position 1');
+  await chapter.getByRole('button', { name: 'Show edits' }).click();
+  await expect(chapter).toContainText('The boat arrived at');
+  await expect(chapter.locator('del')).toHaveText('dawn');
+  await expect(chapter.locator('ins')).toHaveText('sunset');
+  await page.screenshot({ path: info.outputPath('comparison.png') });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(compare).toBeFocused();
+  await library.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })).toHaveCount(0);
+  await page.getByRole('navigation', { name: 'Manuscript sections' }).getByRole('button', { name: 'Landing' }).click();
+  await expect(editor).toHaveText('The boat arrived at sunset.');
+});
+
 test('saves named manuscript versions and opens independent copies after reload', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const title = page.getByLabel('Book title', { exact: true });

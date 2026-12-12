@@ -100,9 +100,15 @@ function textChange(before: Node, after: Node, beforePath: readonly number[], af
   if (oldText !== newText) {
     let prefix = 0;
     while (prefix < oldText.length && prefix < newText.length && oldText[prefix] === newText[prefix]) prefix += 1;
+    // Keep UTF-16 offsets, but never split a surrogate pair between the
+    // shared context and the changed text.
+    const splitsPair = (text: string, offset: number) => offset > 0 && offset < text.length
+      && /[\uD800-\uDBFF]/u.test(text[offset - 1]) && /[\uDC00-\uDFFF]/u.test(text[offset]);
+    if (splitsPair(oldText, prefix) || splitsPair(newText, prefix)) prefix--;
     let suffix = 0;
     while (suffix < oldText.length - prefix && suffix < newText.length - prefix
       && oldText[oldText.length - suffix - 1] === newText[newText.length - suffix - 1]) suffix += 1;
+    if (splitsPair(oldText, oldText.length - suffix) || splitsPair(newText, newText.length - suffix)) suffix--;
     const removed = oldText.slice(prefix, oldText.length - suffix);
     const inserted = newText.slice(prefix, newText.length - suffix);
     push(changes, {

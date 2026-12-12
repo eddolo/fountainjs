@@ -127,6 +127,18 @@ describe('portable document versions', () => {
     }
   });
 
+  it.each([['\u{1f600}', '\u{1f601}'], ['\u{1f600}', '\u{1fa00}']])(
+    'keeps complete Unicode characters when comparing %s with %s', (old, next) => {
+      const schema = new Schema(CoreSchemaSpec);
+      const doc = (value: string) => schema.nodeFromJSON({ type: 'doc', content: [paragraph('A' + value + 'B')] });
+      const diff = compareVersionDocuments(doc(old), doc(next),
+        { id: 'v1', label: 'Before', contentFingerprint: 'fjs1-0000000000000000' },
+        { id: 'v2', label: 'After', contentFingerprint: 'fjs1-0000000000000001' });
+      expect(diff.changes[0]).toMatchObject({
+        beforeText: old, afterText: next, beforeFrom: 1, afterFrom: 1, beforeTo: 3, afterTo: 3,
+      });
+    });
+
   it('reports full text, structure, formatting, and attribute changes without ellipses', () => {
     const schema = new Schema(CoreSchemaSpec);
     const before = schema.nodeFromJSON({

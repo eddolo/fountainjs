@@ -1,0 +1,103 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { compareVersionDocuments, versionContentFingerprint, type VersionChange } from 'fountainjs-editor/versions';
+import { inReadingOrder, schema, type Book, type BookSection } from './project';
+
+function sectionChanges(saved: Book, current: Book) {
+  const previous = inReadingOrder(saved);
+  const next = inReadingOrder(current);
+  const before = new Map(previous.map((section, index) => [section.id, { section, index }]));
+  const after = new Map(next.map((section, index) => [section.id, { section, index }]));
+  return [...new Set([...after.keys(), ...before.keys()])].flatMap(id => {
+    const old = before.get(id), now = after.get(id);
+    const changes: string[] = [];
+    if (!old) changes.push('Added');
+    else if (!now) changes.push('Removed');
+    else {
+      const a = old.section, b = now.section;
+      if (old.index !== now.index) changes.push('Position ' + (old.index + 1) + ' \u2192 ' + (now.index + 1));
+      if (a.title !== b.title) changes.push('Previously “' + a.title + '”');
+      if (a.kind !== b.kind || a.language !== b.language || a.direction !== b.direction
+        || a.titlePage !== b.titlePage || a.omitTitle !== b.omitTitle || a.titleFromHeading !== b.titleFromHeading)
+        changes.push('Section settings changed');
+      if (a.contentsLabel !== b.contentsLabel || a.omitFromContents !== b.omitFromContents) changes.push('Contents changed');
+    }
+    const edited = !!old && !!now && JSON.stringify(old.section.body) !== JSON.stringify(now.section.body);
+    if (edited) changes.push('Edited');
+    return changes.length ? [{ id, changes, edited, old: old?.section, now: now?.section }] : [];
+  });
+}
+
+function describe(change: VersionChange, saved: BookSection) {
+  if (change.kind === 'marks-changed') {
+    const names = (marks: VersionChange['beforeMarks']) => marks?.map(mark => mark.type).join(', ') || 'plain text';
+    const before = names(change.beforeMarks), after = names(change.afterMarks);
+    return before === after ? 'Updated ' + after : before + ' \u2192 ' + after;
+  }
+  if (change.kind === 'attributes-changed') return 'Updated ' + change.nodeType + ' settings';
+  const removed = change.beforeText ?? (change.beforeNode && schema.nodeFromJSON(change.beforeNode).textContent);
+  const added = change.afterText ?? (change.afterNode && schema.nodeFromJSON(change.afterNode).textContent);
+  const original = change.beforeFrom === undefined ? undefined : change.beforePath?.reduce((node, index) => node.content![index], saved.body).text;
+  const prefix = original?.slice(0, change.beforeFrom) ?? '';
+  const suffix = original?.slice(change.beforeTo) ?? '';
+  return <>
+    {change.kind.startsWith('node-') && <span>{change.nodeType} {change.kind.slice(5)} </span>}
+    {prefix.length > 80 ? '\u2026' + prefix.slice(-80).replace(/^[\uDC00-\uDFFF]/u, '') : prefix}
+    {removed && <del>{removed}</del>}{added && <ins>{added}</ins>}
+    {suffix.length > 80 ? suffix.slice(0, 80).replace(/[\uD800-\uDBFF]$/u, '') + '\u2026' : suffix}
+  </>;
+}
+
+function ChapterEdits({ saved, current }: { saved: BookSection; current: BookSection }) {
+  const [limit, setLimit] = useState(30);
+  const changes = useMemo(() => {
+    const endpoint = (section: BookSection, id: string) => ({
+      id, label: section.title, contentFingerprint: versionContentFingerprint(section.body),
+    });
+    try {
+      return compareVersionDocuments(schema.nodeFromJSON(saved.body), schema.nodeFromJSON(current.body),
+        endpoint(saved, 'saved'), endpoint(current, 'current')).changes;
+    } catch { return undefined; }
+  }, [saved, current]);
+  if (!changes) return <p>Detailed comparison unavailable. Open a copy to inspect this section.</p>;
+  if (!changes.length) return <p>Only the stored representation changed.</p>;
+  return <>
+    <ol>{changes.slice(0, limit).map(change => <li key={change.id}>{describe(change, saved)}</li>)}</ol>
+    {changes.length > limit && <button onClick={() => setLimit(limit + 30)}>Show more edits</button>}
+  </>;
+}
+
+export function VersionComparison({ saved, current, label, close }: {
+  saved: Book; current: Book; label: string; close: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [expanded, setExpanded] = useState<string>();
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  const sections = useMemo(() => sectionChanges(saved, current), [saved, current]);
+  const fields = (['title', 'author', 'language', 'description'] as const).filter(key => saved[key] !== current[key]);
+  const settings = [
+    ['Cover', saved.coverImage !== current.coverImage],
+    ['Contents', JSON.stringify(saved.contents) !== JSON.stringify(current.contents)],
+    ['Print settings', (['printSize', 'printScope', 'wordPaper', 'customPaper', 'pageNumbering'] as const)
+      .some(key => JSON.stringify(saved[key]) !== JSON.stringify(current[key]))],
+  ] as const;
+  return <dialog ref={dialog} className="paper-settings-dialog version-comparison" aria-label="Compare manuscript" onClose={close}
+    onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}>
+    <div className="row"><h2>Changes since “{label}”</h2>
+      <button onClick={() => dialog.current?.close()}>Close comparison</button></div>
+    <p><del>Saved version</del> <ins>Current draft</ins></p>
+    {fields.map(key => <p key={key}><strong>{key[0].toUpperCase() + key.slice(1)}</strong>{' '}
+      <del>{saved[key] || '(empty)'}</del> <ins>{current[key] || '(empty)'}</ins></p>)}
+    {settings.map(([name, changed]) => changed && <p key={name}>{name} changed</p>)}
+    {!sections.length && <p>No section changes.</p>}
+    {sections.map(({ id, changes, edited, old, now }) => <section key={id}>
+      <h3>{(now ?? old)!.title || 'Untitled section'}</h3>
+      <p>{changes.join(' \u00b7 ')}</p>
+      {edited && old && now && <>
+        <button aria-expanded={expanded === id} onClick={() => setExpanded(expanded === id ? undefined : id)}>
+          {expanded === id ? 'Hide edits' : 'Show edits'}
+        </button>
+        {expanded === id && <ChapterEdits saved={old} current={now} />}
+      </>}
+    </section>)}
+  </dialog>;
+}

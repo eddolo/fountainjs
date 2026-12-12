@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { VersionComparison } from './VersionComparison';
 import { readBook, type Book } from './project';
 
 // A separate on-demand store keeps full manuscripts out of autosave and
@@ -30,8 +31,10 @@ export function Versions({ book, open }: { book: Book; open: (copy: Book) => voi
   const [label, setLabel] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [comparison, setComparison] = useState<{ saved: Book; label: string }>();
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const compareButton = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDetailsElement>(null);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -64,11 +67,12 @@ export function Versions({ book, open }: { book: Book; open: (copy: Book) => voi
     setLabel('');
     setMessage('Version saved on this device.');
   };
-  const restore = async (key: VersionKey) => {
+  const inspect = async (key: VersionKey, compare: boolean) => {
     const saved = readBook(await versions('readonly', store => store.get(key)));
     if (saved.id !== book.id) throw Error('Mismatched manuscript.');
     if (panel.current?.isConnected && panel.current.open) {
-      open({ ...saved, id: crypto.randomUUID(), publicationId: saved.publicationId ?? saved.id });
+      if (compare) setComparison({ saved, label: key[3] });
+      else open({ ...saved, id: crypto.randomUUID(), publicationId: saved.publicationId ?? saved.id });
     }
   };
   const remove = async (key: VersionKey) => {
@@ -95,8 +99,13 @@ export function Versions({ book, open }: { book: Book; open: (copy: Book) => voi
     {error && <p role="alert">{error}</p>}
     {items.length > 0 && <ul>{items.map(key => <li key={key[2]}>
       <div><strong>{key[3]}</strong><small>{new Date(key[1]).toLocaleString()}</small></div>
-      <button disabled={pending} onClick={() => void run(() => restore(key))}>Open copy</button>
+      <button disabled={pending} onClick={event => {
+        compareButton.current = event.currentTarget;
+        void run(() => inspect(key, true));
+      }}>Compare</button>
+      <button disabled={pending} onClick={() => void run(() => inspect(key, false))}>Open copy</button>
       <button className="delete-version" disabled={pending} onClick={() => void run(() => remove(key))}>Delete version</button>
     </li>)}</ul>}
+    {comparison && <VersionComparison {...comparison} current={book} close={() => { setComparison(undefined); compareButton.current?.focus(); }} />}
   </details>;
 }

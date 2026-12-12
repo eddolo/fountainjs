@@ -80,6 +80,8 @@ Undo history lasts for the current session. Save a named version before a major 
 
 Open **Library → Saved versions of this manuscript**, give the current draft a name and choose **Save version**. After editing or restarting, return to the same manuscript and choose **Open copy** beside a saved version. The copy opens in its own tab with independent edits and the same publication identifier. The original draft and the saved version remain available. **Delete version** asks for confirmation and removes only that version.
 
+Choose **Compare** beside a version to review it against the current draft without opening a copy. The comparison lists changes to book details and section positions and identifies added, removed and renamed sections. Choose **Show edits** on an edited section to inspect text changes and formatting. Strikethrough marks the saved text and underlining marks the current text. Cover, contents and print settings changes are summarized. Press **Escape** to return to the version list.
+
 Versions include the manuscript, metadata, illustrations and retained source files. Each version uses local storage. Undo history and deleted-section recovery stay separate. Clearing site data removes local drafts and versions. Use **Save project file** for a backup outside the browser.
 
 **Section settings → Restore section** brings back the last deleted chapter or front matter in this manuscript. Studio keeps its text, formatting and illustrations and places it before the section that originally followed it when possible. Later edits to other sections stay in place. The restored section starts a fresh undo history.

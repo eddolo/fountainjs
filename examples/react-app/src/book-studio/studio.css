@@ -669,7 +669,7 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
 }
 .book-versions summary { cursor: pointer; font-weight: 600; }
 .book-versions p { margin: 8px 0; }
-.book-versions form, .book-versions li { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.book-versions form, .book-versions > ul > li { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
 .book-versions label { width: min(100%, 22rem); }
 .book-versions input {
   display: block;
@@ -679,9 +679,18 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
   border-radius: 6px;
 }
 .book-versions .delete-version { color: #943520; }
+.version-comparison { width: min(46rem, calc(100% - 2rem)); }
+.version-comparison .row { flex-wrap: wrap; gap: 8px; }
+.version-comparison section { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 1rem; }
+.version-comparison h3 { margin: 0; }
+.version-comparison del, .version-comparison ins { white-space: pre-wrap; padding-inline: 3px; }
+.version-comparison del { color: #86321c; background: #fce6db; }
+.version-comparison ins { color: #135238; background: #dff4e9; }
+.version-comparison ol { padding-inline-start: 1.5rem; }
+.version-comparison ol li { display: list-item; }
 .book-versions ul { max-height: 18rem; overflow: auto; padding: 0; margin: 12px 0 0; }
-.book-versions li { align-items: center; border-top: 1px solid #deded6; padding: 10px 0; }
-.book-versions li div { flex: 1 1 15rem; overflow-wrap: anywhere; }
+.book-versions > ul > li { align-items: center; border-top: 1px solid #deded6; padding: 10px 0; }
+.book-versions > ul > li div { flex: 1 1 15rem; overflow-wrap: anywhere; }
 .book-versions small { display: block; color: var(--muted); }
 .library-entry {
   display: inline-flex;
