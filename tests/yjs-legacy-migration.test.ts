@@ -38,6 +38,21 @@ function fixture(structured = false, document = new Y.Doc(), room = 'fountain') 
   cleanups.push(() => { editor.destroy(); document.destroy(); });
   return { document, editor, schema: editor.state.schema, projection, room, capture: () => captureLegacyCheckpoint(document, editor.state.schema, 'schema-1', projection, room), selection: () => local.fountain.selection };
 }
+it('isolates nested binary values from verified legacy recovery bytes', async () => {
+  const pair = fixture();
+  pair.document.getMap('assets').set('file', { chunks: [Uint8Array.of(1, 2, 3)] });
+  const source = await pair.capture();
+  const restored = await restoreLegacyCheckpoint(source, pair.schema, 'schema-1');
+  try {
+    const file = restored.document.getMap<{ chunks: Uint8Array[] }>('assets').get('file')!;
+    file.chunks[0].fill(9);
+    expect(restored.checkpoint.update).toEqual(source.update);
+    const retry = await restoreLegacyCheckpoint(restored.checkpoint, pair.schema, 'schema-1');
+    try { expect(retry.document.getMap('assets').get('file')).toEqual({ chunks: [Uint8Array.of(1, 2, 3)] }); }
+    finally { retry.document.destroy(); }
+  } finally { restored.document.destroy(); }
+});
+
 function shared(pair: ReturnType<typeof fixture>, path: readonly number[]): Y.XmlElement {
   let value = pair.document.getXmlFragment(pair.room).get(0) as Y.XmlElement; for (const index of path) value = value.get(index) as Y.XmlElement; return value;
 }

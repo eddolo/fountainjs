@@ -4,7 +4,7 @@ import * as Y from 'yjs';
 import { CoreExtension, Selection, composeExtensions, createEditor, insertText, redoCollaboration, toggleQuote, undoCollaboration } from '../src';
 import { createRetainedYjsCollaborationExtension } from '../src/yjs/retained-adapter';
 import { RetainedDocumentStore } from '../src/yjs/retained-document';
-import { assertRetainedCheckpointState, captureRetainedCheckpoint, captureRetainedCheckpointWithProjection, checkpointWire, restoreRetainedCheckpoint, type RetainedCheckpoint } from '../src/yjs/retained-checkpoint';
+import { assertRetainedCheckpointState, captureRetainedCheckpoint, captureRetainedCheckpointWithProjection, checkpointWire, restoreRetainedCheckpoint, verifyRetainedCheckpoint, type RetainedCheckpoint } from '../src/yjs/retained-checkpoint';
 
 const content = { type: 'doc', attrs: { title: 'Checkpoint', nested: { source: true } }, content: [
   { type: 'paragraph', attrs: { nodeId: 'intro' }, content: [{ type: 'text', text: 'Alpha' }] },
@@ -17,6 +17,17 @@ function fixture(gc = true) {
 }
 const wire = (document: Y.Doc) => Y.encodeStateAsUpdate(document);
 const changed = (checkpoint: RetainedCheckpoint, patch: object): RetainedCheckpoint => ({ update: checkpoint.update, manifest: { ...checkpoint.manifest, ...patch } });
+
+it('hashes only the supplied checkpoint view and snapshots it before awaiting', async () => {
+  const expected = await checkpointWire.digest(Uint8Array.of(1, 2, 3));
+  for (const buffer of [new ArrayBuffer(5), new SharedArrayBuffer(5)]) {
+    const all = new Uint8Array(buffer);
+    all.set([90, 1, 2, 3, 91]);
+    const digest = checkpointWire.digest(all.subarray(1, 4));
+    all.fill(0);
+    expect(await digest).toBe(expected);
+  }
+});
 
 it('compares the complete byte views at their own offsets and lengths', () => {
   const left = Uint8Array.of(90, 1, 2, 3, 91).subarray(1, 4);
@@ -112,6 +123,24 @@ it('preserves shared identities and relative anchors and can receive subsequent 
       expect(control.read().toJSON()).toEqual(pair.editor.getJSON()); expect(control.resolveTextAnchor(anchor)).toEqual({ path: [0, 0], offset: 3 });
     } finally { control.destroy(); restored.document.destroy(); }
   } finally { reader.destroy(); pair.destroy(); }
+});
+
+it('isolates nested binary values from verified retained recovery bytes', async () => {
+  const pair = fixture();
+  try {
+    pair.document.getMap('assets').set('file', { chunks: [Uint8Array.of(1, 2, 3)] });
+    const source = await captureRetainedCheckpoint(pair.document, pair.schema, 'schema-1');
+    const restored = await verifyRetainedCheckpoint(source, pair.schema, 'schema-1');
+    try {
+      const file = restored.document.getMap<{ chunks: Uint8Array[] }>('assets').get('file')!;
+      file.chunks[0].fill(9);
+      expect(() => assertRetainedCheckpointState(restored.document, restored.checkpoint)).toThrow('changed shared state');
+      expect(restored.checkpoint.update).toEqual(source.update);
+      const retry = await restoreRetainedCheckpoint(restored.checkpoint, pair.schema, 'schema-1');
+      try { expect(retry.document.getMap('assets').get('file')).toEqual({ chunks: [Uint8Array.of(1, 2, 3)] }); }
+      finally { retry.document.destroy(); }
+    } finally { restored.document.destroy(); }
+  } finally { pair.destroy(); }
 });
 
 it('owns checkpoint bytes and snapshots restore input before asynchronous validation', async () => {

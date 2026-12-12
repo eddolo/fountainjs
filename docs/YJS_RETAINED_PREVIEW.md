@@ -344,6 +344,12 @@ validates and restores into a **new isolated document** and returns
 `{ document, baseDocument, manifest }`. The caller owns and destroys that document.
 Use the returned document as an isolated recovery point.
 
+In the development build, both retained and legacy checkpoint readers isolate
+nested binary data from the saved update. If a host stores an object containing
+a `Uint8Array` in a Yjs map, replace the object through `map.set` to publish
+changes. Mutating its bytes in place does not produce a collaborative edit.
+The recovery archive keeps its original bytes even after such a mutation.
+
 Compatible named top-level fragments are supported. Nested fragments, conflicting
 independent initialization, legacy XML data, subdocuments and nonportable wire
 values are refused. Existing XML rooms need the separately audited migration and

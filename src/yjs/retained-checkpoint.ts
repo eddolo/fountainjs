@@ -49,7 +49,11 @@ function stableJSON(value: unknown): string {
   return encoded;
 }
 async function digest(bytes: Uint8Array): Promise<string> {
-  const result = await globalThis.crypto.subtle.digest('SHA-256', Uint8Array.from(bytes).buffer);
+  // Web Crypto takes its own snapshot. Pass the exact byte range rather than
+  // allocating another full archive here. Shared storage still needs a copy.
+  const input = bytes.buffer instanceof ArrayBuffer
+    ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : Uint8Array.from(bytes);
+  const result = await globalThis.crypto.subtle.digest('SHA-256', input);
   return Array.from(new Uint8Array(result), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 function version(value: unknown): asserts value is string {
@@ -101,7 +105,14 @@ function projection(document: Y.Doc, room: string, schema: Schema): { node: Node
 }
 function load(update: Uint8Array, entries: readonly Root[], guid: string): Y.Doc {
   const document = new Y.Doc({ gc: false, guid });
-  try { declare(document, entries); Y.applyUpdate(document, update); assertIdle(document); return document; }
+  try {
+    declare(document, entries);
+    // Yjs can decode nested ContentAny byte arrays as views of its input.
+    // A live value must never alias the archive or the validation baseline.
+    Y.applyUpdate(document, Uint8Array.from(update));
+    assertIdle(document);
+    return document;
+  }
   catch (error) { document.destroy(); throw error; }
 }
 function assertUnchanged(document: Y.Doc, update: Uint8Array, entries: readonly Root[]): void {
