@@ -284,7 +284,18 @@ it('preserves separate publisher styles and unchanged entities through several c
     .replace('lead">Rose', 'lead">Violet').replace('tail">Rose', 'tail">Iris'));
 });
 
-it.each(['Violet, Iris.', 'Violet and pale Iris.', 'Violet and Iris!'])(
+it('keeps smart quotes, apostrophes and dashes in their original publisher spans', async () => {
+  const passage = '<p><span class="lead">&quot;Rose&#39;s</span> &#38; Yew -- <span class="tail">Iris...&quot;</span></p>';
+  const source = makeEPUB({ extraMarkup: passage });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text?.includes('Rose'))!;
+  paragraph.content = [{ type: 'text', text: '“Violet’s & Yew — Iris…”' }];
+  const output = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(output[firstChapter])).toBe(strFromU8(unzipSync(source)[firstChapter]).replace(passage,
+    '<p><span class="lead">“Violet’s</span> &#38; Yew — <span class="tail">Iris…”</span></p>'));
+});
+
+it.each(['Violet, Iris.', 'Violet and pale Iris.', 'Violet and Iris!', 'Violet — Iris.'])(
   'declines ambiguous redistribution of styled words in %s', async text => {
     const source = makeEPUB({ extraMarkup: '<p><span class="lead">Rose</span> and <span class="tail">Rose</span>.</p>' });
     const book = await project(source);

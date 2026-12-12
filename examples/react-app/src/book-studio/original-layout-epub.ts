@@ -1107,31 +1107,32 @@ function splitStyledRuns(parts: readonly SourceTextSpan[], start: number, edit: 
 }
 
 // Adjacent runs can merge in the model when their styling lives only in
-// publisher CSS. Align words only if every separator is unchanged and each
-// corrected word belongs to a single source span. Preserve intervening XML.
+// publisher CSS. Match tokens and typographic variants in order. Each change
+// must belong to one source span and all intervening text must stay intact.
 function proofreadSpans(path: string, source: string, spans: readonly SourceTextSpan[], start: number,
   edit: SourceRange & { insert: string }) {
   const original = edit.lookup;
   const updated = original.slice(0, edit.from) + decodeXML(edit.insert) + original.slice(edit.to);
-  const words = /[\p{L}\p{M}\p{N}]+/gu;
-  const replacements = updated.matchAll(words);
+  const tokens = /([\p{L}\p{M}\p{N}]+)|(["\u201c\u201d])|(['\u2018\u2019])|(--?|\u2013|\u2014)|(\.{3}|\u2026)/gu;
+  const kind = (match: RegExpMatchArray) => match.findIndex((value, i) => i > 0 && value !== undefined);
+  const replacements = updated.matchAll(tokens);
   const patches: LocatedTextPatch[] = [];
   let left = 0, right = 0, index = 0;
-  for (const word of original.matchAll(words)) {
+  for (const token of original.matchAll(tokens)) {
     const next = replacements.next().value;
-    if (!next || original.slice(left, word.index) !== updated.slice(right, next.index)) return;
-    left = word.index + word[0].length;
+    if (!next || kind(token) !== kind(next) || original.slice(left, token.index) !== updated.slice(right, next.index)) return;
+    left = token.index + token[0].length;
     right = next.index + next[0].length;
-    if (word[0] === next[0]) continue;
-    while (index < spans.length && spans[index].to <= start + word.index) index++;
+    if (token[0] === next[0]) continue;
+    while (index < spans.length && spans[index].to <= start + token.index) index++;
     const span = spans[index];
-    if (!span || span.from > start + word.index || span.to < start + left || patches.length >= 64) return;
-    const change = replaceText(word[0], next[0], 0);
-    const patch = locateTextPatch(path, source, span.node, start + word.index - span.from, change);
+    if (!span || span.from > start + token.index || span.to < start + left || patches.length >= 64) return;
+    const change = replaceText(token[0], next[0], 0);
+    const patch = locateTextPatch(path, source, span.node, start + token.index - span.from, change);
     if (!patch) return;
     patches.push(patch);
   }
-  if (patches.length > 1 && original.slice(left) === updated.slice(right)) return patches;
+  if (patches.length > 1 && replacements.next().done && original.slice(left) === updated.slice(right)) return patches;
 }
 
 function patchTextSpans(

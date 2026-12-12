@@ -1483,25 +1483,28 @@ test('proofreads a long chapter with Replace all and reopens the original publis
   await page.screenshot({ path: info.outputPath('stations.png') });
 });
 
-test('proofreads two names in separate publisher spans and reopens both corrections', async ({ page }, info) => {
-  const passage = '<p><span class="lead">Rose</span> &#38; Yew met <span class="tail">Rose</span> again.</p>';
+for (const { original, first, second } of [
+  { original: 'Rose', first: 'Violet', second: 'Iris' },
+  { original: '"Rose"', first: '“Violet”', second: '“Iris”' },
+]) test('proofreads two names in separate publisher spans and reopens both corrections for ' + original, async ({ page }, info) => {
+  const passage = `<p><span class="lead">${original}</span> &#38; Yew met <span class="tail">${original}</span> again.</p>`;
   const source = makeEPUB({ extraMarkup: passage });
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'proof.epub', source);
   const paragraph = page.locator('.sheet p').filter({ hasText: 'Yew met' });
-  await expect(paragraph).toHaveText('Rose & Yew met Rose again.');
+  await expect(paragraph).toHaveText(`${original} & Yew met ${original} again.`);
   await page.getByRole('button', { name: 'Find in book' }).click();
   const search = page.getByRole('search', { name: 'Find in book' });
-  await search.getByRole('textbox').fill('Rose');
-  for (const name of ['Violet', 'Iris']) {
+  await search.getByRole('textbox').fill(original);
+  for (const name of [first, second]) {
     await search.getByRole('button', { name: 'Next book match' }).click();
-    await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('Rose');
+    await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe(original);
     await page.keyboard.insertText(name);
     await expect(paragraph).toContainText(name);
   }
   await expect(search.getByRole('status')).toHaveText('No matches');
   await page.keyboard.press('Escape');
-  await expect(paragraph).toHaveText('Violet & Yew met Iris again.');
+  await expect(paragraph).toHaveText(`${first} & Yew met ${second} again.`);
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export EPUB with original layout' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
@@ -1509,11 +1512,11 @@ test('proofreads two names in separate publisher spans and reopens both correcti
   await (await download).saveAs(file);
   const after = unzipSync(await readFile(file));
   expect(strFromU8(after[firstChapter])).toBe(strFromU8(unzipSync(source)[firstChapter])
-    .replace('lead">Rose', 'lead">Violet').replace('tail">Rose', 'tail">Iris'));
+    .replace(passage, passage.replace(original, first).replace(original, second)));
   await page.getByLabel('Open book project file').setInputFiles(file);
   await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
     .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
-  await expect(paragraph).toHaveText('Violet & Yew met Iris again.');
+  await expect(paragraph).toHaveText(`${first} & Yew met ${second} again.`);
   await paragraph.scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('corrected.png') });
 });
