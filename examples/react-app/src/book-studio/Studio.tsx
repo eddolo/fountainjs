@@ -27,6 +27,7 @@ import {
 } from './project';
 import { previewHTML, publication, type ReviewLocations, type ReviewTarget } from './publication';
 import { chapterFootnotes, publicationFootnoteLabels } from './publication-footnotes';
+import { SectionOrder, useSectionDrag } from './SectionOrder';
 import { SectionLanguage } from './SectionLanguage';
 import { WordChapterImport } from './WordChapterImport';
 import { BookWritingSurface, selectBookFootnoteReference } from './BookWritingSurface';
@@ -394,6 +395,8 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     }
   });
   const active = book.sections.find((s) => s.id === activeId) ?? book.sections[0];
+  const ordered = inReadingOrder(book);
+  const activePosition = ordered.indexOf(active);
   const [outlineOpen, setOutlineOpen] = useState(false);
   const outline = useRef<HTMLElement>(null);
   const outlineToggle = useRef<HTMLButtonElement>(null);
@@ -429,7 +432,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       if (frame) cancelAnimationFrame(frame);
       window.removeEventListener('resize', schedule);
     };
-  }, [active.id, book.title, outlineOpen]);
+  }, [active.id, activePosition, book.title, outlineOpen]);
   const [mode, setMode] = useState<'write' | 'pages' | 'preview' | 'epub'>('write');
   const [searchOpen, setSearchOpen] = useState(false);
   const findButton = useRef<HTMLButtonElement>(null);
@@ -716,7 +719,6 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     change({ ...current.current, printSize, customPaper });
   const changeNumbering = (pageNumbering?: BookPageNumbering) => change({ ...current.current, pageNumbering });
   const changePrintScope = (printScope: Book['printScope']) => change({ ...current.current, printScope });
-  const ordered = inReadingOrder(book);
   const footnoteLabels = useMemo(() => publicationFootnoteLabels(inReadingOrder(book)), [book]);
   const [showContents, setShowContents] = useState(false);
   const imported = useMemo(() => showContents ? bookContents(book) : undefined, [book, showContents]);
@@ -750,15 +752,23 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     </ul>
   );
   const peers = active.titlePage ? [active] : ordered.filter((s) => s.kind === active.kind && !s.titlePage);
-  const position = peers.findIndex((s) => s.id === active.id);
-  const move = (step: number) => {
-    const destination = peers[position + step];
-    if (!destination) return;
-    change({
-      ...book,
-      sections: ordered.map((s) => (s.id === active.id ? destination : s.id === destination.id ? active : s)),
-    });
+  const [moveStatus, setMoveStatus] = useState('');
+  const move = (item: BookSection, destination: BookSection, after?: boolean) => {
+    const latest = current.current;
+    const sections = inReadingOrder(latest);
+    const from = sections.findIndex(section => section.id === item.id);
+    const to = sections.findIndex(section => section.id === destination.id);
+    if (from < 0 || to < 0 || from === to || sections[from].kind !== sections[to].kind
+      || sections[from].titlePage || sections[to].titlePage) return;
+    const target = after === undefined ? to : to + Number(after) - Number(from < to);
+    if (target === from) return;
+    const [moved] = sections.splice(from, 1);
+    sections.splice(target, 0, moved);
+    change({ ...latest, sections });
+    const group = sections.filter(section => section.kind === moved.kind && !section.titlePage);
+    setMoveStatus('Moved “' + (moved.title || 'Untitled section') + '” to position ' + (group.indexOf(moved) + 1) + ' of ' + group.length + '.');
   };
+  const dragProps = useSectionDrag(move);
   const append = (items: BookSection[], useStarter = false, report?: BookImportReport) => {
     const latest = current.current;
     const replace = useStarter && hasEmptyStarter(latest);
@@ -899,6 +909,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       .map((s, i) => (
         <button
           className="section-link"
+          {...dragProps(s)}
           key={s.id}
           aria-current={active.id === s.id ? 'page' : undefined}
           onClick={() => go(s.id)}
@@ -1087,7 +1098,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             <div className="writing-layout" data-pages={showPages}>
               <article className="sheet" ref={sheet} tabIndex={-1} aria-label={active.title} lang={active.language || book.language || undefined} dir={active.direction}>
                 <div className="section-kind" lang="en" dir="ltr">
-                  {active.titlePage ? 'Title page' : active.kind === 'chapter' ? 'Chapter ' + (position + 1) : 'Front matter'}
+                  {active.titlePage ? 'Title page' : active.kind === 'chapter' ? 'Chapter ' + (peers.indexOf(active) + 1) : 'Front matter'}
                 </div>
                 {fieldMessage('section')}
                 {!usesBodyHeading(active) && (
@@ -1197,14 +1208,8 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                   return { ...rest, ...settings };
                 }),
               })} />
-            <div className="controls">
-              <button disabled={!position} onClick={() => move(-1)}>
-                Move up
-              </button>
-              <button disabled={position === peers.length - 1} onClick={() => move(1)}>
-                Move down
-              </button>
-            </div>
+            <SectionOrder key={'order-' + active.id} active={active} peers={peers} move={move} />
+            <span className="move-status" role="status">{moveStatus}</span>
             <button
               className="text-button"
               onClick={remove}

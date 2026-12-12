@@ -1899,6 +1899,64 @@ test('links EPUB export warnings to affected chapters and invalidates the downlo
   expect(south).not.toContain('#absent');
 });
 
+test('moves chapters by position and drag while retaining the active editor and exported reading order', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('book-studio.html');
+  const names = ['Preface', 'Forest', 'River', 'Mountain', 'Coast', 'Island'];
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'journey', title: 'Journey', author: 'Ada', language: 'en', description: '',
+    sections: names.map((title, i) => ({
+      id: 's' + i, title, kind: i ? 'chapter' : 'front',
+      body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: title + ' notes.' }] }] },
+    })),
+  };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'journey.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  const outline = page.getByRole('navigation', { name: 'Manuscript sections' });
+  const chapter = (name: string) => outline.getByRole('button', { name, exact: true });
+  const titles = outline.locator('.section-link bdi');
+  await chapter('Island').click();
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await editor.click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Keep me.');
+  const position = page.getByLabel(/^Chapter position/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await position.fill('6');
+  await expect(page.getByRole('button', { name: 'Move', exact: true })).toBeDisabled();
+  await position.fill('2');
+  await expect(page.locator('.section-position small')).toContainText('Before “River”');
+  await position.press('Enter');
+  await expect(position).toHaveAttribute('placeholder', '2');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(titles).toHaveText(['Preface', 'Forest', 'Island', 'River', 'Mountain', 'Coast']);
+  await expect(chapter('Island')).toHaveAttribute('aria-current', 'page');
+  await chapter('Forest').dragTo(chapter('Mountain'), { targetPosition: { x: 12, y: 26 } });
+  const reordered = ['Preface', 'Island', 'River', 'Mountain', 'Forest', 'Coast'];
+  await expect(titles).toHaveText(reordered);
+  await chapter('Coast').dragTo(chapter('Preface'));
+  await expect(titles).toHaveText(reordered);
+  await expect(editor).toHaveText('Island notes. Keep me.');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(editor).toHaveText('Island notes.');
+  await expect(titles).toHaveText(reordered);
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await expect(titles).toHaveText(reordered);
+  await expect(chapter('Island')).toHaveAttribute('aria-current', 'page');
+  await position.fill('5');
+  await expect(page.locator('.section-position small')).toContainText('After “Coast”');
+  await page.screenshot({ path: info.outputPath('move-chapter.png') });
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓' }).click();
+  const files = unzipSync(await readFile(await (await download).path()));
+  for (const [index, name] of reordered.entries()) {
+    const file = 'EPUB/chapter-' + (index + 2) + '.xhtml';
+    expect(strFromU8(files[file])).toContain(name + ' notes.');
+  }
+});
+
 test('keeps imported contents links in spine order when a nested chapter moves before its parent', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const source = makeEPUB({ layout: '<dc:creator>Field team</dc:creator>', extraMarkup: '<h2 id="survey">Survey details</h2>',

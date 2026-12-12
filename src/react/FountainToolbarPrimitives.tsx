@@ -113,17 +113,19 @@ export interface FountainToolbarButtonProps extends Omit<ButtonHTMLAttributes<HT
 
 /** Focus-preserving command button usable inside the supplied or a custom toolbar. */
 export function FountainToolbarButton({ actionId, label, icon, active, onAction, className, ...props }: FountainToolbarButtonProps) {
-  const lastPointerType = useRef<string | null>(null);
+  const handledPress = useRef(false);
   const runPointerAction = (event: PointerEvent<HTMLButtonElement>) => {
-    lastPointerType.current = event.pointerType || 'mouse';
-    if (event.pointerType === 'touch') return;
+    handledPress.current = event.pointerType !== 'touch';
+    if (!handledPress.current) return;
     event.preventDefault();
     onAction();
   };
-  const runKeyboardAction = (event: MouseEvent<HTMLButtonElement>) => {
-    const shouldRun = event.detail === 0 || lastPointerType.current === 'touch';
-    lastPointerType.current = null;
-    if (!shouldRun) return;
+  // WebKit can send mouse events without pointerdown after a native drag.
+  // Suppress only a click whose press already ran the command.
+  const runClickAction = (event: MouseEvent<HTMLButtonElement>) => {
+    const handled = handledPress.current;
+    handledPress.current = false;
+    if (event.detail && handled) return;
     event.preventDefault();
     onAction();
   };
@@ -136,7 +138,8 @@ export function FountainToolbarButton({ actionId, label, icon, active, onAction,
     aria-pressed={active}
     title={props.title ?? label}
     onPointerDown={runPointerAction}
-    onClick={runKeyboardAction}
+    onMouseDown={event => event.preventDefault()}
+    onClick={runClickAction}
   >{icon ?? label}</button>;
 }
 

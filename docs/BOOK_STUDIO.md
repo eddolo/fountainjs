@@ -31,6 +31,8 @@ For a paperback with a separately uploaded cover, set **Page layout → Print co
 
 Place the cursor in a paragraph or heading, or select several, then choose **Paragraph spacing** in the writing toolbar. Set space before and after in points. For line height, use **Normal**, a multiplier such as `1.5`, or a fixed height such as `18 pt`. Blank fields keep the current values. One undo reverses the whole operation.
 
+To reorder the book, drag a chapter in the outline and drop it above or below another chapter. The line shows where it will land. You can also use **Section settings → Move up** or **Move down**. For groups of three or more, enter the final position, check the destination title and press **Enter** or **Move**. Moving a section shifts the intervening sections and keeps the current editor open. Front matter moves within its own group. The title page stays first. Use **Export EPUB** to publish a new reading order.
+
 The EPUB includes a linked contents page after the title page. It also identifies that contents page and the first chapter after front matter for readers that support navigation landmarks. Moving a chapter changes its place in the contents and, when applicable, the start-of-text destination. Kindle sets its own opening location during conversion. See [Amazon's navigation guidelines](https://kdp.amazon.com/en_US/help/topic/GY3AD8C6C6GAG42N).
 
 Each chapter and front-matter section gets its own reading file in the EPUB. The title page, packaging files and embedded images also count toward the 1,200-file archive limit. Text-heavy and image-heavy books can reach the byte or document-structure limits first. The editable `.fbook` preserves the full project if export reaches a limit.

@@ -107,6 +107,14 @@ describe('React toolbar primitives', () => {
     await act(async () => button?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })));
     expect(run).toHaveBeenCalledTimes(3);
 
+    const mouseDown = new MouseEvent('mousedown', { bubbles: true, cancelable: true, detail: 1 });
+    await act(async () => {
+      button?.dispatchEvent(mouseDown);
+      button?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    });
+    expect(mouseDown.defaultPrevented).toBe(true);
+    expect(run).toHaveBeenCalledTimes(4);
+
     await act(async () => root.unmount());
     mount.remove();
   });
