@@ -823,7 +823,8 @@ test('authors section language and direction without changing the rest of the bo
   await direction.selectOption('auto');
   await apply.click();
   await page.getByRole('button', { name: 'Export Word document', exact: true }).click();
-  const review = page.getByRole('status').filter({ hasText: 'Word cannot detect section direction' });
+  const review = page.getByRole('group', { name: 'Review these export changes' });
+  await expect(review).toContainText('Word cannot detect section direction');
   await expect(review.getByRole('button', { name: 'View section 2 · ' + title })).toBeVisible();
   await open.click();
   await code.fill('');
@@ -1100,7 +1101,7 @@ for (const format of ['Word', 'EPUB']) test(`repairs omitted ${format} images in
   });
   await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
   const publish = page.getByRole('button', { name: format === 'Word' ? 'Export Word document' : 'Export EPUB ↓', exact: true });
-  const review = page.getByRole('status').filter({ hasText: 'Review these export changes' });
+  const review = page.getByRole('group', { name: 'Review these export changes' });
   const labels = ['Water level chart', 'Day chart'];
   for (const [i, label] of labels.entries()) {
     await publish.click();
@@ -1163,8 +1164,27 @@ test('links EPUB export warnings to affected chapters and invalidates the downlo
     name: 'coastal.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
   });
   await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
-  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
-  const review = page.getByRole('status').filter({ hasText: 'Review these export changes' });
+  const trigger = page.getByRole('button', { name: 'Export EPUB ↓', exact: true });
+  const review = page.getByRole('group', { name: 'Review these export changes' });
+  const heading = review.getByRole('heading');
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await expect(heading).toBeFocused();
+  await expect(review.getByRole('button').first()).toBeInViewport();
+  await page.keyboard.press('Tab');
+  await expect(review.getByRole('button').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(review).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  if (viewport) await page.setViewportSize(viewport);
+  await page.keyboard.press('Enter');
+  await expect(heading).toBeFocused();
+  await review.getByRole('button', { name: 'Cancel export' }).press('Enter');
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(heading).toBeFocused();
   const affected = review.getByRole('listitem').filter({ hasText: 'Unresolved links' });
   await expect(affected.getByRole('button', { name: /^View section/ })).toHaveText(['View section 1 · North', 'View section 3 · South']);
   await affected.getByRole('button', { name: 'Find link · South station' }).click();
@@ -1215,7 +1235,7 @@ test('keeps imported contents links in spine order when a nested chapter moves b
   };
   await checkOrder();
   await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
-  const review = page.getByRole('status').filter({ hasText: 'Review these export changes' });
+  const review = page.getByRole('group', { name: 'Review these export changes' });
   await expect(review).toContainText('Some nested contents entries moved to a higher level to follow the reading order.');
   await review.getByRole('button', { name: 'Cancel export' }).click();
   await expect(review).toHaveCount(0);
@@ -2993,7 +3013,7 @@ test('authors page numbers on the outside edge and exports dynamic Word fields',
 
   const exportFile = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export Word document', exact: true }).click();
-  const review = page.getByRole('status').filter({ hasText: 'Review these export changes' });
+  const review = page.getByRole('group', { name: 'Review these export changes' });
   await expect(review).toContainText('PAGE/NUMPAGES');
   await review.getByRole('button', { name: 'Download with these changes', exact: true }).click();
   const word = info.outputPath('numbered-field-guide.docx');
@@ -3096,7 +3116,7 @@ test('prints imported Word running headers, footers and page fields', async ({ p
   await imported.getByRole('button', { name: 'Close', exact: true }).click();
   const exported = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export Word document', exact: true }).click();
-  const review = page.getByRole('status').filter({ hasText: 'Review these export changes' });
+  const review = page.getByRole('group', { name: 'Review these export changes' });
   await review.getByRole('button', { name: 'Download with these changes', exact: true }).click();
   const word = info.outputPath('harbour-survey.docx');
   await (await exported).saveAs(word);
@@ -3535,13 +3555,14 @@ test('exports the selected A5 paper and chapter boundaries in Word', async ({ pa
   await expect(sheets.nth(3)).toContainText('End of the observations.');
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export Word document', exact: true }).click();
-  const review = page.getByRole('status').filter({ hasText: 'Review these export changes' });
+  const review = page.getByRole('group', { name: 'Review these export changes' });
   await expect(review).toContainText('100% page-text-width DOCX preference');
   await expect(review).toContainText('Harbour field guide.docx');
   await review.getByRole('button', { name: 'View section 2 · Observation table' }).first().click();
   await expect(page.getByRole('article', { name: 'Observation table' })).toBeFocused();
   await expect(page.locator('.sheet table')).toContainText('East harbour');
   await review.getByRole('button', { name: 'Download with these changes', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Export Word document', exact: true })).toBeFocused();
   const path = info.outputPath('harbour-field-guide-a5.docx');
   await (await download).saveAs(path);
   const { document } = importDOCX(await readFile(path), bookStudioSchema);

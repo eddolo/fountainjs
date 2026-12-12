@@ -400,7 +400,19 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     if (library && document.activeElement === libraryTrigger.current) libraryClose.current?.focus();
   }, [library]);
   const [busy, setBusy] = useState(false);
-  const [prepared, setPrepared] = useState<{ blob: Blob; name: string; warnings: string[]; locations?: Map<string, Set<string>>; targets?: ReviewLocations } | null>(null);
+  const [prepared, setPrepared] = useState<{ trigger: HTMLButtonElement; announce: boolean; blob: Blob; name: string; warnings: string[]; locations?: Map<string, Set<string>>; targets?: ReviewLocations } | null>(null);
+  const reviewTitle = useRef<HTMLHeadingElement>(null);
+  const reviewId = useId();
+  useLayoutEffect(() => {
+    // An author may have moved on to another task while the file was prepared.
+    if (!prepared || document.activeElement !== prepared.trigger) return;
+    reviewTitle.current?.focus({ preventScroll: true });
+    reviewTitle.current?.scrollIntoView({ block: 'start' });
+  }, [prepared]);
+  const closeReview = () => {
+    prepared?.trigger.focus();
+    setPrepared(null);
+  };
   const editors = useRef(new Map<string, Editor>());
   const dirty = useRef(false);
   const pendingCopy = useRef(false);
@@ -679,7 +691,8 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     writer.current = new DraftWriter(session.db, 0);
     change({ ...original, id: crypto.randomUUID(), publicationId: original.publicationId ?? original.id });
   };
-  const exportBook = async (kind: 'epub' | 'docx' | 'original-layout') => {
+  const exportBook = async (kind: 'epub' | 'docx' | 'original-layout', trigger: HTMLButtonElement) => {
+    if (busy) return;
     const snapshot = current.current;
     setBusy(true);
     setNotice('');
@@ -693,7 +706,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       if (current.current !== snapshot)
         throw Error('The manuscript changed during export. Export the current draft again.');
       const name = filename(snapshot) + (kind === 'original-layout' ? ' - original layout.epub' : '.' + kind);
-      if (result.warnings.length) setPrepared({ ...result, name });
+      if (result.warnings.length) setPrepared({ ...result, name, trigger, announce: document.activeElement !== trigger });
       else {
         downloadFile(result.blob, name);
         setNotice(name + ' is ready in your downloads.');
@@ -793,8 +806,8 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
           <OfflineAccess />
         </section>
       )}
-      <div className="workbench">
-        <aside className="binder" id={'binder-' + book.id}>
+      <main className="workbench">
+        <section aria-label="Manuscript outline" className="binder" id={'binder-' + book.id}>
           <div className="binder-inner">
             <button className="manuscript-drop" data-dragging={dragging} onClick={chooseFiles}
               onDragOver={event => {
@@ -874,10 +887,10 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             </button>
             <WordChapterImport insert={append} emptyStarter={hasEmptyStarter(book)} />
           </div>
-        </aside>
+        </section>
         <ColumnDivider side="left" controls={'binder-' + book.id} />
-        <main className="writing">
-          <div className="mode-bar" aria-label="Manuscript view">
+        <section aria-label="Manuscript" className="writing">
+          <div className="mode-bar" role="group" aria-label="Manuscript view">
             <div>
               <button aria-pressed={mode === 'write'} onClick={() => setMode('write')}>
                 Write
@@ -958,9 +971,9 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               src={previewURL}
             />
           )}
-        </main>
+        </section>
         <ColumnDivider side="right" controls={'details-' + book.id} />
-        <aside className="inspector" id={'details-' + book.id}>
+        <section aria-label="Book details and publishing" className="inspector" id={'details-' + book.id}>
           <details ref={metadata} open>
             <summary>Book details</summary>
             <label>
@@ -1018,21 +1031,29 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
           </section>
           <section className="publish">
             <h2>Publish manuscript</h2>
-            <button className="primary" disabled={busy} onClick={() => void exportBook('epub')}>
+            <button className="primary" aria-disabled={busy} onClick={event => void exportBook('epub', event.currentTarget)}>
               Export EPUB ↓
             </button>
-            {book.originalEPUB && <button disabled={busy} onClick={() => void exportBook('original-layout')}>
+            {book.originalEPUB && <button aria-disabled={busy} onClick={event => void exportBook('original-layout', event.currentTarget)}>
               Export EPUB with original layout
             </button>}
-            <button disabled={busy} onClick={() => void exportBook('docx')}>
+            <button aria-disabled={busy} onClick={event => void exportBook('docx', event.currentTarget)}>
               Export Word document
             </button>
             <a href="https://kdp.amazon.com/en_US/help/topic/G202131170" target="_blank" rel="noreferrer">
               Check in Kindle Previewer ↗
             </a>
+            <span className="export-announcement" role="status">
+              {prepared?.announce ? 'Review export changes for ' + prepared.name : ''}
+            </span>
             {prepared && (
-              <div role="status" className="export-review">
-                <p><strong>Review these export changes</strong><br />{prepared.name}</p>
+              <div role="group" aria-labelledby={reviewId} className="export-review" onKeyDown={event => {
+                if (event.key !== 'Escape' || event.defaultPrevented) return;
+                event.preventDefault();
+                closeReview();
+              }}>
+                <h3 id={reviewId} tabIndex={-1} ref={reviewTitle}>Review these export changes</h3>
+                <p>{prepared.name}</p>
                 <ul>
                   {[...new Set(prepared.warnings)].map((w) => (
                     <li key={w}>
@@ -1062,17 +1083,17 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                 <button
                   onClick={() => {
                     downloadFile(prepared.blob, prepared.name);
-                    setPrepared(null);
+                    closeReview();
                   }}
                 >
                   Download with these changes
                 </button>
-                <button onClick={() => setPrepared(null)}>Cancel export</button>
+                <button onClick={closeReview}>Cancel export</button>
               </div>
             )}
           </section>
-        </aside>
-      </div>
+        </section>
+      </main>
     </div>
   );
 }
