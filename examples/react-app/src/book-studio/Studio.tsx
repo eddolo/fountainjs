@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { createEditor, findText, JSONExporter, Selection, nodeRangeAtPath, selectionAtPosition, selectNode, selectText, type Editor, type NodeJSON } from 'fountainjs-editor';
+import { createEditor, EditorState, findText, JSONExporter, Selection, nodeRangeAtPath, selectionAtPosition, selectNode, selectText, type Editor, type NodeJSON } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import type { FountainEditorHandle } from 'fountainjs-editor/react';
@@ -16,6 +16,7 @@ import {
   newBook,
   PublicationFieldError,
   recordImport,
+  schema,
   section,
   usesBodyHeading,
   type Book,
@@ -537,7 +538,18 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     },
     [save, updateTab]
   );
-  const [replacements, setReplacements] = useState<Replacement[]>();
+  // Keep history for unmounted chapters without starting editor services.
+  // Key by immutable body so title edits retain history and new bodies cannot
+  // accidentally inherit it from a deleted or restructured chapter.
+  const pendingHistory = useRef(new WeakMap<NodeJSON, EditorState>());
+  const [replacements, setReplacements] = useState<{
+    changes: Replacement[];
+    originals: Map<string, EditorState>;
+  }>();
+  const canUndoBatch = replacements?.changes.every(item => book.sections.includes(item.after));
+  useEffect(() => {
+    if (replacements && !canUndoBatch) setReplacements(undefined);
+  }, [replacements, canUndoBatch]);
   const [editorVersion, refreshEditor] = useState(0);
   const [mounted, setMounted] = useState<{ id: string; editor: Editor }>();
   const editor = mounted?.id === active.id ? mounted.editor : undefined;
@@ -671,7 +683,9 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
         schema: bookKit.schema,
         plugins: bookKit.plugins,
         content: active.body,
+        state: pendingHistory.current.get(active.body),
       });
+      pendingHistory.current.delete(active.body);
       editors.current.set(active.id, selected);
     }
     setMounted({ id: active.id, editor: selected });
@@ -698,13 +712,34 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       }
     };
   }, [active.id, change, editorVersion]);
-  const replaceSections = (changes: Replacement[], undo = false) => {
+  const replaceSections = (changes: Replacement[], restore?: Map<string, EditorState>) => {
     const latest = current.current;
-    const bySection = new Map(changes.map(({ before, after }) => undo ? [after, before] : [before, after]));
+    const bySection = new Map(changes.map(({ before, after }) => restore ? [after, before] : [before, after]));
     const sections = latest.sections.map(s => bySection.get(s) ?? s);
     if (sections.filter((s, i) => s !== latest.sections[i]).length !== changes.length) return false;
+    // Stage every transaction before detaching any live editor. A local Undo
+    // reverses one body, while batch undo restores the exact pre-batch states,
+    // including any redo branches and the author's prior selection.
+    const originals = new Map<string, EditorState>();
+    const staged = new Map<NodeJSON, EditorState>();
     for (const [prior, next] of bySection) {
       if (prior.body === next.body) continue;
+      if (restore) {
+        const original = restore.get(prior.id);
+        if (!original) return false;
+        staged.set(next.body, original);
+      } else {
+        const state = editors.current.get(prior.id)?.state ?? pendingHistory.current.get(prior.body)
+          ?? EditorState.create({ schema, plugins: bookKit.plugins, doc: schema.nodeFromJSON(prior.body) });
+        const transaction = state.createTransaction().replaceDocument(state.schema.nodeFromJSON(next.body));
+        originals.set(prior.id, state);
+        staged.set(next.body, state.apply(transaction));
+      }
+    }
+    for (const [prior, next] of bySection) {
+      if (prior.body === next.body) continue;
+      pendingHistory.current.delete(prior.body);
+      pendingHistory.current.set(next.body, staged.get(next.body)!);
       // The mounted editor is destroyed by the layout effect after unmount.
       if (prior.id === active.id) {
         setMounted(undefined);
@@ -712,7 +747,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       } else editors.current.get(prior.id)?.destroy();
       editors.current.delete(prior.id);
     }
-    setReplacements(undo ? undefined : changes);
+    setReplacements(restore ? undefined : { changes, originals });
     change({ ...latest, sections });
     return true;
   };
@@ -1201,7 +1236,8 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             </div>}
           </div>
           {mode === 'write' && searchOpen && <BookSearch book={book} pending={!!jump && 'query' in jump} close={closeSearch} apply={replaceSections}
-            undo={replacements?.every(item => book.sections.includes(item.after)) ? () => replaceSections(replacements, true) : undefined} open={hit => {
+            undo={replacements && canUndoBatch ? () => replaceSections(replacements.changes, replacements.originals) : undefined}
+            open={hit => {
             go(hit.section, true);
             setJump(hit);
           }} />}

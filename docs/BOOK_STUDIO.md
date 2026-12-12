@@ -59,7 +59,12 @@ Press **Enter** for the first match or **Shift+Enter** for the last. Studio open
 
 For a recurring correction, choose **Replace in book…**, enter the replacement and select **Review changes**. Leave the field empty to delete matching text. Check the affected sections, counts and title changes before confirming. The review skips matches that already have the requested spelling. A replacement that would empty a section title or take it over 512 characters is refused.
 
-Studio saves the batch as one manuscript update. Body edits reset the affected sections’ editor histories. Choose **Undo replacements** in Find in book before changing an affected section, applying another batch or reloading. Edits in other sections are preserved. Save a project file first if you need a longer-lived backup.
+Studio saves the batch as one manuscript update. Choose how far to undo it.
+
+- **Undo replacements** in Find in book restores all affected titles and text, including each chapter’s previous Undo and Redo history. Edits in other sections stay in place. Use this before changing an affected section, applying another batch or reloading.
+- **Undo** in the writing toolbar reverses the replacement in the current section’s text in one step. Earlier edits remain in its history. This works even if you first open that chapter after the replacement. Separate section titles stay as edited. Using chapter Undo on the replacement ends the option to undo the whole batch.
+
+Undo history lasts for the current session. Save a project file first if you need a longer-lived backup.
 
 ## Manuscripts and backups
 

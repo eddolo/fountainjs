@@ -148,8 +148,12 @@ export function BookSearch({ book, open, close, apply, undo, pending }: {
           } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to prepare replacements.'); }
           return;
         }
-        if (reviewedSections.current !== book.sections || !apply(plan)) {
-          setError('The manuscript changed. Review the matches again.');
+        try {
+          if (reviewedSections.current !== book.sections || !apply(plan)) {
+            throw Error('The manuscript changed. Review the matches again.');
+          }
+        } catch (reason) {
+          setError(reason instanceof Error ? reason.message : 'Unable to apply replacements.');
           setPlan(undefined);
           return;
         }
@@ -167,7 +171,7 @@ export function BookSearch({ book, open, close, apply, undo, pending }: {
           <p aria-live="polite">{replacement ? 'Replace ' : 'Delete '}{count} {count === 1 ? 'match' : 'matches'} across {plan.length} {plan.length === 1 ? 'section' : 'sections'}?</p>
           <ul className="replacement-list">{plan.map(({ before, after, count }) =>
             <li key={before.id}>{before.title || 'Untitled section'}{after.title !== before.title && <> → {after.title}</>} ({count})</li>)}</ul>
-          <p>Text edits reset the undo history in affected sections. You can undo this batch until you edit those sections, replace again or reload.</p>
+          <p>Undo replacements restores all affected sections. The toolbar’s Undo changes only the current section’s text and ends batch undo.</p>
         </>}
         <div className="paragraph-spacing-actions">
           <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
