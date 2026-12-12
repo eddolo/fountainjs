@@ -49,7 +49,8 @@ test('reopen a manuscript and use the publishing adapters for the first time off
   await offline.reload();
   await expect(editor).toContainText('Edited at sea.');
   // The archive writer must be available on first use without a connection.
-  await offline.getByRole('button', { name: 'Library', exact: true }).click();
+  await offline.getByRole('button', { name: 'Quick guide' }).click();
+  await offline.getByRole('dialog', { name: 'Using Book Studio' }).getByRole('button', { name: 'Library and backups' }).click();
   const library = offline.getByRole('region', { name: 'Manuscript library' });
   await library.getByText('Saved versions of this manuscript').click();
   await library.getByLabel('Version name').fill('Offshore notes');

@@ -2,6 +2,8 @@
 
 [Open Book Studio](https://eddolo.github.io/fountainjs/book-studio.html) from the website's primary navigation. The first visit opens a blank manuscript. Return to the same address in the same browser profile to resume it.
 
+Choose **Quick guide** in the top bar to jump to book details, the Library, page layout or publishing tools. Press **Escape** to close it. **Saved locally** means the draft lives in the current browser profile. Download a project file before clearing site data or changing devices.
+
 In **Write**, choose **Last edit** to return to the last text edit in this draft. A fresh browser tab opens that chapter without taking keyboard focus. Reloading a tab keeps the chapter you were viewing. The position is saved locally with the manuscript and stays out of project files and exports. Removing or replacing the chapter clears its saved position.
 
 1. Enter the book title, author and language under **Book details**. These supply the title page and EPUB metadata.

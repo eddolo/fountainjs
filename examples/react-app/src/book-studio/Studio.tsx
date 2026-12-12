@@ -38,6 +38,7 @@ import { ImportedContents } from './ImportedContents';
 import { SectionLanguage } from './SectionLanguage';
 import { WordChapterImport } from './WordChapterImport';
 import { BookWritingSurface, selectBookFootnoteReference } from './BookWritingSurface';
+import { StudioGuide } from './StudioGuide';
 import { OfflineAccess } from './OfflineAccess';
 import { ColumnDivider, restoreColumnWidths } from './ColumnDivider';
 import { BookSearch, titleMatches, type BookHit, type Replacement } from './BookSearch';
@@ -569,7 +570,15 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     setPreviewURL(url);
     return () => URL.revokeObjectURL(url);
   }, [book, mode]);
+  const layoutButton = useRef<HTMLButtonElement>(null);
+  const checkButton = useRef<HTMLButtonElement>(null);
   const metadata = useRef<HTMLDetailsElement>(null);
+  const showBookDetails = () => {
+    if (!metadata.current) return;
+    setOutlineOpen(false);
+    metadata.current.open = true;
+    metadata.current.querySelector('input')?.focus();
+  };
   const [problem, setProblem] = useState<PublicationFieldError>();
   const problemId = useId();
   const invalidField = (field: PublicationFieldError['field']) =>
@@ -1199,6 +1208,10 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
           <span role="status" className="save-state" data-error={status === 'conflict' || status === 'failed'}>
             {status === 'saved' ? 'Saved locally' : status === 'saving' ? 'Saving…' : 'Local save failed'}
           </span>
+          <StudioGuide details={showBookDetails}
+            library={() => library ? libraryClose.current?.focus() : void listing()}
+            layout={() => { setMode('pages'); layoutButton.current?.focus(); }}
+            publish={() => checkButton.current?.focus()} />
           <button ref={libraryTrigger} data-manuscript-library aria-expanded={!!library} aria-controls={library ? libraryId : undefined}
             onClick={listing}>Library</button>
           <a href="./pdf-workspace.html" target="_blank" rel="noopener">Open PDF</a>
@@ -1307,13 +1320,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               </div>
               {!book.sections.some(s => s.titlePage) && <button
                 className="section-link title-page"
-                onClick={() => {
-                  if (metadata.current) {
-                    setOutlineOpen(false);
-                    metadata.current.open = true;
-                    metadata.current.querySelector('input')?.focus();
-                  }
-                }}
+                onClick={showBookDetails}
               >
                 <span>▤</span>Title page
               </button>}
@@ -1363,7 +1370,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               <button aria-pressed={mode === 'write'} onClick={() => setMode('write')}>
                 Write
               </button>
-              <button aria-pressed={mode === 'pages'} onClick={() => setMode('pages')}>
+              <button ref={layoutButton} aria-pressed={mode === 'pages'} onClick={() => setMode('pages')}>
                 Page layout
               </button>
               <button aria-pressed={mode === 'preview'} onClick={() => setMode('preview')}>
@@ -1591,7 +1598,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
           </section>
           <section className="publish">
             <h2>Publish manuscript</h2>
-            <button aria-controls={manuscriptCheckId} onClick={() => setManuscriptCheck(checkLinksAndImages(current.current))}>
+            <button ref={checkButton} aria-controls={manuscriptCheckId} onClick={() => setManuscriptCheck(checkLinksAndImages(current.current))}>
               Check links and images
             </button>
             <div id={manuscriptCheckId} className="export-review">

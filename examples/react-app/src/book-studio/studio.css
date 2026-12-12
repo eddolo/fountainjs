@@ -147,6 +147,12 @@ button:disabled,
 }
 .chapter-import dialog::backdrop, .paragraph-spacing-dialog::backdrop, .paper-settings-dialog::backdrop { background: #1c302d66; }
 .chapter-import dialog h2, .paragraph-spacing-dialog h2, .paper-settings-dialog h2 { font: 24px/1.25 Georgia, serif; margin: 0 0 12px; }
+.studio-guide .row { justify-content: space-between; align-items: center; }
+.studio-guide .row h2 { margin: 0; }
+.studio-guide section { border-top: 1px solid var(--line); padding-top: 12px; }
+.studio-guide section p { color: var(--muted); margin: 5px 0 14px; }
+.studio-guide section:last-child p { margin-bottom: 0; }
+.studio-app .studio-guide section button { font-weight: 600; color: var(--pine); background: #edf4eb; }
 .paper-settings-dialog label { display: grid; gap: 4px; font-size: 14px; }
 .paper-settings-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-block-start: 12px; }
 .paper-settings-dialog :is(input[type='number'], select) {

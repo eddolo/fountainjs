@@ -1,0 +1,34 @@
+import { useId, useRef, useState } from 'react';
+
+export function StudioGuide({ details, library, layout, publish }: Record<'details' | 'library' | 'layout' | 'publish', () => void>) {
+  const [open, setOpen] = useState(false);
+  const title = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const actions = [
+    ['Book details', 'Set the title, author, language and cover. Add chapters and front matter in the outline to build the table of contents.', details],
+    ['Library and backups', 'Drafts stay in this browser. Use Save project file or back up named versions before clearing site data.', library],
+    ['Page layout', 'Check paper size, margins and page breaks before printing or saving a PDF. Use Book preview for reflowable text.', layout],
+    ['Publishing tools', 'Check links and images, then export EPUB or Word. Review the EPUB in Kindle Previewer before submitting to KDP.', publish],
+  ] as const;
+  return <>
+    <button ref={trigger} type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>Quick guide</button>
+    {open && <dialog className="paper-settings-dialog studio-guide" aria-labelledby={title}
+      ref={node => { if (node && !node.open) node.showModal(); }} onClose={event => {
+        setOpen(false);
+        if (!event.currentTarget.returnValue) trigger.current?.focus();
+      }}>
+      <div className="row">
+        <h2 id={title}>Using Book Studio</h2>
+        <button type="button" onClick={event => event.currentTarget.closest('dialog')?.close()}>Close</button>
+      </div>
+      <p>Start typing in Write, or drop a manuscript into Studio to open a separate copy. Your original file stays unchanged.</p>
+      {actions.map(([label, description, go]) => <section key={label}>
+        <button type="button" onClick={event => {
+          event.currentTarget.closest('dialog')?.close('navigate');
+          go();
+        }}>{label}<span aria-hidden="true"> →</span></button>
+        <p>{description}</p>
+      </section>)}
+    </dialog>}
+  </>;
+}
