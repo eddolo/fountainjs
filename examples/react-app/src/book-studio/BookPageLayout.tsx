@@ -197,7 +197,7 @@ function pageGeometryWithRunningText(rendered: HTMLElement, setup: ReturnType<ty
 }
 
 export function BookPageLayout({ book, editText, activeSection, changePaper, changeNumbering, changePrintScope, live = false }: {
-  editText: (section: string, boundary: number) => void;
+  editText: (section: string, path: number[]) => void;
   book: Book; activeSection: string; changePaper: (size?: BookPrintSize, custom?: CustomBookPaper) => void;
   changeNumbering: (numbering?: BookPageNumbering) => void;
   changePrintScope: (scope: Book['printScope']) => void; live?: boolean;
@@ -223,12 +223,15 @@ export function BookPageLayout({ book, editText, activeSection, changePaper, cha
   const current = shown?.book === book && shown.attempt === attempt ? shown : undefined;
   const canRetry = shown?.book === book && shown.missingImages > 0;
   const [visibleText, setVisibleText] = useState<HTMLElement>();
+  const [editNotice, setEditNotice] = useState('');
   const openText = (block: HTMLElement) => {
     if (current?.owner.getElementById('book-page-output')?.contains(block)) {
-      editText(block.dataset.editSection!, Number(block.dataset.editBlock));
+      setEditNotice('');
+      editText(block.dataset.editSection!, block.dataset.editBlock!.split('.').map(Number));
     }
   };
   useEffect(() => {
+    setEditNotice('');
     if (!current?.pages) return;
     const output = current.owner.getElementById('book-page-output')!;
     const visible = new Set<HTMLElement>();
@@ -248,6 +251,10 @@ export function BookPageLayout({ book, editText, activeSection, changePaper, cha
     const start = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0).startContainer : null;
     const element = start?.nodeType === Node.ELEMENT_NODE ? start as Element : start?.parentElement;
     const selected = element?.closest<HTMLElement>('[data-fountain-page] [data-edit-block]');
+    if (start && !selected) {
+      setEditNotice('This selection has no editable paragraph. Select manuscript text or clear the selection.');
+      return;
+    }
     const block = selected ?? visibleText;
     if (block) openText(block);
   };
@@ -326,14 +333,26 @@ export function BookPageLayout({ book, editText, activeSection, changePaper, cha
           const item = flow[Number(block.dataset.fountainPath ?? -1)];
           if (item?.kind) block.dataset.bookPageKind = item.kind;
           if (item?.kind === 'contents' && block.querySelector('a[href^="#"]')) block.classList.add('book-contents-entry');
-          if (item?.edit) {
-            block.dataset.editSection = item.edit.section;
-            block.dataset.editBlock = String(item.edit.boundary);
-          }
           if (item?.section) block.dataset.bookPrintSection = item.section;
           if (item?.lang && !block.lang) block.lang = item.lang;
           if (item?.dir && !block.dir) block.dir = item.dir;
           if (item && layoutBook.originalEPUB) applyImportedParagraphFont(block, item.node);
+        }
+        // Page clones retain the source path even when earlier rows or list items
+        // are removed. Resolve the text leaf in the draft before synthetic bookmarks.
+        const bodies = new Map(layoutBook.sections.map(section => [section.id, section.body]));
+        for (const block of rendered.querySelectorAll<HTMLElement>(':is(p,h1,h2,h3,h4,h5,h6)[data-fountain-path]')) {
+          const [index, ...nested] = block.dataset.fountainPath!.split('.').map(Number);
+          const edit = flow[index]?.edit;
+          if (!edit) continue;
+          const path = [edit.boundary, ...nested];
+          let node: NodeJSON | undefined = bodies.get(edit.section);
+          for (const child of path) node = node?.content?.[child];
+          if (node?.type !== 'paragraph' && node?.type !== 'heading') continue;
+          const text = node.content?.findIndex(child => child.type === 'text') ?? -1;
+          if (text < 0) continue;
+          block.dataset.editSection = edit.section;
+          block.dataset.editBlock = [...path, text].join('.');
         }
         const unavailable = await waitForImages(rendered, signal);
         if (signal.aborted) return;
@@ -425,7 +444,7 @@ export function BookPageLayout({ book, editText, activeSection, changePaper, cha
     {settings?.kind === 'numbers' && <PageNumbersDialog book={book} apply={changeNumbering} close={closeSettings} />}
     <div className="preview-note print-navigation">
       <p role="status" ref={status} tabIndex={-1}>{current
-      ? [current.pages ? `${current.pages} ${current.pages === 1 ? 'page' : 'pages'} · ${bookPrintSetup(book).label}` : '', current.notice].filter(Boolean).join('. ')
+      ? [current.pages ? `${current.pages} ${current.pages === 1 ? 'page' : 'pages'} · ${bookPrintSetup(book).label}` : '', current.notice, editNotice].filter(Boolean).join('. ')
       : canRetry ? 'Retrying missing images…' : shown?.pages ? 'Updating pages…' : 'Laying out pages…'}</p>
       <button disabled={!current || !visibleText} title="Edit the selected paragraph or the first visible text on the page"
         onMouseDown={event => event.preventDefault()} onClick={editParagraph}>Edit paragraph</button>

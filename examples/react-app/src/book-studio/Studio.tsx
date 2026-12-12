@@ -52,7 +52,7 @@ type ManuscriptTab = { key: string; id: string; session?: SessionData; title: st
 type TabActivation = { trigger?: HTMLButtonElement; canActivate?: () => boolean };
 type RememberedWorkspace = { active: string; tabs: Pick<ManuscriptTab, 'id' | 'title'>[] };
 type SaveStatus = 'saving' | 'saved' | 'conflict' | 'failed';
-type WriterJump = BookHit | { section: string } & ({ target: ReviewTarget } | { bookmark: string } | { footnote: string; referenceIndex?: number } | { boundary: number });
+type WriterJump = BookHit | { section: string } & ({ target: ReviewTarget | { kind: 'paragraph'; path: number[] } } | { bookmark: string } | { footnote: string; referenceIndex?: number } | { boundary: number });
 type NoteTrail = { id: string; from: string; to: string; index: number };
 const manuscriptExtensions = new Set(manuscriptFiles.split(','));
 const isManuscript = (name: string) => manuscriptExtensions.has('.' + name.split('.').pop()?.toLowerCase());
@@ -808,9 +808,9 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     select(id);
     if (openWriter) setMode('write');
   };
-  const editPrintedText = (section: string, boundary: number) => {
+  const editPrintedText = (section: string, path: number[]) => {
     go(section, true);
-    setJump({ section, boundary });
+    setJump({ section, target: { kind: 'paragraph', path } });
   };
   const openOtherFootnote = (id: string, referenceIndex: number) => {
     const destinations = current.current.sections.filter(section => section.id !== active.id && chapterFootnotes(section).definitions.has(id));

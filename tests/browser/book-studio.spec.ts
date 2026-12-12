@@ -2537,6 +2537,48 @@ test('imports publisher spacing and indents as editable values matching the sour
   await dialog.screenshot({ path: info.outputPath('publisher-margins.png') });
 });
 
+test('returns from selected quote, list and table text without editing a neighbour', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('book-studio.html');
+  const paragraph = () => ({ type: 'paragraph', content: [{ type: 'text', text: 'Water level' }] });
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'gauge', title: 'Gauge notebook', author: 'Survey team',
+    language: 'en', description: '', printSize: 'a5',
+    sections: [{ id: 'river', kind: 'chapter', title: 'Readings', body: { type: 'doc', content: [
+      paragraph(),
+      { type: 'blockquote', content: [paragraph(), paragraph()] },
+      { type: 'bullet_list', content: [1, 2].map(() => ({ type: 'list_item', content: [paragraph()] })) },
+      { type: 'table', content: [1, 2].map(() => ({ type: 'table_row', content: [1, 2].map(() =>
+        ({ type: 'table_cell', content: [paragraph()] })) })) },
+    ] } }],
+  };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'gauge.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const sheet = frame.locator('[data-fountain-page="3"]');
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const edit = page.getByRole('button', { name: 'Edit paragraph' });
+  for (const [selector, label] of [['blockquote p', 'Quote'], ['li p', 'List'], ['td p', 'Table']]) {
+    await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+    await expect(edit).toBeEnabled();
+    if (label === 'Quote') {
+      await sheet.getByText('Readings', { exact: true }).dblclick({ position: { x: 25, y: 15 } });
+      await edit.click();
+      await expect(page.getByText(/This selection has no editable paragraph/)).toBeVisible();
+    }
+    await sheet.locator(selector).last().dblclick({ position: { x: 25, y: 10 } });
+    await edit.click();
+    await expect(writer).toBeFocused();
+    await page.keyboard.insertText(label + ' ');
+    await expect(writer.locator(selector).last()).toHaveText(label + ' Water level');
+    await expect(writer.locator(selector).first()).toHaveText('Water level');
+    await expect(writer.locator('p').first()).toHaveText('Water level');
+  }
+  await writer.screenshot({ path: info.outputPath('nested-text.png') });
+});
+
 test('edits the chosen repeated paragraph from printed and live pages', async ({ page }, info) => {
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto('book-studio.html');

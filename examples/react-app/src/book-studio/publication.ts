@@ -27,11 +27,7 @@ function parts(book: Book, positions?: Map<NodeJSON, number>): Array<Pick<BookSe
     ...(!originalTitle ? [{ title: 'Title page', content: [textBlock('heading', book.title), textBlock('paragraph', book.author)] }] : []),
     ...distinctPublicationFootnotes(inReadingOrder(book)).map(s => {
       const body = s.body.content ?? [];
-      if (positions) body.forEach((node, index) => {
-        if ((node.type === 'paragraph' || node.type === 'heading') && node.content?.some(child => child.type === 'text')) {
-          positions.set(node, index);
-        }
-      });
+      if (positions) body.forEach((node, index) => positions.set(node, index));
       return {
         id: s.id,
         title: s.titlePage ? 'Title page' : s.title,
