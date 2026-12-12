@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { AllSelection, CellSelection, CoreExtension, GapSelection, MathExtension, NodeSelection, RangeSelection, Selection, composeExtensions, createEditor, defineExtension,
   insertText, nodeRangeAtPath, undoCollaboration, type FountainExtension } from '../src';
@@ -40,6 +40,20 @@ async function reopen(pair: ReturnType<typeof fixture>, candidate: Awaited<Retur
   cleanups.push(() => { reader.destroy(); value.document.destroy(); }); return { ...value, reader };
 }
 const owner = (name: string, migrate: RetainedRootMigrator['migrate'], verify: RetainedRootMigrator['verify'] = () => {}): RetainedRootMigrator => ({ name, roots: [name], migrate, verify });
+
+it('replays the source once and skips source editing indexes for document-only compaction', async () => {
+  const pair = fixture(), source = await pair.capture();
+  const replay = vi.spyOn(RetainedDocumentStore.prototype, 'readProjection');
+  const indexed = vi.spyOn(RetainedDocumentStore.prototype, 'read');
+  try {
+    const result = await buildRetainedMigrationCandidate(source, pair.schema, 'schema-1', policies());
+    const isSource = (store: unknown) => store instanceof RetainedDocumentStore && store.document.guid === source.manifest.guid;
+    expect(replay.mock.contexts.filter(isSource)).toHaveLength(1);
+    expect(indexed.mock.contexts.filter(isSource)).toHaveLength(0);
+    expect(result.destination.manifest.documentSha256).toBe(source.manifest.documentSha256);
+    expect(result.source.update).toEqual(source.update);
+  } finally { replay.mockRestore(); indexed.mockRestore(); }
+});
 
 it('builds a fresh isolated room retaining technical content, application IDs, metadata and the full recovery source', async () => {
   const pair = fixture(), checkpoint = await pair.capture(), before = Y.encodeStateAsUpdate(pair.document);

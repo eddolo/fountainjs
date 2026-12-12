@@ -18,7 +18,7 @@ export interface RetainedRoomFreeze extends RetainedRoomVersion {
 }
 export interface RetainedRoomResume { readonly id: string; readonly freezeId: string; readonly checkpointSha256: string }
 const failure = (code: RetainedRoomErrorCode, message: string): never => { throw new RetainedRoomError(code, message); };
-function complete(document: Y.Doc): void {
+export function assertCompleteRetainedRoom(document: Y.Doc): void {
   if (document.store.pendingStructs || document.store.pendingDs) failure('invalid-update', 'Update has unresolved dependencies; retain it and resend complete shared state.');
 }
 
@@ -26,7 +26,7 @@ function complete(document: Y.Doc): void {
 export async function validateRetainedRoomCheckpoint(checkpoint: RetainedCheckpoint, schema: Schema, schemaVersion: string, check?: RetainedProjectionCheck): Promise<RetainedCheckpoint> {
   const restored = await verifyRetainedCheckpoint(checkpoint, schema, schemaVersion);
   try {
-    complete(restored.document);
+    assertCompleteRetainedRoom(restored.document);
     check?.(restored.document, restored.baseDocument, restored.checkpoint.manifest.room);
     return restored.checkpoint;
   } finally { restored.document.destroy(); }
@@ -35,7 +35,7 @@ export async function validateRetainedRoomCheckpoint(checkpoint: RetainedCheckpo
 export async function applyRetainedRoomUpdate(source: RetainedCheckpoint, schema: Schema, schemaVersion: string, bytes: Uint8Array, check?: RetainedProjectionCheck): Promise<RetainedCheckpoint> {
   const restored = await restoreRetainedCheckpoint(source, schema, schemaVersion);
   try {
-    complete(restored.document);
+    assertCompleteRetainedRoom(restored.document);
     // Keep deletion history while assembling the authority's checkpoint.
     // Reopened clients still receive the room's saved GC preference.
     const room = restored.manifest.room;
@@ -43,7 +43,7 @@ export async function applyRetainedRoomUpdate(source: RetainedCheckpoint, schema
     restored.document.gc = false;
     Y.applyUpdate(restored.document, bytes);
     restored.document.gc = restored.manifest.gc;
-    complete(restored.document);
+    assertCompleteRetainedRoom(restored.document);
     if (retainedStructuredMap(restored.document, room) !== structuredMap) throw new Error('Saved structured attribute map changed.');
     const next = await captureRetainedCheckpointWithProjection(restored.document, schema, schemaVersion, room, check);
     if (next.manifest.roomId !== restored.manifest.roomId) throw new Error('Shared room identity changed.');

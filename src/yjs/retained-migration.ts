@@ -1,7 +1,7 @@
 import * as Y from 'yjs';
 import type { Node, Schema } from '../core/schema';
-import { assertRetainedCheckpointState, captureRetainedCheckpoint, restoreRetainedCheckpoint, type RetainedCheckpoint } from './retained-checkpoint';
-import { validateRetainedRoomCheckpoint } from './retained-room-store';
+import { assertRetainedCheckpointState, captureRetainedCheckpoint, verifyRetainedCheckpoint, type RetainedCheckpoint } from './retained-checkpoint';
+import { assertCompleteRetainedRoom, validateRetainedRoomCheckpoint } from './retained-room-store';
 import { RetainedDocumentStore } from './retained-document';
 import { retainedSeedAllocator } from './retained-nodes';
 import { retainSelection, restoreSelection, type RetainedSelection } from './retained-selection';
@@ -90,13 +90,16 @@ export function snapshotRetainedMigrationOptions(options: RetainedMigrationOptio
 
 export async function buildRetainedMigrationCandidate(checkpoint: RetainedCheckpoint, schema: Schema, schemaVersion: string, options: RetainedMigrationOptions): Promise<RetainedMigrationCandidate> {
   const { history, offline, externalState, migrators } = snapshotRetainedMigrationOptions(options);
-  const source = await validateRetainedRoomCheckpoint(checkpoint, schema, schemaVersion), restored = await restoreRetainedCheckpoint(source, schema, schemaVersion);
-  const from = restored.document, room = source.manifest.room, target = new Y.Doc({ gc: from.gc });
+  const { checkpoint: source, document: from, baseDocument } = await verifyRetainedCheckpoint(checkpoint, schema, schemaVersion);
+  const room = source.manifest.room, target = new Y.Doc({ gc: from.gc });
   let sourceStore: RetainedDocumentStore | undefined, targetStore: RetainedDocumentStore | undefined, active = true;
   try {
+    assertCompleteRetainedRoom(from);
     metadata(from, room);
-    sourceStore = new RetainedDocumentStore(from, room, schema, () => { throw new Error('Migration source cannot allocate identities.'); });
-    const document = sourceStore.read();
+    // Verification already replayed the archive in isolation. Only host
+    // migrators need editing indexes to translate source anchors and IDs.
+    if (migrators.length) sourceStore = new RetainedDocumentStore(from, room, schema, () => { throw new Error('Migration source cannot allocate identities.'); });
+    const document = sourceStore?.read() ?? baseDocument;
     targetStore = new RetainedDocumentStore(target, room, schema, retainedSeedAllocator(target));
     targetStore.seed(document);
     const gate = new Y.XmlElement('fountain-retained-room'); gate.setAttribute('format', 'fountain-retained-document/3'); gate.setAttribute('room', `r-${globalThis.crypto.randomUUID()}`);

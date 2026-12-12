@@ -20,8 +20,11 @@ or provider-transport imports. The module is not a public package entry.
 
 `buildRetainedMigrationCandidate(checkpoint, schema, schemaVersion, options)`:
 
-1. Owns and validates the source checkpoint, then restores it into an isolated
-   document. No live editor/Y.Doc is accepted or modified.
+1. Verifies an owned source checkpoint in one isolated Y.Doc and rejects
+   unresolved updates. Document-only compaction uses the verified model
+   directly. When a host registers migrators, the builder also indexes
+   that same Y.Doc for anchor, selection and identity translation.
+   The live editor and its Y.Doc stay untouched.
 2. Seeds a second isolated retained document from the exact current source model.
    It creates a new Y.Doc GUID, retained room identity, node/placement/text IDs and
    CRDT history. Application `nodeId` values and document contents remain intact.
