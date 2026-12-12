@@ -193,3 +193,22 @@ it('keeps ESM directives and pure annotations attached to their original code', 
   expect(compacted.code).toMatch(/^"use client";\s+const __fountainLiteral/);
   expect(compacted.code).toContain('/* @__PURE__ */ initialize(');
 });
+
+it('shares frequent four-character names while preserving optional reads and public exports', () => {
+  const original = `
+    const row = { type: 'text', name: 'text' };
+    exports.type = [row.type, row?.type, row.type, row.type, row.type, row.type,
+      row.type, row.type, row.type, row.type, row.type, row.type, row.type, row.type];
+    exports.name = ['text', 'text', 'text', 'text', 'text', 'text', 'text', 'text'];
+  `;
+  for (const compact of [compactCommonJsLiterals, compactEsmLiterals]) {
+    const { code } = compact(original);
+    if (compact === compactCommonJsLiterals) expect(code).toContain('row?.[');
+    expect(code).toContain('exports.type');
+    expect(code).toContain('exports.name');
+    expect(code).toContain('="text"');
+    const exports = {};
+    runInNewContext(code, { exports });
+    expect(exports).toEqual({ type: Array(14).fill('text'), name: Array(8).fill('text') });
+  }
+});

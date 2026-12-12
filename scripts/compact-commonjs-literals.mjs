@@ -36,7 +36,7 @@ function isModuleRead(node, moduleBindings) {
 
 function shareableUse(node, parent, moduleBindings, code, esm) {
   const value = literalValue(node);
-  if (value?.length >= 6 && canShare(node, parent, code)) {
+  if (value?.length >= 4 && canShare(node, parent, code)) {
     return { value, start: node.start, end: node.end, member: false };
   }
   if (esm) return;
@@ -44,7 +44,7 @@ function shareableUse(node, parent, moduleBindings, code, esm) {
     && node.object.type !== 'Super' && node.property.type === 'Identifier'
     && !isModuleRead(node.object, moduleBindings)
     && !staticKeys.has(node.property.name)
-    && node.property.name.length >= 5 && code[node.property.start - 1] === '.') {
+    && node.property.name.length >= 4 && code[node.property.start - 1] === '.') {
     // Optional access retains its `?.` token before the computed property.
     const start = node.optional ? node.property.start : node.property.start - 1;
     return { value: node.property.name, start, end: node.property.end, member: true };
@@ -52,7 +52,7 @@ function shareableUse(node, parent, moduleBindings, code, esm) {
   const publicField = node.type === 'PropertyDefinition';
   if ((publicField || (node.type === 'Property' && parent?.type === 'ObjectExpression'))
     && !node.computed && !node.shorthand && node.key.type === 'Identifier'
-    && node.key.name.length >= 6 && !staticKeys.has(node.key.name)) {
+    && node.key.name.length >= 4 && !staticKeys.has(node.key.name)) {
     return { value: node.key.name, start: node.key.start, end: node.key.end, member: true };
   }
 }
