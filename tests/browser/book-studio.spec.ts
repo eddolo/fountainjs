@@ -2537,6 +2537,52 @@ test('imports publisher spacing and indents as editable values matching the sour
   await dialog.screenshot({ path: info.outputPath('publisher-margins.png') });
 });
 
+test('preserves margins in a compact single-chapter EPUB without logical CSS', async ({ page, context }, info) => {
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'logbook', title: 'River log', author: 'Field team',
+    language: 'en', description: '',
+    sections: [{ id: 'observations', title: 'Observations', kind: 'chapter', direction: 'rtl',
+      body: { type: 'doc', content: Array.from({ length: 1800 }, (_, index) => ({
+        type: 'paragraph', attrs: { layout: { unit: 'pt', spacingBefore: 6, spacingAfter: 9,
+          indentStart: 18, indentEnd: index === 0 ? 12 : 18, lineHeight: 1.15, lineHeightUnit: 'multiple', lineHeightRule: 'auto' } },
+        content: [{ type: 'text', text: 'Station ' + index + '. ' + 'Water levels rose overnight. '.repeat(14) }],
+      })) },
+    }],
+  };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'log.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  const output = info.outputPath('log.epub');
+  await (await pending).saveAs(output);
+  const bytes = await readFile(output);
+  const chapter = strFromU8(unzipSync(bytes)['EPUB/chapter-2.xhtml']!);
+  const proof = await context.newPage();
+  try {
+    await proof.setContent(chapter.replace(/margin-(?:block|inline)-(?:start|end):[0-9.]+pt;?/g, ''));
+    const rows = proof.locator('p');
+    await expect(rows).toHaveCount(1800);
+    await expect(rows.first()).toHaveCSS('margin-right', '24px');
+    await expect(rows.first()).toHaveCSS('margin-left', '16px');
+    await expect(rows.last()).toHaveCSS('margin-left', '24px');
+    await expect(rows.last()).toHaveCSS('margin-right', '24px');
+    await expect(rows.last()).toHaveCSS('margin-top', '8px');
+    await expect(rows.last()).toHaveCSS('margin-bottom', '12px');
+  } finally { await proof.close(); }
+  const reopened = importEPUB(bytes, createLabContext({ epubNavigation: true }).schema);
+  const observations = reopened.document.content.find(node => node.attrs.title === 'Observations')!;
+  expect(observations.childCount).toBe(1801);
+  expect(observations.child(1).attrs.layout).toMatchObject({
+    spacingBefore: 6, spacingAfter: 9, indentStart: 18, indentEnd: 12,
+  });
+  expect(observations.content.at(-1)?.attrs.layout).toMatchObject({
+    spacingBefore: 6, spacingAfter: 9, indentStart: 18, indentEnd: 18,
+  });
+});
+
 test('exports paragraph margins for older readers from a new manuscript', async ({ page, context }, info) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Author', { exact: true }).fill('Field team');

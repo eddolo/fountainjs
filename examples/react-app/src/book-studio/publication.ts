@@ -554,7 +554,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
     const name = 'EPUB/' + file;
     const titlePage = original && index === 0;
     const source = strFromU8(files[name]);
-    if (!titlePage && !source.includes('data-fountain-paragraph-layout')) continue;
+    if (!titlePage && !source.includes('margin-block-') && !source.includes('margin-inline-')) continue;
     const page = new DOMParser().parseFromString(source, 'application/xml');
     if (page.documentElement.localName !== 'html' || page.getElementsByTagName('parsererror').length)
       throw Error('Unable to read the generated EPUB chapter. Check the manuscript for invalid XML characters.');

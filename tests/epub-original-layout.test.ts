@@ -948,6 +948,28 @@ it('maps paired indents to physical edges only when direction is fixed', async (
   expect(tag('Single')).not.toContain('margin-inline-end');
 });
 
+it('replaces shared Studio margins when spacing and reading direction change together', async () => {
+  const source = makeEPUB({ extraMarkup: '<p class="fjm0" style="line-height:1.15;margin-left:12pt;margin-right:18pt;margin-inline-start:18pt;margin-inline-end:12pt">Observation</p>' });
+  const files = unzipSync(source);
+  files[firstChapter] = strToU8(strFromU8(files[firstChapter]!)
+    .replace('<html ', '<html dir="rtl" data-fountain-reader-margins="true" ')
+    .replace('</head>', '<style>.fjm0{margin-top:6pt;margin-bottom:9pt}</style></head>'));
+  const book = await project(zipSync(files, { level: 0 }));
+  const row = book.sections[0].body.content!.find(block => block.content?.[0]?.text === 'Observation')!;
+  expect(row.attrs?.layout).toMatchObject({ spacingBefore: 6, spacingAfter: 9, indentStart: 18, indentEnd: 12 });
+  row.attrs = { ...row.attrs, layout: { ...row.attrs!.layout as object, spacingBefore: 3, spacingAfter: 0 } };
+  book.sections[0].direction = 'ltr';
+  const exported = await exportOriginalLayoutEPUB(book);
+  const xhtml = strFromU8(unzipSync(exported)[firstChapter]!);
+  expect(xhtml).toContain('margin-left:18pt;margin-right:12pt');
+  expect(xhtml).toContain('margin-top:3pt!important;margin-block-start:3pt!important');
+  expect(xhtml).toContain('margin-bottom:0pt!important;margin-block-end:0pt!important');
+  expect(xhtml).not.toContain('padding-top:3pt');
+  const reopened = await project(exported);
+  expect(reopened.sections[0].body.content!.find(block => block.content?.[0]?.text === 'Observation')?.attrs?.layout)
+    .toMatchObject({ spacingBefore: 3, spacingAfter: 0, indentStart: 18, indentEnd: 12 });
+});
+
 it('refreshes inherited fallback margins after reopening and changing only the chapter direction', async () => {
   const source = makeEPUB({ extraMarkup: '<p style="color:teal">Inherited</p><div dir="ltr"><p>Fixed</p></div>' });
   const book = await project(source);

@@ -1,4 +1,4 @@
-import { indentDeclarations, refreshIndents } from './epub-margins';
+import { indentDeclarations, readerMarginMarker, refreshIndents } from './epub-margins';
 import { decodeXML } from 'entities/decode';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { parse, type DefaultTreeAdapterTypes as HTML } from 'parse5';
@@ -873,7 +873,17 @@ function paragraphStylePatches(path: string, source: string, node: HTML.Element,
     }
     if (!edit.style) return patches;
   }
-  const css = paragraphCSS(node, edit, sectionDirection);
+  let css = paragraphCSS(node, edit, sectionDirection);
+  // Studio writes space as margins. Adding padding to a reopened paragraph
+  // would leave its previous margin in place and count that space twice.
+  if (css.includes('padding-')) {
+    let root: HTML.Element = node;
+    while (root.parentNode && 'tagName' in root.parentNode) root = root.parentNode;
+    if (root.attrs.some(attr => attr.name === readerMarginMarker && attr.value === 'true')) {
+      css = css.replace(/padding-(top|bottom):([^;]+)/g, (_, edge, value) =>
+        'margin-' + edge + ':' + value + ';margin-block-' + (edge === 'top' ? 'start' : 'end') + ':' + value);
+    }
+  }
   let newAttributes = style ? '' : ` style="${css}"`;
   if (style) patches.push({ path, from: style.endOffset - 1, to: style.endOffset - 1, insert: ';' + css });
   const explicitName = 'data-fountain-align-explicit';
@@ -2002,7 +2012,7 @@ function applySectionSettings(source: string, edits: SectionSettings, modern: bo
       if (!('tagName' in node) || node.attrs.some(attr => attr.name === 'dir' && attr.value)) continue;
       for (const child of node.childNodes) pending.push(child);
       const attrs = node.sourceCodeLocation?.attrs;
-      if (!attrs?.['data-fountain-paragraph-layout'] || !attrs.style) continue;
+      if (!attrs?.style || !(attrs['data-fountain-paragraph-layout'] || htmlTag.attrs?.[readerMarginMarker])) continue;
       const { startOffset: from, endOffset: to } = attrs.style;
       const raw = source.slice(from, to);
       const insert = refreshIndents(raw, edits.direction);
