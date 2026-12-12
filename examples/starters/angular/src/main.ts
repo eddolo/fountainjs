@@ -59,6 +59,7 @@ const requiredNotes: ValidatorFn = control => hasText(control.value) ? null : { 
           <button type="button" (click)="reset()">Reset form</button>
         </div>
       </form>
+      <label class="field">Open draft JSON <input type="file" accept=".json,application/json" #draftFile (change)="openDraft(draftFile)"></label>
       @if (warning()) { <p class="error" role="alert">{{warning()}}</p> }
       <p role="status">{{status()}}</p>
       <details>
@@ -152,6 +153,29 @@ export class IncidentHandoff {
       this.status.set('Handoff saved in this browser.');
     } catch {
       this.status.set('Could not save in this browser. Your edits are still open.');
+    }
+  }
+
+  async openDraft(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    if (!file) return;
+    input.value = '';
+    input.disabled = true;
+    try {
+      const draft = JSON.parse(await file.text());
+      if (typeof draft?.incident !== 'string' || draft.incident.length > 140) throw Error('Invalid incident');
+      const include = draft.notes !== undefined;
+      if (draft.notes !== undefined && draft.notes !== null && draft.notes.type !== 'doc') throw Error('Invalid notes');
+      const notes = draft.notes == null ? null : schema.nodeFromJSON(draft.notes).toJSON();
+      if (!window.confirm('Replace the current form with this draft? Unsaved edits will be lost. Saved browser data will stay unchanged.')) return;
+      this.form.reset({ incident: draft.incident, notes });
+      this.updateNotesMode(include);
+      this.submitted.set(false);
+      this.status.set('Draft opened. Saved browser data is unchanged.');
+    } catch {
+      this.status.set('Could not open this draft. Choose a JSON file from this starter.');
+    } finally {
+      input.disabled = false;
     }
   }
 

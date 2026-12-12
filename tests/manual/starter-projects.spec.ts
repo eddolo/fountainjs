@@ -347,5 +347,47 @@ for (const [name, port, key, title, prop, submit] of [
     expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ ...JSON.parse(latest!), [prop]: 'My unsaved copy' });
     expect(await stored()).toBe(latest);
     await peer.close();
+
+    const open = page.getByLabel('Open draft JSON');
+    const status = page.getByRole('status');
+    await field.fill('Keep this working copy');
+    await notes.fill('Current notes');
+    await open.setInputFiles({ name: 'unsupported.json', mimeType: 'application/json', buffer: Buffer.from(raw) });
+    await expect(status).toContainText('Could not open this draft');
+    await expect(field).toHaveValue('Keep this working copy');
+    await expect(notes).toHaveText('Current notes');
+    const choose = async (accept: boolean) => {
+      const dialog = page.waitForEvent('dialog');
+      const upload = open.setInputFiles(file);
+      const prompt = await dialog;
+      if (accept) await prompt.accept();
+      else await prompt.dismiss();
+      await upload;
+      await expect(open).toBeEnabled();
+    };
+    await choose(false);
+    await expect(field).toHaveValue('Keep this working copy');
+    await expect(notes).toHaveText('Current notes');
+    await choose(true);
+    await expect(status).toContainText('Draft opened');
+    await expect(field).toHaveValue('My unsaved copy');
+    await expect(notes).toHaveText('New notes');
+    await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Redo' })).toBeDisabled();
+    await expect(save).toBeDisabled();
+    expect(await stored()).toBe(latest);
+
+    // Resolve the conflict deliberately, then verify the recovered form can be saved.
+    await page.reload();
+    await expect(field).toHaveValue('Newer copy');
+    await choose(true);
+    await expect(field).toHaveValue('My unsaved copy');
+    expect(await stored()).toBe(latest);
+    await save.click();
+    await expect(status).toContainText('saved in this browser');
+    expect(JSON.parse((await stored())!)).toEqual(JSON.parse(await readFile(file, 'utf8')));
+    await page.reload();
+    await expect(field).toHaveValue('My unsaved copy');
+    await expect(notes).toHaveText('New notes');
   });
 }

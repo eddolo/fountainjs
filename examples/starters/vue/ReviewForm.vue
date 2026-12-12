@@ -7,6 +7,7 @@ const schema = { nodes: { doc, paragraph, text }, marks: { strong } };
 const config = { schema, plugins: [createHistoryPlugin()] };
 const options = { ariaLabel: 'Review notes', placeholder: 'Add your findings…' };
 const storageKey = 'fountainjs-vue-review-v1';
+const session = ref(0);
 const title = ref('');
 const notes = shallowRef(null);
 const field = ref(null);
@@ -15,15 +16,19 @@ let baseline = null;
 const warning = ref('');
 const status = ref('');
 
+function parseReview(raw) {
+  const saved = JSON.parse(raw);
+  if (typeof saved.title !== 'string' || saved.notes?.type !== 'doc') throw Error('Invalid review');
+  return { title: saved.title, notes: new Schema(schema).nodeFromJSON(saved.notes).toJSON() };
+}
+
 function loadReview() {
   try {
     const raw = localStorage.getItem(storageKey);
     if (raw === null) return;
-    const saved = JSON.parse(raw);
-    if (typeof saved.title !== 'string' || saved.notes?.type !== 'doc') throw Error('Invalid review');
-    const document = new Schema(schema).nodeFromJSON(saved.notes);
+    const saved = parseReview(raw);
     title.value = saved.title;
-    notes.value = document.toJSON();
+    notes.value = saved.notes;
     baseline = raw;
     status.value = 'Opened your saved review.';
   } catch {
@@ -45,6 +50,26 @@ function saveReview() {
     status.value = 'Review saved in this browser.';
   } catch {
     status.value = 'Could not save in this browser. Your edits are still open.';
+  }
+}
+
+async function openDraft(event) {
+  const input = event.currentTarget;
+  const file = input.files?.[0];
+  if (!file) return;
+  input.value = '';
+  input.disabled = true;
+  try {
+    const draft = parseReview(await file.text());
+    if (!window.confirm('Replace the current form with this draft? Unsaved edits will be lost. Saved browser data will stay unchanged.')) return;
+    title.value = draft.title;
+    notes.value = draft.notes;
+    session.value++;
+    status.value = 'Draft opened. Saved browser data is unchanged.';
+  } catch {
+    status.value = 'Could not open this draft. Choose a JSON file from this starter.';
+  } finally {
+    input.disabled = false;
   }
 }
 
@@ -81,11 +106,12 @@ loadReview();
           <button type="button" :disabled="!state" :aria-pressed="state ? isMarkActive(field.editor, 'strong') : false"
             @mousedown.prevent @click="run(editor => toggleMark(editor, 'strong'))">Bold</button>
         </div>
-        <FountainDocumentField ref="field" v-model="notes" @update:model-value="status = ''" :config="config" :options="options" />
+        <FountainDocumentField :key="session" ref="field" v-model="notes" @update:model-value="status = ''" :config="config" :options="options" />
       </section>
       <button type="submit" :disabled="!!warning">Save review</button>
       <button type="button" @click="downloadDraft">Download draft JSON</button>
     </form>
+    <label>Open draft JSON <input type="file" accept=".json,application/json" @change="openDraft"></label>
     <p v-if="warning" role="alert">{{ warning }}</p>
     <p role="status">{{ status }}</p>
     <details>

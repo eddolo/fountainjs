@@ -32,6 +32,12 @@ read or saved it, the form blocks saving. Choose **Download draft JSON**
 to keep a copy of the current form before reloading. The file contains
 the incident and any included notes. Keep it private.
 
+Choose **Open draft JSON** and select a draft downloaded from this starter.
+The form checks the file before asking whether to replace your working copy.
+Cancel to keep your current edits. Opening starts fresh undo history and
+leaves browser storage untouched. If saving is blocked, reload the latest
+record before opening the draft, then review the changes before saving.
+
 The browser storage check catches changes visible before a save. Two tabs
 can still write simultaneously. For shared editing, enforce version checks
 atomically in the storage service.

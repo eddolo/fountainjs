@@ -19,3 +19,4 @@ button[type='submit'] { border-color: #403299; color: white; background: #403299
 .error { margin: .4rem 0 0; color: #9e2424; }
 summary { cursor: pointer; }
 pre { max-height: 18rem; overflow: auto; padding: .75rem; border: 1px solid #c8d0e1; border-radius: .45rem; background: white; }
+input[type=file] { display: block; max-width: 100%; font: inherit; }

@@ -1,5 +1,5 @@
 <script>
-  import { Schema, createHistoryPlugin, doc, paragraph, text, strong, toggleMark, isMarkActive, canUndo, canRedo, undo, redo } from 'fountainjs-editor';
+  import { EditorState, Schema, createHistoryPlugin, doc, paragraph, text, strong, toggleMark, isMarkActive, canUndo, canRedo, undo, redo } from 'fountainjs-editor';
   import { createFountain, fountainState, fountainEditor } from 'fountainjs-editor/svelte';
 
   const schemaSpec = { nodes: { doc, paragraph, text }, marks: { strong } };
@@ -59,6 +59,31 @@
     }
   }
 
+  async function openDraft(event) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+    input.value = '';
+    input.disabled = true;
+    try {
+      const draft = JSON.parse(await file.text());
+      if (typeof draft.shift !== 'string' || draft.notes?.type !== 'doc') throw Error('Invalid handoff');
+      const current = $editor.state.schema;
+      const next = EditorState.create({ schema: current, doc: current.nodeFromJSON(draft.notes) });
+      if (!window.confirm('Replace the current form with this draft? Unsaved edits will be lost. Saved browser data will stay unchanged.')) return;
+      const transaction = $editor.createTransaction().replaceDocument(next.doc)
+        .setSelection(next.selection).setStoredMarks(next.storedMarks)
+        .setMeta('content$replace', true).setMeta('addToHistory', false).setMeta('history$reset', true);
+      if (!$editor.dispatch(transaction)) throw Error('Rejected draft');
+      shift = draft.shift;
+      status = 'Draft opened. Saved browser data is unchanged.';
+    } catch {
+      status = 'Could not open this draft. Choose a JSON file from this starter.';
+    } finally {
+      input.disabled = false;
+    }
+  }
+
   function downloadDraft() {
     const json = JSON.stringify({ shift, notes: $editor.getJSON() }, null, 2);
     const link = document.createElement('a');
@@ -97,6 +122,7 @@
     <button type="submit" disabled={!notes || !!warning}>Save handoff</button>
     <button type="button" disabled={!notes} onclick={downloadDraft}>Download draft JSON</button>
   </form>
+  <label>Open draft JSON <input type="file" accept=".json,application/json" onchange={openDraft}></label>
   {#if warning}<p role="alert">{warning}</p>{/if}
   <p role="status">{status}</p>
   <details>
