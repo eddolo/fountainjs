@@ -4543,6 +4543,53 @@ test('recovers edited and deleted sections into a new copy while keeping other r
   await expect(button('Crossing')).toHaveCount(0);
 });
 
+test('backs up the draft and repeated version labels as independent projects', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const title = page.getByLabel('Book title', { exact: true });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const library = page.getByRole('region', { name: 'Manuscript library' });
+  const versions = library.locator('details.book-versions');
+  const show = async () => {
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await versions.locator('summary').click();
+  };
+  const saved = () => expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await title.fill('Coastal guide');
+  for (const text of ['First draft', 'Second draft']) {
+    await editor.fill(text);
+    await saved();
+    await show();
+    await versions.getByLabel('Version name').fill('../Review');
+    await versions.getByRole('button', { name: 'Save version' }).click();
+    await expect(versions.getByRole('status')).toContainText('Version saved');
+    await library.getByRole('button', { name: 'Close', exact: true }).click();
+  }
+  await editor.fill('Current draft');
+  await saved();
+  await show();
+  const pending = page.waitForEvent('download');
+  await versions.getByRole('button', { name: 'Back up draft and versions (ZIP)' }).click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toBe('Coastal guide - versions.zip');
+  const files = unzipSync(await readFile(await download.path()));
+  expect(Object.keys(files).sort()).toEqual(['current.fbook', 'index.json', 'version-0001.fbook', 'version-0002.fbook']);
+  expect(JSON.parse(strFromU8(files['index.json']))).toMatchObject({
+    current: 'current.fbook', versions: [
+      { label: '../Review', file: 'version-0001.fbook' },
+      { label: '../Review', file: 'version-0002.fbook' },
+    ],
+  });
+  expect(strFromU8(files['current.fbook'])).toContain('Current draft');
+  expect(strFromU8(files['version-0001.fbook'])).toContain('Second draft');
+  await expect(versions.getByRole('status')).toContainText('Backup download started');
+  await versions.screenshot({ path: info.outputPath('version-backup.png') });
+  await library.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'version-0002.fbook', mimeType: 'application/json', buffer: Buffer.from(files['version-0002.fbook']),
+  });
+  await expect(editor).toHaveText('First draft');
+});
+
 test('saves named manuscript versions and opens independent copies after reload', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const title = page.getByLabel('Book title', { exact: true });
@@ -4671,6 +4718,38 @@ test('recover edits from a stale browser tab as a separate local manuscript', as
   await expect(editor(stale)).toHaveText('The first draft. A separate ending.');
 });
 
+test('declines a partial backup when a listed version disappears', async ({ page }) => {
+  await page.goto('book-studio.html');
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await editor.fill('Keep this text.');
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  const versions = page.locator('details.book-versions');
+  await versions.locator('summary').click();
+  await versions.getByLabel('Version name').fill('Early draft');
+  await versions.getByRole('button', { name: 'Save version' }).click();
+  await expect(versions.getByRole('status')).toContainText('Version saved');
+  // Simulate the version being deleted in another tab after the list loaded.
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const request = indexedDB.open('fountain-book-studio-versions');
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction('versions', 'readwrite');
+      const store = tx.objectStore('versions');
+      const keys = store.getAllKeys();
+      keys.onsuccess = () => store.delete(keys.result[0]);
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onabort = () => reject(tx.error);
+    };
+    request.onerror = () => reject(request.error);
+  }));
+  const downloads: string[] = [];
+  page.on('download', file => downloads.push(file.suggestedFilename()));
+  await versions.getByRole('button', { name: 'Back up draft and versions (ZIP)' }).click();
+  await expect(versions.getByRole('alert')).toContainText('No ZIP was downloaded');
+  await expect(editor).toHaveText('Keep this text.');
+  expect(downloads).toEqual([]);
+});
+
 test('rescues a named version when the latest manuscript is unreadable', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const title = page.getByLabel('Book title', { exact: true });
@@ -4714,7 +4793,15 @@ test('rescues a named version when the latest manuscript is unreadable', async (
   const recovery = library.locator('details').filter({ hasText: 'Recover saved versions' });
   await expect(recovery.locator('summary')).toBeFocused();
   await expect(recovery.getByText('Harbour')).toBeVisible();
-  await expect(recovery.getByRole('button')).toHaveCount(2);
+  await expect(recovery.getByRole('button', { name: 'Delete version' })).toHaveCount(0);
+  await expect(recovery.getByRole('button', { name: 'Download .fbook' })).toBeVisible();
+  const pending = page.waitForEvent('download');
+  await recovery.getByRole('button', { name: 'Back up saved versions (ZIP)' }).click();
+  const archive = unzipSync(await readFile(await (await pending).path()));
+  expect(Object.keys(archive).sort()).toEqual(['index.json', 'version-0001.fbook']);
+  expect(JSON.parse(strFromU8(archive['index.json'])).current).toBeNull();
+  expect(strFromU8(archive['version-0001.fbook'])).toContain('Safe before the storm.');
+  await expect(editor).toHaveText('Keep this draft.');
   await page.screenshot({ path: info.outputPath('rescue.png') });
   await recovery.getByRole('button', { name: 'Open copy' }).click();
   await expect(title).toHaveValue('Island journal');

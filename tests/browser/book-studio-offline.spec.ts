@@ -47,6 +47,17 @@ test('reopen a manuscript and use the publishing adapters for the first time off
   await expect(offline.getByText('Saved locally', { exact: true })).toBeVisible();
   await offline.reload();
   await expect(editor).toContainText('Edited at sea.');
+  // The archive writer must be available on first use without a connection.
+  await offline.getByRole('button', { name: 'Library', exact: true }).click();
+  const library = offline.getByRole('region', { name: 'Manuscript library' });
+  await library.getByText('Saved versions of this manuscript').click();
+  await library.getByLabel('Version name').fill('Offshore notes');
+  await library.getByRole('button', { name: 'Save version' }).click();
+  const backup = offline.waitForEvent('download');
+  await library.getByRole('button', { name: 'Back up draft and versions (ZIP)' }).click();
+  const snapshots = unzipSync(await readFile(await (await backup).path()));
+  expect(strFromU8(snapshots['version-0001.fbook'])).toContain('Edited at sea.');
+  await library.getByRole('button', { name: 'Close', exact: true }).click();
   await offline
     .getByLabel('Word chapter file')
     .setInputFiles('tests/fixtures/native-docx/cooling-report.docx');

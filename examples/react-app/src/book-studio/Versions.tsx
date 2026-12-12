@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { VersionComparison } from './VersionComparison';
-import { downloadProject, readBook, type Book } from './project';
+import { downloadFile, downloadProject, filename, readBook, type Book } from './project';
 
 // A separate on-demand store keeps full manuscripts out of autosave and
 // Library scans. Listing uses only keys, even for image-heavy projects.
@@ -74,6 +74,22 @@ export function Versions({ book, recovery, open }: VersionSource & { open: (copy
     setLabel('');
     setMessage('Version saved on this device.');
   };
+  const backup = async () => {
+    const { versionArchive } = await import('./version-archive');
+    try {
+      const archive = await versionArchive(book, items, async key => {
+        if (!panel.current?.isConnected || !panel.current.open) throw Error('Backup cancelled.');
+        const saved = readBook(await versions('readonly', store => store.get(key)));
+        if (saved.id !== id) throw Error('Mismatched manuscript.');
+        return saved;
+      });
+      if (!panel.current?.isConnected || !panel.current.open) return;
+      downloadFile(archive, filename(book ?? recovery) + ' - versions.zip');
+      setMessage('Backup download started. Extract the ZIP and open any .fbook file separately.');
+    } catch {
+      setError('Could not back up every version. No ZIP was downloaded. Reopen the list and try again or download individual project files.');
+    }
+  };
   const inspect = async (key: VersionKey, action: 'compare' | 'download' | 'open') => {
     const saved = readBook(await versions('readonly', store => store.get(key)));
     if (saved.id !== id) throw Error('Mismatched manuscript.');
@@ -105,6 +121,11 @@ export function Versions({ book, recovery, open }: VersionSource & { open: (copy
         readOnly={pending} onChange={event => setLabel(event.target.value)} /></label>
       <button className="primary" disabled={pending || !label.trim()}>Save version</button>
     </form>}
+    {!!items.length && <p>
+      <button disabled={pending} onClick={() => void run(backup)}>
+        {book ? 'Back up draft and versions (ZIP)' : 'Back up saved versions (ZIP)'}
+      </button>
+    </p>}
     {!pending && !items.length && !error && !message && <p role="status">{recovery
       ? 'No saved versions found for this manuscript. You can open a .fbook backup if you have one.'
       : 'No versions saved yet.'}</p>}
