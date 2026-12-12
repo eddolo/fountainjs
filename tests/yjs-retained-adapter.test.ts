@@ -10,6 +10,7 @@ import { createRetainedYjsCollaborationExtension, RetainedYjsCollaborationAdapte
 import { captureRetainedCheckpoint, restoreRetainedCheckpoint } from '../src/yjs/retained-checkpoint';
 import { defineStructuredAttribute, setStructuredAttribute } from '../src/structured-attributes';
 import { retainedNameKey } from '../src/yjs/retained-nodes';
+import { RetainedDocumentStore } from '../src/yjs/retained-document';
 import { createStableNodeIdsExtension, inspectStableNodeIds } from '../src/node-ids';
 import { createTrailingEditableBlockExtension } from '../src';
 
@@ -653,6 +654,34 @@ it('uses no browser globals for the connected adapter and removes awareness subs
   expect(typeof globalThis.document).toBe('undefined'); expect(typeof globalThis.window).toBe('undefined'); expect(pair.listeners.size).toBe(2);
   pair.left.destroy(); pair.right.destroy(); expect(pair.listeners.size).toBe(0);
   pair.leftDoc.destroy(); pair.rightDoc.destroy();
+});
+
+it('reads a complete structured join once and picks up observer edits during missing field repair', () => {
+  const definition = defineStructuredAttribute({ nodeType: 'structured_panel', attribute: 'config', root: 'object' });
+  const panel = defineExtension({ name: 'test-panel', nodes: { structured_panel: { group: 'block', atom: true } } });
+  const pair = peers({ type: 'doc', content: [{ type: 'structured_panel', attrs: { nodeId: 'panel-1', config: { columns: 2 } } }] },
+    [CoreExtension, panel], { structuredAttributes: { definitions: [definition] } });
+  const doc = new Y.Doc();
+  const read = vi.spyOn(RetainedDocumentStore.prototype, 'read');
+  try {
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(pair.leftDoc));
+    const map = doc.getMap('fountain:structured-attributes');
+    expect(map.size).toBe(1);
+    const first = pair.create(doc, 'first');
+    expect(read).toHaveBeenCalledTimes(1);
+    first.destroy();
+    map.clear();
+    map.observe(() => doc.getMap('fountain-nodes:root').set('attr:' + retainedNameKey('observer'), 'true'));
+    const second = pair.create(doc, 'second');
+    try {
+      expect(map.size).toBe(1);
+      expect(second.state.doc.attrs.observer).toBe(true);
+      expect(setStructuredAttribute(second, [0], definition, ['columns'], 3)).toBe(true);
+      expect(undoCollaboration(second)).toBe(true);
+      expect(second.state.doc.child(0).attrs.config).toEqual({ columns: 2 });
+      expect(second.state.doc.attrs.observer).toBe(true);
+    } finally { second.destroy(); }
+  } finally { read.mockRestore(); doc.destroy(); pair.destroy(); }
 });
 
 it('merges separate nested structured attributes and undoes only the author field', () => {

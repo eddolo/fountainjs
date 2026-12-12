@@ -158,9 +158,19 @@ export class RetainedYjsCollaborationAdapter implements CollaborationAdapter {
     if (this.pendingHistory.after) event.stackItem.meta.set(AFTER, this.pendingHistory.after);
   };
 
-  private canonical(transaction?: Y.Transaction, readOnly = false): Node {
-    const store = this.store!, base = transaction ? store.readAfterRemote(transaction) : store.read();
+  private canonical(transaction?: Y.Transaction, readOnly = false, joining?: CollaborationAdapterContext): Node {
+    const store = this.store!;
+    let base = transaction ? store.readAfterRemote(transaction) : store.read();
     if (!this.structured) return base;
+    if (joining && this.context === joining && this.structured.needsInitialization(base)) {
+      // Only incomplete maps need a write. Both transaction hooks and observers
+      // can edit the tree, so read inside the repair and again after it settles.
+      this.options.document.transact(() => {
+        if (this.context === joining) this.structured!.initialize(store.readProjection());
+      }, this.origin);
+      if (this.context !== joining) return base;
+      base = store.read();
+    }
     const value = this.structured.project(base);
     if (!readOnly && !base.eq(value)) {
       const transaction = EditorState.create({ schema: store.schema, doc: base }).createTransaction();
@@ -311,11 +321,13 @@ export class RetainedYjsCollaborationAdapter implements CollaborationAdapter {
           const roomId = `r-${this.roomSeed}`;
           gate.setAttribute('format', FORMAT); gate.setAttribute('room', roomId);
           this.fragment.insert(0, [gate]); this.roomId = roomId;
-        } else this.structured?.initialize(this.store.read());
+        }
       }, this.origin);
       // Host observers can cancel or restart the join during setup.
       if (this.context !== context) return;
-      const value = this.canonical(), selection = restoreSelection(this.store!, value, this.localSelection);
+      const value = this.canonical(undefined, false, fresh ? undefined : context);
+      if (this.context !== context) return;
+      const selection = restoreSelection(this.store!, value, this.localSelection);
       if (this.context !== context) return;
       this.checkDraft(context, value);
       this.joinBaseline = undefined;

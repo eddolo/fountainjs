@@ -292,6 +292,18 @@ export class YjsStructuredAttributeStore {
     this.synchronizeEntries(this.entries(document), true);
   }
 
+  /** Cheap presence check only. project() still validates every identity and value. */
+  needsInitialization(node: Node): boolean {
+    const definitions = this.byNodeType.get(node.type.name);
+    if (definitions) {
+      const id = node.attrs[this.identityAttribute];
+      if (typeof id !== 'string' || definitions.some(field =>
+        this.map.get(structuredKey(node.type.name, id, field.attribute)) === undefined)) return true;
+    }
+    for (const child of node.content) if (this.needsInitialization(child)) return true;
+    return false;
+  }
+
   validate(document: Node): void {
     this.entries(document);
   }
