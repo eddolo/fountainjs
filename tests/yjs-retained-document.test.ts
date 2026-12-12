@@ -95,6 +95,33 @@ it('invalidates portable text summaries when a mark name exceeds the wire key li
   validateRetainedDocument(document, schema);
 });
 
+it('counts private format fields on unmarked text with custom attributes', () => {
+  const schema = boundsSchema();
+  const build = (count: number) => {
+    const attrs = Object.fromEntries(Array.from({ length: count }, (_, i) => ['key' + i, i]));
+    return schema.node('doc', {}, [schema.node('paragraph', {}, [schema.nodes.text.create(attrs, [], 'Alpha')])]);
+  };
+  validateRetainedDocument(build(998), schema);
+  expect(() => validateRetainedDocument(build(999), schema)).toThrow('Too many retained text attributes');
+});
+
+it('rechecks empty mark arrays when the host replaces their JSON serialization', () => {
+  const schema = boundsSchema(), document = schema.node('doc', {}, [schema.node('paragraph', {}, [schema.text('Alpha')])]);
+  validateRetainedDocument(document, schema);
+  const original = Object.getOwnPropertyDescriptor(Array.prototype, 'toJSON');
+  let error: unknown;
+  try {
+    Object.defineProperty(Array.prototype, 'toJSON', { configurable: true, value() { return 'x'.repeat(1_000_001); } });
+    validateRetainedDocument(document, schema);
+  } catch (cause) { error = cause; }
+  finally {
+    if (original) Object.defineProperty(Array.prototype, 'toJSON', original);
+    else Reflect.deleteProperty(Array.prototype, 'toJSON');
+  }
+  expect(error).toBeInstanceOf(RangeError);
+  expect((error as Error).message).toContain('Retained node value is too large');
+});
+
 it('keeps live host-array serialization outside the portable summary cache', () => {
   let oversized = false;
   class HostArray extends Array<number> { toJSON() { return oversized ? 'x'.repeat(1_000_001) : [1, 2]; } }

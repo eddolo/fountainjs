@@ -198,11 +198,16 @@ export function validateRetainedDocument(document: Node, schema: Schema): void {
       return cached;
     }
     if (++nodes > 100_000 || depth > 100 || (characters += node.text?.length ?? 0) > 10_000_000) throw new RangeError('Retained document is too large.');
-    validateRetainedMetadata(node.attrs); validateRetainedMetadata(serializeMarks(node));
-    if (node.type.name.length > 200 || Object.keys(node.attrs).length > 1_000 || Object.keys(node.attrs).some(name => name.length > 200)) throw new RangeError('Retained node metadata exceeds the candidate storage bounds.');
+    validateRetainedMetadata(node.attrs);
+    const unmarked = !node.marks.length && standardSerialization();
+    if (!unmarked) validateRetainedMetadata(serializeMarks(node));
+    const keys = Object.keys(node.attrs);
+    if (node.type.name.length > 200 || keys.length > 1_000 || keys.some(name => name.length > 200)) throw new RangeError('Retained node metadata exceeds the candidate storage bounds.');
     assertRetainedWireString(node.type.name);
     if (typeof node.text === 'string') assertRetainedWireString(node.text);
-    if (node.isText) validateRetainedTextFormat(format(node, 'x'.repeat(200)));
+    // Plain text produces just a bounded leaf ID and the empty mark order.
+    // Host serializers, marks and attributes still require the full encoding.
+    if (node.isText && (!unmarked || keys.length)) validateRetainedTextFormat(format(node, 'x'.repeat(200)));
     let count = 1, text = node.text?.length ?? 0, height = 0;
     let cacheable = reusable && standardSerialization() && names.get(node.type) === node.type.name && Object.getPrototypeOf(node) === Node.prototype && Object.isFrozen(node)
       && (node.text === undefined || typeof node.text === 'string')
@@ -333,7 +338,7 @@ export class RetainedDocumentStore {
     if (raw === undefined) return undefined;
     if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).length !== 4) throw new Error('Invalid retained split placement.');
     const value = raw as SplitPlacement;
-    if (![value.root, value.rootToken, value.token, value.partition].every(entry => typeof entry === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/.test(entry))) throw new Error('Invalid retained split identity.');
+    if (![value.root, value.rootToken, value.token, value.partition].every(entry => typeof entry === 'string' && leafIdentity.test(entry))) throw new Error('Invalid retained split identity.');
     return value.token === this.nodes.placementIdentity(id) && value.rootToken === this.nodes.placementIdentity(value.root) ? value : undefined;
   }
 
