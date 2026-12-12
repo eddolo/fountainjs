@@ -65,6 +65,35 @@ it.each([false, true])('moves nested NCX entries and keeps playback order in syn
   if (!modern) expect(reopened.contents?.entries[1].children[0].label).toBe('Readings & trend');
 });
 
+it('keeps unlisted copyright and non-linear pages in place when the listed chapters move', async () => {
+  const { mimetype, ...files } = unzipSync(makeEPUB());
+  const copyright = 'OEBPS/Text/copyright.xhtml';
+  const supplement = 'OEBPS/Text/supplement.xhtml';
+  for (const [path, title] of [[copyright, 'Copyright'], [supplement, 'Supplement']]) {
+    files[path] = strToU8('<html xmlns="http://www.w3.org/1999/xhtml"><head><title>' + title +
+      '</title></head><body><p>' + title + '</p></body></html>');
+  }
+  const auxiliary = '<itemref linear="no" idref="supplement"/>';
+  const opf = strFromU8(files[packagePath]!).replace('</manifest>',
+    '<item id="copyright" href="Text/copyright.xhtml" media-type="application/xhtml+xml"/>' +
+    '<item id="supplement" href="Text/supplement.xhtml" media-type="application/xhtml+xml"/></manifest>')
+    .replace('<spine>', '<spine><itemref idref="copyright"/>')
+    .replace('<itemref idref="method"/>', auxiliary + '<itemref idref="method"/>');
+  files[packagePath] = strToU8(opf);
+  const book = await project(zipSync({ mimetype: [mimetype!, { level: 0 }], ...files }));
+  expect(book.sections.map(section => section.title)).toEqual(['Copyright', 'Observations', 'Method']);
+  book.sections.splice(1, 2, book.sections[2], book.sections[1]);
+  const bytes = await exportOriginalLayoutEPUB(book);
+  const output = unzipSync(bytes);
+  expect(strFromU8(output[packagePath]!)).toContain('<itemref idref="copyright"/><itemref idref="method"/>' +
+    auxiliary + '<itemref idref="observations"/>');
+  expect(output[copyright]).toEqual(files[copyright]);
+  expect(output[supplement]).toEqual(files[supplement]);
+  const reopened = await project(bytes);
+  expect(reopened.sections.map(section => section.title)).toEqual(['Copyright', 'Method', 'Observations']);
+  expect(reopened.contents?.entries.map(entry => entry.label)).toEqual(['Sampling method', 'Observations']);
+});
+
 it('moves an XHTML contents subtree intact when its subheadings belong to the same file', async () => {
   const group = '<li><a href="Text/observations.xhtml">Observations</a>' +
     '<ol><li><a href="Text/observations.xhtml#detail">Detail</a></li></ol></li>';

@@ -168,7 +168,8 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
   }
   inReadingOrder(book).forEach((item, index) => { item.importedSectionIndex = index; });
   if (retainOriginal) book.originalEPUB = await retainOriginalEPUB(file);
-  return { notes: [...notes], inferredCover: !!original && !result.coverImage, packagePath: result.packagePath, chapters: result.chapters,
+  return { notes: [...notes], inferredCover: !!original && !result.coverImage, generatedContents: !!front,
+    packagePath: result.packagePath, chapters: result.chapters,
     sectionPaths: inReadingOrder(book).map(item => readingFiles.get(item.id)!) };
 }
 

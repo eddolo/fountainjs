@@ -33,7 +33,9 @@ Place the cursor in a paragraph or heading, or select several, then choose **Par
 
 To reorder the book, drag a chapter in the outline and drop it above or below another chapter. The line shows where it will land. You can also use **Section settings → Move up** or **Move down**. For groups of three or more, enter the final position, check the destination title and press **Enter** or **Move**. Moving a section shifts the intervening sections and keeps the current editor open. Front matter moves within its own group. The title page stays first. Use **Export EPUB** to publish a new reading order.
 
-**Export EPUB with original layout** can reorder imported EPUB 2 and EPUB 3 books when each chapter has its own reading file and top-level contents entry. Subheadings move with the chapter if they link into that same file. Studio updates the reading order, the EPUB 3 contents and any legacy NCX navigation, including playback numbers. It reopens the result to check the order and link destinations. Moving a chapter alone leaves its XHTML unchanged.
+**Export EPUB with original layout** can reorder imported EPUB 2 and EPUB 3 books when each chapter has its own reading file and listed chapters have separate top-level contents entries. Pages omitted from the contents stay unlisted. Supplemental pages marked as non-linear keep their positions. Subheadings move with the chapter if they link into that same file. Studio updates the reading order, the EPUB 3 contents and any legacy NCX navigation, including playback numbers. It reopens the result to check the order and link destinations. Moving a chapter alone leaves its XHTML unchanged.
+
+When you reopen an EPUB published by Studio, you can move a different chapter to the beginning without moving the generated title and contents pages. Studio updates the **Start of text** link to the new first chapter, after any front matter.
 
 Use **Export EPUB** to rebuild books with shared reading files, groups spanning multiple chapters, separate NCX page or navigation lists, or uncertain matches in an older project.
 

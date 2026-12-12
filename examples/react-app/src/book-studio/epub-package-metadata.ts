@@ -372,12 +372,12 @@ function renumberNCX(xml: string) {
 }
 
 /** Move entire publisher elements, keeping their attributes and inner markup. */
-export function reorderEPUBChapters(archive: Record<string, Uint8Array>, packagePath: string, paths: readonly string[]) {
+export function reorderEPUBChapters(archive: Record<string, Uint8Array>, packagePath: string, paths: readonly string[], studioStart?: string) {
   const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
   const encoder = new TextEncoder();
   const source = decoder.decode(archive[packagePath]);
   const { version, items, spine } = metadataSpans(source, true);
-  const unsupported = () => Error('Use Export EPUB to reorder this book. Original layout requires a separate file and contents group for each chapter.');
+  const unsupported = () => Error('Use Export EPUB to reorder this book. Original layout requires separate chapter files and contents groups that stay within each file.');
   const nav = items.filter(({ tag }) => tag.attributes.properties?.value.split(/\s+/u).includes('nav'));
   const legacy = items.filter(({ tag }) => tag.attributes['media-type']?.value === 'application/x-dtbncx+xml');
   if (version.startsWith('3.') ? nav.length !== 1 || legacy.length > 1
@@ -386,12 +386,15 @@ export function reorderEPUBChapters(archive: Record<string, Uint8Array>, package
     epubPreviewAddress(packagePath, tag.attributes.href?.value ?? '')?.path]));
 
   type Slot = { start: number; end: number; path?: string };
-  function move(xml: string, slots: Slot[]) {
+  function move(xml: string, slots: Slot[], navigation = false) {
     const parts = new Map(slots.map(slot => [slot.path, xml.slice(slot.start, slot.end)]));
-    if (slots.length !== paths.length || parts.size !== paths.length) throw unsupported();
+    // A publisher can omit the cover, copyright or other pages from the TOC.
+    // Preserve that choice independently for the NCX and XHTML indexes.
+    const order = navigation ? paths.filter(path => parts.has(path)) : paths;
+    if (!slots.length || slots.length !== order.length || parts.size !== order.length) throw unsupported();
     let cursor = 0;
     const output = slots.map(({ start, end }, index) => {
-      const replacement = parts.get(paths[index]);
+      const replacement = parts.get(order[index]);
       if (!replacement || start < cursor) throw unsupported();
       const part = xml.slice(cursor, start) + replacement;
       cursor = end;
@@ -403,6 +406,7 @@ export function reorderEPUBChapters(archive: Record<string, Uint8Array>, package
   // Move a whole subtree only when every link stays inside the same chapter.
   // Both navigation formats must agree, even if the reader prefers just one.
   const seen = new Set([packagePath, ...paths]);
+  if (studioStart) seen.delete('EPUB/nav.xhtml');
   for (const item of [...nav, ...legacy]) {
     const file = resources.get(item.tag.attributes.id?.value);
     if (!file || !Object.hasOwn(archive, file) || seen.has(file)) throw unsupported();
@@ -454,9 +458,29 @@ export function reorderEPUBChapters(archive: Record<string, Uint8Array>, package
       depth--;
     });
     parser.write(xml).close();
-    const moved = move(xml, slots);
+    const moved = move(xml, slots, true);
     archive[file] = encoder.encode(ncx ? renumberNCX(moved) : moved);
   }
-  archive[packagePath] = encoder.encode(move(source, spine.map(({ start, end, tag }) =>
+  if (studioStart) {
+    // generatedFrontMatter already verified the exact Studio landmarks.
+    // Patch only the href, preserving the publisher's other markup verbatim.
+    const file = 'EPUB/nav.xhtml';
+    const xml = decoder.decode(archive[file]);
+    const parser = new SaxesParser({ xmlns: true });
+    let from = 0, to = 0;
+    parser.on('attribute', attr => {
+      if (attr.name !== 'href') return;
+      to = parser.position - 1;
+      from = xml.lastIndexOf(xml[to], to - 1) + 1;
+    });
+    parser.on('opentag', tag => {
+      if (tag.local !== 'a' || !tag.attributes.href || !Object.values(tag.attributes).some(attr =>
+        attr.uri === 'http://www.idpf.org/2007/ops' && attr.local === 'type' && attr.value === 'bodymatter')) return;
+      if (!/^EPUB\/chapter-\d+\.xhtml$/u.test(studioStart)) throw unsupported();
+      archive[file] = encoder.encode(xml.slice(0, from) + studioStart.slice('EPUB/'.length) + xml.slice(to));
+    });
+    parser.write(xml).close();
+  }
+  archive[packagePath] = encoder.encode(move(source, spine.filter(({ tag }) => tag.attributes.linear?.value !== 'no').map(({ start, end, tag }) =>
     ({ start, end, path: resources.get(tag.attributes.idref?.value) }))));
 }

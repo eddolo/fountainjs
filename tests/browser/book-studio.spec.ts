@@ -1964,6 +1964,33 @@ test('moves chapters by position and drag while retaining the active editor and 
     const file = 'EPUB/chapter-' + (index + 2) + '.xhtml';
     expect(strFromU8(files[file])).toContain(name + ' notes.');
   }
+  await chooseEPUB(page, 'journey.epub', await readFile(await (await download).path()));
+  await expect(page.getByRole('button', { name: 'Export EPUB with original layout', exact: true })).toBeVisible();
+  await chapter('River').click();
+  await page.getByRole('button', { name: 'Move up', exact: true }).click();
+  const finalOrder = ['Preface', 'River', 'Island', 'Mountain', 'Forest', 'Coast'];
+  await expect(titles).toHaveText(finalOrder);
+  const original = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const path = info.outputPath('journey-reordered.epub');
+  await (await original).saveAs(path);
+  const edition = await readFile(path);
+  const archive = unzipSync(edition);
+  for (const [file, data] of Object.entries(files)) {
+    if (file !== 'EPUB/package.opf' && file !== 'EPUB/nav.xhtml') expect(archive[file]).toEqual(data);
+  }
+  const nav = strFromU8(archive['EPUB/nav.xhtml']!);
+  expect(nav).toContain('href="chapter-4.xhtml">Start of text</a>');
+  await chooseEPUB(page, 'journey-reordered.epub', edition);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Journey', exact: true })).toHaveCount(3);
+  await expect(titles).toHaveText(finalOrder);
+  await chapter('River').click();
+  await expect(editor.getByRole('heading', { name: 'River', exact: true })).toBeVisible();
+  await expect(editor.locator('p')).toHaveText(['River notes.']);
+  await expect(position).toHaveAttribute('placeholder', '1');
+  await page.screenshot({ path: info.outputPath('reordered-studio.png') });
 });
 
 test('moves a publisher chapter and reopens the original layout with working contents', async ({ page }, info) => {

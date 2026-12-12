@@ -1985,8 +1985,8 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   const read = async (bytes: Uint8Array<ArrayBuffer>, sourceLinks?: readonly ExternalLink[]) => {
     const copy = newBook();
     copy.title = original.name.replace(/\.epub$/i, '');
-    const { chapters, packagePath, sectionPaths, inferredCover } = await readEPUB(new File([bytes], original.name, { type: mime }), copy, false);
-    return { state: snapshot(copy, sourceLinks), chapters, packagePath, sectionPaths, inferredCover,
+    const { chapters, packagePath, sectionPaths, inferredCover, generatedContents } = await readEPUB(new File([bytes], original.name, { type: mime }), copy, false);
+    return { state: snapshot(copy, sourceLinks), chapters, packagePath, sectionPaths, inferredCover, generatedContents,
       openings: inReadingOrder(copy).map(openingBookmarks) };
   };
   const bytes = originalEPUBBytes(original);
@@ -2013,11 +2013,17 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     return index;
   });
   const moved = order.some((position, index) => position !== index);
-  const paths = moved ? order.map(index => index === undefined ? '' : source.sectionPaths[index]) : readingOrder;
-  if (moved && (paths.length !== source.sectionPaths.length || paths.some(path => !path)
-    || new Set(paths).size !== paths.length || !book.contents)) {
+  const sectionFiles = order.map(index => index === undefined ? '' : source.sectionPaths[index]);
+  const editable = new Set(source.sectionPaths);
+  const { generatedContents } = source;
+  if (moved && (sectionFiles.length !== source.sectionPaths.length || sectionFiles.some(path => !path)
+    || new Set(sectionFiles).size !== sectionFiles.length || (!book.contents && !generatedContents))) {
     throw Error('Use Export EPUB to reorder shared files or change the chapter list.');
   }
+  // Studio-generated title and contents pages can be absent from the outline.
+  // Keep their spine slots fixed while permuting the editable files around them.
+  let nextFile = 0;
+  const paths = moved ? readingOrder.map(path => editable.has(path) ? sectionFiles[nextFile++] : path) : readingOrder;
   const originalOrder = current.sections.slice();
   if (moved) order.forEach((position, index) => { originalOrder[position!] = current.sections[index]; });
   if (!moved && same(source.state, current)) return { bytes, chapters: readingOrder, packagePath };
@@ -2144,7 +2150,8 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   }
   if (moved) {
     const { reorderEPUBChapters } = await import('./epub-package-metadata');
-    reorderEPUBChapters(archive, packagePath, paths);
+    reorderEPUBChapters(archive, packagePath, paths, generatedContents
+      ? sectionFiles[sections.findIndex(section => section.kind === 'chapter')] : undefined);
   }
   const { mimetype, ...entries } = archive;
   const rebuilt = Uint8Array.from(zipSync({ mimetype: [mimetype, { level: 0 }], ...entries }, { level: 6 }));
