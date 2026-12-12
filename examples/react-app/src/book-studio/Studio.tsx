@@ -808,6 +808,10 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     select(id);
     if (openWriter) setMode('write');
   };
+  const editPrintedText = (section: string, boundary: number) => {
+    go(section, true);
+    setJump({ section, boundary });
+  };
   const openOtherFootnote = (id: string, referenceIndex: number) => {
     const destinations = current.current.sections.filter(section => section.id !== active.id && chapterFootnotes(section).definitions.has(id));
     if (destinations.length !== 1) return false;
@@ -1356,14 +1360,14 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               </article>
               {showPages && <aside className="writing-pages" aria-label="Live page preview">
                 <Suspense fallback={<p className="preview-note" role="status">Opening page layout…</p>}>
-                  <BookPageLayout live book={book} activeSection={active.id} changePaper={changePaper} changeNumbering={changeNumbering}
+                  <BookPageLayout live editText={editPrintedText} book={book} activeSection={active.id} changePaper={changePaper} changeNumbering={changeNumbering}
                     changePrintScope={changePrintScope} />
                 </Suspense>
               </aside>}
             </div>
           ) : mode === 'pages' ? (
             <Suspense fallback={<p className="preview-note" role="status">Opening page layout…</p>}>
-              <BookPageLayout book={book} activeSection={active.id} changePaper={changePaper} changeNumbering={changeNumbering}
+              <BookPageLayout editText={editPrintedText} book={book} activeSection={active.id} changePaper={changePaper} changeNumbering={changeNumbering}
                 changePrintScope={changePrintScope} />
             </Suspense>
           ) : mode === 'epub' ? (

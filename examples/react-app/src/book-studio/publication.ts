@@ -21,21 +21,27 @@ function separateCover(book: Book, titlePage = originalTitlePage(book)) {
     && node.attrs?.src === book.coverImage) || node.content?.some(matches) === true;
   return book.coverImage && (!titlePage || !matches(titlePage.body)) ? book.coverImage : undefined;
 }
-function parts(book: Book): Array<Pick<BookSection, 'title' | 'language' | 'direction' | 'contentsLabel' | 'omitFromContents'> & { id?: string; content: readonly NodeJSON[] }> {
+function parts(book: Book, positions?: Map<NodeJSON, number>): Array<Pick<BookSection, 'title' | 'language' | 'direction' | 'contentsLabel' | 'omitFromContents'> & { id?: string; content: readonly NodeJSON[] }> {
   const originalTitle = originalTitlePage(book);
   return [
     ...(!originalTitle ? [{ title: 'Title page', content: [textBlock('heading', book.title), textBlock('paragraph', book.author)] }] : []),
-    ...distinctPublicationFootnotes(inReadingOrder(book)).map((s) => ({
-      id: s.id,
-      title: s.titlePage ? 'Title page' : s.title,
-      contentsLabel: s.contentsLabel,
-      omitFromContents: s.omitFromContents,
-      language: s.language,
-      direction: s.direction,
-      content: s.titlePage || s.omitTitle || usesBodyHeading(s)
-        ? s.body.content!
-        : [textBlock('heading', s.title), ...(s.body.content ?? [])],
-    })),
+    ...distinctPublicationFootnotes(inReadingOrder(book)).map(s => {
+      const body = s.body.content ?? [];
+      if (positions) body.forEach((node, index) => {
+        if ((node.type === 'paragraph' || node.type === 'heading') && node.content?.some(child => child.type === 'text')) {
+          positions.set(node, index);
+        }
+      });
+      return {
+        id: s.id,
+        title: s.titlePage ? 'Title page' : s.title,
+        contentsLabel: s.contentsLabel,
+        omitFromContents: s.omitFromContents,
+        language: s.language,
+        direction: s.direction,
+        content: s.titlePage || s.omitTitle || usesBodyHeading(s) ? body : [textBlock('heading', s.title), ...body],
+      };
+    }),
   ];
 }
 
@@ -48,7 +54,7 @@ function anchorFirstParagraph(node: NodeJSON | undefined, anchor: NodeJSON): Nod
   if (anchored) return { ...node, content: [anchored, ...rest] };
 }
 
-function wordContents(book: Book, chapters: ReturnType<typeof parts>, authored: ReturnType<typeof bookContents>) {
+function wordContents(book: Book, chapters: ReturnType<typeof parts>, authored: ReturnType<typeof bookContents>, positions?: Map<NodeJSON, number>) {
   const used = new Set<string>();
   const visit = (node: NodeJSON) => {
     if (node.type === 'html_anchor') used.add(String(node.attrs?.id || node.attrs?.name || ''));
@@ -64,6 +70,9 @@ function wordContents(book: Book, chapters: ReturnType<typeof parts>, authored: 
     const position = start < 0 ? chapter.content.length : start;
     const anchor: NodeJSON = { type: 'html_anchor', attrs: { id } };
     const anchored = anchorFirstParagraph(chapter.content[position], anchor);
+    const original = chapter.content[position];
+    const index = original && positions?.get(original);
+    if (anchored && index !== undefined) positions?.set(anchored, index);
     chapter.content = [
       ...chapter.content.slice(0, position),
       anchored ?? { type: 'paragraph', content: [anchor] },
@@ -92,13 +101,13 @@ function wordContents(book: Book, chapters: ReturnType<typeof parts>, authored: 
   return { title: 'Contents', content: [textBlock('heading', authored?.title ?? 'Contents'), ...entries] };
 }
 
-function pagedParts(book: Book, outline = parts(book), authored = bookContents(book)) {
+function pagedParts(book: Book, outline = parts(book), authored = bookContents(book), positions?: Map<NodeJSON, number>) {
   const templates = publicationTemplates(outline.flatMap(part => part.content.filter(isRunningTemplate)), book.pageNumbering);
   const footnotes = outline.flatMap(part => part.content.filter(isFootnoteDefinition));
   const [title, ...chapters] = outline.map(part => ({
     ...part, content: part.content.filter(node => !isRunningTemplate(node) && !isFootnoteDefinition(node)),
   }));
-  const contents = wordContents(book, chapters, authored);
+  const contents = wordContents(book, chapters, authored, positions);
   const image = book.printScope === 'interior' ? undefined : separateCover(book);
   const cover = image ? {
     title: 'Cover', content: [{ type: 'image_super', attrs: { src: image, alt: book.title + ' cover' } }],
@@ -113,8 +122,10 @@ function needsPageBreak(previous: NodeJSON | undefined, next: NodeJSON | undefin
 }
 
 export function bookPrintFlow(book: Book) {
-  const { title, cover, contents, sections, stories } = pagedParts(book);
-  const flow: { node: NodeJSON; kind?: 'cover' | 'title' | 'contents'; section?: string; lang?: string; dir?: BookSection['direction'] }[] = [];
+  // Record manuscript positions before filtering detached stories and inserting bookmarks.
+  const positions = new Map<NodeJSON, number>();
+  const { title, cover, contents, sections, stories } = pagedParts(book, parts(book, positions), bookContents(book), positions);
+  const flow: { node: NodeJSON; edit?: { section: string; boundary: number }; kind?: 'cover' | 'title' | 'contents'; section?: string; lang?: string; dir?: BookSection['direction'] }[] = [];
   for (const section of sections) {
     const first = section.content[0];
     if (needsPageBreak(flow.at(-1)?.node, first)) {
@@ -123,6 +134,7 @@ export function bookPrintFlow(book: Book) {
     const firstContent = section.content.find(node => node.type !== 'page_break');
     for (const node of section.content) flow.push({
       node, kind: section === title ? 'title' : section === cover ? 'cover' : section === contents ? 'contents' : undefined,
+      edit: section.id && positions.has(node) ? { section: section.id, boundary: positions.get(node)! } : undefined,
       section: node === firstContent ? section.id : undefined, lang: section.language, dir: section.direction,
     });
   }

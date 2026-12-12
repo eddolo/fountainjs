@@ -2537,6 +2537,48 @@ test('imports publisher spacing and indents as editable values matching the sour
   await dialog.screenshot({ path: info.outputPath('publisher-margins.png') });
 });
 
+test('edits the chosen repeated paragraph from printed and live pages', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('book-studio.html');
+  const paragraph = { type: 'paragraph', content: [{ type: 'text', text: 'The tide turns.' }] };
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'tides', title: 'Tide diary', author: 'Field team',
+    language: 'en', description: '', printSize: 'a5',
+    sections: [
+      { id: 'day', kind: 'chapter', title: 'Day', body: { type: 'doc', content: [paragraph] } },
+      { id: 'night', kind: 'chapter', title: 'Night', omitTitle: true,
+        body: { type: 'doc', content: [paragraph, { type: 'page_break' }, paragraph, paragraph] } },
+    ],
+  };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'tides.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const last = frame.locator('[data-fountain-page="5"] p').filter({ hasText: 'The tide turns.' });
+  await expect(last).toHaveCount(2);
+  await last.last().scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('edit-print.png') });
+  await last.last().dblclick({ position: { x: 25, y: 10 } });
+  const edit = page.getByRole('button', { name: 'Edit paragraph' });
+  await edit.click();
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(writer).toBeFocused();
+  await page.keyboard.insertText('Late. ');
+  const lines = writer.locator('p').filter({ hasText: 'The tide turns.' });
+  await expect(lines).toHaveText(['The tide turns.', 'The tide turns.', 'Late. The tide turns.']);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(lines.last()).toHaveText('The tide turns.');
+  await page.getByRole('button', { name: 'Show pages', exact: true }).click();
+  await frame.locator('[data-fountain-page="4"]').scrollIntoViewIfNeeded();
+  await expect(edit).toBeEnabled();
+  await edit.press('Enter');
+  await expect(writer).toBeFocused();
+  await page.keyboard.insertText('Early. ');
+  await expect(lines).toHaveText(['Early. The tide turns.', 'The tide turns.', 'The tide turns.']);
+});
+
 test('targets the visible bookmark in an EPUB paragraph split across sheets', async ({ page }) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'readings.epub', makeEPUB({

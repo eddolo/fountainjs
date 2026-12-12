@@ -196,7 +196,8 @@ function pageGeometryWithRunningText(rendered: HTMLElement, setup: ReturnType<ty
   });
 }
 
-export function BookPageLayout({ book, activeSection, changePaper, changeNumbering, changePrintScope, live = false }: {
+export function BookPageLayout({ book, editText, activeSection, changePaper, changeNumbering, changePrintScope, live = false }: {
+  editText: (section: string, boundary: number) => void;
   book: Book; activeSection: string; changePaper: (size?: BookPrintSize, custom?: CustomBookPaper) => void;
   changeNumbering: (numbering?: BookPageNumbering) => void;
   changePrintScope: (scope: Book['printScope']) => void; live?: boolean;
@@ -221,6 +222,35 @@ export function BookPageLayout({ book, activeSection, changePaper, changeNumberi
   const shown = result?.owner === owner ? result : undefined;
   const current = shown?.book === book && shown.attempt === attempt ? shown : undefined;
   const canRetry = shown?.book === book && shown.missingImages > 0;
+  const [visibleText, setVisibleText] = useState<HTMLElement>();
+  const openText = (block: HTMLElement) => {
+    if (current?.owner.getElementById('book-page-output')?.contains(block)) {
+      editText(block.dataset.editSection!, Number(block.dataset.editBlock));
+    }
+  };
+  useEffect(() => {
+    if (!current?.pages) return;
+    const output = current.owner.getElementById('book-page-output')!;
+    const visible = new Set<HTMLElement>();
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        const block = entry.target as HTMLElement;
+        if (entry.intersectionRect.height > 0) visible.add(block);
+        else visible.delete(block);
+      }
+      setVisibleText([...visible].sort((a, b) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)[0]);
+    }, { root: current.owner });
+    output.querySelectorAll('[data-fountain-page] [data-edit-block]').forEach(block => observer.observe(block));
+    return () => { observer.disconnect(); setVisibleText(undefined); };
+  }, [current]);
+  const editParagraph = () => {
+    const selection = current?.owner.getSelection();
+    const start = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0).startContainer : null;
+    const element = start?.nodeType === Node.ELEMENT_NODE ? start as Element : start?.parentElement;
+    const selected = element?.closest<HTMLElement>('[data-fountain-page] [data-edit-block]');
+    const block = selected ?? visibleText;
+    if (block) openText(block);
+  };
   useEffect(() => {
     if (!live || book === settledBook) return;
     const timer = setTimeout(() => setSettledBook(book), 350);
@@ -296,6 +326,10 @@ export function BookPageLayout({ book, activeSection, changePaper, changeNumberi
           const item = flow[Number(block.dataset.fountainPath ?? -1)];
           if (item?.kind) block.dataset.bookPageKind = item.kind;
           if (item?.kind === 'contents' && block.querySelector('a[href^="#"]')) block.classList.add('book-contents-entry');
+          if (item?.edit) {
+            block.dataset.editSection = item.edit.section;
+            block.dataset.editBlock = String(item.edit.boundary);
+          }
           if (item?.section) block.dataset.bookPrintSection = item.section;
           if (item?.lang && !block.lang) block.lang = item.lang;
           if (item?.dir && !block.dir) block.dir = item.dir;
@@ -389,9 +423,13 @@ export function BookPageLayout({ book, activeSection, changePaper, changeNumberi
     </div>
     {settings?.kind === 'paper' && <CustomPaperDialog book={book} apply={custom => changePaper('custom', custom)} close={closeSettings} />}
     {settings?.kind === 'numbers' && <PageNumbersDialog book={book} apply={changeNumbering} close={closeSettings} />}
-    <p className="preview-note" role="status" ref={status} tabIndex={-1}>{current
+    <div className="preview-note print-navigation">
+      <p role="status" ref={status} tabIndex={-1}>{current
       ? [current.pages ? `${current.pages} ${current.pages === 1 ? 'page' : 'pages'} · ${bookPrintSetup(book).label}` : '', current.notice].filter(Boolean).join('. ')
       : canRetry ? 'Retrying missing images…' : shown?.pages ? 'Updating pages…' : 'Laying out pages…'}</p>
+      <button disabled={!current || !visibleText} title="Edit the selected paragraph or the first visible text on the page"
+        onMouseDown={event => event.preventDefault()} onClick={editParagraph}>Edit paragraph</button>
+    </div>
     {book.printScope === 'interior' && <div className="preview-note paperback-check">
       <p>The separate cover sheet is excluded from the PDF and Word export.</p>
       <div aria-live="polite">{current?.paperback && <>
