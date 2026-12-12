@@ -357,6 +357,21 @@ then reopened the combined state and compared document JSON. A mixed pair
 also opened the new seed and synchronized a split, undo and redo in
 Chromium, Firefox and WebKit.
 
+### Avoiding repeated checks when opening a room
+
+The first pass already checks every node for deletion. When it finds none,
+the rooted traversal reads each child record when visiting it, saving a
+second lookup per active edge. Recovery still checks children before
+skipping displaced references. A seed token identical to a validated child
+ID shares that validation. Distinct move tokens still require their own check.
+
+On one saved 5,000-paragraph room, Node 24.24.0 median model construction
+went from 131.8 ms at `2401f772` to 127.1 ms across ten alternating pairs
+after two warm-up pairs. Each run checked every paragraph, the state vector
+and a subsequent edit. Yjs update application alone took about 153 ms in
+both builds. The timings overlap and exclude mounting the editor. The
+browser opening gap remains open.
+
 ### Why styled insertions keep their explicit marks
 
 An experiment removed the explicit mark fields from new insertions and kept

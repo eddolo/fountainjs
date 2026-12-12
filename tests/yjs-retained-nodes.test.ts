@@ -424,6 +424,16 @@ it('still validates a deleted node placement referenced by the visible parent', 
   } finally { pair.destroy(); }
 });
 
+it.each([{ id: 'bad id', token: 'bad id' }, { id: 'valid', token: 'bad token' }])(
+  'rejects invalid child references even when the token repeats the identity %j', reference => {
+    const pair = peers();
+    try {
+      pair.leftDoc.getArray('candidate-nodes:root-children').push([reference]);
+      expect(() => pair.left.project()).toThrow('Invalid retained child reference');
+    } finally { pair.destroy(); }
+  },
+);
+
 it.each(['unplaced', 'claimed', 'malformed'] as const)('checks %s references outside the node pool without changing the shared data', kind => {
   const pair = peers();
   try {

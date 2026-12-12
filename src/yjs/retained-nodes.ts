@@ -208,8 +208,9 @@ export class RetainedNodeStore {
     return array.toArray().map(value => {
       if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid retained child reference.');
       const candidate = value as Record<string, unknown>;
-      if (Object.keys(candidate).length !== 2 || !id(candidate.id) || !id(candidate.token)) throw new Error('Invalid retained child reference.');
-      return { id: candidate.id, token: candidate.token };
+      const { id: child, token } = candidate;
+      if (Object.keys(candidate).length !== 2 || !id(child) || (token !== child && !id(token))) throw new Error('Invalid retained child reference.');
+      return { id: child, token };
     });
   }
 
@@ -488,8 +489,10 @@ export class RetainedNodeStore {
         const child = reference.id, placement = placementFor(child);
         const parent = recovered ? parents.get(child) : placement?.parent;
         if (parent !== undefined && parent !== nodeId && this.nodes.has(child)) displacedChild = true;
+        // Only recovery can encounter deletions or skip a claimed child whose record
+        // is missing. On the clean path visit reads and validates each child below.
         if (placement?.parent !== nodeId || placement.token !== reference.token
-          || this.readRecord(child).get('deleted') === true || parent !== nodeId) continue;
+          || (recovered && this.readRecord(child).get('deleted') === true) || parent !== nodeId) continue;
         if (seen.has(child)) issues.push({ kind: 'duplicate-reference', id: child });
         else { children.push(child); seen.add(child); }
       }
