@@ -6,7 +6,7 @@ import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { importEPUB, readEPUBContents } from 'fountainjs-editor/epub';
 import { createLabContext } from '../../examples/react-app/src/conversion-lab';
 import { schema as bookStudioSchema, type Book } from '../../examples/react-app/src/book-studio/project';
-import { chartAlt, crossChapterNotes, firstChapter, imagePath, legacyContentsPath, pairedContents, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeNotes, secondChapter } from '../fixtures/epub-fixture';
+import { chartAlt, crossChapterNotes, firstChapter, imagePath, legacyContentsPath, legacyNCXSource, pairedContents, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeNotes, secondChapter } from '../fixtures/epub-fixture';
 
 async function chooseEPUB(page: Page, name: string, bytes: Uint8Array) {
   const [chooser] = await Promise.all([
@@ -5095,10 +5095,14 @@ test('review and edit a Word chapter with embedded images in an existing book', 
 
 test('updates paired navigation and follows the edited link through either reader path', async ({ page }, info) => {
   await page.goto('book-studio.html');
-  await chooseEPUB(page, 'both.epub', makeLegacyEPUB({ modern: true, contents: pairedContents }));
+  await chooseEPUB(page, 'both.epub', makeLegacyEPUB({
+    modern: true,
+    contents: pairedContents.replace('<em>Readings &amp; trend</em>', '<b>Chapter 1</b> \u2014 <i>Readings &amp; trend</i>'),
+    ncx: legacyNCXSource.replace('Readings &amp; trend', 'Chapter 1 \u2014 Readings &amp; trend'),
+  }));
   await page.getByRole('button', { name: 'Edit contents labels' }).click();
   const dialog = page.getByRole('dialog', { name: 'Edit contents labels' });
-  await dialog.getByLabel('Link 1.1').fill('Tide & flow');
+  await dialog.getByLabel('Link 1.1').fill('Part II \u2014 Tide & flow');
   await dialog.getByRole('button', { name: 'Save labels' }).click();
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export EPUB with original layout' }).click();
@@ -5106,8 +5110,8 @@ test('updates paired navigation and follows the edited link through either reade
   const bytes = await readFile(await (await download).path());
   const files = unzipSync(bytes);
   const ncx = strFromU8(files[legacyContentsPath]!);
-  expect(ncx).toContain('Tide &amp; flow');
-  expect(strFromU8(files['OEBPS/nav.xhtml']!)).toContain('Tide &amp; flow');
+  expect(ncx).toContain('Part II \u2014 Tide &amp; flow');
+  expect(strFromU8(files['OEBPS/nav.xhtml']!)).toContain('<b>Part II</b> \u2014 <i>Tide &amp; flow</i>');
   // Use the same chapters with only the exported NCX to exercise legacy readers.
   for (const [name, book] of [['paired', bytes], ['legacy', makeLegacyEPUB({ ncx })]] as const) {
     await chooseEPUB(page, name + '.epub', book);
@@ -5115,7 +5119,7 @@ test('updates paired navigation and follows the edited link through either reade
       .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(name === 'paired' ? 2 : 3);
     await page.getByRole('button', { name: 'EPUB preview', exact: true }).click();
     const contents = page.getByRole('combobox', { name: 'Contents', exact: true });
-    const option = contents.getByRole('option', { name: 'Tide & flow', exact: true });
+    const option = contents.getByRole('option', { name: 'Part II \u2014 Tide & flow', exact: true });
     await contents.selectOption((await option.getAttribute('value'))!);
     const preview = page.frameLocator('iframe[title="Original-layout EPUB preview"]');
     const readings = preview.getByRole('heading', { name: 'Readings and trend', exact: true });

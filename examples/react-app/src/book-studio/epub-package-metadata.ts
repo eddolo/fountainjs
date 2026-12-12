@@ -259,12 +259,35 @@ export function renameEPUBChapters(
     const explicit = labels && navigation.has(path) ? labels : undefined;
     const rows: { frame: Frame; depth: number; point?: Frame }[] = [];
     let heading: Frame | undefined;
+    const patchRun = (from: number, to: number, value: string) => {
+      const raw = source.slice(from, to);
+      if (raw.includes('<')) throw Error('Use Export EPUB to rename a chapter with a formatted contents label.');
+      patches.push({ from: from + raw.length - raw.trimStart().length, to: to - raw.length + raw.trimEnd().length,
+        text: value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;') });
+    };
     const replace = (label: Frame, change?: ChapterTitleChange) => {
       if (!change || label.to === undefined || label.text.trim().replace(/\s+/gu, ' ') !== change.before) return;
       let from = label.from, to = label.to, value = change.after;
       if (label.runs) {
-        // Keep the publisher's choice of styles. A replacement must leave
-        // all text outside one run intact, including any styled prefix.
+        // A standalone separator can anchor two independently styled parts.
+        // Never move words between styles by guessing their relative lengths.
+        if (label.runs.length === 3) {
+          const [left, middle, right] = label.runs;
+          const separator = label.text.slice(middle.start, middle.end);
+          if (/^[\u2013\u2014|\u00b7]$/u.test(separator)) {
+            const boundary = ' ' + separator + ' ';
+            const original = change.before.split(boundary);
+            const edited = value.split(boundary);
+            const part = (run: Run) => label.text.slice(run.start, run.end).replace(/\s+/gu, ' ');
+            if (original.length === 2 && original[0] === part(left) && original[1] === part(right)
+              && edited.length === 2 && edited.every(piece => piece.trim())) {
+              if (original[0] !== edited[0]) patchRun(left.from, left.to, edited[0]);
+              if (original[1] !== edited[1]) patchRun(right.from, right.to, edited[1]);
+              return;
+            }
+          }
+        }
+        // Otherwise all text outside one run must remain intact.
         const text = label.text.trim();
         const offset = label.text.length - label.text.trimStart().length;
         const candidates = label.runs.filter(run => {
@@ -278,10 +301,7 @@ export function renameEPUBChapters(
         to = run.to;
         value = value.slice(run.start - offset, value.length - (text.length + offset - run.end));
       }
-      const raw = source.slice(from, to);
-      if (raw.includes('<')) throw Error('Use Export EPUB to rename a chapter with a formatted contents label.');
-      patches.push({ from: from + raw.length - raw.trimStart().length, to: to - raw.length + raw.trimEnd().length,
-        text: value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;') });
+      patchRun(from, to, value);
     };
     const links: { label: Frame; path: string; id: string }[] = [];
     const link = (label: Frame, href?: string) => {

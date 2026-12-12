@@ -1441,6 +1441,35 @@ it.each([
   expect((await project(bytes)).contents?.entries.map(entry => entry.label)).toEqual([title, 'Observations appendix']);
 });
 
+it('renames both sides of a styled contents label around a unique publisher separator', async () => {
+  const label = '<b>Chapter 1</b>  &#8212;\n  <i>Foreword</i>';
+  const source = makeLegacyEPUB({
+    modern: true, contents: pairedContents.replace('<em>Readings &amp; trend</em>', label),
+    ncx: legacyNCXSource.replace('Readings &amp; trend', 'Chapter 1 \u2014 Foreword'),
+  });
+  const book = await project(source);
+  const [first, second] = book.contents!.entries;
+  const next = 'Part II \u2014 Water & weather';
+  book.contents = { ...book.contents!, entries: [
+    { ...first, children: [{ ...first.children[0], label: next }] }, second,
+  ] };
+  const bytes = await exportOriginalLayoutEPUB(book);
+  const files = unzipSync(bytes);
+  const nav = 'OEBPS/nav.xhtml';
+  expect(strFromU8(files[nav])).toBe(strFromU8(unzipSync(source)[nav])
+    .replace(label, '<b>Part II</b>  &#8212;\n  <i>Water &amp; weather</i>'));
+  expect(strFromU8(files[legacyContentsPath])).toContain('Part II \u2014 Water &amp; weather');
+  expect((await project(bytes)).contents!.entries[0].children[0].label).toBe(next);
+});
+
+it.each(['Part II', 'Part II \u2014 Water \u2014 Weather'])('refuses an ambiguous styled label boundary in %s', async label => {
+  const contents = pairedContents.replace('<em>Readings &amp; trend</em>', '<b>Chapter 1</b> \u2014 <i>Foreword</i>');
+  const book = await project(makeEPUB({ contents }));
+  const [first, second] = book.contents!.entries;
+  book.contents = { ...book.contents!, entries: [{ ...first, children: [{ ...first.children[0], label }] }, second] };
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow(/formatted contents label/);
+});
+
 it('requires a fresh export if a rename would redistribute text across distinct styles', async () => {
   const contents = '<nav epub:type="toc"><ol><li><a href="Text/observations.xhtml"><b>Observ</b><i>ations</i></a></li></ol></nav>';
   const book = await project(makeEPUB({ contents }));
