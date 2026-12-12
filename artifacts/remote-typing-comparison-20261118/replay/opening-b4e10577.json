@@ -1,0 +1,159 @@
+{
+  "variant": "b4e10577",
+  "codec": "v1",
+  "browser": "151.0.7922.34",
+  "bundles": [
+    {
+      "file": "assets/index-DkbpfifD.js",
+      "sha256": "cdd60034e26b4204839e7bf60ff7f59afff0b25583ac21451f83ec714d6099de"
+    }
+  ],
+  "word": "abcdefghijklmnopqrstuvwx",
+  "warmupPerTrial": 3,
+  "results": [
+    {
+      "size": 5000,
+      "engine": "fountain",
+      "inputs": [
+        {
+          "index": 0,
+          "seedHash": "27f6d88c5d035d89586f35f2cf532ad941752648e24b2d170065e8ab0c6ef6b7",
+          "wireHash": "00a4c687726f26baa9e5d74121744b59b786bd76e370894eb2e660355d66c171",
+          "jsonHash": "51f641ea27f5561c6eb0034013ffd52fcbac0fe0610c6a80118c0b0a9cf61e7e",
+          "seedBytes": 3973356
+        },
+        {
+          "index": 4999,
+          "seedHash": "6c4846bf002a390bc26a85df2715756bcf9fc5b080a9a23c16880fb016c65d0d",
+          "wireHash": "d00be9388cb15fa2828a534b83ffda32e41412ff52e3235a1507b0f16e01e3ec",
+          "jsonHash": "556acf2c20a5f559880a24737f9084593a3c0d54ba3c78f5c498029f7194823b",
+          "seedBytes": 4058357
+        }
+      ],
+      "runs": [
+        {
+          "first": "fountain",
+          "seedMs": 127.4,
+          "editorMs": 99.95,
+          "totalMs": 227.35,
+          "remoteEditMs": 2.4,
+          "openingSamples": [
+            [
+              123.2999999821186,
+              96.5
+            ],
+            [
+              140.2999999821186,
+              125.80000001192093
+            ],
+            [
+              120.7000000178814,
+              95.7999999821186
+            ],
+            [
+              131.5,
+              103.40000000596046
+            ]
+          ]
+        },
+        {
+          "first": "tiptap",
+          "seedMs": 143.05,
+          "editorMs": 123.25,
+          "totalMs": 272.25,
+          "remoteEditMs": 3,
+          "openingSamples": [
+            [
+              141.19999998807907,
+              149.19999998807907
+            ],
+            [
+              140.19999998807907,
+              102.60000002384186
+            ],
+            [
+              175.90000000596046,
+              137.30000001192093
+            ],
+            [
+              144.90000000596046,
+              109.19999998807907
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "size": 5000,
+      "engine": "tiptap",
+      "inputs": [
+        {
+          "index": 0,
+          "seedHash": "1086cdd28899ef4f14982b06ed744d24384c80fd4f919cf7f6dacb6fc3921a1b",
+          "wireHash": "108302da9cec0bc0ec820c90447bbb36a4b45e104a978e9dd63789ee58c9a17c",
+          "jsonHash": "69eab8cca63fb4fda16f038f30c90b5589b334347bf4210912f9005ab6c32be2",
+          "seedBytes": 275589
+        },
+        {
+          "index": 4999,
+          "seedHash": "d128dd16792abce821310d21b278aa722d21449c9bc589c27616cc0c47a2a182",
+          "wireHash": "66c1de2fcaada76039b5a618fd9034a651d8c262d044b35f451f3b0a82976dc2",
+          "jsonHash": "f0364d8409d1c20612be2a9f486da0b0f104ed12ecd032ba2eaa88e04fe5420d",
+          "seedBytes": 275589
+        }
+      ],
+      "runs": [
+        {
+          "first": "fountain",
+          "seedMs": 18.95,
+          "editorMs": 34.5,
+          "totalMs": 53.7,
+          "remoteEditMs": 1.1,
+          "openingSamples": [
+            [
+              19.099999994039536,
+              35.19999998807907
+            ],
+            [
+              18.799999982118607,
+              33.599999994039536
+            ],
+            [
+              17.5,
+              36.19999998807907
+            ],
+            [
+              19.900000005960464,
+              33.79999998211861
+            ]
+          ]
+        },
+        {
+          "first": "tiptap",
+          "seedMs": 19.45,
+          "editorMs": 36.25,
+          "totalMs": 56.55,
+          "remoteEditMs": 1.3,
+          "openingSamples": [
+            [
+              19.799999982118607,
+              35.30000001192093
+            ],
+            [
+              19.099999994039536,
+              35
+            ],
+            [
+              20.80000001192093,
+              37.19999998807907
+            ],
+            [
+              19,
+              39
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

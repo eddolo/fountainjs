@@ -150,6 +150,41 @@ node artifacts/remote-typing-comparison-20261118/replay/virtual-opening/run.mjs 
 
 Use `firefox` or `webkit` for the corresponding native smoke test.
 
+### Matched mounted opening on `b4e10577`
+
+Chromium 151.0.7922.34 used Tiptap 2.27.3, Yjs 13.6.32 and FountainJS
+`b4e105779b68d8ee485d370510f14a3d74b5ff0d`. The second run reversed editor
+order and replayed the first run's captured bytes for each editor. Both
+writers typed 24 characters at the first and last paragraphs in separate
+5,000-paragraph rooms. Each receiver checked the final JSON and Yjs state
+vector against its writer. Mounted receivers also checked every edit in the DOM.
+
+| First engine | Receiver | Apply seed | Apply through mount | Remote character |
+| --- | --- | ---: | ---: | ---: |
+| Fountain | Fountain | 127.40 ms | 227.35 ms | 2.40 ms |
+| Fountain | Tiptap | 18.95 ms | 53.70 ms | 1.10 ms |
+| Tiptap | Fountain | 143.05 ms | 272.25 ms | 3.00 ms |
+| Tiptap | Tiptap | 19.45 ms | 56.55 ms | 1.30 ms |
+
+Opening medians use four fresh mounted receivers per row. Each total sums
+seed application and synchronous editor setup within a trial before taking
+the median. Remote edits pool the final 21 updates per receiver. These
+timings exclude transport and paint. They measure separate native room
+representations. Host load varied between runs.
+
+[Build hash, input hashes and individual startup samples](opening-b4e10577.json).
+To regenerate, use the replay environment below with the built library
+selected via `FOUNTAIN_REPLAY_DIST` and its revision via `FOUNTAIN_REPLAY_PACKAGE`.
+Start with the input and engine order variables unset.
+
+```powershell
+node run.mjs forward 5000
+$env:FOUNTAIN_REPLAY_INPUT = 'forward/captures'
+$env:FOUNTAIN_REPLAY_FIRST_ENGINE = 'tiptap'
+node run.mjs reverse 5000
+node paired-opening.mjs forward/report.json reverse/report.json
+```
+
 ### Cold-open profile on `581cb87`
 
 The replay now times Fountain model construction, including extension
