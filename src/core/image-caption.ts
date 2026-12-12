@@ -26,9 +26,13 @@ export function imageMediaFrameStyle(align: unknown, width: string): string {
 
 /** A caption with its own paragraph layout flows in the surrounding column. */
 export function imageFigureStyles(attrs: Attributes, width: string) {
-  return attrs.captionLayout === undefined
-    ? { figure: imageMediaFrameStyle(attrs.align, width), image: 'width:100%' }
-    : { figure: 'margin-inline:0', image: `display:block;${imageMediaFrameStyle(attrs.align, width)}` };
+  if (attrs.captionLayout !== undefined) {
+    return { figure: 'margin-inline:0', image: `display:block;${imageMediaFrameStyle(attrs.align, width)}` };
+  }
+  // A full-width figure has no free space to distribute. Reset the browser's
+  // default figure inset without implying Word drawing distances.
+  const figure = width === '100%' ? 'width:100%;max-width:100%;margin-inline:0' : imageMediaFrameStyle(attrs.align, width);
+  return { figure, image: 'width:100%' };
 }
 
 export function imageCaptionDOMAttributes(attrs: Record<string, unknown>): Attributes {
