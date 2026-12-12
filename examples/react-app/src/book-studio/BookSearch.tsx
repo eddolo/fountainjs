@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react';
 import { findText, ReplaceTextRangeStep, type NodeJSON, type SearchOptions } from 'fountainjs-editor';
 import { inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
 
@@ -45,7 +45,8 @@ function planChanges(book: Book, query: string, replacement: string, options: Se
   return changes;
 }
 
-export function BookSearch({ book, open, close, apply, undo, pending }: {
+export function BookSearch({ book, open, close, apply, undo, pending, request }: {
+  request: { text?: string };
   pending: boolean;
   apply: (changes: Replacement[]) => boolean;
   undo?: () => void;
@@ -83,7 +84,15 @@ export function BookSearch({ book, open, close, apply, undo, pending }: {
     }
     return { entries, total };
   }, [book.sections, counts, query, options]);
-  useEffect(() => { input.current?.focus(); }, []);
+  useLayoutEffect(() => {
+    if (request.text && request.text !== query) {
+      setQuery(request.text);
+      setMessage('');
+      setPosition(undefined);
+    }
+    // Select after React commits the new value, including repeated shortcuts.
+    queueMicrotask(() => input.current?.select());
+  }, [request]);
   const { total, entries } = results;
   const move = (delta: number) => {
     if (!total) return;

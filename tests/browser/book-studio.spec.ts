@@ -1435,6 +1435,34 @@ test('corrects an imported heading used as a section title before Word export', 
   expect(reopened.document.textContent).toContain('Tidal zoneKeep this paragraph.');
 });
 
+test('opens book search from a writing selection and resumes at the matched chapter', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'keyboard.epub', makeEPUB({ extraMethodMarkup: '<p>Show rising discharge again.</p>' }));
+  const title = page.getByLabel('Section title', { exact: true });
+  const body = page.getByRole('textbox', { name: 'Manuscript text' });
+  const input = page.getByLabel('Search manuscript', { exact: true });
+  await expect(title).toHaveValue('Observations');
+  await title.selectText();
+  await title.press('Control+f');
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('Observations');
+  await page.keyboard.type('show rising discharge');
+  await input.press('Enter');
+  await expect(body).toBeFocused();
+  await page.keyboard.press('Control+f');
+  await expect(input).toBeFocused();
+  await input.press('Enter');
+  await expect(title).toHaveValue('Method');
+  await page.keyboard.press('Meta+f');
+  await expect(input).toHaveValue('Show rising discharge');
+  await expect(input).toBeFocused();
+  await page.screenshot({ path: info.outputPath('find.png') });
+  await input.press('Escape');
+  await expect(body).toBeFocused();
+  await page.keyboard.insertText('Measure');
+  await expect(body).toContainText('Measure again.');
+});
+
 test('finds manuscript text across chapters, titles and formatting without creating undo steps', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'find.epub', makeEPUB({ extraMethodMarkup: '<p>Show rising discharge again.</p>' }));

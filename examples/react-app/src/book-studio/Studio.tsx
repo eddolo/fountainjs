@@ -458,11 +458,15 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     };
   }, [active.id, activePosition, book.title, outlineOpen]);
   const [mode, setMode] = useState<'write' | 'pages' | 'preview' | 'epub'>('write');
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchRequest, setSearchRequest] = useState<{ text?: string }>();
+  const searchOrigin = useRef<'title' | 'body' | 'button'>('button');
   const findButton = useRef<HTMLButtonElement>(null);
   const closeSearch = () => {
-    setSearchOpen(false);
-    findButton.current?.focus();
+    setSearchRequest(undefined);
+    const title = sheet.current?.querySelector<HTMLInputElement>('.chapter-title');
+    if (searchOrigin.current === 'title' && title) title.focus();
+    else if (searchOrigin.current !== 'button' && composer.current?.view) composer.current.view.focus();
+    else findButton.current?.focus();
   };
   const [showPages, setShowPages] = useState(false);
   const [status, setStatus] = useState<SaveStatus>(session.draft.revision ? 'saved' : 'saving');
@@ -1256,7 +1260,23 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
         </section>
         <ColumnDivider side="left" controls={'binder-' + book.id} />
         <section aria-label="Manuscript" className="writing" onKeyDown={event => {
-          if (event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && mode === 'write' && searchOpen) {
+          if (mode !== 'write' || event.defaultPrevented || event.nativeEvent.isComposing) return;
+          const target = event.target;
+          if (!(target instanceof HTMLElement) || target.closest('dialog')) return;
+          if (event.key.toLowerCase() === 'f' && event.ctrlKey !== event.metaKey && !event.altKey && !event.shiftKey) {
+            const body = composer.current?.view?.dom;
+            let text = '';
+            if (target instanceof HTMLInputElement && target.matches('.chapter-title')) {
+              searchOrigin.current = 'title';
+              text = target.value.slice(target.selectionStart ?? 0, target.selectionEnd ?? 0);
+            } else if (body?.contains(target)) {
+              searchOrigin.current = 'body';
+              const selection = window.getSelection();
+              if (selection && body.contains(selection.anchorNode) && body.contains(selection.focusNode)) text = selection.toString();
+            } else if (!target.closest('.book-search')) return;
+            event.preventDefault();
+            setSearchRequest({ text: text.trim() && text.length <= 512 && !/[\r\n]/.test(text) ? text : undefined });
+          } else if (event.key === 'Escape' && searchRequest) {
             event.preventDefault();
             closeSearch();
           }
@@ -1275,13 +1295,18 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               {book.originalEPUB && <button aria-pressed={mode === 'epub'} onClick={() => setMode('epub')}>EPUB preview</button>}
             </div>
             {mode === 'write' && <div>
-              <button ref={findButton} aria-expanded={searchOpen} onClick={() => setSearchOpen(open => !open)}>Find in book</button>
+              <button ref={findButton} aria-expanded={!!searchRequest} aria-keyshortcuts="Control+f Meta+f"
+                title="Find in book (Ctrl+F or Command+F while writing)" onClick={() => {
+                  searchOrigin.current = 'button';
+                  setSearchRequest(searchRequest ? undefined : {});
+                }}>Find in book</button>
               <button aria-pressed={showPages} onClick={() => setShowPages(open => !open)}>Show pages</button>
             </div>}
           </div>
-          {mode === 'write' && searchOpen && <BookSearch book={book} pending={!!jump && 'query' in jump} close={closeSearch} apply={replaceSections}
+          {mode === 'write' && searchRequest && <BookSearch request={searchRequest} book={book} pending={!!jump && 'query' in jump} close={closeSearch} apply={replaceSections}
             undo={replacements && canUndoBatch ? () => replaceSections(replacements.changes, replacements.originals) : undefined}
             open={hit => {
+            if (searchOrigin.current !== 'button') searchOrigin.current = hit.title ? 'title' : 'body';
             go(hit.section, true);
             setJump(hit);
           }} />}
