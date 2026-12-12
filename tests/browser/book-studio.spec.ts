@@ -505,6 +505,40 @@ test('saves underline and strikethrough changes in the original EPUB layout', as
   await expect(label.locator('u')).toHaveText(['Keep samples', 'separate.']);
 });
 
+test('proofreads a word split across matching EPUB spans and reopens the original layout', async ({ page }, info) => {
+  const passage = '<p><span class="body">At har</span><!--proof--><span class="body">bour &#38; beyond.</span></p>';
+  const source = makeEPUB({ extraMarkup: passage });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'coast.epub', source);
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const line = writer.locator('p').filter({ hasText: 'At harbour & beyond.' });
+  await line.click();
+  await page.keyboard.press('Home');
+  for (const _ of 'At ') await page.keyboard.press('ArrowRight');
+  for (const _ of 'harbour') await page.keyboard.press('Shift+ArrowRight');
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('harbour');
+  await page.keyboard.insertText('port');
+  await expect(writer).toContainText('At port & beyond.');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(line).toBeVisible();
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(writer).toContainText('At port & beyond.');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const file = info.outputPath('coast-corrected.epub');
+  await (await pending).saveAs(file);
+  const bytes = await readFile(file);
+  const input = unzipSync(source), output = unzipSync(bytes);
+  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(input[firstChapter]!).replace(passage,
+    '<p><span class="body">At port</span><!--proof--><span class="body"> &#38; beyond.</span></p>'));
+  for (const path of Object.keys(input)) if (path !== firstChapter) expect(output[path], path).toEqual(input[path]);
+  await page.getByLabel('Open book project file').setInputFiles(file);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await expect(writer).toContainText('At port & beyond.');
+});
+
 test('exports one link across styled spans in the original EPUB layout', async ({ page, context }, info) => {
   const label = 'Station A & B and water level';
   const styledLabel = '<span class="station"><em>Station A &#38; B</em></span> and <span class="measure">water level</span>';

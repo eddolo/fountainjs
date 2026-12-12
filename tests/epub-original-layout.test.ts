@@ -186,6 +186,42 @@ it('corrects text in a source span when the editable run extends through several
   }
 });
 
+for (const [replacement, first, last] of [
+  ['port & bay', 'port &amp; bay', ''], ['har-bour', 'har-', 'bour'], ['', '', ''],
+]) it('corrects a word split across matching source spans to ' + JSON.stringify(replacement), async () => {
+  const passage = '<p><span class="body">A &#38; B: har</span><!--proof--><span class="body">bour.</span></p>';
+  const source = makeEPUB({ extraMarkup: passage });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text?.startsWith('A & B:'))!;
+  paragraph.content = [{ type: 'text', text: 'A & B: ' + replacement + '.' }];
+  const before = unzipSync(source), after = unzipSync(await exportOriginalLayoutEPUB(book));
+  const corrected = passage.replace('har</span>', first + '</span>').replace('bour.', last + '.');
+  expect(strFromU8(after[firstChapter]!)).toBe(strFromU8(before[firstChapter]!).replace(passage, corrected));
+  for (const path of Object.keys(before)) if (path !== firstChapter) expect(after[path], path).toEqual(before[path]);
+});
+
+it('keeps a replacement emphasized across matching spans without dropping a source comment', async () => {
+  const passage = '<p><span>At har</span><!--keep--><span>bour.</span></p>';
+  const source = makeEPUB({ extraMarkup: passage });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text === 'At har')!;
+  paragraph.content = [
+    { type: 'text', text: 'At ' }, { type: 'text', text: 'port', marks: [{ type: 'em' }] }, { type: 'text', text: '.' },
+  ];
+  const after = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(after[firstChapter]!)).toContain('<span>At <em>port</em></span><!--keep--><span>.</span>');
+});
+
+for (const boundary of ['<span class="different">', '<span id="target">', '<span></span><span>']) {
+  it('declines a correction across a non-equivalent XHTML boundary ' + boundary, async () => {
+    const source = makeEPUB({ extraMarkup: '<p><span>At har</span>' + boundary + 'bour.</span></p>' });
+    const book = await project(source);
+    const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text === 'At har')!;
+    paragraph.content = [{ type: 'text', text: 'At port.' }];
+    await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow(/matched uniquely/);
+  });
+}
+
 it('adds emphasis across styled XHTML spans without changing their markup or entity spelling', async () => {
   const passage = '<p class="epigraph"><span class="lead">Check A &#38; B</span> before <span class="tail">leaving.</span></p>';
   const source = makeEPUB({ extraMarkup: passage });

@@ -947,12 +947,33 @@ function changesLink({ add, remove, link }: InlineFormatChange) {
   return !!link || remove.includes('link') || add.some(mark => typeof mark !== 'string');
 }
 
+// Some producers split a single editable word across equivalent spans. Keep
+// the wrappers and comments in place, and put the replacement in the first
+// affected span. Never cross an anchor, identity, embed or style boundary.
+function matchingSpans(parts: readonly SourceTextSpan[]) {
+  if (parts.length < 2) return false;
+  const first = parts[0].node.parentNode;
+  if (!first || !('tagName' in first) || first.tagName !== 'span' || !first.parentNode ||
+      first.attrs.some(attr => attr.namespace || !['class', 'style'].includes(attr.name))) return false;
+  const siblings = first.parentNode.childNodes;
+  let index = siblings.indexOf(first);
+  for (const { node } of parts) {
+    while (siblings[index]?.nodeName === '#comment') index++;
+    const span = siblings[index++];
+    if (!span || !('tagName' in span) || span.tagName !== 'span' || span.childNodes.length !== 1
+      || span.childNodes[0] !== node || !same(span.attrs, first.attrs)) return false;
+  }
+  return true;
+}
+
 function splitStyledRuns(parts: readonly SourceTextSpan[], start: number, edit: StyledRangeEdit) {
   const from = start + edit.from;
   const [left, right] = edit.replaced;
   const replacedFrom = from + left, replacedTo = from + right;
-  const destinations = parts.filter(part => part.from <= replacedFrom && part.to >= replacedTo);
-  if (destinations.length !== 1) return;
+  const destinations = parts.filter(part => replacedFrom === replacedTo
+    ? part.from <= replacedFrom && part.to >= replacedTo
+    : part.from < replacedTo && part.to > replacedFrom);
+  if (destinations.length !== 1 && !matchingSpans(destinations)) return;
   const destination = parts.indexOf(destinations[0]);
   const result = parts.map(() => [] as { format: InlineFormatChange; pieces: SourcePiece[] }[]);
   const add = (index: number, format: InlineFormatChange, piece: SourcePiece) => {
@@ -993,7 +1014,12 @@ function patchTextSpans(
   }
 
   const link = 'format' in edit ? addedLinkOnly(edit.format) : undefined;
-  if (from === to || 'insert' in edit || 'format' in edit && changesLink(edit.format) && !link) return;
+  if (from === to) {
+    if (!('insert' in edit) || !matchingSpans(targets)) return;
+    const patch = locateTextPatch(path, source, targets[0].node, start - targets[0].from, edit);
+    return patch && [patch];
+  }
+  if ('format' in edit && changesLink(edit.format) && !link) return;
   const parts: (SourceTextSpan & { offset: number })[] = [];
   let covered = from;
   for (const span of spans) {
@@ -1003,7 +1029,7 @@ function patchTextSpans(
     parts.push({ node: span.node, offset: span.from, from: first, to: last });
     covered = last;
   }
-  if (covered !== to) return;
+  if (covered !== to || ('insert' in edit && !matchingSpans(parts))) return;
   if (link) {
     const first = parts[0], last = parts.at(-1)!;
     const opening = locateTextPatch(path, source, first.node, 0, { from: first.from - first.offset, to: first.to - first.offset, insert: '' });
@@ -1015,7 +1041,7 @@ function patchTextSpans(
   if ('runs' in edit && !runs) return;
   const patches: LocatedTextPatch[] = [];
   for (const [index, { node, from, to, offset }] of parts.entries()) {
-    const change = runs ? { runs: runs[index] } : edit;
+    const change = runs ? { runs: runs[index] } : 'insert' in edit && index > 0 ? { insert: '' } : edit;
     const patch = locateTextPatch(path, source, node, 0, { ...change, from: from - offset, to: to - offset });
     if (!patch) return;
     patches.push(patch);
