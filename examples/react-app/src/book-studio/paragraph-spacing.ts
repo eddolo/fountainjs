@@ -1,6 +1,6 @@
 import { nodeRangeAtPath, textPointToPosition, type EditorState, type Node, type ParagraphLayout } from 'fountainjs-editor';
 
-export const spacingFields = ['spacingBefore', 'spacingAfter', 'lineHeight'] as const;
+export const spacingFields = ['spacingBefore', 'spacingAfter', 'indentStart', 'indentEnd', 'firstLineIndent', 'lineHeight'] as const;
 export type SpacingFields = Record<typeof spacingFields[number], string>;
 
 export function selectedParagraphs({ doc, selection }: EditorState) {
@@ -33,22 +33,32 @@ export function selectedParagraphs({ doc, selection }: EditorState) {
 
 export function spacingValue(layout: ParagraphLayout | undefined, field: typeof spacingFields[number]): string {
   if (field === 'lineHeight' && layout?.lineHeightRule === 'normal') return 'Normal';
+  if (field === 'firstLineIndent' && layout?.hangingIndent !== undefined) return String(-layout.hangingIndent);
   const value = layout?.[field];
   return value === undefined ? '' : String(value) + (field === 'lineHeight' && layout?.lineHeightUnit === 'pt' ? ' pt' : '');
 }
 
 export function spacingChange(values: SpacingFields, initial: SpacingFields): Partial<ParagraphLayout> {
   const entered = (field: typeof spacingFields[number]) => values[field] === initial[field] ? '' : values[field].trim();
-  const length = (field: 'spacingBefore' | 'spacingAfter', label: string) => {
+  const length = (field: Exclude<keyof SpacingFields, 'lineHeight'>, label: string, signed = false) => {
     const value = entered(field);
     if (!value) return undefined;
-    if (!/^\d{1,4}(?:\.\d{1,4})?$/u.test(value)) throw Error(`${label} must be between 0 and 9,999.9999 points.`);
+    if (!/^-?\d{1,4}(?:\.\d{1,4})?$/u.test(value) || !signed && value.startsWith('-')) {
+      throw Error(`${label} must be between ${signed ? '-9,999.9999' : '0'} and 9,999.9999 points.`);
+    }
     return Number(value);
   };
   const spacingBefore = length('spacingBefore', 'Space before');
   const spacingAfter = length('spacingAfter', 'Space after');
   const line = entered('lineHeight');
-  const spacing = { ...(spacingBefore !== undefined && { spacingBefore }), ...(spacingAfter !== undefined && { spacingAfter }) };
+  const indentStart = length('indentStart', 'Start indent', true);
+  const indentEnd = length('indentEnd', 'End indent', true);
+  const first = length('firstLineIndent', 'First line', true);
+  const spacing = {
+    ...(spacingBefore !== undefined && { spacingBefore }), ...(spacingAfter !== undefined && { spacingAfter }),
+    ...(indentStart !== undefined && { indentStart }), ...(indentEnd !== undefined && { indentEnd }),
+    ...(first !== undefined && (first < 0 ? { hangingIndent: -first } : { firstLineIndent: first })),
+  };
   if (!line) return spacing;
   if (/^normal$/iu.test(line)) return { ...spacing, lineHeight: undefined, lineHeightUnit: undefined, lineHeightRule: 'normal' };
   const match = /^(\d{1,4}(?:\.\d{1,4})?|\.\d{1,4})(?:\s*(pt))?$/iu.exec(line);

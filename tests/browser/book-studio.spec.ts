@@ -2509,6 +2509,68 @@ test('keeps imported contents links in spine order when a nested chapter moves b
   await checkOrder();
 });
 
+test('edits first-line and hanging indents and keeps them in original EPUB passages', async ({ page, context }, info) => {
+  await page.goto('book-studio.html');
+  const source = makeEPUB({ extraMarkup: '<p id="reference" style="text-indent:9pt;margin-left:6pt"><em>Field notes.</em> See the appendix for more detail.</p>'
+    + '<p id="opening" style="text-indent:-6pt">Begin the next section.</p>' });
+  await chooseEPUB(page, 'indents.epub', source);
+  const writer = page.getByRole('textbox', { name: 'Manuscript text' });
+  const reference = writer.locator('p').filter({ hasText: 'Field notes.' });
+  const opening = writer.locator('p').filter({ hasText: 'Begin the next section.' });
+  const spacing = page.getByRole('button', { name: 'Paragraph spacing and indents', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Paragraph spacing and indents' });
+  const firstLine = dialog.getByLabel('First line (pt)');
+  const apply = dialog.getByRole('button', { name: 'Apply spacing' });
+  await reference.click();
+  await spacing.click();
+  await expect(firstLine).toHaveValue('9');
+  await expect(dialog.getByLabel('Start indent (pt)')).toHaveValue('6');
+  await dialog.getByLabel('Start indent (pt)').fill('24');
+  await dialog.getByLabel('End indent (pt)').fill('12');
+  await firstLine.fill('12pt');
+  await apply.click();
+  await expect(dialog.getByRole('alert')).toContainText('First line');
+  await firstLine.fill('-18');
+  await page.screenshot({ path: info.outputPath('indents.png') });
+  await apply.click();
+  await expect(reference).toHaveCSS('text-indent', '-24px');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(reference).toHaveCSS('text-indent', '12px');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await opening.click();
+  await spacing.click();
+  await expect(firstLine).toHaveValue('-6');
+  await page.setViewportSize({ width: 375, height: 740 });
+  await expect.poll(() => dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await firstLine.fill('15');
+  await page.screenshot({ path: info.outputPath('indent-narrow.png') });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await apply.click();
+  await expect(opening).toHaveCSS('text-indent', '20px');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const file = info.outputPath('indented.epub');
+  await (await pending).saveAs(file);
+  const output = unzipSync(await readFile(file));
+  const proof = await context.newPage();
+  try {
+    await openEPUBChapter(proof, output);
+    await expect(proof.locator('#reference')).toHaveCSS('margin-left', '32px');
+    await expect(proof.locator('#reference')).toHaveCSS('margin-right', '16px');
+    await expect(proof.locator('#reference')).toHaveCSS('text-indent', '-24px');
+    await expect(proof.locator('#reference em')).toHaveText('Field notes.');
+    await expect(proof.locator('#opening')).toHaveCSS('text-indent', '20px');
+  } finally { await proof.close(); }
+  await page.getByLabel('Open book project file').setInputFiles(file);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await expect(reference).toHaveCSS('margin-inline-start', '32px');
+  await expect(reference).toHaveCSS('margin-inline-end', '16px');
+  await expect(reference).toHaveCSS('text-indent', '-24px');
+  await expect(opening).toHaveCSS('text-indent', '20px');
+});
+
 test('edits spacing on selected passages and keeps it in the original EPUB', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const source = makeEPUB({ extraMarkup: '<p>First quote.</p><p>—</p><p>Second quote.</p><p>—</p><p>Third quote.</p>' });
@@ -2523,9 +2585,9 @@ test('edits spacing on selected passages and keeps it in the original EPUB', asy
     const dash = paragraph.nextElementSibling!;
     getSelection()!.setBaseAndExtent(paragraph, 0, dash, dash.childNodes.length);
   });
-  const toolbarButton = page.getByRole('button', { name: 'Paragraph spacing', exact: true });
+  const toolbarButton = page.getByRole('button', { name: 'Paragraph spacing and indents', exact: true });
   await toolbarButton.click();
-  const dialog = page.getByRole('dialog', { name: 'Paragraph spacing' });
+  const dialog = page.getByRole('dialog', { name: 'Paragraph spacing and indents' });
   await expect(dialog).toContainText('2 paragraphs selected');
   await expect(dialog.getByLabel('Space before (pt)', { exact: true })).toBeFocused();
   await dialog.getByLabel('Space before (pt)', { exact: true }).fill('3');

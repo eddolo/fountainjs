@@ -530,16 +530,22 @@ function paragraphSpacingStyles(previous: unknown, layout: unknown): string[] | 
   if (same(previous, layout)) return [];
   if (!isParagraphLayout(layout) || previous !== undefined && !isParagraphLayout(previous)) return;
   const split = (value: ParagraphLayout | undefined) => {
-    const { spacingBefore, spacingAfter, lineHeight, lineHeightUnit, lineHeightRule, ...untouched } = value ?? { unit: 'pt' };
-    return { spacingBefore, spacingAfter, line: [lineHeight, lineHeightUnit, lineHeightRule] as const, untouched };
+    const { spacingBefore, spacingAfter, indentStart, indentEnd, firstLineIndent, hangingIndent, lineHeight, lineHeightUnit, lineHeightRule, ...untouched } = value ?? { unit: 'pt' };
+    return { spacingBefore, spacingAfter, indentStart, indentEnd, firstLineIndent, hangingIndent, line: [lineHeight, lineHeightUnit, lineHeightRule] as const, untouched };
   };
   const old = split(previous), next = split(layout);
   if (!same(old.untouched, next.untouched)) return;
   const styles: string[] = [];
-  for (const [field, property] of [['spacingBefore', 'padding-top'], ['spacingAfter', 'padding-bottom']] as const) {
+  for (const [field, property] of [['spacingBefore', 'padding-top'], ['spacingAfter', 'padding-bottom'],
+    ['indentStart', 'margin-inline-start'], ['indentEnd', 'margin-inline-end']] as const) {
     if (old[field] === next[field]) continue;
     if (next[field] === undefined) return;
     styles.push(`${property}:${next[field]}pt!important`);
+  }
+  if (old.firstLineIndent !== next.firstLineIndent || old.hangingIndent !== next.hangingIndent) {
+    const indent = next.hangingIndent === undefined ? next.firstLineIndent : -next.hangingIndent;
+    if (indent === undefined) return;
+    styles.push('text-indent:' + indent + 'pt!important');
   }
   if (!same(old.line, next.line)) {
     const [height, unit, rule] = next.line;
@@ -862,8 +868,12 @@ function paragraphStylePatches(path: string, source: string, node: HTML.Element,
       }
     } else if (edit.explicitLeft) newAttributes += ' ' + marker;
   }
-  if (newAttributes) patches.push({ path, from: tag.endOffset - 1, to: tag.endOffset - 1, insert: newAttributes });
   const carrier = attrs?.['data-fountain-paragraph-layout'];
+  // Preserve logical margins when reopening, including in RTL sections.
+  if (!carrier && edit.layout && edit.style.includes('margin-inline-')) {
+    newAttributes += ' data-fountain-paragraph-layout="' + escapeText(JSON.stringify(edit.layout)).replaceAll('"', '&quot;') + '"';
+  }
+  if (newAttributes) patches.push({ path, from: tag.endOffset - 1, to: tag.endOffset - 1, insert: newAttributes });
   if (carrier && edit.layout) {
     if (!isQuoted(carrier.endOffset)) return;
     const attribute = JSON.stringify(edit.layout);

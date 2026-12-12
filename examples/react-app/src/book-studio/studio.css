@@ -157,7 +157,7 @@ button:disabled,
 .paper-settings-dialog [role='alert'] { color: #973920; }
 .paragraph-spacing-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .paragraph-spacing-fields label { display: grid; font-size: 14px; }
-.paragraph-spacing-fields label:last-child { grid-column: 1 / -1; }
+.paragraph-spacing-fields input { min-width: 0; }
 .paragraph-spacing-actions { display: flex; justify-content: flex-end; gap: 8px; margin-block-start: 16px; }
 .paragraph-spacing-dialog button { min-height: 36px; }
 .paragraph-spacing-dialog [role='alert'] { color: #973920; }
