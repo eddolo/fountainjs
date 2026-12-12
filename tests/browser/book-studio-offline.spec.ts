@@ -5,6 +5,7 @@ import { strFromU8, unzipSync } from 'fflate';
 test('reopen a manuscript and use the publishing adapters for the first time offline', async ({
   page,
   context,
+  browser,
 }, info) => {
   await page.goto('./book-studio.html');
   const address = page.url();
@@ -121,6 +122,30 @@ test('reopen a manuscript and use the publishing adapters for the first time off
     const text = chapters.map(([, bytes]) => strFromU8(bytes)).join('');
     expect(text).toContain('Edited at sea.');
     expect(text).toContain('Experimental setup');
+  }
+  // A different profile has no access to the original draft or version store.
+  const destination = await browser.newContext();
+  try {
+    const copy = await destination.newPage();
+    await copy.goto(address);
+    const libraryButton = copy.getByRole('button', { name: 'Library', exact: true });
+    await libraryButton.click();
+    await copy.getByRole('button', { name: 'Make Studio available offline' }).click();
+    await expect(copy.getByText('Book Studio is ready to reopen offline on this device.')).toBeVisible();
+    await destination.setOffline(true);
+    await copy.reload();
+    await copy.getByLabel('Open book project file').setInputFiles({
+      name: 'transfer.zip', mimeType: 'application/zip', buffer: backupBytes,
+    });
+    await copy.getByRole('button', { name: 'Restore with version history (1)' }).click();
+    await expect(copy.getByLabel('Book title', { exact: true })).toHaveValue('Offline field notes');
+    await copy.reload();
+    await expect(copy.locator('.sheet [contenteditable=true]').first()).toContainText('Edited at sea.');
+    await libraryButton.click();
+    await copy.getByText('Saved versions of this manuscript').click();
+    await expect(copy.getByText('Offshore notes', { exact: true })).toBeVisible();
+  } finally {
+    await destination.close();
   }
 });
 

@@ -116,7 +116,9 @@ To recover individual chapters or front matter, select **Restore saved section**
 
 For a backup of the current manuscript and its listed versions, open **Library → Saved versions of this manuscript → Back up draft and versions (ZIP)**. This option appears after you save a named version. Drop the Studio ZIP into the app or choose it with **Open**. Select **Current draft** or a dated version and choose **Open copy**. Studio checks the index and the selected file for corruption. If a version is damaged, reopen the ZIP and try another. Only the selected manuscript opens, in its own tab. This works with original Studio backups, including backups made offline.
 
-If you repacked the archive or prefer to extract it yourself, open `current.fbook` for the draft, or use `index.json` to match a version name and date to a numbered `.fbook` file, newest first. Each file opens as a separate manuscript. The ZIP does not restore the browser's version history automatically.
+To bring the entire history to a new browser, choose **Restore with version history**. This uses the current draft in the ZIP regardless of the version selected above. For a recovery backup without a draft, it starts from the newest saved version. Studio creates an independent manuscript and keeps the version labels and dates. Open **Library → Saved versions of this manuscript** to compare or open them. This option requires local browser storage and enough free space for the draft and all versions. If a version is damaged, use **Open copy** to recover a readable snapshot instead.
+
+If you repacked the archive or prefer to extract it yourself, open `current.fbook` for the draft, or use `index.json` to match a version name and date to a numbered `.fbook` file, newest first. Each file opens as a separate manuscript. Opening an individual file leaves the other versions in the ZIP.
 
 If the draft is unreadable, **Back up saved versions (ZIP)** includes only the listed versions of that manuscript. If a listed version cannot be read, Studio stops the backup. Reopen the list to refresh it or download individual readable versions.
 

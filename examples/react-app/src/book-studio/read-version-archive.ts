@@ -1,4 +1,8 @@
 import { ZipPassThrough } from 'fflate';
+import { recoverImportedTitles } from './import-manuscript';
+import { openProjectFile } from './project-file';
+import { versions, type VersionKey } from './version-store';
+import type { Draft } from './library';
 
 // Studio writes stored ZIP32 entries with data descriptors. Read the central
 // directory once, then slice just the index and the requested project.
@@ -64,11 +68,48 @@ export async function readVersionArchive(file: File, signal: AbortSignal) {
   requireBackup(index?.current === (current ? 'current.fbook' : null) && Array.isArray(index.versions)
     && index.versions.length === count - 1 - Number(current));
   const choices = current ? [{ name: 'current.fbook', label: 'Current draft' }] : [];
+  const history: { name: string; label: string; saved: number }[] = [];
   for (const [position, item] of index.versions.entries()) {
     const name = 'version-' + String(position + 1).padStart(4, '0') + '.fbook';
     requireBackup(item?.file === name && entries.has(name) && typeof item.label === 'string'
       && item.label.length <= 100 && typeof item.saved === 'string' && Number.isFinite(Date.parse(item.saved)));
+    history.push({ name, label: item.label, saved: Date.parse(item.saved) });
     choices.push({ name, label: (position + 1) + '. ' + item.label + ' · ' + new Date(item.saved).toLocaleString() });
   }
-  return { choices, read };
+  async function restore(db: IDBDatabase, progress: (position: number) => void): Promise<Draft> {
+    const load = async (name: string) => recoverImportedTitles(await openProjectFile(await read(name), signal));
+    // A recovery archive has no current draft. Start it at the newest snapshot.
+    const source = await load(choices[0].name);
+    const id = crypto.randomUUID();
+    const copy = (book: typeof source) => ({ ...book, id, publicationId: book.publicationId ?? book.id });
+    const draft: Draft = { book: copy(source), revision: 1, updated: Date.now() };
+    let written = 0;
+    try {
+      for (const [i, item] of history.entries()) {
+        progress(i + 1);
+        const snapshot = !current && !i ? source : await load(item.name);
+        signal.throwIfAborted();
+        if (snapshot.id !== source.id) throw Error('This backup contains versions of different manuscripts.');
+        // Keys sort newest first, including versions saved in the same millisecond.
+        const key: VersionKey = [id, item.saved, String(history.length - i).padStart(5, '0'), item.label];
+        await versions('readwrite', store => store.add(copy(snapshot), key));
+        written++;
+      }
+      signal.throwIfAborted();
+      // Publish the new ID only after its history exists. Never overwrite a draft.
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('books', 'readwrite');
+        tx.objectStore('books').add(draft);
+        const cancel = () => { try { tx.abort(); } catch { /* Commit already started. */ } };
+        signal.addEventListener('abort', cancel, { once: true });
+        tx.oncomplete = () => { signal.removeEventListener('abort', cancel); resolve(); };
+        tx.onabort = () => { signal.removeEventListener('abort', cancel); reject(tx.error ?? Error('Could not save the restored draft.')); };
+      });
+      return draft;
+    } catch (error) {
+      if (written) await versions('readwrite', store => store.delete(IDBKeyRange.bound([id], [id, []])));
+      throw error;
+    }
+  }
+  return { choices, read, restore, current, count: history.length };
 }

@@ -149,7 +149,7 @@ export function Studio() {
   const [opening, setOpening] = useState<{ name: string; position: number; count: number }>();
   const [importErrors, setImportErrors] = useState<string[]>([]);
   const [backup, setBackup] = useState<{
-    name: string; choices: { name: string; label: string }[]; choose: (name?: string) => void;
+    name: string; current: boolean; count: number; choices: { name: string; label: string }[]; choose: (name?: string) => void;
   }>();
   const [pdfs, setPDFs] = useState<{ id: string; file: File }[]>([]);
   const activeManuscript = tabs.find(tab => tab.id === active);
@@ -277,9 +277,16 @@ export function Studio() {
                 resolve(name);
               };
               signal.addEventListener('abort', cancel);
-              setBackup({ name: file.name, choices: archive.choices, choose });
+              setBackup({ name: file.name, choices: archive.choices, current: archive.current, count: archive.count, choose });
             });
             if (!selected) continue;
+            if (selected === 'history' && db) {
+              const draft = await archive.restore(db, position => setOpening(previous =>
+                previous && { ...previous, name: file.name + ' · Restoring version ' + position + ' of ' + archive.count }));
+              const id = stage({ db, draft, versionNotice: 'Restored a separate manuscript with its saved versions.' });
+              firstImported ??= id;
+              continue;
+            }
             manuscript = await archive.read(selected);
           }
           const book = await importManuscript(manuscript, signal);
@@ -397,6 +404,10 @@ export function Studio() {
           <button type="submit" className="primary">Open copy</button>
         </div>
       </form>
+      {activeManuscript?.session?.db && backup.count > 0 && <div className="backup-history">
+        <p>{backup.current ? 'Start from the current draft' : 'Start from the newest saved version'} and keep all named versions in a new manuscript.</p>
+        <button type="button" onClick={() => backup.choose('history')}>Restore with version history ({backup.count})</button>
+      </div>}
     </dialog>}
     <input hidden type="file" multiple accept={manuscriptFiles + ',.pdf,application/pdf'}
       ref={importPicker} aria-label="Open book project file" onChange={event => {

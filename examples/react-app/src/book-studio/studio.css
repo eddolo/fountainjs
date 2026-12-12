@@ -676,6 +676,7 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
 .library {
   position: relative;
 }
+.backup-history { border-top: 1px solid var(--line); margin-top: 1rem; }
 .book-versions {
   margin: 10px 0 16px;
   padding: 12px;

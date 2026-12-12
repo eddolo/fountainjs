@@ -4603,6 +4603,22 @@ test('backs up the draft and repeated version labels as independent projects', a
   expect(offset).toBeGreaterThan(0);
   damaged[offset] = 88;
   await picker.setInputFiles({ name: 'damaged.zip', mimeType: 'application/zip', buffer: damaged });
+  await dialog.getByRole('button', { name: 'Restore with version history (2)' }).click();
+  await expect(page.getByText(/backup checksum failed/)).toBeVisible();
+  // The first version was already written when the second failed validation.
+  const versionCount = () => page.evaluate(() => new Promise<number>((resolve, reject) => {
+    const request = indexedDB.open('fountain-book-studio-versions');
+    request.onsuccess = () => {
+      const db = request.result;
+      const count = db.transaction('versions').objectStore('versions').count();
+      count.onsuccess = () => { db.close(); resolve(count.result); };
+      count.onerror = () => reject(count.error);
+    };
+    request.onerror = () => reject(request.error);
+  }));
+  expect(await versionCount()).toBe(2);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })).toHaveCount(0);
+  await picker.setInputFiles({ name: 'damaged.zip', mimeType: 'application/zip', buffer: damaged });
   await choices.selectOption('version-0002.fbook');
   await dialog.getByRole('button', { name: 'Open copy' }).click();
   await expect(page.getByText(/backup checksum failed/)).toBeVisible();
@@ -4616,6 +4632,30 @@ test('backs up the draft and repeated version labels as independent projects', a
   await expect(tabs.getByRole('button', { name: 'Coastal guide' })).toHaveCount(2);
   await tabs.getByRole('button', { name: 'Coastal guide' }).first().click();
   await expect(editor).toHaveText('Current draft');
+  await picker.setInputFiles({ name: 'coastal.zip', mimeType: 'application/zip', buffer: zip });
+  await dialog.getByRole('button', { name: 'Restore with version history (2)' }).click();
+  await expect(page.getByText('Restored a separate manuscript with its saved versions.')).toBeVisible();
+  await expect(tabs.getByRole('button', { name: 'Coastal guide' })).toHaveCount(3);
+  await expect(editor).toHaveText('Current draft');
+  await title.fill('Restored guide');
+  await saved();
+  await page.reload();
+  await expect(title).toHaveValue('Restored guide');
+  await show();
+  await expect(versions.getByRole('listitem')).toHaveCount(2);
+  const again = page.waitForEvent('download');
+  await versions.getByRole('button', { name: 'Back up draft and versions (ZIP)' }).click();
+  const restored = unzipSync(await readFile(await (await again).path()));
+  expect(strFromU8(restored['index.json'])).toBe(strFromU8(files['index.json']));
+  const originalId = JSON.parse(strFromU8(files['current.fbook'])).id;
+  const restoredId = JSON.parse(strFromU8(restored['current.fbook'])).id;
+  expect(restoredId).not.toBe(originalId);
+  for (const file of ['version-0001.fbook', 'version-0002.fbook']) {
+    expect(JSON.parse(strFromU8(restored[file]))).toEqual({
+      ...JSON.parse(strFromU8(files[file])), id: restoredId, publicationId: originalId,
+    });
+  }
+  expect(await versionCount()).toBe(4);
 });
 
 test('saves named manuscript versions and opens independent copies after reload', async ({ page }, info) => {
@@ -4850,8 +4890,11 @@ test('rescues a named version when the latest manuscript is unreadable', async (
   const picker = page.getByRole('dialog', { name: 'Open a backup' });
   await expect(picker.locator('option')).toHaveCount(1);
   await expect(picker.getByRole('combobox')).toHaveValue('version-0001.fbook');
-  await picker.getByRole('button', { name: 'Open copy' }).click();
+  await picker.getByRole('button', { name: 'Restore with version history (1)' }).click();
   await expect(editor).toHaveText('Safe before the storm.');
+  await show();
+  await library.getByText('Saved versions of this manuscript').click();
+  await expect(library.getByText('Harbour', { exact: true })).toBeVisible();
 });
 
 test('recovers the local Library from an unreadable manuscript and opens the latest saved draft', async ({ page, context }, info) => {
