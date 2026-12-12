@@ -55,7 +55,7 @@ These choices apply to Book preview, Page layout, print, Word and **Export EPUB*
 
 For imported publisher navigation, choose **Section settings → Edit contents labels**. Rename the contents heading, group titles and individual links. The dialog shows the imported hierarchy and destination chapters so you can distinguish identical labels. The manuscript headings and bookmarks stay in place. Choose **Save labels** and follow the links in **Book preview**.
 
-**Export EPUB with original layout** can update labels within a single source text run in an EPUB 3 navigation document or an EPUB 2 NCX file. Use **Export EPUB** when a heading is absent from the source, a change crosses styling boundaries, or the publisher included both navigation formats.
+**Export EPUB with original layout** can update labels within a single source text run in an EPUB 3 navigation document or an EPUB 2 NCX file. When a book includes both formats, Studio updates them together if their labels, hierarchy and link destinations agree. Use **Export EPUB** to regenerate the contents if the two versions disagree, a required heading is absent or an edit crosses styling boundaries.
 
 The EPUB includes a linked contents page after the title page. It also identifies that contents page and the first chapter after front matter for readers that support navigation landmarks. Moving a chapter changes its place in the contents and, when applicable, the start-of-text destination. Kindle sets its own opening location during conversion. See [Amazon's navigation guidelines](https://kdp.amazon.com/en_US/help/topic/GY3AD8C6C6GAG42N).
 

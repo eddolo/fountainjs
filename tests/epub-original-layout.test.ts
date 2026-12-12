@@ -5,7 +5,7 @@ import { importManuscript, readEPUB } from '../examples/react-app/src/book-studi
 import { exportOriginalLayoutEPUB } from '../examples/react-app/src/book-studio/original-layout-epub';
 import { bookContents } from '../examples/react-app/src/book-studio/book-contents';
 import { newBook } from '../examples/react-app/src/book-studio/project';
-import { firstChapter, secondChapter, makeEPUB, makeLegacyEPUB, imagePath, nativeNotes, crossChapterNotes, legacyNCXSource, legacyContentsPath } from './fixtures/epub-fixture';
+import { firstChapter, secondChapter, makeEPUB, makeLegacyEPUB, imagePath, nativeNotes, crossChapterNotes, legacyNCXSource, legacyContentsPath, pairedContents } from './fixtures/epub-fixture';
 
 const line = 'Check the reading.';
 const edited = 'Check the latest reading.';
@@ -1371,6 +1371,31 @@ it('refuses retargeting disguised as a contents label change', async () => {
   const book = await project(makeLegacyEPUB());
   const [first, second] = book.contents!.entries;
   book.contents = { ...book.contents!, entries: [{ ...first, target: second.target, label: 'New title' }, second] };
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow(/navigation labels/);
+});
+
+it.each([false, true])('updates matching EPUB 3 and NCX indexes with an optional NCX heading (%s)', async hasHeading => {
+  const ncx = hasHeading ? legacyNCXSource.replace('<navMap>', '<navMap><navLabel><text>Contents</text></navLabel>') : legacyNCXSource;
+  const source = makeLegacyEPUB({ modern: true, contents: pairedContents, ncx });
+  const book = await project(source);
+  const [first, second] = book.contents!.entries;
+  book.contents = { title: 'Guide', entries: [
+    { ...first, children: [{ ...first.children[0], label: 'Tide & time' }] }, { ...second, label: 'Method' },
+  ] };
+  const before = unzipSync(source), after = unzipSync(await exportOriginalLayoutEPUB(book));
+  for (const path of Object.keys(before)) {
+    if (path !== 'OEBPS/nav.xhtml' && path !== legacyContentsPath) expect(after[path]).toEqual(before[path]);
+    else expect(strFromU8(after[path])).toBe(strFromU8(before[path])
+      .replace('>Contents</h1>', '>Guide</h1>').replace('>Contents</text>', '>Guide</text>')
+      .replace('Readings &amp; trend', 'Tide &amp; time').replace('Field procedure', 'Method'));
+  }
+});
+
+it.each(['#observations', '#missing', '#%zz'])('refuses matching labels with conflicting NCX fragments (%s)', async fragment => {
+  const source = makeLegacyEPUB({ modern: true, contents: pairedContents, ncx: legacyNCXSource.replace('#readings', fragment) });
+  const book = await project(source);
+  const [first, second] = book.contents!.entries;
+  book.contents = { ...book.contents!, entries: [{ ...first, children: [{ ...first.children[0], label: 'New label' }] }, second] };
   await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow(/navigation labels/);
 });
 

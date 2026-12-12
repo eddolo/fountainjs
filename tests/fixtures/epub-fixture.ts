@@ -171,8 +171,8 @@ export const legacyNCXSource = `<?xml version="1.0" encoding="UTF-8"?>
   </navMap>
 </ncx>`;
 
-export function makeLegacyEPUB({ ncx = legacyNCXSource, modern = false }: { ncx?: string; modern?: boolean } = {}) {
-  const { mimetype, ...files } = unzipSync(makeEPUB({ extraMarkup: '<h2 id="readings">Readings and trend</h2><p>Review these readings.</p>' }));
+export function makeLegacyEPUB({ ncx = legacyNCXSource, modern = false, contents }: { ncx?: string; modern?: boolean; contents?: string } = {}) {
+  const { mimetype, ...files } = unzipSync(makeEPUB({ contents, extraMarkup: '<h2 id="readings">Readings and trend</h2><p>Review these readings.</p>' }));
   let opf = strFromU8(files['OEBPS/book.opf']!)
     .replace('</manifest>', '<item id="legacy-contents" href="Navigation/index.ncx" media-type="application/x-dtbncx+xml"/></manifest>')
     .replace('<spine>', '<spine toc="legacy-contents">')
@@ -192,3 +192,8 @@ export function makeLegacyEPUB({ ncx = legacyNCXSource, modern = false }: { ncx?
   files[legacyContentsPath] = strToU8(ncx);
   return zipSync({ mimetype: [mimetype!, { level: 0 }], ...files });
 }
+
+export const pairedContents = '<nav epub:type="toc"><h1>Contents</h1><ol>' +
+  '<li><a href="Text/observations.xhtml#observations">Field observations</a><ol>' +
+  '<li><a href="Text/observations.xhtml#readings"><em>Readings &amp; trend</em></a></li></ol></li>' +
+  '<li><a href="Text/method.xhtml#procedure">Field procedure</a></li></ol></nav>';

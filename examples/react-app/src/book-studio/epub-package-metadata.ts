@@ -221,21 +221,26 @@ export function renameEPUBChapters(
   const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
   const encoder = new TextEncoder();
   const files = new Set(titles.keys());
-  const navigation = new Set<string>();
+  const navigation = new Map<string, 'ncx' | 'xhtml'>();
   const mismatch = () => Error('Use Export EPUB because the original navigation labels could not be matched safely.');
   const { items } = metadataSpans(decoder.decode(archive[packagePath]), true);
   for (const { tag } of items) {
     const attrs = tag.attributes;
-    if (attrs['media-type']?.value !== 'application/x-dtbncx+xml' &&
-      !attrs.properties?.value.split(/\s+/u).includes('nav')) continue;
+    const legacy = attrs['media-type']?.value === 'application/x-dtbncx+xml';
+    const modern = attrs.properties?.value.split(/\s+/u).includes('nav');
+    if (!legacy && !modern) continue;
     const path = epubPreviewAddress(packagePath, attrs.href?.value ?? '')?.path;
     if (path && Object.hasOwn(archive, path)) {
       files.add(path);
-      navigation.add(path);
-    }
+      if (labels && (navigation.has(path) || legacy && modern)) throw mismatch();
+      navigation.set(path, legacy ? 'ncx' : 'xhtml');
+    } else if (labels) throw mismatch();
   }
-  // A secondary NCX can have different targets even when its labels match.
-  if (labels && navigation.size !== 1) throw mismatch();
+  // Never infer agreement from label order alone. A secondary index may
+  // point to different subsections of the same file.
+  if (labels && (!navigation.size || new Set(navigation.values()).size !== navigation.size)) throw mismatch();
+  const paired = !!labels && navigation.size === 2;
+  let destinations: string[] | undefined;
   const xhtml = 'http://www.w3.org/1999/xhtml';
   const ncx = 'http://www.daisy.org/z3986/2005/ncx/';
   const inline = new Set(['span', 'i', 'b', 'em', 'strong', 'u', 's', 'small', 'sub', 'sup', 'bdi', 'bdo', 'cite', 'code', 'mark']);
@@ -252,7 +257,7 @@ export function renameEPUBChapters(
     };
     const stack: Frame[] = [];
     const explicit = labels && navigation.has(path) ? labels : undefined;
-    const rows: { frame: Frame; depth: number }[] = [];
+    const rows: { frame: Frame; depth: number; point?: Frame }[] = [];
     let heading: Frame | undefined;
     const replace = (label: Frame, change?: ChapterTitleChange) => {
       if (!change || label.to === undefined || label.text.trim().replace(/\s+/gu, ' ') !== change.before) return;
@@ -298,7 +303,9 @@ export function renameEPUBChapters(
         ? Object.values(tag.attributes).some(attr => attr.uri === 'http://www.idpf.org/2007/ops'
           && attr.local === 'type' && attr.value.split(/\s+/u).includes('toc'))
         : parent?.toc ?? false;
+      if (explicit && paired && (tag.attributes['xml:base'] || tag.local === 'base' && tag.uri === xhtml)) throw mismatch();
       if (tag.uri === ncx && tag.local === 'content' && parent?.tag.local === 'navPoint') {
+        if (explicit && paired && parent.href !== undefined) throw mismatch();
         parent.href = tag.attributes.src?.value;
       }
       const frame: Frame = { tag, from: parser.position, text: '', toc };
@@ -318,7 +325,7 @@ export function renameEPUBChapters(
           else rows.push({ frame, depth: stack.filter(f => f.tag.local === 'li').length });
         } else if (tag.uri === ncx && tag.local === 'text' && parent?.tag.local === 'navLabel') {
           if (stack.at(-2)?.tag.local === 'navMap') heading = frame;
-          if (stack.at(-2)?.tag.local === 'navPoint') rows.push({ frame, depth: stack.filter(f => f.tag.local === 'navPoint').length });
+          if (stack.at(-2)?.tag.local === 'navPoint') rows.push({ frame, point: stack.at(-2), depth: stack.filter(f => f.tag.local === 'navPoint').length });
         }
       }
       stack.push(frame);
@@ -358,13 +365,33 @@ export function renameEPUBChapters(
         if (!frame || frame.text.trim().replace(/\s+/gu, ' ') !== before) throw mismatch();
         if (before !== after) replace(frame, { before, after });
       };
-      if (explicit.before.title !== explicit.after.title) patch(heading, explicit.before.title, explicit.after.title);
+      // NCX may have no navMap heading. Leave that absence intact when
+      // the EPUB 3 navigation document supplies the editable heading.
+      if (explicit.before.title !== explicit.after.title && (heading || !paired || navigation.get(path) === 'xhtml')) {
+        patch(heading, explicit.before.title, explicit.after.title);
+      }
+      if (paired) {
+        const targets = rows.map(({ frame, point }) => {
+          if (!!point !== (navigation.get(path) === 'ncx')) throw mismatch();
+          const href = point ? point.href : frame.tag.attributes.href?.value;
+          if (!href || href.includes('?')) throw mismatch();
+          const target = epubPreviewAddress(path, href);
+          if (!target || !Object.hasOwn(archive, target.path)) throw mismatch();
+          try { return JSON.stringify([target.path, decodeURIComponent(target.hash.slice(1))]); }
+          catch { throw mismatch(); }
+        });
+        const previous = destinations;
+        if (previous && (targets.length !== previous.length || targets.some((target, i) => target !== previous[i]))) {
+          throw mismatch();
+        }
+        destinations = targets;
+      }
       let index = 0;
       const visit = (before: readonly EPUBContentsEntry[], after: readonly EPUBContentsEntry[], depth: number) => {
         if (before.length !== after.length) throw mismatch();
         before.forEach((entry, i) => {
           const row = rows[index++], next = after[i];
-          if (!row || row.depth !== depth || entry.target !== next.target) throw mismatch();
+          if (!row || row.depth !== depth || entry.target !== next.target || (paired && !entry.target)) throw mismatch();
           patch(row.frame, entry.label, next.label);
           visit(entry.children, next.children, depth + 1);
         });

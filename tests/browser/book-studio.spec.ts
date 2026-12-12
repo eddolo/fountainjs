@@ -6,7 +6,7 @@ import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { importEPUB, readEPUBContents } from 'fountainjs-editor/epub';
 import { createLabContext } from '../../examples/react-app/src/conversion-lab';
 import { schema as bookStudioSchema, type Book } from '../../examples/react-app/src/book-studio/project';
-import { chartAlt, crossChapterNotes, firstChapter, imagePath, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeNotes, secondChapter } from '../fixtures/epub-fixture';
+import { chartAlt, crossChapterNotes, firstChapter, imagePath, legacyContentsPath, pairedContents, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeNotes, secondChapter } from '../fixtures/epub-fixture';
 
 async function chooseEPUB(page: Page, name: string, bytes: Uint8Array) {
   const [chooser] = await Promise.all([
@@ -5091,6 +5091,39 @@ test('review and edit a Word chapter with embedded images in an existing book', 
       ([path, bytes]) => path.endsWith('.xhtml') && strFromU8(bytes).includes('Experimental setup revisited')
     )
   ).toBe(true);
+});
+
+test('updates paired navigation and follows the edited link through either reader path', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'both.epub', makeLegacyEPUB({ modern: true, contents: pairedContents }));
+  await page.getByRole('button', { name: 'Edit contents labels' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit contents labels' });
+  await dialog.getByLabel('Link 1.1').fill('Tide & flow');
+  await dialog.getByRole('button', { name: 'Save labels' }).click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const bytes = await readFile(await (await download).path());
+  const files = unzipSync(bytes);
+  const ncx = strFromU8(files[legacyContentsPath]!);
+  expect(ncx).toContain('Tide &amp; flow');
+  expect(strFromU8(files['OEBPS/nav.xhtml']!)).toContain('Tide &amp; flow');
+  // Use the same chapters with only the exported NCX to exercise legacy readers.
+  for (const [name, book] of [['paired', bytes], ['legacy', makeLegacyEPUB({ ncx })]] as const) {
+    await chooseEPUB(page, name + '.epub', book);
+    await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+      .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(name === 'paired' ? 2 : 3);
+    await page.getByRole('button', { name: 'EPUB preview', exact: true }).click();
+    const contents = page.getByRole('combobox', { name: 'Contents', exact: true });
+    const option = contents.getByRole('option', { name: 'Tide & flow', exact: true });
+    await contents.selectOption((await option.getAttribute('value'))!);
+    const preview = page.frameLocator('iframe[title="Original-layout EPUB preview"]');
+    const readings = preview.getByRole('heading', { name: 'Readings and trend', exact: true });
+    await expect(readings).toBeInViewport();
+    await expect.poll(() => readings.evaluate(node => node.ownerDocument.location.hash)).toBe('#readings');
+    await page.screenshot({ path: info.outputPath(name + '.png') });
+    await page.getByRole('button', { name: 'Write', exact: true }).click();
+  }
 });
 
 test('edits imported contents labels without changing duplicate links, styles or chapter headings', async ({ page }, info) => {
