@@ -2537,6 +2537,72 @@ test('imports publisher spacing and indents as editable values matching the sour
   await dialog.screenshot({ path: info.outputPath('publisher-margins.png') });
 });
 
+test('resumes a saved text edit in a fresh tab without exporting the position', async ({ page, context }, info) => {
+  await page.goto('book-studio.html');
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'log', title: 'Night crossings', author: 'Field team',
+    language: 'en', description: '',
+    sections: ['North', 'South'].map(title => ({ id: title, title, kind: 'chapter',
+      body: { type: 'doc', content: ['Wind', 'Tide'].map(text => ({
+        type: 'paragraph', content: [{ type: 'text', text }],
+      })) } })),
+  };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'log.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  const outline = page.getByRole('navigation', { name: 'Manuscript sections' });
+  await outline.getByRole('button', { name: 'South', exact: true }).click();
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await writer.locator('p').nth(1).click();
+  await page.keyboard.press('Home');
+  await page.keyboard.insertText('High ');
+  await expect(writer.locator('p').nth(1)).toHaveText('High Tide');
+  await page.getByLabel('Author', { exact: true }).fill('River team');
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await outline.getByRole('button', { name: 'North', exact: true }).click();
+  await expect(writer.locator('p').nth(1)).toHaveText('Tide');
+  await page.close();
+
+  const reopened = await context.newPage();
+  await reopened.goto('book-studio.html');
+  const restored = reopened.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(restored.locator('p').nth(1)).toHaveText('High Tide');
+  await expect(restored).not.toBeFocused();
+  await reopened.getByRole('navigation', { name: 'Manuscript sections' })
+    .getByRole('button', { name: 'North', exact: true }).click();
+  await reopened.getByRole('button', { name: 'Last edit', exact: true }).click();
+  await expect(restored).toBeFocused();
+  await reopened.keyboard.insertText('spring ');
+  await expect(restored.locator('p').nth(1)).toHaveText('High spring Tide');
+  await reopened.locator('.mode-bar').screenshot({ path: info.outputPath('last-edit.png') });
+  const download = reopened.waitForEvent('download');
+  await reopened.getByRole('button', { name: 'Save project file' }).click();
+  const saved = JSON.parse(await readFile(await (await download).path(), 'utf8'));
+  expect(saved).not.toHaveProperty('lastEdit');
+  expect(saved.sections[0].body.content[1].content[0].text).toBe('Tide');
+  expect(saved.sections[1].body.content[1].content[0].text).toBe('High spring Tide');
+
+  // A stale position must never prevent the manuscript itself from opening.
+  await expect(reopened.locator('.save-state')).toHaveText('Saved locally');
+  await reopened.evaluate(() => new Promise<void>((resolve, reject) => {
+    const request = indexedDB.open('fountain-book-studio');
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction('books', 'readwrite');
+      const store = tx.objectStore('books');
+      const read = store.get(localStorage.getItem('book-studio-current')!);
+      read.onsuccess = () => store.put({ ...read.result, lastEdit: { section: 'South', path: [1, 0], offset: 9999 } });
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onabort = () => reject(tx.error);
+    };
+    request.onerror = () => reject(request.error);
+  }));
+  await reopened.reload();
+  await expect(restored.locator('p').nth(1)).toHaveText('High spring Tide');
+  await expect(reopened.getByRole('button', { name: 'Last edit', exact: true })).toHaveCount(0);
+});
+
 test('carries a backward print selection across marks to the right repeated phrase in Write', async ({ page }, info) => {
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto('book-studio.html');

@@ -1,3 +1,4 @@
+import type { NodeJSON } from 'fountainjs-editor';
 import { recoverImportedTitles } from './import-manuscript';
 import { inReadingOrder, readBook, type Book, type BookSection } from './project';
 
@@ -15,7 +16,27 @@ export function restoreSection(book: Book, deleted: DeletedSection): Book {
   return readBook({ ...book, sections });
 }
 
+export interface WritingPlace {
+  section: string;
+  path: readonly number[];
+  offset: number;
+}
+
+// Ignore stale positions and temporary editor carets omitted from the stored body.
+export function writingPlace(book: Book, place?: WritingPlace): WritingPlace | undefined {
+  if (!place || !Array.isArray(place.path) || !Number.isSafeInteger(place.offset) || place.offset < 0) return;
+  let node: NodeJSON | undefined = book.sections.find(section => section.id === place.section)?.body;
+  for (const index of place.path) {
+    if (!Number.isSafeInteger(index) || index < 0 || !node?.content?.[index]) return;
+    node = node.content[index];
+  }
+  if (node?.type === 'text' && node.text && place.offset <= node.text.length) {
+    return { section: place.section, path: place.path, offset: place.offset };
+  }
+}
+
 export interface Draft {
+  lastEdit?: WritingPlace;
   book: Book;
   deleted?: DeletedSection;
   revision: number;
@@ -75,6 +96,7 @@ export async function readDraft(db: IDBDatabase, id: string): Promise<Draft | un
     if (book.id !== id || revision === undefined || !Number.isSafeInteger(revision) || revision < 1
       || updated === undefined || !Number.isFinite(updated)) throw Error('Invalid local draft record.');
     const draft: Draft = { book: await recoverImportedTitles(book), revision, updated };
+    draft.lastEdit = writingPlace(draft.book, record.lastEdit);
     const deleted = record.deleted;
     if (deleted && Number.isSafeInteger(deleted.index) && deleted.index >= 0) {
       try {
@@ -87,7 +109,7 @@ export async function readDraft(db: IDBDatabase, id: string): Promise<Draft | un
     throw new UnreadableDraft('This saved manuscript could not be read. It is still in the Library.', { cause: error });
   }
 }
-function persist(db: IDBDatabase, book: Book, revision: number, deleted?: DeletedSection): Promise<void> {
+function persist(db: IDBDatabase, book: Book, revision: number, deleted?: DeletedSection, lastEdit?: WritingPlace): Promise<void> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction('books', 'readwrite');
     const store = tx.objectStore('books');
@@ -97,7 +119,7 @@ function persist(db: IDBDatabase, book: Book, revision: number, deleted?: Delete
       if ((previous.result?.revision ?? 0) !== revision) {
         conflict = true;
         tx.abort();
-      } else store.put({ book, deleted, revision: revision + 1, updated: Date.now() } satisfies Draft);
+      } else store.put({ book, deleted, lastEdit, revision: revision + 1, updated: Date.now() } satisfies Draft);
     };
     tx.oncomplete = () => resolve();
     tx.onabort = () =>
@@ -111,11 +133,11 @@ function persist(db: IDBDatabase, book: Book, revision: number, deleted?: Delete
 // Coalesce edits made during a write. A transaction checks the revision so a
 // second tab cannot overwrite a newer manuscript.
 export class DraftWriter {
-  private next: Pick<Draft, 'book' | 'deleted'> | undefined;
+  private next: Pick<Draft, 'book' | 'deleted' | 'lastEdit'> | undefined;
   private writing: Promise<void> | undefined;
   constructor(private db: IDBDatabase | null, private revision: number) {}
-  save(book: Book, deleted?: DeletedSection): Promise<void> {
-    this.next = { book, deleted };
+  save(book: Book, deleted?: DeletedSection, lastEdit?: WritingPlace): Promise<void> {
+    this.next = { book, deleted, lastEdit };
     if (!this.writing)
       this.writing = this.drain().finally(() => {
         this.writing = undefined;
@@ -125,9 +147,9 @@ export class DraftWriter {
   private async drain() {
     if (!this.db) throw Error('Browser storage is unavailable. Save a project file before leaving.');
     while (this.next) {
-      const { book, deleted } = this.next;
+      const { book, deleted, lastEdit } = this.next;
       this.next = undefined;
-      await persist(this.db, book, this.revision, deleted);
+      await persist(this.db, book, this.revision, deleted, lastEdit);
       this.revision++;
     }
   }

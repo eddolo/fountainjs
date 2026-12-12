@@ -6,7 +6,7 @@ import { selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import type { FountainEditorHandle } from 'fountainjs-editor/react';
 import { bookContents } from './book-contents';
 import { Versions } from './Versions';
-import { DraftConflict, DraftWriter, UnreadableDraft, listDrafts, openLibrary, readDraft, restoreSection, type DeletedSection, type Draft, type DraftListing } from './library';
+import { DraftConflict, DraftWriter, UnreadableDraft, listDrafts, openLibrary, readDraft, restoreSection, writingPlace, type WritingPlace, type DeletedSection, type Draft, type DraftListing } from './library';
 import {
   downloadFile,
   downloadProject,
@@ -411,12 +411,13 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     book: session.draft.book, deletedSection: session.draft.deleted,
   });
   const current = useRef(book);
+  const lastEdit = useRef(session.draft.lastEdit);
   const [activeId, select] = useState(() => {
     try {
-      return sessionStorage.getItem('book-section-' + book.id) || book.sections[0].id;
-    } catch {
-      return book.sections[0].id;
-    }
+      const previous = sessionStorage.getItem('book-section-' + book.id);
+      if (previous && book.sections.some(section => section.id === previous)) return previous;
+    } catch { /* Optional per-tab preference. */ }
+    return lastEdit.current?.section ?? book.sections[0].id;
   });
   const active = book.sections.find((s) => s.id === activeId) ?? book.sections[0];
   const ordered = inReadingOrder(book);
@@ -526,7 +527,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       dirty.current = true;
       setStatus('saving');
       setSaveIssue('');
-      void writer.current!.save(next, deleted.current).then(
+      void writer.current!.save(next, deleted.current, lastEdit.current).then(
         () => {
           if (current.current === next) {
             dirty.current = false;
@@ -548,8 +549,16 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     []
   );
   const change = useCallback(
-    (next: Book) => {
+    (next: Book, place?: WritingPlace) => {
       const prior = current.current;
+      const previous = lastEdit.current;
+      if (place) lastEdit.current = writingPlace(next, place);
+      else if (previous) {
+        // Metadata and reordering keep a position. Replaced or removed bodies invalidate it.
+        const before = prior.sections.find(s => s.id === previous.section);
+        const after = next.sections.find(s => s.id === previous.section);
+        if (!after || before?.body !== after.body) lastEdit.current = undefined;
+      }
       if (prior.id !== next.id || prior.title !== next.title) updateTab(prior.id, next);
       current.current = next;
       setDraft({ book: next, deletedSection: deleted.current });
@@ -721,6 +730,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       if (transaction.docChanged) {
         const latest = current.current;
         const body = manuscriptBody(state.doc);
+        const { selection } = state;
         change({
           ...latest,
           sections: latest.sections.map((s) => {
@@ -729,7 +739,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             if (usesBodyHeading(edited)) edited.title = state.doc.content[0].textContent.trim();
             return edited;
           }),
-        });
+        }, selection.kind === 'text' ? { section: active.id, path: selection.endPath, offset: selection.to } : undefined);
       }
     });
     return () => {
@@ -810,7 +820,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     select(id);
     if (openWriter) setMode('write');
   };
-  const editPrintedText = (section: string, selection: Selection) => {
+  const goToText = (section: string, selection: Selection) => {
     go(section, true);
     setJump({ section, target: { kind: 'print', selection } });
   };
@@ -1301,6 +1311,10 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               {book.originalEPUB && <button aria-pressed={mode === 'epub'} onClick={() => setMode('epub')}>EPUB preview</button>}
             </div>
             {mode === 'write' && <div>
+              {lastEdit.current && <button title="Return to the last text edit saved with this draft" onClick={() => {
+                const place = lastEdit.current;
+                if (place) goToText(place.section, Selection.cursor(place.path, place.offset));
+              }}>Last edit</button>}
               <button ref={findButton} aria-expanded={!!searchRequest} aria-keyshortcuts="Control+f Meta+f"
                 title="Find in book (Ctrl+F or Command+F while writing)" onClick={() => {
                   searchOrigin.current = 'button';
@@ -1362,14 +1376,14 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               </article>
               {showPages && <aside className="writing-pages" aria-label="Live page preview">
                 <Suspense fallback={<p className="preview-note" role="status">Opening page layout…</p>}>
-                  <BookPageLayout live editText={editPrintedText} book={book} activeSection={active.id} changePaper={changePaper} changeNumbering={changeNumbering}
+                  <BookPageLayout live editText={goToText} book={book} activeSection={active.id} changePaper={changePaper} changeNumbering={changeNumbering}
                     changePrintScope={changePrintScope} />
                 </Suspense>
               </aside>}
             </div>
           ) : mode === 'pages' ? (
             <Suspense fallback={<p className="preview-note" role="status">Opening page layout…</p>}>
-              <BookPageLayout editText={editPrintedText} book={book} activeSection={active.id} changePaper={changePaper} changeNumbering={changeNumbering}
+              <BookPageLayout editText={goToText} book={book} activeSection={active.id} changePaper={changePaper} changeNumbering={changeNumbering}
                 changePrintScope={changePrintScope} />
             </Suspense>
           ) : mode === 'epub' ? (

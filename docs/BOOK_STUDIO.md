@@ -2,6 +2,8 @@
 
 [Open Book Studio](https://eddolo.github.io/fountainjs/book-studio.html) from the website's primary navigation. The first visit opens a blank manuscript. Return to the same address in the same browser profile to resume it.
 
+In **Write**, choose **Last edit** to return to the last text edit in this draft. A fresh browser tab opens that chapter without taking keyboard focus. Reloading a tab keeps the chapter you were viewing. The position is saved locally with the manuscript and stays out of project files and exports. Removing or replacing the chapter clears its saved position.
+
 1. Enter the book title, author and language under **Book details**. These supply the title page and EPUB metadata.
 2. Type a section title and write in the FountainJS editor. Use **Add chapter** or the **+** beside **Front matter** for additional sections. On a phone, open **Manuscript outline** to switch sections or add front matter. On a larger screen the outline scrolls independently. **Move up** and **Move down** change the reading order within each group.
 3. Open **Page layout** to see complete sheets, including blank space, margins, and chapter and manual page breaks. Use the outline to jump to a section. Choose A4, A5, Letter, 6 × 9 in, or **Custom…**. **Fit page** shows a whole sheet, and **Fit width** makes the text larger. **Print / Save PDF** prints those sheets at the selected size. In the browser print dialog, select the same paper size if prompted and turn off browser headers and footers.
