@@ -7,12 +7,11 @@ import type { EPUBBookDetail } from './epub-package-metadata';
 import { epubPreviewAddress } from './epub-preview-document';
 import { bookContents, linkedContents, openingBookmarks } from './book-contents';
 import { readEPUB } from './import-manuscript';
-import { PublicationFieldError, inReadingOrder, isBookCover, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
+import { PublicationFieldError, invalidXMLText, validateEPUBDetails, inReadingOrder, isBookCover, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
 
 const mime = 'application/epub+zip';
 const ignored = new Set(['script', 'style', 'template', 'svg', 'math', 'select', 'textarea', 'title']);
 const collapse = (text: string) => text.replace(/[\t\n\f\r ]+/gu, ' ');
-const invalidXMLText = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\uD800-\uDFFF\uFFFE\uFFFF]/u;
 
 const inlineFormatTags = { strong: 'strong', em: 'em', underline: 'u', strike: 's', subscript: 'sub', superscript: 'sup' } as const;
 type InlineFormat = keyof typeof inlineFormatTags;
@@ -2107,6 +2106,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   const source = await read(bytes);
   const { chapters: readingOrder, packagePath } = source;
   if (useImportedSource) return { bytes, chapters: readingOrder, packagePath };
+  validateEPUBDetails(book);
   const current = snapshot(book);
   const sections = inReadingOrder(book);
   const legacy = sections.every(section => section.importedSectionIndex === undefined);

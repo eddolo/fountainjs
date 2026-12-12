@@ -8,7 +8,7 @@ import { contentsHierarchyMessage } from '../../../../src/epub/contents-order';
 import { bookContents, type BookContentsEntry } from './book-contents';
 import { distinctPublicationFootnotes, isFootnoteDefinition } from './publication-footnotes';
 import { isRunningTemplate, publicationTemplates } from './page-numbering';
-import { PublicationFieldError, bookExtensions, bookMarginMm, bookPrintSetup, inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
+import { PublicationFieldError, invalidXMLText, validateEPUBDetails, bookExtensions, bookMarginMm, bookPrintSetup, inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
 
 const textBlock = (type: string, text: string): NodeJSON => ({
   type,
@@ -279,6 +279,7 @@ function contentsEntry(list: Element, label: string, href?: string, children: El
   const li = nav.createElementNS(list.namespaceURI, 'li');
   const text = nav.createElementNS(list.namespaceURI, href ? 'a' : 'span');
   if (href) text.setAttribute('href', href);
+  if (invalidXMLText.test(label)) throw Error('A contents label contains a character that EPUB cannot store.');
   text.textContent = label;
   li.append(text);
   if (children.length) {
@@ -416,6 +417,7 @@ function reviewSections(book: Book, omitted: Omissions, kind: ReviewTarget['kind
 }
 
 export async function publication(book: Book, kind: 'epub' | 'docx') {
+  if (kind === 'epub') validateEPUBDetails(book);
   validatePublication(book);
   const sections = parts(book);
   const authored = bookContents(book);
@@ -573,6 +575,9 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
   }
   files['EPUB/package.opf'] = serialize(opf);
   files['EPUB/nav.xhtml'] = serialize(nav);
+  // Studio adds metadata and navigation after the engine has checked part sizes.
+  if (files['EPUB/package.opf'].length > MAX_CHAPTER_BYTES) throw Error('EPUB package metadata exceeds 1 MiB. Shorten the book details.');
+  if (files['EPUB/nav.xhtml'].length > MAX_CHAPTER_BYTES) throw Error('EPUB contents exceed 1 MiB. Shorten the contents labels.');
   if (Object.values(files).reduce((total, file) => total + file.length, 0) > MAX_EXPANDED_BYTES)
     throw Error('EPUB exceeds the expanded-content limit.');
   const { mimetype, ...entries } = files;

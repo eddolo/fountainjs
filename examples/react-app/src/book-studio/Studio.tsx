@@ -609,7 +609,9 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       }
     } else if (metadata.current) {
       metadata.current.open = true;
-      metadata.current.querySelector<HTMLElement>('[aria-describedby="' + problemId + '"]')?.focus();
+      const field = metadata.current.querySelector<HTMLInputElement | HTMLTextAreaElement>('[aria-describedby="' + problemId + '"]');
+      field?.focus();
+      if (problem.characterIndex !== undefined) field?.setSelectionRange(problem.characterIndex, problem.characterIndex + 1);
     }
     focusProblem.current = false;
   }, [problem, problemId, active, editor]);

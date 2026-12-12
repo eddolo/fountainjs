@@ -10,8 +10,22 @@ export class PublicationFieldError extends Error {
     readonly field: 'title' | 'author' | 'language' | 'description' | 'section',
     message: string,
     readonly sectionId?: string,
+    readonly characterIndex?: number,
   ) {
     super(message);
+  }
+}
+
+export const invalidXMLText = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\uD800-\uDFFF\uFFFE\uFFFF]/u;
+
+export function validateEPUBDetails(book: Book) {
+  for (const field of ['title', 'author', 'description'] as const) {
+    const match = invalidXMLText.exec(book[field]);
+    if (!match) continue;
+    const code = match[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, '0');
+    throw new PublicationFieldError(field,
+      'EPUB cannot store U+' + code + ' in the ' + field + '. Replace or delete the selected character.',
+      undefined, match.index);
   }
 }
 

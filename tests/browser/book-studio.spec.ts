@@ -2156,6 +2156,75 @@ test('replaces a shared library cover in the original EPUB without changing manu
   await page.locator('.inspector').screenshot({ path: info.outputPath('reopened.png') });
 });
 
+test('rejects oversized EPUB details after escaping and invalid generated contents labels', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Package size and generated navigation checks use the same exporter.');
+  await page.goto('book-studio.html');
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'details', title: 'Coast', author: 'Team',
+    language: 'en', description: '&'.repeat(210_000),
+    sections: [{ id: 'east', kind: 'chapter', title: 'East', contentsLabel: 'East\u000bshore',
+      body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Field notes' }] }] } }],
+  };
+  const downloads: string[] = [];
+  page.on('download', file => downloads.push(file.suggestedFilename()));
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'coast.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  const publish = page.getByRole('button', { name: 'Export EPUB ↓', exact: true });
+  await publish.press('Enter');
+  await expect(page.getByText(/A contents label contains a character/)).toBeVisible();
+  await page.locator('.contents-settings summary').click();
+  await page.getByLabel('Contents label', { exact: true }).fill('East shore');
+  await publish.press('Enter');
+  await expect(page.getByText(/EPUB package metadata exceeds 1 MiB/)).toBeVisible();
+  expect(downloads).toEqual([]);
+});
+
+test('protects EPUB metadata from invalid XML and selects the offending character', async ({ page }) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'study.epub', makeEPUB({ layout: '<dc:creator>Field team</dc:creator>' }));
+  const author = page.getByLabel('Author', { exact: true });
+  await expect(author).toHaveValue('Field team');
+  const description = page.getByRole('textbox', { name: 'Description', exact: true });
+  const publish = page.getByRole('button', { name: 'Export EPUB ↓', exact: true });
+  const original = page.getByRole('button', { name: 'Export EPUB with original layout' });
+  // Firefox strips controls during simulated typing. Import the same damaged
+  // metadata on every engine, including the retained original EPUB.
+  const project = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save project file' }).click();
+  const book: Book = JSON.parse(await readFile(await (await project).path(), 'utf8'));
+  book.author = 'Field\u000bteam';
+  book.description = 'First line\nSecond\u0001line';
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'study.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(author).toHaveValue(book.author);
+  await expect(description).toHaveValue(book.description);
+  const downloads: string[] = [];
+  page.on('download', file => downloads.push(file.suggestedFilename()));
+  for (const button of [publish, original]) {
+    await button.press('Enter');
+    await expect(author).toBeFocused();
+    await expect(author).toHaveAccessibleDescription(/U\+000B/);
+    expect(await author.evaluate((input: HTMLInputElement) => input.value.slice(input.selectionStart!, input.selectionEnd!))).toBe('\u000b');
+  }
+  await page.keyboard.insertText(' & ');
+  await publish.press('Enter');
+  await expect(description).toBeFocused();
+  await expect(description).toHaveAccessibleDescription(/U\+0001/);
+  await page.keyboard.insertText(' < ');
+  expect(downloads).toEqual([]);
+  const download = page.waitForEvent('download');
+  await publish.press('Enter');
+  const files = unzipSync(await readFile(await (await download).path()));
+  const opf = strFromU8(files['EPUB/package.opf']!);
+  expect(await page.evaluate(xml => {
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    return ['creator', 'description'].map(name => doc.getElementsByTagNameNS('*', name)[0]?.textContent);
+  }, opf)).toEqual(['Field & team', 'First line\nSecond < line']);
+});
+
 test('locates invalid original-layout EPUB metadata without trimming the author silently', async ({ page }) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'study.epub', makeEPUB({ layout: '<dc:creator>Field team</dc:creator>' }));
