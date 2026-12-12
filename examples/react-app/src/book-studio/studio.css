@@ -374,6 +374,8 @@ button:disabled,
   border-radius: 5px;
   font: inherit;
 }
+.book-search dialog input[type="text"] { flex: none; width: 100%; }
+.replacement-list { max-height: 25vh; overflow: auto; padding-inline-start: 1.5rem; }
 .book-search-options {
   display: flex;
   flex: 1 0 100%;

@@ -57,6 +57,10 @@ In **Write**, choose **Find in book** and type a phrase. Search follows the read
 
 Press **Enter** for the first match or **Shift+Enter** for the last. Studio opens the section and selects the text for editing. Use **Next** or **Previous** to continue, or press **F3** or **Shift+F3** in the writing area. Type over a selected match to correct it. **Next** then selects the following occurrence, even if the correction changed the result count. The search wraps at either end. **Escape** closes it. The toolbar’s **Find and replace** still applies only to the active section’s editor.
 
+For a recurring correction, choose **Replace in book…**, enter the replacement and select **Review changes**. Leave the field empty to delete matching text. Check the affected sections, counts and title changes before confirming. The review skips matches that already have the requested spelling. A replacement that would empty a section title or take it over 512 characters is refused.
+
+Studio saves the batch as one manuscript update. Body edits reset the affected sections’ editor histories. Choose **Undo replacements** in Find in book before changing an affected section, applying another batch or reloading. Edits in other sections are preserved. Save a project file first if you need a longer-lived backup.
+
 ## Manuscripts and backups
 
 **Section settings → Restore section** brings back the last deleted chapter or front matter in this manuscript. Studio keeps its text, formatting and illustrations and places it before the section that originally followed it when possible. Later edits to other sections stay in place. The restored section starts a fresh undo history.

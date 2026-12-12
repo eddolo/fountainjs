@@ -35,7 +35,7 @@ import { WordChapterImport } from './WordChapterImport';
 import { BookWritingSurface, selectBookFootnoteReference } from './BookWritingSurface';
 import { OfflineAccess } from './OfflineAccess';
 import { ColumnDivider, restoreColumnWidths } from './ColumnDivider';
-import { BookSearch, titleMatches, type BookHit } from './BookSearch';
+import { BookSearch, titleMatches, type BookHit, type Replacement } from './BookSearch';
 import { BookCover } from './BookCover';
 import { importManuscript, manuscriptFiles } from './import-manuscript';
 import { isPDFName, openPDFWorkspace, pdfFileLimit, pdfFileLimitMessage } from '../pdf-workspace/file-handoff';
@@ -537,6 +537,8 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     },
     [save, updateTab]
   );
+  const [replacements, setReplacements] = useState<Replacement[]>();
+  const [editorVersion, refreshEditor] = useState(0);
   const [mounted, setMounted] = useState<{ id: string; editor: Editor }>();
   const editor = mounted?.id === active.id ? mounted.editor : undefined;
   const composer = useRef<FountainEditorHandle>(null);
@@ -574,86 +576,93 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const [jump, setJump] = useState<WriterJump>();
   const [noteTrail, setNoteTrail] = useState<NoteTrail>();
   useEffect(() => {
-    const view = composer.current?.view;
-    if (!jump || mode !== 'write' || jump.section !== active.id || !editor || !view) return;
-    if ('query' in jump) {
-      if (jump.title) {
-        const title = sheet.current?.querySelector<HTMLInputElement>('.chapter-title');
-        const match = title && titleMatches(title.value, jump.query, jump.options)[jump.index];
-        if (title && match) {
-          title.focus();
-          title.setSelectionRange(match.from, match.to);
-          title.scrollIntoView({ block: 'center' });
+    if (!jump || mode !== 'write' || jump.section !== active.id || !editor) return;
+    // A newly mounted chapter can replay its view effect in StrictMode. Resolve
+    // the live view after the commit, never focus a view about to be disposed.
+    let cancelled = false;
+    queueMicrotask(() => {
+      const view = composer.current?.view;
+      if (cancelled || !view) return;
+      if ('query' in jump) {
+        if (jump.title) {
+          const title = sheet.current?.querySelector<HTMLInputElement>('.chapter-title');
+          const match = title && titleMatches(title.value, jump.query, jump.options)[jump.index];
+          if (title && match) {
+            title.focus();
+            title.setSelectionRange(match.from, match.to);
+            title.scrollIntoView({ block: 'center' });
+          }
+        } else {
+          const match = findText(editor.state.doc, jump.query, jump.options)[jump.index];
+          if (match) {
+            const selection = Selection.range(match.path, match.from, match.endPath, match.to);
+            editor.dispatch(editor.state.createTransaction().setSelection(selection).setMeta('addToHistory', false));
+            view.focus();
+            view.scrollSelectionIntoView();
+            requestAnimationFrame(() => {
+              const native = window.getSelection();
+              if (!native?.rangeCount || !view.dom.contains(native.anchorNode) || !editor.state.selection.eq(selection)) return;
+              const bounds = native.getRangeAt(0).getBoundingClientRect();
+              const bar = sheet.current?.closest('.writing')?.querySelector('.book-search');
+              const top = (bar?.getBoundingClientRect().height ?? 0) + 12;
+              if (bounds.top < top || bounds.bottom > window.innerHeight - 12) {
+                window.scrollBy(0, bounds.top - Math.max(top, (window.innerHeight + top - bounds.height) / 2));
+              }
+            });
+          }
         }
-      } else {
-        const match = findText(editor.state.doc, jump.query, jump.options)[jump.index];
-        if (match) {
-          const selection = Selection.range(match.path, match.from, match.endPath, match.to);
-          editor.dispatch(editor.state.createTransaction().setSelection(selection).setMeta('addToHistory', false));
-          view.focus();
-          view.scrollSelectionIntoView();
-          requestAnimationFrame(() => {
-            const native = window.getSelection();
-            if (!native?.rangeCount || !view.dom.contains(native.anchorNode) || !editor.state.selection.eq(selection)) return;
-            const bounds = native.getRangeAt(0).getBoundingClientRect();
-            const bar = sheet.current?.closest('.writing')?.querySelector('.book-search');
-            const top = (bar?.getBoundingClientRect().height ?? 0) + 12;
-            if (bounds.top < top || bounds.bottom > window.innerHeight - 12) {
-              window.scrollBy(0, bounds.top - Math.max(top, (window.innerHeight + top - bounds.height) / 2));
-            }
-          });
-        }
+        setJump(undefined);
+        return;
       }
-      setJump(undefined);
-      return;
-    }
-    if ('boundary' in jump) {
-      const { doc } = editor.state;
-      let start: number[] | undefined;
-      doc.descendants((node, path) => {
-        if (start || path[0] < jump.boundary) return false;
-        if (node.isText) start = path;
-      });
-      if (start) selectText(editor, start, 0);
-      else if (doc.content[jump.boundary]) selectNode(editor, [jump.boundary]);
-      view.focus();
-      view.scrollSelectionIntoView();
-      setJump(undefined);
-      return;
-    }
-    if ('target' in jump) {
-      if (jump.target.kind === 'image') selectNode(editor, jump.target.path);
-      else selectText(editor, jump.target.path, 0);
-      view.focus();
-      view.scrollSelectionIntoView();
-      setJump(undefined);
-      return;
-    }
-    if ('footnote' in jump) {
-      const found = jump.referenceIndex === undefined ? selectFootnoteDefinition(editor, jump.footnote)
-        : selectBookFootnoteReference(editor, jump.footnote, jump.referenceIndex);
-      if (found) {
+      if ('boundary' in jump) {
+        const { doc } = editor.state;
+        let start: number[] | undefined;
+        doc.descendants((node, path) => {
+          if (start || path[0] < jump.boundary) return false;
+          if (node.isText) start = path;
+        });
+        if (start) selectText(editor, start, 0);
+        else if (doc.content[jump.boundary]) selectNode(editor, [jump.boundary]);
         view.focus();
         view.scrollSelectionIntoView();
+        setJump(undefined);
+        return;
+      }
+      if ('target' in jump) {
+        if (jump.target.kind === 'image') selectNode(editor, jump.target.path);
+        else selectText(editor, jump.target.path, 0);
+        view.focus();
+        view.scrollSelectionIntoView();
+        setJump(undefined);
+        return;
+      }
+      if ('footnote' in jump) {
+        const found = jump.referenceIndex === undefined ? selectFootnoteDefinition(editor, jump.footnote)
+          : selectBookFootnoteReference(editor, jump.footnote, jump.referenceIndex);
+        if (found) {
+          view.focus();
+          view.scrollSelectionIntoView();
+        }
+        setJump(undefined);
+        return;
+      }
+      const { doc } = editor.state;
+      let target: number[] | undefined;
+      doc.descendants((node, path) => {
+        if (target) return false;
+        if (node.type.name === 'html_anchor' && node.attrs.id === jump.bookmark) target = path;
+      });
+      if (target) {
+        const position = nodeRangeAtPath(doc, target).to;
+        editor.dispatch(editor.state.createTransaction().setSelection(selectionAtPosition(doc, position)));
+        view.focus();
+        const marker = view.dom.querySelector('#' + CSS.escape(jump.bookmark));
+        if (marker) marker.scrollIntoView({ block: 'center', inline: 'nearest' });
+        else view.scrollSelectionIntoView();
       }
       setJump(undefined);
-      return;
-    }
-    const { doc } = editor.state;
-    let target: number[] | undefined;
-    doc.descendants((node, path) => {
-      if (target) return false;
-      if (node.type.name === 'html_anchor' && node.attrs.id === jump.bookmark) target = path;
     });
-    if (target) {
-      const position = nodeRangeAtPath(doc, target).to;
-      editor.dispatch(editor.state.createTransaction().setSelection(selectionAtPosition(doc, position)));
-      view.focus();
-      const marker = view.dom.querySelector('#' + CSS.escape(jump.bookmark));
-      if (marker) marker.scrollIntoView({ block: 'center', inline: 'nearest' });
-      else view.scrollSelectionIntoView();
-    }
-    setJump(undefined);
+    return () => { cancelled = true; };
   }, [active.id, editor, jump, mode]);
   useLayoutEffect(() => {
     let selected = editors.current.get(active.id);
@@ -688,7 +697,25 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
         editors.current.delete(active.id);
       }
     };
-  }, [active.id, change]);
+  }, [active.id, change, editorVersion]);
+  const replaceSections = (changes: Replacement[], undo = false) => {
+    const latest = current.current;
+    const bySection = new Map(changes.map(({ before, after }) => undo ? [after, before] : [before, after]));
+    const sections = latest.sections.map(s => bySection.get(s) ?? s);
+    if (sections.filter((s, i) => s !== latest.sections[i]).length !== changes.length) return false;
+    for (const [prior, next] of bySection) {
+      if (prior.body === next.body) continue;
+      // The mounted editor is destroyed by the layout effect after unmount.
+      if (prior.id === active.id) {
+        setMounted(undefined);
+        refreshEditor(version => version + 1);
+      } else editors.current.get(prior.id)?.destroy();
+      editors.current.delete(prior.id);
+    }
+    setReplacements(undo ? undefined : changes);
+    change({ ...latest, sections });
+    return true;
+  };
   useSessionLifetime(() => {
     if (!session.draft.revision) save(current.current);
     const cache = editors.current;
@@ -1173,7 +1200,8 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               <button aria-pressed={showPages} onClick={() => setShowPages(open => !open)}>Show pages</button>
             </div>}
           </div>
-          {mode === 'write' && searchOpen && <BookSearch book={book} close={closeSearch} open={hit => {
+          {mode === 'write' && searchOpen && <BookSearch book={book} pending={!!jump && 'query' in jump} close={closeSearch} apply={replaceSections}
+            undo={replacements?.every(item => book.sections.includes(item.after)) ? () => replaceSections(replacements, true) : undefined} open={hit => {
             go(hit.section, true);
             setJump(hit);
           }} />}

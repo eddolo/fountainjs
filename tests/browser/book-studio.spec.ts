@@ -1456,6 +1456,84 @@ test('finds manuscript text across chapters, titles and formatting without creat
   await expect(toggle).toBeFocused();
 });
 
+test('reviews replacements across sections, restores both chapters and reopens saved changes', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'names.epub', makeEPUB({
+    extraMarkup: '<p>Rosemary gave a rose to <strong>Ro</strong>se.</p>',
+    extraMethodMarkup: '<p>Rose arrived early. Rose stayed late.</p>',
+  }));
+  const title = page.getByLabel('Section title', { exact: true });
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const outline = page.getByRole('navigation', { name: 'Manuscript sections' });
+  await expect(title).toHaveValue('Observations');
+  await title.fill('Rose and Rosemary');
+  await outline.getByRole('button', { name: 'Method', exact: true }).click();
+  await expect(writer).toContainText('Rose arrived early.');
+  await page.getByRole('button', { name: 'Find in book' }).click();
+  const search = page.getByRole('search', { name: 'Find in book' });
+  await search.getByRole('textbox').fill('Rose');
+  await search.getByLabel('Whole words').check();
+  await search.getByLabel('Match case').check();
+  const dialog = page.getByRole('dialog', { name: 'Replace in book' });
+  const review = async () => {
+    await search.getByRole('button', { name: 'Replace in book…' }).click();
+    await dialog.getByLabel('Replace with').fill('Lily');
+    await dialog.getByRole('button', { name: 'Review changes' }).click();
+    await expect(dialog).toContainText('Replace 4 matches across 2 sections');
+    await expect(dialog).toContainText('Lily and Rosemary');
+  };
+  await review();
+  await page.screenshot({ path: info.outputPath('review.png') });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(writer).toContainText('Rose arrived early.');
+  await review();
+  await dialog.getByRole('button', { name: 'Replace all' }).click();
+  await expect(writer).toContainText('Lily arrived early. Lily stayed late.');
+  await outline.getByRole('button', { name: 'Lily and Rosemary', exact: true }).click();
+  await expect(writer).toContainText('Rosemary gave a rose to Lily.');
+  await search.getByRole('button', { name: 'Undo replacements' }).click();
+  await expect(title).toHaveValue('Rose and Rosemary');
+  await expect(writer).toContainText('Rosemary gave a rose to Rose.');
+  await expect(search.getByRole('status')).toHaveText('4 matches');
+  await review();
+  await dialog.getByRole('button', { name: 'Replace all' }).click();
+  await expect(title).toHaveValue('Lily and Rosemary');
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await outline.getByRole('button', { name: 'Method', exact: true }).click();
+  await expect(writer).toContainText('Lily arrived early. Lily stayed late.');
+  await outline.getByRole('button', { name: 'Lily and Rosemary', exact: true }).click();
+  await expect(writer).toContainText('Rosemary gave a rose to Lily.');
+});
+
+test('refuses a blank section title and deletes repeated words without overwriting later edits', async ({ page }) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'delete.epub', makeEPUB({ extraMarkup: '<p>Draft Draft final.</p>' }));
+  const title = page.getByLabel('Section title', { exact: true });
+  await expect(title).toHaveValue('Observations');
+  await title.fill('Draft');
+  await page.getByRole('button', { name: 'Find in book' }).click();
+  const search = page.getByRole('search', { name: 'Find in book' });
+  const dialog = page.getByRole('dialog', { name: 'Replace in book' });
+  await search.getByRole('textbox').fill('Draft');
+  await search.getByRole('button', { name: 'Replace in book…' }).click();
+  await dialog.getByRole('button', { name: 'Review changes' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('title');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.locator('.sheet')).toContainText('Draft Draft final.');
+  await search.getByRole('textbox').fill('Draft ');
+  await search.getByRole('button', { name: 'Replace in book…' }).click();
+  await dialog.getByRole('button', { name: 'Review changes' }).click();
+  await expect(dialog).toContainText('Delete 2 matches');
+  await dialog.getByRole('button', { name: 'Delete matches' }).click();
+  await expect(page.locator('.sheet')).not.toContainText('Draft final.');
+  await expect(page.locator('.sheet')).toContainText('final.');
+  await expect(search.getByRole('button', { name: 'Undo replacements' })).toBeVisible();
+  await title.fill('Final notes');
+  await expect(search.getByRole('button', { name: 'Undo replacements' })).toHaveCount(0);
+});
+
 test('proofreads exact names across section titles and prose without skipping the next occurrence', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'names.epub', makeEPUB({
