@@ -5286,7 +5286,10 @@ test('customizes generated contents without removing front matter or renaming th
   await page.getByRole('button', { name: 'Write', exact: true }).click();
   await outline.getByRole('button', { name: 'Dedication', exact: true }).click();
   await settings.locator('summary').click();
+  const privateLabel = 'For the crew (draft)';
+  await label.fill(privateLabel);
   await settings.getByLabel('Include in contents').uncheck();
+  await expect(settings).toContainText('project file keeps the hidden label');
   await outline.getByRole('button', { name: full, exact: true }).click();
   await label.clear();
   const restored = await download('Export EPUB with original layout', 'restored.epub');
@@ -5294,6 +5297,21 @@ test('customizes generated contents without removing front matter or renaming th
   expect(restoredNav).not.toContain('Dedication');
   expect(restoredNav).not.toContain('Cliffs &amp; tides');
   expect(restoredNav).toContain(full);
+  const rebuilt = await download('Export EPUB \u2193', 'rebuilt.epub');
+  for (const path of [restored, rebuilt]) {
+    const archive = unzipSync(await readFile(path));
+    expect(strFromU8(archive['EPUB/chapter-2.xhtml'])).toContain('For the lighthouse keepers.');
+    for (const entry of Object.values(archive)) expect(Buffer.from(entry).includes(privateLabel)).toBe(false);
+  }
+  const draft = await download('Save project file', 'hidden.fbook');
+  await page.getByLabel('Open book project file').setInputFiles(draft);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Shore notes' })).toHaveCount(5);
+  await outline.getByRole('button', { name: 'Dedication', exact: true }).click();
+  await settings.locator('summary').click();
+  await expect(settings.getByLabel('Include in contents')).not.toBeChecked();
+  await settings.getByLabel('Include in contents').check();
+  await expect(label).toHaveValue(privateLabel);
 });
 
 test('write, rearrange, resume and publish a local manuscript', async ({ page, browserName }, info) => {

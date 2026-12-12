@@ -105,8 +105,12 @@ function snapshot(book: Book, sourceLinks?: readonly ExternalLink[]) {
     importReports: _importReports, coverImage, title, author, description, language, ...settings } = book;
   return {
     settings, coverImage, details: { title, creator: author, description, language },
-    sections: inReadingOrder(book).map(({ id: _sectionId, importedTitle: _importedTitle, importedSectionIndex: _index, body, ...props }) =>
-      ({ ...props, body: canonical(body, sourceLinks) })),
+    sections: inReadingOrder(book).map(({ id: _sectionId, importedTitle: _importedTitle, importedSectionIndex: _index, body, ...props }) => {
+      // Hidden labels are draft settings saved only in the project file.
+      // Compare the public contents, leaving the manuscript itself intact.
+      if (props.omitFromContents) delete props.contentsLabel;
+      return { ...props, body: canonical(body, sourceLinks) };
+    }),
   };
 }
 
@@ -2110,7 +2114,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
       const { contentsLabel, omitFromContents, ...rest } = section;
       const { contentsLabel: nextLabel, omitFromContents: nextOmit, ...next } = props;
       if (contentsLabel !== nextLabel || omitFromContents !== nextOmit) {
-        if (!generatedContents || previousContents || section.titlePage || (nextOmit && nextLabel)) {
+        if (!generatedContents || previousContents || section.titlePage) {
           throw Error('Use Export EPUB to change contents labels or include different front matter in the contents list.');
         }
         updateGeneratedList = true;
