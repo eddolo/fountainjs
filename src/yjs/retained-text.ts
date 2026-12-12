@@ -1,13 +1,13 @@
 import * as Y from 'yjs';
+import { reservedRetainedKey, validRetainedId as validId } from './retained-identity';
 import { retainedMapExceeds } from './retained-map-capacity';
 
 const VERSION = 'fountain-retained-text/3';
 const MARKER = '$fountain:partition';
 const PROVENANCE = '$f';
 export const LEAF = 'fountain_leaf', ORDER = 'fountain_marks';
-const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/;
+const plainPrefix = `{"${LEAF}":"`, plainSuffix = `","${ORDER}":"[]"}`;
 const SAFE_ATTRIBUTE = /^[A-Za-z_][\w.:-]{0,2047}$/;
-const UNSAFE = new Set(['__proto__', 'constructor', 'prototype']);
 const MAX_TEXT = 10_000_000;
 const MAX_PARTITIONS = 100_000;
 const MAX_ATTRIBUTES = 1_000;
@@ -92,10 +92,6 @@ interface DecodedFormatCache {
   previous?: { client: number; style: number; raw: Record<string, unknown>; value: Readonly<Record<string, string>> };
 }
 
-function validId(value: unknown): value is string {
-  return typeof value === 'string' && SAFE_ID.test(value) && !UNSAFE.has(value);
-}
-
 function partitionId(marker: unknown): string {
   if (!marker || typeof marker !== 'object' || Array.isArray(marker) || Object.keys(marker).length !== 1) throw new Error('Unknown retained text embed.');
   const id = (marker as Record<string, unknown>)[MARKER];
@@ -114,7 +110,7 @@ function attributes(value: unknown, remove = false): Record<string, string | nul
   const entries = Object.entries(value);
   if (entries.length > MAX_ATTRIBUTES) throw new RangeError('Too many retained text attributes.');
   for (const [key, entry] of entries) {
-    if (!SAFE_ATTRIBUTE.test(key) || UNSAFE.has(key) || !(typeof entry === 'string' && entry.length <= MAX_ATTRIBUTE_LENGTH || remove && entry === null)) {
+    if (!SAFE_ATTRIBUTE.test(key) || reservedRetainedKey(key) || !(typeof entry === 'string' && entry.length <= MAX_ATTRIBUTE_LENGTH || remove && entry === null)) {
       throw new TypeError('Invalid retained text attribute.');
     }
   }
@@ -209,13 +205,12 @@ export class RetainedTextStore {
     const key = `${client}:${clock}`, encoded = this.styles.get(key), cached = this.decodedStyles.get(key);
     if (typeof encoded !== 'string' || encoded.length > MAX_PROVENANCE) throw new Error('Missing retained format provenance definition.');
     if (cached?.encoded === encoded) return cached.value;
-    const value = JSON.parse(encoded) as Record<string, unknown> | null;
-    const leaf = value?.[LEAF];
-    // The bounded leaf ID and empty mark order already meet the general
-    // attribute rules and the serialized size limit.
-    const plain = value && validId(leaf) && value[ORDER] === '[]' && Object.hasOwn(value, LEAF)
-      && Object.hasOwn(value, ORDER) && Object.keys(value).length === 2;
-    const result = Object.freeze(plain ? { [LEAF]: leaf, [ORDER]: '[]' } : orderedStyle(validateRetainedTextFormat(value)));
+    // Only accept the exact canonical plain style. Escapes, additional
+    // marks and older field orders still go through full JSON validation.
+    const leaf = encoded.slice(plainPrefix.length, -plainSuffix.length);
+    const result = Object.freeze(validId(leaf) && encoded === plainPrefix + leaf + plainSuffix
+      ? { [LEAF]: leaf, [ORDER]: '[]' }
+      : orderedStyle(validateRetainedTextFormat(JSON.parse(encoded))));
     this.decodedStyles.set(key, { encoded, value: result }); return result;
   };
 
@@ -233,7 +228,7 @@ export class RetainedTextStore {
     return text;
   }
 
-  private index(streamId: string): readonly RetainedTextPartition[] {
+  partitions(streamId: string): readonly RetainedTextPartition[] {
     this.assertLive();
     return this.scan(streamId, this.readStream(streamId));
   }
@@ -259,7 +254,10 @@ export class RetainedTextStore {
 
   private scan(streamId: string, text: Y.Text): readonly RetainedTextPartition[] {
     const single = this.singleRun(streamId, text);
-    if (single) return Object.freeze([single]);
+    return single ? Object.freeze([single]) : this.scanDelta(streamId, text);
+  }
+
+  private scanDelta(streamId: string, text: Y.Text): readonly RetainedTextPartition[] {
     const entries: RetainedTextPartition[] = [], ids = new Set<string>();
     // The insertion nonce changes every keystroke, but its style and explicit
     // field values commonly do not. Reuse only a validated exact wire match.
@@ -431,7 +429,7 @@ export class RetainedTextStore {
 
   /** One synchronous read, not a cache that can outlive pending Yjs edits. */
   projectMany(ids: readonly string[]): Map<string, RetainedTextPartition> {
-    return this.readFrame(ids).partitions;
+    return this.readFrame(ids, true).partitions;
   }
 
   private onlyAddsEntries(type: Pick<Y.Map<unknown>, '_map'>, keys: ReadonlySet<string | null>, transaction: Y.Transaction): boolean {
@@ -458,14 +456,15 @@ export class RetainedTextStore {
         changedStreams.add(stream);
       }
     }
-    return this.readFrame(ids, { previous, changedStreams }).partitions;
+    return this.readFrame(ids, true, { previous, changedStreams }).partitions;
   }
 
-  private readFrame(ids: readonly string[], reuse?: { previous: ReadonlyMap<string, RetainedTextPartition>; changedStreams: ReadonlySet<string> }): TextRead {
+  private readFrame(ids: readonly string[], projectOnly = false, reuse?: { previous: ReadonlyMap<string, RetainedTextPartition>; changedStreams: ReadonlySet<string> }): TextRead {
     this.assertLive();
     if (ids.length > MAX_PARTITIONS) throw new RangeError('Too many retained text partitions.');
     const streams = new Map<string, StreamRead>(), result = new Map<string, RetainedTextPartition>();
     for (const id of ids) {
+      if (result.has(id)) continue;
       const streamId = this.owners.get(id);
       if (!validId(id) || !validId(streamId)) throw new Error('Unknown retained text partition.');
       const previous = reuse?.previous.get(id);
@@ -475,7 +474,14 @@ export class RetainedTextStore {
       }
       let stream = streams.get(streamId);
       if (!stream) {
-        const text = this.readStream(streamId), entries = this.scan(streamId, text);
+        const text = this.readStream(streamId), single = this.singleRun(streamId, text);
+        // A verified single run has no other partitions to look up. Only
+        // editing needs its physical stream and boundary array after this read.
+        if (projectOnly && single?.id === id) {
+          result.set(id, single);
+          continue;
+        }
+        const entries = single ? Object.freeze([single]) : this.scanDelta(streamId, text);
         stream = { text, entries, byId: entries.length > 1 ? new Map(entries.map(entry => [entry.id, entry])) : undefined };
         streams.set(streamId, stream);
       }
@@ -540,8 +546,6 @@ export class RetainedTextStore {
     }
     return item.content instanceof Y.ContentEmbed && created(item.parent);
   }
-
-  partitions(streamId: string): readonly RetainedTextPartition[] { return this.index(streamId); }
 
   private position(partition: RetainedTextPartition, offset: number): number {
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > partition.to - partition.from) throw new RangeError('Invalid retained text offset.');
@@ -621,7 +625,7 @@ export class RetainedTextStore {
       const point = Y.createAbsolutePositionFromRelativePosition(Y.createRelativePositionFromJSON(value), this.document);
       if (!point || !(point.type instanceof Y.Text)) return undefined;
       for (const [streamId, text] of this.texts) if (text === point.type) {
-        const entry = this.index(streamId).find(partition => point.index >= partition.from && point.index <= partition.to);
+        const entry = this.partitions(streamId).find(partition => point.index >= partition.from && point.index <= partition.to);
         return entry ? { id: entry.id, offset: point.index - entry.from, association: point.assoc < 0 ? -1 : 1 } : undefined;
       }
     } catch { return undefined; }

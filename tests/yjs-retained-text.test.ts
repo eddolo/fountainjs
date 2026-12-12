@@ -25,6 +25,27 @@ it('reads a compact single run with the same offsets and formatting as a stream 
   } finally { delta.mockRestore(); store.destroy(); document.destroy(); }
 });
 
+it('reads only exact plain styles directly and rejects an alias for another partition', () => {
+  const document = new Y.Doc(), store = new RetainedTextStore(document, 'seed');
+  const attributes = { [LEAF]: 'leaf', [ORDER]: '[]' };
+  try {
+    store.create('stream', 'first', [{ text: 'Alpha', attributes }]);
+    const styles = document.getMap('seed:styles'), key = [...styles.keys()][0];
+    const read = () => store.projectMany(['first', 'first']).get('first')!.runs[0].attributes;
+    expect(read()).toEqual(attributes);
+    styles.set(key, '{"fountain_marks":"[]","fountain_leaf":"le\\u0061f"}');
+    expect(read()).toEqual(attributes);
+    styles.set(key, JSON.stringify({ ...attributes, strong: '{}' }));
+    expect(read()).toEqual({ ...attributes, strong: '{}' });
+    styles.set(key, '{"fountain_leaf":"leaf","fountain_marks":"[]"}!');
+    expect(read).toThrow();
+    styles.set(key, JSON.stringify(attributes));
+    document.getMap('seed:owners').set('alias', 'stream');
+    expect(() => store.projectMany(['first', 'alias'])).toThrow('boundary is missing');
+    expect(read()).toEqual(attributes);
+  } finally { store.destroy(); document.destroy(); }
+});
+
 it('still validates the style reference and owner of an exact compact stream', () => {
   const document = new Y.Doc(), store = new RetainedTextStore(document, 'seed');
   store.create('stream', 'first', [{ text: 'Alpha' }]);

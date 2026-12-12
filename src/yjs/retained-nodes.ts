@@ -1,11 +1,10 @@
 import * as Y from 'yjs';
 import type { Attributes, MarkJSON } from '../core/schema';
+import { validRetainedId as id } from './retained-identity';
 import { retainedMapExceeds } from './retained-map-capacity';
 
 const VERSION = 'fountain-retained-nodes/2';
 const ROOT = 'root';
-const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/;
-const UNSAFE = new Set(['__proto__', 'constructor', 'prototype']);
 const MAX_NODES = 100_000;
 const MAX_REFERENCES = 1_000_000;
 
@@ -46,7 +45,6 @@ export interface RetainedNodeSeed extends RetainedNodeValue {
 }
 export interface RetainedNodeIssue { readonly kind: 'cycle-lifted' | 'duplicate-reference' | 'unattached'; readonly id: string }
 
-function id(value: unknown): value is string { return typeof value === 'string' && SAFE_ID.test(value) && !UNSAFE.has(value); }
 function key(value: string): boolean { return typeof value === 'string' && value.length <= 200; }
 // Yjs encodes map keys as UTF-8. Encoding the original UTF-16 units first also
 // preserves application attribute names containing unpaired surrogates.
