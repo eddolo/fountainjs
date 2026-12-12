@@ -1,4 +1,4 @@
-import { chapterDestinations } from './chapter-links';
+import { chapterDestinations, withBookmark } from './chapter-links';
 import { addReaderMargins } from './epub-margins';
 import { MAX_ARCHIVE_BYTES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES } from '../../../../src/epub/profile';
 import { HTMLExporter, Schema, composeExtensions } from 'fountainjs-editor';
@@ -40,30 +40,6 @@ function parts(book: Book, positions?: Map<NodeJSON, number>): Array<Pick<BookSe
         content: s.titlePage || s.omitTitle || usesBodyHeading(s) ? body : [textBlock('heading', s.title), ...body],
       };
     }),
-  ];
-}
-
-function anchorFirstParagraph(node: NodeJSON | undefined, anchor: NodeJSON): NodeJSON | undefined {
-  if (!node) return;
-  if (node.type === 'paragraph' || node.type === 'heading') return { ...node, content: [anchor, ...(node.content ?? [])] };
-  if (!node.content?.length) return;
-  const [first, ...rest] = node.content;
-  const anchored = anchorFirstParagraph(first, anchor);
-  if (anchored) return { ...node, content: [anchored, ...rest] };
-}
-
-function withBookmark(content: readonly NodeJSON[], id: string, positions?: Map<NodeJSON, number>) {
-  const start = content.findIndex(node => node.type !== 'page_break' && !isRunningTemplate(node) && !isFootnoteDefinition(node));
-  const position = start < 0 ? content.length : start;
-  const anchor: NodeJSON = { type: 'html_anchor', attrs: { id } };
-  const anchored = anchorFirstParagraph(content[position], anchor);
-  const original = content[position];
-  const index = original && positions?.get(original);
-  if (anchored && index !== undefined) positions?.set(anchored, index);
-  return [
-    ...content.slice(0, position),
-    anchored ?? { type: 'paragraph', content: [anchor] },
-    ...content.slice(position + Number(!!anchored)),
   ];
 }
 

@@ -4,6 +4,7 @@ import { createEditor, EditorState, findText, JSONExporter, Selection, nodeRange
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import type { FountainEditorHandle } from 'fountainjs-editor/react';
+import { hasIncomingLinks } from './chapter-links';
 import { bookContents } from './book-contents';
 import { Versions } from './Versions';
 import { DraftConflict, DraftWriter, UnreadableDraft, listDrafts, openLibrary, readDraft, restoreSection, writingPlace, type WritingPlace, type DeletedSection, type Draft, type DraftListing } from './library';
@@ -993,7 +994,9 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     const warning = previous
       ? 'This replaces the recovery copy of “' + (previous.section.title || 'Untitled section') + '”.'
       : 'You can restore it from Section settings until you delete another section.';
-    if (!window.confirm('Delete “' + (sections[index].title || 'Untitled section') + '” from this manuscript? ' + warning)) return;
+    const links = hasIncomingLinks(latest, active.id)
+      ? 'Other sections link here. Deleting this section will break those links. ' : '';
+    if (!window.confirm('Delete “' + (sections[index].title || 'Untitled section') + '” from this manuscript? ' + links + warning)) return;
     const [section] = sections.splice(index, 1);
     deleted.current = { section, index, following: sections[index]?.id };
     change({ ...latest, sections });

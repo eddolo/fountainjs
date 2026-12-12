@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
+import { chapterDestinations, hasIncomingLinks } from '../examples/react-app/src/book-studio/chapter-links';
 import { mergeChapters } from '../examples/react-app/src/book-studio/merge-chapters';
 import { newBook, section, schema } from '../examples/react-app/src/book-studio/project';
 import { chapterFootnotes } from '../examples/react-app/src/book-studio/publication-footnotes';
@@ -53,4 +54,31 @@ it('declines incompatible section settings and front matter without changing the
   first.kind = 'front';
   expect(() => mergeChapters(book, second.id, true)).toThrow('consecutive chapters');
   expect(book.sections).toEqual([first, second]);
+});
+
+it.each([true, false])('keeps a chapter link at the join after merging (keep heading %s)', keepTitle => {
+  const book = newBook();
+  const first = section('chapter', 'River');
+  const second = section('chapter', 'Delta');
+  const third = section('chapter', 'Index');
+  book.sections = [first, second, third];
+  const id = chapterDestinations(book, false).get(second.id)!;
+  third.body = { type: 'doc', content: [{ type: 'paragraph', content: [
+    { type: 'text', text: 'Read about the delta', marks: [{ type: 'link', attrs: { href: '#' + id } }] },
+  ] }] };
+  second.body = { type: 'doc', content: [
+    { type: 'page_break' },
+    { type: 'paragraph', content: [{ type: 'text', text: 'The delta begins here.' }] },
+  ] };
+  expect(hasIncomingLinks(book, second.id)).toBe(true);
+  expect(hasIncomingLinks(book, first.id)).toBe(false);
+  const { result, boundary, recovery } = mergeChapters(book, second.id, keepTitle);
+  expect(hasIncomingLinks(result, first.id)).toBe(true);
+  expect(hasIncomingLinks(result, third.id)).toBe(false);
+  const blocks = result.sections[0].body.content!;
+  const target = blocks[boundary + (keepTitle ? 0 : 1)];
+  expect(target.content?.[0]).toEqual({ type: 'html_anchor', attrs: { id } });
+  expect(target.content?.[1].text).toBe(keepTitle ? 'Delta' : 'The delta begins here.');
+  expect(result.sections[1]).toBe(third);
+  expect(recovery.second.body.content?.[1].content).toEqual([{ type: 'text', text: 'The delta begins here.' }]);
 });

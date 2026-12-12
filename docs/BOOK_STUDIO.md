@@ -49,7 +49,7 @@ To divide a draft while writing, place the cursor in a chapter paragraph and cho
 
 To combine two chapters, open the **second** chapter in Write and choose **Section settings → Merge with previous chapter**. The dialog names both chapters. Leave the checkbox selected to keep a separate chapter title as a subheading, or clear it if you want the text to continue without that title. Headings already in the manuscript stay formatted. If the chapters have different language or reading direction settings, match them first.
 
-Studio opens the combined chapter at the join. **Undo merge** restores both chapters before you edit the combined text, split or merge again, or reload. The merged chapter starts a fresh editing history. Use **Export EPUB** to publish the revised structure.
+Studio opens the combined chapter at the join. Links to the second chapter land on its retained heading or, if you remove that heading, the start of its text. **Undo merge** restores both chapters before you edit the combined text, split or merge again, or reload. The merged chapter starts a fresh editing history. Use **Export EPUB** to publish the revised structure.
 
 To reorder the book, drag a chapter in the outline and drop it above or below another chapter. The line shows where it will land. You can also use **Section settings → Move up** or **Move down**. For groups of three or more, enter the final position, check the destination title and press **Enter** or **Move**. Moving a section shifts the intervening sections and keeps the current editor open. Front matter moves within its own group. The title page stays first. Use **Export EPUB** to publish a new reading order.
 
@@ -77,7 +77,7 @@ Each chapter and front-matter section gets its own reading file in the EPUB. The
 
 In **Write**, select words, choose **Link to chapter**, pick a destination and choose **Apply link**. With an empty caret, Studio inserts the destination title. The picker lists other chapters and front matter in reading order. Click inside an existing link to change its destination, or use **Remove link** to keep just the text.
 
-The destination follows the section through renames and moves. The words you linked stay as written. Follow the link in **Book preview** or **Page layout**. Use **Export EPUB** or **Export Word document** to publish newly added chapter links. Original-layout EPUB editing has a narrower set of supported changes.
+The destination follows the section through renames and moves. When another section links to a section you are about to delete, the confirmation warns you before breaking those links. The words you linked stay as written. Follow the link in **Book preview** or **Page layout**. Use **Export EPUB** or **Export Word document** to publish newly added chapter links. Original-layout EPUB editing has a narrower set of supported changes.
 
 ## Find text across chapters
 

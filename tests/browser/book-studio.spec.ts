@@ -2313,6 +2313,62 @@ test('links EPUB export warnings to affected chapters and invalidates the downlo
   expect(south).not.toContain('#absent');
 });
 
+test('retains a chapter link at the join through merge, undo, reload and EPUB export', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'log', title: 'Estuary', author: 'Field team',
+    language: 'en', description: '',
+    sections: ['River', 'Delta', 'Index'].map(title => ({ id: title, title, kind: 'chapter',
+      body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: title + ' notes' }] }] } })),
+  };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'estuary.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  const outline = page.getByRole('navigation', { name: 'Manuscript sections' });
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await outline.getByRole('button', { name: 'Index', exact: true }).click();
+  await writer.click();
+  await page.keyboard.press('Control+a');
+  await page.getByRole('button', { name: 'Link to chapter', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Destination', exact: true }).selectOption({ label: '2. Delta' });
+  await page.getByRole('button', { name: 'Apply link' }).click();
+  const href = (await writer.locator('a[href]').getAttribute('href'))!;
+  await outline.getByRole('button', { name: 'Delta', exact: true }).click();
+  const confirmation = page.waitForEvent('dialog');
+  const deleting = page.getByRole('button', { name: 'Delete section' }).click();
+  const warning = await confirmation;
+  await warning.dismiss();
+  await deleting;
+  expect(warning.message()).toContain('Other sections link here');
+  const merge = page.getByRole('button', { name: 'Merge with previous chapter' });
+  const dialog = page.getByRole('dialog', { name: 'Merge chapters' });
+  const confirm = dialog.getByRole('button', { name: 'Merge chapters' });
+  await merge.click();
+  await confirm.click();
+  await expect(writer.locator('h2 ' + href)).toHaveCount(1);
+  await page.getByRole('button', { name: 'Undo merge' }).click();
+  await expect(writer.locator(href)).toHaveCount(0);
+  await merge.click();
+  await dialog.getByRole('checkbox').uncheck();
+  await confirm.click();
+  await expect(writer.locator('p ' + href)).toHaveCount(1);
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+  const frame = page.frameLocator('iframe');
+  await frame.getByRole('link', { name: 'Index notes' }).click();
+  await expect(frame.locator(href).locator('..')).toHaveText('Delta notes');
+  await frame.locator('body').screenshot({ path: info.outputPath('joined-preview.png') });
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  const files = unzipSync(await readFile(await (await download).path()));
+  expect(strFromU8(files['EPUB/chapter-3.xhtml']!)).toContain('href="chapter-2.xhtml' + href + '"');
+  const chapter = strFromU8(files['EPUB/chapter-2.xhtml']!);
+  const anchor = chapter.indexOf('id="' + href.slice(1) + '"');
+  expect(anchor).toBeGreaterThan(chapter.indexOf('River notes'));
+  expect(anchor).toBeLessThan(chapter.indexOf('Delta notes'));
+});
+
 test('merges imported chapters, undoes and publishes working cross-references in one chapter', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'report.epub', makeEPUB({ layout: '<dc:creator>Ada</dc:creator>' }));

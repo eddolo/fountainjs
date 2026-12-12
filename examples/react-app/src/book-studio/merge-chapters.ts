@@ -1,3 +1,4 @@
+import { chapterDestinations, withBookmark } from './chapter-links';
 import { linkedContents } from './book-contents';
 import { distinctPublicationFootnotes } from './publication-footnotes';
 import { inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
@@ -22,10 +23,14 @@ export function mergeChapters(book: Book, id: string, keepTitle: boolean) {
   const [, appended] = distinctPublicationFootnotes([first, second], sections);
   const content = [...(first.body.content ?? [])];
   const boundary = content.length;
+  const tail = [...(appended.body.content ?? [])];
   if (keepTitle && hasSeparateTitle(second)) {
-    content.push({ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: second.title }] });
+    tail.unshift({ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: second.title }] });
   }
-  const body = { ...first.body, content: content.concat(appended.body.content ?? []) };
+  // The second section no longer generates a destination at export time.
+  // Keep its referenced opening in the manuscript at the join instead.
+  const destination = chapterDestinations(book, true).get(second.id);
+  const body = { ...first.body, content: content.concat(destination ? withBookmark(tail, destination) : tail) };
   schema.validate(schema.nodeFromJSON(body));
   const merged = { ...first, body };
   sections.splice(index - 1, 2, merged);
