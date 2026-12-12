@@ -287,12 +287,13 @@ opposite build orders. Chromium, Firefox, and WebKit verified mounted editing,
 sync, undo and redo after opening the same saved room. The headless admission
 timings compare two Fountain builds. [Fixture and build fingerprints](../artifacts/remote-typing-comparison-20261118/replay/README.md#sorting-only-application-attributes-during-room-opening).
 
-On `b4e10577`, opening a fully mounted 5,000-paragraph room took
-227-272 ms in FountainJS and 54-57 ms in Tiptap 2.27.3 across two Chromium
-run orders. Applying the initial Yjs update accounted for 127-143 ms in
-FountainJS. Receiving a single remote character took 2.4-3.0 ms versus
-1.1-1.3 ms. These are synchronous medians, excluding network and paint.
-[Paired results and reproduction](../artifacts/remote-typing-comparison-20261118/replay/README.md#matched-mounted-opening-on-b4e10577).
+On `f55b9d9e`, reopening the same saved 5,000-paragraph rooms used for
+`b4e10577` took 269-284 ms in FountainJS and 67-73 ms in Tiptap 2.27.3
+across two Chromium run orders. In FountainJS, applying the initial Yjs
+update took 151-154 ms, model setup 72-80 ms and mounting 42-44 ms.
+Single remote character updates took 2.4-2.5 ms versus 1.2-1.3 ms.
+These synchronous medians exclude network and paint. The startup gap remains open.
+[Paired results, archived inputs and reproduction](../artifacts/remote-typing-comparison-20261118/replay/README.md#matched-mounted-opening-on-f55b9d9e).
 
 New 5,000-paragraph rooms now need 90,010 Yjs records, down from
 100,009 after sharing the initial placement token. In a fresh Chromium

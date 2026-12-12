@@ -3,10 +3,13 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const paths = process.argv.slice(2);
-assert.equal(paths.length, 2, 'Supply the two report.json paths');
+assert.ok(paths.length === 2 || paths.length === 3, 'Supply two report.json paths and optionally a previous paired summary');
+const reference = paths.length === 3 ? JSON.parse(await readFile(paths.pop(), 'utf8')) : undefined;
 const [a, b] = await Promise.all(paths.map(async path => JSON.parse(await readFile(path, 'utf8'))));
 const { variant, codec, browser, bundles, word, warmupPerTrial } = a;
-assert.ok(variant && browser && bundles.length && word && codec && warmupPerTrial < word.length);
+assert.ok(variant && browser && bundles.length && word && codec && Number.isInteger(warmupPerTrial)
+  && warmupPerTrial >= 0 && warmupPerTrial < word.length);
+for (const bundle of bundles) assert.match(bundle.sha256, /^[a-f0-9]{64}$/);
 for (const field of ['variant', 'codec', 'browser', 'bundles', 'word', 'warmupPerTrial'])
   assert.deepEqual(a[field], b[field], 'Mismatched ' + field);
 assert.deepEqual(a.engines, ['fountain', 'tiptap']);
@@ -36,18 +39,36 @@ for (const size of sizes) for (const engine of a.engines) {
       else assert.deepEqual(input, inputs[i], 'Different captured inputs or output');
       const mounted = trials.filter(t => t.mode === 'mounted');
       assert.equal(mounted.length, 2);
-      for (const trial of mounted) assert.equal(trial.samples.length, word.length);
+      for (const trial of mounted) {
+        assert.equal(trial.samples.length, word.length);
+        for (const sample of trial.samples) {
+          assert.ok(Number.isFinite(sample.applyMs) && sample.applyMs >= 0);
+          if (engine === 'fountain') assert.ok(sample.notifications > 0 && sample.viewSubscriberMs >= 0
+            && sample.viewSubscriberMs <= sample.applyMs + 0.01);
+        }
+        if (engine === 'fountain') assert.ok(trial.modelOpenMs + trial.mountMs <= trial.openMs + 0.01);
+      }
       return mounted;
     });
     return {
       first: run.engines[0],
       seedMs: median(trials.map(t => t.seedApplyMs)),
       editorMs: median(trials.map(t => t.openMs)),
+      ...(engine === 'fountain' && {
+        modelMs: median(trials.map(t => t.modelOpenMs)),
+        viewMs: median(trials.map(t => t.mountMs)),
+      }),
       totalMs: median(trials.map(t => t.seedApplyMs + t.openMs)),
       remoteEditMs: median(trials.flatMap(t => t.samples.slice(warmupPerTrial).map(s => s.applyMs))),
       openingSamples: trials.map(t => [t.seedApplyMs, t.openMs]),
     };
   });
   results.push({ size, engine, inputs, runs });
+}
+if (reference) {
+  for (const field of ['codec', 'browser', 'word', 'warmupPerTrial'])
+    assert.deepEqual(a[field], reference[field], 'Different reference ' + field);
+  const workload = ({ size, engine, inputs }) => ({ size, engine, inputs });
+  assert.deepEqual(results.map(workload), reference.results.map(workload), 'Different reference workload');
 }
 console.log(JSON.stringify({ variant, codec, browser, bundles, word, warmupPerTrial, results }, null, 2));

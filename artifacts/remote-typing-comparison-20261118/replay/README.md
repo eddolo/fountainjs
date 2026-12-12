@@ -187,6 +187,51 @@ node artifacts/remote-typing-comparison-20261118/replay/virtual-opening/run.mjs 
 
 Use `firefox` or `webkit` for the corresponding native smoke test.
 
+### Matched mounted opening on `f55b9d9e`
+
+Chromium 151.0.7922.34 replayed the exact `b4e10577` inputs with the
+FountainJS build at `f55b9d9ebae0342423ec9f318346e50a65516887`, Tiptap
+2.27.3 and Yjs 13.6.32. Each editor reopened its own native rooms.
+Forty fresh receivers checked the final JSON and state vector. All sixteen
+mounted trials checked the edited DOM after every character.
+
+| First engine | Receiver | Apply seed | Model setup | View mount | Apply through mount | Remote character |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Fountain | Fountain | 151.30 ms | 79.85 ms | 42.05 ms | 283.80 ms | 2.50 ms |
+| Fountain | Tiptap | 23.90 ms | combined | combined | 66.50 ms | 1.30 ms |
+| Tiptap | Fountain | 154.35 ms | 72.40 ms | 43.85 ms | 269.40 ms | 2.40 ms |
+| Tiptap | Tiptap | 31.30 ms | combined | combined | 72.90 ms | 1.20 ms |
+
+Each column uses its own median. The timer excludes transport and paint.
+Fountain's model timing includes extension setup. Tiptap constructs its
+model and view together. Both editors had slower opening medians than in
+the earlier run. Machine load can vary and these runs cannot isolate the
+effect of any single code change. Applying the saved Yjs update still costs
+more than Tiptap's complete synchronous opening in this fixture.
+
+[Summary and build fingerprints](opening-f55b9d9e.json) and
+[synthetic inputs and raw reports](opening-f55b9d9e.zip). From this directory,
+check the reports against the earlier workload without running a browser.
+
+```sh
+python -m zipfile -e opening-f55b9d9e.zip saved
+node paired-opening.mjs saved/fountain/report.json saved/tiptap/report.json opening-b4e10577.json
+```
+
+To measure another build, use the isolated replay environment below.
+Set `FOUNTAIN_REPLAY_DIST` to the absolute library build directory and
+`FOUNTAIN_REPLAY_PACKAGE` to the source revision that produced it. Keep
+the seed codec at V1. Use fresh output directories.
+
+```powershell
+$env:FOUNTAIN_REPLAY_INPUT = 'saved/captures'
+$env:FOUNTAIN_REPLAY_FIRST_ENGINE = 'fountain'
+node run.mjs forward 5000
+$env:FOUNTAIN_REPLAY_FIRST_ENGINE = 'tiptap'
+node run.mjs reverse 5000
+node paired-opening.mjs forward/report.json reverse/report.json opening-f55b9d9e.json
+```
+
 ### Matched mounted opening on `b4e10577`
 
 Chromium 151.0.7922.34 used Tiptap 2.27.3, Yjs 13.6.32 and FountainJS
