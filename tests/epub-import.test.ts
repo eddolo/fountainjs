@@ -435,7 +435,12 @@ describe('reflowable EPUB export', () => {
       + '<pre><code>x &lt; 2\n  return x;</code></pre><ul data-type="task-list"><li data-type="task-item" data-checked="true">'
       + '<input type="checkbox" checked disabled><p>Reviewed</p></li></ul>',
     ), 'html');
-    const result = exportEPUB(document, { language: 'fr', identifier: 'urn:example:resume' });
+    const omitted: [string, number][] = [];
+    const result = exportEPUB(document, {
+      language: 'fr', identifier: 'urn:example:resume',
+      onOmittedImage: (src, index) => omitted.push([src, index]),
+    });
+    expect(omitted).toEqual([['https://example.invalid/chart.png', 0]]);
     const parts = unzipSync(result.bytes);
     const body = strFromU8(parts['EPUB/book.xhtml']!);
     const includes = ['Résumé &amp; methods', 'Quarterly chart', 'Account link', '<br/>', 'x &lt; 2\n  return x;', '<input ', 'disabled=""'];

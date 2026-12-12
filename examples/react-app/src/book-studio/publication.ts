@@ -310,31 +310,41 @@ export function previewHTML(book: Book) {
   );
 }
 
-export interface LinkReview {
-  message: string;
-  sections: Map<string, { path: number[]; label: string }[]>;
+export interface ReviewTarget {
+  kind: 'link' | 'image';
+  path: number[];
+  label: string;
 }
 
-// Match only links the exporter actually omitted. Use the editable source paths,
-// since generated headings and the publication title can offset export paths.
-function linkReview(book: Book, message: string, omitted: Map<string, Set<string>>): LinkReview {
-  const sections: LinkReview['sections'] = new Map();
+export type ReviewLocations = Map<string, Map<string, ReviewTarget[]>>;
+type Omissions = Map<string, Set<string>>;
+
+// Use the editable paths, since generated headings and title pages offset export paths.
+function reviewSections(book: Book, omitted: Omissions, kind: ReviewTarget['kind']) {
+  const sections = new Map<string, ReviewTarget[]>();
   for (const section of book.sections) {
-    const hrefs = omitted.get(section.id);
-    if (!hrefs) continue;
-    const links: { path: number[]; label: string }[] = [];
+    const sources = omitted.get(section.id);
+    if (!sources) continue;
+    const targets: ReviewTarget[] = [];
     schema.nodeFromJSON(section.body).descendants((node, path, parent) => {
+      if (kind === 'image') {
+        if ((node.type.name === 'image_super' || node.type.name === 'inline_image') && sources.has(String(node.attrs.src))) {
+          const label = String(node.attrs.alt || node.attrs.title || '').trim() || 'Image ' + (targets.length + 1);
+          targets.push({ kind, path, label });
+        }
+        return;
+      }
       if (!node.isText || !parent) return;
       const mark = node.marks.find(item => item.type.name === 'link');
-      if (!mark || !hrefs.has(renderedLinkDestination(String(mark.attrs.href), mark.attrs.htmlHref).trim())) return;
+      if (!mark || !sources.has(renderedLinkDestination(String(mark.attrs.href), mark.attrs.htmlHref).trim())) return;
       const index = path.at(-1)!;
       if (index && parent.child(index - 1).isText && parent.child(index - 1).marks.some(item => item.eq(mark))) {
-        links[links.length - 1].label += node.textContent;
-      } else links.push({ path, label: node.textContent });
+        targets[targets.length - 1].label += node.textContent;
+      } else targets.push({ kind, path, label: node.textContent });
     });
-    if (links.length) sections.set(section.id, links);
+    if (targets.length) sections.set(section.id, targets);
   }
-  return { message, sections };
+  return sections;
 }
 
 export async function publication(book: Book, kind: 'epub' | 'docx') {
@@ -389,15 +399,18 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
   });
   const publicationId = book.publicationId ?? book.id;
   const isUUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(publicationId);
-  const omitted = new Map<string, Set<string>>();
+  const omittedLinks: Omissions = new Map();
+  const omittedImages: Omissions = new Map();
+  const collect = (omitted: Omissions) => (source: string, index: number) => {
+    const id = sections[index]?.id;
+    if (!id) return;
+    const sources = omitted.get(id) ?? new Set<string>();
+    sources.add(source);
+    omitted.set(id, sources);
+  };
   const result = exportEPUB(doc, {
-    onUnresolvedLink(href, index) {
-      const id = sections[index]?.id;
-      if (!id) return;
-      const hrefs = omitted.get(id) ?? new Set<string>();
-      hrefs.add(href);
-      omitted.set(id, hrefs);
-    },
+    onUnresolvedLink: collect(omittedLinks),
+    onOmittedImage: collect(omittedImages),
     coverImage: book.coverImage,
     title: book.title,
     language: book.language,
@@ -483,17 +496,18 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
   files['EPUB/nav.xhtml'] = serialize(nav);
   const { mimetype, ...entries } = files;
   const bytes = zipSync({ mimetype: [mimetype, { level: 0 }], ...entries }, { level: 6 });
-  let linksToReview: LinkReview | undefined;
+  const targets: ReviewLocations = new Map();
   for (const issue of result.issues) {
     if (issue.code === 'epub-reflowable-export') continue;
     warnings.push(issue.message);
-    if (issue.code === 'epub-link-omitted') linksToReview = linkReview(book, issue.message, omitted);
+    if (issue.code === 'epub-link-omitted') targets.set(issue.message, reviewSections(book, omittedLinks, 'link'));
+    if (issue.code === 'epub-image-omitted') targets.set(issue.message, reviewSections(book, omittedImages, 'image'));
     for (const index of issue.chapterIndexes ?? []) locate(issue.message, sections[index]?.id);
   }
   return {
     blob: new Blob([Uint8Array.from(bytes)], { type: 'application/epub+zip' }),
     warnings,
-    linksToReview,
+    targets,
     locations,
   };
 }

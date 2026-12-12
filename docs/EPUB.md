@@ -19,6 +19,8 @@ In the development build, each export issue can include `chapterIndexes`. These 
 
 To locate unresolved links in the development build, pass `onUnresolvedLink(href, chapterIndex)` to `exportEPUB`. The callback receives each nonempty destination omitted from a rendered anchor during export. Several anchors can represent one phrase with mixed formatting. Book Studio groups adjacent text runs with the same link mark. Destination strings are document data and should stay private. This check makes no network requests.
 
+The development build also accepts `onOmittedImage(src, chapterIndex)`. It runs for each reading-file image that falls back to alternative text, including repeated occurrences. The index uses the same zero-based reading order as link warnings. Cover images are handled separately. The exporter does not fetch missing files. Keep sources private because they can contain embedded data or sensitive URLs.
+
 - The importer assembles supported linear XHTML chapters in their reading order. It exposes the title, language, publication identifier, the archive-relative `packagePath`, and imported chapter paths separately from the editable document. [EPUB 3.3 specification](https://www.w3.org/TR/epub-33/)
 - Compose `EPUBChapterExtension` from `fountainjs-editor/epub` into the editor schema to keep chapters as editable blocks. Each chapter carries its XHTML title, language, and direction when available. The Conversion Lab enables the extension for EPUB uploads. Schemas that omit the extension receive a continuous document.
 - Referenced PNG, JPEG, GIF and WebP files are embedded when the archive contains them and their signatures match the declared media type. Unavailable image sources fall back to their alternative text where supplied.

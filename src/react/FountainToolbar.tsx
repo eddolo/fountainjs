@@ -268,6 +268,25 @@ export function FountainToolbar({
     imageTaskRef.current?.cancel();
     assetTaskRef.current?.cancel();
   }, []);
+  const activeImage = editor ? getActiveImage(editor) : null;
+  const imageNode = activeImage?.node;
+  const inlineImage = activeImage?.inline;
+  // File replacement leaves the panel open. A later Save must use the new
+  // source, including when the author selects another image in the meantime.
+  useEffect(() => {
+    if (panel !== 'image') return;
+    const attrs = imageNode?.attrs;
+    setURL(String(attrs?.src ?? ''));
+    setAlt(String(attrs?.alt ?? ''));
+    setImageTitle(String(attrs?.title ?? ''));
+    setCaption(String(attrs?.caption ?? ''));
+    setImageWidth(String(attrs?.width ?? '100%'));
+    setImageHeight(String(attrs?.height ?? 'auto'));
+    setImageAlign((attrs?.align as 'left' | 'center' | 'right' | undefined) ?? 'center');
+    setImagePlacement(inlineImage ? 'inline' : 'block');
+    setImageSrcset(String(attrs?.srcset ?? ''));
+    setImageSizes(String(attrs?.sizes ?? ''));
+  }, [panel, imageNode, inlineImage]);
   if (!editor) return null;
   const mark = (name: string) => () => toggleMark(editor, name);
   const activeLink = getActiveLink(editor);
@@ -284,7 +303,6 @@ export function FountainToolbar({
   };
   const tableSelected = Boolean(activeTable)
     || (editor.state.selection instanceof NodeSelection && editor.state.selection.nodeType === 'table');
-  const activeImage = getActiveImage(editor);
   const activeMedia = getActiveMedia(editor);
   const clipboardHistory = getClipboardHistoryState(editor);
   const activeTextStyle = getActiveTextStyle(editor);
@@ -364,17 +382,6 @@ export function FountainToolbar({
       closePanel();
       return;
     }
-    const attrs = activeImage?.node.attrs;
-    setURL(String(attrs?.src ?? ''));
-    setAlt(String(attrs?.alt ?? ''));
-    setImageTitle(String(attrs?.title ?? ''));
-    setCaption(String(attrs?.caption ?? ''));
-    setImageWidth(String(attrs?.width ?? '100%'));
-    setImageHeight(String(attrs?.height ?? 'auto'));
-    setImageAlign((attrs?.align as 'left' | 'center' | 'right' | undefined) ?? 'center');
-    setImagePlacement(activeImage?.inline ? 'inline' : 'block');
-    setImageSrcset(String(attrs?.srcset ?? ''));
-    setImageSizes(String(attrs?.sizes ?? ''));
     setPanel('image');
   };
 

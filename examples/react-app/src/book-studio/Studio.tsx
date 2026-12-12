@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { createEditor, nodeRangeAtPath, selectionAtPosition, selectText, type Editor } from 'fountainjs-editor';
+import { createEditor, nodeRangeAtPath, selectionAtPosition, selectNode, selectText, type Editor } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import type { FountainEditorHandle } from 'fountainjs-editor/react';
@@ -24,7 +24,7 @@ import {
   type BookSection,
   type CustomBookPaper,
 } from './project';
-import { previewHTML, publication, type LinkReview } from './publication';
+import { previewHTML, publication, type ReviewLocations, type ReviewTarget } from './publication';
 import { chapterFootnotes, publicationFootnoteLabels } from './publication-footnotes';
 import { WordChapterImport } from './WordChapterImport';
 import { BookWritingSurface, selectBookFootnoteReference } from './BookWritingSurface';
@@ -42,7 +42,7 @@ type ManuscriptTab = { key: string; id: string; session?: SessionData; title: st
 type TabActivation = { trigger?: HTMLButtonElement; canActivate?: () => boolean };
 type RememberedWorkspace = { active: string; tabs: Pick<ManuscriptTab, 'id' | 'title'>[] };
 type SaveStatus = 'saving' | 'saved' | 'conflict' | 'failed';
-type WriterJump = { section: string } & ({ linkPath: number[] } | { bookmark: string } | { footnote: string; referenceIndex?: number });
+type WriterJump = { section: string } & ({ target: ReviewTarget } | { bookmark: string } | { footnote: string; referenceIndex?: number });
 type NoteTrail = { id: string; from: string; to: string; index: number };
 const manuscriptExtensions = new Set(manuscriptFiles.split(','));
 const isManuscript = (name: string) => manuscriptExtensions.has('.' + name.split('.').pop()?.toLowerCase());
@@ -399,7 +399,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     if (library && document.activeElement === libraryTrigger.current) libraryClose.current?.focus();
   }, [library]);
   const [busy, setBusy] = useState(false);
-  const [prepared, setPrepared] = useState<{ blob: Blob; name: string; warnings: string[]; locations?: Map<string, Set<string>>; linksToReview?: LinkReview } | null>(null);
+  const [prepared, setPrepared] = useState<{ blob: Blob; name: string; warnings: string[]; locations?: Map<string, Set<string>>; targets?: ReviewLocations } | null>(null);
   const editors = useRef(new Map<string, Editor>());
   const dirty = useRef(false);
   const pendingCopy = useRef(false);
@@ -471,8 +471,9 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   useEffect(() => {
     const view = composer.current?.view;
     if (!jump || mode !== 'write' || jump.section !== active.id || !editor || !view) return;
-    if ('linkPath' in jump) {
-      selectText(editor, jump.linkPath, 0);
+    if ('target' in jump) {
+      if (jump.target.kind === 'image') selectNode(editor, jump.target.path);
+      else selectText(editor, jump.target.path, 0);
       view.focus();
       view.scrollSelectionIntoView();
       setJump(undefined);
@@ -1035,12 +1036,12 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                             }}>
                               View section {index + 1} · {section.title || 'Untitled'}
                             </button>
-                            {prepared.linksToReview?.message === w && prepared.linksToReview.sections.get(section.id)?.map(link => (
-                              <button key={link.path.join('.')} onClick={() => {
+                            {prepared.targets?.get(w)?.get(section.id)?.map(target => (
+                              <button key={target.path.join('.')} onClick={() => {
                                 go(section.id, true);
-                                setJump({ section: section.id, linkPath: link.path });
+                                setJump({ section: section.id, target });
                               }}>
-                                Find link · {link.label.slice(0, 80)}
+                                Find {target.kind} · {target.label.slice(0, 80)}
                               </button>
                             ))}
                           </div>

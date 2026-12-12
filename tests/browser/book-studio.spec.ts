@@ -910,6 +910,53 @@ test('inserts a new section into its reading position within an imported EPUB co
   await check();
 });
 
+test('repairs omitted EPUB images individually even when inline and block images share a source', async ({ page }, info) => {
+  const src = './print-fixtures/field-illustration.png';
+  const image = Buffer.from(unzipSync(makeEPUB())[imagePath]!);
+  await page.route('**/print-fixtures/field-illustration.png', route => route.abort());
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'repair-illustrations', title: 'Water levels', author: 'Field team',
+    language: 'en', description: '',
+    sections: [{ id: 'readings', kind: 'chapter', title: 'Readings', body: { type: 'doc', content: [
+      { type: 'image_super', attrs: { src, alt: 'Water level chart' } },
+      { type: 'paragraph', content: [
+        { type: 'text', text: 'See inline data ' }, { type: 'inline_image', attrs: { src, alt: 'Day chart', width: 'auto', height: '1em' } },
+      ] },
+    ] } }],
+  };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'illustrations.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  const publish = page.getByRole('button', { name: 'Export EPUB ↓', exact: true });
+  const review = page.getByRole('status').filter({ hasText: 'Review these export changes' });
+  const labels = ['Water level chart', 'Day chart'];
+  for (const [i, label] of labels.entries()) {
+    await publish.click();
+    await expect(review.getByRole('button', { name: /^Find image/ })).toHaveText(labels.slice(i).map(alt => 'Find image · ' + alt));
+    await review.getByRole('button', { name: 'Find image · ' + label }).click();
+    if (i === 0) await page.getByRole('button', { name: 'Edit selected image', exact: true }).click();
+    await expect(page.getByLabel('Alternative text', { exact: true })).toHaveValue(label);
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Replace file', exact: true }).click();
+    await (await chooser).setFiles({ name: 'levels.png', mimeType: 'image/png', buffer: image });
+    await expect(review).toHaveCount(0);
+    await expect(page.locator('.sheet img[alt="' + label + '"]')).toHaveJSProperty('naturalWidth', 320);
+    await expect(page.getByLabel('Image URL', { exact: true })).toHaveValue(/^data:image\/png;base64,/);
+  }
+  await page.getByRole('button', { name: 'Save image', exact: true }).click();
+  await expect(page.locator('.sheet img[data-fountain-inline-image]')).toHaveAttribute('style', /height:\s*1em/);
+  await page.locator('.sheet').screenshot({ path: info.outputPath('recovered-images.png') });
+  const pending = page.waitForEvent('download');
+  await publish.click();
+  const files = unzipSync(await readFile(await (await pending).path()));
+  const body = strFromU8(files['EPUB/chapter-2.xhtml']!);
+  for (const label of labels) expect(body).toContain('alt="' + label + '"');
+  expect(body).not.toContain(src);
+  expect(files['EPUB/images/image-1.png']).toEqual(Uint8Array.from(image));
+});
+
 test('links EPUB export warnings to affected chapters and invalidates the download on edit', async ({ page }) => {
   const broken = { type: 'link', attrs: { href: '#absent' } };
   const book: Book = {

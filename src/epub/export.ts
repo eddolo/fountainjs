@@ -23,6 +23,8 @@ export interface EPUBExportOptions {
   readonly coverImage?: string;
   /** Called for each omitted anchor. The index is zero-based in reading-file order. */
   readonly onUnresolvedLink?: (href: string, chapterIndex: number) => void;
+  /** Called when a reading-file image falls back to alternative text. */
+  readonly onOmittedImage?: (src: string, chapterIndex: number) => void;
   /** Optional host compiler for TeX equations that do not carry a semantic tree. */
   readonly resolveMath?: (latex: string, display: boolean) => MathExpression;
 }
@@ -302,6 +304,7 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
       const path = packageImage(src);
       imagePaths.set(src, path);
       if (!path) {
+        options.onOmittedImage?.(src, chapterIndex!);
         report('epub-image-omitted', 'An image was unavailable as an embedded PNG, JPEG, GIF, or WebP. Its alternative text remains.');
         return `<span>${escape(getAttribute(node, 'alt') ?? '')}</span>`;
       }
