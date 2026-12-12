@@ -2509,6 +2509,47 @@ test('keeps imported contents links in spine order when a nested chapter moves b
   await checkOrder();
 });
 
+test('exports paragraph margins for older readers from a new manuscript', async ({ page, context }, info) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Author', { exact: true }).fill('Field team');
+  await page.getByLabel('Section title').fill('Observations');
+  await page.getByRole('textbox', { name: 'Manuscript text', exact: true }).click();
+  await page.keyboard.insertText('Morning readings.');
+  await page.getByRole('button', { name: 'Paragraph spacing and indents', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Paragraph spacing and indents' });
+  await dialog.getByLabel('Start indent (pt)').fill('24');
+  await dialog.getByLabel('End indent (pt)').fill('12');
+  await dialog.getByLabel('Space before (pt)').fill('6');
+  await dialog.getByLabel('Space after (pt)').fill('9');
+  await dialog.getByRole('button', { name: 'Apply spacing' }).click();
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  const file = info.outputPath('fresh.epub');
+  await (await pending).saveAs(file);
+  const files = unzipSync(await readFile(file));
+  const proof = await context.newPage();
+  try {
+    await proof.setContent(strFromU8(files['EPUB/chapter-2.xhtml']!));
+    const paragraph = proof.locator('p').filter({ hasText: 'Morning readings.' });
+    await paragraph.evaluate(el => {
+      for (const edge of ['block-start', 'block-end', 'inline-start', 'inline-end']) el.style.removeProperty('margin-' + edge);
+    });
+    await expect(paragraph).toHaveCSS('margin-left', '32px');
+    await expect(paragraph).toHaveCSS('margin-right', '16px');
+    await expect(paragraph).toHaveCSS('margin-top', '8px');
+    await expect(paragraph).toHaveCSS('margin-bottom', '12px');
+  } finally { await proof.close(); }
+  await page.getByLabel('Open book project file').setInputFiles(file);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Untitled manuscript', exact: true })).toHaveCount(2);
+  await page.getByRole('textbox', { name: 'Manuscript text', exact: true }).getByText('Morning readings.').click();
+  await page.getByRole('button', { name: 'Paragraph spacing and indents', exact: true }).click();
+  await expect(dialog.getByLabel('Start indent (pt)')).toHaveValue('24');
+  await expect(dialog.getByLabel('End indent (pt)')).toHaveValue('12');
+  await expect(dialog.getByLabel('Space before (pt)')).toHaveValue('6');
+  await expect(dialog.getByLabel('Space after (pt)')).toHaveValue('9');
+});
+
 test('edits first-line and hanging indents and keeps them in original EPUB passages', async ({ page, context }, info) => {
   await page.goto('book-studio.html');
   const source = makeEPUB({ extraMarkup: '<p id="reference" style="text-indent:9pt;margin-left:6pt"><em>Field notes.</em> See the appendix for more detail. The observations in this chapter were recorded after heavy rain. Compare the upstream gauge with the five readings shown above before drawing conclusions about seasonal changes.</p>'

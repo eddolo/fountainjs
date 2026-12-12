@@ -1,3 +1,4 @@
+import { indentDeclarations, refreshIndents } from './epub-margins';
 import { decodeXML } from 'entities/decode';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { parse, type DefaultTreeAdapterTypes as HTML } from 'parse5';
@@ -836,13 +837,6 @@ function styleTargets(styles: readonly ParagraphStyleEdit[]) {
       return target === null ? contexts.get(JSON.stringify([key, previous, next])) : target?.node;
     },
   };
-}
-
-function indentDeclarations(start: string, end: string, direction?: string) {
-  const logical = 'margin-inline-start:' + start + '!important;margin-inline-end:' + end + '!important';
-  if (direction === 'auto') return logical;
-  const [left, right] = direction === 'rtl' ? [end, start] : [start, end];
-  return 'margin-left:' + left + '!important;margin-right:' + right + '!important;' + logical;
 }
 
 // Older readers can ignore logical margins. Only supply a physical pair
@@ -2011,10 +2005,7 @@ function applySectionSettings(source: string, edits: SectionSettings, modern: bo
       if (!attrs?.['data-fountain-paragraph-layout'] || !attrs.style) continue;
       const { startOffset: from, endOffset: to } = attrs.style;
       const raw = source.slice(from, to);
-      const insert = raw.replace(
-        /(["';])(?:margin-left:[0-9.]+pt!important;margin-right:[0-9.]+pt!important;)?margin-inline-start:([0-9.]+pt)!important;margin-inline-end:([0-9.]+pt)!important(?=[;"'])/g,
-        (_, prefix, start, end) => prefix + indentDeclarations(start, end, edits.direction),
-      );
+      const insert = refreshIndents(raw, edits.direction);
       if (insert !== raw) patches.push({ from, to, insert });
     }
   }

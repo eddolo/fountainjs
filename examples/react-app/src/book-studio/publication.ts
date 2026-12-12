@@ -1,3 +1,5 @@
+import { addReaderMargins } from './epub-margins';
+import { MAX_ARCHIVE_BYTES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES } from '../../../../src/epub/profile';
 import { HTMLExporter, Schema, composeExtensions } from 'fountainjs-editor';
 import type { NodeJSON, ParagraphLayout } from 'fountainjs-editor';
 import { renderedLinkDestination } from '../../../../src/core/link-destination';
@@ -548,16 +550,26 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
   if (firstChapter < 0) throw Error('The manuscript needs a chapter to mark the start of its main text.');
   addReadingLandmarks(nav, chapterFiles[generatedTitleCount + firstChapter]);
   const serialize = (document: Document) => strToU8(new XMLSerializer().serializeToString(document));
-  if (original) {
-    const name = 'EPUB/' + chapterFiles[0];
-    const page = parse(name);
-    page.getElementsByTagName('body')[0].setAttribute('data-fountain-book-title-page', 'true');
+  for (const [index, file] of chapterFiles.entries()) {
+    const name = 'EPUB/' + file;
+    const titlePage = original && index === 0;
+    const source = strFromU8(files[name]);
+    if (!titlePage && !source.includes('data-fountain-paragraph-layout')) continue;
+    const page = new DOMParser().parseFromString(source, 'application/xml');
+    if (page.documentElement.localName !== 'html' || page.getElementsByTagName('parsererror').length)
+      throw Error('Unable to read the generated EPUB chapter. Check the manuscript for invalid XML characters.');
+    if (titlePage) page.getElementsByTagName('body')[0].setAttribute('data-fountain-book-title-page', 'true');
+    addReaderMargins(page);
     files[name] = serialize(page);
+    if (files[name].length > MAX_CHAPTER_BYTES) throw Error('EPUB XHTML exceeds the 1 MiB per-part limit.');
   }
   files['EPUB/package.opf'] = serialize(opf);
   files['EPUB/nav.xhtml'] = serialize(nav);
+  if (Object.values(files).reduce((total, file) => total + file.length, 0) > MAX_EXPANDED_BYTES)
+    throw Error('EPUB exceeds the expanded-content limit.');
   const { mimetype, ...entries } = files;
   const bytes = zipSync({ mimetype: [mimetype, { level: 0 }], ...entries }, { level: 6 });
+  if (bytes.length > MAX_ARCHIVE_BYTES) throw Error('EPUB exceeds the 8 MiB archive limit.');
   for (const issue of result.issues) {
     if (issue.code === 'epub-reflowable-export') continue;
     warnings.push(issue.message);
