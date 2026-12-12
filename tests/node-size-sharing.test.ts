@@ -33,6 +33,10 @@ describe('immutable node sizes and shared-document equality', () => {
     const empty = schema.text('');
     expect(empty.nodeSize).toBe(0);
     expect(empty.nodeSize).toBe(0);
+    const mixed = schema.text('a\u0301\u{1F600}');
+    expect(mixed.nodeSize).toBe(4);
+    expect(mixed.withText('').nodeSize).toBe(0);
+    expect(mixed.withMarks([schema.mark('em')]).nodeSize).toBe(4);
     const date = new Date('2020-01-01');
     const nested = schema.node('blockquote', { hostDate: date }, [schema.node('paragraph', {}, [
       schema.text('ab', [schema.mark('em')]), schema.node('hard_break'), schema.text('c'),

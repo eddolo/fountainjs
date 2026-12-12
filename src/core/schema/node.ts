@@ -50,9 +50,11 @@ export class Node {
     return this.type.spec.toText?.(this) ?? this.content.map((child) => child.textContent).join('');
   }
   get nodeSize(): number {
+    // Text already stores its UTF-16 length. Only subtrees need a size cache.
+    if (this.text !== undefined) return this.text.length;
     let size = nodeSizes.get(this);
     if (size === undefined) {
-      size = this.isText ? (this.text?.length ?? 0) : 2 + this.content.reduce((total, child) => total + child.nodeSize, 0);
+      size = 2 + this.content.reduce((total, child) => total + child.nodeSize, 0);
       nodeSizes.set(this, size);
     }
     return size;

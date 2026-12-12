@@ -372,6 +372,23 @@ and a subsequent edit. Yjs update application alone took about 153 ms in
 both builds. The timings overlap and exclude mounting the editor. The
 browser opening gap remains open.
 
+### Text size cache and the remaining opening cost
+
+Text now supplies its UTF-16 length directly. Parent nodes still cache
+subtree sizes. In four fresh Node 24.24.0 processes with exposed GC,
+we built 100,000 CoreSchema paragraphs numbered from `Paragraph 0`
+and measured heap growth from just before the first root size read to
+just after it, collecting twice at each boundary. Both runs at `34344560`
+added 8.49 MB and both with the text shortcut added 4.29 MB. This measures
+the additional cache allocation only. All four root sizes were 1,688,892.
+
+The same saved-room replay in Chromium 151.0.7922.34 still took a median
+353.8 ms to apply the seed and open a mounted Fountain editor versus
+57.1 ms for Tiptap (four mounted trials each, two per edit position).
+Applying the seed alone took 193.1 ms versus 20.8 ms. The browser bundle
+SHA-256 was `6d7d161f525955f526b53c7b7534b066e139565af7951a7f0ac9b7c79240e81e`.
+The memory result does not establish a faster collaboration startup.
+
 ### Why styled insertions keep their explicit marks
 
 An experiment removed the explicit mark fields from new insertions and kept
