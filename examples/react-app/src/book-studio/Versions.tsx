@@ -121,7 +121,7 @@ export function Versions({ book, recovery, open }: VersionSource & { open: (copy
       {book && <button className="delete-version" disabled={pending} onClick={() => void run(() => remove(key))}>Delete version</button>}
     </li>)}</ul>}
     {book && comparison && <VersionComparison {...comparison} current={book}
-      open={copy => open(copy, 'Opened a recovered copy with sections from ' + comparison.label + '. Your draft is unchanged.')}
+      open={copy => open(copy, 'Opened a recovered copy with selections from ' + comparison.label + '. Your draft is unchanged.')}
       close={() => { setComparison(undefined); compareButton.current?.focus(); }} />}
   </details>;
 }

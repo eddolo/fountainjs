@@ -18,6 +18,23 @@ it('restores consecutive deletions around surviving siblings and retains the act
   expect(current.sections).toEqual([last]);
 });
 
+it('can revert to no cover independently or alongside a chapter without mutating either draft', () => {
+  const saved = newBook();
+  const cover = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const current = { ...saved, coverImage: cover, sections: [{ ...saved.sections[0], title: 'New chapter title' }] };
+  const copy = recoverVersion(current, saved, new Set(), { cover: true });
+  expect(copy.coverImage).toBeUndefined();
+  expect(copy.sections).toEqual(current.sections);
+  expect(copy.id).not.toBe(current.id);
+  const chapters = new Set([saved.sections[0].id]);
+  expect(recoverVersion(current, saved, chapters).coverImage).toBe(cover);
+  const both = recoverVersion(current, saved, chapters, { cover: true });
+  expect(both.coverImage).toBeUndefined();
+  expect(both.sections).toEqual(saved.sections);
+  expect(current.coverImage).toBe(cover);
+  expect(() => recoverVersion(current, newBook(), new Set(), { cover: true })).toThrow('this manuscript');
+});
+
 it('rejects duplicate bookmarks and unresolved contents destinations', () => {
   const saved = newBook();
   const [first] = saved.sections;

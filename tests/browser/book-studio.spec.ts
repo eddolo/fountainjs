@@ -3306,6 +3306,84 @@ test('retries a failed recovery copy without overwriting the newer manuscript', 
   await expect(text(other)).toHaveText('Newer version');
 });
 
+test('compares saved and current embedded covers and chapter artwork', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const chart = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');
+  const [first, second, tide] = await page.evaluate(() => ['First edition', 'Second edition', 'Low tide'].map((edition, i) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = i === 2 ? 480 : 320;
+    canvas.height = i === 2 ? 240 : 480;
+    const pen = canvas.getContext('2d')!;
+    pen.fillStyle = ['#284846', '#383256', '#285d75'][i];
+    pen.fillRect(0, 0, canvas.width, canvas.height);
+    pen.fillStyle = '#fbf3e1';
+    pen.font = '36px Georgia';
+    pen.fillText('Tide tables', 24, 76);
+    pen.font = '22px Georgia';
+    pen.fillText(edition, 24, 120);
+    return canvas.toDataURL('image/jpeg');
+  }));
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'tides', title: 'Tide tables', author: 'Field team',
+    language: 'en', description: '', coverImage: first,
+    sections: [{ id: 'chart', kind: 'chapter', title: 'Measurements', body: { type: 'doc', content: [
+      { type: 'image_super', attrs: { src: chart, alt: 'Tidal observations' } },
+    ] } }],
+  };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'tides.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  const library = page.getByRole('region', { name: 'Manuscript library' });
+  const show = async () => {
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await library.getByText('Saved versions of this manuscript', { exact: true }).click();
+  };
+  await show();
+  await library.getByLabel('Version name').fill('Before redesign');
+  await library.getByRole('button', { name: 'Save version' }).click();
+  await expect(library.getByRole('status')).toContainText('Version saved');
+  await library.getByRole('button', { name: 'Close', exact: true }).click();
+  const jpg = (url: string) => ({ name: 'replacement.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(url.split(',')[1], 'base64') });
+  await page.getByLabel('Book cover', { exact: true }).setInputFiles(jpg(second));
+  await expect(page.getByRole('img', { name: 'Manuscript cover' })).toHaveAttribute('src', second);
+  const illustration = page.locator('.sheet img[alt="Tidal observations"]');
+  await illustration.click();
+  await page.getByRole('button', { name: 'Edit selected image', exact: true }).click();
+  const picker = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Replace file', exact: true }).click();
+  await (await picker).setFiles(jpg(tide));
+  await expect(illustration).toHaveAttribute('src', tide);
+  await page.getByRole('button', { name: 'Save image', exact: true }).click();
+  await show();
+  await library.getByRole('button', { name: 'Compare', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Compare manuscript' });
+  await dialog.getByRole('button', { name: 'Show edits' }).click();
+  const images = dialog.locator('figure img');
+  await expect(images).toHaveCount(4);
+  for (const [index, src] of [first, second, chart, tide].entries()) {
+    await expect(images.nth(index)).toHaveAttribute('src', src);
+    await expect.poll(() => images.nth(index).evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  }
+  await expect(dialog).not.toContainText('base64');
+  await page.setViewportSize({ width: 1280, height: 1300 });
+  await dialog.evaluate(element => { element.scrollTop = 0; });
+  await dialog.screenshot({ path: info.outputPath('artwork.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => dialog.evaluate(d => d.scrollWidth <= d.clientWidth)).toBe(true);
+  await expect.poll(() => images.evaluateAll(list => list[0].getBoundingClientRect().bottom <= list[1].getBoundingClientRect().top)).toBe(true);
+  await dialog.getByRole('checkbox', { name: 'Restore saved cover' }).check();
+  await dialog.getByRole('button', { name: 'Open recovered copy (1)' }).click();
+  await expect(page.getByRole('img', { name: 'Manuscript cover' })).toHaveAttribute('src', first);
+  await expect(illustration).toHaveAttribute('src', tide);
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await expect(page.getByRole('img', { name: 'Manuscript cover' })).toHaveAttribute('src', first);
+  await expect(illustration).toHaveAttribute('src', tide);
+  await page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Tide tables', exact: true }).first().click();
+  await expect(page.getByRole('img', { name: 'Manuscript cover' })).toHaveAttribute('src', second);
+});
+
 test('compares changed destinations and illustration descriptions as inert text', async ({ page }, info) => {
   const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');
   const before = 'https://example.org/old', after = 'https://example.org/map?station=2&year=2026';
@@ -3491,7 +3569,7 @@ test('recovers edited and deleted sections into a new copy while keeping other r
   await expect(recover).toContainText('(2)');
   await page.screenshot({ path: info.outputPath('recover.png') });
   await recover.click();
-  await expect(page.getByRole('status').filter({ hasText: 'Opened a recovered copy with sections from Before rewrites' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Opened a recovered copy with selections from Before rewrites' })).toBeVisible();
   const tabs = page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Island journal', exact: true });
   await expect(tabs).toHaveCount(2);
   await expect(heading).toHaveValue('Arrival');

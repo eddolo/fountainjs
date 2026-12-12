@@ -64,10 +64,18 @@ export function recoveryGroups(current: Book, saved: Book) {
   return groups;
 }
 
-export function recoverVersion(current: Book, saved: Book, selected: ReadonlySet<string>): Book {
+export function recoverVersion(current: Book, saved: Book, selected: ReadonlySet<string>, { cover = false } = {}): Book {
+  if (current.id !== saved.id || (!selected.size && !cover)) throw Error('Choose saved content from this manuscript.');
+  const draft = { ...current, id: crypto.randomUUID(), publicationId: current.publicationId ?? current.id };
+  if (cover) {
+    if (saved.coverImage === undefined) delete draft.coverImage;
+    else draft.coverImage = saved.coverImage;
+  }
+  // A cover-only recovery leaves the chapter order and references untouched.
+  if (!selected.size) return readBook(draft);
   const earlier = inReadingOrder(saved);
   const restore = new Map(earlier.filter(section => selected.has(section.id)).map(section => [section.id, section]));
-  if (current.id !== saved.id || !selected.size || restore.size !== selected.size) {
+  if (restore.size !== selected.size) {
     throw Error('Select sections from a version of this manuscript.');
   }
   const groups = recoveryGroups(current, saved);
@@ -94,8 +102,7 @@ export function recoverVersion(current: Book, saved: Book, selected: ReadonlySet
     ...(insertions.get(section.id) ?? []), restore.get(section.id) ?? section,
   ]);
   sections.push(...pending.front, ...pending.chapter);
-  const copy = readBook({ ...current, id: crypto.randomUUID(), publicationId: current.publicationId ?? current.id,
-    sections: inReadingOrder({ ...current, sections }) });
+  const copy = readBook({ ...draft, sections: inReadingOrder({ ...current, sections }) });
   checkReferences(copy);
   return copy;
 }

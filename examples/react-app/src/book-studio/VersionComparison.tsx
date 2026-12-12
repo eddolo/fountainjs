@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { compareVersionDocuments, versionContentFingerprint, type VersionChange } from 'fountainjs-editor/versions';
 import { recoverVersion, recoveryGroups } from './recover-version';
-import { inReadingOrder, schema, type Book, type BookSection } from './project';
+import { inReadingOrder, isBookCover, schema, type Book, type BookSection } from './project';
 
 function sectionChanges(saved: Book, current: Book) {
   const groups = recoveryGroups(current, saved);
@@ -51,11 +51,36 @@ function displayValue(value: unknown) {
   return value;
 }
 
-function attributeEdits(before: VersionChange['beforeAttributes'], after: VersionChange['afterAttributes']) {
+function Artwork({ source, label, alt }: { source: unknown; label: string; alt?: unknown }) {
+  const embedded = useMemo(() => isBookCover(source), [source]);
+  const [failed, setFailed] = useState<unknown>();
+  return <figure>
+    <figcaption>{label}</figcaption>
+    {embedded && typeof source === 'string' && failed !== source
+      ? <img loading="lazy" src={source} alt={typeof alt === 'string' && alt ? alt : label} onError={() => setFailed(source)} />
+      : !source ? <span>None</span>
+      : typeof source === 'string' && !/^data:/i.test(source) ? <bdi>{source}</bdi>
+      : <span>Embedded image preview unavailable</span>}
+  </figure>;
+}
+
+function Illustrations({ before, after }: { before?: VersionChange['beforeAttributes']; after?: VersionChange['afterAttributes'] }) {
+  return <div className="artwork-comparison">
+    <Artwork source={before?.src} label="Saved illustration" alt={before?.alt} />
+    <Artwork source={after?.src} label="Current illustration" alt={after?.alt} />
+  </div>;
+}
+
+function isIllustration(type?: string) {
+  return type === 'image_super' || type === 'inline_image';
+}
+
+function attributeEdits(before: VersionChange['beforeAttributes'], after: VersionChange['afterAttributes'], illustration = false) {
   const keys = new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})]);
   return [...keys].map(key => {
     const old = before?.[key], next = after?.[key];
-    if (JSON.stringify(old) === JSON.stringify(next)) return null;
+    if (old === next || JSON.stringify(old) === JSON.stringify(next)) return null;
+    if (illustration && key === 'src') return <Illustrations key={key} before={before} after={after} />;
     const label = attributeNames.get(key) ?? key;
     const from = displayValue(old), to = displayValue(next);
     return <div key={key}><strong>{label}</strong>{' '}
@@ -80,7 +105,7 @@ function describe(change: VersionChange, saved: BookSection) {
   }
   if (change.kind === 'attributes-changed') return <>
     Updated {change.nodeType === 'image_super' ? 'image' : change.nodeType.replaceAll('_', ' ')} settings
-    {attributeEdits(change.beforeAttributes, change.afterAttributes)}
+    {attributeEdits(change.beforeAttributes, change.afterAttributes, isIllustration(change.nodeType))}
   </>;
   const removed = change.beforeText ?? (change.beforeNode && schema.nodeFromJSON(change.beforeNode).textContent);
   const added = change.afterText ?? (change.afterNode && schema.nodeFromJSON(change.afterNode).textContent);
@@ -89,6 +114,9 @@ function describe(change: VersionChange, saved: BookSection) {
   const suffix = original?.slice(change.beforeTo) ?? '';
   return <>
     {change.kind.startsWith('node-') && <span>{change.nodeType} {change.kind.slice(5)} </span>}
+    {(isIllustration(change.beforeNode?.type) || isIllustration(change.afterNode?.type)) && <Illustrations
+      before={isIllustration(change.beforeNode?.type) ? change.beforeNode?.attrs : undefined}
+      after={isIllustration(change.afterNode?.type) ? change.afterNode?.attrs : undefined} />}
     {prefix.length > 80 ? '\u2026' + prefix.slice(-80).replace(/^[\uDC00-\uDFFF]/u, '') : prefix}
     {removed && <del>{removed}</del>}{added && <ins>{added}</ins>}
     {suffix.length > 80 ? suffix.slice(0, 80).replace(/[\uD800-\uDBFF]$/u, '') + '\u2026' : suffix}
@@ -118,6 +146,9 @@ export function VersionComparison({ saved, current, label, close, open }: {
   saved: Book; current: Book; label: string; close: () => void; open: (copy: Book) => void;
 }) {
   const [selected, setSelected] = useState(new Set<string>());
+  const [restoreCover, setRestoreCover] = useState(false);
+  const coverChanged = saved.coverImage !== current.coverImage;
+  const count = selected.size + Number(coverChanged && restoreCover);
   const [problem, setProblem] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
   const [expanded, setExpanded] = useState<string>();
@@ -125,7 +156,6 @@ export function VersionComparison({ saved, current, label, close, open }: {
   const sections = useMemo(() => sectionChanges(saved, current), [saved, current]);
   const fields = (['title', 'author', 'language', 'description'] as const).filter(key => saved[key] !== current[key]);
   const settings = [
-    ['Cover', saved.coverImage !== current.coverImage],
     ['Contents', JSON.stringify(saved.contents) !== JSON.stringify(current.contents)],
     ['Print settings', (['printSize', 'printScope', 'wordPaper', 'customPaper', 'pageNumbering'] as const)
       .some(key => JSON.stringify(saved[key]) !== JSON.stringify(current[key]))],
@@ -137,14 +167,25 @@ export function VersionComparison({ saved, current, label, close, open }: {
     <p><del>Saved version</del> <ins>Current draft</ins></p>
     {fields.map(key => <p key={key}><strong>{key[0].toUpperCase() + key.slice(1)}</strong>{' '}
       <del>{saved[key] || '(empty)'}</del> <ins>{current[key] || '(empty)'}</ins></p>)}
+    {coverChanged && <div className="artwork-comparison">
+      <Artwork source={saved.coverImage} label="Saved cover" />
+      <Artwork source={current.coverImage} label="Current cover" />
+    </div>}
     {settings.map(([name, changed]) => changed && <p key={name}>{name} changed</p>)}
     {!sections.length && <p>No section changes.</p>}
-    {sections.some(section => section.recoverable) && <div className="recover-version">
-      <p>Select saved sections to restore in a new copy. Other sections and book details keep your current edits.</p>
-      <button className="primary" disabled={!selected.size} onClick={() => {
-        try { open(recoverVersion(current, saved, selected)); }
+    {(coverChanged || sections.some(section => section.recoverable)) && <div className="recover-version">
+      <p>Restore selected items in a new copy. Everything else keeps your current edits.</p>
+      {coverChanged && <label className="recover-selection">
+        <input type="checkbox" checked={restoreCover} onChange={event => {
+          setRestoreCover(event.target.checked);
+          setProblem('');
+        }} />
+        {saved.coverImage ? 'Restore saved cover' : 'Remove cover in the copy'}
+      </label>}
+      <button className="primary" disabled={!count} onClick={() => {
+        try { open(recoverVersion(current, saved, selected, { cover: coverChanged && restoreCover })); }
         catch (error) { setProblem(error instanceof Error ? error.message : 'Could not restore these sections.'); }
-      }}>Open recovered copy ({selected.size})</button>
+      }}>Open recovered copy ({count})</button>
       {problem && <p role="alert">{problem}</p>}
     </div>}
     {sections.map(({ id, changes, edited, old, now, recoverable, group }) => <section key={id}>
