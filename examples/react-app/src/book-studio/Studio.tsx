@@ -376,7 +376,9 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     let frame = 0;
     const reveal = () => {
       if (!list.clientHeight) return;
-      const top = list.getBoundingClientRect().top + window.scrollY;
+      // A sticky binder follows the viewport, including after a restored scroll.
+      const sticky = list.parentElement && getComputedStyle(list.parentElement).position === 'sticky';
+      const top = list.getBoundingClientRect().top + (sticky ? 0 : window.scrollY);
       const room = Math.max(120, window.innerHeight - top - 32) + 'px';
       if (list.style.getPropertyValue('--outline-room') !== room) list.style.setProperty('--outline-room', room);
       const bounds = list.getBoundingClientRect();
@@ -686,6 +688,17 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const footnoteLabels = useMemo(() => publicationFootnoteLabels(inReadingOrder(book)), [book]);
   const [showContents, setShowContents] = useState(false);
   const imported = useMemo(() => showContents ? bookContents(book) : undefined, [book, showContents]);
+  useLayoutEffect(() => {
+    if (!showContents) return;
+    const list = outline.current;
+    const panel = list?.querySelector<HTMLElement>('.imported-contents');
+    if (!list || !panel) return;
+    // Reveal the links inside the outline without scrolling the manuscript.
+    const bounds = list.getBoundingClientRect();
+    const contents = panel.getBoundingClientRect();
+    const overflow = contents.bottom - bounds.bottom;
+    if (overflow > 0) list.scrollTop += Math.max(0, Math.min(overflow, contents.top - bounds.top));
+  }, [showContents]);
   const goToEntry = (entry: EPUBContentsEntry) => {
     if (!imported || !entry.target) return;
     const section = ordered[imported.indexOf(entry)];

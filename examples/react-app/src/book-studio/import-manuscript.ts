@@ -1,5 +1,6 @@
 import { composeExtensions, MarkdownImporter, Schema, type Node, type NodeJSON } from 'fountainjs-editor';
-import { bookExtensions, isBookCover, isSectionDirection, isSectionLanguage, isWordPaperSettings, inReadingOrder, maxEPUBBytes, newBook, recordImport, retainOriginalEPUB, schema, section, type Book } from './project';
+import { bookExtensions, isBookCover, isSectionDirection, isSectionLanguage, isWordPaperSettings, inReadingOrder, maxEPUBBytes, newBook, originalEPUBBytes, recordImport, retainOriginalEPUB, schema, section, type Book } from './project';
+import { restoreTitleLinks } from './book-contents';
 import { openProjectFile } from './project-file';
 import { readChapter } from './WordChapterImport';
 import { addReadingLandmarks } from './publication';
@@ -170,13 +171,28 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
     sectionPaths: inReadingOrder(book).map(item => readingFiles.get(item.id)!) };
 }
 
+export async function recoverImportedTitles(book: Book): Promise<Book> {
+  const source = book.originalEPUB;
+  if (!source || !book.contents || book.sections.some(section => section.importedTitle !== undefined)) return book;
+  const original = newBook();
+  try {
+    await readEPUB(new File([originalEPUBBytes(source)], source.name, { type: 'application/epub+zip' }), original, false);
+  } catch {
+    // The retained archive is optional. The validated draft remains editable
+    // even if its old source can no longer be parsed or loaded offline.
+    return book;
+  }
+  return restoreTitleLinks(book, original);
+}
+
 export async function importManuscript(file: File, signal: AbortSignal): Promise<Book> {
   const extension = file.name.split('.').pop()?.toLowerCase();
   const book = newBook();
   book.title = file.name.replace(/\.[^.]+$/, '') || book.title;
   let notes: string[] = [];
   if (extension === 'fbook') {
-    const source = await openProjectFile(file, signal);
+    const source = await recoverImportedTitles(await openProjectFile(file, signal));
+    signal.throwIfAborted();
     return { ...source, id: book.id, publicationId: source.publicationId ?? source.id };
   }
   if (extension === 'epub') ({ notes } = await readEPUB(file, book));

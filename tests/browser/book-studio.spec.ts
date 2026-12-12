@@ -974,6 +974,69 @@ test('retains chapter language and reading direction through editing and EPUB ex
   await expect(manuscript).toContainText('Recorded.');
 });
 
+test('recovers original chapter links from older local drafts and project files without losing edits', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'older.epub', makeEPUB({ extraMarkup: '<p>Earlier draft.</p>' }));
+  const section = page.getByLabel('Section title', { exact: true });
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(section).toHaveValue('Observations');
+  await section.fill('Updated results');
+  await selectRun(writer.locator('p').filter({ hasText: 'Earlier draft.' }), '', 'Earlier', ' draft.');
+  await page.keyboard.insertText('Corrected');
+  await expect(writer).toContainText('Corrected draft.');
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+
+  // Recreate the stored v1 shape before importedTitle was recorded.
+  const legacy = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('fountain-book-studio', 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const tx = db.transaction('books', 'readwrite');
+    const store = tx.objectStore('books');
+    const request = store.get(localStorage.getItem('book-studio-current')!);
+    const result = await new Promise<Book>((resolve, reject) => {
+      request.onsuccess = () => {
+        const record = request.result;
+        for (const chapter of record.book.sections) delete chapter.importedTitle;
+        store.put(record);
+      };
+      tx.oncomplete = () => resolve(request.result.book);
+      tx.onabort = () => reject(tx.error);
+    });
+    db.close();
+    return result;
+  });
+  const verify = async () => {
+    await expect(section).toHaveValue('Updated results');
+    await expect(writer).toContainText('Corrected draft.');
+    await page.getByText('Imported contents', { exact: true }).click();
+    const entries = page.locator('.imported-contents').getByRole('button');
+    await expect(entries).toHaveText(['Updated results', 'Sampling method']);
+    await expect(page.locator('.book-outline [aria-current="page"]')).toBeInViewport({ ratio: 0.95 });
+    await expect(entries.first()).toBeInViewport({ ratio: 0.95 });
+    await expect(entries.last()).toBeInViewport({ ratio: 0.95 });
+  };
+  await page.reload();
+  await verify();
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'older.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(legacy)),
+  });
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await verify();
+  await page.screenshot({ path: info.outputPath('recovered.png') });
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const path = info.outputPath('recovered.epub');
+  await (await download).saveAs(path);
+  const archive = unzipSync(await readFile(path));
+  expect(strFromU8(archive[firstChapter])).toContain('<p>Corrected draft.</p>');
+  expect(strFromU8(archive['OEBPS/nav.xhtml'])).toContain('>Updated results</a>');
+});
+
 test('renames an imported chapter in both previews and reopens its original-layout navigation', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'rename.epub', makeEPUB());

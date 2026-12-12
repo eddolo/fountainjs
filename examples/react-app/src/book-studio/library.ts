@@ -1,3 +1,4 @@
+import { recoverImportedTitles } from './import-manuscript';
 import { readBook, type Book } from './project';
 
 export interface Draft {
@@ -58,7 +59,7 @@ export async function readDraft(db: IDBDatabase, id: string): Promise<Draft | un
     const { revision, updated } = record;
     if (book.id !== id || revision === undefined || !Number.isSafeInteger(revision) || revision < 1
       || updated === undefined || !Number.isFinite(updated)) throw Error('Invalid local draft record.');
-    return { book, revision, updated };
+    return { book: await recoverImportedTitles(book), revision, updated };
   } catch (error) {
     throw new UnreadableDraft('This saved manuscript could not be read. It is still in the Library.', { cause: error });
   }

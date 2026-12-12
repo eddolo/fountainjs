@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import { strFromU8, strToU8, zipSync, unzipSync } from 'fflate';
-import { readEPUB } from '../examples/react-app/src/book-studio/import-manuscript';
+import { importManuscript, readEPUB } from '../examples/react-app/src/book-studio/import-manuscript';
 import { exportOriginalLayoutEPUB } from '../examples/react-app/src/book-studio/original-layout-epub';
 import { bookContents } from '../examples/react-app/src/book-studio/book-contents';
 import { newBook } from '../examples/react-app/src/book-studio/project';
@@ -1103,4 +1103,42 @@ it('renames a linked NCX chapter while keeping its child label and play order', 
   book.sections[0].title = 'Stage <2>';
   const output = unzipSync(await exportOriginalLayoutEPUB(book));
   expect(strFromU8(output[legacyContentsPath])).toBe(ncx.replace('Observations', 'Stage &lt;2&gt;'));
+});
+
+async function reopenOldProject(book: Awaited<ReturnType<typeof project>>) {
+  const previous = { ...book, sections: book.sections.map(({ importedTitle: _, ...section }) => section) };
+  return importManuscript(new File([JSON.stringify(previous)], 'saved.fbook'), new AbortController().signal);
+}
+
+it('recovers old project chapter labels by bookmark after reordering without replacing edited prose', async () => {
+  const book = await project(makeEPUB({ extraMarkup: '<p>Old text.</p>' }));
+  book.sections[0].title = 'Current title';
+  book.sections[0].body.content!.at(-1)!.content![0].text = 'Author’s correction.';
+  book.sections[1].title = 'Another title';
+  book.sections.reverse();
+  const recovered = await reopenOldProject(book);
+  expect(recovered.sections.map(section => section.importedTitle)).toEqual(['Method', 'Observations']);
+  expect(recovered.sections).toEqual(book.sections);
+  expect(recovered.originalEPUB).toEqual(book.originalEPUB);
+  expect(bookContents(recovered)?.entries.map(entry => entry.label)).toEqual(['Sampling method', 'Current title']);
+});
+
+it('exports a previously renamed chapter and an existing correction from an older project', async () => {
+  const book = await project(makeEPUB({ extraMarkup: '<p>Old text.</p>' }));
+  book.sections[0].title = 'Current title';
+  book.sections[0].body.content!.at(-1)!.content![0].text = 'Author’s correction.';
+  const recovered = await reopenOldProject(book);
+  const reopened = await project(await exportOriginalLayoutEPUB(recovered));
+  expect(reopened.contents?.entries[0].label).toBe('Current title');
+  expect(reopened.sections[0].body).toEqual(book.sections[0].body);
+});
+
+it('keeps older project edits accessible even when the retained EPUB is truncated', async () => {
+  const book = await project(makeEPUB());
+  book.originalEPUB!.base64 = book.originalEPUB!.base64.slice(0, 128);
+  book.sections[0].title = 'Still readable';
+  const recovered = await reopenOldProject(book);
+  expect(recovered.sections[0].title).toBe('Still readable');
+  expect(recovered.sections[0].importedTitle).toBeUndefined();
+  expect(recovered.originalEPUB).toEqual(book.originalEPUB);
 });

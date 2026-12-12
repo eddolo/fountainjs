@@ -1,11 +1,41 @@
 import type { NodeJSON } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { orderContentsByChapter } from '../../../../src/epub/contents-order';
-import { inReadingOrder, type Book } from './project';
+import { inReadingOrder, type Book, type BookSection } from './project';
 
 export interface BookContentsEntry extends EPUBContentsEntry {
   readonly sectionIndex?: number;
   readonly children: readonly BookContentsEntry[];
+}
+
+function openingBookmarks(section: BookSection) {
+  const ids: string[] = [];
+  for (const child of section.body.content?.[0]?.content ?? []) {
+    if (child.type !== 'html_anchor') break;
+    if (typeof child.attrs?.id === 'string') ids.push(child.attrs.id);
+  }
+  return ids;
+}
+
+/** Older drafts retained the source EPUB but no original title. Only attach
+ * the title when the chapter opening can be identified in both versions. */
+export function restoreTitleLinks(book: Book, original: Book): Book {
+  if (!original.contents || !book.contents) return book;
+  const owners = (sections: BookSection[]) => {
+    const result = new Map<string, BookSection | null>();
+    for (const section of sections) {
+      for (const id of openingBookmarks(section)) result.set(id, result.has(id) ? null : section);
+    }
+    return result;
+  };
+  const source = owners(original.sections), saved = owners(book.sections);
+  const sections = book.sections.map(section => {
+    const candidates = new Set(openingBookmarks(section).map(id => saved.get(id) === section ? source.get(id) : null));
+    if (candidates.size !== 1) return section;
+    const [match] = candidates;
+    return match?.importedTitle ? { ...section, importedTitle: match.importedTitle } : section;
+  });
+  return { ...book, sections };
 }
 
 /** Only chapter-opening bookmarks whose labels followed the imported title
@@ -16,10 +46,7 @@ export function linkedContents(book: Book) {
   for (const section of book.sections) {
     const before = section.importedTitle, after = section.title.trim();
     if (!before || !after || before === after || after.length > 512) continue;
-    for (const child of section.body.content?.[0]?.content ?? []) {
-      if (child.type !== 'html_anchor') break;
-      if (typeof child.attrs?.id === 'string') renames.set(child.attrs.id, { before, after });
-    }
+    for (const id of openingBookmarks(section)) renames.set(id, { before, after });
   }
   if (!renames.size) return book.contents;
   const update = (entry: EPUBContentsEntry): EPUBContentsEntry => {

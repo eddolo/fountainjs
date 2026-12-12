@@ -258,6 +258,11 @@ button:disabled,
   font-size: 13px;
   margin: 0 0 34px;
 }
+@media (min-width: 761px) and (max-height: 800px) {
+  .binder .book-symbol { display: none; }
+  .binder h1 { font-size: 24px; margin-top: 10px; }
+  .binder .byline { margin-bottom: 16px; }
+}
 .binder-label {
   justify-content: space-between;
   margin: 18px 0 6px;
