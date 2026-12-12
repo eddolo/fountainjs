@@ -316,6 +316,14 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
   const hierarchyIssues = authored?.hierarchyChanged ? [contentsHierarchyMessage] : [];
   const original = originalTitlePage(book);
   const generatedTitleCount = original ? 0 : 1;
+  const warnings = [...hierarchyIssues];
+  const locations = new Map<string, Set<string>>();
+  const locate = (message: string, id?: string) => {
+    if (!id) return;
+    const ids = locations.get(message) ?? new Set<string>();
+    ids.add(id);
+    locations.set(message, ids);
+  };
   if (kind === 'docx') {
     const { exportDOCX } = await import('fountainjs-editor/docx');
     const { document, sectionIds } = wordDocument(book, sections, authored);
@@ -324,17 +332,11 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
       creator: book.author,
       description: book.description,
     });
-    const warnings = [...hierarchyIssues];
-    const locations = new Map<string, Set<string>>();
     for (const issue of result.report.issues) {
       if (issue.code === 'page-settings-defaulted') continue;
       warnings.push(issue.message);
       const index = issue.path?.[0];
-      const id = index === undefined ? undefined : sectionIds[index];
-      if (!id) continue;
-      const ids = locations.get(issue.message) ?? new Set<string>();
-      ids.add(id);
-      locations.set(issue.message, ids);
+      if (index !== undefined) locate(issue.message, sectionIds[index]);
     }
     return {
       blob: new Blob([Uint8Array.from(result.bytes)], {
@@ -445,10 +447,14 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
   files['EPUB/nav.xhtml'] = serialize(nav);
   const { mimetype, ...entries } = files;
   const bytes = zipSync({ mimetype: [mimetype, { level: 0 }], ...entries }, { level: 6 });
+  for (const issue of result.issues) {
+    if (issue.code === 'epub-reflowable-export') continue;
+    warnings.push(issue.message);
+    for (const index of issue.chapterIndexes ?? []) locate(issue.message, sections[index]?.id);
+  }
   return {
     blob: new Blob([Uint8Array.from(bytes)], { type: 'application/epub+zip' }),
-    warnings: [...hierarchyIssues, ...result.issues
-      .filter((issue) => issue.code !== 'epub-reflowable-export')
-      .map((issue) => issue.message)],
+    warnings,
+    locations,
   };
 }

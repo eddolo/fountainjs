@@ -27,7 +27,12 @@ export interface EPUBExportOptions {
 
 export interface EPUBExportResult {
   readonly bytes: Uint8Array;
-  readonly issues: readonly { readonly code: string; readonly message: string }[];
+  readonly issues: readonly {
+    readonly code: string;
+    readonly message: string;
+    /** Zero-based reading-file positions affected by this issue, when known. */
+    readonly chapterIndexes?: readonly number[];
+  }[];
 }
 
 const XHTML = 'http://www.w3.org/1999/xhtml';
@@ -128,12 +133,20 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
   const reading = parts.map((part, index) => ({ ...part, file: parts.length === 1 ? 'book.xhtml' : `chapter-${index + 1}.xhtml`,
     id: `chapter-${index + 1}`, toc: [] as { id: string; label: string }[], nativeMath: false }));
   type ReadingChapter = typeof reading[number];
-  const issues = new Map<string, EPUBExportResult['issues'][number]>();
-  const report = (code: string, message: string) => issues.set(code, Object.freeze({ code, message }));
-  report('epub-reflowable-export', 'This book uses reflowable layout. Editor state, change history, and fixed page settings are outside this export.');
+  const issues = new Map<string, { code: string; message: string; chapterIndexes?: number[] }>();
+  let chapterIndex: number | undefined;
+  const report = (code: string, message: string) => {
+    let issue = issues.get(code);
+    if (!issue) issues.set(code, issue = { code, message });
+    if (chapterIndex !== undefined) {
+      const indexes = issue.chapterIndexes ??= [];
+      if (indexes.at(-1) !== chapterIndex) indexes.push(chapterIndex);
+    }
+  };
+  report('epub-reflowable-export', 'Reflowable EPUB omits editor state, history and fixed page settings.');
   const escape = (value: string) => {
     const valid = value.replace(invalidXMLCharacters, '\ufffd');
-    if (valid !== value) report('epub-xml-character-replaced', 'Text contained characters that cannot be stored in XML. They were replaced with U+FFFD.');
+    if (valid !== value) report('epub-xml-character-replaced', 'Invalid XML characters became U+FFFD.');
     return xmlEscape(valid).replace(/\r/g, '&#13;');
   };
   const ids = new Map<string, string>();
@@ -160,7 +173,11 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
       inspect(node.childNodes, part, depth + 1);
     }
   };
-  for (const part of reading) inspect(part.nodes, part, 0);
+  for (const [index, part] of reading.entries()) {
+    chapterIndex = index;
+    inspect(part.nodes, part, 0);
+  }
+  chapterIndex = undefined;
   let nextHeading = 1;
   for (const { node, part } of headings) {
     const label = normalizedLabel(plainText(node));
@@ -220,19 +237,19 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
   const render = (node: HTML.ChildNode, part: ReadingChapter): string => {
     if ('value' in node) return escape(node.value);
     if (!('tagName' in node)) {
-      if (node.nodeName === '#comment') report('epub-comment-omitted', 'HTML comments were omitted from the reading copy.');
+      if (node.nodeName === '#comment') report('epub-comment-omitted', 'HTML comments were omitted.');
       return '';
     }
     const tag = node.tagName;
     if (getAttribute(node, chapterAttribute) !== undefined) {
-      report('epub-nested-chapter', 'A chapter section inside another block remains in its parent reading file.');
+      report('epub-nested-chapter', 'Nested chapters stay in their parent file.');
     }
     if (skip.has(tag)) {
       report('epub-active-element-omitted', 'Script, style, and auxiliary media markup were omitted.');
       return '';
     }
     if (media.has(tag)) {
-      report('epub-media-omitted', 'Audio, video, and embeds are outside the EPUB asset profile.');
+      report('epub-media-omitted', 'Audio, video and embeds were omitted.');
       return `<span>${escape(getAttribute(node, 'title') || 'Media unavailable')}</span>`;
     }
     if (tag === 'input' && (getAttribute(node, 'type') !== 'checkbox' || getAttribute(node, 'disabled') === undefined)) {
@@ -241,7 +258,7 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
     }
     let content = node.childNodes.map(child => render(child, part)).join('');
     if (!elements.has(tag)) {
-      report('epub-element-flattened', 'Markup outside the EPUB profile was flattened to its supported content.');
+      report('epub-element-flattened', 'Unsupported markup was flattened to its content.');
       return content;
     }
     const output: string[] = [];
@@ -265,7 +282,7 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
       if (href && (destination || remoteDestination.test(href) && isSafeURL(href))) {
         output.push(` href="${escape(destination && destination !== part.file ? destination + href : href)}"`);
         if (noteLinks.has(node)) output.push(' epub:type="noteref"');
-      } else if (href) report('epub-link-omitted', 'A link could not be resolved in this publication. Its label remains.');
+      } else if (href) report('epub-link-omitted', 'Unresolved links retain only their labels.');
     }
     const returns = noteReturns.get(node);
     if (returns) {
@@ -290,6 +307,7 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
     const source = getAttribute(node, 'data-latex');
     if ((mathKind === 'inline' || mathKind === 'block') && source !== undefined) {
       const retained = parseMathExpressionJSON(getAttribute(node, 'data-fountain-math-expression'));
+      let converted = false;
       try {
         let expression = retained;
         if (!expression && options.resolveMath && source.trim()) {
@@ -303,11 +321,10 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
           content = writeMathML(expression, source, getAttribute(node, 'data-math-aria-label') ?? '', mathKind === 'block', escape);
           const json = JSON.stringify(expression);
           if (!retained && json.length <= 65_536) output.push(` data-fountain-math-expression="${escape(json)}"`);
-          part.nativeMath = true;
-        } else report('epub-math-as-source', 'Some equations could not be converted to MathML and are displayed as editable TeX source.');
-      } catch {
-        report('epub-math-as-source', 'Some equations could not be converted to MathML and are displayed as editable TeX source.');
-      }
+          part.nativeMath = converted = true;
+        }
+      } catch { /* Retain the visible TeX fallback. */ }
+      if (!converted) report('epub-math-as-source', 'Equations without MathML appear as editable TeX.');
     }
     return voidElements.has(tag) ? `<${tag}${output.join('')}/>` : `<${tag}${output.join('')}>${content}</${tag}>`;
   };
@@ -315,11 +332,12 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
   const contentFiles: Array<{ path: string; bytes: Uint8Array }> = [];
   const links: string[] = [];
   for (const [index, part] of reading.entries()) {
+    chapterIndex = index;
     const label = escape(part.title || (reading.length > 1 ? part.toc[0]?.label || `Chapter ${index + 1}` : '')) || title;
     let partLanguage = language;
     if (part.language) {
       try { partLanguage = Intl.getCanonicalLocales(part.language)[0] ?? language; }
-      catch { report('epub-chapter-language-omitted', 'A chapter language tag was invalid. The publication language is used.'); }
+      catch { report('epub-chapter-language-omitted', 'Invalid chapter language. Using the book language.'); }
     }
     const direction = ['ltr', 'rtl', 'auto'].includes(part.direction ?? '') ? part.direction : '';
     const bytes = strToU8(xhtml(label, partLanguage, part.nodes.map(node => render(node, part)).join(''), false, direction));
@@ -329,15 +347,16 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
     links.push(reading.length === 1 && entries ? entries
       : `<li><a href="${part.file}">${label}</a>${entries ? `<ol>${entries}</ol>` : ''}</li>`);
   }
+  chapterIndex = undefined;
   const authored = readEPUBContents(document);
   const order = new Map(reading.map((part, index) => [part.file, index]));
   const authoredLinks = authored && writeEPUBContents(authored, id => {
     const file = ids.get(id);
     return file ? { href: `${file}#${id}`, order: order.get(file)! } : undefined;
-  }, () => report('epub-contents-target-omitted', 'A contents destination was unavailable. The EPUB lists its remaining linked entries.'),
+  }, () => report('epub-contents-target-omitted', 'Unavailable contents links were omitted.'),
   () => report('epub-contents-reordered', contentsHierarchyMessage));
   if (Object.hasOwn(document.attrs, 'epubContents') && !authoredLinks) {
-    report('epub-contents-generated', 'The authored contents had no usable links. Headings were used to generate a contents list.');
+    report('epub-contents-generated', 'No usable contents links. Headings supply the contents list.');
   }
   const navHeading = authoredLinks ? escape(authored!.title) : 'Contents';
   const nav = strToU8(xhtml(title, language, `<nav epub:type="toc" id="toc"><h1>${navHeading}</h1><ol>${authoredLinks || links.join('')}</ol></nav>`, true));
@@ -362,5 +381,9 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
   if (expanded + expandedText > MAX_EXPANDED_BYTES) throw new RangeError('EPUB exceeds the expanded-content limit.');
   const bytes = zipSync(archive, { level: 6, mtime: new Date(2000, 0, 1) });
   if (bytes.length > MAX_ARCHIVE_BYTES) throw new RangeError('EPUB exceeds the 8 MiB archive limit.');
+  for (const issue of issues.values()) {
+    if (issue.chapterIndexes) Object.freeze(issue.chapterIndexes);
+    Object.freeze(issue);
+  }
   return Object.freeze({ bytes, issues: Object.freeze([...issues.values()]) });
 }

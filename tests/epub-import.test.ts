@@ -81,6 +81,20 @@ describe('reflowable EPUB import', () => {
     imported.document.descendants(node => expect(node.type.name).not.toMatch(/^footnote_/u));
   });
 
+  it('groups repeated EPUB omissions by reading file and leaves book-wide issues unscoped', () => {
+    const { schema } = createLabContext({ epubNavigation: true });
+    const broken = schema.node('paragraph', {}, [schema.text('Missing', [schema.mark('link', { href: '#absent' })])]);
+    const chapter = (title: string, content: typeof broken[]) => schema.node('epub_chapter', { title }, content);
+    const { issues } = exportEPUB(schema.node('doc', {}, [
+      chapter('First', [broken, broken]), chapter('Middle', [schema.node('paragraph')]), chapter('Last', [broken]),
+    ]));
+    const links = issues.filter(issue => issue.code === 'epub-link-omitted');
+    expect(links).toHaveLength(1);
+    expect(links[0].chapterIndexes).toEqual([0, 2]);
+    expect(Object.isFrozen(links[0].chapterIndexes)).toBe(true);
+    expect(issues.find(issue => issue.code === 'epub-reflowable-export')?.chapterIndexes).toBeUndefined();
+  });
+
   it('writes semantic footnote jumps and one return link per reference without retaining export-only paragraphs', () => {
     const { schema } = createLabContext({ epubNavigation: true });
     const ref = () => schema.node('footnote_reference', { id: 'station' });

@@ -15,6 +15,8 @@ const { bytes, issues: exportIssues } = exportEPUB(document, { ...metadata, cove
 await writeFile('field-report-edited.epub', bytes);
 ```
 
+In the development build, each export issue can include `chapterIndexes`. These are zero-based positions in the exported reading files, before adding any navigation page. A warning repeated in the first and third reading files appears once with `[0, 2]`. When a book has a generated title page, count it as the first reading file. A missing list means the warning has no specific reading file. Use `code` for application logic and `message` for display.
+
 - The importer assembles supported linear XHTML chapters in their reading order. It exposes the title, language, publication identifier, the archive-relative `packagePath`, and imported chapter paths separately from the editable document. [EPUB 3.3 specification](https://www.w3.org/TR/epub-33/)
 - Compose `EPUBChapterExtension` from `fountainjs-editor/epub` into the editor schema to keep chapters as editable blocks. Each chapter carries its XHTML title, language, and direction when available. The Conversion Lab enables the extension for EPUB uploads. Schemas that omit the extension receive a continuous document.
 - Referenced PNG, JPEG, GIF and WebP files are embedded when the archive contains them and their signatures match the declared media type. Unavailable image sources fall back to their alternative text where supplied.

@@ -910,6 +910,34 @@ test('inserts a new section into its reading position within an imported EPUB co
   await check();
 });
 
+test('links EPUB export warnings to affected chapters and invalidates the download on edit', async ({ page }) => {
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'link-review', title: 'Coastal notes', author: 'Field team',
+    language: 'en', description: '',
+    sections: ['North', 'Central', 'South'].map((title, index) => ({
+      id: 'coast-' + index, title, kind: 'chapter',
+      body: { type: 'doc', content: [{ type: 'paragraph', content: [{
+        type: 'text', text: title + ' station', marks: index === 1 ? [] : [{ type: 'link', attrs: { href: '#absent' } }],
+      }] }] },
+    })),
+  };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'coastal.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  const review = page.getByRole('status').filter({ hasText: 'Review these export changes' });
+  const affected = review.getByRole('listitem').filter({ hasText: 'Unresolved links' });
+  await expect(affected.getByRole('button')).toHaveText(['View section 1 · North', 'View section 3 · South']);
+  await affected.getByRole('button', { name: /South/ }).click();
+  await expect(page.getByRole('article', { name: 'South' })).toBeFocused();
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(editor).toHaveText('South station');
+  await editor.fill('South station corrected');
+  await expect(review).toHaveCount(0);
+});
+
 test('keeps imported contents links in spine order when a nested chapter moves before its parent', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const source = makeEPUB({ layout: '<dc:creator>Field team</dc:creator>', extraMarkup: '<h2 id="survey">Survey details</h2>',
