@@ -210,6 +210,8 @@ To work without a connection, open **Library → Make Studio available offline**
 
 **Save project file** downloads an editable `.fbook` with the manuscript, its metadata and its embedded illustrations. Opening it creates a separate local copy and keeps the book's publication identifier. Use the file to move between devices, browser profiles or the hosted and local versions. Large illustrated backups can take longer to open and need enough device memory. You can cancel while Studio reads the file. Clearing the site's storage removes browser drafts. Linked online resources still need their original hosts.
 
+Opening **Library** checks whether the offline copy still contains the launch page, editor and publishing files. If any are missing, reconnect and choose **Repair offline copy**. Studio downloads the missing files and checks again. It leaves your local manuscripts alone. This check verifies file presence, not the contents of your drafts. If the app cannot open offline, reconnect and open the same address first.
+
 When a newer offline copy finishes downloading, it takes over after you close all Book Studio tabs. An open manuscript can keep using the editor and exporters it started with.
 
 ## Work with PDFs

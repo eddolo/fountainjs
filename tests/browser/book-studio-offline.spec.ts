@@ -103,3 +103,54 @@ test('reopen a manuscript and use the publishing adapters for the first time off
     expect(text).toContain('Experimental setup');
   }
 });
+
+test('detects an incomplete offline copy and repairs it without replacing the manuscript', async ({ page, context }, info) => {
+  await page.goto('./book-studio.html');
+  const address = page.url();
+  const title = page.getByLabel('Book title', { exact: true });
+  await title.fill('A voyage home');
+  await expect(page.getByText('Saved locally', { exact: true })).toBeVisible();
+  const library = page.getByRole('button', { name: 'Library', exact: true });
+  await library.click();
+  await page.getByRole('button', { name: 'Make Studio available offline' }).click();
+  const ready = page.getByText('Book Studio is ready to reopen offline on this device.');
+  await expect(ready).toBeVisible();
+  await page.getByRole('region', { name: 'Manuscript library' }).getByRole('button', { name: 'Close', exact: true }).click();
+  await page.evaluate(async () => {
+    const name = (await caches.keys()).find(key => key.startsWith('fountain-book-studio:' + location.pathname + ':'));
+    const entry = document.querySelector<HTMLScriptElement>('script[type="module"][src]');
+    if (!name || !entry) throw Error('No offline copy');
+    const cache = await caches.open(name);
+    if (!await cache.delete(entry.src, { ignoreVary: true })) throw Error('No editor module');
+  });
+  await context.setOffline(true);
+  await library.click();
+  const repair = page.getByRole('button', { name: 'Repair offline copy' });
+  await expect(repair).toBeVisible();
+  await expect(ready).toHaveCount(0);
+  await page.locator('.offline-access').screenshot({ path: info.outputPath('offline-repair.png') });
+  await repair.click();
+  await expect(page.getByText(/Reconnect and try repairing/)).toBeVisible();
+  await context.setOffline(false);
+  await repair.click();
+  await expect(ready).toBeVisible();
+  await expect(title).toHaveValue('A voyage home');
+  // The launch page needs its own revision check before it can be restored.
+  await page.getByRole('region', { name: 'Manuscript library' }).getByRole('button', { name: 'Close', exact: true }).click();
+  await page.evaluate(async () => {
+    const name = (await caches.keys()).find(key => key.startsWith('fountain-book-studio:' + location.pathname + ':'));
+    if (!name || !await (await caches.open(name)).delete(location.href, { ignoreVary: true })) {
+      throw Error('No cached launch page');
+    }
+  });
+  await library.click();
+  await repair.click();
+  await expect(ready).toBeVisible();
+  const devtools = await context.newCDPSession(page);
+  await devtools.send('Network.clearBrowserCache');
+  await context.setOffline(true);
+  await page.close();
+  const reopened = await context.newPage();
+  expect((await reopened.goto(address))?.fromServiceWorker()).toBe(true);
+  await expect(reopened.getByLabel('Book title', { exact: true })).toHaveValue('A voyage home');
+});
