@@ -129,6 +129,21 @@ test('edits and formats a document in the installed React starter', async ({ pag
   await page.screenshot({ path: info.outputPath('react-starter.png'), fullPage: true });
 });
 
+async function checkNotesHistory(page: Page, notes: Locator, phrase: string) {
+  const group = page.getByRole('group', { name: 'Notes formatting' });
+  const undo = group.getByRole('button', { name: 'Undo' });
+  const redo = group.getByRole('button', { name: 'Redo' });
+  await expect(redo).toBeDisabled();
+  await undo.click();
+  await expect(notes.locator('strong')).toHaveCount(0);
+  await expect(notes).toContainText(phrase);
+  await expect(group.getByRole('button', { name: 'Bold' })).toHaveAttribute('aria-pressed', 'false');
+  await redo.press('Space');
+  await expect(notes.locator('strong')).toHaveText(phrase);
+  await expect(notes).toBeFocused();
+  await expect(redo).toBeDisabled();
+}
+
 test('saves and reopens a release review in the installed Vue form starter', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('http://127.0.0.1:4205/');
@@ -141,6 +156,7 @@ test('saves and reopens a release review in the installed Vue form starter', asy
   await page.getByRole('button', { name: 'Bold' }).click();
   await expect(notes.locator('strong')).toHaveText('rollback');
   await expect(page.getByRole('button', { name: 'Bold' })).toHaveAttribute('aria-pressed', 'true');
+  await checkNotesHistory(page, notes, 'rollback');
   await notes.press('ControlOrMeta+z');
   await expect(notes.locator('strong')).toHaveCount(0);
   await notes.press('ControlOrMeta+Shift+z');
@@ -160,6 +176,8 @@ test('saves and reopens a release review in the installed Vue form starter', asy
   await page.reload();
   await expect(page.getByRole('status')).toHaveText('Opened your saved review.');
   await expect(title).toHaveValue('November release');
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Redo' })).toBeDisabled();
   await expect(notes.locator('strong').first()).toHaveText('rollback');
   await expect(notes.locator('p').last()).toHaveText('Second reviewer confirmed.');
   await page.getByText('Document JSON', { exact: true }).click();
@@ -180,6 +198,7 @@ test('submits and reopens a rich handoff in the installed Svelte starter', async
   for (let index = 0; index < 9; index += 1) await page.keyboard.press('Shift+ArrowLeft');
   await page.getByRole('button', { name: 'Bold', exact: true }).click();
   await expect(notes.locator('strong')).toHaveText('dashboard');
+  await checkNotesHistory(page, notes, 'dashboard');
   await notes.press('ControlOrMeta+z');
   await expect(notes.locator('strong')).toHaveCount(0);
   await notes.press('ControlOrMeta+Shift+z');
@@ -202,6 +221,8 @@ test('submits and reopens a rich handoff in the installed Svelte starter', async
   await page.reload();
   await expect(page.getByRole('status')).toHaveText('Opened your saved handoff.');
   await expect(shift).toHaveValue('Evening shift');
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Redo' })).toBeDisabled();
   await expect(notes.locator('strong').first()).toHaveText('dashboard');
   await expect(notes.locator('p').last()).toHaveText('Mina will take over at 18:00.');
   await page.getByText('Document JSON', { exact: true }).click();

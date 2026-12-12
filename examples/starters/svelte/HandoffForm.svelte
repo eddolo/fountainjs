@@ -1,5 +1,5 @@
 <script>
-  import { Schema, createHistoryPlugin, doc, paragraph, text, strong, toggleMark, isMarkActive } from 'fountainjs-editor';
+  import { Schema, createHistoryPlugin, doc, paragraph, text, strong, toggleMark, isMarkActive, canUndo, canRedo, undo, redo } from 'fountainjs-editor';
   import { createFountain, fountainState, fountainEditor } from 'fountainjs-editor/svelte';
 
   const schemaSpec = { nodes: { doc, paragraph, text }, marks: { strong } };
@@ -49,9 +49,11 @@
     }
   }
 
-  function bold() {
+  function keepSelection(event) { event.preventDefault(); }
+
+  function run(command) {
     if (!$editor) return;
-    toggleMark($editor, 'strong');
+    command($editor);
     host.querySelector('[contenteditable="true"]')?.focus();
   }
 </script>
@@ -62,8 +64,14 @@
     <label>Shift <input name="shift" bind:value={shift} required oninput={() => { status = ''; }}></label>
     <section aria-labelledby="notes-label">
       <h2 id="notes-label">Handoff notes</h2>
-      <button type="button" disabled={!$editor} aria-pressed={$snapshot ? isMarkActive($editor, 'strong') : false}
-        onmousedown={event => event.preventDefault()} onclick={bold}>Bold</button>
+      <div role="group" aria-label="Notes formatting">
+        <button type="button" disabled={!$snapshot || !canUndo($editor)}
+          onmousedown={keepSelection} onclick={() => run(undo)}>Undo</button>
+        <button type="button" disabled={!$snapshot || !canRedo($editor)}
+          onmousedown={keepSelection} onclick={() => run(redo)}>Redo</button>
+        <button type="button" disabled={!$editor} aria-pressed={$snapshot ? isMarkActive($editor, 'strong') : false}
+          onmousedown={keepSelection} onclick={() => run(editor => toggleMark(editor, 'strong'))}>Bold</button>
+      </div>
       <div bind:this={host} use:fountainEditor={{ editor: $editor, options }}></div>
     </section>
     <input type="hidden" name="notes" value={notes ? JSON.stringify(notes) : ''}>
@@ -86,7 +94,9 @@
   input { box-sizing: border-box; width: 100%; padding: .5rem; }
   section { margin: 1rem 0; padding: 1rem; background: white; border: 1px solid #aab6ab; border-radius: .5rem; }
   section :global([contenteditable]) { min-height: 7rem; padding: .65rem; }
-  button { padding: .35rem .8rem; cursor: pointer; }
+  [role="group"] { display: flex; flex-wrap: wrap; gap: .5rem; }
+  button { min-height: 44px; padding: .35rem .8rem; cursor: pointer; }
+  button:disabled { cursor: default; }
   button[aria-pressed="true"] { color: white; background: #245643; }
   button[type=submit] { color: white; background: #245643; border: 1px solid #245643; border-radius: .3rem; }
   pre { overflow: auto; max-height: 18rem; }

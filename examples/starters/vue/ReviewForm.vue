@@ -1,6 +1,6 @@
 <script setup>
 import { ref, shallowRef } from 'vue';
-import { Schema, createHistoryPlugin, doc, paragraph, text, strong, toggleMark, isMarkActive } from 'fountainjs-editor';
+import { Schema, createHistoryPlugin, doc, paragraph, text, strong, toggleMark, isMarkActive, canUndo, canRedo, undo, redo } from 'fountainjs-editor';
 import { FountainDocumentField, useFountainState } from 'fountainjs-editor/vue';
 
 const schema = { nodes: { doc, paragraph, text }, marks: { strong } };
@@ -38,10 +38,10 @@ function saveReview() {
   }
 }
 
-function bold() {
+function run(command) {
   const editor = field.value?.editor;
   if (editor) {
-    toggleMark(editor, 'strong');
+    command(editor);
     field.value.focus();
   }
 }
@@ -56,7 +56,12 @@ loadReview();
       <label>Release <input v-model="title" required></label>
       <section aria-labelledby="notes-label">
         <h2 id="notes-label">Review notes</h2>
-        <button type="button" :aria-pressed="state ? isMarkActive(field.editor, 'strong') : false" @mousedown.prevent @click="bold">Bold</button>
+        <div role="group" aria-label="Notes formatting">
+          <button type="button" :disabled="!state || !canUndo(field.editor)" @mousedown.prevent @click="run(undo)">Undo</button>
+          <button type="button" :disabled="!state || !canRedo(field.editor)" @mousedown.prevent @click="run(redo)">Redo</button>
+          <button type="button" :disabled="!state" :aria-pressed="state ? isMarkActive(field.editor, 'strong') : false"
+            @mousedown.prevent @click="run(editor => toggleMark(editor, 'strong'))">Bold</button>
+        </div>
         <FountainDocumentField ref="field" v-model="notes" @update:model-value="status = ''" :config="config" :options="options" />
       </section>
       <button type="submit">Save review</button>
@@ -79,7 +84,10 @@ input, button { font: inherit; }
 input { box-sizing: border-box; width: 100%; padding: .5rem; }
 section { margin: 1rem 0; padding: 1rem; background: white; border: 1px solid #aab6ab; border-radius: .5rem; }
 section [contenteditable] { min-height: 7rem; padding: .65rem; }
-button { padding: .35rem .8rem; cursor: pointer; }
+[role="group"] { display: flex; flex-wrap: wrap; gap: .5rem; }
+button { min-height: 44px; padding: .35rem .8rem; cursor: pointer; }
+button:disabled { cursor: default; }
+button[aria-pressed="true"] { color: white; background: #245643; }
 button[type=submit] { color: white; background: #245643; border: 1px solid #245643; border-radius: .3rem; }
 pre { overflow: auto; max-height: 18rem; }
 </style>

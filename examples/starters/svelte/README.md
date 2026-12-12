@@ -11,6 +11,9 @@ Enter a shift and some notes. Select text and click **Bold**, then add a
 second paragraph. Save the handoff and reload to see the formatting and
 paragraph structure restored. **Document JSON** shows what the form submits.
 
+Try **Undo** and **Redo** on the notes before saving. The shift stays unchanged.
+Reloading restores the saved document and starts a fresh undo history.
+
 `npm run build` creates a static site in `dist/`.
 
 `HandoffForm.svelte` uses the published `fountainjs-editor/svelte` lifecycle
