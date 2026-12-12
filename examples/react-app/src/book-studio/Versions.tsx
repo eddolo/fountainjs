@@ -25,7 +25,7 @@ async function versions<T>(mode: IDBTransactionMode, action: (store: IDBObjectSt
   }
 }
 
-export function Versions({ book, open }: { book: Book; open: (copy: Book) => void }) {
+export function Versions({ book, open }: { book: Book; open: (copy: Book, notice: string) => void }) {
   const [expanded, setExpanded] = useState(false);
   const [items, setItems] = useState<VersionKey[]>([]);
   const [label, setLabel] = useState('');
@@ -72,7 +72,7 @@ export function Versions({ book, open }: { book: Book; open: (copy: Book) => voi
     if (saved.id !== book.id) throw Error('Mismatched manuscript.');
     if (panel.current?.isConnected && panel.current.open) {
       if (compare) setComparison({ saved, label: key[3] });
-      else open({ ...saved, id: crypto.randomUUID(), publicationId: saved.publicationId ?? saved.id });
+      else open({ ...saved, id: crypto.randomUUID(), publicationId: saved.publicationId ?? saved.id }, 'Opened a separate copy of ' + key[3] + '. Your draft is unchanged.');
     }
   };
   const remove = async (key: VersionKey) => {
@@ -106,6 +106,8 @@ export function Versions({ book, open }: { book: Book; open: (copy: Book) => voi
       <button disabled={pending} onClick={() => void run(() => inspect(key, false))}>Open copy</button>
       <button className="delete-version" disabled={pending} onClick={() => void run(() => remove(key))}>Delete version</button>
     </li>)}</ul>}
-    {comparison && <VersionComparison {...comparison} current={book} close={() => { setComparison(undefined); compareButton.current?.focus(); }} />}
+    {comparison && <VersionComparison {...comparison} current={book}
+      open={copy => open(copy, 'Opened a recovered copy with sections from ' + comparison.label + '. Your draft is unchanged.')}
+      close={() => { setComparison(undefined); compareButton.current?.focus(); }} />}
   </details>;
 }

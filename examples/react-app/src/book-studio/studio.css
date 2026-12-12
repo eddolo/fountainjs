@@ -670,8 +670,8 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
 .book-versions summary { cursor: pointer; font-weight: 600; }
 .book-versions p { margin: 8px 0; }
 .book-versions form, .book-versions > ul > li { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
-.book-versions label { width: min(100%, 22rem); }
-.book-versions input {
+.book-versions form label { width: min(100%, 22rem); }
+.book-versions form input {
   display: block;
   width: 100%;
   padding: 7px 10px;
@@ -682,6 +682,9 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
 .version-comparison { width: min(46rem, calc(100% - 2rem)); }
 .version-comparison .row { flex-wrap: wrap; gap: 8px; }
 .version-comparison section { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 1rem; }
+.version-comparison .recover-selection { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; cursor: pointer; }
+.recover-selection input { width: 18px; height: 18px; flex: none; }
+.recover-version { background: #eef4ee; border-radius: 6px; padding: 8px 14px 12px; }
 .version-comparison h3 { margin: 0; }
 .version-comparison del, .version-comparison ins { white-space: pre-wrap; padding-inline: 3px; }
 .version-comparison del { color: #86321c; background: #fce6db; }

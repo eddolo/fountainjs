@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { compareVersionDocuments, versionContentFingerprint, type VersionChange } from 'fountainjs-editor/versions';
+import { recoverVersion } from './recover-version';
 import { inReadingOrder, schema, type Book, type BookSection } from './project';
 
 function sectionChanges(saved: Book, current: Book) {
@@ -14,16 +15,17 @@ function sectionChanges(saved: Book, current: Book) {
     else if (!now) changes.push('Removed');
     else {
       const a = old.section, b = now.section;
-      if (old.index !== now.index) changes.push('Position ' + (old.index + 1) + ' \u2192 ' + (now.index + 1));
       if (a.title !== b.title) changes.push('Previously “' + a.title + '”');
       if (a.kind !== b.kind || a.language !== b.language || a.direction !== b.direction
         || a.titlePage !== b.titlePage || a.omitTitle !== b.omitTitle || a.titleFromHeading !== b.titleFromHeading)
         changes.push('Section settings changed');
       if (a.contentsLabel !== b.contentsLabel || a.omitFromContents !== b.omitFromContents) changes.push('Contents changed');
     }
+    const selectable = !!old && changes.length > 0;
+    if (old && now && old.index !== now.index) changes.unshift('Position ' + (old.index + 1) + ' \u2192 ' + (now.index + 1));
     const edited = !!old && !!now && JSON.stringify(old.section.body) !== JSON.stringify(now.section.body);
     if (edited) changes.push('Edited');
-    return changes.length ? [{ id, changes, edited, old: old?.section, now: now?.section }] : [];
+    return changes.length ? [{ id, changes, edited, recoverable: selectable || edited, old: old?.section, now: now?.section }] : [];
   });
 }
 
@@ -66,9 +68,11 @@ function ChapterEdits({ saved, current }: { saved: BookSection; current: BookSec
   </>;
 }
 
-export function VersionComparison({ saved, current, label, close }: {
-  saved: Book; current: Book; label: string; close: () => void;
+export function VersionComparison({ saved, current, label, close, open }: {
+  saved: Book; current: Book; label: string; close: () => void; open: (copy: Book) => void;
 }) {
+  const [selected, setSelected] = useState(new Set<string>());
+  const [problem, setProblem] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
   const [expanded, setExpanded] = useState<string>();
   useEffect(() => { dialog.current?.showModal(); }, []);
@@ -89,9 +93,27 @@ export function VersionComparison({ saved, current, label, close }: {
       <del>{saved[key] || '(empty)'}</del> <ins>{current[key] || '(empty)'}</ins></p>)}
     {settings.map(([name, changed]) => changed && <p key={name}>{name} changed</p>)}
     {!sections.length && <p>No section changes.</p>}
-    {sections.map(({ id, changes, edited, old, now }) => <section key={id}>
+    {sections.some(section => section.recoverable) && <div className="recover-version">
+      <p>Select saved sections to restore in a new copy. Other sections and book details keep your current edits.</p>
+      <button className="primary" disabled={!selected.size} onClick={() => {
+        try { open(recoverVersion(current, saved, selected)); }
+        catch (error) { setProblem(error instanceof Error ? error.message : 'Could not restore these sections.'); }
+      }}>Open recovered copy ({selected.size})</button>
+      {problem && <p role="alert">{problem}</p>}
+    </div>}
+    {sections.map(({ id, changes, edited, old, now, recoverable }) => <section key={id}>
       <h3>{(now ?? old)!.title || 'Untitled section'}</h3>
       <p>{changes.join(' \u00b7 ')}</p>
+      {recoverable && old && <label className="recover-selection">
+        <input type="checkbox" checked={selected.has(id)} onChange={event => {
+          const next = new Set(selected);
+          if (event.target.checked) next.add(id);
+          else next.delete(id);
+          setSelected(next);
+          setProblem('');
+        }} />
+        Restore saved section “{old.title || 'Untitled section'}”
+      </label>}
       {edited && old && now && <>
         <button aria-expanded={expanded === id} onClick={() => setExpanded(expanded === id ? undefined : id)}>
           {expanded === id ? 'Hide edits' : 'Show edits'}

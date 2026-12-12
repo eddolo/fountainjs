@@ -46,7 +46,7 @@ import { isPDFName, openPDFWorkspace, pdfFileLimit, pdfFileLimitMessage } from '
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const BookPageLayout = lazy(() => import('./BookPageLayout').then(module => ({ default: module.BookPageLayout })));
 const OriginalEPUBPreview = lazy(() => import('./OriginalEPUBPreview').then(module => ({ default: module.OriginalEPUBPreview })));
-type SessionData = { db: IDBDatabase | null; draft: Draft; error?: string };
+type SessionData = { db: IDBDatabase | null; draft: Draft; error?: string; versionNotice?: string };
 type ManuscriptTab = { key: string; id: string; session?: SessionData; title: string };
 type TabActivation = { trigger?: HTMLButtonElement; canActivate?: () => boolean };
 type RememberedWorkspace = { active: string; tabs: Pick<ManuscriptTab, 'id' | 'title'>[] };
@@ -447,7 +447,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   };
   const [showPages, setShowPages] = useState(false);
   const [status, setStatus] = useState<SaveStatus>(session.draft.revision ? 'saved' : 'saving');
-  const [notice, setNotice] = useState(session.error ?? '');
+  const [notice, setNotice] = useState(session.error ?? session.versionNotice ?? '');
   const [library, setLibrary] = useState<DraftListing[] | null>(null);
   const libraryRead = useRef<symbol | null>(null);
   const libraryId = useId();
@@ -1122,10 +1122,10 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             <h2>Your manuscripts</h2>
             <button ref={libraryClose} onClick={closeLibrary}>Close</button>
           </div>
-          {session.db && <Versions key={book.id} book={book} open={copy => {
+          {session.db && <Versions key={book.id} book={book} open={(copy, versionNotice) => {
             libraryRead.current = null;
             setLibrary(null);
-            open({ db: session.db, draft: fresh(copy) }, true);
+            open({ db: session.db, draft: fresh(copy), versionNotice }, true);
           }} />}
           {library.map((d) => (
             <button className="library-entry" key={d.id} onClick={() => void openFromLibrary(d)}>

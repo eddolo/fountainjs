@@ -1,0 +1,46 @@
+import { expect, it } from 'vitest';
+import { newBook, schema, section } from '../examples/react-app/src/book-studio/project';
+import { recoverVersion } from '../examples/react-app/src/book-studio/recover-version';
+
+it('restores consecutive deletions around surviving siblings and retains the active publication', () => {
+  const saved = newBook();
+  const [first] = saved.sections;
+  const second = section('chapter', 'Second'), last = section('chapter', 'Last');
+  const dedication = section('front', 'Dedication');
+  saved.sections = [dedication, first, second, last];
+  const current = { ...saved, title: 'New title', sections: [last] };
+  const result = recoverVersion(current, saved, new Set([second.id, dedication.id, first.id]));
+  expect(result.id).not.toBe(saved.id);
+  expect(result.publicationId).toBe(current.id);
+  expect(result.title).toBe('New title');
+  expect(result.sections).toEqual(saved.sections);
+  expect(current.sections).toEqual([last]);
+});
+
+it('rejects duplicate bookmarks and unresolved contents destinations', () => {
+  const saved = newBook();
+  const [first] = saved.sections;
+  first.body = schema.node('doc', {}, [schema.node('paragraph', {}, [
+    schema.node('html_anchor', { id: 'landing' }), schema.text('First'),
+  ])]).toJSON();
+  const other = { ...section('chapter', 'Later'), body: first.body };
+  const current = { ...saved, sections: [other] };
+  expect(() => recoverVersion(current, saved, new Set([first.id]))).toThrow('same bookmark');
+  const book = { ...saved, contents: { title: 'Contents', entries: [{ target: 'epub-bookmark-42', label: 'Lost', children: [] }] } };
+  expect(() => recoverVersion(book, saved, new Set([first.id]))).toThrow('no destination');
+});
+
+it('requires the matching footnote definition when restoring a reference across chapters', () => {
+  const saved = newBook();
+  const [first] = saved.sections;
+  const notes = section('chapter', 'Notes');
+  const paragraph = schema.node('paragraph', {}, [schema.text('Explanation')]);
+  first.body = schema.node('doc', {}, [schema.node('paragraph', {}, [
+    schema.text('Details'), schema.node('footnote_reference', { id: '1' }),
+  ])]).toJSON();
+  notes.body = schema.node('doc', {}, [schema.node('footnote_definition', { id: '1' }, [paragraph])]).toJSON();
+  saved.sections.push(notes);
+  const current = { ...saved, sections: [section('chapter', 'New chapter')] };
+  expect(() => recoverVersion(current, saved, new Set([first.id]))).toThrow('no destination');
+  expect(recoverVersion(current, saved, new Set([notes.id, first.id])).sections).toEqual([...current.sections, first, notes]);
+});
