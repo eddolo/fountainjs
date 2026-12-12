@@ -1044,6 +1044,34 @@ function splitStyledRuns(parts: readonly SourceTextSpan[], start: number, edit: 
   return result;
 }
 
+// Adjacent runs can merge in the model when their styling lives only in
+// publisher CSS. Align words only if every separator is unchanged and each
+// corrected word belongs to a single source span. Preserve intervening XML.
+function proofreadSpans(path: string, source: string, spans: readonly SourceTextSpan[], start: number,
+  edit: SourceRange & { insert: string }) {
+  const original = edit.lookup;
+  const updated = original.slice(0, edit.from) + decodeXML(edit.insert) + original.slice(edit.to);
+  const words = /[\p{L}\p{M}\p{N}]+/gu;
+  const replacements = updated.matchAll(words);
+  const patches: LocatedTextPatch[] = [];
+  let left = 0, right = 0, index = 0;
+  for (const word of original.matchAll(words)) {
+    const next = replacements.next().value;
+    if (!next || original.slice(left, word.index) !== updated.slice(right, next.index)) return;
+    left = word.index + word[0].length;
+    right = next.index + next[0].length;
+    if (word[0] === next[0]) continue;
+    while (index < spans.length && spans[index].to <= start + word.index) index++;
+    const span = spans[index];
+    if (!span || span.from > start + word.index || span.to < start + left || patches.length >= 64) return;
+    const change = replaceText(word[0], next[0], 0);
+    const patch = locateTextPatch(path, source, span.node, start + word.index - span.from, change);
+    if (!patch) return;
+    patches.push(patch);
+  }
+  if (patches.length > 1 && original.slice(left) === updated.slice(right)) return patches;
+}
+
 function patchTextSpans(
   path: string, source: string, spans: readonly SourceTextSpan[], start: number, edit: RangeEdit,
 ): TextMatch['patches'] {
@@ -1071,7 +1099,12 @@ function patchTextSpans(
     parts.push({ node: span.node, offset: span.from, from: first, to: last });
     covered = last;
   }
-  if (covered !== to || ('insert' in edit && !matchingSpans(parts))) return;
+  if (covered !== to) return;
+  if ('insert' in edit) {
+    const corrections = proofreadSpans(path, source, spans, start, edit);
+    if (corrections) return corrections;
+    if (!matchingSpans(parts)) return;
+  }
   if (link) {
     const first = parts[0], last = parts.at(-1)!;
     const opening = locateTextPatch(path, source, first.node, 0, { from: first.from - first.offset, to: first.to - first.offset, insert: '' });

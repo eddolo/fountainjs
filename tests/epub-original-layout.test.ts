@@ -227,6 +227,28 @@ for (const [replacement, first, last] of [
   for (const path of Object.keys(before)) if (path !== firstChapter) expect(after[path], path).toEqual(before[path]);
 });
 
+it('preserves separate publisher styles and unchanged entities through several corrections to a merged run', async () => {
+  const passage = '<p><span class="lead">Rose</span> &#38; Yew met <span class="tail">Rose</span> again.</p>';
+  const source = makeEPUB({ extraMarkup: passage });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text === 'Rose')!;
+  paragraph.content = [{ type: 'text', text: 'Violet & Yew met Iris again.' }];
+  const output = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(output[firstChapter])).toBe(strFromU8(unzipSync(source)[firstChapter])
+    .replace('lead">Rose', 'lead">Violet').replace('tail">Rose', 'tail">Iris'));
+});
+
+it.each(['Violet, Iris.', 'Violet and pale Iris.', 'Violet and Iris!'])(
+  'declines ambiguous redistribution of styled words in %s', async text => {
+    const source = makeEPUB({ extraMarkup: '<p><span class="lead">Rose</span> and <span class="tail">Rose</span>.</p>' });
+    const book = await project(source);
+    const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text === 'Rose')!;
+    paragraph.content = [{ type: 'text', text }];
+    await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow(/matched uniquely/);
+    expect(paragraph.content[0].text).toBe(text);
+  },
+);
+
 it('keeps a replacement emphasized across matching spans without dropping a source comment', async () => {
   const passage = '<p><span>At har</span><!--keep--><span>bour.</span></p>';
   const source = makeEPUB({ extraMarkup: passage });
