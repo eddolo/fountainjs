@@ -2313,6 +2313,42 @@ test('keeps scoped EPUB quote styling in the writer, preview and reopened export
   await page.locator('iframe[title="Manuscript reading preview"]').screenshot({ path: info.outputPath('scoped-styles-reopened.png') });
 });
 
+test('moves a page break in an imported book and reopens the original layout', async ({ page }, info) => {
+  const marker = '<hr data-fountain-page-break="true" style="page-break-after:always"/>';
+  const passage = '<p>First quote.</p>' + marker + '<p>Second quote.</p><p>Opening passage.</p>';
+  const input = makeEPUB({ extraMarkup: passage });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'quotes.epub', input);
+  const manuscript = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const breaks = manuscript.locator('hr[data-fountain-page-break="true"]');
+  await expect(breaks).toHaveCount(1);
+  const second = manuscript.getByText('Second quote.', { exact: true });
+  await second.click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowLeft');
+  await expect(breaks).toHaveAttribute('data-fountain-selected-node', /.+/);
+  await page.keyboard.press('Backspace');
+  await expect(breaks).toHaveCount(0);
+  await expect(second).toHaveText('Second quote.');
+  await second.click();
+  await page.getByRole('button', { name: 'Insert page break' }).click();
+  await expect(breaks.locator('+ p')).toHaveText('Opening passage.');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const file = info.outputPath('moved.epub');
+  await (await pending).saveAs(file);
+  const bytes = await readFile(file);
+  expect(strFromU8(unzipSync(bytes)[firstChapter])).toContain('<p>First quote.</p><p>Second quote.</p><hr');
+  await chooseEPUB(page, 'moved.epub', bytes);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await expect(breaks).toHaveCount(1);
+  await expect(breaks.locator('+ p')).toHaveText('Opening passage.');
+  await breaks.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('moved.png') });
+});
+
 test('keeps imported page breaks editable and exports an authored break in the EPUB', async ({ page }, info) => {
   const { mimetype, ...files } = unzipSync(makeEPUB({
     extraMarkup: '<p>Before the boundary.</p><hr class="page-marker"/><p>After the boundary.</p><p>Final passage.</p>',

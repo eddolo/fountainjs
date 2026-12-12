@@ -672,10 +672,42 @@ function planParagraphRemovals(before: NodeJSON, after: NodeJSON, removals: Para
   return { ...before, content: kept };
 }
 
+// Match breaks by the boundary between content blocks, so a move becomes
+// one removal and one ordinary insertion. A source marker is still required.
+const breakKey = 'hr';
+function planBreakRemovals(before: NodeJSON, after: NodeJSON, removals: ParagraphRemoval[]) {
+  const original = before.content ?? [], updated = after.content ?? [];
+  if (!original.some(node => node.type === 'page_break')) return before;
+  const positions = (blocks: readonly NodeJSON[]) => {
+    const breaks = new Set<number>();
+    let position = 0;
+    for (const node of blocks) {
+      if (node.type !== 'page_break') position++;
+      else if (breaks.has(position)) return; // Adjacent breaks share an anchor.
+      else breaks.add(position);
+    }
+    return breaks;
+  };
+  const old = positions(original), current = positions(updated);
+  if (!old || !current || original.length - old.size !== updated.length - current.size) return before;
+  let position = 0;
+  const content = original.filter((node, index) => {
+    if (node.type !== 'page_break') { position++; return true; }
+    if (current.has(position)) return true;
+    const previous = modelParagraphKey(original[index - 1]), next = modelParagraphKey(original[index + 1]);
+    if (!previous && !next) return true;
+    if (removals.length >= 64) throw Error('Too many removed blocks for one original-layout export.');
+    removals.push({ previous, next, keys: [breakKey] });
+    return false;
+  });
+  return content.length === original.length ? before : { ...before, content };
+}
+
 function collectSection(
   before: NodeJSON, after: NodeJSON, edits: RangeEdit[], additions: ParagraphAddition[], styles: ParagraphStyleEdit[],
   removals: ParagraphRemoval[], boundaries: ParagraphBoundary[],
 ) {
+  before = planBreakRemovals(before, after, removals);
   before = planParagraphBoundaries(before, after, boundaries);
   const old = before.content ?? [], updated = after.content ?? [];
   let remaining = updated.length - old.length;
@@ -880,6 +912,20 @@ function locateParagraphRemovals(
 ) {
   for (const [index, { previous, next, keys: target }] of removals.entries()) {
     if (found[index].length > 1) continue;
+    if (target[0] === breakKey) {
+      siblings.forEach((node, position) => {
+        if (!('tagName' in node) || node.tagName !== 'hr'
+          || previous && keys[position - 1] !== previous || next && keys[position + 1] !== next) return;
+        // Never remove anchors, extension data or unrelated rules. CSS-only
+        // breaks on a heading have no standalone marker and require a rebuild.
+        const safe = node.attrs.every(attr => /^(?:class|style|aria-hidden|data-fountain-page-break)$/u.test(attr.name))
+          && node.attrs.some(attr => attr.name === 'data-fountain-page-break' && attr.value === 'true'
+            || attr.name === 'class' || attr.name === 'style');
+        const tag = node.sourceCodeLocation?.startTag;
+        found[index].push(safe && tag ? [{ path, from: tag.startOffset, to: tag.endOffset, insert: '' }] : null);
+      });
+      continue;
+    }
     keys.forEach((key, position) => {
       if (key !== target[0] || previous && keys[position - 1] !== previous || next && keys[position + target.length] !== next
         || !target.every((entry, offset) => entry === keys[position + offset])) return;
@@ -1786,6 +1832,9 @@ function findPatches(
   });
   if (added.some(matches => matches.length !== 1)) throw Error('An added paragraph or page break could not be placed uniquely in the original XHTML. Use Export EPUB instead.');
   if (blanks.some(matches => matches.length !== 1 || !matches[0])) throw Error('A blank paragraph could not be removed uniquely from the original XHTML.');
+  if (removed.some((matches, i) => removals[i].keys[0] === breakKey && (matches.length !== 1 || !matches[0]))) {
+    throw Error('A page break could not be removed safely from the original XHTML. Use Export EPUB instead.');
+  }
   if (removed.some(matches => matches.length !== 1 || !matches[0])) {
     throw Error('A deleted paragraph could not be removed safely from the original XHTML. It may repeat or contain a bookmark, internal link, comment, or specialized markup.');
   }
@@ -1954,7 +2003,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
       for (const captureChanges of collectChanges) captureChanges();
       if (plan.edits.size || Object.values(local).some(items => items.length)) byPath.set(path, local);
       return true;
-    })) throw Error('Original-layout export supports text corrections, bold, italic, underline, strikethrough, subscript, superscript, external web and email links, inserted page breaks, paragraph additions, removals, splits and joins at uniquely matched locations, paragraph alignment and spacing, and book details. Use Export EPUB for other changes.');
+    })) throw Error('Original-layout export supports text corrections, bold, italic, underline, strikethrough, subscript, superscript, external web and email links, standalone page breaks, paragraph additions, removals, splits and joins at uniquely matched locations, paragraph alignment and spacing, and book details. Use Export EPUB for other changes.');
 
   const archive = unpackOriginalEPUB(bytes);
   if (archive['META-INF/signatures.xml']) throw Error('Editing this EPUB would invalidate its package signature.');

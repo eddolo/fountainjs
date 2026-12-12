@@ -670,6 +670,34 @@ it('refuses to guess which repeated boundary should receive a page break', async
   expect(blocks[at].type).toBe('page_break');
 });
 
+it.each([
+  '<hr data-fountain-page-break="true" aria-hidden="true" style="page-break-after:always"/>',
+  '<hr style="display:none;page-break-before:always;"/>',
+])('removes just the standalone page marker %s while keeping both paragraphs', async marker => {
+  const source = makeEPUB({ extraMarkup: '<p>End quote.</p><!--keep-->' + marker + '<p class="intro">First line.</p>' });
+  const book = await project(source);
+  const body = book.sections[0].body;
+  expect(body.content!.filter(node => node.type === 'page_break')).toHaveLength(1);
+  body.content = body.content!.filter(node => node.type !== 'page_break');
+  const output = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(output[firstChapter])).toBe(strFromU8(unzipSync(source)[firstChapter]).replace(marker, ''));
+});
+
+it.each([
+  '<hr data-fountain-page-break="true" data-publisher="keep"/>',
+  '<hr data-fountain-page-break="true" id="page-4"/>',
+  '',
+])('keeps protected or implicit breaks in the source when removal is unsafe (%s)', async marker => {
+  const intro = marker ? '<p>First line.</p>' : '<p style="page-break-before:always">First line.</p>';
+  const source = makeEPUB({ extraMarkup: '<p>End quote.</p>' + marker + intro });
+  const book = await project(source);
+  const body = book.sections[0].body;
+  expect(body.content!.some(node => node.type === 'page_break')).toBe(true);
+  body.content = body.content!.filter(node => node.type !== 'page_break');
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('page break could not be removed safely');
+  expect(book.originalEPUB!.base64).toBe(Buffer.from(source).toString('base64'));
+});
+
 it('inserts styled paragraphs between matching source passages while preserving the surrounding XHTML', async () => {
   const original = '<p class="begin">The opening line.</p>\r\n    <!-- preserve this -->\r\n    <p id="other">A second line &amp; more.</p>';
   const source = makeEPUB({ extraMarkup: original });
