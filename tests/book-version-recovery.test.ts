@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { newBook, schema, section } from '../examples/react-app/src/book-studio/project';
+import { mergeChapters } from '../examples/react-app/src/book-studio/merge-chapters';
 import { recoverVersion } from '../examples/react-app/src/book-studio/recover-version';
 
 it('restores consecutive deletions around surviving siblings and retains the active publication', () => {
@@ -43,4 +44,29 @@ it('requires the matching footnote definition when restoring a reference across 
   const current = { ...saved, sections: [section('chapter', 'New chapter')] };
   expect(() => recoverVersion(current, saved, new Set([first.id]))).toThrow('no destination');
   expect(recoverVersion(current, saved, new Set([notes.id, first.id])).sections).toEqual([...current.sections, first, notes]);
+});
+
+it('restores both sides of a merge together and keeps unrelated edits', () => {
+  const saved = newBook();
+  const first = saved.sections[0], second = section('chapter', 'Middle'), third = section('chapter', 'Ending');
+  saved.sections.push(second, third);
+  const { result } = mergeChapters(saved, second.id, true);
+  result.sections[1] = { ...third, title: 'Revised ending' };
+  for (const id of [first.id, second.id]) {
+    expect(() => recoverVersion(result, saved, new Set([id]))).toThrow('Restore related chapters together');
+  }
+  expect(recoverVersion(result, saved, new Set([first.id, second.id])).sections)
+    .toEqual([first, second, result.sections[1]]);
+});
+
+it('follows successive splits, ignoring splits already present at save time', () => {
+  const saved = newBook();
+  const first = saved.sections[0], second = section('chapter', 'Middle'), third = section('chapter', 'Ending');
+  saved.sections.push(second);
+  saved.chapterLinks = [[first.id, second.id]];
+  const fourth = section('chapter', 'Coda');
+  const current = { ...saved, sections: [{ ...first, title: 'Revised' }, second, third, fourth],
+    chapterLinks: [...saved.chapterLinks, [second.id, third.id] as const, [third.id, fourth.id] as const] };
+  expect(recoverVersion(current, saved, new Set([second.id])).sections).toEqual([current.sections[0], second]);
+  expect(current.sections).toHaveLength(4);
 });

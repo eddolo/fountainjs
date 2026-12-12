@@ -32,7 +32,7 @@ export function mergeChapters(book: Book, id: string, keepTitle: boolean) {
   // Once the second opening is internal, its renamed TOC label can no longer
   // be derived from a separate outline title.
   const contents = linkedContents({ ...book, sections: [second] });
-  const result = { ...book, sections };
+  const result: Book = { ...book, sections, chapterLinks: [...(book.chapterLinks ?? []), [first.id, second.id]] };
   if (contents) result.contents = contents;
-  return { result, boundary, recovery: { first, second, merged, contents: book.contents } };
+  return { result, boundary, recovery: { first, second, merged, contents: book.contents, chapterLinks: book.chapterLinks } };
 }

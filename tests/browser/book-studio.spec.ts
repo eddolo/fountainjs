@@ -3356,6 +3356,48 @@ test('compares saved manuscripts by section identity without opening another dra
   await expect(editor).toHaveText('The boat arrived at sunset.');
 });
 
+test('recovers a split chapter once and keeps both halves in the current manuscript', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const heading = page.getByRole('textbox', { name: 'Section title' });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const outline = page.getByRole('navigation', { name: 'Manuscript sections' }).locator('.section-link bdi');
+  const library = page.getByRole('region', { name: 'Manuscript library' });
+  const show = async () => {
+    await button('Library').click();
+    await library.getByText('Saved versions of this manuscript', { exact: true }).click();
+  };
+  await page.getByLabel('Book title', { exact: true }).fill('Journey');
+  await heading.fill('Forest');
+  await editor.fill('ForestRiver');
+  await show();
+  await library.getByLabel('Version name').fill('Before split');
+  await button('Save version').click();
+  await expect(library.getByRole('status')).toContainText('Version saved');
+  await library.getByRole('button', { name: 'Close', exact: true }).click();
+  await editor.click();
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');
+  await button('Split chapter at cursor').click();
+  await expect(editor).toHaveText('River');
+  await heading.fill('River');
+  await editor.fill('River with revisions.');
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await expect(outline).toHaveText(['Forest', 'River']);
+  await show();
+  await button('Compare').click();
+  const dialog = page.getByRole('dialog', { name: 'Compare manuscript' });
+  await dialog.getByRole('checkbox', { name: /Restore Forest.*replaces Forest.*River/ }).check();
+  await page.screenshot({ path: info.outputPath('split-recovery.png') });
+  await dialog.getByRole('button', { name: /Open recovered copy/ }).click();
+  await expect(outline).toHaveText(['Forest']);
+  await expect(editor).toHaveText('ForestRiver');
+  await page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Journey' }).first().click();
+  await expect(outline).toHaveText(['Forest', 'River']);
+  await expect(editor).toHaveText('River with revisions.');
+});
+
 test('recovers edited and deleted sections into a new copy while keeping other revisions', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const button = (name: string) => page.getByRole('button', { name, exact: true });

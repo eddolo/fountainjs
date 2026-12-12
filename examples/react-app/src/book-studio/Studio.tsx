@@ -857,7 +857,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     setMoveStatus('Moved “' + (moved.title || 'Untitled section') + '” to position ' + (group.indexOf(moved) + 1) + ' of ' + group.length + '.');
   };
   const dragProps = useSectionDrag(move);
-  const [split, setSplit] = useState<{ source: BookSection; first: BookSection; next: BookSection }>();
+  const [split, setSplit] = useState<{ source: BookSection; first: BookSection; next: BookSection; chapterLinks?: Book['chapterLinks'] }>();
   const [merge, setMerge] = useState<ReturnType<typeof mergeChapters>['recovery']>();
   const mergeDialog = useRef<HTMLDialogElement>(null);
   const mergeLabel = useId();
@@ -884,7 +884,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     sections.splice(sections.indexOf(merge.merged), 1, merge.first, merge.second);
     editors.current.delete(merge.first.id);
     setMerge(undefined);
-    change(merge.contents ? { ...latest, sections, contents: merge.contents } : { ...latest, sections });
+    change({ ...latest, sections, chapterLinks: merge.chapterLinks, ...(merge.contents && { contents: merge.contents }) });
     go(merge.second.id, true);
     setReviewTarget(merge.second.id);
   };
@@ -905,9 +905,9 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       // The cached editor contains both halves. Its history must never put
       // the moved text back into the first chapter after the split.
       editors.current.delete(source.id);
-      setSplit({ source, first, next });
+      setSplit({ source, first, next, chapterLinks: latest.chapterLinks });
       setMerge(undefined);
-      change({ ...latest, sections });
+      change({ ...latest, sections, chapterLinks: [...(latest.chapterLinks ?? []), [first.id, next.id]] });
       go(next.id, true);
       setReviewTarget(next.id);
     } catch (error) {
@@ -923,7 +923,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     editors.current.get(split.first.id)?.destroy();
     editors.current.delete(split.first.id);
     setSplit(undefined);
-    change({ ...latest, sections });
+    change({ ...latest, sections, chapterLinks: split.chapterLinks });
     go(split.source.id, true);
     setReviewTarget(split.source.id);
   };

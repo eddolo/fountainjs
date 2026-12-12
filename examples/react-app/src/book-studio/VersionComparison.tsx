@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { compareVersionDocuments, versionContentFingerprint, type VersionChange } from 'fountainjs-editor/versions';
-import { recoverVersion } from './recover-version';
+import { recoverVersion, recoveryGroups } from './recover-version';
 import { inReadingOrder, schema, type Book, type BookSection } from './project';
 
 function sectionChanges(saved: Book, current: Book) {
+  const groups = recoveryGroups(current, saved);
   const previous = inReadingOrder(saved);
   const next = inReadingOrder(current);
   const before = new Map(previous.map((section, index) => [section.id, { section, index }]));
@@ -21,11 +22,18 @@ function sectionChanges(saved: Book, current: Book) {
         changes.push('Section settings changed');
       if (a.contentsLabel !== b.contentsLabel || a.omitFromContents !== b.omitFromContents) changes.push('Contents changed');
     }
+    const related = groups.get(id);
+    const group = related && (related.earlier.length > 1 || related.current.length > 1 ||
+      related.current[0] && related.current[0].id !== related.earlier[0]?.id) ? related : undefined;
+    if (group && group.earlier.length) {
+      changes.push('Split or merged');
+    }
     const selectable = !!old && changes.length > 0;
     if (old && now && old.index !== now.index) changes.unshift('Position ' + (old.index + 1) + ' \u2192 ' + (now.index + 1));
     const edited = !!old && !!now && JSON.stringify(old.section.body) !== JSON.stringify(now.section.body);
     if (edited) changes.push('Edited');
-    return changes.length ? [{ id, changes, edited, recoverable: selectable || edited, old: old?.section, now: now?.section }] : [];
+    const recoverable = (selectable || edited) && (!group || group.earlier[0]?.id === id);
+    return changes.length ? [{ id, changes, edited, recoverable, group, old: old?.section, now: now?.section }] : [];
   });
 }
 
@@ -101,18 +109,23 @@ export function VersionComparison({ saved, current, label, close, open }: {
       }}>Open recovered copy ({selected.size})</button>
       {problem && <p role="alert">{problem}</p>}
     </div>}
-    {sections.map(({ id, changes, edited, old, now, recoverable }) => <section key={id}>
+    {sections.map(({ id, changes, edited, old, now, recoverable, group }) => <section key={id}>
       <h3>{(now ?? old)!.title || 'Untitled section'}</h3>
       <p>{changes.join(' \u00b7 ')}</p>
       {recoverable && old && <label className="recover-selection">
         <input type="checkbox" checked={selected.has(id)} onChange={event => {
           const next = new Set(selected);
-          if (event.target.checked) next.add(id);
-          else next.delete(id);
+          for (const section of group?.earlier ?? [old]) {
+            if (event.target.checked) next.add(section.id);
+            else next.delete(section.id);
+          }
           setSelected(next);
           setProblem('');
         }} />
-        Restore saved section “{old.title || 'Untitled section'}”
+        {group
+          ? <span>Restore {group.earlier.map(item => item.title || 'Untitled section').join(' + ')}{group.earlier.length > 1 && ' together'}.
+            {group.current.length > 0 && <> This replaces <strong>{group.current.map(item => item.title || 'Untitled section').join(' + ')}</strong> in the copy.</>}</span>
+          : <>Restore saved section <bdi>{old.title || 'Untitled section'}</bdi></>}
       </label>}
       {edited && old && now && <>
         <button aria-expanded={expanded === id} onClick={() => setExpanded(expanded === id ? undefined : id)}>

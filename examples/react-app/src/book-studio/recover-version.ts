@@ -30,11 +30,54 @@ function checkReferences(book: Book) {
   }
 }
 
+// Only links created since the two drafts diverged matter. A split already
+// present in both books must leave its chapters independently recoverable.
+export function recoveryGroups(current: Book, saved: Book) {
+  const before = saved.chapterLinks ?? [], after = current.chapterLinks ?? [];
+  let common = 0;
+  while (common < before.length && common < after.length &&
+    before[common][0] === after[common][0] && before[common][1] === after[common][1]) common++;
+  const links = new Map<string, Set<string>>();
+  const connect = (a: string, b: string) => {
+    const adjacent = links.get(a) ?? new Set<string>();
+    adjacent.add(b);
+    links.set(a, adjacent);
+  };
+  for (const [a, b] of [...before.slice(common), ...after.slice(common)]) {
+    connect(a, b);
+    connect(b, a);
+  }
+  const groups = new Map<string, { earlier: BookSection[]; current: BookSection[] }>();
+  for (const id of links.keys()) {
+    if (groups.has(id)) continue;
+    const group = { earlier: [] as BookSection[], current: [] as BookSection[] };
+    const queue = [id];
+    while (queue.length) {
+      const next = queue.pop()!;
+      if (groups.has(next)) continue;
+      groups.set(next, group);
+      for (const related of links.get(next) ?? []) queue.push(related);
+    }
+  }
+  for (const section of inReadingOrder(saved)) groups.get(section.id)?.earlier.push(section);
+  for (const section of inReadingOrder(current)) groups.get(section.id)?.current.push(section);
+  return groups;
+}
+
 export function recoverVersion(current: Book, saved: Book, selected: ReadonlySet<string>): Book {
   const earlier = inReadingOrder(saved);
   const restore = new Map(earlier.filter(section => selected.has(section.id)).map(section => [section.id, section]));
   if (current.id !== saved.id || !selected.size || restore.size !== selected.size) {
     throw Error('Select sections from a version of this manuscript.');
+  }
+  const groups = recoveryGroups(current, saved);
+  const superseded = new Set<string>();
+  for (const group of new Set([...selected].map(id => groups.get(id)))) {
+    if (!group) continue;
+    if (group.earlier.some(section => !selected.has(section.id))) {
+      throw Error('Restore related chapters together after a split or merge.');
+    }
+    for (const section of group.current) if (!selected.has(section.id)) superseded.add(section.id);
   }
   // Keep existing chapters in their current order. Place a deleted section
   // before its next surviving sibling, or at the end of its group.
@@ -47,7 +90,7 @@ export function recoverVersion(current: Book, saved: Book, selected: ReadonlySet
       pending[section.kind] = [];
     } else if (selected.has(section.id)) pending[section.kind].push(section);
   }
-  const sections = inReadingOrder(current).flatMap(section => [
+  const sections = inReadingOrder(current).filter(section => !superseded.has(section.id)).flatMap(section => [
     ...(insertions.get(section.id) ?? []), restore.get(section.id) ?? section,
   ]);
   sections.push(...pending.front, ...pending.chapter);

@@ -120,6 +120,8 @@ export interface Book {
   originalEPUB?: { name: string; base64: string };
   importReports?: readonly BookImportReport[];
   contents?: EPUBContents;
+  /** Local split/merge history for recovering related sections together. */
+  chapterLinks?: readonly (readonly [string, string])[];
   sections: BookSection[];
 }
 
@@ -258,6 +260,10 @@ export function readBook(input: unknown): Book {
   )
     throw Error('The project is missing manuscript data.');
   const ids = new Set<string>();
+  if (book.chapterLinks !== undefined && (!Array.isArray(book.chapterLinks) || book.chapterLinks.some(pair =>
+    !Array.isArray(pair) || pair.length !== 2 || pair[0] === pair[1] || pair.some(id => typeof id !== 'string' || !id)))) {
+    throw Error('Invalid chapter history.');
+  }
   if (book.coverImage !== undefined && !isBookCover(book.coverImage)) throw Error('Invalid embedded book cover.');
   if (book.printSize !== undefined && book.printSize !== 'custom' && !Object.hasOwn(bookPaper, book.printSize)) throw Error('Invalid paper size.');
   if ((book.customPaper !== undefined || book.printSize === 'custom') && customPaperIssue(book.customPaper)) {
