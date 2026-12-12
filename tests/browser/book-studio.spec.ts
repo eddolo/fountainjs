@@ -2119,6 +2119,14 @@ test('replaces a shared library cover in the original EPUB without changing manu
   const cover = page.getByRole('img', { name: 'Manuscript cover' });
   const before = 'data:image/png;base64,' + Buffer.from(entries[imagePath]).toString('base64');
   await expect(cover).toHaveAttribute('src', before);
+  const saveCover = async (extension: string, expected: Uint8Array) => {
+    const pending = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download cover', exact: true }).click();
+    const file = await pending;
+    expect(file.suggestedFilename()).toBe('Creek discharge field report - cover.' + extension);
+    expect((await readFile(await file.path())).equals(expected)).toBe(true);
+  };
+  await saveCover('png', entries[imagePath]);
   const replacement = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
     canvas.width = 480;
@@ -2134,10 +2142,16 @@ test('replaces a shared library cover in the original EPUB without changing manu
     ctx.fillText('REVISED EDITION', 48, 628);
     return canvas.toDataURL('image/jpeg');
   });
-  await page.getByLabel('Book cover', { exact: true }).setInputFiles({
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Replace cover', exact: true }).click();
+  await (await chooser).setFiles({
     name: 'revised.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(replacement.split(',')[1], 'base64'),
   });
   await expect(cover).toHaveAttribute('src', replacement);
+  await expect(page.locator('.book-cover small')).toHaveText('JPEG · 480 × 720 px');
+  await saveCover('jpg', Buffer.from(replacement.split(',')[1], 'base64'));
+  await expect(page.locator('.book-cover input[type=file]')).toBeHidden();
+  await page.locator('.book-cover').screenshot({ path: info.outputPath('cover-download.png') });
   const pending = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export EPUB with original layout' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
@@ -4975,7 +4989,9 @@ test('carry the cover from authoring through project and EPUB reopening', async 
   await page.getByLabel('Book title', { exact: true }).fill('The Tidal Atlas');
   await page.getByLabel('Author', { exact: true }).fill('Field editor');
   await page.locator('.sheet [contenteditable=true]').first().fill('A record of the evening tide.');
-  await page.getByLabel('Book cover', { exact: true }).setInputFiles({
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Choose cover', exact: true }).click();
+  await (await chooser).setFiles({
     name: 'atlas.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(cover.split(',')[1], 'base64'),
   });
   const thumbnail = page.getByRole('img', { name: 'Manuscript cover' });
@@ -4995,6 +5011,9 @@ test('carry the cover from authoring through project and EPUB reopening', async 
     await (await download).saveAs(path);
     return path;
   };
+  await expect(page.locator('.book-cover small')).toHaveText('JPEG · 1600 × 2560 px');
+  const artwork = await save('Download cover', 'atlas.jpg');
+  expect((await readFile(artwork)).toString('base64') === cover.split(',')[1]).toBe(true);
   const project = await save('Save project file', 'covered.fbook');
   const word = await save('Export Word document', 'covered.docx');
   const wordParts = unzipSync(await readFile(word));
@@ -5006,6 +5025,8 @@ test('carry the cover from authoring through project and EPUB reopening', async 
   expect(importEPUB(await readFile(epub), new Schema(StarterKit.schema)).coverImage).toBe(cover);
   await page.getByRole('button', { name: 'Remove cover' }).click();
   await expect(thumbnail).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Download cover' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Choose cover' })).toBeFocused();
   for (const path of [project, epub]) {
     await page.getByLabel('Open book project file').setInputFiles(path);
     await expect(thumbnail).toHaveAttribute('src', cover);

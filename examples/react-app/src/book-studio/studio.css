@@ -126,8 +126,11 @@ button:disabled,
 .column-divider:is(:hover, :focus-visible, :active) { background: #94ae99; }
 .column-divider:focus-visible { outline: 2px solid var(--pine); outline-offset: -2px; }
 .cover-note { font-size: 13px; color: var(--muted); }
-.book-cover input { max-width: 100%; }
-.book-cover img { display: block; max-width: 100%; max-height: 12rem; margin: 8px 0; }
+.cover-heading, .cover-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+.cover-actions { margin-top: 8px; }
+.cover-actions button { flex: 1 0 auto; }
+.book-cover small { display: block; text-align: center; }
+.book-cover img { display: block; max-width: 100%; max-height: 12rem; margin: 8px auto; }
 .chapter-import { margin-top: 12px; }
 .chapter-import dialog,
 .paragraph-spacing-dialog,
@@ -574,7 +577,7 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
   font-size: 12px;
   margin: 12px 0;
 }
-.inspector input,
+.inspector input:where(:not([hidden])),
 .inspector textarea,
 .paragraph-spacing-fields input {
   display: block;

@@ -1,9 +1,32 @@
 import { useEffect, useRef, useState } from 'react';
-import { isBookCover, maxCoverBytes } from './project';
+import { downloadFile, filename, isBookCover, maxCoverBytes } from './project';
 
-export function BookCover({ image, change }: { image?: string; change: (value?: string) => void }) {
+function CoverArtwork({ image, title, remove }: { image: string; title: string; remove: () => void }) {
+  const [dimensions, setDimensions] = useState('');
+  const png = image.startsWith('data:image/png;');
+  function download() {
+    const data = atob(image.slice(image.indexOf(',') + 1));
+    const bytes = Uint8Array.from(data, character => character.charCodeAt(0));
+    downloadFile(new Blob([bytes], { type: png ? 'image/png' : 'image/jpeg' }),
+      filename({ title }) + ' - cover.' + (png ? 'png' : 'jpg'));
+  }
+  return <>
+    <img src={image} alt="Manuscript cover" onLoad={({ currentTarget }) =>
+      setDimensions(currentTarget.naturalWidth + ' × ' + currentTarget.naturalHeight + ' px')}
+      onError={() => setDimensions('Preview unavailable')} />
+    <small>{png ? 'PNG' : 'JPEG'}{dimensions && ' · ' + dimensions}</small>
+    <div className="cover-actions">
+      <button type="button" onClick={download}>Download cover</button>
+      <button type="button" onClick={remove}>Remove cover</button>
+    </div>
+  </>;
+}
+
+export function BookCover({ image, title, change }: { image?: string; title: string; change: (value?: string) => void }) {
   const [error, setError] = useState('');
   const read = useRef(0);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const picker = useRef<HTMLButtonElement>(null);
   useEffect(() => () => { read.current++; }, []);
   async function choose(file: File) {
     const request = ++read.current;
@@ -26,15 +49,23 @@ export function BookCover({ image, change }: { image?: string; change: (value?: 
     }
   }
   return <div className="book-cover">
-    <label>Book cover
-      <input type="file" accept="image/jpeg,image/png" onChange={e => {
-        const file = e.target.files?.[0];
-        e.target.value = '';
-        if (file) void choose(file);
-      }} />
-    </label>
-    {image && <><img src={image} alt="Manuscript cover" />
-      <button onClick={() => { read.current++; setError(''); change(undefined); }}>Remove cover</button></>}
+    <div className="cover-heading">
+      <span>Book cover</span>
+      <button ref={picker} type="button" onClick={() => fileInput.current?.click()}>
+        {image ? 'Replace cover' : 'Choose cover'}
+      </button>
+    </div>
+    <input hidden ref={fileInput} aria-label="Book cover" type="file" accept="image/jpeg,image/png" onChange={e => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (file) void choose(file);
+    }} />
+    {image && <CoverArtwork image={image} title={title} remove={() => {
+      read.current++;
+      setError('');
+      change(undefined);
+      picker.current?.focus();
+    }} />}
     {error && <small role="alert">{error}</small>}
   </div>;
 }
