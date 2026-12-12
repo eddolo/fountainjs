@@ -293,9 +293,9 @@
 .fountain-editor :is(td,th)[data-fountain-column-direction="rtl"] { border-right: 0; border-left: 1px solid var(--fountain-border); }
 .fountain-editor tr > [data-fountain-column-direction="rtl"]:last-child { border-left: 0; }
 .fountain-editor figure { margin-block: 1.5em; }
-.fountain-editor figure[data-align="left"] { margin-inline: 0 auto; }
+.fountain-editor figure[data-align="left"] { margin-left: 0; margin-right: auto; }
 .fountain-editor figure[data-align="center"] { margin-inline: auto; }
-.fountain-editor figure[data-align="right"] { margin-inline: auto 0; }
+.fountain-editor figure[data-align="right"] { margin-left: auto; margin-right: 0; }
 .fountain-editor img:not([data-fountain-inline-image]) { display: block; max-width: 100%; border-radius: 12px; object-fit: contain; }
 .fountain-editor img[data-fountain-inline-image] { display: inline-block; max-width: 100%; margin-inline: .15em; border-radius: .2em; object-fit: contain; vertical-align: text-bottom; }
 .fountain-editor figcaption { margin-top: 8px; color: var(--fountain-muted); font-size: .875em; text-align: center; }

@@ -19,6 +19,8 @@ In the development build, each export issue can include `chapterIndexes`. These 
 
 To locate unresolved links in the development build, pass `onUnresolvedLink(href, chapterIndex)` to `exportEPUB`. The callback receives each nonempty destination omitted from a rendered anchor during export. Several anchors can represent one phrase with mixed formatting. Book Studio groups adjacent text runs with the same link mark. Destination strings are document data and should stay private. This check makes no network requests.
 
+For reflowable books, the development build writes the figure width and physical left, center or right placement into the reading file. Captions can have their own alignment. Both settings survive FountainJS reimport. The Book Studio browser test measures all three positions in left-to-right and right-to-left chapters in the editor, reading preview, page layout and exported XHTML. Individual reading apps can override publisher styling.
+
 The development build also accepts `onOmittedImage(src, chapterIndex)`. It runs for each reading-file image that falls back to alternative text, including repeated occurrences. The index uses the same zero-based reading order as link warnings. Cover images are handled separately. The exporter does not fetch missing files. Keep sources private because they can contain embedded data or sensitive URLs.
 
 - The importer assembles supported linear XHTML chapters in their reading order. It exposes the title, language, publication identifier, the archive-relative `packagePath`, and imported chapter paths separately from the editable document. [EPUB 3.3 specification](https://www.w3.org/TR/epub-33/)

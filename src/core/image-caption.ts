@@ -27,7 +27,7 @@ export function imageMediaFrameStyle(align: unknown, width: string): string {
 /** A caption with its own paragraph layout flows in the surrounding column. */
 export function imageFigureStyles(attrs: Attributes, width: string) {
   return attrs.captionLayout === undefined
-    ? { figure: `width:${width};max-width:100%`, image: 'width:100%' }
+    ? { figure: imageMediaFrameStyle(attrs.align, width), image: 'width:100%' }
     : { figure: 'margin-inline:0', image: `display:block;${imageMediaFrameStyle(attrs.align, width)}` };
 }
 

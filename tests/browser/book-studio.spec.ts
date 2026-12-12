@@ -910,6 +910,63 @@ test('inserts a new section into its reading position within an imported EPUB co
   await check();
 });
 
+for (const direction of ['ltr', 'rtl'] as const) test(`keeps figure placement and independent caption alignment through preview, print and EPUB (${direction})`, async ({ page }, info) => {
+  const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');
+  const alignments = ['left', 'center', 'right'];
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'aligned-art', title: 'Water levels', author: 'Field team',
+    language: 'en', description: '',
+    sections: [{ id: 'readings', kind: 'chapter', title: 'Readings', direction, body: { type: 'doc',
+      content: alignments.map((align, index) => ({ type: 'image_super', attrs: {
+        src, width: '40%', align, alt: 'Station ' + (index + 1), caption: 'Station ' + (index + 1), captionAlign: 'right',
+      } })),
+    } }],
+  };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'figures.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  async function checkPlacement(images: Locator, surface: string) {
+    await expect(images).toHaveCount(3);
+    const positions = await images.evaluateAll(elements => elements.map(element => {
+      const image = element.getBoundingClientRect();
+      const column = element.closest('figure')!.parentElement!.getBoundingClientRect();
+      return Math.round(100 * (image.left - column.left) / (column.width - image.width));
+    }));
+    expect(positions, surface).toEqual([0, 50, 100]);
+  }
+  await checkPlacement(page.locator('.sheet figure img'), 'writer');
+  await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+  const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  await checkPlacement(preview.locator('figure img'), 'reader');
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const print = page.frameLocator('iframe[title="Manuscript page layout"]');
+  await checkPlacement(print.locator('[data-fountain-page] figure img'), 'page layout');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  const bytes = await readFile(await (await pending).path());
+  const reopened = importEPUB(bytes, bookStudioSchema);
+  const figures: unknown[] = [];
+  reopened.document.descendants(node => {
+    if (node.type.name === 'image_super') figures.push([node.attrs.align, node.attrs.width, node.attrs.captionAlign]);
+  });
+  expect(figures).toEqual(alignments.map(align => [align, '40%', 'right']));
+  const files = unzipSync(bytes);
+  const reader = await page.context().newPage();
+  await reader.setViewportSize({ width: 640, height: 820 });
+  await reader.route('https://reader.invalid/**', route => {
+    const path = new URL(route.request().url()).pathname.slice(1);
+    const contentType = path.endsWith('.css') ? 'text/css' : path.endsWith('.png') ? 'image/png' : 'application/xhtml+xml';
+    return route.fulfill({ body: Buffer.from(files[path]!), contentType });
+  });
+  await reader.goto('https://reader.invalid/EPUB/chapter-2.xhtml');
+  await checkPlacement(reader.locator('figure img'), 'EPUB reading file');
+  await expect(reader.locator('figcaption').first()).toHaveCSS('text-align', 'right');
+  await reader.screenshot({ path: info.outputPath('aligned-epub.png') });
+  await reader.close();
+});
+
 for (const format of ['Word', 'EPUB']) test(`repairs omitted ${format} images individually even when inline and block images share a source`, async ({ page }, info) => {
   const src = './print-fixtures/field-illustration.png';
   const image = Buffer.from(unzipSync(makeEPUB())[imagePath]!);

@@ -56,11 +56,17 @@ const previewDocument = `<!doctype html><html><head><meta charset="utf-8">
       width: auto !important; height: auto !important; max-height: var(--book-title-image-height);
     }
     :is(#book-page-measure, #book-page-output) [data-book-page-kind="title"][data-align="center"] img { margin-inline: auto; }
-    :is(#book-page-measure, #book-page-output) [data-book-page-kind="title"][data-align="right"] img { margin-inline-start: auto; }
+    :is(#book-page-measure, #book-page-output) [data-book-page-kind="title"][data-align="right"] img { margin-left: auto; margin-right: 0; }
     :is(#book-page-measure, #book-page-output) [data-book-page-kind="cover"] img {
       display: block; margin: auto; width: auto !important; height: auto !important;
     }
-    :is(#book-page-measure, #book-page-output) :is(figure, .fountain-image) { margin: .7em 0; }
+    :is(#book-page-measure, #book-page-output) :is(figure, .fountain-image) { margin-block: .7em; }
+    /* The page column is LTR even when individual chapters read RTL. WebKit
+       mirrors auto margins on a flex item whose direction differs from its parent. */
+    :is(#book-page-measure > .fountain-editor, .fountain-page-preview__content) > figure[data-align] { margin-inline: 0; }
+    :is(#book-page-measure > .fountain-editor, .fountain-page-preview__content) > figure[data-align="left"] { align-self: flex-start; }
+    :is(#book-page-measure > .fountain-editor, .fountain-page-preview__content) > figure[data-align="center"] { align-self: center; }
+    :is(#book-page-measure > .fountain-editor, .fountain-page-preview__content) > figure[data-align="right"] { align-self: flex-end; }
     :is(#book-page-measure, #book-page-output) figure img { display: block; }
     :is(#book-page-measure, #book-page-output) :is(pre, pre code) { white-space: pre-wrap; min-width: 0; }
     :is(#book-page-measure, #book-page-output) .fountain-page-break { display: none; }
