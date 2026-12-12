@@ -84,6 +84,29 @@ time. The overall difference is too small to establish a cold-open improvement.
 The V1 update SHA-256 was
 `1c5ba623b0f178fa2652c12499e551503844d85450e33b86710989d30816709b`.
 
+### Reusing partition IDs for text lookup
+
+The previous fixture contains 100,009 records. Current writers share an
+initial placement token and produce 90,010 records for the same content.
+Both encodings remain readable. The current fixture has 3,653,348 bytes
+and SHA-256 `df145db139af3e4c38d1c089da5bf62dbcd84f2a139934623d375092f2278abc`.
+
+Each comparison used ten alternating Chromium pairs after two warm-ups,
+with the same connection, paragraph and edit checks as above. Each cell
+shows independent medians in milliseconds on `eb9def98` and after reusing
+the partition ID for runs starting at offset zero.
+
+| Fixture | Apply update | Create editor | Combined |
+| --- | ---: | ---: | ---: |
+| Earlier | 161.6 / 161.55 | 89 / 88.3 | 258.9 / 250.9 |
+| Current | 165.6 / 160.95 | 80.2 / 69.9 | 250.3 / 230.25 |
+
+The change avoids 5,000 composite keys in this document. Editor creation
+was faster in seven of ten current pairs and four of ten earlier pairs.
+Update application happens before the changed code runs and varies
+independently. These results exclude DOM mounting and cannot establish
+a speedup relative to Tiptap.
+
 ## Native typing in fully mounted documents — 2026-11-18
 
 At 5,000 paragraphs the released build took 20.2–22.4 ms (median) from native keydown to a next-frame task. The path-reuse repair took 15.7–17.8 ms and Tiptap 2.27.3 took 10.9–11.8 ms on the same machine. The samples use local starter kits and exclude collaboration. [Matched inputs, raw results and reproduction](../artifacts/native-typing-comparison-20261118/README.md).

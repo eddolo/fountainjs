@@ -116,7 +116,12 @@ interface JoinedTail { root: string; rootToken: string; anchor: unknown; childre
 type JoinStep = Step & { getRetainedJoin?: () => readonly number[] };
 // Partition/leaf identities cannot contain NUL; separate tuple fields without
 // allocating an array and JSON serialization for every normalized text leaf.
-const bindingKey = (bindings: readonly Binding[], leaf: string): string => `${bindings[0]?.id}\0${bindings[0]?.from}\0${leaf}`;
+// A partition has one start. Reuse its ID for offset zero and keep the
+// composite key for later runs. Both lookup paths still compare leaf identity.
+const bindingKey = (bindings: readonly Binding[], leaf: string): string => {
+  const first = bindings[0];
+  return first.from === 0 ? first.id : `${first.id}\0${first.from}\0${leaf}`;
+};
 const sameBindings = (left: readonly Binding[], right: readonly Binding[]): boolean => left.length === right.length && left.every((entry, index) => {
   const other = right[index]!;
   return entry.id === other.id && entry.from === other.from && entry.length === other.length && entry.modelFrom === other.modelFrom && entry.leaf === other.leaf;
