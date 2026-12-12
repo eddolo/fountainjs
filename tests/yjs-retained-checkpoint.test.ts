@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { CoreExtension, Selection, composeExtensions, createEditor, insertText, redoCollaboration, toggleQuote, undoCollaboration } from '../src';
 import { createRetainedYjsCollaborationExtension } from '../src/yjs/retained-adapter';
@@ -278,6 +278,22 @@ it('declines custom top-level shared types instead of silently losing their beha
     pair.document.get('custom', CustomMap).set('value', 'kept'); const before = wire(pair.document);
     await expect(captureRetainedCheckpoint(pair.document, pair.schema, 'schema-1')).rejects.toThrow('custom top-level'); expect(wire(pair.document)).toEqual(before);
   } finally { pair.destroy(); }
+});
+
+it('runs one full schema check per checkpoint projection and rejects an invalid restore', async () => {
+  const pair = fixture(), validate = vi.spyOn(pair.schema, 'validate');
+  try {
+    const checkpoint = await captureRetainedCheckpoint(pair.document, pair.schema, 'schema-1');
+    expect(validate).toHaveBeenCalledTimes(1);
+    validate.mockClear();
+    const restored = await restoreRetainedCheckpoint(checkpoint, pair.schema, 'schema-1');
+    try {
+      expect(validate).toHaveBeenCalledTimes(1);
+      expect(validate.mock.calls[0][0]).toBe(restored.baseDocument);
+    } finally { restored.document.destroy(); }
+    validate.mockImplementationOnce(() => { throw new Error('Schema rejected replay'); });
+    await expect(restoreRetainedCheckpoint(checkpoint, pair.schema, 'schema-1')).rejects.toThrow('Schema rejected replay');
+  } finally { validate.mockRestore(); pair.destroy(); }
 });
 
 it('detects source writes made by a host schema callback during clone validation', async () => {

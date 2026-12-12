@@ -542,8 +542,12 @@ export class RetainedDocumentStore {
   }
 
   /** Normalize and validate an isolated snapshot without building editing indexes. */
-  readProjection(): Node {
-    return this.normalizeFrame(this.acquireFrame(false), true, 'projection');
+  readProjection(validation: 'schema' | 'portable' = 'schema'): Node {
+    const node = this.normalizeFrame(this.acquireFrame(false), false, 'projection');
+    // Portable validation includes the full schema walk after checking storage bounds.
+    if (validation === 'portable') this.validate(node);
+    else this.schema.validate(node);
+    return node;
   }
 
   read(validate = true, prior?: PriorRemoteFrame): Node {

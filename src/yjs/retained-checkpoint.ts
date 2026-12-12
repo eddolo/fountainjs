@@ -1,6 +1,6 @@
 import * as Y from 'yjs';
 import type { Node, Schema } from '../core/schema';
-import { RetainedDocumentStore, validateRetainedDocument } from './retained-document';
+import { RetainedDocumentStore } from './retained-document';
 import { assertRetainedWireData } from './retained-wire';
 
 const FORMAT = 'fountain-retained-checkpoint/1';
@@ -100,7 +100,10 @@ function declare(document: Y.Doc, entries: readonly Root[]): void {
 }
 function projection(document: Y.Doc, room: string, schema: Schema): { node: Node; roots: readonly Root[] } {
   const reader = new RetainedDocumentStore(document, room, schema, () => { throw new Error('Checkpoint reader cannot allocate identities.'); });
-  try { const declared = roots(document), node = reader.readProjection(); validateRetainedDocument(node, schema); return { node, roots: declared }; }
+  try {
+    const declared = roots(document);
+    return { node: reader.readProjection('portable'), roots: declared };
+  }
   finally { reader.destroy(); }
 }
 function load(update: Uint8Array, entries: readonly Root[], guid: string): Y.Doc {
