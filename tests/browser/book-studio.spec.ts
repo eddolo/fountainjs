@@ -3591,6 +3591,65 @@ test('recover edits from a stale browser tab as a separate local manuscript', as
   await expect(editor(stale)).toHaveText('The first draft. A separate ending.');
 });
 
+test('rescues a named version when the latest manuscript is unreadable', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const title = page.getByLabel('Book title', { exact: true });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const library = page.getByRole('region', { name: 'Manuscript library' });
+  const show = () => page.getByRole('button', { name: 'Library', exact: true }).click();
+  await title.fill('Island journal');
+  await editor.fill('Safe before the storm.');
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await show();
+  await library.getByText('Saved versions of this manuscript').click();
+  await library.getByLabel('Version name').fill('Harbour');
+  await library.getByRole('button', { name: 'Save version' }).click();
+  await expect(library.getByRole('status')).toContainText('Version saved');
+  await library.getByRole('button', { name: 'New manuscript' }).click();
+  await title.fill('Other work');
+  await editor.fill('Keep this draft.');
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Island journal', exact: true }).click();
+  await page.getByRole('button', { name: 'Close tab', exact: true }).click();
+  await expect(title).toHaveValue('Other work');
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const request = indexedDB.open('fountain-book-studio');
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction('books', 'readwrite');
+      const books = tx.objectStore('books');
+      const all = books.getAll();
+      all.onsuccess = () => {
+        const draft = all.result.find(item => item.book.title === 'Island journal');
+        draft.book.sections = [];
+        books.put(draft);
+      };
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onabort = () => reject(tx.error);
+    };
+    request.onerror = () => reject(request.error);
+  }));
+  await show();
+  await library.getByRole('button', { name: /^Island journal/ }).click();
+  const recovery = library.locator('details').filter({ hasText: 'Recover saved versions' });
+  await expect(recovery.locator('summary')).toBeFocused();
+  await expect(recovery.getByText('Harbour')).toBeVisible();
+  await expect(recovery.getByRole('button')).toHaveCount(2);
+  await page.screenshot({ path: info.outputPath('rescue.png') });
+  await recovery.getByRole('button', { name: 'Open copy' }).click();
+  await expect(title).toHaveValue('Island journal');
+  await expect(editor).toHaveText('Safe before the storm.');
+  await title.fill('Rescued journal');
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await expect(editor).toHaveText('Safe before the storm.');
+  await show();
+  await library.getByRole('button', { name: /^Island journal/ }).click();
+  await expect(recovery.getByText('Harbour')).toBeVisible();
+  await library.getByRole('button', { name: /^Other work/ }).click();
+  await expect(editor).toHaveText('Keep this draft.');
+});
+
 test('recovers the local Library from an unreadable manuscript and opens the latest saved draft', async ({ page, context }, info) => {
   const text = (tab: Page) => tab.getByRole('textbox', { name: 'Manuscript text', exact: true });
   const title = (tab: Page) => tab.getByLabel('Book title', { exact: true });

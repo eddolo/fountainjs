@@ -450,6 +450,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const [status, setStatus] = useState<SaveStatus>(session.draft.revision ? 'saved' : 'saving');
   const [notice, setNotice] = useState(session.error ?? session.versionNotice ?? '');
   const [library, setLibrary] = useState<DraftListing[] | null>(null);
+  const [recoverySource, setRecoverySource] = useState<DraftListing>();
   const libraryRead = useRef<symbol | null>(null);
   const libraryId = useId();
   const libraryTrigger = useRef<HTMLButtonElement>(null);
@@ -974,7 +975,14 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     setLibrary(null);
     libraryTrigger.current?.focus();
   };
-  const openFromLibrary = async ({ id, title }: DraftListing) => {
+  const openVersion = (copy: Book, versionNotice: string) => {
+    libraryRead.current = null;
+    setLibrary(null);
+    open({ db: session.db, draft: fresh(copy), versionNotice }, true);
+  };
+  const openFromLibrary = async (entry: DraftListing) => {
+    const { id, title } = entry;
+    setRecoverySource(undefined);
     if (id === current.current.id) {
       closeLibrary();
       return;
@@ -994,6 +1002,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       setLibrary(null);
       open({ db: session.db, draft }, true);
     } catch (error) {
+      if (stillOpening() && error instanceof UnreadableDraft) setRecoverySource(entry);
       if (stillOpening()) setNotice('Could not open “' + (title || 'Untitled manuscript') + '”. ' + errorText(error));
     } finally {
       if (libraryRead.current === request) libraryRead.current = null;
@@ -1054,6 +1063,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       closeLibrary();
       return;
     }
+    setRecoverySource(undefined);
     libraryTrigger.current?.focus({ preventScroll: true });
     try {
       setLibrary(session.db ? await listDrafts(session.db) : []);
@@ -1122,11 +1132,8 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             <h2>Your manuscripts</h2>
             <button ref={libraryClose} onClick={closeLibrary}>Close</button>
           </div>
-          {session.db && <Versions key={book.id} book={book} open={(copy, versionNotice) => {
-            libraryRead.current = null;
-            setLibrary(null);
-            open({ db: session.db, draft: fresh(copy), versionNotice }, true);
-          }} />}
+          {session.db && recoverySource && <Versions key={'recover-' + recoverySource.id} recovery={recoverySource} open={openVersion} />}
+          {session.db && <Versions key={book.id} book={book} open={openVersion} />}
           {library.map((d) => (
             <button className="library-entry" key={d.id} onClick={() => void openFromLibrary(d)}>
               <strong>{d.title || 'Untitled manuscript'}</strong>

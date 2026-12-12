@@ -25,8 +25,11 @@ async function versions<T>(mode: IDBTransactionMode, action: (store: IDBObjectSt
   }
 }
 
-export function Versions({ book, open }: { book: Book; open: (copy: Book, notice: string) => void }) {
-  const [expanded, setExpanded] = useState(false);
+type VersionSource = { book: Book; recovery?: never } | { book?: never; recovery: Pick<Book, 'id' | 'title'> };
+
+export function Versions({ book, recovery, open }: VersionSource & { open: (copy: Book, notice: string) => void }) {
+  const id = (book ?? recovery).id;
+  const [expanded, setExpanded] = useState(!!recovery);
   const [items, setItems] = useState<VersionKey[]>([]);
   const [label, setLabel] = useState('');
   const [busy, setBusy] = useState(false);
@@ -38,18 +41,21 @@ export function Versions({ book, open }: { book: Book; open: (copy: Book, notice
   const panel = useRef<HTMLDetailsElement>(null);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
+    if (recovery) panel.current?.querySelector('summary')?.focus();
+  }, [recovery]);
+  useEffect(() => {
     if (!expanded) return;
     let cancelled = false;
     setLoading(true);
     setError('');
-    const range = IDBKeyRange.bound([book.id], [book.id, []]);
+    const range = IDBKeyRange.bound([id], [id, []]);
     versions('readonly', store => store.getAllKeys(range)).then(keys => {
       if (!cancelled) setItems((keys as VersionKey[]).reverse());
     }, () => {
       if (!cancelled) setError('Could not load versions. Save a project file to keep a copy.');
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [expanded, book.id]);
+  }, [expanded, id]);
 
   const pending = loading || busy;
   const run = async (action: () => Promise<void>) => {
@@ -61,7 +67,8 @@ export function Versions({ book, open }: { book: Book; open: (copy: Book, notice
     finally { setBusy(false); }
   };
   const save = async () => {
-    const key: VersionKey = [book.id, Date.now(), crypto.randomUUID(), label.trim()];
+    if (!book) return;
+    const key: VersionKey = [id, Date.now(), crypto.randomUUID(), label.trim()];
     await versions('readwrite', store => store.add(readBook(book), key));
     setItems(previous => [key, ...previous]);
     setLabel('');
@@ -69,7 +76,7 @@ export function Versions({ book, open }: { book: Book; open: (copy: Book, notice
   };
   const inspect = async (key: VersionKey, action: 'compare' | 'download' | 'open') => {
     const saved = readBook(await versions('readonly', store => store.get(key)));
-    if (saved.id !== book.id) throw Error('Mismatched manuscript.');
+    if (saved.id !== id) throw Error('Mismatched manuscript.');
     if (panel.current?.isConnected && panel.current.open) {
       if (action === 'compare') setComparison({ saved, label: key[3] });
       else if (action === 'download') {
@@ -87,31 +94,33 @@ export function Versions({ book, open }: { book: Book; open: (copy: Book, notice
     input.current?.focus();
   };
 
-  return <details className="book-versions" ref={panel} onToggle={event => setExpanded(event.currentTarget.open)}>
-    <summary>Saved versions of this manuscript</summary>
+  return <details className="book-versions" ref={panel} open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
+    <summary>{recovery ? 'Recover saved versions of “' + (recovery.title || 'Untitled manuscript') + '”' : 'Saved versions of this manuscript'}</summary>
     <p>Versions stay in this browser. Download a project file for a backup or open a copy to edit separately.</p>
-    <form onSubmit={event => {
+    {book && <form onSubmit={event => {
       event.preventDefault();
       if (!pending && label.trim()) void run(save);
     }}>
       <label>Version name<input ref={input} maxLength={100} value={label} placeholder="Before review"
         readOnly={pending} onChange={event => setLabel(event.target.value)} /></label>
       <button className="primary" disabled={pending || !label.trim()}>Save version</button>
-    </form>
-    {!pending && !items.length && !error && <p>No versions saved yet.</p>}
+    </form>}
+    {!pending && !items.length && !error && !message && <p role="status">{recovery
+      ? 'No saved versions found for this manuscript. You can open a .fbook backup if you have one.'
+      : 'No versions saved yet.'}</p>}
     {message && <p role="status">{message}</p>}
     {error && <p role="alert">{error}</p>}
     {items.length > 0 && <ul>{items.map(key => <li key={key[2]}>
       <div><strong>{key[3]}</strong><small>{new Date(key[1]).toLocaleString()}</small></div>
-      <button disabled={pending} onClick={event => {
+      {book && <button disabled={pending} onClick={event => {
         compareButton.current = event.currentTarget;
         void run(() => inspect(key, 'compare'));
-      }}>Compare</button>
+      }}>Compare</button>}
       <button disabled={pending} onClick={() => void run(() => inspect(key, 'open'))}>Open copy</button>
       <button disabled={pending} onClick={() => void run(() => inspect(key, 'download'))}>Download .fbook</button>
-      <button className="delete-version" disabled={pending} onClick={() => void run(() => remove(key))}>Delete version</button>
+      {book && <button className="delete-version" disabled={pending} onClick={() => void run(() => remove(key))}>Delete version</button>}
     </li>)}</ul>}
-    {comparison && <VersionComparison {...comparison} current={book}
+    {book && comparison && <VersionComparison {...comparison} current={book}
       open={copy => open(copy, 'Opened a recovered copy with sections from ' + comparison.label + '. Your draft is unchanged.')}
       close={() => { setComparison(undefined); compareButton.current?.focus(); }} />}
   </details>;
