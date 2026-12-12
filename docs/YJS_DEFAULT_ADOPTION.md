@@ -71,6 +71,13 @@ namespace and native identity before returning a bound document and extension
 factory. Create the provider disconnected, then let the verified adapter start
 it. Every transport write still needs the host's authority checks.
 
+For a fresh client, pass `bound.document` to the provider and use
+`bound.createExtension({ user, provider })` for the editor. This avoids
+[applying the checkpoint twice](PERFORMANCE.md#verified-room-opening--2026-12-12).
+If the application already owns a document with offline edits or pending
+updates, keep it and use adapter admission to validate the merge. Replacing
+it with a fresh document could discard unsynchronized work.
+
 The [provisioning reference](YJS_RETAINED_PROVISIONING_AUDIT.md) performs an
 atomic first-room insert. Concurrent first joiners use the same saved native
 room instead of independently initializing their own copies of a template.

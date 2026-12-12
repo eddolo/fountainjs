@@ -1,5 +1,28 @@
 # Performance and memory contract
 
+## Verified room opening — 2026-12-12
+
+Run `pnpm build` and then `node scripts/compare-yjs-opening.mjs --verified`.
+Both paths open the same retained checkpoint in fresh Chromium pages with
+5,000 paragraphs. Each path checks the lease before starting a disconnected
+provider stub. Timing starts with the bytes in memory and ends when the
+editor reports connected. It includes verification and editor setup, excluding
+network latency, server work and DOM rendering.
+
+| Fresh client strategy | Median time to connected |
+| --- | ---: |
+| Supply an empty Y.Doc and install the verified update via admission | 477.4 ms |
+| Use the document returned by openYjsRoom directly | 373.1 ms |
+
+The bound path avoided applying the checkpoint to a second document.
+It took less time in all ten measured pairs after two warm-up pairs, with
+alternating order. The supplied path includes polling for async completion.
+Library `298a6954`, Chromium 151.0.7922.34, Node 24.24.0, 3,973,356 bytes.
+Every run checked all paragraph texts and edited the last paragraph. The
+first pair also checked concurrent edits and author undo against a V1 peer.
+This compares two existing FountainJS APIs. The separate cold-open comparison
+with Tiptap remains open.
+
 ## Initial Yjs update encoding — 2026-12-12
 
 Run `pnpm build` followed by `node scripts/compare-yjs-opening.mjs` with
