@@ -71,13 +71,16 @@ export default defineConfig({
       },
       renderChunk: {
         order: 'post',
-        async handler(code, chunk, options) {
+        async handler(code, chunk, options, meta) {
           if (options.format === 'cjs') {
             if (chunk.fileName === 'index.cjs') return deferCommonJsRootExports(code);
             if (chunk.fileName !== 'emoji-data.cjs') return compactCommonJsLiterals(code, !chunk.isEntry && !chunk.isDynamicEntry);
           }
           if (options.format !== 'es') return;
-          const compacted = chunk.fileName === 'emoji-data.js' ? undefined : compactEsmLiterals(code);
+          // An unreferenced entry cannot be called through a static cycle
+          // within the bundle while its literal aliases are uninitialized.
+          const isolated = chunk.fileName === 'epub.js' && !Object.values(meta.chunks).some(other => other.imports.includes(chunk.fileName));
+          const compacted = chunk.fileName === 'emoji-data.js' ? undefined : compactEsmLiterals(code, isolated);
           const output = await minify({ [compacted ? 'chunk' : chunk.fileName]: compacted?.code ?? code }, {
             module: true,
             ecma: 2022,

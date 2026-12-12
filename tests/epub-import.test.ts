@@ -172,6 +172,33 @@ describe('reflowable EPUB import', () => {
     expect(unsupported.chapters).toEqual([firstChapter, secondChapter]);
   });
 
+  it('fits a heavily formatted manuscript in one reading file without losing paragraph or run formatting', () => {
+    const { schema } = createLabContext({ epubNavigation: true });
+    const layout = { unit: 'pt', spacingBefore: 12, spacingAfter: 12, indentStart: 0, indentEnd: 0,
+      lineHeight: 1.15, lineHeightUnit: 'multiple', lineHeightRule: 'auto' };
+    const font = schema.mark('font_family', { family: 'Arial' });
+    const size = schema.mark('font_size', { size: '11pt' });
+    const text = (value: string, color: string) => schema.text(value, [font, size, schema.mark('text_color', { color })]);
+    const paragraphs = Array.from({ length: 1800 }, (_, index) => schema.node('paragraph', { layout }, [
+      text('Record ' + index + ' ', '#000000'), text(' important ', '#ff0000'), text(' note.', '#000000'),
+    ]));
+    paragraphs.push(schema.node('paragraph', { layout: { ...layout, spacingGroup: 'field', contextualSpacing: true } }, [schema.text('Final note')]));
+    const chapter = schema.node('epub_chapter', { title: 'Field journal' }, paragraphs);
+    const output = exportEPUB(schema.node('doc', {}, [chapter]));
+    const files = unzipSync(output.bytes);
+    expect(files['EPUB/book.xhtml']!.length).toBeLessThan(1024 * 1024);
+    const reopened = importEPUB(output.bytes, schema).document;
+    expect(reopened.childCount).toBe(1);
+    expect(reopened.child(0).childCount).toBe(paragraphs.length);
+    for (const index of [0, 900, 1799, 1800]) {
+      const block = reopened.child(0).child(index);
+      expect(block.attrs.layout).toEqual(paragraphs[index].attrs.layout);
+      const runs = block.toJSON().content!;
+      if (!index) expect(runs[0]).toEqual({ type: 'html_anchor', attrs: { id: 'epub-bookmark-1' } });
+      expect(runs.slice(index ? 0 : 1)).toEqual(paragraphs[index].toJSON().content);
+    }
+  });
+
   it('keeps publisher headings with their text and preserves unsplit paragraphs on re-export', () => {
     const files = unzipSync(makeEPUB({ extraMarkup:
       '<h2 class="lead">Field journal</h2><p style="break-inside:avoid-page">Short verse</p>'

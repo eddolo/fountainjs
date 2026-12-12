@@ -170,6 +170,40 @@ function matchesScope(selector: Compound[], ancestors: readonly MatchElement[]) 
   return (selector[last].direct ? parentMatches : ancestorMatches) & (1 << (last - 1));
 }
 
+function paragraphLayout(value: (name: string) => string | undefined, scope: InheritedLayout, rtl: boolean) {
+  const avoid = (name: string) => /^avoid(?:-page)?$/i.test(value(name) ?? '');
+  const scalar = scope.lineHeight;
+  const before = points(value('padding-top')) ?? points(value('top'));
+  const after = points(value('padding-bottom')) ?? points(value('bottom'));
+  const start = points(value(rtl ? 'right' : 'left'));
+  const end = points(value(rtl ? 'left' : 'right'));
+  const indent = points(scope.indent);
+  const line = scalar ? points(scalar) ?? Number(scalar) : undefined;
+  return {
+    unit: 'pt',
+    keepWithNext: avoid('break-after') || undefined,
+    keepLinesTogether: avoid('break-inside') || undefined,
+    spacingBefore: before !== undefined && before >= 0 ? before : undefined,
+    spacingAfter: after !== undefined && after >= 0 ? after : undefined,
+    indentStart: start,
+    indentEnd: end,
+    ...(indent !== undefined && (indent < 0 ? { hangingIndent: -indent } : { firstLineIndent: indent })),
+    ...(line && (/[a-z]$/i.test(scalar!) ? { lineHeight: line, lineHeightUnit: 'pt', lineHeightRule: 'exact' }
+      : { lineHeight: line, lineHeightUnit: 'multiple', lineHeightRule: 'auto' })),
+    ...(scalar?.toLowerCase() === 'normal' && { lineHeightRule: 'normal' }),
+  } satisfies ParagraphLayout;
+}
+
+// Only omit redundant metadata if the importer recovers the exact layout
+// from this paragraph's own declarations. Retain non-CSS attributes and
+// layouts relying on inherited properties.
+export function layoutFromStyle(css: string) {
+  const winners = new Map<string, Winner>();
+  apply(winners, declarations(css), 0, 0, false);
+  const value = (key: string) => winners.get(key)?.value;
+  return JSON.stringify(paragraphLayout(value, { lineHeight: value('line-height'), indent: value('text-indent') }, false));
+}
+
 export function applyEPUBStyles(body: Element, sources: readonly string[]) {
   const buckets = new Map<string, Rule[]>();
   let order = 0;
@@ -218,28 +252,8 @@ export function applyEPUBStyles(body: Element, sources: readonly string[]) {
       indent: inherited(value('text-indent'), parent.indent, '0'),
     };
     if (paragraph.test(element.tagName) && !attribute(element, 'data-fountain-paragraph-layout')) {
-      const avoid = (name: string) => /^avoid(?:-page)?$/i.test(value(name) ?? '');
-      const scalar = scope.lineHeight;
-      const before = points(value('padding-top')) ?? points(value('top'));
-      const after = points(value('padding-bottom')) ?? points(value('bottom'));
-      const start = points(value(rtl ? 'right' : 'left'));
-      const end = points(value(rtl ? 'left' : 'right'));
-      const indent = points(scope.indent);
-      const line = scalar ? points(scalar) ?? Number(scalar) : undefined;
-      const layout: ParagraphLayout = {
-        unit: 'pt',
-        ...(avoid('break-after') && { keepWithNext: true }),
-        ...(avoid('break-inside') && { keepLinesTogether: true }),
-        ...(before !== undefined && before >= 0 && { spacingBefore: before }),
-        ...(after !== undefined && after >= 0 && { spacingAfter: after }),
-        ...(start !== undefined && { indentStart: start }),
-        ...(end !== undefined && { indentEnd: end }),
-        ...(indent !== undefined && (indent < 0 ? { hangingIndent: -indent } : { firstLineIndent: indent })),
-        ...(line && (/[a-z]$/i.test(scalar!) ? { lineHeight: line, lineHeightUnit: 'pt', lineHeightRule: 'exact' }
-          : { lineHeight: line, lineHeightUnit: 'multiple', lineHeightRule: 'auto' })),
-        ...(scalar?.toLowerCase() === 'normal' && { lineHeightRule: 'normal' }),
-      };
-      if (Object.keys(layout).length > 1 && isParagraphLayout(layout)) {
+      const layout = paragraphLayout(value, scope, rtl);
+      if (Object.values(layout).slice(1).some(item => item !== undefined) && isParagraphLayout(layout)) {
         setAttribute(element, 'data-fountain-paragraph-layout', JSON.stringify(layout));
       }
     }

@@ -1,6 +1,7 @@
+import { layoutFromStyle } from './styles';
 import { attribute as getAttribute } from './attribute';
 import { strToU8, zipSync, type Zippable } from 'fflate';
-import { parseFragment, type DefaultTreeAdapterTypes as HTML } from 'parse5';
+import { parseFragment, serializeOuter, type DefaultTreeAdapterTypes as HTML } from 'parse5';
 import { HTMLExporter } from '../core/exporters/html-exporter';
 import { isAutomaticTrailingParagraph } from '../core/editing-provenance';
 import { isMathExpression, parseMathExpressionJSON, type MathExpression } from '../core/math-expression';
@@ -49,7 +50,6 @@ const skip = new Set(['script', 'style', 'template', 'source', 'track']);
 const attributes = new Set(('alt aria-describedby aria-hidden aria-label aria-labelledby checked class colspan data-align data-checked data-language data-latex data-line-numbers data-math-aria-label data-type dir disabled headers lang open role rowspan scope span start style title type value').split(' '));
 const fountainAttribute = /^data-fountain-(?:math(?:-expression)?|inline-image|rich-caption|caption-align|code-theme|direction-(?:group|origin|scope)|footnote-(?:reference|definition|number)|paragraph-(?:layout|spacing|marker-font)|table-(?:appearance|indent|layout|placement|preferred-width|spacing))$/;
 const invalidXMLCharacters = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/gu;
-const invalidMetadata = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/u;
 const heading = /^h[1-6]$/;
 const safeID = /^[A-Za-z_][\w.:-]*$/;
 const remoteDestination = /^(?:https?:\/\/|mailto:)/i;
@@ -68,7 +68,7 @@ function normalizedLabel(value: string): string {
 
 function packageText(label: string, value: string, limit: number): string {
   const text = value.trim();
-  if (!text || text.length > limit || invalidMetadata.test(text)) throw new TypeError(`Invalid EPUB ${label}.`);
+  if (!text || text.length > limit || text.search(invalidXMLCharacters) >= 0) throw new TypeError(`Invalid EPUB ${label}.`);
   return text;
 }
 
@@ -126,7 +126,8 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
   }
   const content = structured && isAutomaticTrailingParagraph(document.content.at(-1))
     ? document.copy(document.content.slice(0, -1)) : document;
-  const fragment = parseFragment(HTMLExporter.export(content, { document: false, omitMarkdownCaretHosts: true }));
+  const html = HTMLExporter.export(content, { document: false, omitMarkdownCaretHosts: true });
+  const fragment = parseFragment(html);
   const parts = readingParts(fragment.childNodes, structured);
   // mimetype, container, package document, navigation and stylesheet share the archive with the reading files.
   const availableFiles = MAX_ARCHIVE_ENTRIES - 5 - parts.length;
@@ -155,7 +156,30 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
   const headings: { node: HTML.Element; part: ReadingChapter }[] = [];
   const noteTargets = new Map<string, HTML.Element>();
   const noteReferences: { node: HTML.Element; part: ReadingChapter; target: string }[] = [];
-  const inspect = (children: readonly HTML.ChildNode[], part: ReadingChapter, depth: number): void => {
+  // Coalesce only identical, presentation-only font spans. Other attributes
+  // can delimit destinations, annotations or distinct inline objects.
+  function compact(children: HTML.ChildNode[]) {
+    let end = 0;
+    let prior: HTML.Element | undefined;
+    for (const child of children) {
+      const span = 'tagName' in child && child.tagName === 'span' && child.attrs.length === 1
+        && /^(?:font-family|font-size|color):[^;]+$/.test(getAttribute(child, 'style') ?? '') ? child : undefined;
+      // Keep text boundaries intact so whitespace is normalized exactly
+      // as it would be for independent runs on reimport.
+      const first = span?.childNodes[0];
+      if (prior && span && first && 'tagName' in first && prior.attrs[0].value === span.attrs[0].value) {
+        for (const inner of span.childNodes) {
+          inner.parentNode = prior;
+          prior.childNodes.push(inner);
+        }
+      } else {
+        children[end++] = child;
+        prior = span;
+      }
+    }
+    children.length = end;
+  }
+  const inspect = (children: readonly HTML.ChildNode[], part: ReadingChapter, depth: number, large: boolean): void => {
     if (depth > 128) throw new RangeError('EPUB XHTML exceeds the export nesting limit.');
     for (const node of children) {
       if (!('tagName' in node) || skip.has(node.tagName) || media.has(node.tagName)) continue;
@@ -171,12 +195,19 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
       if (note && elementIDs.get(node) === note) noteTargets.set(note, node);
       const target = epubNoteReference(node);
       if (target && getAttribute(node, 'href') === '#' + target) noteReferences.push({ node, part, target });
-      inspect(node.childNodes, part, depth + 1);
+      if (large) {
+        compact(node.childNodes);
+        const layout = getAttribute(node, 'data-fountain-paragraph-layout');
+        if (!depth && layout?.includes('"lineHeight"') && /^(p|h[1-6])$/.test(node.tagName) && layoutFromStyle(getAttribute(node, 'style') ?? '') === layout)
+          node.attrs = node.attrs.filter(attr => attr.name !== 'data-fountain-paragraph-layout');
+      }
+      inspect(node.childNodes, part, depth + 1, large);
     }
   };
   for (const [index, part] of reading.entries()) {
     chapterIndex = index;
-    inspect(part.nodes, part, 0);
+    const large = html.length > MAX_CHAPTER_BYTES && part.nodes.reduce((size, node) => size + serializeOuter(node).length, 0) > MAX_CHAPTER_BYTES;
+    inspect(part.nodes, part, 0, large);
   }
   chapterIndex = undefined;
   let nextHeading = 1;

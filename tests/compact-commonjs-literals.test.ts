@@ -212,3 +212,11 @@ it('shares frequent four-character names while preserving optional reads and pub
     expect(exports).toEqual({ type: Array(14).fill('text'), name: Array(8).fill('text') });
   }
 });
+
+it('shares strings in hoisted functions only for an isolated entry', () => {
+  const source = 'function read() { return ["shared chapter label", "shared chapter label", "shared chapter label"]; }';
+  expect(compactEsmLiterals(source)).toBeUndefined();
+  const compacted = compactEsmLiterals(source, true);
+  expect(compacted.code.match(/shared chapter label/g)).toHaveLength(1);
+  expect(runInNewContext(compacted.code + '; read()')).toEqual(Array(3).fill('shared chapter label'));
+});

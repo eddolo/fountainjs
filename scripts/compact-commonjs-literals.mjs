@@ -60,7 +60,7 @@ function shareableUse(node, parent, moduleBindings, code, esm) {
 // Match only the bundler's simple, top-level live-binding exports.
 const forwardingGetter = /^Object\.defineProperty\(exports,\s*('[\w$]+'|"[\w$]+"),\s*\{\s*enumerable:\s*true,\s*(get(?:\s*:\s*function)?\s*\(\)\s*\{\s*return\s+[\w$]+;?\s*\}),?\s*\}\);?$/u;
 
-function compactBundleLiterals(code, privateChunk, esm) {
+function compactBundleLiterals(code, privateChunk, esm, isolated = false) {
   const tree = parseAst(code);
   const moduleBindings = new Set(['exports', 'module', 'require', 'Object', 'Reflect']);
   for (const statement of tree.body) {
@@ -76,7 +76,7 @@ function compactBundleLiterals(code, privateChunk, esm) {
   function visit(node, parent) {
     // A cyclic ESM import can call a hoisted function before module-local
     // aliases have been initialized.
-    if (esm && node.type === 'FunctionDeclaration') return;
+    if (esm && !isolated && node.type === 'FunctionDeclaration') return;
     const use = shareableUse(node, parent, moduleBindings, code, esm);
     if (use) {
       const uses = literals.get(use.value) ?? [];
@@ -139,6 +139,6 @@ export function compactCommonJsLiterals(code, privateChunk = false) {
 }
 
 /** Share safe ESM string literals while leaving member and export names static. */
-export function compactEsmLiterals(code) {
-  return compactBundleLiterals(code, false, true);
+export function compactEsmLiterals(code, isolated = false) {
+  return compactBundleLiterals(code, false, true, isolated);
 }
