@@ -35,6 +35,12 @@ The EPUB includes a linked contents page after the title page. It also identifie
 
 Each chapter and front-matter section gets its own reading file in the EPUB. The title page, packaging files and embedded images also count toward the 1,200-file archive limit. Text-heavy and image-heavy books can reach the byte or document-structure limits first. The editable `.fbook` preserves the full project if export reaches a limit.
 
+## Find text across chapters
+
+In **Write**, choose **Find in book** and type a phrase. Search follows the reading order of the open manuscript, including front matter, section titles and editable text, even when a phrase spans bold or italic text. It ignores letter case and treats punctuation literally.
+
+Press **Enter** for the first match or **Shift+Enter** for the last. Studio opens the section and selects the text for editing. Use **Next** or **Previous** to continue, or press **F3** or **Shift+F3** in the writing area. The search wraps at either end. **Escape** closes it. The toolbar’s **Find and replace** still applies only to the active section’s editor.
+
 ## Manuscripts and backups
 
 On a wide screen, drag either divider to resize the chapter outline or book details. Focus a divider and use the arrow keys to resize by keyboard. Double-click a divider to restore its default width. Studio remembers the widths on this browser and stacks the panels on phones.

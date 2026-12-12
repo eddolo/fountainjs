@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { createEditor, JSONExporter, nodeRangeAtPath, selectionAtPosition, selectNode, selectText, type Editor, type NodeJSON } from 'fountainjs-editor';
+import { createEditor, findText, JSONExporter, Selection, nodeRangeAtPath, selectionAtPosition, selectNode, selectText, type Editor, type NodeJSON } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import type { FountainEditorHandle } from 'fountainjs-editor/react';
@@ -32,6 +32,7 @@ import { WordChapterImport } from './WordChapterImport';
 import { BookWritingSurface, selectBookFootnoteReference } from './BookWritingSurface';
 import { OfflineAccess } from './OfflineAccess';
 import { ColumnDivider, restoreColumnWidths } from './ColumnDivider';
+import { BookSearch, titleMatches, type BookHit } from './BookSearch';
 import { BookCover } from './BookCover';
 import { importManuscript, manuscriptFiles } from './import-manuscript';
 import { isPDFName, openPDFWorkspace, pdfFileLimit, pdfFileLimitMessage } from '../pdf-workspace/file-handoff';
@@ -44,7 +45,7 @@ type ManuscriptTab = { key: string; id: string; session?: SessionData; title: st
 type TabActivation = { trigger?: HTMLButtonElement; canActivate?: () => boolean };
 type RememberedWorkspace = { active: string; tabs: Pick<ManuscriptTab, 'id' | 'title'>[] };
 type SaveStatus = 'saving' | 'saved' | 'conflict' | 'failed';
-type WriterJump = { section: string } & ({ target: ReviewTarget } | { bookmark: string } | { footnote: string; referenceIndex?: number });
+type WriterJump = BookHit | { section: string } & ({ target: ReviewTarget } | { bookmark: string } | { footnote: string; referenceIndex?: number });
 type NoteTrail = { id: string; from: string; to: string; index: number };
 const manuscriptExtensions = new Set(manuscriptFiles.split(','));
 const isManuscript = (name: string) => manuscriptExtensions.has('.' + name.split('.').pop()?.toLowerCase());
@@ -400,6 +401,12 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     };
   }, [active.id, book.title, outlineOpen]);
   const [mode, setMode] = useState<'write' | 'pages' | 'preview' | 'epub'>('write');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const findButton = useRef<HTMLButtonElement>(null);
+  const closeSearch = () => {
+    setSearchOpen(false);
+    findButton.current?.focus();
+  };
   const [showPages, setShowPages] = useState(false);
   const [status, setStatus] = useState<SaveStatus>(session.draft.revision ? 'saved' : 'saving');
   const [notice, setNotice] = useState(session.error ?? '');
@@ -533,6 +540,37 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   useEffect(() => {
     const view = composer.current?.view;
     if (!jump || mode !== 'write' || jump.section !== active.id || !editor || !view) return;
+    if ('query' in jump) {
+      if (jump.title) {
+        const title = sheet.current?.querySelector<HTMLInputElement>('.chapter-title');
+        const start = title && titleMatches(title.value, jump.query)[jump.index];
+        if (title && start != null) {
+          title.focus();
+          title.setSelectionRange(start, start + jump.query.length);
+          title.scrollIntoView({ block: 'center' });
+        }
+      } else {
+        const match = findText(editor.state.doc, jump.query)[jump.index];
+        if (match) {
+          const selection = Selection.range(match.path, match.from, match.endPath, match.to);
+          editor.dispatch(editor.state.createTransaction().setSelection(selection).setMeta('addToHistory', false));
+          view.focus();
+          view.scrollSelectionIntoView();
+          requestAnimationFrame(() => {
+            const native = window.getSelection();
+            if (!native?.rangeCount || !view.dom.contains(native.anchorNode) || !editor.state.selection.eq(selection)) return;
+            const bounds = native.getRangeAt(0).getBoundingClientRect();
+            const bar = sheet.current?.closest('.writing')?.querySelector('.book-search');
+            const top = (bar?.getBoundingClientRect().height ?? 0) + 12;
+            if (bounds.top < top || bounds.bottom > window.innerHeight - 12) {
+              window.scrollBy(0, bounds.top - Math.max(top, (window.innerHeight + top - bounds.height) / 2));
+            }
+          });
+        }
+      }
+      setJump(undefined);
+      return;
+    }
     if ('target' in jump) {
       if (jump.target.kind === 'image') selectNode(editor, jump.target.path);
       else selectText(editor, jump.target.path, 0);
@@ -947,7 +985,12 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
           </div>
         </section>
         <ColumnDivider side="left" controls={'binder-' + book.id} />
-        <section aria-label="Manuscript" className="writing">
+        <section aria-label="Manuscript" className="writing" onKeyDown={event => {
+          if (event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && mode === 'write' && searchOpen) {
+            event.preventDefault();
+            closeSearch();
+          }
+        }}>
           <div className="mode-bar" role="group" aria-label="Manuscript view">
             <div>
               <button aria-pressed={mode === 'write'} onClick={() => setMode('write')}>
@@ -961,8 +1004,15 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               </button>
               {book.originalEPUB && <button aria-pressed={mode === 'epub'} onClick={() => setMode('epub')}>EPUB preview</button>}
             </div>
-            {mode === 'write' && <button aria-pressed={showPages} onClick={() => setShowPages(open => !open)}>Show pages</button>}
+            {mode === 'write' && <div>
+              <button ref={findButton} aria-expanded={searchOpen} onClick={() => setSearchOpen(open => !open)}>Find in book</button>
+              <button aria-pressed={showPages} onClick={() => setShowPages(open => !open)}>Show pages</button>
+            </div>}
           </div>
+          {mode === 'write' && searchOpen && <BookSearch book={book} close={closeSearch} open={hit => {
+            go(hit.section, true);
+            setJump(hit);
+          }} />}
           {mode === 'preview' && (
             <p className="preview-note">Text flows to fit the window. Open Page layout to see the printed pages.</p>
           )}
