@@ -500,6 +500,27 @@ it.each(['unplaced', 'claimed', 'malformed'] as const)('checks %s references out
   } finally { pair.destroy(); }
 });
 
+it('rechecks deleted ancestors, hidden identities and tombstones during the same transaction', () => {
+  const pair = peers();
+  try {
+    const nodes = pair.leftDoc.getMap('candidate-nodes:nodes');
+    const original = pair.left.project();
+    const parent = nodes.get(pair.paragraph) as Y.Map<unknown>;
+    pair.leftDoc.transact(() => {
+      parent.set('deleted', true);
+      const hidden = pair.left.project();
+      expect(hidden.root.content.some(node => node.id === pair.paragraph)).toBe(false);
+      expect(pair.left.project()).toEqual(hidden);
+      parent.set('deleted', false);
+      expect(pair.left.project()).toEqual(original);
+      nodes.set('bad id', new Y.Map());
+      expect(() => pair.left.project()).toThrow('Invalid retained node identity');
+      nodes.delete('bad id');
+      expect(pair.left.project()).toEqual(original);
+    });
+  } finally { pair.destroy(); }
+});
+
 it('reads a replacement record at the same identity within a pending transaction', () => {
   const pair = peers();
   try {

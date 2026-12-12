@@ -64,6 +64,26 @@ and editor model creation measured 83.9 / 81.9 ms. Combined medians were
 connection status and an edit in the last paragraph. These measurements
 exclude DOM mounting and provide no evidence of faster overall opening.
 
+### Single-pass projection of a complete tree
+
+With the same 5,000-paragraph update in Chromium 151.0.7922.34, the
+median time to project an already loaded tree went from 10.85 ms on
+`4fd4090e` to 9.45 ms with the single-pass traversal. The two projections
+serialized identically. After deleting the final paragraph, repeated reads
+took 17.0 and 16.5 ms respectively. These are 30 alternating pairs after
+four warm-ups. The first encounter with a deletion can require a partial
+walk followed by full recovery. Subsequent reads check the deletion again
+before choosing a path.
+
+Fresh pages opening the same update measured 128.9 / 128.7 ms for Yjs
+application and 66.7 / 63.9 ms for editor creation. Total medians were
+194.8 / 194.05 ms across ten alternating pairs after two warm-ups.
+Each run checked all paragraph texts, connection and a final-paragraph edit.
+This is a local comparison between Fountain builds without DOM or network
+time. The overall difference is too small to establish a cold-open improvement.
+The V1 update SHA-256 was
+`1c5ba623b0f178fa2652c12499e551503844d85450e33b86710989d30816709b`.
+
 ## Native typing in fully mounted documents — 2026-11-18
 
 At 5,000 paragraphs the released build took 20.2–22.4 ms (median) from native keydown to a next-frame task. The path-reuse repair took 15.7–17.8 ms and Tiptap 2.27.3 took 10.9–11.8 ms on the same machine. The samples use local starter kits and exclude collaboration. [Matched inputs, raw results and reproduction](../artifacts/native-typing-comparison-20261118/README.md).

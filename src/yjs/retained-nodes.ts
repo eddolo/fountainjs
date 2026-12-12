@@ -97,6 +97,8 @@ export class RetainedNodeStore {
   private readonly identities: Y.Map<unknown>;
   private readonly root: Y.Map<unknown>;
   private readonly rootChildren: Y.Array<unknown>;
+  // A hint for choosing the recovery path, never a cached validation result.
+  private lastDeleted?: string;
 
   constructor(readonly document: Y.Doc, name: string, private readonly createId: () => string, private readonly origin?: unknown) {
     if (!(document instanceof Y.Doc) || !id(name) || typeof createId !== 'function') throw new TypeError('Invalid retained node namespace.');
@@ -489,26 +491,18 @@ export class RetainedNodeStore {
   project(): { readonly root: RetainedNodeProjection; readonly issues: readonly RetainedNodeIssue[] } {
     this.valid();
     const issues: RetainedNodeIssue[] = [], parents = new Map<string, string>(), lifted = new Set<string>();
-    // Deletions need the hidden-subtree proof below. Detect them before
-    // traversing a potentially large visible tree twice.
-    const alive: string[] = [];
-    let deleted = false;
-    this.nodes.forEach((record, nodeId) => {
-      if (!id(nodeId) || nodeId === ROOT) throw new Error('Invalid retained node identity.');
-      if (!(record instanceof Y.Map)) throw new Error('Unknown retained node.');
-      if (record.get('deleted') === true) deleted = true;
-      else alive.push(nodeId);
-    });
     const names = new Map<string, string>();
     let recovered: ReadonlyMap<string, Placement> | undefined;
     const placementFor = (nodeId: string) => recovered?.get(nodeId) ?? this.storedPlacement(nodeId);
     const visited = new Set<string>();
+    const needsRecovery = Symbol();
     const visit = (nodeId: string, depth = 0): RetainedNodeProjection => {
-      if (depth > 100 || visited.has(nodeId)) throw new Error('Invalid retained node depth or duplicate ownership.');
-      visited.add(nodeId);
       // Child references and lifted IDs have already passed identity validation.
       const record = nodeId === ROOT ? this.root : this.nodes.get(nodeId);
       if (!(record instanceof Y.Map)) throw new Error('Unknown retained node.');
+      if (!recovered && nodeId !== ROOT && record.get('deleted') === true) throw needsRecovery;
+      if (depth > 100 || visited.has(nodeId)) throw new Error('Invalid retained node depth or duplicate ownership.');
+      visited.add(nodeId);
       const array = nodeId === ROOT ? this.rootChildren : record.get('children');
       if (!(array instanceof Y.Array)) throw new Error('Invalid retained children.');
       const children: string[] = [];
@@ -531,15 +525,28 @@ export class RetainedNodeStore {
       const projection = { id: nodeId, ...this.value(record, names), content: children.map(child => visit(child, depth + 1)) };
       return displacedChild ? { ...projection, displacedChild: true } : projection;
     };
-    // A rooted tree with a verified placement for every distinct live
-    // record cannot contain a disconnected cycle or an unattached record.
-    if (!deleted) {
-      const root = visit(ROOT);
-      if (visited.size === alive.length + 1) return { root, issues };
+    // Every non-root visit validates a unique child ID and reads a live
+    // record from the pool. Matching its physical upper bound proves there
+    // are no hidden records, tombstones or disconnected cycles.
+    const prior = this.lastDeleted && this.nodes.get(this.lastDeleted);
+    if (!(prior instanceof Y.Map && prior.get('deleted') === true)) {
+      this.lastDeleted = undefined;
+      try {
+        const root = visit(ROOT);
+        if (visited.size === this.nodes._map.size + 1) return { root, issues };
+      } catch (error) {
+        if (error !== needsRecovery) throw error;
+      }
       visited.clear();
       issues.length = 0;
     }
-
+    const alive: string[] = [];
+    this.nodes.forEach((record, nodeId) => {
+      if (!id(nodeId) || nodeId === ROOT) throw new Error('Invalid retained node identity.');
+      if (!(record instanceof Y.Map)) throw new Error('Unknown retained node.');
+      if (record.get('deleted') === true) this.lastDeleted = nodeId;
+      else alive.push(nodeId);
+    });
     const missing = new Set<string>();
     for (const nodeId of alive) {
       const placement = this.storedPlacement(nodeId);
