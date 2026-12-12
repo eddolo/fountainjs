@@ -446,29 +446,44 @@ export class RetainedNodeStore {
     this.document.transact(() => record.set('deleted', true), this.origin);
   }
 
-  private value(record: Y.Map<unknown>): RetainedNodeValue {
-    const type = record.get('type');
-    if (typeof type !== 'string' || !type.length || !key(type) || retainedMapExceeds(record, 1_005)
-      || record.has('deleted') && typeof record.get('deleted') !== 'boolean') throw new Error('Invalid retained node metadata.');
+  private value(record: Y.Map<unknown>, names: Map<string, string>): RetainedNodeValue {
+    if (retainedMapExceeds(record, 1_005)) throw new Error('Invalid retained node metadata.');
+    let type: unknown, marks: unknown, layout: unknown, hasLayout = false;
     let attributeNames: string[] | undefined;
-    record.forEach((_, name) => {
-      if (name === 'type' || name === 'children' || name === 'deleted' || name === 'marks' || name === 'textLayout') return;
+    let firstAttribute: unknown;
+    record.forEach((value, name) => {
+      if (name === 'type') { type = value; return; }
+      if (name === 'children') return;
+      if (name === 'deleted') {
+        if (typeof value !== 'boolean') throw new Error('Invalid retained node metadata.');
+        return;
+      }
+      if (name === 'marks') { marks = value; return; }
+      if (name === 'textLayout') { layout = value; hasLayout = true; return; }
       if (!name.startsWith('attr:')) throw new Error('Unknown retained node metadata.');
+      if (!attributeNames) firstAttribute = value;
       (attributeNames ??= []).push(name);
     });
+    if (typeof type !== 'string' || !type.length || !key(type)) throw new Error('Invalid retained node metadata.');
     // Y.Map key iteration can reflect each peer's arrival order. Metadata
     // projection needs one portable order for equality/fingerprint consumers.
     let attrs: Attributes | undefined;
     if (attributeNames) {
       attrs = Object.create(null) as Attributes;
-      for (const name of attributeNames.sort()) attrs[retainedKeyName(name.slice(5))] = decode(record.get(name));
+      for (const name of attributeNames.sort()) {
+        let field = names.get(name);
+        if (field === undefined) {
+          field = retainedKeyName(name.slice(5));
+          if (names.size < 256) names.set(name, field);
+        }
+        attrs[field] = decode(attributeNames.length === 1 ? firstAttribute : record.get(name));
+      }
     }
-    const marks = record.get('marks');
     const decodedMarks = marks === undefined ? undefined : decode(marks);
     if (decodedMarks !== undefined && !Array.isArray(decodedMarks)) throw new Error('Invalid retained node marks.');
     return { type, ...(attrs ? { attrs } : {}),
       ...(decodedMarks === undefined ? {} : { marks: decodedMarks as unknown as readonly MarkJSON[] }),
-      ...(record.has('textLayout') ? { textLayout: this.layout(type, record.get('textLayout')) } : {}) };
+      ...(hasLayout ? { textLayout: this.layout(type, layout) } : {}) };
   }
 
   project(): { readonly root: RetainedNodeProjection; readonly issues: readonly RetainedNodeIssue[] } {
@@ -478,21 +493,26 @@ export class RetainedNodeStore {
     // traversing a potentially large visible tree twice.
     const alive: string[] = [];
     let deleted = false;
-    for (const [nodeId, record] of this.nodes) {
+    this.nodes.forEach((record, nodeId) => {
       if (!id(nodeId) || nodeId === ROOT) throw new Error('Invalid retained node identity.');
       if (!(record instanceof Y.Map)) throw new Error('Unknown retained node.');
       if (record.get('deleted') === true) deleted = true;
       else alive.push(nodeId);
-    }
+    });
+    const names = new Map<string, string>();
     let recovered: ReadonlyMap<string, Placement> | undefined;
     const placementFor = (nodeId: string) => recovered?.get(nodeId) ?? this.storedPlacement(nodeId);
     const visited = new Set<string>();
     const visit = (nodeId: string, depth = 0): RetainedNodeProjection => {
       if (depth > 100 || visited.has(nodeId)) throw new Error('Invalid retained node depth or duplicate ownership.');
       visited.add(nodeId);
-      const children: string[] = [], seen = new Set<string>();
-      const record = this.readRecord(nodeId), array = nodeId === ROOT ? this.rootChildren : record.get('children');
+      // Child references and lifted IDs have already passed identity validation.
+      const record = nodeId === ROOT ? this.root : this.nodes.get(nodeId);
+      if (!(record instanceof Y.Map)) throw new Error('Unknown retained node.');
+      const array = nodeId === ROOT ? this.rootChildren : record.get('children');
       if (!(array instanceof Y.Array)) throw new Error('Invalid retained children.');
+      const children: string[] = [];
+      const seen = array.length > 1 || nodeId === ROOT ? new Set<string>() : undefined;
       // Projection is a synchronous read. Pool bounds were checked at entry;
       // validate every reference/record without rescanning global map sizes.
       let displacedChild = false;
@@ -504,11 +524,11 @@ export class RetainedNodeStore {
         // is missing. On the clean path visit reads and validates each child below.
         if (placement?.parent !== nodeId || placement.token !== reference.token
           || (recovered && this.readRecord(child).get('deleted') === true) || parent !== nodeId) continue;
-        if (seen.has(child)) issues.push({ kind: 'duplicate-reference', id: child });
-        else { children.push(child); seen.add(child); }
+        if (seen?.has(child)) issues.push({ kind: 'duplicate-reference', id: child });
+        else { children.push(child); seen?.add(child); }
       }
-      if (nodeId === ROOT) for (const child of [...lifted].sort()) if (!seen.has(child)) children.push(child);
-      const projection = { id: nodeId, ...this.value(record), content: children.map(child => visit(child, depth + 1)) };
+      if (nodeId === ROOT) for (const child of [...lifted].sort()) if (!seen!.has(child)) children.push(child);
+      const projection = { id: nodeId, ...this.value(record, names), content: children.map(child => visit(child, depth + 1)) };
       return displacedChild ? { ...projection, displacedChild: true } : projection;
     };
     // A rooted tree with a verified placement for every distinct live

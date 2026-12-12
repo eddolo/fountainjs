@@ -308,6 +308,31 @@ it('detects disconnected records even when every visible placement is valid duri
   } finally { doc.destroy(); }
 });
 
+it('shares decoded attribute names without sharing values or bypassing metadata checks', () => {
+  const doc = new Y.Doc();
+  const store = new RetainedNodeStore(doc, 'tree', factory('test'));
+  try {
+    store.seed([
+      { ...seedNode('one'), attrs: { align: 'left' } },
+      { ...seedNode('two'), attrs: { align: 'right' } },
+      { ...seedNode('many'), attrs: Object.fromEntries(Array.from({ length: 300 }, (_, i) => ['field' + (300 - i), i])) },
+    ]);
+    const first = store.project().root.content;
+    expect(first.map(node => node.attrs?.align)).toEqual(['left', 'right', undefined]);
+    expect(Object.keys(first[2].attrs!)).toEqual(Object.keys(first[2].attrs!).sort());
+    expect(first[2].attrs).toMatchObject({ field1: 299, field300: 0 });
+    store.setAttribute('one', 'align', 'center');
+    expect(store.project().root.content[0].attrs?.align).toBe('center');
+    expect(first[0].attrs?.align).toBe('left');
+    const record = doc.getMap<Y.Map<unknown>>('tree:nodes').get('two')!;
+    record.set('deleted', 0);
+    expect(() => store.project()).toThrow('Invalid retained node metadata');
+    record.delete('deleted');
+    record.set('attr:invalid', 'false');
+    expect(() => store.project()).toThrow('Invalid retained attribute encoding');
+  } finally { doc.destroy(); }
+});
+
 it('validates metadata on a complete tree and rejects an extra reserved record', () => {
   const doc = new Y.Doc();
   const store = new RetainedNodeStore(doc, 'tree', factory('test'));

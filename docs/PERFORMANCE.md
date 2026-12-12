@@ -1,5 +1,20 @@
 # Performance and memory contract
 
+## Retained room opening diagnostic — 2026-12-12
+
+In local Chromium, projecting the same loaded 5,000-paragraph retained tree
+fell from 17.0 ms to 11.35 ms median against `007b4ae6`. The comparison
+alternated the two implementations for 30 measured pairs after four warm-up
+pairs and checked that both produced identical serialized projections.
+Each projection reuses decoded attribute names only during that read.
+
+Fresh-page opening remains an open performance gap. In ten alternating pairs
+after two warm-ups, median Yjs update application measured 147.2 / 154.1 ms
+and editor model creation measured 83.9 / 81.9 ms. Combined medians were
+230.4 / 234.6 ms before and after. Each sample checked all paragraph texts,
+connection status and an edit in the last paragraph. These measurements
+exclude DOM mounting and provide no evidence of faster overall opening.
+
 ## Native typing in fully mounted documents — 2026-11-18
 
 At 5,000 paragraphs the released build took 20.2–22.4 ms (median) from native keydown to a next-frame task. The path-reuse repair took 15.7–17.8 ms and Tiptap 2.27.3 took 10.9–11.8 ms on the same machine. The samples use local starter kits and exclude collaboration. [Matched inputs, raw results and reproduction](../artifacts/native-typing-comparison-20261118/README.md).
