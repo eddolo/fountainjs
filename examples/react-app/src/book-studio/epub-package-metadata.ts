@@ -207,3 +207,97 @@ export function changePackageCover(source: string, archive: Record<string, Uint8
   return patches.sort((a, b) => b.from - a.from).reduce((xml, patch) =>
     xml.slice(0, patch.from) + patch.text + xml.slice(patch.to), source);
 }
+
+interface ChapterTitleChange { before: string; after: string }
+
+/** Replace only plain title/label text. Keep the original XML, including
+ * namespace prefixes, link destinations, nested navigation and whitespace. */
+export function renameEPUBChapters(
+  archive: Record<string, Uint8Array>, packagePath: string, titles: ReadonlyMap<string, ChapterTitleChange>,
+) {
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+  const encoder = new TextEncoder();
+  const files = new Set(titles.keys());
+  const { items } = metadataSpans(decoder.decode(archive[packagePath]), true);
+  for (const { tag } of items) {
+    const attrs = tag.attributes;
+    if (attrs['media-type']?.value !== 'application/x-dtbncx+xml' &&
+      !attrs.properties?.value.split(/\s+/u).includes('nav')) continue;
+    const path = epubPreviewAddress(packagePath, attrs.href?.value ?? '')?.path;
+    if (path && Object.hasOwn(archive, path)) files.add(path);
+  }
+  const xhtml = 'http://www.w3.org/1999/xhtml';
+  const ncx = 'http://www.daisy.org/z3986/2005/ncx/';
+  const openings = new Map<string, Set<string>>();
+  const writeFiles: (() => void)[] = [];
+  for (const path of files) {
+    const source = decoder.decode(archive[path]);
+    const parser = new SaxesParser({ xmlns: true });
+    const patches: { from: number; to: number; text: string }[] = [];
+    type Frame = { tag: SaxesTagNS; from: number; text: string; toc: boolean; href?: string; label?: Frame; to?: number };
+    const stack: Frame[] = [];
+    const replace = (label: Frame, change?: ChapterTitleChange) => {
+      if (!change || label.to === undefined || label.text.trim().replace(/\s+/gu, ' ') !== change.before) return;
+      const raw = source.slice(label.from, label.to);
+      if (raw.includes('<')) throw Error('Use Export EPUB to rename a chapter with a formatted contents label.');
+      patches.push({ from: label.from + raw.length - raw.trimStart().length, to: label.to - raw.length + raw.trimEnd().length,
+        text: change.after.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;') });
+    };
+    const links: { label: Frame; path: string; id: string }[] = [];
+    const link = (label: Frame, href?: string) => {
+      const destination = href && epubPreviewAddress(path, href);
+      if (!destination || !titles.has(destination.path)) return;
+      let id: string;
+      try { id = decodeURIComponent(destination.hash.slice(1)); }
+      catch { return; }
+      links.push({ label, path: destination.path, id });
+    };
+    const ids = new Set<string>();
+    openings.set(path, ids);
+    let opening = false;
+    parser.on('opentag', tag => {
+      const parent = stack.at(-1);
+      if (tag.uri === xhtml && tag.local === 'body') opening = true;
+      if (opening && tag.attributes.id) ids.add(tag.attributes.id.value);
+      const toc = tag.uri === xhtml && tag.local === 'nav'
+        ? Object.values(tag.attributes).some(attr => attr.uri === 'http://www.idpf.org/2007/ops'
+          && attr.local === 'type' && attr.value.split(/\s+/u).includes('toc'))
+        : parent?.toc ?? false;
+      if (tag.uri === ncx && tag.local === 'content' && parent?.tag.local === 'navPoint') {
+        parent.href = tag.attributes.src?.value;
+      }
+      stack.push({ tag, from: parser.position, text: '', toc });
+    });
+    parser.on('text', text => {
+      if (text.trim()) opening = false;
+      const frame = stack.at(-1);
+      if (frame && ['title', 'a', 'text'].includes(frame.tag.local)) frame.text += text;
+    });
+    parser.on('closetag', tag => {
+      const frame = stack.pop()!;
+      opening = false;
+      if (tag.isSelfClosing) return;
+      frame.to = source.lastIndexOf('</', parser.position - 1);
+      const parent = stack.at(-1);
+      if (tag.uri === xhtml && tag.local === 'title' && parent?.tag.local === 'head') replace(frame, titles.get(path));
+      if (tag.uri === xhtml && tag.local === 'a' && frame.toc) link(frame, tag.attributes.href?.value);
+      if (tag.uri !== ncx) return;
+      const point = stack.at(-2);
+      if (tag.local === 'text' && parent?.tag.local === 'navLabel' && point?.tag.local === 'navPoint') point.label = frame;
+      if (tag.local === 'navPoint' && frame.label) link(frame.label, frame.href);
+    });
+    parser.write(source).close();
+    // Navigation can precede its destination in the spine. Wait until all
+    // chapter openings are known so a matching subsection keeps its label.
+    if (patches.length || links.length) writeFiles.push(() => {
+      for (const entry of links) {
+        if (!entry.id || openings.get(entry.path)?.has(entry.id)) replace(entry.label, titles.get(entry.path));
+      }
+      if (!patches.length) return;
+      const result = patches.sort((a, b) => b.from - a.from).reduce((xml, patch) =>
+        xml.slice(0, patch.from) + patch.text + xml.slice(patch.to), source);
+      archive[path] = encoder.encode(result);
+    });
+  }
+  for (const write of writeFiles) write();
+}

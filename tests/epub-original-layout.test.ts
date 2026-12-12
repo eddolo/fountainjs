@@ -3,8 +3,9 @@ import { expect, it } from 'vitest';
 import { strFromU8, strToU8, zipSync, unzipSync } from 'fflate';
 import { readEPUB } from '../examples/react-app/src/book-studio/import-manuscript';
 import { exportOriginalLayoutEPUB } from '../examples/react-app/src/book-studio/original-layout-epub';
+import { bookContents } from '../examples/react-app/src/book-studio/book-contents';
 import { newBook } from '../examples/react-app/src/book-studio/project';
-import { firstChapter, secondChapter, makeEPUB, makeLegacyEPUB, imagePath, nativeNotes, crossChapterNotes } from './fixtures/epub-fixture';
+import { firstChapter, secondChapter, makeEPUB, makeLegacyEPUB, imagePath, nativeNotes, crossChapterNotes, legacyNCXSource, legacyContentsPath } from './fixtures/epub-fixture';
 
 const line = 'Check the reading.';
 const edited = 'Check the latest reading.';
@@ -1050,4 +1051,56 @@ it('keeps identical repeated runs ambiguous when their full paragraphs also tie'
   const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text === 'Echo')!;
   paragraph.content![2].text = 'New';
   await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('could not be matched uniquely');
+});
+
+it('renames the original chapter and linked contents label while preserving a custom label and its destination', async () => {
+  const source = makeEPUB();
+  const book = await project(source);
+  book.sections[0].title = 'Water & weather';
+  book.sections[1].title = 'Measurement notes';
+  expect(bookContents(book)?.entries.map(entry => entry.label)).toEqual(['Water & weather', 'Sampling method']);
+  const before = unzipSync(source);
+  const bytes = await exportOriginalLayoutEPUB(book);
+  const after = unzipSync(bytes);
+  expect(strFromU8(after[firstChapter])).toBe(strFromU8(before[firstChapter])
+    .replace('<title>Observations</title>', '<title>Water &amp; weather</title>'));
+  expect(strFromU8(after[secondChapter])).toBe(strFromU8(before[secondChapter])
+    .replace('<title>Method</title>', '<title>Measurement notes</title>'));
+  expect(strFromU8(after['OEBPS/nav.xhtml'])).toBe(strFromU8(before['OEBPS/nav.xhtml'])
+    .replace('>Observations</a>', '>Water &amp; weather</a>'));
+  const reopened = await project(bytes);
+  expect(reopened.sections.map(section => section.title)).toEqual(['Water & weather', 'Measurement notes']);
+  expect(reopened.contents?.entries.map(entry => entry.target)).toEqual(book.contents?.entries.map(entry => entry.target));
+});
+
+it('keeps a renamed opening heading, its XHTML title and a linked nested contents label together', async () => {
+  const { mimetype, ...files } = unzipSync(makeEPUB({ contents: '<nav epub:type="toc"><ol><li><span>Part one</span><ol><li><a href="Text/observations.xhtml#first">Observations</a></li></ol></li></ol></nav>' }));
+  files[firstChapter] = strToU8(strFromU8(files[firstChapter]).replace('<h1>Creek discharge observations', '<h1 id="first">Observations'));
+  const book = await project(zipSync({ mimetype: [mimetype, { level: 0 }], ...files }));
+  expect(book.sections[0].titleFromHeading).toBe(true);
+  book.sections[0].title = 'Fieldwork';
+  book.sections[0].body.content![0].content!.find(node => node.type === 'text')!.text = 'Fieldwork';
+  const after = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(after[firstChapter])).toContain('<h1 id="first">Fieldwork</h1>');
+  expect(strFromU8(after['OEBPS/nav.xhtml'])).toContain('href="Text/observations.xhtml#first">Fieldwork</a>');
+});
+
+it('keeps identically named subsections and other navigation outside the chapter rename', async () => {
+  const contents = '<nav epub:type="toc"><ol><li><a href="Text/observations.xhtml">Observations</a>' +
+    '<ol><li><a href="Text/observations.xhtml#later">Observations</a></li></ol></li></ol></nav>' +
+    '<nav epub:type="landmarks"><ol><li><a href="Text/observations.xhtml">Observations</a></li></ol></nav>';
+  const source = makeEPUB({ contents, extraMarkup: '<h2 id="later">Other observations</h2>' });
+  const book = await project(source);
+  book.sections[0].title = 'Revised';
+  const output = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(output['OEBPS/nav.xhtml'])).toBe(strFromU8(unzipSync(source)['OEBPS/nav.xhtml'])
+    .replace('>Observations</a>', '>Revised</a>'));
+});
+
+it('renames a linked NCX chapter while keeping its child label and play order', async () => {
+  const ncx = legacyNCXSource.replace('Field observations', 'Observations');
+  const book = await project(makeLegacyEPUB({ ncx }));
+  book.sections[0].title = 'Stage <2>';
+  const output = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(output[legacyContentsPath])).toBe(ncx.replace('Observations', 'Stage &lt;2&gt;'));
 });

@@ -130,6 +130,7 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
     const titlePage = front?.retained && i === 0;
     const item = section(titlePage || i < mainText ? 'front' : 'chapter', label);
     readingFiles.set(item.id, result.chapters[i]);
+    if (book.contents && label.length <= 512) item.importedTitle = label;
     if (titlePage) item.titlePage = true;
     if (front?.retained && i >= start && i < mainText && heading?.type.name !== 'heading') item.omitTitle = true;
     item.body = { type: 'doc', content: body.map(block => block.toJSON()) };

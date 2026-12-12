@@ -24,6 +24,8 @@ export interface BookSection {
   direction?: 'ltr' | 'rtl' | 'auto';
   /** The original editable heading supplies both the title and its formatting. */
   titleFromHeading?: boolean;
+  /** Source title used to distinguish linked chapter labels from custom navigation. */
+  importedTitle?: string;
   /** A source title page that precedes the book's contents. */
   titlePage?: true;
   /** This section has an outline label and no extra heading in reader output. */
@@ -277,6 +279,7 @@ export function readBook(input: unknown): Book {
       typeof item.title !== 'string' ||
       (item.language !== undefined && !isSectionLanguage(item.language)) ||
       (item.direction !== undefined && !isSectionDirection(item.direction)) ||
+      (item.importedTitle !== undefined && (typeof item.importedTitle !== 'string' || item.importedTitle.length > 512)) ||
       (item.titleFromHeading !== undefined && typeof item.titleFromHeading !== 'boolean') ||
       (item.titlePage !== undefined && (item.titlePage !== true || item.kind !== 'front')) ||
       (item.omitTitle !== undefined && item.omitTitle !== true) ||

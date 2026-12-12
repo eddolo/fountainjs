@@ -8,8 +8,31 @@ export interface BookContentsEntry extends EPUBContentsEntry {
   readonly children: readonly BookContentsEntry[];
 }
 
+/** Only chapter-opening bookmarks whose labels followed the imported title
+ * track renames. Publishers often shorten labels or add separate subheadings. */
+export function linkedContents(book: Book) {
+  if (!book.contents) return;
+  const renames = new Map<string, { before: string; after: string }>();
+  for (const section of book.sections) {
+    const before = section.importedTitle, after = section.title.trim();
+    if (!before || !after || before === after || after.length > 512) continue;
+    for (const child of section.body.content?.[0]?.content ?? []) {
+      if (child.type !== 'html_anchor') break;
+      if (typeof child.attrs?.id === 'string') renames.set(child.attrs.id, { before, after });
+    }
+  }
+  if (!renames.size) return book.contents;
+  const update = (entry: EPUBContentsEntry): EPUBContentsEntry => {
+    const rename = entry.target && renames.get(entry.target);
+    const label = rename && entry.label === rename.before ? rename.after : entry.label;
+    return { ...entry, label, children: entry.children.map(update) };
+  };
+  return { ...book.contents, entries: book.contents.entries.map(update) };
+}
+
 export function bookContents(book: Book) {
   if (!book.contents) return;
+  const contents = linkedContents(book)!;
   const sections = inReadingOrder(book);
   const bookmarks = new Map<string, number>();
   const visit = (node: NodeJSON, index: number) => {
@@ -28,7 +51,7 @@ export function bookContents(book: Book) {
     covered.add(section);
     return [{ label: entry.label, target: entry.target, children }];
   });
-  const { entries, hierarchyChanged } = orderContentsByChapter(resolve(book.contents.entries),
+  const { entries, hierarchyChanged } = orderContentsByChapter(resolve(contents.entries),
     entry => entry.target === undefined ? undefined : bookmarks.get(entry.target));
   if (!entries.length) return;
   const lastSection = (entry: BookContentsEntry): number =>

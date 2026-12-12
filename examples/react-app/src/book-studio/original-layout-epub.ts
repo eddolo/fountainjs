@@ -4,6 +4,7 @@ import { parse, type DefaultTreeAdapterTypes as HTML } from 'parse5';
 import { HTMLExporter, isImageSize, isParagraphLayout, isSafeURL, type MarkJSON, type NodeJSON, type ParagraphLayout } from 'fountainjs-editor';
 import type { EPUBBookDetail } from './epub-package-metadata';
 import { epubPreviewAddress } from './epub-preview-document';
+import { linkedContents } from './book-contents';
 import { readEPUB } from './import-manuscript';
 import { PublicationFieldError, inReadingOrder, isBookCover, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
 
@@ -103,7 +104,7 @@ function snapshot(book: Book, sourceLinks?: readonly ExternalLink[]) {
     importReports: _importReports, coverImage, title, author, description, language, ...settings } = book;
   return {
     settings, coverImage, details: { title, creator: author, description, language },
-    sections: inReadingOrder(book).map(({ id: _sectionId, body, ...props }) => ({ ...props, body: canonical(body, sourceLinks) })),
+    sections: inReadingOrder(book).map(({ id: _sectionId, importedTitle: _importedTitle, body, ...props }) => ({ ...props, body: canonical(body, sourceLinks) })),
   };
 }
 
@@ -1780,13 +1781,23 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   const byPath = new Map<string, typeof all>();
   const illustrations = new Map<string, IllustrationPlan>();
   const resources = new Map<string, string>();
+  const titles = new Map<string, { before: string; after: string }>();
   const sectionChanges = new Map<string, SectionSettings>();
   const desired = new Map<string, SectionSettings>();
   if (!same(source.state.settings, current.settings) || source.state.sections.length !== current.sections.length
     || !source.state.sections.every(({ body, language, direction, ...section }, index) => {
       const { body: updated, language: nextLanguage, direction: nextDirection, ...props } = current.sections[index];
-      if (!same(section, props)) return false;
+      if (!same(section, { ...props, title: section.title })) return false;
       const path = source.sectionPaths[index];
+      if (section.title !== props.title) {
+        if (!path || source.sectionPaths.indexOf(path) !== source.sectionPaths.lastIndexOf(path)) {
+          throw Error('These sections share one reading file. Use Export EPUB to rename them separately.');
+        }
+        if (!props.title.trim() || props.title.length > 512 || props.title.trim() !== props.title || /\s{2}|[\r\n\t]/u.test(props.title)) {
+          throw Error('Use a chapter title up to 512 characters with single spaces for original-layout export.');
+        }
+        titles.set(path, { before: section.title, after: props.title });
+      }
       const shared = desired.get(path);
       if (shared && (shared.language !== nextLanguage || shared.direction !== nextDirection)) {
         throw Error('These sections share one XHTML file. Use matching language and direction settings or choose Export EPUB.');
@@ -1867,10 +1878,16 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     if (!modern && settings.direction === 'auto') throw Error('Choose a fixed direction for EPUB 2 or use Export EPUB.');
     archive[path] = strToU8(applySectionSettings(decoder.decode(archive[path]), settings, modern));
   }
+  if (titles.size) {
+    const { renameEPUBChapters } = await import('./epub-package-metadata');
+    renameEPUBChapters(archive, packagePath, titles);
+  }
   const { mimetype, ...entries } = archive;
   const rebuilt = Uint8Array.from(zipSync({ mimetype: [mimetype, { level: 0 }], ...entries }, { level: 6 }));
+  const expected = titles.size && book.contents ? snapshot({ ...book, contents: linkedContents(book) }, sourceLinks)
+    : sourceLinks.length ? snapshot(book, sourceLinks) : current;
   if (rebuilt.length > maxEPUBBytes ||
-    !same((await read(rebuilt, sourceLinks)).state, sourceLinks.length ? snapshot(book, sourceLinks) : current)) {
+    !same((await read(rebuilt, sourceLinks)).state, expected)) {
     throw Error('The edited EPUB did not reproduce the current manuscript when reopened.');
   }
   return { bytes: rebuilt, chapters: readingOrder, packagePath };

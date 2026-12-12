@@ -974,6 +974,43 @@ test('retains chapter language and reading direction through editing and EPUB ex
   await expect(manuscript).toContainText('Recorded.');
 });
 
+test('renames an imported chapter in both previews and reopens its original-layout navigation', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'rename.epub', makeEPUB());
+  const title = page.getByLabel('Section title', { exact: true });
+  await expect(title).toHaveValue('Observations');
+  await title.fill('Water & weather');
+  await page.getByText('Imported contents', { exact: true }).click();
+  const contents = page.locator('.imported-contents');
+  await expect(contents.getByRole('button')).toHaveText(['Water & weather', 'Sampling method']);
+  await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+  const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  await expect(preview.getByRole('navigation', { name: 'Contents' }).getByRole('link'))
+    .toHaveText(['Water & weather', 'Sampling method']);
+  await page.getByRole('button', { name: 'EPUB preview', exact: true }).click();
+  const menu = page.getByRole('combobox', { name: 'Contents', exact: true });
+  await expect(menu.locator('option')).toHaveText(['Start of reading file', 'Water & weather', 'Sampling method']);
+  await menu.selectOption({ label: 'Sampling method' });
+  const frame = page.frameLocator('iframe[title="Original-layout EPUB preview"]');
+  await expect(frame.getByRole('heading', { name: 'Sampling method' })).toBeVisible();
+  await menu.selectOption({ label: 'Water & weather' });
+  await expect(frame.getByRole('heading', { name: 'Creek discharge observations' })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('renamed.png') });
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download this EPUB' }).click();
+  const file = info.outputPath('renamed.epub');
+  await (await download).saveAs(file);
+  await page.getByRole('combobox', { name: 'Edition', exact: true }).selectOption('imported');
+  await expect(menu.locator('option')).toHaveText(['Start of reading file', 'Observations', 'Sampling method']);
+  await page.getByLabel('Open book project file').setInputFiles(file);
+  await expect(title).toHaveValue('Water & weather');
+  await page.getByText('Imported contents', { exact: true }).click();
+  await contents.getByRole('button', { name: 'Sampling method' }).click();
+  await expect(title).toHaveValue('Method');
+  await contents.getByRole('button', { name: 'Water & weather' }).click();
+  await expect(title).toHaveValue('Water & weather');
+});
+
 test('keeps legacy EPUB contents links after editing and reordering chapters', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'legacy-field-report.epub', makeLegacyEPUB());
