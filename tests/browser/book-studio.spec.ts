@@ -2537,6 +2537,48 @@ test('imports publisher spacing and indents as editable values matching the sour
   await dialog.screenshot({ path: info.outputPath('publisher-margins.png') });
 });
 
+test('carries a backward print selection across marks to the right repeated phrase in Write', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('book-studio.html');
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'log', title: 'Coastal log', author: 'Field team',
+    language: 'en', description: '', printSize: 'a5',
+    sections: [{ id: 'shore', kind: 'chapter', title: 'Shore', omitTitle: true, body: { type: 'doc', content: [
+      { type: 'paragraph', content: [
+        { type: 'text', text: 'Morning high tide. ' },
+        { type: 'text', text: 'Evening high ', marks: [{ type: 'strong' }] },
+        { type: 'text', text: 'tide again.', marks: [{ type: 'em' }] },
+      ] },
+      { type: 'paragraph', content: [{ type: 'text', text: 'Next observation.' }] },
+    ] } }],
+  };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'log.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const sheet = frame.locator('[data-fountain-page="3"]');
+  const edit = page.getByRole('button', { name: 'Edit selection', exact: true });
+  await expect(edit).toBeEnabled();
+  await sheet.evaluate(root => root.ownerDocument.getSelection()!.setBaseAndExtent(
+    root.querySelector('strong')!.firstChild!, 8, root.querySelector('p:last-child span')!.firstChild!, 4));
+  await edit.click();
+  await expect(page.getByText(/Select text within one paragraph/)).toBeVisible();
+  await sheet.evaluate(root => root.ownerDocument.getSelection()!.setBaseAndExtent(
+    root.querySelector('em')!.firstChild!, 4, root.querySelector('strong')!.firstChild!, 8));
+  await edit.click();
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(writer).toBeFocused();
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('high tide');
+  await writer.screenshot({ path: info.outputPath('selected-phrase.png') });
+  await page.keyboard.insertText('low tide');
+  await expect(writer.locator('p').first()).toHaveText('Morning high tide. Evening low tide again.');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(writer.locator('strong')).toHaveText('Evening high ');
+  await expect(writer.locator('em')).toHaveText('tide again.');
+});
+
 test('returns from selected quote, list and table text without editing a neighbour', async ({ page }, info) => {
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto('book-studio.html');

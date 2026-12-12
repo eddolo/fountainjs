@@ -414,8 +414,8 @@ button:disabled,
 }
 .paperback-check p { margin: 0 0 4px; }
 .paperback-check ul { margin: 0 0 4px; padding-inline-start: 20px; }
-.print-navigation { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.print-navigation p { margin: 0; }
+.print-navigation { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.print-navigation p { margin: 0; flex: 1 1 8rem; }
 .print-navigation button { flex-shrink: 0; }
 .print-layout-controls {
   display: flex;

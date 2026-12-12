@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Editor, EditorState, EditorView, type NodeJSON, type ParagraphLayout } from 'fountainjs-editor';
+import { Editor, EditorState, EditorView, Selection, type NodeJSON, type ParagraphLayout } from 'fountainjs-editor';
 import { createPageGeometry } from 'fountainjs-editor/pages';
 import { layoutDOMPages } from 'fountainjs-editor/pages/dom';
 import { renderDOMPagePreview } from 'fountainjs-editor/pages/preview';
@@ -196,8 +196,40 @@ function pageGeometryWithRunningText(rendered: HTMLElement, setup: ReturnType<ty
   });
 }
 
+// The print renderer inserts empty chapter anchors before the first text run.
+// Map by UTF-16 offsets in the original paragraph, never by searching for the
+// selected phrase (which may occur several times in one sentence).
+function manuscriptSelection(book: Book, block: HTMLElement, range: Range) {
+  if (!block.contains(range.endContainer)) return;
+  const path = block.dataset.editBlock!.split('.').map(Number).slice(0, -1);
+  let node: NodeJSON | undefined = book.sections.find(section => section.id === block.dataset.editSection)?.body;
+  for (const index of path) node = node?.content?.[index];
+  const children = node?.content;
+  if (!children) return;
+  const prefix = range.cloneRange();
+  prefix.selectNodeContents(block);
+  prefix.setEnd(range.startContainer, range.startOffset);
+  const from = prefix.toString().length;
+  const text = range.toString();
+  const to = from + text.length;
+  if (!text || block.textContent !== children.map(child => child.text ?? '').join('')) return;
+  let offset = 0;
+  let start: { path: number[]; offset: number } | undefined;
+  for (const [index, child] of children.entries()) {
+    if (child.type !== 'text') {
+      // Do not replace inline objects or bookmarks between the endpoints.
+      if (start) return;
+      continue;
+    }
+    const end = offset + (child.text?.length ?? 0);
+    if (!start && from < end) start = { path: [...path, index], offset: from - offset };
+    if (start && to <= end) return Selection.range(start.path, start.offset, [...path, index], to - offset);
+    offset = end;
+  }
+}
+
 export function BookPageLayout({ book, editText, activeSection, changePaper, changeNumbering, changePrintScope, live = false }: {
-  editText: (section: string, path: number[]) => void;
+  editText: (section: string, selection: Selection) => void;
   book: Book; activeSection: string; changePaper: (size?: BookPrintSize, custom?: CustomBookPaper) => void;
   changeNumbering: (numbering?: BookPageNumbering) => void;
   changePrintScope: (scope: Book['printScope']) => void; live?: boolean;
@@ -224,12 +256,6 @@ export function BookPageLayout({ book, editText, activeSection, changePaper, cha
   const canRetry = shown?.book === book && shown.missingImages > 0;
   const [visibleText, setVisibleText] = useState<HTMLElement>();
   const [editNotice, setEditNotice] = useState('');
-  const openText = (block: HTMLElement) => {
-    if (current?.owner.getElementById('book-page-output')?.contains(block)) {
-      setEditNotice('');
-      editText(block.dataset.editSection!, block.dataset.editBlock!.split('.').map(Number));
-    }
-  };
   useEffect(() => {
     setEditNotice('');
     if (!current?.pages) return;
@@ -246,7 +272,7 @@ export function BookPageLayout({ book, editText, activeSection, changePaper, cha
     output.querySelectorAll('[data-fountain-page] [data-edit-block]').forEach(block => observer.observe(block));
     return () => { observer.disconnect(); setVisibleText(undefined); };
   }, [current]);
-  const editParagraph = () => {
+  const editParagraph = (exact: boolean) => {
     const selection = current?.owner.getSelection();
     const start = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0).startContainer : null;
     const element = start?.nodeType === Node.ELEMENT_NODE ? start as Element : start?.parentElement;
@@ -256,7 +282,16 @@ export function BookPageLayout({ book, editText, activeSection, changePaper, cha
       return;
     }
     const block = selected ?? visibleText;
-    if (block) openText(block);
+    if (!block || !current?.owner.getElementById('book-page-output')?.contains(block)) return;
+    const target = exact
+      ? selection && start && manuscriptSelection(book, block, selection.getRangeAt(0))
+      : Selection.cursor(block.dataset.editBlock!.split('.').map(Number), 0);
+    if (!target) {
+      setEditNotice('Select text within one paragraph, without crossing a break or embedded object.');
+      return;
+    }
+    setEditNotice('');
+    editText(block.dataset.editSection!, target);
   };
   useEffect(() => {
     if (!live || book === settledBook) return;
@@ -447,7 +482,9 @@ export function BookPageLayout({ book, editText, activeSection, changePaper, cha
       ? [current.pages ? `${current.pages} ${current.pages === 1 ? 'page' : 'pages'} · ${bookPrintSetup(book).label}` : '', current.notice, editNotice].filter(Boolean).join('. ')
       : canRetry ? 'Retrying missing images…' : shown?.pages ? 'Updating pages…' : 'Laying out pages…'}</p>
       <button disabled={!current || !visibleText} title="Edit the selected paragraph or the first visible text on the page"
-        onMouseDown={event => event.preventDefault()} onClick={editParagraph}>Edit paragraph</button>
+        onMouseDown={event => event.preventDefault()} onClick={() => editParagraph(false)}>Edit paragraph</button>
+      <button disabled={!current || !visibleText} title="Open the highlighted text in Write"
+        onMouseDown={event => event.preventDefault()} onClick={() => editParagraph(true)}>Edit selection</button>
     </div>
     {book.printScope === 'interior' && <div className="preview-note paperback-check">
       <p>The separate cover sheet is excluded from the PDF and Word export.</p>

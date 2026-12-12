@@ -15,7 +15,9 @@ In **Write**, choose **Show pages** to keep that print preview open while editin
 
 If a linked illustration fails to load, the page preview shows its alternative text and reports how many images are missing. Choose **Retry missing images** once the source is reachable. Printing becomes available again after the preview has rebuilt the pages.
 
-In **Page layout** or **Show pages**, select a word in a manuscript paragraph or heading and choose **Edit paragraph** to open it in **Write**. With no selection, this opens the first visible editable paragraph or heading. You can also select paragraphs inside quotes, list items and table cells. Selecting a generated heading, contents entry or running text leaves the preview open so you can choose a manuscript paragraph instead. Wait for the preview to refresh after typing.
+In **Page layout** or **Show pages**, highlight a phrase and choose **Edit selection** to keep it selected in **Write**. You can replace the phrase or apply formatting directly. Keep the selection within one paragraph or heading on one sheet. Bold and italic changes can fall inside the selection. If the range crosses a break, bookmark or embedded object, Studio leaves the preview open.
+
+Choose **Edit paragraph** to move to the start of the selected paragraph or heading. With no selection, this opens the first visible editable paragraph or heading. You can also select paragraphs inside quotes, list items and table cells. Selecting a generated heading, contents entry or running text leaves the preview open so you can choose a manuscript paragraph instead. Wait for the preview to refresh after typing.
 
 Select a chapter in the table of contents inside **Page layout** to jump to that chapter's first page. The contents list shows destination page numbers in Page layout and **Print / Save PDF**. These count from the first sheet, including any cover, and update when the layout changes. EPUB and Word keep their own navigation links.
 

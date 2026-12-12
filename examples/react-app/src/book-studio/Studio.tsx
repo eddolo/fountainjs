@@ -52,7 +52,7 @@ type ManuscriptTab = { key: string; id: string; session?: SessionData; title: st
 type TabActivation = { trigger?: HTMLButtonElement; canActivate?: () => boolean };
 type RememberedWorkspace = { active: string; tabs: Pick<ManuscriptTab, 'id' | 'title'>[] };
 type SaveStatus = 'saving' | 'saved' | 'conflict' | 'failed';
-type WriterJump = BookHit | { section: string } & ({ target: ReviewTarget | { kind: 'paragraph'; path: number[] } } | { bookmark: string } | { footnote: string; referenceIndex?: number } | { boundary: number });
+type WriterJump = BookHit | { section: string } & ({ target: ReviewTarget | { kind: 'print'; selection: Selection } } | { bookmark: string } | { footnote: string; referenceIndex?: number } | { boundary: number });
 type NoteTrail = { id: string; from: string; to: string; index: number };
 const manuscriptExtensions = new Set(manuscriptFiles.split(','));
 const isManuscript = (name: string) => manuscriptExtensions.has('.' + name.split('.').pop()?.toLowerCase());
@@ -668,7 +668,9 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       }
       if ('target' in jump) {
         if (jump.target.kind === 'image') selectNode(editor, jump.target.path);
-        else selectText(editor, jump.target.path, 0);
+        else if (jump.target.kind === 'print') {
+          editor.dispatch(editor.state.createTransaction().setSelection(jump.target.selection).setMeta('addToHistory', false));
+        } else selectText(editor, jump.target.path, 0);
         view.focus();
         view.scrollSelectionIntoView();
         setJump(undefined);
@@ -808,9 +810,9 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     select(id);
     if (openWriter) setMode('write');
   };
-  const editPrintedText = (section: string, path: number[]) => {
+  const editPrintedText = (section: string, selection: Selection) => {
     go(section, true);
-    setJump({ section, target: { kind: 'paragraph', path } });
+    setJump({ section, target: { kind: 'print', selection } });
   };
   const openOtherFootnote = (id: string, referenceIndex: number) => {
     const destinations = current.current.sections.filter(section => section.id !== active.id && chapterFootnotes(section).definitions.has(id));
