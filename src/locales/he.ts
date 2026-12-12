@@ -148,6 +148,7 @@ const messages = {
   'History and search': 'היסטוריה וחיפוש',
   'Image URL': 'כתובת התמונה',
   'Image alignment': 'יישור התמונה',
+  'Edit the formatted caption directly beneath the image.': 'ערכו את הכיתוב המעוצב ישירות מתחת לתמונה.',
   'Image caption': 'כיתוב לתמונה',
   'Image height': 'גובה התמונה',
   'Image placement': 'מיקום התמונה',

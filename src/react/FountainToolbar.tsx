@@ -865,7 +865,9 @@ export function FountainToolbar({
         <label>{t('Image URL')} <input aria-label={t('Image URL')} required inputMode="url" placeholder={t('https://example.com/image.jpg')} value={url} onChange={(event) => setURL(event.target.value)} /></label>
         <label>{t('Alternative text')} <input aria-label={t('Alternative text')} placeholder={t('Describe the image')} value={alt} onChange={(event) => setAlt(event.target.value)} /></label>
         <label>{t('Title (optional)')} <input aria-label={t('Image title')} placeholder={t('Title (optional)')} value={imageTitle} onChange={(event) => setImageTitle(event.target.value)} /></label>
-        {!activeImage?.inline && imagePlacement === 'block' && <label>{t('Caption (optional)')} <textarea aria-label={t('Image caption')} placeholder={t('Caption (optional)')} value={caption} onChange={(event) => setCaption(event.target.value)} /></label>}
+        {!activeImage?.inline && imagePlacement === 'block' && (imageNode?.childCount
+          ? <p>{t('Edit the formatted caption directly beneath the image.')}</p>
+          : <label>{t('Caption (optional)')} <textarea aria-label={t('Image caption')} placeholder={t('Caption (optional)')} value={caption} onChange={(event) => setCaption(event.target.value)} /></label>)}
         <label>{t('Width')} <input aria-label={t('Image width')} required placeholder={t('100% or 640px')} value={imageWidth} onChange={(event) => setImageWidth(event.target.value)} /></label>
         <label>{t('Height')} <input aria-label={t('Image height')} required placeholder={t('auto')} value={imageHeight} onChange={(event) => setImageHeight(event.target.value)} /></label>
         {!activeImage?.inline && imagePlacement === 'block' && <select aria-label={t('Image alignment')} value={imageAlign} onChange={(event) => setImageAlign(event.target.value as 'left' | 'center' | 'right')}>

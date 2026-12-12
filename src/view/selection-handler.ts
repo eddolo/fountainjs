@@ -88,6 +88,10 @@ function readNativeSelection(dom: HTMLElement, native = dom.ownerDocument.getSel
   };
 }
 
+function insideEditor(dom: HTMLElement, selection: ReturnType<typeof readNativeSelection>) {
+  return !!selection && dom.contains(selection.anchorNode) && dom.contains(selection.focusNode);
+}
+
 export class SelectionHandler {
   private readonly owner: Document;
   private syncing = false;
@@ -262,8 +266,7 @@ export class SelectionHandler {
 
   read(allowGapMovement = false): AnySelection | null {
     const domSelection = readNativeSelection(this.dom);
-    if (!domSelection?.anchorNode || !domSelection.focusNode
-      || !this.dom.contains(domSelection.anchorNode) || !this.dom.contains(domSelection.focusNode)) return null;
+    if (!domSelection?.anchorNode || !domSelection.focusNode || !insideEditor(this.dom, domSelection)) return null;
     // selectNode(inlineAtom) uses two offsets on its paragraph parent. Those
     // endpoints are the existing semantic selection, not a new text caret.
     // Preserve only the exact native range; a subsequent click in text must
@@ -280,32 +283,23 @@ export class SelectionHandler {
     const retainStructuralAnchor = semantic instanceof RangeSelection && !allowNativeAnchor
       && resolveDocumentPoint(this.editor.state.doc, semantic.anchor).kind === 'boundary';
     if (retainStructuralAnchor && !semantic.isCollapsed && domSelection.isCollapsed) return null;
-    if (semantic instanceof AllSelection && domSelection.rangeCount === 1) {
-      const range = domSelection.getRangeAt(0);
+    const range = domSelection.rangeCount ? domSelection.getRangeAt(0) : null;
+    const singleRange = domSelection.rangeCount === 1 && range;
+    if (semantic instanceof AllSelection && singleRange) {
       if (range.startContainer === this.dom && range.startOffset === 0 && range.endContainer === this.dom
         && range.endOffset === this.dom.childNodes.length) return null;
     }
-    if (semantic instanceof CellSelection && domSelection.rangeCount === 1) {
-      const first = this.nodeElement(semantic.cellPaths[0]!), last = this.nodeElement(semantic.cellPaths.at(-1)!);
-      const range = domSelection.getRangeAt(0);
+    if (singleRange && (semantic instanceof CellSelection || semantic instanceof NodeSelection)) {
+      const first = semantic instanceof CellSelection ? this.nodeElement(semantic.cellPaths[0]!)
+        : this.nodeElement(semantic.nodePath) ?? this.textElement(semantic.nodePath);
+      const last = semantic instanceof CellSelection ? this.nodeElement(semantic.cellPaths.at(-1)!) : first;
       if (first?.parentNode && last?.parentNode && range.startContainer === first.parentNode && range.endContainer === last.parentNode
         && range.startOffset === Array.prototype.indexOf.call(first.parentNode.childNodes, first)
         && range.endOffset === Array.prototype.indexOf.call(last.parentNode.childNodes, last) + 1) return null;
     }
-    if (semantic instanceof NodeSelection && domSelection.rangeCount === 1) {
-      const selected = this.nodeElement(semantic.nodePath) ?? this.textElement(semantic.nodePath);
-      const parent = selected?.parentNode;
-      if (selected && parent) {
-        const index = Array.prototype.indexOf.call(parent.childNodes, selected) as number;
-        const range = domSelection.getRangeAt(0);
-        if (range.startContainer === parent && range.endContainer === parent
-          && range.startOffset === index && range.endOffset === index + 1) return null;
-      }
-    }
     const anchorPoint = this.readPoint(domSelection.anchorNode, domSelection.anchorOffset);
     const focusPoint = this.readPoint(domSelection.focusNode, domSelection.focusOffset);
     if (!anchorPoint || !focusPoint) {
-      const range = domSelection.rangeCount ? domSelection.getRangeAt(0) : null;
       const backward = range && !domSelection.isCollapsed && domSelection.anchorNode === range.endContainer && domSelection.anchorOffset === range.endOffset;
       const anchor = retainStructuralAnchor ? semantic.anchor
         : this.documentPosition(domSelection.anchorNode, domSelection.anchorOffset, backward ? -1 : 1, !domSelection.isCollapsed);
@@ -375,9 +369,7 @@ export class SelectionHandler {
     // selected. Rendering/mutation repair must not reclaim their keyboard focus.
     // Explicit view.focus() still applies the current logical editor selection.
     if (active && active !== owner.body && active !== owner.documentElement && !this.dom.contains(active)) return false;
-    const selection = readNativeSelection(this.dom);
-    return Boolean(selection?.anchorNode && selection.focusNode
-      && this.dom.contains(selection.anchorNode) && this.dom.contains(selection.focusNode));
+    return insideEditor(this.dom, readNativeSelection(this.dom));
   }
 
   requestDOMSync(): void {
@@ -605,9 +597,22 @@ export class SelectionHandler {
     this.requestModelSync();
     // Some hosts restore their old native range after the focus event. Apply
     // the command landing after that default action, before the next input.
+    const native = this.owner.getSelection();
+    const prior = native?.rangeCount ? native.getRangeAt(0) : null;
     queueMicrotask(() => {
-      if (this.pendingFocusSelection) this.sync(this.editor.state.selection,
-        activeInTree(this.dom) === this.dom && !this.pointerSelectionActive);
+      if (!this.pendingFocusSelection) return;
+      const active = activeInTree(this.dom) === this.dom && !this.pointerSelectionActive;
+      const selection = this.editor.state.selection;
+      // A host can place a fresh range inside the selected NodeView after
+      // focus(). Reapplying the whole node would turn typing into deletion.
+      if (active && selection instanceof NodeSelection && native?.rangeCount && !native.isCollapsed) {
+        const range = native.getRangeAt(0);
+        if (range !== prior && this.nodeElement(selection.nodePath)?.contains(range.commonAncestorContainer)) {
+          this.pendingFocusSelection = this.pendingModelSync = false;
+          if (this.capture(true)) return;
+        }
+      }
+      this.sync(selection, active);
     });
   };
 
@@ -626,9 +631,7 @@ export class SelectionHandler {
     // text/colour fields retain ownership of their selection and keyboard.
     if (!this.syncing && !event.isTrusted && (this.ownsDOMSelection()
       || activeElement?.matches('button') && !this.dom.contains(activeElement))) {
-      const native = readNativeSelection(this.dom);
-      if (native?.anchorNode && native.focusNode
-        && this.dom.contains(native.anchorNode) && this.dom.contains(native.focusNode)) {
+      if (insideEditor(this.dom, readNativeSelection(this.dom))) {
         this.pendingFocusSelection = false;
         this.pendingModelSync = false;
         this.capture(true);

@@ -1241,6 +1241,62 @@ test('corrects an imported heading used as a section title before Word export', 
   expect(reopened.document.textContent).toContain('Tidal zoneKeep this paragraph.');
 });
 
+test('proofreads plain and formatted figure captions and image titles in an original EPUB', async ({ page }, info) => {
+  const markup = '<figure><img src="../Images/discharge%20chart.png" alt="Winter readings" width="320" height="120"/>' +
+    '<figcaption id="winter"><em>Winter</em> measurements.</figcaption></figure>';
+  const source = makeEPUB({ extraMarkup: markup });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'captions.epub', source);
+  const sheet = page.locator('.sheet');
+  const edit = page.getByRole('button', { name: 'Edit selected image', exact: true });
+  const save = page.getByRole('button', { name: 'Save image', exact: true });
+  const panel = page.locator('.fountain-toolbar__popover.is-image');
+  await page.getByRole('img', { name: chartAlt }).click();
+  await edit.click();
+  const plain = panel.getByLabel('Image caption', { exact: true });
+  await expect(plain).toHaveValue('Creek discharge across five readings.');
+  await plain.fill('Readings at dawn & dusk.');
+  await panel.getByLabel('Image title').fill('River < 20 metres');
+  await save.click();
+  await page.getByRole('img', { name: 'Winter readings' }).click();
+  await edit.click();
+  await expect(plain).toHaveCount(0);
+  await expect(panel).toContainText('Edit the formatted caption directly beneath the image.');
+  await panel.getByLabel('Image title').fill('Seasonal chart');
+  await save.click();
+  const caption = sheet.locator('[data-fountain-image-caption-content]').filter({ hasText: 'Winter' });
+  await selectRun(caption, '', 'Winter', '');
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('Winter');
+  await page.keyboard.insertText('Spring');
+  await expect(sheet.locator('figcaption em')).toHaveText('Spring');
+  await expect(sheet.locator('figure')).toHaveCount(2);
+  await sheet.locator('figcaption em').click();
+  await page.keyboard.press('Home');
+  for (const _ of 'Spring') await page.keyboard.press('Shift+ArrowRight');
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('Spring');
+  await page.keyboard.insertText('Autumn');
+  await expect(sheet.locator('figcaption em')).toHaveText('Autumn');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const file = info.outputPath('captions-updated.epub');
+  await (await pending).saveAs(file);
+  const before = unzipSync(source), after = unzipSync(await readFile(file));
+  expect(strFromU8(after[firstChapter])).toBe(strFromU8(before[firstChapter])
+    .replace('height="120"/>', 'height="120" title="River &lt; 20 metres"/>')
+    .replace('Creek discharge across five readings.', 'Readings at dawn &amp; dusk.')
+    .replace('height="120"/>', 'height="120" title="Seasonal chart"/>')
+    .replace('<em>Winter</em>', '<em>Autumn</em>'));
+  await page.getByLabel('Open book project file').setInputFiles(file);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await expect(sheet.locator('figcaption em')).toHaveText('Autumn');
+  await expect(sheet.locator('figcaption textarea:visible')).toHaveValue('Readings at dawn & dusk.');
+  await expect(sheet.locator('[data-fountain-image-caption-content]').first()).toBeHidden();
+  await expect(sheet.locator('[data-fountain-image-caption-content]').last()).toBeVisible();
+  await sheet.screenshot({ path: info.outputPath('captions.png') });
+});
+
 test('updates one repeated illustration and its alt text in an original-layout EPUB', async ({ page }, info) => {
   const source = makeEPUB({ extraMarkup: '<p>Compare <img src="../Images/discharge%20chart.png" alt="Earlier readings" width="120" height="45"/> here.</p>' });
   await page.goto('book-studio.html');

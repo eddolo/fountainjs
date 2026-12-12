@@ -383,6 +383,28 @@ describe('semantic selection DOM bridge', () => {
     } finally { view.destroy(); editor.destroy(); mount.remove(); native.removeAllRanges(); }
   });
 
+  it('keeps a new native caption selection when focus returns from an image command', async () => {
+    const editor = createEditor({ schema: StarterKit.schema, content: { type: 'doc', content: [
+      { type: 'image_super', attrs: { src: 'https://example.org/plot.png' }, content: [{ type: 'text', text: 'Winter records' }] },
+    ] } });
+    const mount = document.createElement('div'), toolbar = document.createElement('button');
+    document.body.append(mount, toolbar);
+    const view = new EditorView(mount, editor), native = document.getSelection()!;
+    try {
+      view.focus();
+      toolbar.focus();
+      editor.dispatch(editor.createTransaction().setSelection(new NodeSelection(editor.state.doc, [0])));
+      await settleSelection();
+      await settleSelection();
+      view.dom.focus();
+      const target = view.dom.querySelector('[data-fountain-text-path="0.0"]')!.firstChild!;
+      native.setBaseAndExtent(target, 6, target, 0);
+      await settleSelection();
+      expect(native.toString()).toBe('Winter');
+      expect(editor.state.selection).toEqual(Selection.range([0, 0], 0, [0, 0], 6));
+    } finally { view.destroy(); editor.destroy(); mount.remove(); toolbar.remove(); native.removeAllRanges(); }
+  });
+
   it('restores the committed model caret when the editing host receives programmatic focus from a toolbar', async () => {
     const editor = createEditor({ schema: StarterKit.schema, content: { type: 'doc', content: [paragraph('Before'), paragraph('Target')] } });
     const mount = document.createElement('div'), toolbar = document.createElement('button');

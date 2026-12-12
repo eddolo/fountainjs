@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Preserve a fresh text range inside a selected NodeView when a host restores focus after a toolbar command. This protects the figure during a caption correction.
+- Guide authors to edit formatted captions beneath images in the React toolbar and add the corresponding Hebrew toolbar message.
+- Preserve image titles, plain figure captions, selected illustration replacements and separate library covers in Book Studio original-layout EPUB exports. Keep earlier image files in the archive.
+
 - Add optional `onUnresolvedLink(href, chapterIndex)` and `onOmittedImage(src, chapterIndex)` callbacks to EPUB export. Issues can include `chapterIndexes` in zero-based reading-file order. Callback values can contain private document data.
 - Jump from Book Studio export warnings to affected sections, unresolved EPUB links and omitted Word or EPUB images. Keep the image panel in sync after replacing a file.
 - Preserve figure placement and caption alignment across EPUB export and reimport. Keep inline image proportions for automatic dimensions in Word.

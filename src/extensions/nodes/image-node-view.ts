@@ -50,7 +50,6 @@ export class ImageNodeView implements NodeViewLike {
     this.contentDOM.className = 'fountain-image__caption-content';
     // The complete caption line is an editing target, including blank space
     // beside short or differently aligned text.
-    this.contentDOM.style.display = 'block';
     this.contentDOM.dataset.fountainImageCaptionContent = '';
     this.captionInput.className = 'fountain-image__caption-input';
     this.captionInput.rows = 1;
@@ -161,6 +160,7 @@ export class ImageNodeView implements NodeViewLike {
     if (document.activeElement !== this.captionInput) this.captionInput.value = value;
     this.captionText.textContent = value;
     this.contentDOM.hidden = !richCaption;
+    this.contentDOM.style.display = richCaption ? 'block' : 'none';
     this.captionInput.hidden = !this.editable || richCaption;
     this.captionText.hidden = this.editable || richCaption || !value;
     this.caption.hidden = richCaption ? false : !this.editable && !value;

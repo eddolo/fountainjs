@@ -887,19 +887,22 @@ function locateAdditions(
 
 // Map the normalized text seen by Fountain back to raw XML boundaries. An
 // entity is one source token even if its decoded character spans two units.
-function sourceText(raw: string) {
+function sourceText(raw: string, normalize = true) {
   let text = '';
   const offsets: (number | undefined)[] = [0];
   for (const match of raw.matchAll(/&(?:#\d+|#x[\da-fA-F]+|amp|lt|gt|quot|apos);|[\t\n\f\r ]+|[\s\S]/gu)) {
     const token = match[0];
-    const value = collapse(token.startsWith('&') ? decodeXML(token) : token);
+    const decoded = token.startsWith('&') ? decodeXML(token) : token;
+    const value = normalize ? collapse(decoded) : decoded;
     const end = match.index + token.length;
-    if (value === ' ' && text.endsWith(' ')) {
+    if (normalize && value === ' ' && text.endsWith(' ')) {
       offsets[offsets.length - 1] = end;
       continue;
     }
     text += value;
-    while (offsets.length < text.length) offsets.push(undefined);
+    for (let i = 1; i < value.length; i++) {
+      offsets.push(!normalize && token === value ? match.index + i : undefined);
+    }
     offsets.push(end);
   }
   return { text, offsets };
@@ -1325,6 +1328,8 @@ interface IllustrationEdit {
   original: string;
   image?: string;
   alt?: string;
+  title?: string;
+  caption?: { before: string; after: string };
 }
 
 interface IllustrationPlan {
@@ -1347,9 +1352,9 @@ function planIllustrations(before: NodeJSON, after: NodeJSON, plan: Illustration
     if (isImage(node)) {
       const position = plan.count++, next = images[index++];
       if (!next || node.type !== next.type || !node.attrs || !next.attrs) return node;
-      const { src, alt } = node.attrs;
-      const { src: image, alt: label } = next.attrs;
-      if (typeof src !== 'string' || (src === image && alt === label)) return node;
+      const { src, alt, title, caption } = node.attrs;
+      const { src: image, alt: label, title: tooltip, caption: description } = next.attrs;
+      if (typeof src !== 'string' || (src === image && alt === label && title === tooltip && caption === description)) return node;
       const edit: IllustrationEdit = { original: src };
       if (src !== image) {
         if (!isBookCover(image)) throw Error('Choose a JPEG or PNG up to 4 MiB for original-layout image replacement.');
@@ -1360,8 +1365,18 @@ function planIllustrations(before: NodeJSON, after: NodeJSON, plan: Illustration
         if (typeof label !== 'string' || /[\r\n\t]/u.test(label)) throw Error('Enter single-line alternative text for original-layout export.');
         edit.alt = label;
       }
+      if (title !== tooltip) {
+        if (typeof tooltip !== 'string' || /[\r\n\t]/u.test(tooltip)) throw Error('Enter a single-line image title for original-layout export.');
+        edit.title = tooltip;
+      }
+      if (caption !== description) {
+        if (node.content?.length || typeof caption !== 'string' || typeof description !== 'string') {
+          throw Error('Edit the formatted caption directly beneath the image.');
+        }
+        edit.caption = { before: caption, after: description };
+      }
       plan.edits.set(position, edit);
-      return { ...node, attrs: { ...node.attrs, src: image, alt: label } };
+      return { ...node, attrs: { ...node.attrs, src: image, alt: label, title: tooltip, ...(edit.caption && { caption: description }) } };
     }
     if (!node.content) return node;
     const content = node.content.map(visit);
@@ -1370,6 +1385,32 @@ function planIllustrations(before: NodeJSON, after: NodeJSON, plan: Illustration
   const result = visit(before);
   if (index !== images.length) throw Error('Use Export EPUB when adding or removing illustrations.');
   return result;
+}
+
+function captionPatch(
+  path: string, source: string, image: HTML.Element, { before, after }: NonNullable<IllustrationEdit['caption']>,
+): Patch {
+  const figure = image.parentNode;
+  const unsupported = () => Error('Use Export EPUB for a caption without a single editable XHTML figure.');
+  if (!figure || !('tagName' in figure) || figure.tagName !== 'figure' || !figure.sourceCodeLocation?.endTag) throw unsupported();
+  const captions = figure.childNodes.filter((child): child is HTML.Element => 'tagName' in child && child.tagName === 'figcaption');
+  if (!captions.length && !before) {
+    const end = figure.sourceCodeLocation.endTag.startOffset;
+    return { path, from: end, to: end, insert: '<figcaption>' + escapeText(after) + '</figcaption>' };
+  }
+  const caption = captions[0];
+  const tag = caption?.sourceCodeLocation;
+  if (captions.length !== 1 || !tag?.startTag || !tag.endTag || caption.childNodes.length > 1
+    || caption.childNodes.some(child => !('value' in child))) throw unsupported();
+  // Patch only the changed characters. The caption can be a link target and
+  // unchanged XML entities can carry spelling worth retaining.
+  const start = tag.startTag.endOffset;
+  const raw = sourceText(source.slice(start, tag.endTag.startOffset), false);
+  if (before !== raw.text) throw unsupported();
+  const { from, to, updatedTo } = textChange(before, after);
+  const left = raw.offsets[from], right = raw.offsets[to];
+  if (left === undefined || right === undefined) throw unsupported();
+  return { path, from: start + left, to: start + right, insert: escapeText(after.slice(from, updatedTo)) };
 }
 
 function illustrationPatches(
@@ -1387,12 +1428,12 @@ function illustrationPatches(
     if (!tag || !bytes || !edit.original.startsWith('data:image/')) throw mismatch();
     const original = atob(edit.original.slice(edit.original.indexOf(',') + 1));
     if (bytes.length !== original.length || !bytes.every((byte, i) => byte === original.charCodeAt(i))) throw mismatch();
-    const write = (name: 'src' | 'alt', value: string) => {
+    let extra = '';
+    const write = (name: 'src' | 'alt' | 'title', value: string) => {
       const attr = element.sourceCodeLocation?.attrs?.[name];
       if (!attr) {
-        if (name !== 'alt') throw mismatch();
-        const end = tag.endOffset - (source[tag.endOffset - 2] === '/' ? 2 : 1);
-        patches.push({ path, from: end, to: end, insert: ' alt="' + escapeAttribute(value) + '"' });
+        if (name === 'src') throw mismatch();
+        extra += ' ' + name + '="' + escapeAttribute(value) + '"';
         return;
       }
       const quote = source[attr.endOffset - 1];
@@ -1412,6 +1453,12 @@ function illustrationPatches(
       write('src', '../'.repeat(base.length - common) + target.slice(common).map(encodeURIComponent).join('/'));
     }
     if (edit.alt !== undefined) write('alt', edit.alt);
+    if (edit.title !== undefined) write('title', edit.title);
+    if (extra) {
+      const end = tag.endOffset - (source[tag.endOffset - 2] === '/' ? 2 : 1);
+      patches.push({ path, from: end, to: end, insert: extra });
+    }
+    if (edit.caption) patches.push(captionPatch(path, source, element, edit.caption));
   }
   return patches;
 }

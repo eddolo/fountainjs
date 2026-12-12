@@ -875,3 +875,45 @@ it('shares one replacement between a figure and an inline use while retaining th
   expect(files[packagePath].length).toBeGreaterThan(entries[packagePath].length);
   expect((await project(bytes)).coverImage).toBe(book.coverImage);
 });
+
+it('corrects one plain caption and adds a title while retaining the source caption identity and entities', async () => {
+  const { mimetype, ...files } = unzipSync(makeEPUB());
+  const before = strFromU8(files[firstChapter]).replace('<figcaption>Creek discharge across five readings.',
+    '<figcaption id="plot-label" class="small">Creek &#38; river across five readings.');
+  files[firstChapter] = strToU8(before);
+  const book = await project(zipSync({ mimetype: [mimetype, { level: 0 }], ...files }));
+  const image = book.sections[0].body.content!.find(node => node.type === 'image_super')!;
+  image.attrs = { ...image.attrs, caption: 'Creek & river across six readings.', title: 'Flow < 10 "units"' };
+  const result = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(result[firstChapter])).toBe(before
+    .replace('height="120"/>', 'height="120" title="Flow &lt; 10 &quot;units&quot;"/>')
+    .replace('river across five', 'river across six'));
+  for (const path of Object.keys(files)) if (path !== firstChapter) expect(result[path], path).toEqual(files[path]);
+});
+
+it('adds a first figure caption with two missing image attributes and then clears the caption and title', async () => {
+  const { mimetype, ...files } = unzipSync(makeEPUB());
+  const before = strFromU8(files[firstChapter]).replace(/ alt="Five bars[^"]*"/u, '').replace(/<figcaption>.*?<\/figcaption>/u, '');
+  files[firstChapter] = strToU8(before);
+  const book = await project(zipSync({ mimetype: [mimetype, { level: 0 }], ...files }));
+  const image = book.sections[0].body.content!.find(node => node.type === 'image_super')!;
+  image.attrs = { ...image.attrs, alt: 'Creek', title: 'Water level', caption: 'A < B & C' };
+  const bytes = await exportOriginalLayoutEPUB(book);
+  expect(strFromU8(unzipSync(bytes)[firstChapter])).toBe(before.replace('height="120"/>',
+    'height="120" alt="Creek" title="Water level"/>').replace('</figure>', '<figcaption>A &lt; B &amp; C</figcaption></figure>'));
+  const next = await project(bytes);
+  const figure = next.sections[0].body.content!.find(node => node.type === 'image_super')!;
+  figure.attrs = { ...figure.attrs, caption: '', title: '' };
+  const cleared = unzipSync(await exportOriginalLayoutEPUB(next));
+  expect(strFromU8(cleared[firstChapter])).toContain('<figcaption></figcaption>');
+  expect(strFromU8(cleared[firstChapter])).not.toContain('Water level');
+});
+
+it('does not overwrite structured caption content with a plain image attribute', async () => {
+  const { mimetype, ...files } = unzipSync(makeEPUB());
+  files[firstChapter] = strToU8(strFromU8(files[firstChapter]).replace('Creek discharge across', '<em>Creek</em> discharge across'));
+  const book = await project(zipSync({ mimetype: [mimetype, { level: 0 }], ...files }));
+  const image = book.sections[0].body.content!.find(node => node.type === 'image_super')!;
+  image.attrs = { ...image.attrs, caption: 'Revised' };
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow(/formatted caption/i);
+});
