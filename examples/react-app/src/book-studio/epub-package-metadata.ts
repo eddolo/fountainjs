@@ -1,3 +1,4 @@
+import { epubPreviewAddress } from './epub-preview-document';
 import { SaxesParser, type SaxesTagNS } from 'saxes';
 
 const opf = 'http://www.idpf.org/2007/opf';
@@ -12,6 +13,7 @@ function metadataSpans(source: string, inspectCover = false) {
   const fields = new Map<string, ElementSpan>();
   let metadata: ElementSpan | undefined;
   let manifest: ElementSpan | undefined;
+  const items: ElementSpan[] = [];
   const covers: ElementSpan[] = [], legacy: ElementSpan[] = [];
   const ids = new Set<string>(), names = new Set<string>();
   const attributes = new Map<SaxesTagNS, Map<string, { from: number; to: number }>>();
@@ -29,7 +31,7 @@ function metadataSpans(source: string, inspectCover = false) {
     if (!stack.length && tag.uri === opf && tag.local === 'package') version = tag.attributes.version?.value ?? '';
     if (inspectCover) {
       if (tag.attributes.id) ids.add(tag.attributes.id.value);
-      if (tag.attributes['xml:base']) throw Error('Use Export EPUB for covers with a custom XML base.');
+      if (tag.attributes['xml:base']) throw Error('Use Export EPUB for images with a custom XML base.');
       if (positions.size) {
         attributes.set(tag, positions);
         positions = new Map();
@@ -51,8 +53,10 @@ function metadataSpans(source: string, inspectCover = false) {
     if (inspectCover && tag.uri === opf) {
       if (stack.length === 1 && tag.local === 'manifest') manifest = span;
       if (stack.length === 2 && stack[1].tag.uri === opf) {
-        if (stack[1].tag.local === 'manifest' && tag.local === 'item'
-          && tag.attributes.properties?.value.split(/\s+/u).includes('cover-image')) covers.push(span);
+        if (stack[1].tag.local === 'manifest' && tag.local === 'item') {
+          items.push(span);
+          if (tag.attributes.properties?.value.split(/\s+/u).includes('cover-image')) covers.push(span);
+        }
         if (stack[1].tag.local === 'metadata' && tag.local === 'meta' && tag.attributes.name?.value === 'cover') legacy.push(span);
       }
     }
@@ -62,7 +66,7 @@ function metadataSpans(source: string, inspectCover = false) {
       && tag.uri === dc && !fields.has(tag.local)) fields.set(tag.local, span);
   });
   parser.write(source).close();
-  return { metadata, fields, version, manifest, covers, legacy, ids, names, attributes };
+  return { metadata, fields, version, manifest, covers, legacy, ids, names, attributes, items };
 }
 
 export function isEPUB3Package(source: string): boolean {
@@ -102,10 +106,46 @@ export function replaceEPUBBookDetails(source: string, changes: ReadonlyMap<EPUB
     xml.slice(0, patch.from) + patch.text + xml.slice(patch.to), source);
 }
 
+function resourceWriter(
+  archive: Record<string, Uint8Array>, packagePath: string, ids: Set<string>, names: Set<string>,
+) {
+  const folder = packagePath.slice(0, packagePath.lastIndexOf('/') + 1);
+  const used = new Set(Object.keys(archive).map(path => path.toLowerCase()));
+  let index = 0;
+  return (image: string, kind: 'image' | 'cover') => {
+    const jpeg = image.startsWith('data:image/jpeg;');
+    let id: string, href: string;
+    do {
+      id = 'studio-' + kind + '-' + ++index;
+      href = id + (jpeg ? '.jpg' : '.png');
+    } while (ids.has(id) || names.has(href) || used.has((folder + href).toLowerCase()));
+    const path = folder + href;
+    archive[path] = Uint8Array.from(atob(image.slice(image.indexOf(',') + 1)), ch => ch.charCodeAt(0));
+    const item = '<item xmlns="' + opf + '" id="' + id + '" href="' + href + '" media-type="image/' +
+      (jpeg ? 'jpeg' : 'png') + '"';
+    return { id, path, item };
+  };
+}
+
+export function addPackageIllustrations(
+  source: string, archive: Record<string, Uint8Array>, packagePath: string, images: Map<string, string>,
+) {
+  const { manifest, ids, names } = metadataSpans(source, true);
+  if (!manifest || manifest.tag.isSelfClosing) throw Error('Missing EPUB image manifest.');
+  const add = resourceWriter(archive, packagePath, ids, names);
+  const additions: string[] = [];
+  for (const image of images.keys()) {
+    const { path, item } = add(image, 'image');
+    images.set(image, path);
+    additions.push(item + '/>');
+  }
+  return source.slice(0, manifest.close) + additions.join('') + source.slice(manifest.close);
+}
+
 // A cover can also be an illustration, CSS background or title-page image.
 // Redirect the publication's cover declaration without overwriting any resource.
-export function changePackageCover(source: string, archive: Record<string, Uint8Array>, packagePath: string, image?: string) {
-  const { metadata, manifest, version, covers, legacy, ids, names, attributes } = metadataSpans(source, true);
+export function changePackageCover(source: string, archive: Record<string, Uint8Array>, packagePath: string, image?: string, preserveCover = false) {
+  const { metadata, manifest, version, covers, legacy, ids, names, attributes, items } = metadataSpans(source, true);
   const modern = /^3(?:\.|$)/u.test(version);
   const unsupported = () => Error('The original cover declaration cannot be changed safely. Use Export EPUB.');
   if (!manifest || !metadata || (!modern && !/^2(?:\.|$)/u.test(version)) ||
@@ -129,6 +169,25 @@ export function changePackageCover(source: string, archive: Record<string, Uint8
       patches.push({ from: name, to: pos.to + 1, text: '' });
     }
   };
+  if (preserveCover && image) {
+    if (covers.length || legacy.length) throw unsupported();
+    const data = atob(image.slice(image.indexOf(',') + 1));
+    const matches = items.filter(({ tag }) => {
+      if (tag.attributes['media-type']?.value !== image.slice(5, image.indexOf(';'))) return false;
+      const path = epubPreviewAddress(packagePath, tag.attributes.href?.value ?? '')?.path;
+      const bytes = path && archive[path];
+      return bytes && bytes.length === data.length && bytes.every((byte, i) => byte === data.charCodeAt(i));
+    });
+    if (matches.length !== 1) throw unsupported();
+    const { tag, inner } = matches[0];
+    if (modern) {
+      const attr = attributes.get(tag)?.get('properties');
+      const offset = attr?.to ?? inner - (tag.isSelfClosing ? 2 : 1);
+      return source.slice(0, offset) + (attr ? ' cover-image' : ' properties="cover-image"') + source.slice(offset);
+    }
+    const id = tag.attributes.id.value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
+    return source.slice(0, metadata.close) + '<meta xmlns="' + opf + '" name="cover" content="' + id + '"/>' + source.slice(metadata.close);
+  }
   if (covers.length) {
     const other = covers[0].tag.attributes.properties.value.split(/\s+/u).filter(v => v && v !== 'cover-image');
     replaceAttribute(covers[0], 'properties', other.join(' ').replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll("'", '&apos;').replaceAll('<', '&lt;'));
@@ -140,19 +199,10 @@ export function changePackageCover(source: string, archive: Record<string, Uint8
     patches.push({ from: item.start, to: item.end, text: '' });
   }
   if (image) {
-    const folder = packagePath.slice(0, packagePath.lastIndexOf('/') + 1);
-    const jpeg = image.startsWith('data:image/jpeg;');
-    const used = new Set(Object.keys(archive).map(path => path.toLowerCase()));
-    let index = 0, id: string, href: string;
-    do {
-      id = 'studio-cover-' + ++index;
-      href = id + (jpeg ? '.jpg' : '.png');
-    } while (ids.has(id) || names.has(href) || used.has((folder + href).toLowerCase()));
-    append(manifest, '<item xmlns="' + opf + '" id="' + id + '" href="' + href + '" media-type="image/' +
-      (jpeg ? 'jpeg' : 'png') + '"' + (modern ? ' properties="cover-image"' : '') + '/>');
+    const { id, item } = resourceWriter(archive, packagePath, ids, names)(image, 'cover');
+    append(manifest, item + (modern ? ' properties="cover-image"' : '') + '/>');
     if (legacy.length) replaceAttribute(legacy[0], 'content', id);
     else if (!modern) append(metadata, '<meta xmlns="' + opf + '" name="cover" content="' + id + '"/>');
-    archive[folder + href] = Uint8Array.from(atob(image.slice(image.indexOf(',') + 1)), ch => ch.charCodeAt(0));
   }
   return patches.sort((a, b) => b.from - a.from).reduce((xml, patch) =>
     xml.slice(0, patch.from) + patch.text + xml.slice(patch.to), source);

@@ -3,6 +3,7 @@ import { strToU8, unzipSync, zipSync } from 'fflate';
 import { parse, type DefaultTreeAdapterTypes as HTML } from 'parse5';
 import { HTMLExporter, isParagraphLayout, isSafeURL, type MarkJSON, type NodeJSON, type ParagraphLayout } from 'fountainjs-editor';
 import type { EPUBBookDetail } from './epub-package-metadata';
+import { epubPreviewAddress } from './epub-preview-document';
 import { readEPUB } from './import-manuscript';
 import { PublicationFieldError, inReadingOrder, isBookCover, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
 
@@ -1320,10 +1321,106 @@ function patchLinkDestinations(
   return patches;
 }
 
+interface IllustrationEdit {
+  original: string;
+  image?: string;
+  alt?: string;
+}
+
+interface IllustrationPlan {
+  count: number;
+  edits: Map<number, IllustrationEdit>;
+}
+
+// A single reading file can supply several Studio sections. Count every image
+// in file order, including unedited uses of the same underlying resource.
+function planIllustrations(before: NodeJSON, after: NodeJSON, plan: IllustrationPlan, resources: Map<string, string>) {
+  const images: NodeJSON[] = [];
+  const isImage = (node: NodeJSON) => node.type === 'image_super' || node.type === 'inline_image';
+  const scan = (node: NodeJSON) => {
+    if (isImage(node)) images.push(node);
+    node.content?.forEach(scan);
+  };
+  scan(after);
+  let index = 0;
+  const visit = (node: NodeJSON): NodeJSON => {
+    if (isImage(node)) {
+      const position = plan.count++, next = images[index++];
+      if (!next || node.type !== next.type || !node.attrs || !next.attrs) return node;
+      const { src, alt } = node.attrs;
+      const { src: image, alt: label } = next.attrs;
+      if (typeof src !== 'string' || (src === image && alt === label)) return node;
+      const edit: IllustrationEdit = { original: src };
+      if (src !== image) {
+        if (!isBookCover(image)) throw Error('Choose a JPEG or PNG up to 4 MiB for original-layout image replacement.');
+        edit.image = image;
+        resources.set(image, '');
+      }
+      if (alt !== label) {
+        if (typeof label !== 'string' || /[\r\n\t]/u.test(label)) throw Error('Enter single-line alternative text for original-layout export.');
+        edit.alt = label;
+      }
+      plan.edits.set(position, edit);
+      return { ...node, attrs: { ...node.attrs, src: image, alt: label } };
+    }
+    if (!node.content) return node;
+    const content = node.content.map(visit);
+    return content.some((child, i) => child !== node.content![i]) ? { ...node, content } : node;
+  };
+  const result = visit(before);
+  if (index !== images.length) throw Error('Use Export EPUB when adding or removing illustrations.');
+  return result;
+}
+
+function illustrationPatches(
+  path: string, source: string, elements: HTML.Element[], plan: IllustrationPlan,
+  resources: Map<string, string>, archive: Record<string, Uint8Array>,
+): Patch[] {
+  const mismatch = () => Error('An illustration could not be matched safely to the original XHTML. Use Export EPUB.');
+  if (elements.length !== plan.count) throw mismatch();
+  const patches: Patch[] = [];
+  for (const [index, edit] of plan.edits) {
+    const element = elements[index], tag = element.sourceCodeLocation?.startTag;
+    const src = element.attrs.find(attr => attr.name === 'src')?.value;
+    const key = src && epubPreviewAddress(path, src)?.path;
+    const bytes = key && archive[key];
+    if (!tag || !bytes || !edit.original.startsWith('data:image/')) throw mismatch();
+    const original = atob(edit.original.slice(edit.original.indexOf(',') + 1));
+    if (bytes.length !== original.length || !bytes.every((byte, i) => byte === original.charCodeAt(i))) throw mismatch();
+    const write = (name: 'src' | 'alt', value: string) => {
+      const attr = element.sourceCodeLocation?.attrs?.[name];
+      if (!attr) {
+        if (name !== 'alt') throw mismatch();
+        const end = tag.endOffset - (source[tag.endOffset - 2] === '/' ? 2 : 1);
+        patches.push({ path, from: end, to: end, insert: ' alt="' + escapeAttribute(value) + '"' });
+        return;
+      }
+      const quote = source[attr.endOffset - 1];
+      if (quote !== '"' && quote !== "'") throw mismatch();
+      const start = source.indexOf(quote, attr.startOffset);
+      if (start >= attr.endOffset - 1) throw mismatch();
+      patches.push({ path, from: start + 1, to: attr.endOffset - 1, insert: escapeAttribute(value).replaceAll("'", '&apos;') });
+    };
+    if (edit.image) {
+      if (element.attrs.some(attr => attr.name === 'srcset') ||
+        (element.parentNode && 'tagName' in element.parentNode && element.parentNode.tagName === 'picture')) {
+        throw Error('Use Export EPUB to replace a responsive picture with alternate image sources.');
+      }
+      const base = path.split('/').slice(0, -1), target = resources.get(edit.image)!.split('/');
+      let common = 0;
+      while (common < base.length && base[common] === target[common]) common++;
+      write('src', '../'.repeat(base.length - common) + target.slice(common).map(encodeURIComponent).join('/'));
+    }
+    if (edit.alt !== undefined) write('alt', edit.alt);
+  }
+  return patches;
+}
+
 function findPatches(
   chapters: ReadonlyMap<string, string>, edits: readonly RangeEdit[],
   additions: readonly ParagraphAddition[], blankRemovals: readonly BlankRemoval[], removals: readonly ParagraphRemoval[],
   styles: readonly ParagraphStyleEdit[], boundaries: readonly ParagraphBoundary[], targetAllowed: boolean,
+  illustrations: Map<string, IllustrationPlan>, resources: Map<string, string>, archive: Record<string, Uint8Array>,
 ): { changes: Patch[]; sourceLinks: ExternalLink[] } {
   const found = edits.map((): TextMatch => ({ priority: 0, count: 0 }));
   const paragraphEdits = new Map<string, { edit: RangeEdit; index: number }[]>();
@@ -1339,9 +1436,13 @@ function findPatches(
   const removed = removals.map(() => [] as (Patch[] | null)[]);
   const styled = styles.map(() => [] as { context: boolean; patches?: Patch[] }[]);
   const structural = boundaries.map(() => [] as { context: boolean; patches?: Patch[] }[]);
+  const imageChanges: Patch[] = [];
   for (const [path, source] of chapters) {
+    const plan = illustrations.get(path);
+    const images: HTML.Element[] = [];
     const visit = (node: HTML.Node, paragraph?: { node: HTML.Element; key: string }) => {
       if ('tagName' in node && ignored.has(node.tagName)) return;
+      if (plan?.edits.size && 'tagName' in node && node.tagName === 'img') images.push(node);
       if (sourceNeedsParagraphs && 'tagName' in node && paragraphTag.test(node.tagName)) {
         const key = sourceParagraphKey(node, false);
         paragraph = key ? { node, key } : undefined;
@@ -1401,6 +1502,7 @@ function findPatches(
     const root = document.childNodes.find(node => 'tagName' in node && node.tagName === 'html');
     const body = root && 'childNodes' in root && root.childNodes.find(node => 'tagName' in node && node.tagName === 'body');
     if (body) visit(body);
+    if (plan?.edits.size) imageChanges.push(...illustrationPatches(path, source, images, plan, resources, archive));
   }
   const spanLinks: Patch[] = [], sourceLinks: ExternalLink[] = [];
   const located = found.flatMap(({ patches, count }, index) => {
@@ -1450,7 +1552,7 @@ function findPatches(
   const links = patchLinkDestinations(chapters, located, targetAllowed);
   return {
     sourceLinks,
-    changes: [...links, ...spanLinks, ...textPatches, ...added.flat(), ...blanks.flatMap(matches => matches[0] ?? []),
+    changes: [...imageChanges, ...links, ...spanLinks, ...textPatches, ...added.flat(), ...blanks.flatMap(matches => matches[0] ?? []),
       ...removed.flatMap(matches => matches[0] ?? []), ...formatted, ...boundariesPatched],
   };
 }
@@ -1509,8 +1611,8 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   const read = async (bytes: Uint8Array<ArrayBuffer>, sourceLinks?: readonly ExternalLink[]) => {
     const copy = newBook();
     copy.title = original.name.replace(/\.epub$/i, '');
-    const { chapters, packagePath, sectionPaths } = await readEPUB(new File([bytes], original.name, { type: mime }), copy, false);
-    return { state: snapshot(copy, sourceLinks), chapters, packagePath, sectionPaths };
+    const { chapters, packagePath, sectionPaths, inferredCover } = await readEPUB(new File([bytes], original.name, { type: mime }), copy, false);
+    return { state: snapshot(copy, sourceLinks), chapters, packagePath, sectionPaths, inferredCover };
   };
   const bytes = originalEPUBBytes(original);
   const source = await read(bytes);
@@ -1536,6 +1638,8 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   const removals: ParagraphRemoval[] = [];
   const styles: ParagraphStyleEdit[] = [];
   const boundaries: ParagraphBoundary[] = [];
+  const illustrations = new Map<string, IllustrationPlan>();
+  const resources = new Map<string, string>();
   const sectionChanges = new Map<string, SectionSettings>();
   const desired = new Map<string, SectionSettings>();
   if (!same(source.state.settings, current.settings) || source.state.sections.length !== current.sections.length
@@ -1556,7 +1660,10 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
           direction: direction === nextDirection ? undefined : nextDirection ?? '',
         });
       }
-      const withoutBlanks = planBlankRemovals(body, updated, blankRemovals);
+      const plan = illustrations.get(path) ?? { count: 0, edits: new Map() };
+      illustrations.set(path, plan);
+      const original = planIllustrations(body, updated, plan, resources);
+      const withoutBlanks = planBlankRemovals(original, updated, blankRemovals);
       return collectSection(withoutBlanks, updated, edits, additions, styles, removals, boundaries);
     })) throw Error('Original-layout export supports text corrections, bold, italic, underline, strikethrough, subscript, superscript, external web and email links, paragraph additions, removals, splits and joins at uniquely matched locations, paragraph alignment and spacing, and book details. Use Export EPUB for other changes.');
 
@@ -1569,16 +1676,21 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   }) || additions.some(addition => addition.markup.includes('<a '));
   let targetAllowed = true;
   let modern = false;
-  const coverChanged = current.coverImage !== source.state.coverImage;
+  // If the old artwork was also the implicit library cover, make that
+  // choice explicit before pointing the title page at a different file.
+  const preserveCover = source.inferredCover && current.coverImage === source.state.coverImage &&
+    [...(illustrations.get(source.sectionPaths[0])?.edits.values() ?? [])].some(edit => edit.image && edit.original === current.coverImage);
+  const coverChanged = preserveCover || current.coverImage !== source.state.coverImage;
   if (coverChanged && current.coverImage !== undefined && !isBookCover(current.coverImage)) throw Error('Invalid embedded book cover.');
-  if (coverChanged || detailEdits.size || writesLinks || sectionChanges.size) {
-    const { replaceEPUBBookDetails, isEPUB3Package, changePackageCover } = await import('./epub-package-metadata');
+  if (resources.size || coverChanged || detailEdits.size || writesLinks || sectionChanges.size) {
+    const { replaceEPUBBookDetails, isEPUB3Package, changePackageCover, addPackageIllustrations } = await import('./epub-package-metadata');
     let opf = decoder.decode(archive[source.packagePath]);
     if (writesLinks || sectionChanges.size) modern = isEPUB3Package(opf);
     if (writesLinks) targetAllowed = modern;
     if (detailEdits.size) opf = replaceEPUBBookDetails(opf, detailEdits);
-    if (coverChanged) opf = changePackageCover(opf, archive, packagePath, current.coverImage);
-    if (detailEdits.size || coverChanged) archive[packagePath] = strToU8(opf);
+    if (coverChanged) opf = changePackageCover(opf, archive, packagePath, current.coverImage, preserveCover);
+    if (resources.size) opf = addPackageIllustrations(opf, archive, packagePath, resources);
+    if (detailEdits.size || coverChanged || resources.size) archive[packagePath] = strToU8(opf);
     if (!targetAllowed) {
       for (const addition of additions) addition.markup = addition.markup.replace(/<a [^>]*>/gu, opening => {
         if (opening.includes(' target="_self"')) throw Error('This EPUB package does not support changing the link opening mode.');
@@ -1586,9 +1698,10 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
       });
     }
   }
-  const chapters = new Map(edits.length || additions.length || blankRemovals.length || removals.length || styles.length || boundaries.length
+  const hasImages = [...illustrations.values()].some(plan => plan.edits.size);
+  const chapters = new Map(hasImages || edits.length || additions.length || blankRemovals.length || removals.length || styles.length || boundaries.length
     ? source.chapters.map(path => [path, decoder.decode(archive[path])]) : []);
-  const { changes, sourceLinks } = findPatches(chapters, edits, additions, blankRemovals, removals, styles, boundaries, targetAllowed);
+  const { changes, sourceLinks } = findPatches(chapters, edits, additions, blankRemovals, removals, styles, boundaries, targetAllowed, illustrations, resources, archive);
   const limits = new Map<string, number>();
   for (const patch of changes.sort((a, b) => b.from - a.from)) {
     const limit = limits.get(patch.path);

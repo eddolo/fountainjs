@@ -165,7 +165,7 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
     if (split) notes.add('The single reading file was split at its top-level headings.');
   }
   if (retainOriginal) book.originalEPUB = await retainOriginalEPUB(file);
-  return { notes: [...notes], packagePath: result.packagePath, chapters: result.chapters,
+  return { notes: [...notes], inferredCover: !!original && !result.coverImage, packagePath: result.packagePath, chapters: result.chapters,
     sectionPaths: inReadingOrder(book).map(item => readingFiles.get(item.id)!) };
 }
 

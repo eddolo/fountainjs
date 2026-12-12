@@ -805,10 +805,73 @@ it('keeps inferred title-page artwork distinct from a new library cover', async 
   const book = await project(source);
   expect(book.sections[0].titlePage).toBe(true);
   expect(book.coverImage).toBeDefined();
+  const artwork = structuredClone(book);
+  const picture = artwork.sections[0].body.content!.at(-1)!;
+  const image = picture.type === 'image_super' ? picture : picture.content!.find(node => node.type === 'inline_image')!;
+  image.attrs = { ...image.attrs, src: replacementCover };
+  const illustrated = await project(await exportOriginalLayoutEPUB(artwork));
+  expect(illustrated.coverImage).toBe(book.coverImage);
+  expect(illustrated.sections[0].body).toEqual(artwork.sections[0].body);
   delete book.coverImage;
   await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('illustrated title page');
   book.coverImage = replacementCover;
   const bytes = await exportOriginalLayoutEPUB(book);
   expect(unzipSync(bytes)[firstChapter]).toEqual(files[firstChapter]);
   expect((await project(bytes)).coverImage).toBe(replacementCover);
+});
+
+it('replaces just one occurrence of a shared image and preserves neighbouring markup', async () => {
+  const markup = '<p>Inline <img class="icon" src="../Images/discharge%20chart.png" alt="Icon" width="32"/>.</p>';
+  const source = makeEPUB({ extraMarkup: markup });
+  const book = await project(source);
+  const image = book.sections[0].body.content!.at(-1)!.content!.find(node => node.type === 'inline_image')!;
+  image.attrs = { ...image.attrs, src: replacementCover, alt: 'Green & "blue"' };
+  const files = unzipSync(await exportOriginalLayoutEPUB(book));
+  const before = unzipSync(source);
+  expect(files[imagePath]).toEqual(before[imagePath]);
+  expect(files[secondChapter]).toEqual(before[secondChapter]);
+  expect(strFromU8(files[firstChapter])).toBe(strFromU8(before[firstChapter]).replace(markup,
+    '<p>Inline <img class="icon" src="../studio-image-1.png" alt="Green &amp; &quot;blue&quot;" width="32"/>.</p>'));
+  expect(Buffer.from(files['OEBPS/studio-image-1.png']).toString('base64')).toBe(replacementCover.split(',')[1]);
+  expect(strFromU8(files[packagePath])).toContain('href="studio-image-1.png" media-type="image/png"');
+});
+
+it('adds missing alternative text to a figure without repackaging its asset', async () => {
+  const { mimetype, ...parts } = unzipSync(makeEPUB());
+  const before = strFromU8(parts[firstChapter]).replace(/ alt="Five bars[^"]*"/u, '');
+  parts[firstChapter] = strToU8(before);
+  const book = await project(zipSync({ mimetype: [mimetype, { level: 0 }], ...parts }));
+  const image = book.sections[0].body.content!.find(node => node.type === 'image_super')!;
+  image.attrs = { ...image.attrs, alt: 'Creek levels' };
+  const files = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(files[packagePath]).toEqual(parts[packagePath]);
+  expect(strFromU8(files[firstChapter])).toBe(before.replace('height="120"/>', 'height="120" alt="Creek levels"/>'));
+});
+
+it('does not replace just the fallback of a responsive picture', async () => {
+  const source = makeEPUB({ extraMarkup: '<p>Inline <img src="../Images/discharge%20chart.png" srcset="alternate.png 2x" alt="Icon"/>.</p>' });
+  const book = await project(source);
+  const image = book.sections[0].body.content!.at(-1)!.content!.find(node => node.type === 'inline_image')!;
+  image.attrs = { ...image.attrs, src: replacementCover };
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow(/responsive/i);
+});
+
+it('shares one replacement between a figure and an inline use while retaining the old package cover', async () => {
+  const { mimetype, ...entries } = unzipSync(makeEPUB({
+    extraMethodMarkup: '<p>Later <img src="../Images/discharge%20chart.png" alt="Icon"/>.</p>',
+  }));
+  entries[packagePath] = strToU8(strFromU8(entries[packagePath]).replace('id="chart"', 'id="chart" properties="cover-image"'));
+  const source = zipSync({ mimetype: [mimetype, { level: 0 }], ...entries });
+  const book = await project(source);
+  const figure = book.sections[0].body.content!.find(node => node.type === 'image_super')!;
+  const inline = book.sections[1].body.content!.at(-1)!.content!.find(node => node.type === 'inline_image')!;
+  for (const node of [figure, inline]) node.attrs = { ...node.attrs, src: replacementCover };
+  const bytes = await exportOriginalLayoutEPUB(book);
+  const files = unzipSync(bytes);
+  expect(Object.keys(files).filter(path => path.includes('studio-image-'))).toEqual(['OEBPS/studio-image-1.png']);
+  for (const file of [firstChapter, secondChapter]) {
+    expect(strFromU8(files[file])).toBe(strFromU8(entries[file]).replace('../Images/discharge%20chart.png', '../studio-image-1.png'));
+  }
+  expect(files[packagePath].length).toBeGreaterThan(entries[packagePath].length);
+  expect((await project(bytes)).coverImage).toBe(book.coverImage);
 });

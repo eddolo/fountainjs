@@ -1241,6 +1241,52 @@ test('corrects an imported heading used as a section title before Word export', 
   expect(reopened.document.textContent).toContain('Tidal zoneKeep this paragraph.');
 });
 
+test('updates one repeated illustration and its alt text in an original-layout EPUB', async ({ page }, info) => {
+  const source = makeEPUB({ extraMarkup: '<p>Compare <img src="../Images/discharge%20chart.png" alt="Earlier readings" width="120" height="45"/> here.</p>' });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'repeated-art.epub', source);
+  const original = page.getByRole('img', { name: chartAlt });
+  const unchanged = await original.getAttribute('src');
+  const inline = page.getByRole('img', { name: 'Earlier readings' });
+  await inline.click();
+  await page.getByRole('button', { name: 'Edit selected image' }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Replace file', exact: true }).click();
+  const data = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 240;
+    canvas.height = 90;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#faf2de';
+    ctx.fillRect(0, 0, 240, 90);
+    ctx.fillStyle = '#225a4b';
+    [60, 26, 50, 72, 35].forEach((h, i) => ctx.fillRect(12 + i * 46, 82 - h, 31, h));
+    return canvas.toDataURL('image/jpeg');
+  });
+  await (await chooser).setFiles({ name: 'autumn.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(data.split(',')[1], 'base64') });
+  await expect(inline).toHaveAttribute('src', data);
+  await page.getByLabel('Alternative text', { exact: true }).fill('Autumn readings');
+  await page.getByRole('button', { name: 'Save image', exact: true }).click();
+  const edited = page.getByRole('img', { name: 'Autumn readings' });
+  await expect(edited).toHaveAttribute('src', data);
+  await expect(original).toHaveAttribute('src', unchanged!);
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const file = info.outputPath('revised-art.epub');
+  await (await pending).saveAs(file);
+  const before = unzipSync(source), after = unzipSync(await readFile(file));
+  expect(after[imagePath]).toEqual(before[imagePath]);
+  expect(strFromU8(after[firstChapter])).toBe(strFromU8(before[firstChapter]).replace(
+    'src="../Images/discharge%20chart.png" alt="Earlier readings"', 'src="../studio-image-1.jpg" alt="Autumn readings"'));
+  await page.getByLabel('Open book project file').setInputFiles(file);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await expect(edited).toHaveJSProperty('naturalWidth', 240);
+  await expect(original).toHaveAttribute('src', unchanged!);
+  await page.locator('.sheet').screenshot({ path: info.outputPath('illustrations.png') });
+});
+
 test('replaces a shared library cover in the original EPUB without changing manuscript artwork', async ({ page }, info) => {
   const { mimetype, ...entries } = unzipSync(makeEPUB());
   const opf = 'OEBPS/book.opf';
