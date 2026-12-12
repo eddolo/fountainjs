@@ -1,0 +1,102 @@
+import { useEffect, useRef, useState } from 'react';
+import { readBook, type Book } from './project';
+
+// A separate on-demand store keeps full manuscripts out of autosave and
+// Library scans. Listing uses only keys, even for image-heavy projects.
+type VersionKey = [book: string, saved: number, id: string, label: string];
+
+async function versions<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open('fountain-book-studio-versions', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('versions');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => resolve(request.result);
+  });
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const tx = db.transaction('versions', mode);
+      const request = action(tx.objectStore('versions'));
+      tx.oncomplete = () => resolve(request.result);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+export function Versions({ book, open }: { book: Book; open: (copy: Book) => void }) {
+  const [expanded, setExpanded] = useState(false);
+  const [items, setItems] = useState<VersionKey[]>([]);
+  const [label, setLabel] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const panel = useRef<HTMLDetailsElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!expanded) return;
+    let cancelled = false;
+    setLoading(true);
+    setError('');
+    const range = IDBKeyRange.bound([book.id], [book.id, []]);
+    versions('readonly', store => store.getAllKeys(range)).then(keys => {
+      if (!cancelled) setItems((keys as VersionKey[]).reverse());
+    }, () => {
+      if (!cancelled) setError('Could not load versions. Save a project file to keep a copy.');
+    }).finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [expanded, book.id]);
+
+  const pending = loading || busy;
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try { await action(); }
+    catch { setError('Could not complete that version request. Your manuscript is unchanged. Save a project file to keep a copy.'); }
+    finally { setBusy(false); }
+  };
+  const save = async () => {
+    const key: VersionKey = [book.id, Date.now(), crypto.randomUUID(), label.trim()];
+    await versions('readwrite', store => store.add(readBook(book), key));
+    setItems(previous => [key, ...previous]);
+    setLabel('');
+    setMessage('Version saved on this device.');
+  };
+  const restore = async (key: VersionKey) => {
+    const saved = readBook(await versions('readonly', store => store.get(key)));
+    if (saved.id !== book.id) throw Error('Mismatched manuscript.');
+    if (panel.current?.isConnected && panel.current.open) {
+      open({ ...saved, id: crypto.randomUUID(), publicationId: saved.publicationId ?? saved.id });
+    }
+  };
+  const remove = async (key: VersionKey) => {
+    if (!window.confirm('Permanently delete the saved version "' + key[3] + '" from this browser?')) return;
+    await versions('readwrite', store => store.delete(key));
+    setItems(previous => previous.filter(item => item[2] !== key[2]));
+    setMessage('Version deleted.');
+    input.current?.focus();
+  };
+
+  return <details className="book-versions" ref={panel} onToggle={event => setExpanded(event.currentTarget.open)}>
+    <summary>Saved versions of this manuscript</summary>
+    <p>Versions stay in this browser. Open a copy to work from an earlier version without replacing this draft.</p>
+    <form onSubmit={event => {
+      event.preventDefault();
+      if (!pending && label.trim()) void run(save);
+    }}>
+      <label>Version name<input ref={input} maxLength={100} value={label} placeholder="Before review"
+        readOnly={pending} onChange={event => setLabel(event.target.value)} /></label>
+      <button className="primary" disabled={pending || !label.trim()}>Save version</button>
+    </form>
+    {!pending && !items.length && !error && <p>No versions saved yet.</p>}
+    {message && <p role="status">{message}</p>}
+    {error && <p role="alert">{error}</p>}
+    {items.length > 0 && <ul>{items.map(key => <li key={key[2]}>
+      <div><strong>{key[3]}</strong><small>{new Date(key[1]).toLocaleString()}</small></div>
+      <button disabled={pending} onClick={() => void run(() => restore(key))}>Open copy</button>
+      <button className="delete-version" disabled={pending} onClick={() => void run(() => remove(key))}>Delete version</button>
+    </li>)}</ul>}
+  </details>;
+}

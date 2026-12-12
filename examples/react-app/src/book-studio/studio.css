@@ -660,6 +660,29 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
 .library {
   position: relative;
 }
+.book-versions {
+  margin: 10px 0 16px;
+  padding: 12px;
+  border: 1px solid #d4c8a9;
+  border-radius: 8px;
+  background: #fffefa;
+}
+.book-versions summary { cursor: pointer; font-weight: 600; }
+.book-versions p { margin: 8px 0; }
+.book-versions form, .book-versions li { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.book-versions label { width: min(100%, 22rem); }
+.book-versions input {
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.book-versions .delete-version { color: #943520; }
+.book-versions ul { max-height: 18rem; overflow: auto; padding: 0; margin: 12px 0 0; }
+.book-versions li { align-items: center; border-top: 1px solid #deded6; padding: 10px 0; }
+.book-versions li div { flex: 1 1 15rem; overflow-wrap: anywhere; }
+.book-versions small { display: block; color: var(--muted); }
 .library-entry {
   display: inline-flex;
   flex-direction: column;

@@ -5,6 +5,7 @@ import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import type { FountainEditorHandle } from 'fountainjs-editor/react';
 import { bookContents } from './book-contents';
+import { Versions } from './Versions';
 import { DraftConflict, DraftWriter, UnreadableDraft, listDrafts, openLibrary, readDraft, restoreSection, type DeletedSection, type Draft, type DraftListing } from './library';
 import {
   downloadFile,
@@ -1121,6 +1122,11 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             <h2>Your manuscripts</h2>
             <button ref={libraryClose} onClick={closeLibrary}>Close</button>
           </div>
+          {session.db && <Versions key={book.id} book={book} open={copy => {
+            libraryRead.current = null;
+            setLibrary(null);
+            open({ db: session.db, draft: fresh(copy) }, true);
+          }} />}
           {library.map((d) => (
             <button className="library-entry" key={d.id} onClick={() => void openFromLibrary(d)}>
               <strong>{d.title || 'Untitled manuscript'}</strong>

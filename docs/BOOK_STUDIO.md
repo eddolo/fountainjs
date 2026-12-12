@@ -74,9 +74,13 @@ Studio saves the batch as one manuscript update. Choose how far to undo it.
 - **Undo replacements** in Find in book restores all affected titles and text, including each chapter’s previous Undo and Redo history. Edits in other sections stay in place. Use this before changing an affected section, applying another batch or reloading.
 - **Undo** in the writing toolbar reverses the replacement in the current section’s text in one step. Earlier edits remain in its history. This works even if you first open that chapter after the replacement. Separate section titles stay as edited. Using chapter Undo on the replacement ends the option to undo the whole batch.
 
-Undo history lasts for the current session. Save a project file first if you need a longer-lived backup.
+Undo history lasts for the current session. Save a named version before a major edit or download a project file for a separate backup.
 
 ## Manuscripts and backups
+
+Open **Library → Saved versions of this manuscript**, give the current draft a name and choose **Save version**. After editing or restarting, return to the same manuscript and choose **Open copy** beside a saved version. The copy opens in its own tab with independent edits and the same publication identifier. The original draft and the saved version remain available. **Delete version** asks for confirmation and removes only that version.
+
+Versions include the manuscript, metadata, illustrations and retained source files. Each version uses local storage. Undo history and deleted-section recovery stay separate. Clearing site data removes local drafts and versions. Use **Save project file** for a backup outside the browser.
 
 **Section settings → Restore section** brings back the last deleted chapter or front matter in this manuscript. Studio keeps its text, formatting and illustrations and places it before the section that originally followed it when possible. Later edits to other sections stay in place. The restored section starts a fresh undo history.
 

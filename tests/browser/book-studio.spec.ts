@@ -3306,6 +3306,79 @@ test('retries a failed recovery copy without overwriting the newer manuscript', 
   await expect(text(other)).toHaveText('Newer version');
 });
 
+test('saves named manuscript versions and opens independent copies after reload', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const title = page.getByLabel('Book title', { exact: true });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const library = page.getByRole('region', { name: 'Manuscript library' });
+  const versions = library.locator('details.book-versions');
+  const show = async () => {
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await versions.locator('summary').click();
+  };
+  const saved = () => expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await title.fill('First edition');
+  await editor.click();
+  await page.keyboard.insertText('A quiet opening.');
+  await saved();
+  await show();
+  await versions.getByLabel('Version name').fill('Before review');
+  await page.evaluate(() => {
+    const add = IDBObjectStore.prototype.add;
+    IDBObjectStore.prototype.add = function (...args) {
+      const request = add.apply(this, args);
+      if (this.name === 'versions') {
+        IDBObjectStore.prototype.add = add;
+        this.transaction.abort();
+      }
+      return request;
+    };
+  });
+  await versions.getByRole('button', { name: 'Save version' }).click();
+  await expect(versions.getByRole('alert')).toContainText('Your manuscript is unchanged');
+  await expect(versions.getByRole('listitem')).toHaveCount(0);
+  await expect(versions.getByLabel('Version name')).toHaveValue('Before review');
+  await versions.getByRole('button', { name: 'Save version' }).click();
+  await expect(versions.getByRole('status')).toContainText('Version saved');
+  await library.getByRole('button', { name: 'Close', exact: true }).click();
+  await title.fill('Revised edition');
+  await editor.click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' A new scene.');
+  await saved();
+  await page.reload();
+  await expect(editor).toHaveText('A quiet opening. A new scene.');
+  await show();
+  const row = versions.getByRole('listitem').filter({ hasText: 'Before review' });
+  await expect(row).toBeVisible();
+  await page.screenshot({ path: info.outputPath('versions.png') });
+  await row.getByRole('button', { name: 'Open copy' }).click();
+  await expect(title).toHaveValue('First edition');
+  await expect(editor).toHaveText('A quiet opening.');
+  await title.fill('Alternative ending');
+  await saved();
+  await show();
+  await expect(versions.getByLabel('Version name')).toBeEditable();
+  await expect(row).toHaveCount(0);
+  await library.getByRole('button', { name: 'Close', exact: true }).click();
+  const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
+  await tabs.getByRole('button', { name: 'Revised edition', exact: true }).click();
+  await expect(editor).toHaveText('A quiet opening. A new scene.');
+  await show();
+  page.once('dialog', dialog => dialog.dismiss());
+  await row.getByRole('button', { name: 'Delete version' }).click();
+  await expect(row).toBeVisible();
+  page.once('dialog', dialog => dialog.accept());
+  await row.getByRole('button', { name: 'Delete version' }).click();
+  await expect(versions.getByRole('status')).toContainText('Version deleted');
+  await page.reload();
+  await expect(editor).toHaveText('A quiet opening. A new scene.');
+  await show();
+  await expect(versions.getByLabel('Version name')).toBeEditable();
+  await expect(row).toHaveCount(0);
+  await expect(tabs.getByRole('button', { name: 'Alternative ending', exact: true })).toBeVisible();
+});
+
 test('recover edits from a stale browser tab as a separate local manuscript', async ({ page, context }) => {
   const editor = (tab: typeof page) => tab.locator('.sheet [contenteditable=true]').first();
   const saved = (tab: typeof page) => expect(tab.locator('.save-state')).toHaveText('Saved locally');
