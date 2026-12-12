@@ -2537,6 +2537,28 @@ test('imports publisher spacing and indents as editable values matching the sour
   await dialog.screenshot({ path: info.outputPath('publisher-margins.png') });
 });
 
+test('targets the visible bookmark in an EPUB paragraph split across sheets', async ({ page }) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'readings.epub', makeEPUB({
+    contents: '<nav epub:type="toc"><h1>Observations</h1><ol>' +
+      '<li><a href="Text/observations.xhtml#late">Evening reading</a></li></ol></nav>',
+    extraMarkup: '<p>' + 'Hourly measurement<br/>'.repeat(55) + '<a id="late"></a>Low tide at dusk.</p>',
+  }));
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('Creek discharge field report');
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const entry = frame.locator('[data-fountain-page] .book-contents-entry').filter({ hasText: 'Evening reading' });
+  await expect(entry).toHaveAttribute('data-contents-page', /[0-9]+/);
+  const target = await entry.locator('a').evaluate(link => {
+    const anchor = link.ownerDocument.getElementById(link.getAttribute('href')!.slice(1))!;
+    const clip = anchor.closest('.fountain-page-preview__clip')!.getBoundingClientRect();
+    const rect = anchor.getBoundingClientRect();
+    return { visible: rect.top < clip.bottom && rect.bottom > clip.top, page: anchor.closest('[data-fountain-page]')!.getAttribute('data-fountain-page') };
+  });
+  expect(target.visible).toBe(true);
+  expect(await entry.getAttribute('data-contents-page')).toBe(target.page);
+});
+
 test('updates printed contents page numbers when the paper size changes', async ({ page, context, browserName }, info) => {
   await page.setViewportSize({ width: 1600, height: 960 });
   await page.goto('book-studio.html');

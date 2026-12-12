@@ -79,8 +79,17 @@ const previewDocument = `<!doctype html><html><head><meta charset="utf-8">
     :is(#book-page-measure, #book-page-output) :is(pre, pre code) { white-space: pre-wrap; min-width: 0; }
     :is(#book-page-measure, #book-page-output) .fountain-page-break { display: none; }
     @media screen {
-      #book-page-output { zoom: var(--book-fit-page, 1); }
-      html[data-book-zoom="width"] #book-page-output { zoom: var(--book-fit-width, 1); }
+      /* Scale the completed sheets. CSS zoom changes line metrics in WebKit,
+         moving text outside the clips measured at print size. */
+      #book-page-viewport {
+        --fit: var(--book-fit-page, 1);
+        height: calc(var(--book-stack-height) * var(--fit)); overflow: clip;
+      }
+      html[data-book-zoom="width"] #book-page-viewport { --fit: var(--book-fit-width, 1); }
+      #book-page-output {
+        box-sizing: border-box; width: calc(100% / var(--fit));
+        transform-origin: top left; transform: scale(var(--fit));
+      }
     }
     @media print {
       body { background: white; }
@@ -90,7 +99,7 @@ const previewDocument = `<!doctype html><html><head><meta charset="utf-8">
     }
   </style></head><body>
     <div id="book-page-measure" aria-hidden="true" inert></div>
-    <main id="book-page-output" class="fountain-editor"></main>
+    <div id="book-page-viewport"><main id="book-page-output" class="fountain-editor"></main></div>
   </body></html>`;
 
 function resolveExternalAddresses(root: HTMLElement, hostBase: string) {
@@ -253,11 +262,12 @@ export function BookPageLayout({ book, activeSection, changePaper, changeNumberi
     owner.body.style.setProperty('--book-image-height', `${paper.bodyHeight - 44}px`);
     owner.body.style.setProperty('--book-title-image-height', `${paper.bodyHeight * .56}px`);
     source.style.width = `${width}px`;
+    const viewport = target.parentElement!;
     const fit = () => {
       const widthScale = Math.max(.1, Math.min(1, (iframe.clientWidth - 40) / paper.size.width));
       const heightScale = Math.max(.1, (iframe.clientHeight - 32) / paper.size.height);
-      target.style.setProperty('--book-fit-width', String(widthScale));
-      target.style.setProperty('--book-fit-page', String(Math.min(widthScale, heightScale)));
+      viewport.style.setProperty('--book-fit-width', String(widthScale));
+      viewport.style.setProperty('--book-fit-page', String(Math.min(widthScale, heightScale)));
     };
     fit();
     const resize = new ResizeObserver(fit);
@@ -312,6 +322,7 @@ export function BookPageLayout({ book, activeSection, changePaper, changeNumberi
           if (sheet && sheet.dataset.fountainPage) entry.dataset.contentsPage = sheet.dataset.fountainPage;
         }
         focusReadingDestinations(target);
+        viewport.style.setProperty('--book-stack-height', target.offsetHeight + 'px');
         if (live && priorScroll) win?.scrollTo({ top: priorScroll });
         const invalidTemplates = layout.presentation.warnings.find(warning => warning.code === 'invalid-template-contract');
         const incomplete = preview.pages.some(page => page.dataset.fountainPageOverflow === 'true') || layout.measurement.warnings.length > 0;

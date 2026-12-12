@@ -296,13 +296,27 @@ function clonedPlacement(
   if (rendered !== undefined && (rendered.nodeType !== 1 || rendered.ownerDocument !== source.ownerDocument)) {
     throw new TypeError('renderPlacement must return a source-document HTMLElement.');
   }
-  const clone = prepareClone((rendered ?? source).cloneNode(true) as HTMLElement, pageNumber, cloneIndex, references);
+  const copy = (rendered ?? source).cloneNode(true) as HTMLElement;
+  const complete = placement.fragmentFrom === 0 && placement.fragmentTo === fragmentCounts.get(placement.itemId);
+  // Text clips repeat the whole paragraph. Give each bookmark to the sheet
+  // showing its first line before resolving cross-page links and local aliases.
+  if (!rendered && !complete && first.kind === 'text-line' && source.querySelector('a[id]')) {
+    const margin = source.ownerDocument.defaultView?.getComputedStyle(source).marginBlockStart;
+    const top = source.getBoundingClientRect().top - (parseFloat(margin ?? '') || 0) + first.clipOffset;
+    const anchors = copy.querySelectorAll('a[id]');
+    source.querySelectorAll('a[id]').forEach((anchor, index) => {
+      const rect = anchor.getClientRects()[0];
+      if (!rect) return;
+      const center = (rect.top + rect.bottom) / 2;
+      if (center < top || center >= top + placement.contentHeight) anchors[index]?.removeAttribute('id');
+    });
+  }
+  const clone = prepareClone(copy, pageNumber, cloneIndex, references);
   clone.dataset.fountainPageItem = placement.itemId;
   if (rendered !== undefined) return clone;
   if (first.kind === 'list-item' || first.kind === 'block-child' || first.kind === 'table-row-group') {
     return structuralClone(clone, placement);
   }
-  const complete = placement.fragmentFrom === 0 && placement.fragmentTo === fragmentCounts.get(placement.itemId);
   if (!['text-line', 'custom'].includes(first.kind) || complete) return clone;
 
   const clip = source.ownerDocument.createElement('div');
