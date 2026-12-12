@@ -1680,6 +1680,52 @@ test('resize both sidebars and keep a usable writing area after reopening', asyn
   await expect.poll(() => width('.inspector')).toBe(initialRight + 44);
 });
 
+test('retries a failed recovery copy without overwriting the newer manuscript', async ({ page, context }) => {
+  const text = (tab: Page) => tab.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const saved = (tab: Page) => expect(tab.locator('.save-state')).toHaveText('Saved locally');
+  await page.goto('book-studio.html');
+  await page.getByLabel('Book title', { exact: true }).fill('Original draft');
+  await text(page).fill('First version');
+  await saved(page);
+  const other = await context.newPage();
+  await other.goto('book-studio.html');
+  await expect(text(other)).toHaveText('First version');
+  await text(page).fill('Newer version');
+  await saved(page);
+  await other.getByLabel('Book title', { exact: true }).fill('Recovery draft');
+  await text(other).fill('Keep my edits');
+  const copy = other.getByRole('button', { name: 'Save as local copy' });
+  await expect(copy).toBeVisible();
+
+  // Abort the actual IndexedDB transaction after the copy's write has been queued.
+  await other.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      const request = put.apply(this, args);
+      if (this.name === 'books') {
+        IDBObjectStore.prototype.put = put;
+        this.transaction.abort();
+      }
+      return request;
+    };
+  });
+  await copy.click();
+  const retry = other.getByRole('button', { name: 'Retry local save' });
+  await expect(retry).toBeVisible();
+  await expect(other.getByRole('alert')).toContainText('could not save');
+  await expect(other.getByText(/Your edits are in a separate manuscript/)).toHaveCount(0);
+  await expect(text(other)).toHaveText('Keep my edits');
+  await retry.click();
+  await saved(other);
+  await expect(other.getByRole('alert')).toHaveCount(0);
+  await expect(other.getByText(/Your edits are in a separate manuscript/)).toBeVisible();
+  await other.reload();
+  await expect(text(other)).toHaveText('Keep my edits');
+  await other.getByRole('button', { name: 'Library', exact: true }).click();
+  await other.getByRole('region', { name: 'Manuscript library' }).getByText('Original draft', { exact: true }).click();
+  await expect(text(other)).toHaveText('Newer version');
+});
+
 test('recover edits from a stale browser tab as a separate local manuscript', async ({ page, context }) => {
   const editor = (tab: typeof page) => tab.locator('.sheet [contenteditable=true]').first();
   const saved = (tab: typeof page) => expect(tab.locator('.save-state')).toHaveText('Saved locally');

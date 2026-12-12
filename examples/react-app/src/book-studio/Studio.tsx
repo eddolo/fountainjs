@@ -392,6 +392,8 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const [prepared, setPrepared] = useState<{ blob: Blob; name: string; warnings: string[] } | null>(null);
   const editors = useRef(new Map<string, Editor>());
   const dirty = useRef(false);
+  const pendingCopy = useRef(false);
+  const [saveIssue, setSaveIssue] = useState('');
   const writer = useRef<DraftWriter>(null);
   writer.current ??= new DraftWriter(session.db, session.draft.revision);
   const [dragging, setDragging] = useState(false);
@@ -410,17 +412,22 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     (next: Book) => {
       dirty.current = true;
       setStatus('saving');
+      setSaveIssue('');
       void writer.current!.save(next).then(
         () => {
           if (current.current === next) {
             dirty.current = false;
             setStatus('saved');
+            if (pendingCopy.current) {
+              pendingCopy.current = false;
+              setNotice('Your edits are in a separate manuscript. The newer draft is available in Library.');
+            }
           }
         },
         (error) => {
           if (current.current === next) {
             setStatus(error instanceof DraftConflict ? 'conflict' : 'failed');
-            setNotice(errorText(error));
+            setSaveIssue(errorText(error));
           }
         }
       );
@@ -641,9 +648,9 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const saveLocalCopy = () => {
     if (status !== 'conflict') return;
     const original = current.current;
+    pendingCopy.current = true;
     writer.current = new DraftWriter(session.db, 0);
     change({ ...original, id: crypto.randomUUID(), publicationId: original.publicationId ?? original.id });
-    setNotice('Your edits are in a separate manuscript. The newer draft is available in Library.');
   };
   const exportBook = async (kind: 'epub' | 'docx' | 'original-layout') => {
     const snapshot = current.current;
@@ -714,12 +721,17 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
           <a href="./pdf-workspace.html" target="_blank" rel="noopener">Open PDF</a>
           <button onClick={saveProject}>Save project file</button>
           {book.originalEPUB && <button onClick={() => downloadOriginalEPUB(book.originalEPUB!)}>Download original EPUB</button>}
+          {status === 'failed' && session.db && <button onClick={() => save(current.current)}>Retry local save</button>}
           {status === 'conflict' && <button onClick={saveLocalCopy}>Save as local copy</button>}
           {close && <button disabled={status !== 'saved'}
             onClick={event => close(event.currentTarget, () => !dirty.current)}>Close tab</button>}
         </div>
       </header>
       {importFeedback}
+      {saveIssue && <div className="notice" role="alert">
+        {saveIssue}{' '}
+        <button onClick={() => setSaveIssue('')} aria-label="Dismiss save message">×</button>
+      </div>}
       {notice && (
         <div className="notice" role="status">
           {notice}{' '}
