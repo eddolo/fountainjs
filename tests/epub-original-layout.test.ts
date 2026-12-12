@@ -380,6 +380,19 @@ it('preserves separate publisher styles and unchanged entities through several c
     .replace('lead">Rose', 'lead">Violet').replace('tail">Rose', 'tail">Iris'));
 });
 
+it.each(['Violet Lake', 'Rose Hill', 'Blue Rose', 'Ash & Elm'])(
+  'keeps repeated multi-word corrections in their own source spans for %s', async replacement => {
+    const passage = '<p><span class="lead">Rose</span> &#38; Yew met <span class="tail">Rose</span> again.</p>';
+    const source = makeEPUB({ extraMarkup: passage });
+    const book = await project(source);
+    const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text === 'Rose')!;
+    paragraph.content = [{ type: 'text', text: replacement + ' & Yew met ' + replacement + ' again.' }];
+    const output = unzipSync(await exportOriginalLayoutEPUB(book));
+    expect(strFromU8(output[firstChapter])).toBe(strFromU8(unzipSync(source)[firstChapter])
+      .replace(passage, passage.replaceAll('Rose', replacement.replace('&', '&amp;'))));
+  },
+);
+
 it('keeps smart quotes, apostrophes and dashes in their original publisher spans', async () => {
   const passage = '<p><span class="lead">&quot;Rose&#39;s</span> &#38; Yew -- <span class="tail">Iris...&quot;</span></p>';
   const source = makeEPUB({ extraMarkup: passage });

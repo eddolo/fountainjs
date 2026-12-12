@@ -1179,6 +1179,44 @@ function splitStyledRuns(parts: readonly SourceTextSpan[], start: number, edit: 
   return result;
 }
 
+// A book-wide correction can expand the same word in several publisher
+// spans. Infer the replacement length from the total change, then require
+// the entire run to agree, including all intervening text and punctuation.
+function repeatedWordPatches(path: string, source: string, spans: readonly SourceTextSpan[],
+  start: number, original: string, updated: string, from: number) {
+  const words = /[\p{L}\p{M}\p{N}_]+/gu;
+  let word: string | undefined;
+  const positions: number[] = [];
+  for (const match of original.matchAll(words)) {
+    if (!word && match.index <= from && from <= match.index + match[0].length) word = match[0];
+    if (match[0] === word) {
+      if (positions.length >= 64) return;
+      positions.push(match.index);
+    }
+  }
+  if (!word || positions.length < 2) return;
+  const width = word.length + (updated.length - original.length) / positions.length;
+  if (!Number.isInteger(width) || width <= 0) return;
+  const replacement = updated.slice(positions[0], positions[0] + width);
+  if (replacement.trim() !== replacement || !replacement) return;
+  let left = 0, right = 0, index = 0;
+  const patches: LocatedTextPatch[] = [];
+  const change = replaceText(word, replacement, 0);
+  for (const position of positions) {
+    const gap = original.slice(left, position);
+    if (!updated.startsWith(gap, right) || !updated.startsWith(replacement, right + gap.length)) return;
+    left = position + word.length;
+    right += gap.length + width;
+    while (index < spans.length && spans[index].to <= start + position) index++;
+    const span = spans[index];
+    if (!span || span.from > start + position || span.to < start + left) return;
+    const patch = locateTextPatch(path, source, span.node, start + position - span.from, change);
+    if (!patch) return;
+    patches.push(patch);
+  }
+  if (original.slice(left) === updated.slice(right)) return patches;
+}
+
 // Adjacent runs can merge in the model when their styling lives only in
 // publisher CSS. Match tokens and typographic variants in order. Each change
 // must belong to one source span and all intervening text must stay intact.
@@ -1186,6 +1224,17 @@ function proofreadSpans(path: string, source: string, spans: readonly SourceText
   edit: SourceRange & { insert: string }) {
   const original = edit.lookup;
   const updated = original.slice(0, edit.from) + decodeXML(edit.insert) + original.slice(edit.to);
+  if (updated.length !== original.length) {
+    const repeated = repeatedWordPatches(path, source, spans, start, original, updated, edit.from);
+    if (repeated) return repeated;
+    // "Rose and Rose" → "Rose Hill and Rose Hill" shares the space
+    // after the first name too. Check the preceding word in that case.
+    const trimmed = original.slice(0, edit.from).trimEnd().length;
+    if (trimmed < edit.from) {
+      const expanded = repeatedWordPatches(path, source, spans, start, original, updated, trimmed);
+      if (expanded) return expanded;
+    }
+  }
   const tokens = /([\p{L}\p{M}\p{N}]+)|(["\u201c\u201d])|(['\u2018\u2019])|(--?|\u2013|\u2014)|(\.{3}|\u2026)/gu;
   const kind = (match: RegExpMatchArray) => match.findIndex((value, i) => i > 0 && value !== undefined);
   const replacements = updated.matchAll(tokens);

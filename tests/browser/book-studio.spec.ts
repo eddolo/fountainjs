@@ -1456,6 +1456,46 @@ test('finds manuscript text across chapters, titles and formatting without creat
   await expect(toggle).toBeFocused();
 });
 
+test('exports a book-wide name correction across formatted runs and reopens both EPUB chapters', async ({ page }, info) => {
+  const first = '<p><strong>Ro</strong>se sailed &#38; <em>Rose</em> returned.</p>';
+  const second = '<p>Meet <span class="guest">Rose</span> at noon. <span class="host">Rose</span> stays.</p>';
+  const source = makeEPUB({ extraMarkup: first, extraMethodMarkup: second });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'proof.epub', source);
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(writer).toContainText('Rose sailed & Rose returned.');
+  await page.getByRole('button', { name: 'Find in book' }).click();
+  const search = page.getByRole('search', { name: 'Find in book' });
+  await search.getByRole('textbox').fill('Rose');
+  await search.getByRole('button', { name: 'Replace in book…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Replace in book' });
+  await dialog.getByLabel('Replace with').fill('Violet Lake');
+  await dialog.getByRole('button', { name: 'Review changes' }).click();
+  await expect(dialog).toContainText('Replace 4 matches across 2 sections');
+  await dialog.getByRole('button', { name: 'Replace all' }).click();
+  await expect(writer).toContainText('Violet Lake sailed & Violet Lake returned.');
+  await search.getByRole('button', { name: 'Close book search' }).click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const file = info.outputPath('corrected.epub');
+  await (await download).saveAs(file);
+  const before = unzipSync(source), after = unzipSync(await readFile(file));
+  expect(strFromU8(after[firstChapter])).toBe(strFromU8(before[firstChapter])
+    .replace(first, '<p><strong>Violet Lake</strong> sailed &#38; <em>Violet Lake</em> returned.</p>'));
+  expect(strFromU8(after[secondChapter])).toBe(strFromU8(before[secondChapter]).replace(second, second.replaceAll('Rose', 'Violet Lake')));
+  await page.getByLabel('Open book project file').setInputFiles(file);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  const passage = writer.locator('p').filter({ hasText: 'Violet Lake sailed & Violet Lake returned.' });
+  await expect(passage.locator('strong')).toHaveText('Violet Lake');
+  await expect(passage.locator('em')).toHaveText('Violet Lake');
+  await passage.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('reopened-correction.png') });
+  await page.getByRole('navigation', { name: 'Manuscript sections' }).getByRole('button', { name: 'Method', exact: true }).click();
+  await expect(writer).toContainText('Meet Violet Lake at noon. Violet Lake stays.');
+});
+
 test('reviews replacements across sections, restores both chapters and reopens saved changes', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'names.epub', makeEPUB({
