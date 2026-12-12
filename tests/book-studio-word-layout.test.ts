@@ -25,6 +25,22 @@ it.each<[BookPaper | undefined, number, number]>([
   });
 });
 
+it('locates a repeated Word export warning in each affected section, including after reordering', async () => {
+  const table: NodeJSON = { type: 'table', content: [{ type: 'table_row', content: [
+    { type: 'table_cell', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Depth' }] }] },
+  ] }] };
+  const chapter = (title: string) => ({
+    ...section('chapter', title), body: { type: 'doc', content: [table, table] },
+  });
+  const first = chapter('Morning');
+  const second = chapter('Evening');
+  const book = { ...newBook(), title: 'Tides', author: 'Field team', sections: [second, section('chapter', 'Notes'), first] };
+  const { warnings, locations } = await publication(book, 'docx');
+  const message = warnings.find(text => text.includes('100% page-text-width DOCX preference'));
+  expect(message).toBeDefined();
+  expect([...(locations?.get(message!) ?? [])]).toEqual([second.id, first.id]);
+});
+
 it('keeps Word contents in reading order when a section is added or moved out of its group', async () => {
   const source = makeEPUB({ layout: '<dc:creator>Field team</dc:creator>', contents: `<nav epub:type="toc"><h1>Contents</h1><ol>
     <li><a href="Text/observations.xhtml">Field observations</a><ol>

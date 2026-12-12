@@ -520,6 +520,10 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
   color: #844d42;
   margin-top: 6px;
 }
+.export-review { overflow-wrap: anywhere; }
+.export-review ul { padding-inline-start: 1.2rem; }
+.export-review li { margin-block: .75rem; }
+.export-review button { display: block; max-width: 100%; margin-block: .5rem; white-space: normal; }
 .publish > button {
   width: 100%;
   margin: 4px 0;

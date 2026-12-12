@@ -163,8 +163,13 @@ export function Studio() {
     });
     return true;
   };
+  const startupFiles = useRef<File[]>([]);
   const openFiles = async (files: File[]) => {
-    if (!activeManuscript?.session || !files.length) return;
+    if (!files.length) return;
+    if (!activeManuscript?.session) {
+      startupFiles.current.push(...files);
+      return;
+    }
     restoringTab.current = null;
     setTabStatus(undefined);
     if (intake.current && !intake.current.controller.signal.aborted) {
@@ -215,6 +220,11 @@ export function Studio() {
       }
     }
   };
+  useLayoutEffect(() => {
+    if (activeManuscript?.session && startupFiles.current.length) {
+      void openFiles(startupFiles.current.splice(0));
+    }
+  }, [activeManuscript?.session]);
   useEffect(() => () => intake.current?.controller.abort(), []);
   useLayoutEffect(() => {
     if (!active || active !== requestedTabFocus.current) return;
@@ -389,7 +399,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     if (library && document.activeElement === libraryTrigger.current) libraryClose.current?.focus();
   }, [library]);
   const [busy, setBusy] = useState(false);
-  const [prepared, setPrepared] = useState<{ blob: Blob; name: string; warnings: string[] } | null>(null);
+  const [prepared, setPrepared] = useState<{ blob: Blob; name: string; warnings: string[]; locations?: Map<string, Set<string>> } | null>(null);
   const editors = useRef(new Map<string, Editor>());
   const dirty = useRef(false);
   const pendingCopy = useRef(false);
@@ -448,6 +458,14 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const [mounted, setMounted] = useState<{ id: string; editor: Editor }>();
   const editor = mounted?.id === active.id ? mounted.editor : undefined;
   const composer = useRef<FountainEditorHandle>(null);
+  const sheet = useRef<HTMLElement>(null);
+  const [reviewTarget, setReviewTarget] = useState<string>();
+  useLayoutEffect(() => {
+    if (!reviewTarget || active.id !== reviewTarget || !editor || !sheet.current) return;
+    sheet.current.focus({ preventScroll: true });
+    sheet.current.scrollIntoView({ block: 'start' });
+    setReviewTarget(undefined);
+  }, [reviewTarget, active.id, editor]);
   const [jump, setJump] = useState<WriterJump>();
   const [noteTrail, setNoteTrail] = useState<NoteTrail>();
   useEffect(() => {
@@ -870,7 +888,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
           )}
           {mode === 'write' ? (
             <div className="writing-layout" data-pages={showPages}>
-              <article className="sheet" lang={active.language || book.language || undefined} dir={active.direction}>
+              <article className="sheet" ref={sheet} tabIndex={-1} aria-label={active.title} lang={active.language || book.language || undefined} dir={active.direction}>
                 <div className="section-kind" lang="en" dir="ltr">
                   {active.titlePage ? 'Title page' : active.kind === 'chapter' ? 'Chapter ' + (position + 1) : 'Front matter'}
                 </div>
@@ -995,11 +1013,22 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               Check in Kindle Previewer ↗
             </a>
             {prepared && (
-              <div role="status">
-                <p>Review these export changes</p>
+              <div role="status" className="export-review">
+                <p><strong>Review these export changes</strong><br />{prepared.name}</p>
                 <ul>
                   {[...new Set(prepared.warnings)].map((w) => (
-                    <li key={w}>{w}</li>
+                    <li key={w}>
+                      {w}
+                      {prepared.locations && ordered.map((section, index) =>
+                        prepared.locations?.get(w)?.has(section.id) && (
+                          <button key={section.id} onClick={() => {
+                            go(section.id, true);
+                            setReviewTarget(section.id);
+                          }}>
+                            View section {index + 1} · {section.title || 'Untitled'}
+                          </button>
+                        ))}
+                    </li>
                   ))}
                 </ul>
                 <button
@@ -1010,6 +1039,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                 >
                   Download with these changes
                 </button>
+                <button onClick={() => setPrepared(null)}>Cancel export</button>
               </div>
             )}
           </section>

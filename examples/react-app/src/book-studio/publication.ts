@@ -148,6 +148,7 @@ function wordDocument(book: Book, outline: ReturnType<typeof parts>, authored: R
   const bodyWidth = (paper.width - paper.marginLeft - paper.marginRight) * 96 / 72;
   const bodyHeight = (paper.height - paper.marginTop - paper.marginBottom) * 96 / 72;
   const content: NodeJSON[] = [];
+  const sectionIds: (string | undefined)[] = [];
   for (const section of sections) {
     const openingArt = section === cover || section === title;
     const [first, ...rest] = openingArt ? section.content.map(node =>
@@ -167,8 +168,12 @@ function wordDocument(book: Book, outline: ReturnType<typeof parts>, authored: R
       content.push(first);
     }
     content.push(...rest);
+    // Index the emitted Word body, including generated headings and page breaks.
+    // Synthetic cover, contents and detached stories have no editable section.
+    while (sectionIds.length < content.length) sectionIds.push(section.id);
   }
-  return schema.nodeFromJSON({ type: 'doc', attrs: { pageSettings: paper }, content: [...content, ...stories] });
+  const document = schema.nodeFromJSON({ type: 'doc', attrs: { pageSettings: paper }, content: [...content, ...stories] });
+  return { document, sectionIds };
 }
 
 export function validatePublication(book: Book) {
@@ -313,18 +318,30 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
   const generatedTitleCount = original ? 0 : 1;
   if (kind === 'docx') {
     const { exportDOCX } = await import('fountainjs-editor/docx');
-    const result = exportDOCX(wordDocument(book, sections, authored), {
+    const { document, sectionIds } = wordDocument(book, sections, authored);
+    const result = exportDOCX(document, {
       title: book.title,
       creator: book.author,
       description: book.description,
     });
+    const warnings = [...hierarchyIssues];
+    const locations = new Map<string, Set<string>>();
+    for (const issue of result.report.issues) {
+      if (issue.code === 'page-settings-defaulted') continue;
+      warnings.push(issue.message);
+      const index = issue.path?.[0];
+      const id = index === undefined ? undefined : sectionIds[index];
+      if (!id) continue;
+      const ids = locations.get(issue.message) ?? new Set<string>();
+      ids.add(id);
+      locations.set(issue.message, ids);
+    }
     return {
       blob: new Blob([Uint8Array.from(result.bytes)], {
         type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       }),
-      warnings: [...hierarchyIssues, ...result.report.issues
-        .filter((issue) => issue.code !== 'page-settings-defaulted')
-        .map((issue) => issue.message)],
+      warnings,
+      locations,
     };
   }
   const { EPUBChapterExtension, exportEPUB } = await import('fountainjs-editor/epub');

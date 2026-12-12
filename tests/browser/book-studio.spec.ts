@@ -933,6 +933,9 @@ test('keeps imported contents links in spine order when a nested chapter moves b
   await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
   const review = page.getByRole('status').filter({ hasText: 'Review these export changes' });
   await expect(review).toContainText('Some nested contents entries moved to a higher level to follow the reading order.');
+  await review.getByRole('button', { name: 'Cancel export' }).click();
+  await expect(review).toHaveCount(0);
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
   const download = page.waitForEvent('download');
   await review.getByRole('button', { name: 'Download with these changes' }).click();
   const path = info.outputPath('reordered-chapters.epub');
@@ -3182,6 +3185,39 @@ test('keeps Word footnotes with their chapters and separates IDs from different 
   }
 });
 
+test('queues a project opened during Library startup and keeps the restored manuscript', async ({ page }) => {
+  await page.goto('book-studio.html');
+  const title = page.getByLabel('Book title', { exact: true });
+  await title.fill('Saved manuscript');
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.addInitScript(() => {
+    const open = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = function (...args) {
+      const request = open.apply(this, args);
+      if (args[0] === 'fountain-book-studio') {
+        IDBFactory.prototype.open = open;
+        request.addEventListener('success', event => {
+          event.stopImmediatePropagation();
+          Object.assign(window, { finishStartup: () => request.onsuccess?.call(request, event) });
+        }, { once: true });
+      }
+      return request;
+    };
+  });
+  await page.reload();
+  await page.waitForFunction(() => 'finishStartup' in window);
+  await expect(page.getByText('Opening your manuscript…')).toBeVisible();
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Incoming.txt', mimeType: 'text/plain', buffer: Buffer.from('Keep this early import.'),
+  });
+  await page.evaluate(() => (window as Window & { finishStartup?: () => void }).finishStartup!());
+  const text = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(text).toHaveText('Keep this early import.');
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Saved manuscript' }).click();
+  await expect(title).toHaveValue('Saved manuscript');
+});
+
 test('exports the selected A5 paper and chapter boundaries in Word', async ({ page }, info) => {
   const paragraph = (text: string, type = 'paragraph'): NonNullable<Book['sections'][number]['body']['content']>[number] => ({
     type, ...(type === 'heading' && { attrs: { level: 1 } }), content: [{ type: 'text', text }],
@@ -3217,6 +3253,10 @@ test('exports the selected A5 paper and chapter boundaries in Word', async ({ pa
   await page.getByRole('button', { name: 'Export Word document', exact: true }).click();
   const review = page.getByRole('status').filter({ hasText: 'Review these export changes' });
   await expect(review).toContainText('100% page-text-width DOCX preference');
+  await expect(review).toContainText('Harbour field guide.docx');
+  await review.getByRole('button', { name: 'View section 2 · Observation table' }).first().click();
+  await expect(page.getByRole('article', { name: 'Observation table' })).toBeFocused();
+  await expect(page.locator('.sheet table')).toContainText('East harbour');
   await review.getByRole('button', { name: 'Download with these changes', exact: true }).click();
   const path = info.outputPath('harbour-field-guide-a5.docx');
   await (await download).saveAs(path);
