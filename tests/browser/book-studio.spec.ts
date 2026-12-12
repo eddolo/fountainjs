@@ -2519,6 +2519,8 @@ test('publish and reopen a long book with every chapter and contents link in ord
 });
 
 test('open text, Markdown and Word as independent manuscripts and recover from a bad import', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
   await page.goto('book-studio.html');
   const picker = page.getByLabel('Open book project file');
   const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
@@ -2540,6 +2542,13 @@ test('open text, Markdown and Word as independent manuscripts and recover from a
   await expect(tabs.getByRole('button', { name: 'Outline' })).toHaveAttribute('aria-current','page');
   await tabs.getByRole('button', { name: 'Current work' }).click();
   await expect(body).toHaveText('Keep my draft.');
+  await body.click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' More notes.');
+  await expect(body).toHaveText('Keep my draft. More notes.');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(body).toHaveText('Keep my draft.');
+  expect(errors).toEqual([]);
 });
 
 test('opens mixed manuscript batches from the picker and editor drop while keeping the active draft', async ({ page }, info) => {
@@ -4305,6 +4314,21 @@ test('keeps Word footnotes with their chapters and separates IDs from different 
 
 test('queues a project opened during Library startup and keeps the restored manuscript', async ({ page }) => {
   await page.goto('book-studio.html');
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  // React Strict Mode replays effects in development. Only one startup
+  // manuscript and one initial revision should have reached the library.
+  const revisions = await page.evaluate(() => new Promise<number[]>((resolve, reject) => {
+    const open = indexedDB.open('fountain-book-studio', 1);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const read = db.transaction('books').objectStore('books').getAll();
+      read.onerror = () => reject(read.error);
+      read.onsuccess = () => resolve(read.result.map(draft => draft.revision));
+      db.close();
+    };
+  }));
+  expect(revisions).toEqual([1]);
   const title = page.getByLabel('Book title', { exact: true });
   await title.fill('Saved manuscript');
   await expect(page.locator('.save-state')).toHaveText('Saved locally');

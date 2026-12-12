@@ -109,6 +109,24 @@ async function resume(preferredId?: string): Promise<SessionData> {
     };
   }
 }
+// Strict Mode and Fast Refresh replay effects on the same component. Keep
+// its resources until the cleanup survives the synchronous replay.
+function useSessionLifetime(start: () => void | (() => void)) {
+  const session = useRef<{ active: boolean; dispose?: void | (() => void) } | null>(null);
+  useEffect(() => {
+    const entry = session.current ??= { active: true, dispose: start() };
+    entry.active = true;
+    return () => {
+      entry.active = false;
+      queueMicrotask(() => {
+        if (entry.active) return;
+        session.current = null;
+        entry.dispose?.();
+      });
+    };
+  }, []);
+}
+
 export function Studio() {
   useLayoutEffect(restoreColumnWidths, []);
   const [tabs, setTabs] = useState<ManuscriptTab[]>([]);
@@ -239,15 +257,19 @@ export function Studio() {
       void openFiles(startupFiles.current.splice(0));
     }
   }, [activeManuscript?.session]);
-  useEffect(() => () => intake.current?.controller.abort(), []);
   useLayoutEffect(() => {
     if (!active || active !== requestedTabFocus.current) return;
     requestedTabFocus.current = '';
-    focusActiveManuscript();
+    // The last tab closes into a newly mounted pane. Wait for React to
+    // finish reattaching the portal before focusing its Library button.
+    if (activeTab.current) focusActiveManuscript();
+    else queueMicrotask(focusActiveManuscript);
   }, [active, tabs, focusActiveManuscript]);
-  useEffect(() => {
+  useSessionLifetime(() => {
     const workspace = rememberedWorkspace();
+    let closed = false;
     void resume(workspace?.active).then(session => {
+      if (closed) { session.db?.close(); return; }
       const { id, title } = session.draft.book;
       const remembered = session.db ? (workspace?.tabs ?? []) : [];
       const tabs: ManuscriptTab[] = remembered
@@ -257,7 +279,11 @@ export function Studio() {
       setTabs(tabs);
       activate(id);
     });
-  }, []);
+    return () => {
+      closed = true;
+      intake.current?.controller.abort();
+    };
+  });
   useEffect(() => {
     if (active) try { localStorage.setItem('book-studio-current', active); } catch { /* Optional preference. */ }
   }, [active]);
@@ -641,8 +667,15 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       }
     };
   }, [active.id, change]);
-  useEffect(() => {
+  useSessionLifetime(() => {
     if (!session.draft.revision) save(current.current);
+    const cache = editors.current;
+    return () => {
+      cache.forEach(editor => editor.destroy());
+      cache.clear();
+    };
+  });
+  useEffect(() => {
     const guard = (e: BeforeUnloadEvent) => {
       if (dirty.current) {
         e.preventDefault();
@@ -650,11 +683,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       }
     };
     window.addEventListener('beforeunload', guard);
-    const cache = editors.current;
-    return () => {
-      window.removeEventListener('beforeunload', guard);
-      cache.forEach((e) => e.destroy());
-    };
+    return () => window.removeEventListener('beforeunload', guard);
   }, []);
   useEffect(() => {
     try {
