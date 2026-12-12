@@ -21,6 +21,26 @@ The Fountain seed decoded to 145,008 Yjs Item records, including 55,000 under th
 
 In four fresh mounted receivers per engine, applying the full seed to an empty Y.Doc took 167–214 ms for Fountain and 18–22 ms for Tiptap. Constructing the editor and attaching its view then took 154–193 ms for Fountain and 32–36 ms for Tiptap. The payload was already in memory, and browser layout or paint could continue afterward. [Fresh-open observations](fresh-open/report.json).
 
+### Reading the retained tree directly
+
+On 2026-12-12 the local Chromium 151.0.7922.34 probe compared the reader at
+`a1eeba7e` with direct construction of the projected children. Both read the
+same 5,000-paragraph update (SHA-256
+`abd29685d0403cd33e16b138bde2f976cbb6f6af7dd86fd34bdc0638495a60f1`).
+The timer covered only `RetainedNodeStore.project()`. The two readers
+produced identical serialized projections with no issues.
+
+| Alternating reads per implementation | Previous median | Direct median |
+| --- | ---: | ---: |
+| Same decoded room, 30 after four warmups | 10.1 ms | 6.7 ms |
+| Freshly decoded room each time, 12 after two warmups | 11.7 ms | 10.95 ms |
+
+Fresh observations varied from 7.4 to 21.7 ms and 5.7 to 36.2 ms respectively.
+These measurements leave the full cold-opening gap unresolved. Yjs decoding,
+text projection, editor setup and rendering fall outside this timer.
+A separate saved room with split history opened in two mounted editors in
+Chromium, Firefox and WebKit. The peers synchronized typing, undo and redo.
+
 ### Opening a fully connected retained tree
 
 The 2026-12-12 replay compared `8dff8f9b` with the same source plus

@@ -213,13 +213,15 @@ export class RetainedNodeStore {
 
   private readReferences(array: Y.Array<unknown>): readonly Reference[] {
     if (array.length > MAX_REFERENCES) throw new RangeError('Too many retained child references.');
-    return array.toArray().map(value => {
-      if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid retained child reference.');
-      const candidate = value as Record<string, unknown>;
-      const { id: child, token } = candidate;
-      if (Object.keys(candidate).length !== 2 || !id(child) || (token !== child && !id(token))) throw new Error('Invalid retained child reference.');
-      return { id: child, token };
-    });
+    return array.toArray().map(value => this.readReference(value));
+  }
+
+  private readReference(value: unknown): Reference {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid retained child reference.');
+    const candidate = value as Record<string, unknown>;
+    const { id: child, token } = candidate;
+    if (Object.keys(candidate).length !== 2 || !id(child) || (token !== child && !id(token))) throw new Error('Invalid retained child reference.');
+    return { id: child, token };
   }
 
   private readLiveChildren(parent: string): readonly string[] {
@@ -448,7 +450,7 @@ export class RetainedNodeStore {
     this.document.transact(() => record.set('deleted', true), this.origin);
   }
 
-  private value(record: Y.Map<unknown>, names: Map<string, string>): RetainedNodeValue {
+  private projectRecord(nodeId: string, record: Y.Map<unknown>, names: Map<string, string>, content: RetainedNodeProjection[]): RetainedNodeProjection {
     if (retainedMapExceeds(record, 1_005)) throw new Error('Invalid retained node metadata.');
     let type: unknown, marks: unknown, layout: unknown, hasLayout = false;
     let attributeNames: string[] | undefined;
@@ -483,9 +485,12 @@ export class RetainedNodeStore {
     }
     const decodedMarks = marks === undefined ? undefined : decode(marks);
     if (decodedMarks !== undefined && !Array.isArray(decodedMarks)) throw new Error('Invalid retained node marks.');
-    return { type, ...(attrs ? { attrs } : {}),
+    if (!attrs && decodedMarks === undefined) {
+      return hasLayout ? { id: nodeId, type, textLayout: this.layout(type, layout), content } : { id: nodeId, type, content };
+    }
+    return { id: nodeId, type, ...(attrs ? { attrs } : {}),
       ...(decodedMarks === undefined ? {} : { marks: decodedMarks as unknown as readonly MarkJSON[] }),
-      ...(hasLayout ? { textLayout: this.layout(type, layout) } : {}) };
+      ...(hasLayout ? { textLayout: this.layout(type, layout) } : {}), content };
   }
 
   project(): { readonly root: RetainedNodeProjection; readonly issues: readonly RetainedNodeIssue[] } {
@@ -505,12 +510,18 @@ export class RetainedNodeStore {
       visited.add(nodeId);
       const array = nodeId === ROOT ? this.rootChildren : record.get('children');
       if (!(array instanceof Y.Array)) throw new Error('Invalid retained children.');
-      const children: string[] = [];
+      const content: RetainedNodeProjection[] = [];
+      const projection = this.projectRecord(nodeId, record, names, content);
       const seen = array.length > 1 || nodeId === ROOT ? new Set<string>() : undefined;
       // Projection is a synchronous read. Pool bounds were checked at entry;
       // validate every reference/record without rescanning global map sizes.
       let displacedChild = false;
-      if (array.length) for (const reference of this.readReferences(array)) {
+      // Most paragraphs own a single text field. Avoid materializing the
+      // reference and ID arrays, but never index a long Y.Array repeatedly.
+      if (array.length > MAX_REFERENCES) throw new RangeError('Too many retained child references.');
+      const values = array.length > 1 ? array.toArray() : undefined;
+      for (let i = 0; i < array.length; i++) {
+        const reference = this.readReference(values ? values[i] : array.get(0));
         const child = reference.id, placement = placementFor(child);
         const parent = recovered ? parents.get(child) : placement?.parent;
         if (parent !== undefined && parent !== nodeId && this.nodes.has(child)) displacedChild = true;
@@ -519,10 +530,9 @@ export class RetainedNodeStore {
         if (placement?.parent !== nodeId || placement.token !== reference.token
           || (recovered && this.readRecord(child).get('deleted') === true) || parent !== nodeId) continue;
         if (seen?.has(child)) issues.push({ kind: 'duplicate-reference', id: child });
-        else { children.push(child); seen?.add(child); }
+        else { content.push(visit(child, depth + 1)); seen?.add(child); }
       }
-      if (nodeId === ROOT) for (const child of [...lifted].sort()) if (!seen!.has(child)) children.push(child);
-      const projection = { id: nodeId, ...this.value(record, names), content: children.map(child => visit(child, depth + 1)) };
+      if (nodeId === ROOT) for (const child of [...lifted].sort()) if (!seen!.has(child)) content.push(visit(child, depth + 1));
       return displacedChild ? { ...projection, displacedChild: true } : projection;
     };
     // Every non-root visit validates a unique child ID and reads a live

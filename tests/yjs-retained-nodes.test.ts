@@ -27,6 +27,27 @@ it('keeps all controller bits separate from the sequence across counter width ch
   expect(ids.size).toBe(4 * 1297);
 });
 
+it('validates the only live child after a tombstone and rechecks a corrected reference', () => {
+  const doc = new Y.Doc();
+  try {
+    const store = new RetainedNodeStore(doc, 'single', factory('local'));
+    store.seed([seedNode('parent', [seedNode('only')])]);
+    const record = doc.getMap<Y.Map<unknown>>('single:nodes').get('parent')!;
+    const children = record.get('children') as Y.Array<unknown>;
+    const original = children.get(0);
+    const expected = store.project();
+    doc.transact(() => {
+      children.delete(0);
+      children.push([{ id: 'only', token: 'only', extra: true }]);
+      expect(() => store.project()).toThrow('Invalid retained child reference');
+      children.delete(0);
+      children.push([original]);
+      expect(store.project()).toEqual(expected);
+    });
+    expect(store.project()).toEqual(expected);
+  } finally { doc.destroy(); }
+});
+
 it('seeds nested identities, opaque metadata and text layouts that reopen and remain editable by a peer', () => {
   const document = new Y.Doc(), remote = new Y.Doc(), origin = {};
   const store = new RetainedNodeStore(document, 'seed', factory('local'), origin);
