@@ -24,3 +24,14 @@ the handoff** disables that control and omits it from the value.
 storage. `angular.json` uses Angular's application builder to compile the
 templates and link the published FountainJS Angular library. The starter
 uses the same JSON value contract you would send to your own backend.
+
+## Recover a draft
+
+If the saved record cannot be opened or has changed since this tab last
+read or saved it, the form blocks saving. Choose **Download draft JSON**
+to keep a copy of the current form before reloading. The file contains
+the incident and any included notes. Keep it private.
+
+The browser storage check catches changes visible before a save. Two tabs
+can still write simultaneously. For shared editing, enforce version checks
+atomically in the storage service.

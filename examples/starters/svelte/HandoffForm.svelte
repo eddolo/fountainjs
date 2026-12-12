@@ -7,6 +7,8 @@
   const options = { ariaLabel: 'Handoff notes', placeholder: 'Add your handoff notes…' };
   const storageKey = 'fountainjs-svelte-handoff-v1';
   let shift = $state('');
+  let baseline = null;
+  let warning = $state('');
   let status = $state('');
   let host;
 
@@ -18,10 +20,11 @@
       if (typeof saved.shift !== 'string' || saved.notes?.type !== 'doc') throw new Error('Invalid handoff');
       const document = schema.nodeFromJSON(saved.notes);
       shift = saved.shift;
+      baseline = raw;
       status = 'Opened your saved handoff.';
       return document.toJSON();
     } catch {
-      status = 'Could not open the saved handoff in this browser.';
+      warning = 'The saved handoff could not be opened. Saving is disabled to protect the original. Download your draft before reloading.';
       return undefined;
     }
   }
@@ -39,14 +42,30 @@
 
   function saveHandoff(event) {
     event.preventDefault();
+    if (warning) return;
     try {
       const data = new FormData(event.currentTarget);
       const document = schema.nodeFromJSON(JSON.parse(data.get('notes')));
-      localStorage.setItem(storageKey, JSON.stringify({ shift: data.get('shift'), notes: document.toJSON() }));
+      const next = JSON.stringify({ shift: data.get('shift'), notes: document.toJSON() });
+      if (localStorage.getItem(storageKey) !== baseline) {
+        warning = 'The saved handoff changed in another tab or was removed. Download your draft before reloading.';
+        return;
+      }
+      localStorage.setItem(storageKey, next);
+      baseline = next;
       status = 'Handoff saved in this browser.';
     } catch {
       status = 'Could not save in this browser. Your edits are still open.';
     }
+  }
+
+  function downloadDraft() {
+    const json = JSON.stringify({ shift, notes: $editor.getJSON() }, null, 2);
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    link.download = 'handoff-draft.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
 
   function keepSelection(event) { event.preventDefault(); }
@@ -75,8 +94,10 @@
       <div bind:this={host} use:fountainEditor={{ editor: $editor, options }}></div>
     </section>
     <input type="hidden" name="notes" value={notes ? JSON.stringify(notes) : ''}>
-    <button type="submit" disabled={!notes}>Save handoff</button>
+    <button type="submit" disabled={!notes || !!warning}>Save handoff</button>
+    <button type="button" disabled={!notes} onclick={downloadDraft}>Download draft JSON</button>
   </form>
+  {#if warning}<p role="alert">{warning}</p>{/if}
   <p role="status">{status}</p>
   <details>
     <summary>Document JSON</summary>

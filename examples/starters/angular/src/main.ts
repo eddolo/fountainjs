@@ -54,10 +54,12 @@ const requiredNotes: ValidatorFn = control => hasText(control.value) ? null : { 
           }
         </section>
         <div class="actions">
-          <button type="submit">Save handoff</button>
+          <button type="submit" [disabled]="!!warning()">Save handoff</button>
+          <button type="button" (click)="downloadDraft()">Download draft JSON</button>
           <button type="button" (click)="reset()">Reset form</button>
         </div>
       </form>
+      @if (warning()) { <p class="error" role="alert">{{warning()}}</p> }
       <p role="status">{{status()}}</p>
       <details>
         <summary>Angular form value</summary>
@@ -74,6 +76,8 @@ export class IncidentHandoff {
   readonly value = toSignal(this.form.valueChanges, { initialValue: this.form.value });
   readonly config = { schema: schemaSpec, plugins: [createHistoryPlugin()] };
   readonly options = { ariaLabel: 'Handoff notes', placeholder: 'Add findings and next steps…' };
+  private baseline: string | null = null;
+  readonly warning = signal('');
   readonly status = signal('');
   readonly submitted = signal(false);
   readonly includeNotes = signal(true);
@@ -105,9 +109,10 @@ export class IncidentHandoff {
       if (notes && (notes.type !== 'doc' || !hasText(notes))) throw new Error('Invalid handoff notes');
       this.form.setValue({ incident: saved.incident, notes });
       this.updateNotesMode(notes !== null);
+      this.baseline = stored;
       this.status.set('Opened your saved handoff.');
     } catch {
-      this.status.set('Could not open the saved handoff in this browser.');
+      this.warning.set('The saved handoff could not be opened. Saving is disabled to protect the original. Download your draft before reloading.');
     }
   }
 
@@ -130,17 +135,33 @@ export class IncidentHandoff {
 
   save() {
     this.submitted.set(true);
+    if (this.warning()) return;
     if (this.form.invalid) {
       this.status.set('Check the required fields before saving.');
       return;
     }
     try {
       const incident = this.form.controls.incident.value.trim();
-      localStorage.setItem(storageKey, JSON.stringify({ ...this.form.value, incident }));
+      const next = JSON.stringify({ ...this.form.value, incident });
+      if (localStorage.getItem(storageKey) !== this.baseline) {
+        this.warning.set('The saved handoff changed in another tab or was removed. Download your draft before reloading.');
+        return;
+      }
+      localStorage.setItem(storageKey, next);
+      this.baseline = next;
       this.status.set('Handoff saved in this browser.');
     } catch {
       this.status.set('Could not save in this browser. Your edits are still open.');
     }
+  }
+
+  downloadDraft() {
+    const json = JSON.stringify(this.form.value, null, 2);
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    link.download = 'handoff-draft.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
 
   reset() {

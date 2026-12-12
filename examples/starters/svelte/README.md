@@ -21,3 +21,14 @@ helper and action, plus a hidden input to submit the document through native
 `FormData`. The form validates the saved document against its schema before
 opening it. Saving stores one handoff in this browser's local storage. In an
 application, send the form data to your backend and validate it there.
+
+## Recover a draft
+
+If the saved record cannot be opened or has changed since this tab last
+read or saved it, the form blocks saving. Choose **Download draft JSON**
+to keep a copy of the current form before reloading. The file contains
+the shift and notes. Keep it private.
+
+The browser storage check catches changes visible before a save. Two tabs
+can still write simultaneously. For shared editing, enforce version checks
+atomically in the storage service.

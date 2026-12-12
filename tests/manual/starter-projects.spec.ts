@@ -294,3 +294,58 @@ test('validates, saves and reopens a handoff in the installed Angular starter', 
   await expect(notes).toBeEditable();
   await expect(includeNotes).toBeChecked();
 });
+
+for (const [name, port, key, title, prop, submit] of [
+  ['Vue', 4205, 'fountainjs-vue-review-v1', 'Release', 'title', 'Save review'],
+  ['Svelte', 4206, 'fountainjs-svelte-handoff-v1', 'Shift', 'shift', 'Save handoff'],
+  ['Angular', 4207, 'fountainjs-angular-handoff-v1', 'Incident', 'incident', 'Save handoff'],
+] as const) {
+  test(`protects unreadable and newer records in the installed ${name} starter`, async ({ page }, info) => {
+    const url = `http://127.0.0.1:${port}/`;
+    const raw = JSON.stringify({ [prop]: 'Future record', notes: { type: 'doc', content: [{ type: 'unknown', attrs: { value: 'Keep' } }] } });
+    const stored = () => page.evaluate(k => localStorage.getItem(k), key);
+    const save = page.getByRole('button', { name: submit });
+    const field = page.getByRole('textbox', { name: title, exact: true });
+    const notes = page.getByRole('textbox', { name: /notes/i });
+    await page.goto(url);
+    await page.evaluate(([k, v]) => localStorage.setItem(k, v), [key, raw]);
+    await page.reload();
+    await field.fill('Working copy');
+    await notes.fill('New notes');
+    await expect(save).toBeDisabled();
+    await expect(page.getByRole('alert')).toContainText('could not be opened');
+    await field.press('Enter');
+    expect(await stored()).toBe(raw);
+
+    await page.evaluate(k => localStorage.removeItem(k), key);
+    await page.reload();
+    await field.fill('Working copy');
+    await notes.fill('New notes');
+    await save.click();
+    await expect(page.getByRole('status')).toContainText('saved in this browser');
+    await field.fill('Updated copy');
+    await save.click();
+    expect(JSON.parse((await stored())!)[prop]).toBe('Updated copy');
+
+    const peer = await page.context().newPage();
+    await peer.goto(url);
+    await peer.getByRole('textbox', { name: title, exact: true }).fill('Newer copy');
+    await peer.getByRole('button', { name: submit }).click();
+    await expect(peer.getByRole('status')).toContainText('saved in this browser');
+    const latest = await stored();
+    expect(JSON.parse(latest!)[prop]).toBe('Newer copy');
+    await field.fill('My unsaved copy');
+    await save.click();
+    expect(await stored()).toBe(latest);
+    await expect(page.getByRole('alert')).toContainText('changed');
+    await expect(save).toBeDisabled();
+    const pending = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download draft JSON' }).click();
+    const download = await pending;
+    const file = info.outputPath(download.suggestedFilename());
+    await download.saveAs(file);
+    expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ ...JSON.parse(latest!), [prop]: 'My unsaved copy' });
+    expect(await stored()).toBe(latest);
+    await peer.close();
+  });
+}

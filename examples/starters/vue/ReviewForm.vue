@@ -11,6 +11,8 @@ const title = ref('');
 const notes = shallowRef(null);
 const field = ref(null);
 const state = useFountainState(() => field.value?.editor);
+let baseline = null;
+const warning = ref('');
 const status = ref('');
 
 function loadReview() {
@@ -22,20 +24,37 @@ function loadReview() {
     const document = new Schema(schema).nodeFromJSON(saved.notes);
     title.value = saved.title;
     notes.value = document.toJSON();
+    baseline = raw;
     status.value = 'Opened your saved review.';
   } catch {
-    status.value = 'Could not open the saved review in this browser.';
+    warning.value = 'The saved review could not be opened. Saving is disabled to protect the original. Download your draft before reloading.';
   }
 }
 
 function saveReview() {
+  if (warning.value) return;
   try {
     const document = notes.value ?? field.value.editor.getJSON();
-    localStorage.setItem(storageKey, JSON.stringify({ title: title.value, notes: document }));
+    const next = JSON.stringify({ title: title.value, notes: document });
+    if (localStorage.getItem(storageKey) !== baseline) {
+      warning.value = 'The saved review changed in another tab or was removed. Download your draft before reloading.';
+      return;
+    }
+    localStorage.setItem(storageKey, next);
+    baseline = next;
     status.value = 'Review saved in this browser.';
   } catch {
     status.value = 'Could not save in this browser. Your edits are still open.';
   }
+}
+
+function downloadDraft() {
+  const json = JSON.stringify({ title: title.value, notes: field.value.editor.getJSON() }, null, 2);
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+  link.download = 'review-draft.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
 function run(command) {
@@ -64,8 +83,10 @@ loadReview();
         </div>
         <FountainDocumentField ref="field" v-model="notes" @update:model-value="status = ''" :config="config" :options="options" />
       </section>
-      <button type="submit">Save review</button>
+      <button type="submit" :disabled="!!warning">Save review</button>
+      <button type="button" @click="downloadDraft">Download draft JSON</button>
     </form>
+    <p v-if="warning" role="alert">{{ warning }}</p>
     <p role="status">{{ status }}</p>
     <details>
       <summary>Document JSON</summary>
