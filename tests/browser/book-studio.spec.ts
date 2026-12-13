@@ -7366,6 +7366,74 @@ test('updates paired navigation and follows the edited link through either reade
   }
 });
 
+test('reviews and reconnects a missing nested contents link after deleting a chapter', async ({ page }, info) => {
+  const toc = '<nav epub:type="toc"><h1>Field guide</h1><ol><li><span>Research</span><ol>' +
+    '<li><a href="Text/observations.xhtml">Site notes</a></li>' +
+    '<li><a href="Text/method.xhtml">Procedure</a></li></ol></li></ol></nav>';
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'field.epub', makeEPUB({ contents: toc, layout: '<dc:creator>Field team</dc:creator>' }));
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await expect(page.getByLabel('Section title', { exact: true })).toHaveValue('Observations');
+  const remove = async () => {
+    const pending = page.waitForEvent('dialog');
+    const click = button('Delete section').click();
+    const dialog = await pending;
+    const message = dialog.message();
+    await dialog.accept();
+    await click;
+    await expect(button('Restore section')).toBeVisible();
+    return message;
+  };
+  const message = await remove();
+  await button('Check links and images').click();
+  await expect(page.getByText('1 missing contents link.', { exact: true })).toBeVisible();
+  expect(message).toContain('table of contents');
+  await button('Restore section').click();
+  await button('Check links and images').click();
+  await expect(page.getByText('No missing chapter links or blank image descriptions found.')).toBeVisible();
+  await button('Observations').click();
+  await remove();
+  const downloads: string[] = [];
+  page.on('download', file => downloads.push(file.suggestedFilename()));
+  const review = page.getByRole('group', { name: 'Review these export changes' });
+  await button('Export Word document').press('Enter');
+  await expect(review).toContainText('Site notes');
+  await button('Cancel export').click();
+  const publish = button('Export EPUB \u2193');
+  await publish.press('Enter');
+  await expect(review).toContainText('Site notes');
+  expect(downloads).toEqual([]);
+  await review.getByRole('button', { name: 'Repair contents links' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit contents labels' });
+  const destination = dialog.getByLabel('New destination for link 1.1');
+  await expect(destination).toBeFocused();
+  await destination.selectOption({ index: 1 });
+  await button('Cancel').click();
+  await expect(review).toBeVisible();
+  await button('Cancel export').click();
+  await button('Check links and images').click();
+  await button('Repair contents links').click();
+  await expect(destination).toHaveValue('');
+  const [selected] = await destination.selectOption({ label: '1. Method' });
+  await dialog.getByRole('textbox', { name: /Link 1\.1/ }).fill('Field checklist');
+  await dialog.screenshot({ path: info.outputPath('reconnect.png') });
+  await button('Save labels').click();
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await button('Check links and images').click();
+  await expect(page.getByText('No missing chapter links or blank image descriptions found.')).toBeVisible();
+  const [file] = await Promise.all([page.waitForEvent('download'), publish.press('Enter')]);
+  const files = unzipSync(await readFile(await file.path()));
+  const nav = strFromU8(files['EPUB/nav.xhtml']!);
+  const links = await page.evaluate(xml => Array.from(new DOMParser().parseFromString(xml, 'application/xml')
+    .querySelectorAll('nav#toc ol ol a'), node => [node.textContent, node.getAttribute('href')]), nav);
+  expect(links.map(item => item[0])).toEqual(['Field checklist', 'Procedure']);
+  const [chapter, anchor] = links[0][1]!.split('#');
+  expect(anchor).toBe(selected);
+  expect(chapter).toBe(links[1][1]!.split('#')[0]);
+  expect(strFromU8(files['EPUB/' + chapter]!)).toContain('id="' + anchor + '"');
+});
+
 test('repairs damaged imported contents without losing nested links or chapter markup', async ({ page }, info) => {
   const toc = '<nav epub:type="toc"><h1>Contents</h1><ol><li><span>Field work</span><ol>' +
     '<li><a href="Text/observations.xhtml"><i>Notes</i></a></li>' +

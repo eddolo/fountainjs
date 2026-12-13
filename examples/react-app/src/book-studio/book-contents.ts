@@ -20,6 +20,19 @@ export function contentsDestinations(sections: readonly BookSection[]) {
   return titles;
 }
 
+export function missingContentsLinks(book: Book, removing?: string) {
+  if (!book.contents) return [];
+  const remaining = contentsDestinations(book.sections.filter(section => section.id !== removing));
+  const removed = removing ? contentsDestinations(book.sections.filter(section => section.id === removing)) : undefined;
+  const missing: string[] = [];
+  const visit = (entry: EPUBContentsEntry) => {
+    if (entry.target && !remaining.has(entry.target) && (!removed || removed.has(entry.target))) missing.push(entry.label);
+    entry.children.forEach(visit);
+  };
+  book.contents.entries.forEach(visit);
+  return missing;
+}
+
 export function openingBookmarks(section: BookSection) {
   const ids: string[] = [];
   for (const child of section.body.content?.[0]?.content ?? []) {

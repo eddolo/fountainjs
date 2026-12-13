@@ -6,7 +6,7 @@ import type { NodeJSON, ParagraphLayout } from 'fountainjs-editor';
 import { renderedLinkDestination } from '../../../../src/core/link-destination';
 import { rasterDimensions } from '../../../../src/core/raster-dimensions';
 import { contentsHierarchyMessage } from '../../../../src/epub/contents-order';
-import { bookContents, validateBookEPUB, type BookContentsEntry } from './book-contents';
+import { bookContents, missingContentsLinks, validateBookEPUB, type BookContentsEntry } from './book-contents';
 import { distinctPublicationFootnotes, isFootnoteDefinition } from './publication-footnotes';
 import { isRunningTemplate, publicationTemplates } from './page-numbering';
 import { PublicationFieldError, invalidXMLText, firstInvalidXMLCharacter, type CharacterTarget, bookExtensions, bookMarginMm, bookPrintSetup, inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
@@ -408,7 +408,7 @@ export function checkLinksAndImages(book: Book) {
     visit(section.body);
     if (targets.length) sections.set(section.id, targets);
   }
-  return { sections, links, images };
+  return { sections, links, images, missingContents: missingContentsLinks(book).length };
 }
 
 // Use the editable paths, since generated headings and title pages offset export paths.
@@ -463,6 +463,11 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
   const original = originalTitlePage(book);
   const generatedTitleCount = original ? 0 : 1;
   const warnings = [...hierarchyIssues];
+  const missing = missingContentsLinks(book);
+  const contentsWarning = missing.length ? 'The table of contents will omit ' +
+    (missing.length === 1 ? 'the link for ' : missing.length + ' links, including ') +
+    '\u201c' + missing[0] + '\u201d. Restore the missing destination or choose another chapter.' : undefined;
+  if (contentsWarning) warnings.push(contentsWarning);
   const locations = new Map<string, Set<string>>();
   const locate = (message: string, id?: string) => {
     if (!id) return;
@@ -510,6 +515,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
       blob: new Blob([Uint8Array.from(result.bytes)], {
         type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       }),
+      contentsWarning,
       warnings,
       locations,
     };
@@ -640,6 +646,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
   }
   return {
     blob: new Blob([Uint8Array.from(bytes)], { type: 'application/epub+zip' }),
+    contentsWarning,
     warnings,
     targets,
     locations,

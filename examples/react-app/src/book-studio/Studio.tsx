@@ -6,7 +6,7 @@ import { InvisibleCharacterExtension } from 'fountainjs-editor/integrity/dom';
 import { selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import type { FountainEditorHandle } from 'fountainjs-editor/react';
 import { hasIncomingLinks } from './chapter-links';
-import { bookContents, ContentsLabelError } from './book-contents';
+import { bookContents, ContentsLabelError, missingContentsLinks } from './book-contents';
 import { VersionComparison } from './VersionComparison';
 import { Versions } from './Versions';
 import { DraftConflict, DraftWriter, UnreadableDraft, listDrafts, openLibrary, readDraft, restoreSection, writingPlace, type WritingPlace, type DeletedSection, type Draft, type DraftListing } from './library';
@@ -573,7 +573,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const [busy, setBusy] = useState(false);
   const [manuscriptCheck, setManuscriptCheck] = useState<ReturnType<typeof checkLinksAndImages>>();
   const manuscriptCheckId = useId();
-  const [prepared, setPrepared] = useState<{ trigger: HTMLButtonElement; announce: boolean; blob: Blob; name: string; warnings: string[]; locations?: Map<string, Set<string>>; targets?: ReviewLocations } | null>(null);
+  const [prepared, setPrepared] = useState<{ trigger: HTMLButtonElement; announce: boolean; blob: Blob; name: string; warnings: string[]; contentsWarning?: string; locations?: Map<string, Set<string>>; targets?: ReviewLocations } | null>(null);
   const reviewTitle = useRef<HTMLHeadingElement>(null);
   const reviewId = useId();
   useLayoutEffect(() => {
@@ -607,7 +607,8 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const layoutButton = useRef<HTMLButtonElement>(null);
   const checkButton = useRef<HTMLButtonElement>(null);
   const metadata = useRef<HTMLDetailsElement>(null);
-  const editLabels = useRef<((error: ContentsLabelError) => void) | null>(null);
+  const editLabels = useRef<((error?: ContentsLabelError) => void) | null>(null);
+  const repairContents = <button type="button" aria-haspopup="dialog" onClick={() => editLabels.current?.()}>Repair contents links</button>;
   const contentsSettings = useRef<HTMLDetailsElement>(null);
   const showBookDetails = () => {
     if (!metadata.current) return;
@@ -1110,9 +1111,10 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     const warning = previous
       ? 'This replaces the recovery copy of “' + (previous.section.title || 'Untitled section') + '”.'
       : 'You can restore it from Section settings until you delete another section.';
+    const contents = missingContentsLinks(latest, active.id).length ? 'This will break links in the table of contents. ' : '';
     const links = hasIncomingLinks(latest, active.id)
       ? 'Other sections link here. Deleting this section will break those links. ' : '';
-    if (!window.confirm('Delete “' + (sections[index].title || 'Untitled section') + '” from this manuscript? ' + links + warning)) return;
+    if (!window.confirm('Delete “' + (sections[index].title || 'Untitled section') + '” from this manuscript? ' + links + contents + warning)) return;
     const [section] = sections.splice(index, 1);
     deleted.current = { section, index, following: sections[index]?.id };
     change({ ...latest, sections });
@@ -1693,9 +1695,12 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                     {manuscriptCheck.images === 1 ? '1 image has' : manuscriptCheck.images + ' images have'} no alternative text.
                     Leave it blank for decorative images.
                   </p>}
-                  {!manuscriptCheck.sections.size && <p>No missing chapter links or blank image descriptions found.</p>}
+                  {manuscriptCheck.missingContents > 0 && <p>{manuscriptCheck.missingContents === 1
+                    ? '1 missing contents link.' : manuscriptCheck.missingContents + ' missing contents links.'}</p>}
+                  {!manuscriptCheck.missingContents && !manuscriptCheck.sections.size && <p>No missing chapter links or blank image descriptions found.</p>}
                 </>}
               </div>
+              {!!manuscriptCheck?.missingContents && repairContents}
               {!!manuscriptCheck?.sections.size && <ul>
                 {ordered.map((section, index) => {
                   const targets = manuscriptCheck.sections.get(section.id);
@@ -1744,6 +1749,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                   {[...new Set(prepared.warnings)].map((w) => (
                     <li key={w}>
                       {w}
+                      {w === prepared.contentsWarning && <div>{repairContents}</div>}
                       {prepared.locations && ordered.map((section, index) =>
                         prepared.locations?.get(w)?.has(section.id) && (
                           <div key={section.id}>
