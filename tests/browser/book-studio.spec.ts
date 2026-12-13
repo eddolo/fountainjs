@@ -10024,6 +10024,46 @@ test('publishes distinct subheading links in generated chapter contents and rest
   await expect(page.getByRole('textbox', { name: 'Manuscript text', exact: true })).toContainText('First survey');
 });
 
+test('recovers a chapter in place and restores a separate contents setting from version comparison', async ({ page }) => {
+  await page.goto('book-studio.html');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Travel.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# Opening\n\n## Departure\n\nMorning.\n\n# Journey\n\nAt sea.\n\n# Arrival\n\nHome.'),
+  });
+  await button('Opening').click();
+  const library = page.getByRole('region', { name: 'Manuscript library' });
+  const versions = async () => {
+    await button('Library').click();
+    await library.getByText('Saved versions of this manuscript', { exact: true }).click();
+  };
+  await versions();
+  await library.getByLabel('Version name').fill('Before moving');
+  await button('Save version').click();
+  await expect(library.getByRole('status')).toContainText('Version saved');
+  await library.getByRole('button', { name: 'Close', exact: true }).click();
+  const contents = page.locator('.contents-settings');
+  await contents.locator('summary').click();
+  const list = contents.getByLabel('List subheadings under this chapter');
+  await list.check();
+  await button('Journey').click();
+  await page.locator('.section-group summary').click();
+  await button('Move to back matter').click();
+  const outline = page.locator('.section-link bdi');
+  await expect(outline).toHaveText(['Opening', 'Arrival', 'Journey']);
+  await versions();
+  await button('Compare').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Chapter \u2192 Back matter');
+  await expect(dialog).toContainText('Subheadings added to contents');
+  await dialog.getByRole('checkbox', { name: /Restore saved section Opening/ }).check();
+  await dialog.getByRole('checkbox', { name: /Restore saved section Journey/ }).check();
+  await button('Open recovered copy (2)').click();
+  await expect(outline).toHaveText(['Opening', 'Journey', 'Arrival']);
+  await button('Opening').click();
+  await expect(list).not.toBeChecked();
+});
+
 test('moves existing sections between groups without losing links or editor history', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const button = (name: string) => page.getByRole('button', { name, exact: true });

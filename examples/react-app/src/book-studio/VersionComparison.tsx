@@ -18,7 +18,13 @@ function sectionChanges(saved: Book, current: Book) {
     else {
       const a = old.section, b = now.section;
       if (a.title !== b.title) changes.push('Previously “' + a.title + '”');
-      if (a.kind !== b.kind || a.language !== b.language || a.direction !== b.direction
+      if (a.kind !== b.kind) {
+        const names = { front: 'Front matter', chapter: 'Chapter', back: 'Back matter' };
+        changes.push(names[a.kind] + ' \u2192 ' + names[b.kind]);
+      }
+      if (a.listHeadings !== b.listHeadings)
+        changes.push(b.listHeadings ? 'Subheadings added to contents' : 'Subheadings removed from contents');
+      if (a.language !== b.language || a.direction !== b.direction
         || a.titlePage !== b.titlePage || a.omitTitle !== b.omitTitle || a.titleFromHeading !== b.titleFromHeading)
         changes.push('Section settings changed');
       if (a.contentsLabel !== b.contentsLabel || a.omitFromContents !== b.omitFromContents) changes.push('Contents changed');

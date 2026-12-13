@@ -151,21 +151,26 @@ export function recoverVersion(current: Book, saved: Book, selected: ReadonlySet
     }
     for (const section of group.current) if (!selected.has(section.id)) superseded.add(section.id);
   }
-  // Keep existing chapters in their current order. Place a deleted section
-  // before its next surviving sibling, or at the end of its group.
-  const present = new Set(current.sections.map(section => section.id));
+  // Only surviving siblings in the same group can anchor a recovery.
+  // A section returning from a different group needs its saved position too.
+  const present = new Map(current.sections.filter(section => !superseded.has(section.id))
+    .map(section => [section.id, section.kind]));
   const insertions = new Map<string, BookSection[]>();
   const pending: Record<BookSection['kind'], BookSection[]> = { front: [], chapter: [], back: [] };
   for (const section of earlier) {
-    if (present.has(section.id)) {
+    if (present.get(section.id) === section.kind) {
       insertions.set(section.id, pending[section.kind]);
       pending[section.kind] = [];
     } else if (selected.has(section.id)) pending[section.kind].push(section);
   }
-  const sections = inReadingOrder(current).filter(section => !superseded.has(section.id)).flatMap(section => [
+  const sections = inReadingOrder(current).filter(section =>
+    present.has(section.id) && (restore.get(section.id)?.kind ?? section.kind) === section.kind).flatMap(section => [
     ...(insertions.get(section.id) ?? []), restore.get(section.id) ?? section,
   ]);
   sections.push(...pending.front, ...pending.chapter, ...pending.back);
+  if (!sections.some(section => section.kind === 'chapter')) {
+    throw Error('This would leave the book without a chapter. Select a saved chapter too or open the full saved version.');
+  }
   const copy = readBook({ ...draft, sections: recoveredFootnotes(inReadingOrder({ ...current, sections })) });
   checkReferences(copy);
   return copy;

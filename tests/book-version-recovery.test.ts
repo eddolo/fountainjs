@@ -14,6 +14,26 @@ it('restores a deleted appendix after new chapters and before its surviving back
   expect(restored.sections).toEqual([saved.sections[0], last, appendix, credits]);
 });
 
+it('returns regrouped sections to saved siblings and skips siblings that moved away', () => {
+  const saved = newBook();
+  const [opening] = saved.sections;
+  const middle = section('chapter', 'Middle'), end = section('chapter', 'End');
+  saved.sections.push(middle, end);
+  const moved = { ...middle, kind: 'back' as const };
+  const current = { ...saved, sections: [end, moved] };
+  expect(recoverVersion(current, saved, new Set([opening.id])).sections).toEqual([opening, end, moved]);
+  expect(recoverVersion(current, saved, new Set([opening.id, middle.id])).sections).toEqual(saved.sections);
+});
+
+it('requires a replacement chapter when restoring the only chapter to front matter', () => {
+  const saved = newBook();
+  const intro = section('front', 'Preface');
+  saved.sections.unshift(intro);
+  const current = { ...saved, sections: [{ ...intro, kind: 'chapter' as const }] };
+  expect(() => recoverVersion(current, saved, new Set([intro.id]))).toThrow('Select a saved chapter');
+  expect(recoverVersion(current, saved, new Set(saved.sections.map(s => s.id))).sections).toEqual(saved.sections);
+});
+
 it('restores consecutive deletions around surviving siblings and retains the active publication', () => {
   const saved = newBook();
   const [first] = saved.sections;
