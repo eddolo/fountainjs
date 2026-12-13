@@ -7,6 +7,7 @@ import { sparseExperiment } from './sparse-paragraph-experiment.mjs';
 
 // --retained-move runs only the duplicate paragraph regression with the public Yjs adapter.
 const retainedMove = process.argv.includes('--retained-move');
+const mathCheck = process.argv.includes('--math');
 const codeCheck = process.argv.includes('--code');
 const breaks = process.argv.includes('--breaks');
 const discussion = process.argv.includes('--discussion');
@@ -33,7 +34,7 @@ const bundle = await build({
         if (id === entry) return entry;
       },
       load(id) {
-        if (id === entry && (retainedMove || ((codeCheck || breaks || discussion || rejoin || captionCheck || pasteCheck) && !process.argv.includes('--sparse'))))
+        if (id === entry && (retainedMove || ((mathCheck || codeCheck || breaks || discussion || rejoin || captionCheck || pasteCheck) && !process.argv.includes('--sparse'))))
           return reviewImport + "import * as core from './index.js';import * as Y from 'yjs';import * as adapter from './yjs.js';export {core,Y,adapter};";
         if (id === entry)
           return (
@@ -65,7 +66,7 @@ for (const engine of [chromium, firefox, webkit]) {
     await page.addStyleTag({ path: resolve('src/styles.css') });
     await page.addScriptTag({ content: [bundle].flat()[0].output[0].code });
     await page.evaluate(
-      ({ duplicate, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }) => {
+      ({ duplicate, mathCheck, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }) => {
         const { core, Y, adapter } = window.fixture;
         const reviews = window.fixture.comments && new window.fixture.comments.InMemoryCommentsStore();
         const paragraph = text => ({ type: 'paragraph', content: [{ type: 'text', text }] });
@@ -93,6 +94,7 @@ for (const engine of [chromium, firefox, webkit]) {
         }
         function open(document, id, seed) {
           const kit = core.composeExtensions([
+            ...(mathCheck ? [core.MathExtension] : []),
             ...core.StarterKit.extensions.filter((e) => e.name !== 'history'),
             adapter.createYjsCollaborationExtension({
               document,
@@ -160,7 +162,7 @@ for (const engine of [chromium, firefox, webkit]) {
             throw Error('Editor mismatch');
         };
       },
-      { duplicate: retainedMove, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }
+      { duplicate: retainedMove, mathCheck, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }
     );
     async function sync(expected) {
       await page.evaluate(() => window.sync());
@@ -185,6 +187,54 @@ for (const engine of [chromium, firefox, webkit]) {
           { id, redo }
         )
       );
+    }
+    if (mathCheck) {
+      const formula = (id, kind) => page.locator('#' + id + ' [data-fountain-math="' + kind + '"]');
+      async function checkMath(kind, source, label) {
+        await page.evaluate(() => window.sync());
+        for (const id of ['a', 'b']) {
+          const math = formula(id, kind);
+          assert.equal(await math.count(), 1);
+          assert.equal(await math.getAttribute('data-latex'), source);
+          assert.equal(await math.getAttribute('aria-label'), label || 'Math expression: ' + source);
+          assert.equal(await math.locator('.fountain-math__output').textContent(), source);
+        }
+      }
+      await caret('a', 0, 2);
+      for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight');
+      assert.equal(await page.evaluate(() => getSelection().toString()), 'ter');
+      assert.ok(await page.evaluate(() => window.fixture.core.insertInlineMath(window.rooms.a.editor, 'x', 'Variable x')));
+      await checkMath('inline', 'x', 'Variable x');
+      assert.equal(await page.locator('#b p').textContent(), 'waxfall');
+      await history('a');
+      await sync(['waterfall']);
+      await history('a', true);
+      await checkMath('inline', 'x', 'Variable x');
+      await caret('a', 0, 0);
+      assert.ok(await page.evaluate(() => window.fixture.core.insertMathBlock(window.rooms.a.editor, 'y', 'Variable y')));
+      await checkMath('block', 'y', 'Variable y');
+      for (const [kind, initial, next] of [['inline', 'x', 'x^2'], ['block', 'y', 'y^3']]) {
+        const math = formula('b', kind);
+        await math.locator('.fountain-math__output').click({ timeout: 3000 });
+        const input = math.getByLabel('Edit math source');
+        assert.equal(await input.inputValue(), initial);
+        await input.fill(next, { timeout: 3000 });
+        await input.press(kind === 'inline' ? 'Enter' : 'Control+Enter');
+        await checkMath(kind, next);
+        await history('b');
+        await checkMath(kind, initial, 'Variable ' + initial);
+        await history('b', true);
+        await checkMath(kind, next);
+        await formula('a', kind).locator('.fountain-math__output').click({ timeout: 3000 });
+        await page.keyboard.press('Delete');
+        await page.evaluate(() => window.sync());
+        assert.equal(await formula('b', kind).count(), 0);
+        await history('a');
+        await checkMath(kind, next);
+      }
+      assert.deepEqual(errors, []);
+      console.log(engine.name(), browser.version(), 'passed inline and display equations, source editing, accessible labels and author undo/redo');
+      continue;
     }
     if (codeCheck) {
       async function checkSource(source, language = 'python', numbers = false) {

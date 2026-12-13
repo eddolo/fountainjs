@@ -277,8 +277,39 @@ export function sparseExperiment(core, Y) {
     const image = (node) => node.type.name === 'image_super';
     const code = (node) => node?.type.name === 'code_block';
     const divider = (node) => node.type.name === 'horizontal_rule';
-    const nonText = (node) => image(node) || divider(node);
+    const equation = (node) => node?.type.name === 'math_block';
+    const inlineMath = (node) => node?.type.name === 'inline_math';
+    const nonText = (node) => image(node) || divider(node) || equation(node);
+    // Keep TeX, its semantic expression and spoken description in one
+    // register. A concurrent formula must never inherit another's label.
+    function mathParts(node) {
+      const { latex, expression, ariaLabel, ...attrs } = node.attrs;
+      return [JSON.stringify({ latex, expression, ariaLabel }), JSON.stringify({ ...node.toJSON(), attrs })];
+    }
+    function writeMath(key, next, old) {
+      const prior = old ? mathParts(old) : [];
+      mathParts(next).forEach((value, i) => {
+        if (value !== prior[i]) blocks.set(key + '/' + i, value);
+      });
+    }
+    function readMath(key, base) {
+      const source = blocks.get(key + '/0'), metadata = blocks.get(key + '/1');
+      if (!metadata && !source) return base;
+      const node = metadata ? JSON.parse(metadata) : base;
+      if (source) {
+        delete node.attrs.expression;
+        Object.assign(node.attrs, JSON.parse(source));
+      } else {
+        const { latex, expression, ariaLabel } = base.attrs;
+        Object.assign(node.attrs, { latex, expression, ariaLabel });
+      }
+      return node;
+    }
     function writeBlock(id, block, prior) {
+      if (equation(block)) {
+        writeMath(id + '/math', block, prior);
+        return;
+      }
       if (divider(block)) {
         blocks.set(id + '/divider', JSON.stringify(block.attrs));
         return;
@@ -324,6 +355,7 @@ export function sparseExperiment(core, Y) {
           attrs: Object.fromEntries(Array.from(fields, ([key, value]) => [key, JSON.parse(value)])),
           ...((blocks.has(id + (source ? '/code/rich' : '/image/rich')) || content.some((leaf) => leaf.text)) && { content }),
         };
+      if (blocks.has(id + '/math/0')) return readMath(id + '/math');
       const rule = blocks.get(id + '/divider');
       if (rule) return { type: 'horizontal_rule', attrs: JSON.parse(rule) };
       const level = blocks.get(id + '/level'),
@@ -349,7 +381,7 @@ export function sparseExperiment(core, Y) {
     let undoingInsertion = false, fillTarget;
     const supported = (node) =>
       !node.marks.length &&
-      ((divider(node) && !node.childCount) || image(node) || code(node) ||
+      (((divider(node) || equation(node)) && !node.childCount) || image(node) || code(node) ||
         ((node.type.name === 'paragraph' || node.type.name === 'heading') &&
           node.childCount > 0 &&
           Object.keys(node.attrs).every(
@@ -385,7 +417,7 @@ export function sparseExperiment(core, Y) {
         .sort((a, b) => a[0] - b[0])
         .map((entry) => entry[1]);
     }
-    const inline = (leaf) => (leaf?.type.name === 'inline_image' || leaf?.type.name === 'hard_break') && !leaf.childCount;
+    const inline = (leaf) => (leaf?.type.name === 'inline_image' || leaf?.type.name === 'hard_break' || inlineMath(leaf)) && !leaf.childCount;
     // Embed identity keeps field edits independent of the surrounding text.
     // An empty final text leaf is a caret, not a character in the stream.
     function insertFigure(text, at, node, tail) {
@@ -400,6 +432,7 @@ export function sparseExperiment(core, Y) {
       if (!figure) return { type: 'text', text: value, marks: decode(attrs) };
       const node = JSON.parse(figure.source);
       if (node.type === 'hard_break') return node;
+      if (node.type === 'inline_math') return readMath('/inline/' + figure.inline, node);
       if (node.type !== 'inline_image') throw Error('Invalid inline image');
       for (const name of Object.keys(node.attrs)) {
         const field = blocks.get('/inline/' + figure.inline + '/' + name);
@@ -1200,22 +1233,41 @@ export function sparseExperiment(core, Y) {
           (step instanceof core.ReplaceNodeStep || step instanceof core.SetNodeAttrsStep)
         ) {
           const path = flatPath(before, step.path);
-          // Shift+Enter replaces one text leaf with its original sides
-          // and a hard break. Keep both sides in the original Y.Text.
+          const priorBlock = before.child(path[0]);
+          if (path.length === 1 && equation(priorBlock) && step instanceof core.ReplaceNodeStep &&
+              step.content.length === 1 && equation(step.content[0])) {
+            doc.transact(() => writeBlock(ids[path[0]], step.content[0], priorBlock), origin);
+            return;
+          }
+          if (path.length === 2) {
+            const old = priorBlock.content[path[1]];
+            if (inlineMath(old) && (step instanceof core.SetNodeAttrsStep ||
+                (step.content.length === 1 && inlineMath(step.content[0])))) {
+              const { figure } = point(path);
+              const next = document.child(path[0]).child(path[1]);
+              doc.transact(() => writeMath('/inline/' + figure.inline, next, old), origin);
+              return;
+            }
+          }
+          // Shift+Enter and inline equations split a text leaf around an
+          // embed. Keep both surviving sides in the original Y.Text.
           if (path.length === 2 && step instanceof core.ReplaceNodeStep && step.offset == null) {
-            const at = step.content.findIndex(leaf => leaf.type.name === 'hard_break');
+            const at = step.content.findIndex(leaf => leaf.type.name === 'hard_break' || inlineMath(leaf));
             if (at >= 0) {
               const old = before.child(path[0]).child(path[1]);
               const prefix = at ? step.content[0] : undefined, suffix = step.content[at + 1];
               if (!old.isText || at > 1 || step.content.length !== at + 2 || !suffix?.isText ||
                   (prefix && (!prefix.isText || !old.withText(prefix.text).eq(prefix))) ||
-                  (prefix?.text ?? '') + suffix.text !== old.text)
-                throw Error('Invalid hard break replacement');
+                  !old.text.startsWith(prefix?.text ?? '') || !old.text.endsWith(suffix.text))
+                throw Error('Invalid inline replacement');
+              const removed = old.text.length - (prefix?.text.length ?? 0) - suffix.text.length;
+              if (removed < 0 || (removed && !inlineMath(step.content[at]))) throw Error('Invalid inline span');
               const { stream, offset, value } = point(path);
-              if (value !== old.text) throw Error('Stale hard break target');
+              if (value !== old.text) throw Error('Stale inline target');
               const start = offset + (prefix?.text.length ?? 0);
               doc.transact(() => {
                 const target = streamOf(stream);
+                if (removed) target.delete(start, removed);
                 insertFigure(target, start, step.content[at], suffix.text ? undefined : suffix);
                 if (suffix.text && !old.withText(suffix.text).eq(suffix)) {
                   const marks = Object.fromEntries(Object.keys(attributes(old)).map(key => [key, null]));
@@ -1345,7 +1397,7 @@ export function sparseExperiment(core, Y) {
             const a = before.child(i),
               b = document.child(i);
             if (
-              image(a) !== image(b) || divider(a) !== divider(b) ||
+              image(a) !== image(b) || divider(a) !== divider(b) || equation(a) !== equation(b) ||
               !supported(b) ||
               a.childCount !== b.childCount ||
               a.content.some((leaf, k) => leaf !== b.child(k))
@@ -1522,14 +1574,20 @@ export function sparseExperiment(core, Y) {
           if (parts.has(stream)) scan(stream);
           return;
         }
-        if (!ids.length || (step instanceof core.ReplaceStep && step.from === step.to && step.content.length)) {
+        // Replacing an AllSelection with a display equation hides the
+        // previous streams in the same undo item as the new blocks.
+        const replaceAll = step instanceof core.ReplaceStep && step.from === 0 &&
+          step.to === oldRoot.childCount && equation(step.content[0]);
+        if (replaceAll || !ids.length || (step instanceof core.ReplaceStep && step.from === step.to && step.content.length)) {
           const blocks = ids.length ? step.content : document.content;
           const index = ids.length ? before.starts?.[step.from] ?? step.from : 0;
           if (!blocks.every(supported)) throw Error('Expected text paragraphs');
           const added = blocks.map(() => '+' + crypto.randomUUID());
+          const hidden = replaceAll ? ids.splice(0).flatMap(group) : [];
           const anchor = ids[index] ?? null;
           ids.splice(index, 0, ...added);
           doc.transact(() => {
+            if (hidden.length) removed.push(hidden);
             initial.push(added);
             added.forEach((id, i) => {
               seed(id, blocks[i]);
@@ -1541,7 +1599,7 @@ export function sparseExperiment(core, Y) {
           return;
         }
         if (step instanceof core.ReplaceNodeStep && step.path.length === 1 && !step.content.length &&
-            divider(oldRoot.child(step.path[0]))) {
+            (divider(oldRoot.child(step.path[0])) || equation(oldRoot.child(step.path[0])))) {
           const index = before.starts?.[step.path[0]] ?? step.path[0];
           const [id] = ids.splice(index, 1);
           doc.transact(() => removed.push(group(id)), origin);

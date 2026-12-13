@@ -1379,3 +1379,22 @@ Whole-source replacement keeps the shared prefix and suffix. It replaces
 the intervening span as one edit, so character identities inside that
 span may change. This path covers plain single-leaf source. It does
 not run a proof checker or execute code.
+
+### Inline and display equations
+
+Run `node scripts/check-sparse-keys.mjs dist --math` and append `--sparse`
+for the compact adapter. Both use MathExtension's default source display.
+Chromium, Firefox and WebKit select text by keyboard, replace it with an
+inline equation, insert display math and edit both through the second
+author's source textarea. The checks compare visible output, stored TeX
+and accessible labels, then exercise deletion and each author's history.
+They do not qualify a separate typesetting renderer.
+
+In the compact trial, TeX, structured expression and spoken description
+share one Yjs value. Concurrent edits to one equation select one complete
+version. They do not merge the individual TeX characters. The Node
+migration check tests both delivery orders, restores a structured
+expression on undo, checks that revised source clears it and reopens
+the merged room. Replacing the entire document with a display equation
+and undoing restores a concurrent peer edit. Both equation forms are
+included in the SQLite transfer and rollback fixture.

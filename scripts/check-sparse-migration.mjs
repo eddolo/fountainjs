@@ -28,6 +28,7 @@ function open(adapter, { content, bytes, expectedIdentity, extensions = [] } = {
   }
   const id = 'author-' + resources.length;
   const kit = core.composeExtensions([
+    core.MathExtension,
     ...core.StarterKit.extensions.filter((e) => e.name !== 'history'),
     adapter.createYjsCollaborationExtension({
       document, expectedIdentity,
@@ -106,6 +107,12 @@ const source = {
     },
     para('end', 'Closing'),
     { type: 'horizontal_rule' },
+    { type: 'math_block', attrs: { latex: 'x', expression: { type: 'text', value: 'x' }, ariaLabel: 'Variable x' } },
+    { type: 'paragraph', content: [
+      { type: 'text', text: 'Let ' },
+      { type: 'inline_math', attrs: { latex: 'y', expression: { type: 'text', value: 'y' }, ariaLabel: 'Variable y' } },
+      { type: 'text', text: ' vary.' },
+    ] },
     { type: 'code_block', attrs: { language: 'python', lineNumbers: false, nodeId: 'snippet', dir: 'ltr' },
       content: [{ type: 'text', text: 'def square(x):\n    return x ** 2\n' }] },
     { type: 'code_block', attrs: { language: 'lean' }, content: [{ type: 'text', text: '' }] },
@@ -134,6 +141,49 @@ function sync(from, to) {
     candidate.destroy();
   }
   Y.applyUpdate(to.document, delta);
+}
+function verifyEquations(adapter) {
+  const deliver = adapter === sparse ? sync : (from, to) => Y.applyUpdate(to.document, save(from));
+  const author = open(adapter, { content: source });
+  const peer = open(adapter, { bytes: save(author) });
+  const draft = type(peer, 0, 'P');
+  core.selectAll(author.editor);
+  assert.ok(core.insertMathBlock(author.editor, 'a+b'));
+  const replacement = connected(author.editor);
+  assert.deepEqual(replacement.content.map(node => node.type), ['math_block', 'paragraph']);
+  deliver(author, peer);
+  deliver(peer, author);
+  assert.deepEqual(connected(peer.editor), replacement);
+  assert.ok(core.undoCollaboration(author.editor));
+  deliver(author, peer);
+  assert.deepEqual(connected(peer.editor), draft);
+  assert.ok(core.redoCollaboration(author.editor));
+  deliver(author, peer);
+  assert.deepEqual(connected(peer.editor), replacement);
+  for (const path of [[9], [10, 1]]) {
+    for (const reverse of [false, true]) {
+      const a = open(adapter, { content: source });
+      const b = open(adapter, { bytes: save(a) });
+      const attrs = room => core.getActiveMath(room.editor, path).node.attrs;
+      const original = attrs(a);
+      assert.ok(original.expression);
+      assert.ok(core.setMathSource(a.editor, 'x^2', 'Square', path));
+      assert.equal(attrs(a).expression, undefined);
+      connected(a.editor);
+      assert.ok(core.undoCollaboration(a.editor));
+      assert.deepEqual(attrs(a), original);
+      assert.ok(core.redoCollaboration(a.editor));
+      assert.ok(core.setMathSource(b.editor, 'x^3', 'Cube', path));
+      const [first, second] = reverse ? [b, a] : [a, b];
+      deliver(first, second);
+      deliver(second, first);
+      assert.deepEqual(connected(a.editor), connected(b.editor));
+      assert.ok(['x^2', 'x^3'].includes(attrs(a).latex));
+      assert.equal(attrs(a).ariaLabel, attrs(a).latex === 'x^2' ? 'Square' : 'Cube');
+      assert.equal(attrs(a).expression, undefined);
+      assert.deepEqual(connected(open(adapter, { bytes: save(b) }).editor), connected(a.editor));
+    }
+  }
 }
 function verifyCodeSource() {
   for (const reverse of [false, true]) {
@@ -522,6 +572,8 @@ if (process.argv[3] === '--sqlite-reader' && process.argv[4]) {
   verifyIsolation();
   verifyBreaks();
   verifyCodeSource();
+  verifyEquations(sparse);
+  verifyEquations(retained);
   verifyRecovery();
   const original = open(retained, { content: source });
   const before = type(original, 0, '!');
@@ -599,7 +651,7 @@ if (process.argv[3] === '--sqlite-reader' && process.argv[4]) {
   assert.deepEqual(save(original), snapshot);
   assert.deepEqual(connected(open(retained, { bytes: snapshot }).editor), before);
   console.log(
-    'Room isolation, offline draft protection, staged retained / sparse / retained model transfer, concurrent edits, undo, redo, image metadata and caption edits, divider, code and hard break transfer, unsupported direction scope rejection and original snapshot passed.'
+    'Room isolation, offline draft protection, staged retained / sparse / retained model transfer, concurrent edits, undo, redo, image metadata and caption edits, equation conflicts and replacement, divider, code and hard break transfer, unsupported direction scope rejection and original snapshot passed.'
   );
 } finally {
   for (const resource of resources.reverse()) resource.destroy();
