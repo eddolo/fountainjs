@@ -1,3 +1,4 @@
+import { exportMarkdownBook } from '../examples/react-app/src/book-studio/markdown-publication';
 import { strFromU8, unzipSync } from 'fflate';
 import { publication } from '../examples/react-app/src/book-studio/publication';
 import { expect, it } from 'vitest';
@@ -144,4 +145,47 @@ it('keeps the original draft intact while reviewing a partial image repair', asy
   expect(plan.changes[0].before).toBe(book.sections[0]);
   expect(plan.changes[0].after.body.content![1].attrs?.src).toMatch(/^data:image\/png/);
   expect(plan.notes).toEqual([expect.stringContaining('responsive image settings')]);
+});
+
+
+it('writes current Markdown headings and restores both chapter and subheading links on reopening', async () => {
+  const book = await open('# Start\n\n[Go](#end) [Details](#crew)\n\n# End\n\n## Crew\n\nAboard.');
+  book.sections[1].body.content![0].content![0].text = 'Safe harbour';
+  const before = JSON.stringify(book);
+  const { blob, warnings } = exportMarkdownBook(book);
+  expect(warnings).toEqual([]);
+  const text = await blob.text();
+  expect(text).toContain('[Go](#safe-harbour)');
+  expect(text).toContain('[Details](#crew)');
+  expect(text).not.toContain('fjs-');
+  const reopened = await open(text);
+  expect(reopened.sections.map(s => s.title)).toEqual(['Start', 'Safe harbour']);
+  expect(JSON.stringify(reopened.sections[0].body)).toContain('#fjs-heading-');
+  expect(JSON.stringify(reopened.sections[0].body)).toContain('#fjs-chapter-');
+  expect(JSON.stringify(book)).toBe(before);
+});
+
+it('reports ambiguous destinations instead of silently redirecting them', async () => {
+  const book = await open('# Start\n\n[Go](#end)\n\n# End\n\n## Else');
+  book.sections[1].body.content![1].content![0].text = 'End';
+  const result = exportMarkdownBook(book);
+  expect(result.warnings).toContainEqual(expect.stringContaining('no unique Markdown heading'));
+  expect(await result.blob.text()).toContain('\nGo\n');
+  expect(result.locations.get(result.warnings[0])).toContain(book.sections[0].id);
+});
+
+it('bundles each embedded illustration once and reopens both occurrences from the extracted files', async () => {
+  const png = Uint8Array.from(unzipSync(makeEPUB())[imagePath]);
+  const file = new File(['# Atlas\n\n![Map](map.png)\n\nSee ![Inset](map.png)'], 'Atlas.md');
+  const book = await importManuscript(file, new AbortController().signal, [new File([png], 'map.png')]);
+  const { blob, warnings } = exportMarkdownBook(book);
+  expect(warnings).toEqual([]);
+  const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+  expect(Object.keys(files).sort()).toEqual(['figure-1.png', 'manuscript.md']);
+  expect(files['figure-1.png']).toEqual(png);
+  const text = strFromU8(files['manuscript.md']);
+  expect(text.match(/figure-1.png/g)).toHaveLength(2);
+  const reopened = await importManuscript(new File([text], 'Atlas.md'), new AbortController().signal,
+    [new File([Uint8Array.from(files['figure-1.png'])], 'figure-1.png')]);
+  expect(JSON.stringify(reopened.sections[0].body).match(/data:image\/png/g)).toHaveLength(2);
 });

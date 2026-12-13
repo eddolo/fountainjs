@@ -24,7 +24,7 @@ function separateCover(book: Book, titlePage = originalTitlePage(book)) {
     && node.attrs?.src === book.coverImage) || node.content?.some(matches) === true;
   return book.coverImage && (!titlePage || !matches(titlePage.body)) ? book.coverImage : undefined;
 }
-function parts(book: Book, positions?: Map<NodeJSON, number>): Array<Pick<BookSection, 'title' | 'language' | 'direction' | 'contentsLabel' | 'omitFromContents'> & { id?: string; bookmark?: string; content: readonly NodeJSON[] }> {
+export function parts(book: Book, positions?: Map<NodeJSON, number>): Array<Pick<BookSection, 'title' | 'language' | 'direction' | 'contentsLabel' | 'omitFromContents'> & { id?: string; bookmark?: string; content: readonly NodeJSON[] }> {
   const originalTitle = originalTitlePage(book);
   const links = chapterDestinations(book, true);
   return [

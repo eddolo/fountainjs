@@ -38,6 +38,16 @@ function compatibilitySnapshot(document: ReturnType<typeof MarkdownImporter.pars
 }
 
 describe('Markdown interchange', () => {
+  it('distinguishes plain image alt text from caption and size changes', () => {
+    const schema = new Schema(CoreSchemaSpec);
+    const project = (attrs: Record<string, string>) => MarkdownExporter.exportWithReport(
+      schema.node('doc', {}, [schema.node('image_super', { src: 'map.png', alt: 'Map', ...attrs })]),
+    );
+    expect(project({})).toMatchObject({ markdown: '![Map](map.png)', losses: [] });
+    for (const change of [{ caption: 'Harbour' }, { width: '320px' }] as Record<string, string>[])
+      expect(project(change).losses).toContainEqual(expect.objectContaining({ type: 'image_super', kind: 'attribute' }));
+  });
+
   it.each(compatibilityCorpus.cases)('covers compatibility corpus case $id', ({ source, expected }) => {
     const schema = new Schema(CoreSchemaSpec);
     const document = MarkdownImporter.parse(source, schema);

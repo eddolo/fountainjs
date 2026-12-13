@@ -1,3 +1,4 @@
+import { slug, simpleTitle } from './markdown-headings';
 import { composeExtensions, MarkdownImporter, Schema, type Node, type NodeJSON } from 'fountainjs-editor';
 import { bookExtensions, isBookCover, isSectionDirection, isSectionLanguage, isWordPaperSettings, inReadingOrder, maxEPUBBytes, newBook, originalEPUBBytes, recordImport, retainOriginalEPUB, schema, section, type Book } from './project';
 import { embedMarkdownImages } from './markdown-images';
@@ -218,12 +219,11 @@ export async function recoverImportedTitles(book: Book): Promise<Book> {
 function bindMarkdownHeadings(book: Book, document: Node) {
   const candidates = new Map<string, { id?: string; heading: NodeJSON }>();
   const destinations = chapterDestinations(book, false);
-  const slug = (title: string) => title.trim().toLowerCase().replace(/ /gu, '-');
   for (const section of book.sections) {
     for (const [index, heading] of (section.body.content ?? []).entries()) {
       if (heading.type !== 'heading' || !heading.content?.every(run => run.type === 'text')) continue;
       const title = heading.content.map(run => run.text).join('').trim();
-      if (!/^[\p{L}\p{N}_-]+(?: [\p{L}\p{N}_-]+)*$/u.test(title)) continue;
+      if (!simpleTitle(title)) continue;
       const id = index === 0 && section.titleFromHeading ? destinations.get(section.id) : undefined;
       candidates.set(slug(title), { id, heading });
     }

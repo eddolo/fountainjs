@@ -4613,6 +4613,34 @@ test('edits Markdown chapters through the outline and publishes each heading onc
   await expect(editor.getByText('We arrived.', { exact: true })).toBeVisible();
 });
 
+test('downloads edited Markdown and reopens the linked manuscript in a separate tab', async ({ page }) => {
+  await page.goto('book-studio.html');
+  const picker = page.getByLabel('Open book project file');
+  await picker.setInputFiles({
+    name: 'Journal.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# Start\n\n[Continue](#end)\n\n# End\n\nWe arrived.'),
+  });
+  const outline = page.getByRole('navigation', { name: 'Manuscript sections' });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await outline.getByRole('button', { name: 'End', exact: true }).click();
+  await editor.getByRole('heading', { name: 'End' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' of voyage');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export Markdown', exact: true }).click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toMatch(/\.md$/);
+  const buffer = await readFile(await download.path());
+  expect(buffer.toString()).toContain('[Continue](#end-of-voyage)');
+  await picker.setInputFiles({ name: 'Reopened.md', mimeType: 'text/markdown', buffer });
+  const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
+  await expect(tabs.getByRole('button', { name: 'Reopened', exact: true })).toBeVisible();
+  await expect(tabs.getByRole('button', { name: 'Journal', exact: true })).toBeVisible();
+  await expect(editor.locator('a')).toHaveAttribute('href', /^#fjs-chapter-/);
+  await outline.getByRole('button', { name: 'End of voyage', exact: true }).click();
+  await expect(editor.getByText('We arrived.', { exact: true })).toBeVisible();
+});
+
 test('open text, Markdown and Word as independent manuscripts and recover from a bad import', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));

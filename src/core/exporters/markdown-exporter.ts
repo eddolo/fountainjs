@@ -244,7 +244,8 @@ function reportNodeAttributes(
       || Boolean(node.attrs.sizes)
       || node.attrs.loading !== 'lazy'
       || node.attrs.decoding !== 'async'
-      || (name === 'image_super' && Boolean(node.textContent || node.attrs.caption));
+      // textContent includes the generated [Image: alt] description even for a bare image.
+      || (name === 'image_super' && Boolean(node.childCount || node.attrs.caption));
     if (nonDefaultLayout) {
       report(context, 'attribute', name, path, 'Image layout, responsive-source, loading, and caption metadata may be projected or omitted.');
     }

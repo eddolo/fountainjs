@@ -1196,7 +1196,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     writer.current = new DraftWriter(session.db, 0);
     change({ ...original, id: crypto.randomUUID(), publicationId: original.publicationId ?? original.id });
   };
-  const exportBook = async (kind: 'epub' | 'docx' | 'original-layout' | 'kindle', trigger: HTMLButtonElement) => {
+  const exportBook = async (kind: 'epub' | 'docx' | 'md' | 'original-layout' | 'kindle', trigger: HTMLButtonElement) => {
     if (busy) return;
     const snapshot = current.current;
     setBusy(true);
@@ -1215,10 +1215,12 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
         ? await import('./original-layout-epub').then(async ({ exportOriginalLayoutEPUB }) => ({
           blob: new Blob([await exportOriginalLayoutEPUB(snapshot)], { type: 'application/epub+zip' }), warnings: [],
         }))
+        : kind === 'md' ? await import('./markdown-publication').then(module => module.exportMarkdownBook(snapshot))
         : await publication(manuscript, kind === 'kindle' ? 'epub' : kind, snapshot);
       if (current.current !== snapshot)
         throw Error('The manuscript changed during export. Export the current draft again.');
       const name = filename(snapshot) + (kind === 'original-layout' ? ' - original layout.epub'
+        : kind === 'md' && result.blob.type === 'application/zip' ? ' - Markdown.zip'
         : kind === 'kindle' ? ' - Kindle.epub' : '.' + kind);
       if (result.warnings.length) setPrepared({ ...result, name, trigger, announce: document.activeElement !== trigger });
       else {
@@ -1768,6 +1770,10 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             <button aria-disabled={busy} onClick={event => void exportBook('docx', event.currentTarget)}>
               Export Word document
             </button>
+            <button aria-disabled={busy} onClick={event => void exportBook('md', event.currentTarget)}>
+              Export Markdown
+            </button>
+            <small>Manuscript only. Embedded images come with the text in a ZIP. Keep your project for book settings and cover art.</small>
             <a href="https://kdp.amazon.com/en_US/help/topic/G202131170" target="_blank" rel="noreferrer">
               Check in Kindle Previewer ↗
             </a>
