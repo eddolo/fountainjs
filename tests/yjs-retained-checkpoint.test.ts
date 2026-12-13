@@ -449,6 +449,10 @@ it('replays V1 primitive strings, rich-text keys and mixed values without changi
   try {
     const strings = ['abcde', 'axcde', 'abcde', '日本語', '日本語', '', 'x'.repeat(127), 'x'.repeat(128)];
     const values = [...strings, null, true, false, 119, -12.25, { label: 'abcde' },
+      { id: 'abcde', token: 's' }, { parent: 'axcde', token: 's' }, { id: '日本語', token: 'x'.repeat(128) },
+      { id: '', token: '' }, { token: 's', id: 'abcde' }, { parent: 0, token: true },
+      { id: 'abcde', token: { id: 'nested', token: 's' } }, { parent: 'root', other: 's' },
+      { id: 'abcde', token: 's', extra: true }, { different: 'value', token: 's' },
       ['日本語', 119], new Uint8Array([119, 3, 97, 98, 99])];
     writer.getArray('data').push(values);
     const text = writer.getText('marks');

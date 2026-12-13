@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 // Run after building the library. No server, provider or external room required.
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -12,6 +13,7 @@ if (supplied && !baseline) throw Error('Use --supplied with --verified and --bas
 const verified = process.argv.includes('--verified');
 const mount = process.argv.includes('--mount');
 const cache = process.argv.includes('--string-cache');
+const decoderBaseline = cache && process.env.FOUNTAIN_DECODER_BASELINE;
 if (baseline && !verified) throw Error('Use --baseline=path with --verified to compare checkpoint replay.');
 if (verified && cache) throw Error('Choose either checkpoint verification or V1 decoder comparison.');
 const dist = resolve(process.argv.slice(2).find(arg => !arg.startsWith('--baseline=') && !['--supplied', '--verified', '--mount', '--string-cache'].includes(arg)) ?? 'dist');
@@ -58,6 +60,7 @@ async function probe(path) {
       resolveId(id) { if (id === entry) return entry; },
       load(id) {
         if (id === entry) return "export * as Y from 'yjs'; export * as core from './index.js'; export * as extension from './yjs.js';"
+          + (decoderBaseline ? 'export { CheckpointDecoder as Original } from ' + JSON.stringify(resolve(decoderBaseline).replaceAll('\\', '/')) + ';' : '')
           + (cache ? 'export { CheckpointDecoder } from ' + JSON.stringify(resolve('src/yjs/checkpoint-decoder.ts').replaceAll('\\', '/')) + ';' : '')
           + (verified ? "export * as room from './yjs-room.js';" : '');
       },
@@ -131,6 +134,7 @@ try {
       } else {
         doc = new Y.Doc();
         if (format === 'cached') Y.applyUpdateV2(doc, input, null, window.probe.CheckpointDecoder);
+        else if (window.probe.Original) Y.applyUpdateV2(doc, input, null, window.probe.Original);
         else (format === 'v1' ? Y.applyUpdate : Y.applyUpdateV2)(doc, input);
         applied = performance.now();
         editor = open(doc, 'reader');
@@ -198,5 +202,5 @@ try {
     summary[format] = { bytes: snapshots[format].length, sha256: hash(snapshots[format]), encodeNodeMs: verified || cache ? undefined : median(encoding[format]) };
     for (const key of Object.keys(runs[format][0])) summary[format][key + 'Ms'] = median(runs[format].map(run => run[key]));
   }
-  console.log(JSON.stringify({ size, chromium: browser.version(), node: process.version, bundle: hash(code), baselineBundle: previous && hash(previous), summary, encoding: verified || cache ? undefined : encoding, runs }, null, 2));
+  console.log(JSON.stringify({ size, ...(decoderBaseline && { v1Decoder: hash(readFileSync(decoderBaseline)) }), chromium: browser.version(), node: process.version, bundle: hash(code), baselineBundle: previous && hash(previous), summary, encoding: verified || cache ? undefined : encoding, runs }, null, 2));
 } finally { await browser.close(); }

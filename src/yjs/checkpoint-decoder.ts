@@ -10,8 +10,23 @@ export class CheckpointDecoder extends UpdateDecoderV1 {
 
   override readAny(): unknown {
     // lib0's V1 string tag precedes the same var-length UTF-8 payload.
-    // Leave all compound values and other primitive tags to the stock decoder.
     const decoder = this.restDecoder;
+    const start = decoder.pos;
+    // A retained reference or placement is a two-field object (tag 118).
+    // Reuse decoded strings only for these exact shapes. On any other
+    // layout rewind to the original tag and defer to the stock decoder.
+    if (decoder.arr[start] === 118 && decoder.arr[start + 1] === 2) {
+      decoder.pos += 2;
+      const key = this.readString();
+      if ((key === 'id' || key === 'parent') && decoder.arr[decoder.pos++] === 119) {
+        const value = this.readString();
+        if (this.readString() === 'token' && decoder.arr[decoder.pos++] === 119) {
+          const token = this.readString();
+          return key === 'id' ? { id: value, token } : { parent: value, token };
+        }
+      }
+      decoder.pos = start;
+    }
     if (decoder.arr[decoder.pos] !== 119) return super.readAny();
     decoder.pos++;
     return this.readString();

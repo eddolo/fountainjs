@@ -135,6 +135,36 @@ alone. This diagnostic depends on Yjs decoder internals and covers one plain
 document shape. This run preceded adoption for isolated checkpoint replay. The matched
 comparison below stops earlier, at mount.
 
+### V1 placement and reference records
+
+The checkpoint decoder reuses its per-update string table for two-field
+retained references and placements. Other objects go through the original
+Yjs decoder. This change affects isolated replay of large V1 updates.
+Existing room bytes, provider input and the default Yjs decoder are unchanged.
+
+In a [paired Chromium run](yjs-placement-decoder.json), 5,000 paragraphs
+reached layout sooner in ten of ten measured pairs after two warmups.
+Each pair decoded identical bytes in fresh pages, compared the re-encoded
+update byte for byte, checked model and DOM text and edited the last
+paragraph. The first pair also exercised concurrent edits and author undo.
+
+| Decoder | Apply | Through editor setup | Through forced layout |
+| --- | ---: | ---: | ---: |
+| Previous checkpoint decoder | 166.00 ms | 249.40 ms | 326.15 ms |
+| With placement and reference strings | 147.70 ms | 227.15 ms | 301.95 ms |
+
+These are independent medians. The timer excludes transport and admission.
+The separate comparison against Tiptap uses stock Yjs and stops at mount.
+
+To reproduce after building, save the previous decoder inside the checkout
+and supply its path to the opening benchmark. The JSON labels the baseline
+as `v1` and the current decoder as `cached`.
+
+```sh
+git show ae2417f3:src/yjs/checkpoint-decoder.ts > scripts/.original-decoder.ts
+FOUNTAIN_DECODER_BASELINE=scripts/.original-decoder.ts node scripts/compare-yjs-opening.mjs --mount --string-cache
+```
+
 ### Reusing V1 format keys and string values
 
 The private checkpoint decoder also caches formatting keys and top-level
