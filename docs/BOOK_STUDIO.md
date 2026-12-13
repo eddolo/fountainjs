@@ -23,6 +23,10 @@ In **Write**, choose **Last edit** to return to the last text edit in this draft
 
 For an appendix, acknowledgments or an author biography, choose **+** beside **Back matter**, then replace the suggested title. These sections stay after all numbered chapters, even when you add chapters later. Drag to reorder within the group. For a generated contents list, clear **Section settings → Table of contents → Include in contents** to leave a page out of the list while keeping it in the book.
 
+If an import turned your preface or appendix into a chapter, select it and open **Section settings → Move to another group**. Choose **Move to front matter** or **Move to back matter**. The section keeps its links and text undo history. Use **Undo group change** before switching sections or editing the manuscript to restore the previous position and contents settings. Keep at least one chapter.
+
+Only chapters can list subheadings in generated contents, and chapters always appear there. The controls warn when moving a section will change these settings. For an imported EPUB, choose **Export EPUB** to include the new grouping. Original-layout export requires the original grouping.
+
 Save a project file for editing in this version of Studio. Earlier builds that only recognize chapters and front matter cannot open projects containing back matter. Standard EPUB export marks the start of back matter in the navigation landmarks. Studio recognizes its own exported groups when reopening a matching generated EPUB or a Word document with intact generated contents and section bookmarks.
 
 In **Book details**, use **EPUB publisher** and **EPUB rights notice** for publication metadata. You can add several entries and keep line breaks inside a notice. Clear a field to omit it. Both EPUB exports include the entries in order. Original-layout export stops if deleting a field could detach linked information. Older projects recover missing fields from their retained EPUB when available. These fields alone do not change the visible manuscript.

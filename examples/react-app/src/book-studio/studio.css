@@ -786,8 +786,9 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
 .contents-editor .publication-error { flex-basis: 100%; margin: 0; }
 .contents-editor select { display: block; width: 100%; margin-block: 4px; }
 .contents-editor input, .contents-editor select { scroll-margin-block-end: 8rem; }
-.inspector .contents-settings { margin: 12px 0; }
-.inspector .contents-settings summary { font-weight: 500; font-family: inherit; font-size: 14px; }
+.inspector :is(.contents-settings, .section-group) { margin: 12px 0; }
+.inspector .section-group .controls { flex-wrap: wrap; }
+.inspector :is(.contents-settings, .section-group) summary { font-weight: 500; font-family: inherit; font-size: 14px; }
 .inspector .split-chapter { display: block; margin-top: 10px; }
 .section-recovery {
   margin-top: 8px;

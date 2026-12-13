@@ -10024,6 +10024,73 @@ test('publishes distinct subheading links in generated chapter contents and rest
   await expect(page.getByRole('textbox', { name: 'Manuscript text', exact: true })).toContainText('First survey');
 });
 
+test('moves existing sections between groups without losing links or editor history', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const group = page.locator('.section-group');
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Atlas.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# Preface\n\nSee [the results](#results).\n\n# Appendix\n\n## Results\n\nNorth.\n\n# Journey\n\nAt sea.'),
+  });
+  const outline = page.locator('.section-link bdi');
+  await expect(outline).toHaveText(['Preface', 'Appendix', 'Journey']);
+  await button('Appendix').click();
+  const contents = page.locator('.contents-settings');
+  await contents.locator('summary').click();
+  const list = contents.getByLabel('List subheadings under this chapter');
+  await list.check();
+  await writer.locator('p').last().click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' South.');
+  await group.locator('summary').click();
+  await expect(group).toContainText('individual contents entries');
+  await button('Move to back matter').click();
+  await expect(outline).toHaveText(['Preface', 'Journey', 'Appendix']);
+  await expect(writer).toContainText('North. South.');
+  await button('Undo group change').click();
+  await expect(outline).toHaveText(['Preface', 'Appendix', 'Journey']);
+  await expect(list).toBeChecked();
+  await button('Move to back matter').click();
+  await button('Undo').click();
+  await expect(writer).not.toContainText('South.');
+  await button('Redo').click();
+  await expect(writer).toContainText('North. South.');
+  await contents.getByLabel('Include in contents').uncheck();
+  await button('Move to chapters').click();
+  await expect(page.locator('.sheet .section-kind')).toContainText('Chapter 3');
+  await button('Undo group change').click();
+  await expect(contents.getByLabel('Include in contents')).not.toBeChecked();
+  await button('Preface').click();
+  await group.locator('summary').click();
+  await button('Move to front matter').click();
+  await group.screenshot({ path: info.outputPath('section-group.png') });
+  await button('Journey').click();
+  await group.locator('summary').click();
+  await expect(group).toContainText('Keep at least one chapter');
+  await expect(group.getByRole('button')).toHaveCount(0);
+  await page.getByLabel('Author', { exact: true }).fill('Research team');
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await button('Appendix').click();
+  await expect(page.locator('.sheet .section-kind')).toContainText('Back matter');
+  await expect(writer).toContainText('North. South.');
+  await button('Preface').click();
+  await expect(page.locator('.sheet .section-kind')).toContainText('Front matter');
+  const pending = page.waitForEvent('download', { timeout: 8000 });
+  await button('Export EPUB ↓').click();
+  const file = info.outputPath('regrouped.epub');
+  await (await pending).saveAs(file);
+  const files = unzipSync(await readFile(file));
+  const nav = strFromU8(files['EPUB/nav.xhtml']);
+  expect(nav).toContain('epub:type="bodymatter" href="chapter-3.xhtml"');
+  expect(nav).toContain('epub:type="backmatter" href="chapter-4.xhtml"');
+  expect(nav).not.toContain('>Appendix</a>');
+  const id = strFromU8(files['EPUB/chapter-2.xhtml']).match(/href="chapter-4\.xhtml#([^"]+)"/u)?.[1];
+  expect(id).toBeTruthy();
+  expect(strFromU8(files['EPUB/chapter-4.xhtml'])).toContain('id="' + id + '"');
+});
+
 test('keeps back matter after later chapters across project, EPUB and Word', async ({ page }, info) => {
   test.setTimeout(60000);
   await page.goto('book-studio.html');

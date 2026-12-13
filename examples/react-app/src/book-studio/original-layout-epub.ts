@@ -2402,6 +2402,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
       const path = source.sectionPaths[index];
       const { contentsLabel, omitFromContents, ...rest } = section;
       const { contentsLabel: nextLabel, omitFromContents: nextOmit, ...next } = props;
+      if (section.kind !== props.kind) throw Error('Use Export EPUB to change which sections are front matter, chapters or back matter.');
       if (contentsLabel !== nextLabel || omitFromContents !== nextOmit) {
         if (!generatedContents || previousContents || section.titlePage) {
           throw Error('Use Export EPUB to change contents labels or include different front matter in the contents list.');

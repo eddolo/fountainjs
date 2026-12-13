@@ -1,7 +1,53 @@
 import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
-import type { BookSection } from './project';
+import { inReadingOrder, type Book, type BookSection } from './project';
 
 type Move = (section: BookSection, destination: BookSection) => void;
+
+const groups = { front: 'front matter', chapter: 'chapters', back: 'back matter' } as const;
+
+export function SectionGroup({ book, active, apply }: {
+  book: Book; active: BookSection; apply: (before: BookSection[], after: BookSection[]) => void;
+}) {
+  const [undo, setUndo] = useState<{ before: BookSection[]; after: BookSection[] }>();
+  const summary = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (undo && undo.after !== book.sections) setUndo(undefined);
+  }, [book.sections, undo]);
+  if (active.titlePage) return null;
+  const lastChapter = active.kind === 'chapter' && !book.sections.some(s => s.kind === 'chapter' && s.id !== active.id);
+  function move(kind: BookSection['kind']) {
+    if (lastChapter || kind === active.kind) return;
+    // Reclassify in reading order so moving an opening chapter into front
+    // matter places it last there. A closing chapter becomes the first back page.
+    const { listHeadings: _, omitFromContents, ...section } = active;
+    const moved = { ...section, kind, ...(kind !== 'chapter' && omitFromContents && { omitFromContents }) };
+    const sections = inReadingOrder(book).map(item => item.id === active.id ? moved : item);
+    const after = inReadingOrder({ ...book, sections });
+    apply(book.sections, after);
+    setUndo({ before: book.sections, after });
+    summary.current?.focus({ preventScroll: true });
+  }
+  return <details className="section-group">
+    <summary ref={summary}>Move to another group</summary>
+    {lastChapter ? <p className="cover-note">Keep at least one chapter. Add another chapter before moving this one.</p> : <>
+      {active.listHeadings && <p className="cover-note">The headings stay in the text. Their individual contents entries will be removed.</p>}
+      {active.omitFromContents && <p className="cover-note">Moving to chapters will include this section in the contents.</p>}
+      {book.originalEPUB && <p className="cover-note">Use Export EPUB after changing groups. Original layout keeps the source grouping.</p>}
+      <div className="controls">
+        {(['front', 'chapter', 'back'] as const).map(kind => kind !== active.kind &&
+          <button key={kind} type="button" onClick={() => move(kind)}>Move to {groups[kind]}</button>)}
+      </div>
+    </>}
+    {undo && undo.after === book.sections && <>
+      <p role="status" className="cover-note">Moved to {groups[active.kind]}.</p>
+      <button type="button" onClick={() => {
+        apply(undo.after, undo.before);
+        setUndo(undefined);
+        summary.current?.focus({ preventScroll: true });
+      }}>Undo group change</button>
+    </>}
+  </details>;
+}
 
 export function SectionOrder({ peers, active, move }: { peers: BookSection[]; active: BookSection; move: Move }) {
   const position = peers.indexOf(active);
