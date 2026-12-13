@@ -1,5 +1,5 @@
 import { renderedLinkDestination } from '../../../../src/core/link-destination';
-import type { NodeJSON } from 'fountainjs-editor';
+import { insertDocument, nodeRangeAtPath, textPointToPosition, Plugin, type Editor, type Node, type NodeJSON } from 'fountainjs-editor';
 import { isRunningTemplate } from './page-numbering';
 import { isFootnoteDefinition } from './publication-footnotes';
 import { inReadingOrder, schema, type Book, type BookSection } from './project';
@@ -20,10 +20,12 @@ function linkInventory(book: Book, removing?: string, collect?: (section: string
   const visit = (node: NodeJSON, section: BookSection) => {
     const inside = section.id === removing;
     if (node.type === 'html_anchor') {
-      const id = String(node.attrs?.id || node.attrs?.name || '');
-      if (existing.has(id)) duplicates.add(id);
-      else existing.set(id, section);
-      if (inside) removed.add(id);
+      for (const id of new Set([node.attrs?.id, node.attrs?.name])) {
+        if (typeof id !== 'string' || !id) continue;
+        if (existing.has(id)) duplicates.add(id);
+        else existing.set(id, section);
+        if (inside) removed.add(id);
+      }
     }
     if (!inside) for (const mark of node.marks ?? []) {
       if (mark.type !== 'link' || typeof mark.attrs?.href !== 'string') continue;
@@ -43,6 +45,76 @@ function linkInventory(book: Book, removing?: string, collect?: (section: string
     visit(section.body, section);
   }
   return { existing, references, removed, duplicates };
+}
+
+// Only anchors included in the paste can own new destinations. A link copied
+// alone must still point back to its source, and a cut frees the old ID.
+export function manuscriptClipboard(plugins: readonly Plugin<any>[], snapshot: (editor: Editor) => { book: Book; deleted?: BookSection; active?: string }) {
+  return new Plugin({ props: {
+    handlePasteDocument(editor, document, context) {
+      const anchors = new Set<string>();
+      document.descendants(node => {
+        if (node.type.name !== 'html_anchor') return;
+        for (const key of ['id', 'name']) {
+          const value = node.attrs[key];
+          if (typeof value === 'string' && value) anchors.add(value);
+        }
+      });
+      if (!anchors.size) return;
+      const { book, deleted, active } = snapshot(editor);
+      const sections = deleted ? [...book.sections, deleted] : book.sections;
+      // Count only anchors that survive replacement. Renaming a passage
+      // pasted over itself would break references from other chapters.
+      const { doc, selection } = editor.state;
+      const { existing } = linkInventory({ ...book, sections: sections.filter(section => section.id !== active) });
+      const used = new Set(existing.keys());
+      const opening = sections.find(section => section.id === active)?.contentsBookmark;
+      if (opening) used.add(opening);
+      const range = selection.kind === 'text' && !selection.isCollapsed ? {
+        from: textPointToPosition(doc, selection.path, selection.from),
+        to: textPointToPosition(doc, selection.endPath, selection.to),
+      } : selection.kind === 'range' || selection.kind === 'node'
+        ? { from: selection.structuralFrom, to: selection.structuralTo } : undefined;
+      if (selection.kind !== 'all') doc.descendants((node, path) => {
+        if (node.type.name !== 'html_anchor') return;
+        if (range) {
+          const position = nodeRangeAtPath(doc, path);
+          if (range.from <= position.from && position.to <= range.to) return;
+        }
+        for (const id of [node.attrs.id, node.attrs.name]) if (typeof id === 'string') used.add(id);
+      });
+      const renamed = new Map<string, string>();
+      for (const id of anchors) {
+        if (used.has(id)) renamed.set(id, 'fjs-heading-' + crypto.randomUUID());
+      }
+      if (!renamed.size) return;
+      function rewrite(node: Node): Node {
+        let result = node.childCount ? node.copy(node.content.map(rewrite)) : node;
+        if (node.type.name === 'html_anchor') {
+          const attrs = { ...node.attrs };
+          for (const key of ['id', 'name']) {
+            const value = attrs[key];
+            if (typeof value === 'string' && renamed.has(value)) attrs[key] = renamed.get(value);
+          }
+          result = result.withAttrs(attrs);
+        }
+        if (!node.marks.length) return result;
+        return result.withMarks(node.marks.map(mark => {
+          if (mark.type.name !== 'link') return mark;
+          const href = renderedLinkDestination(String(mark.attrs.href), mark.attrs.htmlHref).trim();
+          const id = href.startsWith('#') && renamed.get(href.slice(1));
+          return id ? mark.type.create({ ...mark.attrs, href: '#' + id, htmlHref: undefined }) : mark;
+        }));
+      }
+      const copy = rewrite(document);
+      // Keep the standard footnote handler and the editor's atomic paste batch.
+      for (const plugin of plugins) {
+        const handled = plugin.spec.props?.handlePasteDocument?.(editor, copy, context);
+        if (handled !== undefined) return handled;
+      }
+      return insertDocument(editor, copy);
+    },
+  } });
 }
 
 export function reservedChapterLinks(book: Book) {

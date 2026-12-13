@@ -10104,6 +10104,74 @@ test('inserts a chapter title at the caret and retargets it without rewriting th
   await expect(link).toHaveAttribute('href', first);
 });
 
+test('keeps copied heading links independent in the same manuscript', async ({ page, browserName }, info) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Atlas.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# Journey\n\nSee [the river](#river).\n\n## River\n\nHigh water.'),
+  });
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const links = writer.locator('a[href]');
+  const anchors = writer.locator('h2 a[id]');
+  const original = await anchors.first().getAttribute('id');
+  // Windows Playwright WebKit advertises text/html but returns empty event-authored data.
+  // Exercise the actual copy and paste handlers there without claiming native OS coverage.
+  const transfer = browserName === 'webkit' && process.platform === 'win32'
+    ? await page.evaluateHandle(() => new DataTransfer()) : undefined;
+  if (transfer) info.annotations.push({ type: 'clipboard', description: 'In-page DataTransfer on Windows WebKit' });
+  const clipboard = async (key: string) => {
+    if (!transfer) return page.keyboard.press(key);
+    const type = key === 'Control+c' ? 'copy' : key === 'Control+x' ? 'cut' : 'paste';
+    await writer.evaluate((element, { type, data }) => {
+      if (type !== 'paste') data.clearData();
+      element.dispatchEvent(new ClipboardEvent(type, { clipboardData: data, bubbles: true, cancelable: true }));
+    }, { type, data: transfer });
+  };
+  await writer.locator('p').last().click();
+  await page.keyboard.press('Control+a');
+  await clipboard('Control+c');
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Enter');
+  await clipboard('Control+v');
+  await expect(anchors).toHaveCount(2);
+  const copy = await anchors.last().getAttribute('id');
+  expect(copy).not.toBe(original);
+  await expect(links.first()).toHaveAttribute('href', '#' + original);
+  await expect(links.last()).toHaveAttribute('href', '#' + copy);
+  await page.keyboard.press('Control+z');
+  await expect(anchors).toHaveCount(1);
+  await page.keyboard.press('Control+y');
+  await expect(anchors.last()).toHaveAttribute('id', copy!);
+  for (const key of ['Control+c', 'Control+x']) {
+    await page.keyboard.press('Control+a');
+    await clipboard(key);
+    if (key === 'Control+x') await expect(anchors).toHaveCount(0);
+    await clipboard('Control+v');
+    await expect(anchors).toHaveCount(2);
+    await expect(anchors.first()).toHaveAttribute('id', original!);
+    await expect(anchors.last()).toHaveAttribute('id', copy!);
+  }
+  await writer.locator('p').first().click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Control+Shift+End');
+  await clipboard('Control+c');
+  await clipboard('Control+v');
+  await expect(anchors).toHaveCount(2);
+  await expect(anchors.first()).toHaveAttribute('id', original!);
+  await expect(anchors.last()).toHaveAttribute('id', copy!);
+  await page.keyboard.press('Control+a');
+  await clipboard('Control+c');
+  await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
+  await writer.click();
+  await page.keyboard.press('Control+a');
+  await clipboard('Control+v');
+  await expect(anchors).toHaveCount(2);
+  const ids = await anchors.evaluateAll(nodes => nodes.map(node => node.id));
+  expect(new Set([original, copy, ...ids]).size).toBe(4);
+  await expect(links.first()).toHaveAttribute('href', '#' + ids[0]);
+  await expect(links.last()).toHaveAttribute('href', '#' + ids[1]);
+});
+
 test('recognises both heading and chapter links after splitting and merging the same heading', async ({ page }) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles({

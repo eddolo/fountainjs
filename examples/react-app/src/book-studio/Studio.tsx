@@ -6,7 +6,7 @@ import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { InvisibleCharacterExtension } from 'fountainjs-editor/integrity/dom';
 import { selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import type { FountainEditorHandle } from 'fountainjs-editor/react';
-import { hasIncomingLinks } from './chapter-links';
+import { hasIncomingLinks, manuscriptClipboard } from './chapter-links';
 import { bookContents, ContentsLabelError, missingContentsLinks, openingBookmarks } from './book-contents';
 import { VersionComparison } from './VersionComparison';
 import { Versions } from './Versions';
@@ -626,6 +626,13 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   };
   const editors = useRef(new Map<string, Editor>());
   const deleted = useRef<DeletedSection | undefined>(session.draft.deleted);
+  const plugins = useMemo(() => [
+    manuscriptClipboard(writingKit.plugins, editor => ({
+      book: current.current, deleted: deleted.current?.section,
+      active: current.current.sections.find(section => editors.current.get(section.id) === editor)?.id,
+    })),
+    ...writingKit.plugins,
+  ], []);
   const dirty = useRef(false);
   const pendingCopy = useRef(false);
   const [saveIssue, setSaveIssue] = useState('');
@@ -886,7 +893,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     if (!selected) {
       selected = createEditor({
         schema: writingKit.schema,
-        plugins: writingKit.plugins,
+        plugins,
         content: active.body,
         state: pendingHistory.current.get(active.body),
       });
@@ -917,7 +924,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
         editors.current.delete(active.id);
       }
     };
-  }, [active.id, change, editorVersion]);
+  }, [active.id, change, editorVersion, plugins]);
   const titlePage = book.sections.find(section => section.titlePage);
   const artwork = useMemo(() => titlePage && book.coverImage ? matchingArtwork(titlePage.body, book.coverImage) : undefined,
     [titlePage?.body, book.coverImage]);
@@ -944,7 +951,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
         staged.set(next.body, original);
       } else {
         const state = editors.current.get(prior.id)?.state ?? pendingHistory.current.get(prior.body)
-          ?? EditorState.create({ schema, plugins: writingKit.plugins, doc: schema.nodeFromJSON(prior.body) });
+          ?? EditorState.create({ schema, plugins, doc: schema.nodeFromJSON(prior.body) });
         const transaction = state.createTransaction().replaceDocument(state.schema.nodeFromJSON(next.body));
         originals.set(prior.id, state);
         staged.set(next.body, state.apply(transaction));
