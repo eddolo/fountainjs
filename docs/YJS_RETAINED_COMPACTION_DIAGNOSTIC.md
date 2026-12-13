@@ -1181,9 +1181,30 @@ edit, even on a second cycle. The checks reopen the room after each sync.
 
 The private adapter keeps both endpoint streams for partial selections.
 A start-to-start selection keeps the final block intact and targets its
-stream. These cross-block checks cover top-level text paragraphs. Nested
-containers, embedded objects and pastes beginning with atomic blocks
-remain outside this result.
+stream.
+
+### Images and nested selections
+
+Use the same browser command with `--image-paste` or `--quote-paste`
+instead of `--cross-paste`. Each runs against the default adapter or,
+with `--sparse`, the private experiment. Chromium and Firefox used native
+clipboard shortcuts. Windows WebKit used transferred clipboard events.
+
+* The image check selects text on both sides of an inline image. A peer
+  changes its alt text and types in the surviving suffix. Undo must restore
+  a decodable image with the revised alt text in both editors. Redo must
+  remove it again while preserving the suffix edit.
+* The quote check replaces text spanning three paragraphs. Both editors
+  must show exactly one quote around the expected paragraphs after each
+  change. The following paragraph must remain outside it.
+
+The replica commands also cover a standalone image between the selected
+endpoints and sibling paragraphs within one list item. They exercise both
+inline and multi-block replacements in both delivery orders and reopen
+after sync. The private adapter treats an inline image as one shared unit
+and retains its field overrides. Nested joins require a common parent.
+These checks do not cover selections crossing different list items or
+cells, or clipboard fragments beginning with an atomic block.
 
 ### Cached V2 snapshots
 

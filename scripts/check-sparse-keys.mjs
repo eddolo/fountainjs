@@ -8,8 +8,10 @@ import { sparseExperiment } from './sparse-paragraph-experiment.mjs';
 // --retained-move runs only the duplicate paragraph regression with the public Yjs adapter.
 const retainedMove = process.argv.includes('--retained-move');
 const emptyPaste = process.argv.includes('--empty-paste');
-const crossPaste = process.argv.includes('--cross-paste');
-const selectionPaste = crossPaste || process.argv.includes('--selection-paste');
+const quotePaste = process.argv.includes('--quote-paste');
+const crossPaste = quotePaste || process.argv.includes('--cross-paste');
+const imagePaste = process.argv.includes('--image-paste');
+const selectionPaste = imagePaste || crossPaste || process.argv.includes('--selection-paste');
 const multi = selectionPaste || emptyPaste || process.argv.includes('--block-paste');
 const pasteCheck = multi || process.argv.includes('--paste');
 const captionCheck = process.argv.includes('--captions');
@@ -56,8 +58,21 @@ for (const engine of [chromium, firefox, webkit]) {
     await page.addStyleTag({ path: resolve('src/styles.css') });
     await page.addScriptTag({ content: [bundle].flat()[0].output[0].code });
     await page.evaluate(
-      ({ duplicate, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste }) => {
+      ({ duplicate, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste }) => {
         const { core, Y, adapter } = window.fixture;
+        const paragraph = text => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+        function destination() {
+          if (imagePaste) return [{ type: 'paragraph', content: [
+            { type: 'text', text: 'ABx' },
+            { type: 'inline_image', attrs: { src: '/figure.png', alt: 'Plot', width: '2em', height: '1em' } },
+            { type: 'text', text: 'xCD' },
+          ] }];
+          if (crossPaste) {
+            const content = ['ABx', 'Middle', 'xCD'].map(paragraph);
+            return quotePaste ? [{ type: 'blockquote', content }, paragraph('Tail')] : content;
+          }
+          return [paragraph(emptyPaste ? '' : selectionPaste ? 'ABxxCD' : 'ABCD')];
+        }
         function open(document, id, seed) {
           const kit = core.composeExtensions([
             ...core.StarterKit.extensions.filter((e) => e.name !== 'history'),
@@ -81,8 +96,7 @@ for (const engine of [chromium, firefox, webkit]) {
                             type: 'paragraph',
                             content: [{ type: 'text', text: 'Second', marks: [{ type: 'strong' }] }],
                           },
-                          ...(crossPaste ? ['ABx', 'Middle', 'xCD'] : [emptyPaste ? '' : selectionPaste ? 'ABxxCD' : 'ABCD'])
-                            .map(text => ({ type: 'paragraph', content: [{ type: 'text', text }] })),
+                          ...destination(),
                         ]
                       : pasteCheck
                       ? [
@@ -125,7 +139,7 @@ for (const engine of [chromium, firefox, webkit]) {
             throw Error('Editor mismatch');
         };
       },
-      { duplicate: retainedMove, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste }
+      { duplicate: retainedMove, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste }
     );
     async function sync(expected) {
       await page.evaluate(() => window.sync());
@@ -177,6 +191,15 @@ for (const engine of [chromium, firefox, webkit]) {
         await page.keyboard.press('Shift+Home');
         await page.keyboard.press('Shift+ArrowRight');
         assert.deepEqual(await page.evaluate(() => window.getSelection().toString().split(/[\r\n]+/)), ['x', 'Middle', 'x']);
+      } else if (imagePaste) {
+        await page.keyboard.press('Shift+End');
+        await page.keyboard.press('Shift+ArrowLeft');
+        await page.keyboard.press('Shift+ArrowLeft');
+        // Firefox includes the image's alt text in Selection.toString().
+        assert.deepEqual(await page.evaluate(() => {
+          const selected = window.getSelection().getRangeAt(0).cloneContents();
+          return [selected.textContent, ...Array.from(selected.querySelectorAll('img'), img => img.alt)];
+        }), ['xx', 'Plot']);
       } else if (selectionPaste) {
         await page.keyboard.press('Shift+ArrowRight');
         await page.keyboard.press('Shift+ArrowRight');
@@ -190,10 +213,17 @@ for (const engine of [chromium, firefox, webkit]) {
         });
       else await page.keyboard.press('Control+v');
       if (multi) {
-        await page.waitForFunction(count => window.rooms.b.editor.state.doc.childCount === count, emptyPaste ? 4 : 6, {
-          timeout: 3000,
-        });
-        await caret('a', crossPaste ? 4 : 2, emptyPaste ? 0 : crossPaste ? 2 : selectionPaste ? 5 : 3);
+        await page.waitForFunction(({ quotePaste, emptyPaste }) => {
+          const doc = window.rooms.b.editor.state.doc;
+          return quotePaste ? doc.child(2).childCount === 4 : doc.childCount === (emptyPaste ? 4 : 6);
+        }, { quotePaste, emptyPaste }, { timeout: 3000 });
+        if (imagePaste) {
+          assert.ok(await page.evaluate(() =>
+            window.fixture.core.setImageAttributes(window.rooms.a.editor, { alt: 'Edited plot' }, [2, 1])));
+          await caret('a', 2, 0);
+          await page.keyboard.press('End');
+          await page.keyboard.press('ArrowLeft');
+        } else await caret('a', crossPaste ? 4 : 2, emptyPaste ? 0 : crossPaste ? 2 : selectionPaste ? 5 : 3);
         await page.keyboard.type('!');
         let merged;
         const check = async (pasted, typed) => {
@@ -203,11 +233,30 @@ for (const engine of [chromium, firefox, webkit]) {
             assert.ok(['!First', 'First!'].includes(merged), 'Missing concurrent edit: ' + merged);
           }
           const suffix = typed ? 'C!D' : 'CD';
-          if (emptyPaste) {
+          if (quotePaste) {
+            const inside = pasted ? ['AB', 'First', 'Second', suffix] : ['ABx', 'Middle', 'x' + suffix];
+            await sync(['First', 'Second', ...inside, 'Tail']);
+            for (const id of ['a', 'b']) {
+              const quote = page.locator('#' + id + ' blockquote');
+              assert.equal(await quote.count(), 1);
+              assert.deepEqual(await quote.locator('p').allTextContents(), inside);
+            }
+          } else if (emptyPaste) {
             await sync(['First', 'Second', ...(pasted ? [typed ? merged : 'First', 'Second'] : ['!'])]);
           } else if (crossPaste && !pasted) {
             await sync(['First', 'Second', 'ABx', 'Middle', 'x' + suffix]);
           } else await sync(['First', 'Second', ...(pasted ? ['AB', 'First', 'Second', suffix] : [(selectionPaste ? 'ABxx' : 'AB') + suffix])]);
+          if (imagePaste) for (const id of ['a', 'b']) {
+            const image = page.locator('#' + id + ' p img');
+            assert.equal(await image.count(), pasted ? 0 : 1);
+            if (!pasted) {
+              assert.equal(await image.getAttribute('alt'), 'Edited plot');
+              assert.ok(await image.evaluate(async element => {
+                await element.decode();
+                return element.naturalWidth > 0;
+              }));
+            }
+          }
           for (const id of ['a', 'b'])
             assert.deepEqual(
               await page.locator('#' + id + ' strong').allTextContents(),
@@ -228,7 +277,7 @@ for (const engine of [chromium, firefox, webkit]) {
           engine.name(),
           browser.version(),
           bridge ? 'transferred events' : 'native clipboard',
-          crossPaste ? 'passed cross-paragraph paste' : emptyPaste ? 'passed empty paragraph paste' : selectionPaste ? 'passed selection paste' : 'passed two-block paste',
+          'passed', process.argv.find(arg => arg.endsWith('-paste')),
           'with peer typing and independent undo/redo'
         );
         continue;

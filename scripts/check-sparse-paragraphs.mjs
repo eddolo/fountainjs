@@ -216,6 +216,77 @@ for (const reverse of [false, true]) {
       [block('ABx'), block('Middle'), block('xCD'), block('Tail')]
     );
   }
+  for (const embedded of [true, false]) for (const inlinePaste of [true, false]) {
+    const attrs = { src: '/figure.png', alt: 'Plot' };
+    const original = embedded ? [{ type: 'paragraph', content: [
+      { type: 'text', text: 'ABx' }, { type: 'inline_image', attrs }, { type: 'text', text: 'xCD' },
+    ] }] : [block('ABx'), { type: 'image_super', attrs }, block('xCD')];
+    pair(
+      reverse,
+      (left, right, sync) => {
+        const end = embedded ? [0, 2] : [2, 0], imagePath = embedded ? [0, 1] : [1];
+        left.dispatch(left.createTransaction().setSelection(core.Selection.range([0, 0], 2, end, 1)));
+        const slice = left.state.schema.nodeFromJSON({
+          type: 'doc', content: inlinePaste ? [block('Body')] : [block('Title'), block('Body')],
+        });
+        assert.ok(left.runCommandBatch(() => core.insertDocument(left, slice)));
+        const state = core.getCollaborationState(left);
+        assert.equal(state.status, 'connected', state.error?.message);
+        assert.ok(core.setImageAttributes(right, { alt: 'Edited plot' }, imagePath));
+        right.dispatch(right.createTransaction().insertText(end, 2, '!'));
+        const expected = inlinePaste ? ['ABBodyC!D', 'Tail'] : ['AB', 'Title', 'Body', 'C!D', 'Tail'];
+        sync(expected);
+        for (let cycle = 0; cycle < 2; cycle++) {
+          undo(left);
+          sync();
+          const restored = left.state.doc;
+          assert.equal((embedded ? restored.child(0).child(1) : restored.child(1)).attrs.alt, 'Edited plot');
+          assert.equal(restored.child(end[0]).child(end[1]).text, 'xC!D');
+          redo(left);
+          sync(expected);
+        }
+      },
+      [...original, block('Tail')]
+    );
+  }
+  for (const list of [false, true]) for (const inlinePaste of [false, true]) {
+    const content = [block('ABx'), block('Middle'), block('xCD')];
+    const wrapper = list
+      ? { type: 'bullet_list', content: [{ type: 'list_item', content }] }
+      : { type: 'blockquote', content };
+    const parent = list ? [0, 0] : [0];
+    pair(
+      reverse,
+      (left, right, sync) => {
+        const paragraphs = () => {
+          const root = left.state.doc.child(0);
+          assert.equal(root.type.name, wrapper.type);
+          assert.equal(left.state.doc.childCount, 2);
+          if (list) assert.equal(root.childCount, 1);
+          return (list ? root.child(0) : root).content.map(node => node.textContent);
+        };
+        const end = [...parent, 2, 0];
+        left.dispatch(left.createTransaction().setSelection(core.Selection.range([...parent, 0, 0], 2, end, 1)));
+        const slice = left.state.schema.nodeFromJSON({
+          type: 'doc', content: inlinePaste ? [block('Body')] : [block('Title'), block('Body')],
+        });
+        assert.ok(left.runCommandBatch(() => core.insertDocument(left, slice)));
+        const state = core.getCollaborationState(left);
+        assert.equal(state.status, 'connected', state.error?.message);
+        right.dispatch(right.createTransaction().insertText(end, 2, '!'));
+        sync();
+        const expected = inlinePaste ? ['ABBodyC!D'] : ['AB', 'Title', 'Body', 'C!D'];
+        assert.deepEqual(paragraphs(), expected);
+        undo(left);
+        sync();
+        assert.deepEqual(paragraphs(), ['ABx', 'Middle', 'xC!D']);
+        redo(left);
+        sync();
+        assert.deepEqual(paragraphs(), expected);
+      },
+      [wrapper, block('Tail')]
+    );
+  }
   if (publicPaste) continue;
   for (const offset of [0, 2, 4])
     pair(

@@ -407,8 +407,13 @@ export function sparseExperiment(core, Y) {
         throw Error('Paste does not match selected text');
       const [index, first] = flatPath(before, start), [stop, last] = flatPath(before, end);
       const across = stop !== index;
-      if (stop < index || (across && (before.starts || start.length !== 2 ||
-          !before.content.slice(index, stop + 1).every(node => supported(node) && !image(node)))))
+      // Flattened neighbours may belong to unrelated list items or cells.
+      // Only siblings with the same structural owner can share a join.
+      const owner = before.chains?.[index].at(-1);
+      if (stop < index || (across && (
+          before.chains?.slice(index, stop + 1).some(chain => chain.at(-1) !== owner) ||
+          image(before.child(index)) || image(before.child(stop)) ||
+          !before.content.slice(index, stop + 1).every(supported))))
         throw Error('Unsupported cross-block paste');
       // A start-to-start deletion preserves the entire last block, including
       // its formatting, identity and stream. Paste directly into that block.
@@ -420,11 +425,14 @@ export function sparseExperiment(core, Y) {
       function collect(block, low, high) {
         const fragments = leaves(ids[block]).flatMap(runs);
         for (let i = high; i >= low; i--) {
-          const { stream, offset, value } = fragments[i];
+          const { stream, offset, value, figure } = fragments[i];
           const from = block === index && i === first ? deletion.from : 0;
           const to = block === stop && i === last ? deletion.to : value.length;
           const leaf = before.child(block).child(i);
-          if (!leaf.isText || value !== leaf.text || from < 0 || from > to || to > value.length)
+          // An inline image occupies one Y.Text unit. Leave its identity
+          // and attribute overrides intact so undo reveals concurrent edits.
+          const matches = figure ? inline(leaf) && from === 0 && to === 1 : leaf.isText && value === leaf.text;
+          if (!matches || from < 0 || from > to || to > value.length)
             throw Error('Stale paste selection');
           if (to > from) spans.push({ stream, at: offset + from, count: to - from });
         }
@@ -1262,6 +1270,7 @@ export function sparseExperiment(core, Y) {
           if (image(before.child(index)) || image(left) || image(right) || !supported(left) || !supported(right))
             throw Error('Unsupported split');
           const boundary = '#' + crypto.randomUUID();
+          const owner = document.chains ? chainOf(ids[destination]) ?? [] : undefined;
           doc.transact(() => {
             erase?.apply();
             streamOf(stream).insertEmbed(offset + split.offset, { boundary });
@@ -1280,7 +1289,6 @@ export function sparseExperiment(core, Y) {
             }
             if (document.chains) {
               const known = new Map();
-              const owner = chainOf(ids[destination]) ?? [];
               document.chains[index].forEach((d, k) => known.set(d, owner[k]));
               added.forEach((key, i) => writeChain(document, index + 1 + i, key, known));
               writeChain(document, end, boundary, known);
