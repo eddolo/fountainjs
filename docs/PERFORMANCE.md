@@ -1,5 +1,29 @@
 # Performance and memory contract
 
+## Collaboration format trade-offs
+
+Run `pnpm build` and then `node scripts/compare-yjs-formats.mjs` with
+Playwright Chromium installed. The diagnostic opens separate synthetic
+5,000-paragraph V1 rooms, checks every paragraph in the model and DOM and
+edits the last paragraph. The Node check moves a paragraph while another
+author inserts a character, exchanges updates in both orders and checks
+the resulting text through undo and redo. It reports failures in the
+legacy XML control and requires the default retained adapter to preserve
+the edit.
+
+| FountainJS adapter | Yjs items | V1 bytes | Apply | Create editor | Mount | Total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Default retained | 90,010 | 3,618,345 | 191 ms | 74.75 ms | 38.75 ms | 304.50 ms |
+| Legacy XML | 35,002 | 912,816 | 51.80 ms | 42.60 ms | 35.75 ms | 130.15 ms |
+
+Local library `58945482`, Chromium 151.0.7922.34, Yjs 13.6.32.
+Each timing is a separate median over ten alternating pairs of fresh pages
+after two warm-up pairs. The timer excludes transport, layout and paint.
+Compare within this experiment only. The XML adapter lost the inserted
+character after the move in both orders, including after undo and redo.
+The retained adapter preserved it throughout. Switching to XML for faster
+startup would sacrifice a verified editing guarantee.
+
 ## Preparing checkpoint checksums
 
 Checkpoint serialization reuses up to 128 escaped property names per call.

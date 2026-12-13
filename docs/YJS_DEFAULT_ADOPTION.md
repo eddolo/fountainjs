@@ -128,8 +128,16 @@ const collaboration = createYjsCollaborationExtension({
 })
 ```
 
-This snippet preserves the XML representation and its limitations. It neither
-upgrades the room nor makes concurrent structural changes safe. A protocol-aware
+**Concurrent moves can lose text in an XML room.** In a disconnected pair,
+one author moved the first paragraph to fourth place while the other typed
+into it. Both XML editors agreed on a document missing the new character.
+Undoing and redoing the move did not recover it. The default retained
+adapter kept the character in both sync orders. See the
+[format comparison](PERFORMANCE.md#collaboration-format-trade-offs).
+
+Keep concurrent reordering disabled in applications that still use XML.
+For a switch to retained collaboration, follow the migration steps below.
+A protocol-aware
 application may instead request `protocols: ['retained', 'legacy']` through
 `openYjsRoom` and use the verified format returned by its authority.
 
