@@ -10104,6 +10104,54 @@ test('inserts a chapter title at the caret and retargets it without rewriting th
   await expect(link).toHaveAttribute('href', first);
 });
 
+test('recognises both heading and chapter links after splitting and merging the same heading', async ({ page }) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Atlas.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# Journey\n\nSee [the river](#river).\n\nChapter link here.\n\n## River\n\nHigh water.'),
+  });
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Link to chapter' });
+  const links = writer.locator('a[href]');
+  const original = await links.first().getAttribute('href');
+  await writer.locator('h2').click();
+  await button('Start chapter with this paragraph').click();
+  await button('Journey').click();
+  await writer.locator('p').last().click();
+  await page.keyboard.press('End');
+  await button('Link to chapter').click();
+  await dialog.getByLabel('Destination').selectOption({ label: '2. River' });
+  await button('Apply link').click();
+  const chapter = await links.nth(1).getAttribute('href');
+  expect(chapter).not.toBe(original);
+  await button('River').click();
+  await button('Merge with previous chapter').click();
+  await button('Merge chapters').click();
+  await expect(writer.locator('h2 a[id]')).toHaveCount(2);
+  for (const [index, href] of [original, chapter].entries()) {
+    await links.nth(index).click();
+    await button('Link to chapter').click();
+    await expect(dialog.getByLabel('Destination')).toHaveValue(href!.slice(1));
+    await expect(dialog.locator('optgroup option')).toHaveCount(1);
+    await button('Apply link').click();
+    await expect(links.nth(index)).toHaveAttribute('href', href!);
+  }
+  await page.getByLabel('Author', { exact: true }).fill('Field team');
+  const download = page.waitForEvent('download');
+  await button('Export EPUB ↓').click();
+  const files = unzipSync(await readFile(await (await download).path()));
+  const body = strFromU8(files['EPUB/chapter-2.xhtml']);
+  const targets = await page.evaluate(xml => {
+    const doc = new DOMParser().parseFromString(xml, 'application/xhtml+xml');
+    return Array.from(doc.querySelectorAll('a[href]'), link => {
+      const url = new URL(link.getAttribute('href')!, 'https://example.org/chapter-2.xhtml');
+      return [url.pathname, url.hash, doc.getElementById(url.hash.slice(1))?.closest('h2')?.textContent];
+    });
+  }, body);
+  expect(targets).toEqual([['/chapter-2.xhtml', original, 'River'], ['/chapter-2.xhtml', chapter, 'River']]);
+});
+
 test('keeps heading bookmarks distinct when a deleted chapter is restored', async ({ page }) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles({

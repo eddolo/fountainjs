@@ -100,15 +100,22 @@ export function chapterLinkChoices(book: Book, activeId: string, target: string,
     for (const block of section.body.content ?? []) {
       if (block.type !== 'heading') continue;
       number++;
+      // A merged chapter opening can share a heading with its original bookmark.
+      // Offer one destination, preserving the exact anchor of a link being edited.
+      let bookmark: string | undefined;
       for (const child of block.content ?? []) {
         if (child.type !== 'html_anchor' || child.content?.length) break;
         const id = child.attrs?.id;
         if (typeof id !== 'string' || !/^[A-Za-z_][\w.:-]*$/u.test(id) || inventory.duplicates.has(id)) continue;
-        const title = schema.nodeFromJSON(block).textContent.trim();
-        if (!title) break;
-        headings.set(id, { title, label: (index + 1) + '.' + number + ' ' + title + ' — ' + (section.title || 'Untitled') });
-        break;
+        bookmark ??= id;
+        if (id === target) {
+          bookmark = id;
+          break;
+        }
       }
+      if (!bookmark) continue;
+      const title = schema.nodeFromJSON(block).textContent.trim();
+      if (title) headings.set(bookmark, { title, label: (index + 1) + '.' + number + ' ' + title + ' — ' + (section.title || 'Untitled') });
     }
   }
   // Never turn a broken contents entry into a link to an unrelated heading.
