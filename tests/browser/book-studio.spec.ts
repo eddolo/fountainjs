@@ -1177,6 +1177,7 @@ test('authors section language and direction without changing the rest of the bo
   await expect(editor).toContainText('قياسات المياه');
   await open.click();
   await expect(code).toHaveValue('ar');
+  await expect(direction).toHaveValue('rtl');
   await dialog.screenshot({ path: info.outputPath('reopened-word-language.png') });
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await sections.getByRole('button', { name: 'Observations', exact: true }).click();

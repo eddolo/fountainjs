@@ -54,6 +54,32 @@ it('keeps proofing languages with reordered chapters, nested text and footnotes'
   }
 });
 
+it('rebuilds bilingual contents with the same direction after reopening Word', async () => {
+  const arabic = { ...section('chapter', 'طريقة القياس'), language: 'ar', direction: 'rtl' as const,
+    body: schema.node('doc', {}, [schema.node('paragraph', {}, [schema.text('المياه')])]).toJSON() };
+  const book = { ...newBook(), title: 'Water survey', author: 'Team', sections: [section('chapter', 'Results'), arabic] };
+  const first = await publication(book, 'docx');
+  const reopened = await importManuscript(new File([first.blob], 'survey.docx'), new AbortController().signal);
+  expect(reopened.sections.find(part => part.title === arabic.title)?.direction).toBe('rtl');
+  expect(reopened.sections.find(part => part.title === 'Results')?.direction).toBeUndefined();
+  expect(reopened.importReports?.[0].notes.join(' ')).not.toContain('mixed or invalid Word proofing languages');
+  const second = await publication(reopened, 'docx');
+  const { document } = importDOCX(await second.blob.arrayBuffer(), schema);
+  const entry = document.content.find(node => node.type.name === 'paragraph' && node.textContent === arabic.title);
+  expect(entry?.attrs.dir).toBe('rtl');
+});
+
+it.each(['ltr', undefined])('keeps paragraph direction local in a mixed Word chapter (%s)', async dir => {
+  const doc = schema.node('doc', {}, [
+    schema.node('heading', { level: 1, dir: 'rtl' }, [schema.text('المياه')]),
+    schema.node('blockquote', {}, [schema.node('paragraph', { dir }, [schema.text('Station A')])]),
+  ]);
+  const file = new File([Uint8Array.from(exportDOCX(doc).bytes)], 'mixed.docx');
+  const book = await importManuscript(file, new AbortController().signal);
+  expect(book.sections[0].direction).toBeUndefined();
+  expect(book.sections[0].body.content?.[0].attrs?.dir).toBe('rtl');
+});
+
 it('resolves inherited Word language without extending it to an untagged paragraph', async () => {
   const text = schema.node('paragraph', {}, [schema.text('First')]);
   const doc = schema.node('doc', {}, [text, schema.node('paragraph', {}, [schema.text('Second')])]);

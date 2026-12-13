@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import type { NodeJSON } from 'fountainjs-editor';
+import { isRunningTemplate } from './page-numbering';
+import { isFootnoteDefinition } from './publication-footnotes';
 import { chaptersByHeading } from './chapters-by-heading';
 import { isSectionLanguage, schema, section, type BookImportReport, type BookSection } from './project';
 
@@ -18,6 +21,20 @@ export function wordImportNotes(result: WordChapter, split: boolean) {
   return (split ? result.byHeading.some(part => result.mixedSections.has(part)) : result.mixedChapter)
     ? [...result.changes, 'Some chapters have mixed or invalid Word proofing languages. Check Language and direction for those chapters.']
     : result.changes;
+}
+
+// Word expresses direction per paragraph. Only infer a section default
+// when every body paragraph agrees, including those inside lists and tables.
+function restoreDirection(part: BookSection) {
+  const directions = new Set<unknown>();
+  function visit(node: NodeJSON) {
+    if (directions.size > 1 || isRunningTemplate(node) || isFootnoteDefinition(node)) return;
+    if (node.type === 'heading' || node.type === 'paragraph') directions.add(node.attrs?.dir);
+    else node.content?.forEach(visit);
+  }
+  part.body.content?.forEach(visit);
+  const [dir] = directions;
+  if (directions.size === 1 && (dir === 'rtl' || dir === 'ltr')) part.direction = dir;
 }
 
 export async function readChapter(file: File, includeSource = false): Promise<WordChapter> {
@@ -44,6 +61,8 @@ export async function readChapter(file: File, includeSource = false): Promise<Wo
     chapter.titleFromHeading = true;
   }
   const byHeading = chaptersByHeading(result.document, body, title, 'Word', changes);
+  restoreDirection(chapter);
+  byHeading.forEach(restoreDirection);
   const blocks = body.content ?? [];
   const firstChapter = result.romanFrontMatterBlocks === undefined ? undefined :
     byHeading.findIndex(part => part.body.content?.[0] === blocks[result.romanFrontMatterBlocks!]);
