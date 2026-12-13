@@ -31,6 +31,7 @@ import {
 } from './project';
 import { checkLinksAndImages, previewHTML, publication, type ReviewLocations, type ReviewTarget } from './publication';
 import { chapterFootnotes, importedFootnotes, publicationFootnoteLabels } from './publication-footnotes';
+import { ManuscriptCount } from './ManuscriptCount';
 import { SectionOrder, useSectionDrag } from './SectionOrder';
 import { splitChapter } from './split-chapter';
 import { hasSeparateTitle, mergeChapters } from './merge-chapters';
@@ -1406,6 +1407,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               <article className="sheet" ref={sheet} tabIndex={-1} aria-label={active.title} lang={active.language || book.language || undefined} dir={active.direction}>
                 <div className="section-kind" lang="en" dir="ltr">
                   {active.titlePage ? 'Title page' : active.kind === 'chapter' ? 'Chapter ' + (peers.indexOf(active) + 1) : 'Front matter'}
+                  <ManuscriptCount key={active.id} book={book} active={active} />
                 </div>
                 {fieldMessage('section')}
                 {!usesBodyHeading(active) && (

@@ -489,7 +489,18 @@ button:disabled,
   min-height: calc(100vh - 155px);
 }
 .section-kind {
-  color: #647663;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  color: #566954;
+}
+.manuscript-count {
+  min-height: 18px;
+  font: 400 12px/1.5 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-transform: none;
+  letter-spacing: normal;
 }
 .chapter-title {
   font: normal clamp(29px, 3.6vw, 52px) / 1.22 Georgia, serif;

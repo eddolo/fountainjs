@@ -4137,6 +4137,38 @@ test('resize both sidebars and keep a usable writing area after reopening', asyn
   await expect.poll(() => width('.inspector')).toBe(initialRight + 44);
 });
 
+test('counts manuscript words across formatting, chapters, undo and reopening', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const count = page.locator('.sheet .manuscript-count');
+  await page.getByLabel('Section title', { exact: true }).fill('A separate title');
+  await expect(count).toHaveText('0 words here · 0 in book');
+  await editor.click();
+  await page.keyboard.insertText('Moon');
+  await page.getByRole('button', { name: 'Bold', exact: true }).click();
+  await page.keyboard.insertText('light');
+  await expect(editor.locator('strong')).toHaveText('light');
+  await expect(count).toHaveText('1 word here · 1 in book');
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('Another night.');
+  await expect(count).toHaveText('3 words here · 3 in book');
+  await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
+  await expect(count).toHaveText('0 words here · 3 in book');
+  await editor.click();
+  await page.keyboard.insertText('Early dawn');
+  await expect(count).toHaveText('2 words here · 5 in book');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(count).toHaveText('0 words here · 3 in book');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await expect(count).toHaveText('2 words here · 5 in book');
+  await page.locator('.sheet').screenshot({ path: info.outputPath('word-count.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(count).toBeVisible();
+  expect(await count.evaluate(node => node.getBoundingClientRect().right)).toBeLessThanOrEqual(390);
+});
+
 test('recovers a deleted chapter after reload without rolling back later edits or exporting the recovery copy', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const title = page.getByLabel('Section title', { exact: true });

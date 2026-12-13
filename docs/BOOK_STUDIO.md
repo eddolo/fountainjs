@@ -4,6 +4,8 @@
 
 Choose **Quick guide** in the top bar to jump to book details, the Library, page layout or publishing tools. Press **Escape** to close it. **Saved locally** means the draft lives in the current browser profile. Download a project file before clearing site data or changing devices.
 
+In **Write**, the count beside the section label shows words in the current section and the whole book. It updates after a short typing pause. It includes body text from chapters and front matter, including headings in the body. Separate section titles, book details and generated contents are excluded. Formatting part of a word keeps it together. Word boundaries use the section or book language where the browser supports it, so totals can vary between browsers and publishing tools.
+
 In **Write**, choose **Last edit** to return to the last text edit in this draft. A fresh browser tab opens that chapter without taking keyboard focus. Reloading a tab keeps the chapter you were viewing. The position is saved locally with the manuscript and stays out of project files and exports. Removing or replacing the chapter clears its saved position.
 
 1. Enter the book title, author and language under **Book details**. These supply the title page and EPUB metadata.
