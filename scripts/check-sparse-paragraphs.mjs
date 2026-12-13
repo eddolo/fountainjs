@@ -326,6 +326,32 @@ for (const reverse of [false, true]) {
     }, [wrapper, block('Tail')]);
   }
   if (publicPaste) continue;
+  for (const scopeFirst of [false, true]) {
+    const auto = { dir: 'auto', directionGroup: 'opening' };
+    const seed = [
+      { type: 'direction_scope', attrs: { ...auto, nodeId: 'scope' }, content: [block('123'), block('שלום')] },
+      { ...block('Next'), attrs: auto },
+    ];
+    pair(reverse, (left, right, sync) => {
+      const tr = left.createTransaction();
+      for (const path of scopeFirst ? [[0], [0, 0], [1]] : [[1], [0, 0], [0]])
+        tr.setNodeAttrs(path, { dir: path.length > 1 || path[0] ? 'ltr' : 'rtl', directionGroup: undefined });
+      assert.ok(left.dispatch(tr));
+      assert.ok(right.dispatch(right.createTransaction().insertText([0, 0, 0], 0, 'A')));
+      const check = (changed) => {
+        sync(['A123שלום', 'Next']);
+        const [scope, next] = left.getJSON().content;
+        assert.deepEqual(scope.attrs, { nodeId: 'scope', ...(changed ? { dir: 'rtl' } : auto) });
+        assert.deepEqual(scope.content[0].attrs, { align: 'left', ...(changed ? { dir: 'ltr' } : {}) });
+        assert.deepEqual(next.attrs, { align: 'left', ...(changed ? { dir: 'ltr' } : auto) });
+      };
+      check(true);
+      undo(left);
+      check(false);
+      redo(left);
+      check(true);
+    }, seed);
+  }
   pair(reverse, (left, right, sync) => {
     const spacing = { unit: 'pt', innerSpacing: 'both', spacingBefore: 4, spacingAfter: 4 };
     const paging = { unit: 'pt', keepLinesTogether: true };

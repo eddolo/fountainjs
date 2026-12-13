@@ -113,6 +113,7 @@ export function sparseExperiment(core, Y) {
     // of wrappers. Adjacent blocks share only their common ancestor prefix.
     const containerTypes = new Set([
       'blockquote',
+      'direction_scope',
       'table',
       'table_row',
       'table_header',
@@ -194,6 +195,12 @@ export function sparseExperiment(core, Y) {
           const children = [];
           const values = { ...attrs };
           if (type === 'task_item') values.checked = blocks.get(id + '/checked') ?? false;
+          if (type === 'direction_scope' && blocks.has(id + '/direction')) {
+            const { dir, directionGroup } = blocks.get(id + '/direction');
+            values.dir = dir;
+            if (directionGroup === undefined) delete values.directionGroup;
+            else values.directionGroup = directionGroup;
+          }
           target.push({ type, attrs: values, content: children });
           if (missing) gaps.push([children, missing]);
           stack.push({ id, content: children });
@@ -422,7 +429,10 @@ export function sparseExperiment(core, Y) {
       if (a.layout !== b.layout) writeLayout(id, a.layout, b.layout);
       if (a.nodeId !== b.nodeId) blocks.set(id + '/nodeId', a.nodeId ?? null);
       if (a.level !== b.level) blocks.set(id + '/level', a.level ?? null);
-      if (a.dir !== b.dir) blocks.set(id + '/dir', a.dir ?? null);
+      // An explicit direction detaches a paragraph from automatic resolution.
+      // Preserve the scalar encoding for paragraphs without a group.
+      if (a.dir !== b.dir || a.directionGroup !== b.directionGroup)
+        blocks.set(id + '/dir', a.directionGroup === undefined ? a.dir ?? null : [a.dir ?? null, a.directionGroup]);
       if (a.align !== b.align || a.alignExplicit !== b.alignExplicit) {
         blocks.set(id + '/align', [a.align, a.alignExplicit === true]);
       }
@@ -449,7 +459,10 @@ export function sparseExperiment(core, Y) {
       const nodeId = blocks.get(id + '/nodeId');
       if (nodeId != null) attrs.nodeId = nodeId;
       if (level != null) attrs.level = level;
-      if (dir != null) attrs.dir = dir;
+      if (Array.isArray(dir)) {
+        if (dir[0] != null) attrs.dir = dir[0];
+        attrs.directionGroup = dir[1];
+      } else if (dir != null) attrs.dir = dir;
       if (align) {
         attrs.align = align[0];
         if (align[1]) attrs.alignExplicit = true;
@@ -471,7 +484,7 @@ export function sparseExperiment(core, Y) {
           Object.keys(node.attrs).every(
             (key) =>
               (key === 'nodeId' && typeof node.attrs.nodeId === 'string') ||
-              ['align', 'alignExplicit', 'dir', 'layout'].includes(key) ||
+              ['align', 'alignExplicit', 'dir', 'directionGroup', 'layout'].includes(key) ||
               (key === 'level' && node.type.name === 'heading')
           ))) &&
       node.content.every(
@@ -1636,26 +1649,30 @@ export function sparseExperiment(core, Y) {
               (s instanceof core.SetNodeAttrsStep || s.node === document.child(flatPath(before, s.path)[0]))
           )
         ) {
-          if (
-            step instanceof core.SetNodeAttrsStep &&
-            before.offsets &&
-            step.path.length < before.paths[flatPath(before, step.path)[0]].length
-          ) {
-            const index = flatPath(before, step.path)[0];
-            const item = chainOf(ids[index])?.[step.path.length - 1];
-            const changed = document.chains[index][step.path.length - 1];
-            if (
-              transaction.steps.length !== 1 ||
-              item?.type !== 'task_item' ||
-              changed.type !== 'task_item' ||
-              Object.keys(changed.attrs).some((k) => k !== 'checked')
-            )
-              throw Error('Unsupported wrapper properties');
-            doc.transact(() => blocks.set(item.id + '/checked', changed.attrs.checked), origin);
-            return;
-          }
-          const indices = new Set(transaction.steps.map((s) => flatPath(before, s.path)[0]));
           if (before.childCount !== document.childCount) throw Error('Unexpected block count');
+          // A wrapper shares its flat index with its first leaf. Classify
+          // every step before writing so a mixed batch cannot drop either.
+          const indices = new Set(), wrappers = new Map();
+          for (const change of transaction.steps) {
+            const index = flatPath(before, change.path)[0];
+            if (!before.offsets || change.path.length === before.paths[index].length) {
+              indices.add(index);
+              continue;
+            }
+            const depth = change.path.length - 1;
+            const item = chainOf(ids[index])?.[depth];
+            const changed = document.chains[index][depth];
+            if (!(change instanceof core.SetNodeAttrsStep) || !item || changed?.type !== item.type)
+              throw Error('Unsupported wrapper properties');
+            if (item.type === 'direction_scope') {
+              const { dir, directionGroup, ...other } = changed.attrs;
+              if (other.nodeId !== item.attrs.nodeId || Object.keys(other).some(key => key !== 'nodeId'))
+                throw Error('Unsupported direction scope attributes');
+              wrappers.set(item.id + '/direction', directionGroup === undefined ? { dir } : { dir, directionGroup });
+            } else if (item.type === 'task_item' && Object.keys(changed.attrs).every(k => k === 'checked')) {
+              wrappers.set(item.id + '/checked', changed.attrs.checked);
+            } else throw Error('Unsupported wrapper properties');
+          }
           for (const i of indices) {
             const a = before.child(i),
               b = document.child(i);
@@ -1668,6 +1685,7 @@ export function sparseExperiment(core, Y) {
               throw Error('Unsupported block conversion');
           }
           doc.transact(() => {
+            for (const [key, value] of wrappers) blocks.set(key, value);
             for (const i of indices) writeBlock(ids[i], document.child(i), before.child(i));
           }, origin);
           return;

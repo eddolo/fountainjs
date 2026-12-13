@@ -14,6 +14,7 @@ const breaks = process.argv.includes('--breaks');
 const discussion = process.argv.includes('--discussion');
 const peers = process.argv.includes('--peers');
 const metadata = process.argv.includes('--metadata');
+const direction = process.argv.includes('--direction');
 const structuredLayout = process.argv.includes('--structured-layout');
 const layoutCheck = structuredLayout || process.argv.includes('--layout');
 if (structuredLayout && process.argv.includes('--sparse')) throw Error('Structured attributes require the public adapter');
@@ -54,7 +55,7 @@ const bundle = await build({
         if (id === 'virtual:awareness') return awarenessEntry;
       },
       load(id) {
-        if (id === entry && (retainedMove || ((layoutCheck || metadata || awarenessEntry || mathCheck || codeCheck || breaks || discussion || rejoin || captionCheck || pasteCheck) && !process.argv.includes('--sparse'))))
+        if (id === entry && (retainedMove || ((direction || layoutCheck || metadata || awarenessEntry || mathCheck || codeCheck || breaks || discussion || rejoin || captionCheck || pasteCheck) && !process.argv.includes('--sparse'))))
           return reviewImport + (structuredLayout ? "export {defineStructuredAttribute} from './structured-attributes.js';" : '')
             + "import * as core from './index.js';import * as Y from 'yjs';import * as adapter from './yjs.js';export {core,Y,adapter};";
         if (id === entry)
@@ -91,7 +92,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
     await page.addStyleTag({ path: resolve('src/styles.css') });
     await page.addScriptTag({ content: [bundle].flat()[0].output[0].code });
     await page.evaluate(
-      ({ duplicate, layoutCheck, peers, burst, mathCheck, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }) => {
+      ({ duplicate, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }) => {
         const { core, Y, adapter } = window.fixture;
         const layout = window.fixture.defineStructuredAttribute?.({ nodeType: 'paragraph', attribute: 'layout', root: 'object' });
         const reviews = window.fixture.comments && new window.fixture.comments.InMemoryCommentsStore();
@@ -141,7 +142,11 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
               ? {
                   content: {
                     type: 'doc',
-                    content: peers ? Array.from({ length: 5000 }, (_, i) => paragraph('Paragraph ' + i)) : multi
+                    content: direction ? [
+                      { type: 'direction_scope', attrs: { dir: 'auto', directionGroup: 'opening', nodeId: 'scope' },
+                        content: [paragraph('123'), paragraph('שלום')] },
+                      { ...paragraph('Next'), attrs: { dir: 'auto', directionGroup: 'opening' } },
+                    ] : peers ? Array.from({ length: 5000 }, (_, i) => paragraph('Paragraph ' + i)) : multi
                       ? [
                           { type: 'paragraph', content: [{ type: 'text', text: 'First' }] },
                           {
@@ -203,7 +208,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
             throw Error('Editor mismatch');
         };
       },
-      { duplicate: retainedMove, layoutCheck, peers, burst, mathCheck, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }
+      { duplicate: retainedMove, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }
     );
     async function sync(expected) {
       await page.evaluate(() => window.sync());
@@ -228,6 +233,39 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
           { id, redo }
         )
       );
+    }
+    if (direction) {
+      const check = async (first, scope, next, grouped = true) => {
+        await sync([first, 'שלום', 'Next']);
+        for (const id of ['a', 'b']) {
+          const actual = await page.locator('#' + id + ' [data-fountain-direction-scope]').evaluate(el => [
+            getComputedStyle(el).direction, getComputedStyle(el.nextElementSibling).direction,
+            el.dataset.fountainDirectionGroup ?? null, el.nextElementSibling.dataset.fountainDirectionGroup,
+          ]);
+          assert.deepEqual(actual, [scope, next, grouped ? 'opening' : null, 'opening']);
+        }
+      };
+      await check('123', 'rtl', 'rtl');
+      await caret('a', 0, 0);
+      await page.keyboard.type('A');
+      await check('A123', 'ltr', 'ltr');
+      await history('a');
+      await check('123', 'rtl', 'rtl');
+      await page.evaluate(() => {
+        const { editor } = window.rooms.b;
+        const { core } = window.fixture;
+        editor.dispatch(editor.createTransaction().setSelection(new core.NodeSelection(editor.state.doc, [0])));
+        if (!core.setTextDirection(editor, 'rtl')) throw Error('Could not set scope direction');
+      });
+      await history('a', true);
+      await check('A123', 'rtl', 'ltr', false);
+      await history('b');
+      await check('A123', 'ltr', 'ltr');
+      await history('a');
+      await check('123', 'rtl', 'rtl');
+      assert.deepEqual(errors, []);
+      console.log(engine.name(), browser.version(), 'passed shared direction, peer typing, scope override and undo');
+      continue;
     }
     if (layoutCheck) {
       await caret('b', 0, 5);

@@ -117,6 +117,9 @@ const source = {
     { type: 'code_block', attrs: { language: 'python', lineNumbers: false, nodeId: 'snippet', dir: 'ltr' },
       content: [{ type: 'text', text: 'def square(x):\n    return x ** 2\n' }] },
     { type: 'code_block', attrs: { language: 'lean' }, content: [{ type: 'text', text: '' }] },
+    { type: 'direction_scope', attrs: { dir: 'auto', directionGroup: 'opening', nodeId: 'direction' },
+      content: [para('digits', '123'), para('word', 'שלום')] },
+    { ...para('next', 'Next'), attrs: { nodeId: 'next', dir: 'auto', directionGroup: 'opening' } },
     { type: 'paragraph', content: [{ type: 'text', text: 'Line' }, { type: 'hard_break' }, { type: 'text', text: 'Two' }] },
   ],
 };
@@ -795,14 +798,16 @@ if (process.argv[3] === '--sqlite-reader' && process.argv[4]) {
     () =>
       transfer(sparse, {
         ...before,
-        content: [...before.content, { type: 'direction_scope', content: [para('inner', 'x')] }, para('tail', 'Tail')],
+        content: [...before.content, { type: 'paragraph', content: [
+          { type: 'inline_direction', attrs: { dir: 'rtl' }, content: [{ type: 'text', text: 'x' }] },
+        ] }, para('tail', 'Tail')],
       }),
     /Expected a fresh synthetic document/
   );
   assert.deepEqual(save(original), snapshot);
   assert.deepEqual(connected(open(retained, { bytes: snapshot }).editor), before);
   console.log(
-    'Room isolation, offline draft protection, staged retained / sparse / retained model transfer, concurrent edits, undo, redo, root fields, image metadata and caption edits, equation conflicts and replacement, divider, code and hard break transfer, unsupported direction scope rejection and original snapshot passed.'
+    'Room isolation, offline draft protection, staged retained / sparse / retained model transfer, concurrent edits, undo, redo, root fields, image metadata and caption edits, equation conflicts and replacement, divider, code, direction scope and hard break transfer, unsupported inline direction rejection and original snapshot passed.'
   );
 } finally {
   for (const resource of resources.reverse()) resource.destroy();

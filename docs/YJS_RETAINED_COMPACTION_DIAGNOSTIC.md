@@ -982,8 +982,9 @@ checks full model equality on reopen, including root metadata, stable node IDs,
 a centered heading, bold text, a link in a quote, a list and a table. Two
 replicas edit separate paragraphs and one author undoes and redoes their edit.
 The merged model returns to a fresh retained room and survives another edit,
-undo, redo and reopen. The original snapshot remains byte-identical. A fixture
-containing an unsupported direction scope is rejected. Horizontal rules now transfer.
+undo, redo and reopen. The original snapshot remains byte-identical. Block
+direction scopes and horizontal rules transfer. A separate fixture with an
+unsupported inline direction boundary is rejected.
 
 Block images retain their source references, dimensions, alignment, alt text,
 IDs and plain or formatted text captions. The two authors change independent
@@ -1580,3 +1581,23 @@ produced identical HTML and accepted an edit in the last paragraph. Total
 opening medians were 201.40 and 200.95 ms in that check. Applying the Yjs
 update still dominates the public adapter's opening cost. The compact
 experiment remains private.
+
+### Shared reading direction
+
+Run `node scripts/check-sparse-keys.mjs dist --direction` with the public
+adapter and append `--sparse` for the private experiment. In Chromium 151,
+Firefox 153 and WebKit 26.5 a block containing digits followed by Hebrew
+text shared automatic direction with a following paragraph. Typing a
+Latin letter at the start changed both blocks from right-to-left to
+left-to-right on both peers. A second author could detach the container
+by choosing an explicit direction. Undo restored shared resolution.
+
+The compact adapter stores the direction and group together. A container
+and its first paragraph share a text stream index but have distinct settings.
+`node scripts/check-sparse-paragraphs.mjs dist` changes both and the following
+paragraph in one transaction while a peer types. Both step orders and both
+sync orders retain the text through undo, redo and reopen.
+`node scripts/check-sparse-migration.mjs dist --sqlite` checks the block
+scope, its stable ID and group through transfer and rollback. These checks
+cover existing groups. They do not establish support for every structural
+transformation that creates or splits a group.
