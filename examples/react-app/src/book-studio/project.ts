@@ -316,6 +316,22 @@ export function section(kind: BookSection['kind'], title: string): BookSection {
     body: blankBody(),
   };
 }
+export function copyrightPage(book: Book): BookSection | undefined {
+  const notices = book.rights?.map(value => value.trim()).filter(Boolean);
+  if (!notices?.length) return;
+  const publishers = book.publishers?.map(value => value.trim()).filter(Boolean) ?? [];
+  const page = section('front', 'Copyright');
+  if (!book.contents) page.omitFromContents = true;
+  page.body = { type: 'doc', content: [...notices, ...publishers].map(value => ({
+    type: 'paragraph',
+    content: value.split(/\r\n?|\n/u).flatMap((line, i) => [
+      ...(i ? [{ type: 'hard_break' }] : []),
+      ...(line ? [{ type: 'text', text: line }] : []),
+    ]),
+  })) };
+  return page;
+}
+
 export function validContributors(value: Credit[]): boolean {
   const plain = (text: unknown) => typeof text === 'string' && !!text.trim() && !invalidXMLText.test(text);
   return Array.isArray(value) && value.every(entry => entry && plain(entry.name) && Array.isArray(entry.details) &&

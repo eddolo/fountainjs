@@ -3804,6 +3804,51 @@ test('syncs Word title page and matching running headers on request', async ({ p
   await expect(sheets.last()).toContainText('Check the tide before leaving.');
 });
 
+test('makes a visible editable copyright page from the notices without overwriting edits', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await page.getByLabel('Book title', { exact: true }).fill('River guide');
+  await page.getByRole('textbox', { name: 'Author', exact: true }).fill('Jo');
+  await editor.click();
+  await page.keyboard.type('Opening chapter.');
+  await page.getByLabel('EPUB publisher', { exact: true }).fill('River & Field');
+  const rights = page.getByLabel('EPUB rights notice', { exact: true });
+  await rights.fill('© 2026 Jo\nIllustrations by Pat');
+  await page.getByRole('button', { name: 'Add copyright page' }).click();
+  await expect(page.getByLabel('Section title', { exact: true })).toHaveValue('Copyright');
+  await expect(editor).toContainText('Illustrations by Pat');
+  await editor.getByText('River & Field').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Books');
+  await rights.fill('Updated metadata');
+  await page.getByRole('button', { name: 'Open copyright page' }).click();
+  await expect(editor).toContainText('River & Field Books');
+  await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+  const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  await expect(preview.getByText('River & Field Books')).toBeVisible();
+  await preview.getByText('River & Field Books').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('copyright.png') });
+  for (const [name, file] of [['Export EPUB ↓', 'copyright.epub'], ['Export Word document', 'copyright.docx']]) {
+    const pending = page.waitForEvent('download', { timeout: 8000 });
+    await page.getByRole('button', { name, exact: true }).click();
+    const path = info.outputPath(file);
+    await (await pending).saveAs(path);
+    const data = await readFile(path);
+    const text = file.endsWith('.epub') ? importEPUB(data, bookStudioSchema).document.textContent :
+      importDOCX(data, bookStudioSchema).document.textContent;
+    expect(text.match(/River & Field Books/g)).toHaveLength(1);
+    expect(text).toContain('Opening chapter.');
+    expect(text.indexOf('River & Field Books')).toBeLessThan(text.indexOf('Opening chapter.'));
+    expect(text).not.toContain('Updated metadata');
+  }
+  await rights.fill('Before reopening');
+  await page.getByLabel('Open book project file').setInputFiles(info.outputPath('copyright.epub'));
+  await expect(rights).toHaveValue('Updated metadata');
+  await page.getByRole('button', { name: 'Open copyright page' }).click();
+  await expect(editor).toContainText('River & Field Books');
+  await expect(page.getByLabel('Include in contents', { exact: true })).not.toBeChecked();
+});
+
 test('publishes edited publisher and rights notices through both EPUB exports', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'publisher.epub', makeEPUB({ layout: '<dc:creator>Jo</dc:creator>' +

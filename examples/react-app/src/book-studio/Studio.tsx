@@ -22,6 +22,7 @@ import {
   inReadingOrder,
   newBook,
   PublicationFieldError,
+  copyrightPage,
   PublicationTextError,
   PublicationSectionError,
   recordImport,
@@ -1139,6 +1140,15 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     change(recordImport({ ...latest, sections: [...existing, ...incoming] }, report));
     go(items[0].id);
   };
+  const copyright = ordered.find(item => item.kind === 'front' && !item.titlePage && item.title.trim().toLowerCase() === 'copyright');
+  const openCopyright = () => {
+    const latest = current.current;
+    const page = copyright ?? copyrightPage(latest);
+    if (!page) return;
+    if (!copyright) change({ ...latest, sections: [page, ...latest.sections] });
+    go(page.id, true);
+    setReviewTarget(page.id);
+  };
   const add = (kind: BookSection['kind']) =>
     append([
       section(
@@ -1676,6 +1686,13 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                 }}>Add another {key === 'publishers' ? 'publisher' : 'rights notice'}</button>}
               </div>;
             })}
+            {(copyright || book.rights?.some(value => value.trim())) && <div className="epub-statements">
+              <button type="button" onClick={openCopyright}>
+                {copyright ? 'Open copyright page' : 'Add copyright page'}
+              </button>
+              <p>{copyright ? 'Edit this page separately from the EPUB details.' :
+                'Copy the notices and publishers into editable front matter. Later changes here won’t overwrite the page.'}</p>
+            </div>}
             <BookCover title={book.title} image={book.coverImage} artwork={artwork} change={(coverImage, ratio) => {
               const latest = current.current;
               if (ratio && coverImage) {
