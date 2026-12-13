@@ -47,8 +47,7 @@ function parts(book: Book, positions?: Map<NodeJSON, number>): Array<Pick<BookSe
 function wordContents(book: Book, chapters: ReturnType<typeof parts>, authored: ReturnType<typeof bookContents>, positions?: Map<NodeJSON, number>) {
   // An unresolved manuscript reference must never acquire a destination
   // just because the printed contents need a synthetic chapter bookmark.
-  const used = reservedChapterLinks(book);
-  for (const key of [...used]) used.add(fragmentId(key));
+  const used = reservedDestinations(book);
   let sectionNumber = 1;
   const destinations = chapters.map(chapter => {
     let id = chapter.bookmark;
@@ -230,6 +229,7 @@ const previewStyles = `
   td, th { border: 1px solid #aaa; padding: .4em; }
   pre { white-space: pre-wrap; }
   a { color: #245947; }
+  a[aria-disabled="true"] { color: #933b21; text-decoration: underline dotted; }
   @media screen {
     hr[data-fountain-page-break] {
       border: 0;
@@ -319,13 +319,38 @@ export function addReadingLandmarks(nav: Document, firstChapter: string) {
   landmarks.append(heading, list);
   nav.getElementsByTagName('body')[0].append(landmarks);
 }
+function reservedDestinations(book: Book) {
+  const used = reservedChapterLinks(book);
+  for (const key of [...used]) used.add(fragmentId(key));
+  return used;
+}
+
+export function markMissingPreviewLinks(doc: Document | null) {
+  if (!doc) return;
+  const names = new Set(Array.from(doc.querySelectorAll('a[name]'), link => link.getAttribute('name')));
+  for (const link of doc.querySelectorAll('a[href^="#"]')) {
+    const id = fragmentId(link.getAttribute('href')!.slice(1));
+    if (!id || doc.getElementById(id) || names.has(id)) continue;
+    link.removeAttribute('href');
+    link.setAttribute('aria-disabled', 'true');
+    link.setAttribute('title', 'Missing destination. Use Check links and images to repair this reference.');
+  }
+}
+
 export function previewHTML(book: Book) {
   const links = chapterDestinations(book, true);
   const sections = distinctPublicationFootnotes(inReadingOrder(book));
   const authored = bookContents(book);
+  const used = reservedDestinations(book);
+  let extra = sections.length;
+  const ids = sections.map((_, index) => {
+    let id = 'section-' + index;
+    while (used.has(id)) id = 'section-' + extra++;
+    return id;
+  });
   const item = (label: string, href: string) => '<li><a href="' + href + '">' + escape(label) + '</a></li>';
   const entries = (nodes: readonly BookContentsEntry[]): string => nodes.map(entry => {
-    const target = entry.sectionIndex === undefined ? entry.target : 'section-' + entry.sectionIndex;
+    const target = entry.sectionIndex === undefined ? entry.target : ids[entry.sectionIndex];
     const label = target ? '<a href="#' + escape(target) + '">' + escape(entry.label) + '</a>' : '<span>' + escape(entry.label) + '</span>';
     return '<li>' + label + (entry.children.length ? '<ol>' + entries(entry.children) + '</ol>' : '') + '</li>';
   }).join('');
@@ -333,13 +358,13 @@ export function previewHTML(book: Book) {
     '<nav aria-label="Contents"' + (authored ? ' data-fountain-book-contents="authored"' : '') + '><h2>' +
     escape(authored?.title ?? 'Contents') + '</h2><ol>' +
     (authored ? entries(authored.completeEntries)
-      : sections.map((s, i) => s.omitFromContents ? '' : item(s.contentsLabel?.trim() || s.title, '#section-' + i)).join('')) +
+      : sections.map((s, i) => s.omitFromContents ? '' : item(s.contentsLabel?.trim() || s.title, '#' + ids[i])).join('')) +
     '</ol></nav>';
   const sectionHTML = sections
     .map(
       (s, i) =>
-        '<section id="section-' +
-        i + '"' + (s.titlePage ? ' class="title-page"' : '') +
+        '<section id="' +
+        ids[i] + '"' + (s.titlePage ? ' class="title-page"' : '') +
         (s.language ? ' lang="' + escape(s.language) + '"' : '') +
         (s.direction ? ' dir="' + s.direction + '"' : '') + '>' +
         (s.contentsBookmark ? '<a id="' + escape(s.contentsBookmark) + '"></a>' : '') +
@@ -512,22 +537,35 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
       locate(message, section.id);
     }
     const imagesByWarning = new Map<string, Omissions>();
+    const linksByWarning = new Map<string, Omissions>();
     for (const issue of result.report.issues) {
       if (issue.code === 'page-settings-defaulted') continue;
       warnings.push(issue.message);
       if (!issue.path?.length) continue;
       const id = sectionIds[issue.path[0]];
       locate(issue.message, id);
-      if (!id || !['image-source-unavailable', 'unsupported-image-type', 'image-type-mismatch', 'image-resolver-failed'].includes(issue.code)) continue;
+      const linkIssue = issue.code === 'word-bookmark-link-omitted' || issue.code === 'unsafe-hyperlink-omitted';
+      const imageIssue = ['image-source-unavailable', 'unsupported-image-type', 'image-type-mismatch', 'image-resolver-failed'].includes(issue.code);
+      if (!id || (!linkIssue && !imageIssue)) continue;
       // The Word body can include synthetic pages, headings and navigation anchors.
       // Resolve its path here, then locate the source in the editable manuscript.
       let node: typeof document | undefined = document;
       for (const index of issue.path) node = node?.content[index];
+      if (linkIssue) {
+        const mark = node?.marks.find(mark => mark.type.name === 'link');
+        if (mark) {
+          const omitted = linksByWarning.get(issue.message) ?? new Map();
+          recordOmission(omitted, id, renderedLinkDestination(String(mark.attrs.href), mark.attrs.htmlHref).trim());
+          linksByWarning.set(issue.message, omitted);
+        }
+        continue;
+      }
       if (node?.type.name !== 'image_super' && node?.type.name !== 'inline_image') continue;
       const omitted = imagesByWarning.get(issue.message) ?? new Map();
       recordOmission(omitted, id, String(node.attrs.src));
       imagesByWarning.set(issue.message, omitted);
     }
+    for (const [message, omitted] of linksByWarning) targets.set(message, reviewSections(book, omitted, 'link'));
     for (const [message, omitted] of imagesByWarning) targets.set(message, reviewSections(book, omitted, 'image'));
     return {
       targets,

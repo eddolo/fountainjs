@@ -32,7 +32,7 @@ import {
   type BookSection,
   type CustomBookPaper,
 } from './project';
-import { checkLinksAndImages, previewHTML, publication, type ReviewLocations, type ReviewTarget } from './publication';
+import { checkLinksAndImages, markMissingPreviewLinks, previewHTML, publication, type ReviewLocations, type ReviewTarget } from './publication';
 import { chapterFootnotes, importedFootnotes, publicationFootnoteLabels } from './publication-footnotes';
 import { ManuscriptCount } from './ManuscriptCount';
 import { SectionOrder, useSectionDrag } from './SectionOrder';
@@ -1540,6 +1540,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               className="preview"
               title="Manuscript reading preview"
               sandbox="allow-same-origin allow-modals"
+              onLoad={event => markMissingPreviewLinks(event.currentTarget.contentDocument)}
               src={previewURL}
             />
           )}

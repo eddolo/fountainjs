@@ -7535,6 +7535,52 @@ test('repairs imported contents with a newly written chapter without resetting u
   expect(chapter).toContain('Fresh snow.');
 });
 
+test('keeps preview chapter IDs clear of manuscript bookmarks and repairs a missing Word link', async ({ page }) => {
+  const book = coastalNotesWithBrokenLinks();
+  book.sections[0].body = { type: 'doc', content: [{ type: 'paragraph', content: [
+    { type: 'html_anchor', attrs: { id: 'section-1' } },
+    { type: 'text', text: 'Northern coast' },
+  ] }] };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'coast.fbook', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(book).replaceAll('#absent', '#section-0')),
+  });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  await button('Book preview').click();
+  const frame = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  const toc = frame.getByRole('navigation', { name: 'Contents' });
+  await expect(toc.getByRole('link', { name: 'North' })).not.toHaveAttribute('href', '#section-0');
+  await expect(frame.locator('[id="section-1"]')).toHaveCount(1);
+  await toc.getByRole('link', { name: 'Central' }).click();
+  await expect.poll(() => frame.locator('html').evaluate(root => {
+    const doc = root.ownerDocument;
+    return doc.getElementById(doc.location.hash.slice(1))?.textContent;
+  })).toContain('Central station');
+  const broken = frame.locator('section a').filter({ hasText: 'South' });
+  await expect(broken).toHaveAttribute('aria-disabled', 'true');
+  await expect(broken).not.toHaveAttribute('href');
+  await button('Export Word document').click();
+  const review = page.getByRole('group', { name: 'Review these export changes' });
+  await review.getByRole('button', { name: 'Find link · South station' }).click();
+  await button('Link to chapter').click();
+  const dialog = page.getByRole('dialog', { name: 'Link to chapter' });
+  await dialog.getByLabel('Destination').selectOption({ label: '2. Central' });
+  await dialog.getByRole('button', { name: 'Apply link' }).click();
+  await expect(review).toHaveCount(0);
+  const [file] = await Promise.all([page.waitForEvent('download'), button('Export Word document').click()]);
+  const files = unzipSync(await readFile(await file.path()));
+  const targets = await page.evaluate(xml => {
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    const bookmarks = [...doc.getElementsByTagNameNS('*', 'bookmarkStart')];
+    return [...doc.getElementsByTagNameNS('*', 'hyperlink')].filter(node =>
+      ['South', 'station'].includes(node.textContent?.trim() ?? '') && node.parentElement?.textContent?.includes('Map of'))
+      .map(node => bookmarks.find(mark => mark.getAttribute('w:name') === node.getAttribute('w:anchor'))?.parentElement?.textContent);
+  }, strFromU8(files['word/document.xml']!));
+  expect(targets).toEqual(['Central', 'Central']);
+});
+
 test('protects broken manuscript links from generated print bookmarks and repairs the PDF destination', async ({ page, context, browserName }, info) => {
   const book = coastalNotesWithBrokenLinks();
   book.sections[0].body = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Start' }] }] };
