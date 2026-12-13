@@ -13,6 +13,7 @@ const codeCheck = process.argv.includes('--code');
 const breaks = process.argv.includes('--breaks');
 const discussion = process.argv.includes('--discussion');
 const peers = process.argv.includes('--peers');
+const metadata = process.argv.includes('--metadata');
 const burst = process.argv.includes('--burst');
 const awarenessFixture = process.argv.find(arg => arg.startsWith('--awareness='))?.slice('--awareness='.length);
 if (peers && (!awarenessFixture || burst)) throw Error('--peers requires --awareness=<fixture> without --burst');
@@ -50,7 +51,7 @@ const bundle = await build({
         if (id === 'virtual:awareness') return awarenessEntry;
       },
       load(id) {
-        if (id === entry && (retainedMove || ((awarenessEntry || mathCheck || codeCheck || breaks || discussion || rejoin || captionCheck || pasteCheck) && !process.argv.includes('--sparse'))))
+        if (id === entry && (retainedMove || ((metadata || awarenessEntry || mathCheck || codeCheck || breaks || discussion || rejoin || captionCheck || pasteCheck) && !process.argv.includes('--sparse'))))
           return reviewImport + "import * as core from './index.js';import * as Y from 'yjs';import * as adapter from './yjs.js';export {core,Y,adapter};";
         if (id === entry)
           return (
@@ -220,6 +221,30 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
           { id, redo }
         )
       );
+    }
+    if (metadata) {
+      await caret('b', 0, 5);
+      await page.keyboard.type('s');
+      await page.evaluate(() => {
+        const { a, b } = window.rooms;
+        a.editor.dispatch(a.editor.createTransaction().setNodeAttrs([], { title: 'River' }));
+        b.editor.dispatch(b.editor.createTransaction().setNodeAttrs([], { author: 'Ada' }));
+      });
+      const check = async (attrs) => {
+        await sync(['watersfall']);
+        for (const id of ['a', 'b'])
+          assert.deepEqual(await page.evaluate(id => window.rooms[id].editor.state.doc.attrs, id), attrs);
+      };
+      await check({ title: 'River', author: 'Ada' });
+      await history('a');
+      await check({ author: 'Ada' });
+      await history('a', true);
+      await check({ title: 'River', author: 'Ada' });
+      await history('b');
+      await check({ title: 'River' });
+      assert.deepEqual(errors, []);
+      console.log(engine.name(), browser.version(), 'passed concurrent title, author, body and independent history');
+      continue;
     }
     if (peers) {
       const result = await page.evaluate(() => {

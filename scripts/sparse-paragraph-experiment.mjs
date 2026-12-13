@@ -19,6 +19,7 @@ export function sparseExperiment(core, Y) {
             'experiment:empty',
             'experiment:blocks',
             'experiment:containers',
+            'experiment:root-fields',
           ].includes(key)
       );
     if (foreignRoots()) throw Error('Expected an isolated experimental room');
@@ -60,6 +61,47 @@ export function sparseExperiment(core, Y) {
     const empty = doc.getMap('experiment:empty');
     const blocks = doc.getMap('experiment:blocks');
     const containers = doc.getMap('experiment:containers');
+    // Keep the original seed intact. A separate shared root makes older
+    // experimental readers reject edited snapshots instead of showing stale fields.
+    const rootFields = doc.getMap('experiment:root-fields');
+    function validateRootValue(value) {
+      if (typeof value === 'number' && Number.isFinite(value) && !Object.is(value, -0)) return;
+      if (value === null || typeof value === 'string' || typeof value === 'boolean') return;
+      if (Array.isArray(value) && Object.keys(value).length === value.length) return value.forEach(validateRootValue);
+      if (value && typeof value === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(value)))
+        return Object.values(value).forEach(validateRootValue);
+      throw Error('Root fields require portable JSON values');
+    }
+    function rootAttributes() {
+      const seed = blocks.get('/root');
+      const base = seed === undefined ? {} : JSON.parse(seed);
+      if (!base || typeof base !== 'object' || Array.isArray(base)) throw Error('Invalid root metadata');
+      if (!rootFields.size) return base;
+      const attrs = Object.assign(Object.create(null), base);
+      for (const key of [...rootFields.keys()].sort()) {
+        const name = JSON.parse(key), value = rootFields.get(key);
+        if (typeof name !== 'string' || JSON.stringify(name) !== key) throw Error('Invalid root field key');
+        if (value === null) delete attrs[name];
+        else {
+          if (typeof value !== 'string') throw Error('Invalid root field');
+          attrs[name] = JSON.parse(value);
+          validateRootValue(attrs[name]);
+        }
+      }
+      return attrs;
+    }
+    function updateRoot(before, after) {
+      validateRootValue(after.attrs);
+      const changes = [];
+      for (const name of new Set([...Object.keys(before.attrs), ...Object.keys(after.attrs)])) {
+        const previous = Object.hasOwn(before.attrs, name) ? JSON.stringify(before.attrs[name]) : null;
+        const next = Object.hasOwn(after.attrs, name) ? JSON.stringify(after.attrs[name]) : null;
+        if (previous !== next) changes.push([JSON.stringify(name), next]);
+      }
+      if (changes.length) doc.transact(() => {
+        for (const [key, value] of changes) rootFields.set(key, value);
+      }, origin);
+    }
     // Independently created axes have no pre-existing cell at their crossing.
     // Use a named Y.Text so simultaneous first edits merge instead of racing
     // to assign two different nested Y.Text instances to the same map key.
@@ -1074,10 +1116,10 @@ export function sparseExperiment(core, Y) {
       // Independent deletions can leave no visible block. Give every peer
       // a local caret without creating a shared paragraph on each read.
       if (!content.length) content.push({ type: 'paragraph', content: [{ type: 'text', text: '' }] });
-      const attrs = blocks.get('/root');
+      const attrs = rootAttributes();
       const next = ctx.editor.state.schema.nodeFromJSON({
         type: 'doc',
-        ...(attrs && { attrs: JSON.parse(attrs) }),
+        attrs,
         content: wrap(content),
       });
       const selection = restore(transaction?.meta.get(bookmark), next);
@@ -1229,6 +1271,7 @@ export function sparseExperiment(core, Y) {
           const leaves = frame.content;
           if (expectedIdentity !== undefined || root.marks.length || doc.store.clients.size || !leaves.length || !leaves.every(supported))
             throw Error('Expected a fresh synthetic document');
+          validateRootValue(root.attrs);
           ids = leaves.map((_, i) => i.toString(36));
           identity = 'compact-v1:' + crypto.randomUUID();
           doc.transact(() => {
@@ -1248,7 +1291,7 @@ export function sparseExperiment(core, Y) {
           // Insertion is one atomic update. Undo hides its new paragraphs while
           // retaining their streams and anchors for remote edits and redo.
           history = new Y.UndoManager(
-            [texts, moves, shown, removed, empty, blocks, containers, ...crossStreams.values()],
+            [texts, moves, shown, removed, empty, blocks, containers, rootFields, ...crossStreams.values()],
             {
               trackedOrigins: new Set([origin]),
               captureTimeout: 0,
@@ -1326,8 +1369,10 @@ export function sparseExperiment(core, Y) {
         }
       },
       [write]({ before, document, transaction }) {
+        if (transaction.steps.length === 1 && transaction.steps[0] instanceof core.SetNodeAttrsStep &&
+            !transaction.steps[0].path.length) return updateRoot(before, document);
         if (before.attrs !== document.attrs && JSON.stringify(before.attrs) !== JSON.stringify(document.attrs))
-          throw Error('Editing root metadata is unsupported');
+          throw Error('Compound root metadata edits are unsupported');
         let [step, tail] = transaction.steps;
         // StarterKit appends an editable paragraph after a final quote or list.
         // Keep its stream alive when the author undoes the wrapper or move.

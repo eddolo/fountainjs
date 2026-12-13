@@ -185,6 +185,34 @@ function verifyEquations(adapter) {
     }
   }
 }
+function verifyRootEdits() {
+  for (const reverse of [false, true]) {
+    const a = open(sparse, { content: source });
+    const b = open(sparse, { bytes: save(a) });
+    const audit = { revision: 8, authors: ['A', 'B', 'C'] };
+    const fields = { title: 'A new title', ['__proto__']: 'literal key', subtitle: null };
+    a.editor.dispatch(a.editor.createTransaction().setNodeAttrs([], { audit }));
+    b.editor.dispatch(b.editor.createTransaction().setNodeAttrs([], fields));
+    connected(a.editor);
+    connected(b.editor);
+    type(b, 0, 'P');
+    const [first, second] = reverse ? [b, a] : [a, b];
+    sync(first, second);
+    sync(second, first);
+    const merged = connected(a.editor);
+    assert.deepEqual(merged.attrs, { audit, ...fields });
+    assert.deepEqual(merged, connected(b.editor));
+    assert.equal(merged.content[0].content[0].text, 'OPpening');
+    assert.ok(core.undoCollaboration(a.editor));
+    sync(a, b);
+    assert.deepEqual(connected(b.editor), { ...merged, attrs: { ...source.attrs, ...fields } });
+    assert.ok(core.redoCollaboration(a.editor));
+    sync(a, b);
+    assert.deepEqual(connected(b.editor), merged);
+    assert.deepEqual(connected(open(sparse, { bytes: save(a) }).editor), merged);
+    assert.deepEqual(connected(transfer(retained, merged).editor), merged);
+  }
+}
 function verifyCodeSource() {
   for (const reverse of [false, true]) {
     const a = open(sparse, { content: { type: 'doc', content: [para('title', 'Proof')] } });
@@ -259,6 +287,12 @@ function verifyIsolation() {
   malformed.document.getMap('experiment:blocks').set('/root', '{');
   assert.equal(core.getCollaborationState(malformed.editor).status, 'error');
   assert.throws(() => sync(malformed, a), /JSON/i);
+  assert.deepEqual(save(a), originalBytes);
+  assert.deepEqual(connected(a.editor), draft);
+  const invalidField = open(sparse, { bytes: originalBytes, expectedIdentity });
+  invalidField.document.getMap('experiment:root-fields').set('"title"', '1e999');
+  assert.equal(core.getCollaborationState(invalidField.editor).status, 'error');
+  assert.throws(() => sync(invalidField, a), /portable JSON/);
   assert.deepEqual(save(a), originalBytes);
   assert.deepEqual(connected(a.editor), draft);
   // Deliberately bypass the relay to exercise the editor's last line of defence.
@@ -571,6 +605,7 @@ if (process.argv[3] === '--sqlite-reader' && process.argv[4]) {
 } else try {
   verifyIsolation();
   verifyBreaks();
+  verifyRootEdits();
   verifyCodeSource();
   verifyEquations(sparse);
   verifyEquations(retained);
@@ -651,7 +686,7 @@ if (process.argv[3] === '--sqlite-reader' && process.argv[4]) {
   assert.deepEqual(save(original), snapshot);
   assert.deepEqual(connected(open(retained, { bytes: snapshot }).editor), before);
   console.log(
-    'Room isolation, offline draft protection, staged retained / sparse / retained model transfer, concurrent edits, undo, redo, image metadata and caption edits, equation conflicts and replacement, divider, code and hard break transfer, unsupported direction scope rejection and original snapshot passed.'
+    'Room isolation, offline draft protection, staged retained / sparse / retained model transfer, concurrent edits, undo, redo, root fields, image metadata and caption edits, equation conflicts and replacement, divider, code and hard break transfer, unsupported direction scope rejection and original snapshot passed.'
   );
 } finally {
   for (const resource of resources.reverse()) resource.destroy();

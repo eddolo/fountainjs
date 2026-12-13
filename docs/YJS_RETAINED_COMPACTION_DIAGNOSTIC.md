@@ -983,7 +983,7 @@ a centered heading, bold text, a link in a quote, a list and a table. Two
 replicas edit separate paragraphs and one author undoes and redoes their edit.
 The merged model returns to a fresh retained room and survives another edit,
 undo, redo and reopen. The original snapshot remains byte-identical. A fixture
-containing an unsupported horizontal rule is rejected.
+containing an unsupported direction scope is rejected. Horizontal rules now transfer.
 
 Block images retain their source references, dimensions, alignment, alt text,
 IDs and plain or formatted text captions. The two authors change independent
@@ -996,8 +996,24 @@ Asset bytes remain external. Arbitrary caption nodes remain unqualified.
 
 This verifies document content only. Each transfer starts a new room and
 history. Existing undo stacks, relative anchors, auxiliary shared maps and
-pending offline updates remain outside this check. Root metadata is read-only
-in the experiment. Keep live rooms on the retained adapter.
+pending offline updates remain outside this check. Keep live rooms on the
+retained adapter.
+
+#### Editing document metadata
+
+The private compact adapter now supports a standalone `setNodeAttrs([], fields)`
+step. It keeps the original seed and stores subsequent edits in a separate Yjs
+map so earlier experimental readers reject snapshots with edits they cannot
+read. Different top-level fields merge independently. A nested object is a
+single value. Combining a root edit with body changes in one transaction
+remains unsupported in the experiment.
+
+Run `node scripts/check-sparse-keys.mjs dist --metadata` and repeat with
+`--sparse`. In Chromium, Firefox and WebKit two authors changed title and
+author independently while one typed in the body. Both views kept the body
+edit through undo and redo of the title and undo of the author. The migration
+check also covers both delivery orders, reopening, transfer back to retained
+storage and rejection of a non-finite field before updating the destination.
 
 ### Concurrent first caption edits
 
