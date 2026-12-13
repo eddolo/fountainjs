@@ -757,6 +757,9 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
 .export-review ul { padding-inline-start: 1.2rem; }
 .export-review li { margin-block: .75rem; }
 .export-review button { display: block; max-width: 100%; margin-block: .5rem; white-space: normal; }
+.kindle-artwork { margin-block: 10px; padding: 10px; background: #fffefa; border: 1px solid var(--line); border-radius: 6px; }
+.kindle-artwork img { display: block; max-width: 100%; max-height: 8rem; margin: 0 auto 8px; }
+.kindle-artwork .cover-sync { margin: 8px 0 0; }
 .publish > button {
   width: 100%;
   margin: 4px 0;

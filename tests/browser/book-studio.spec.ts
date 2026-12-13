@@ -876,6 +876,52 @@ function illustratedReport() {
   return epub;
 }
 
+test('keeps different title artwork unless explicitly skipped in Kindle downloads', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'illustrated.epub', illustratedReport());
+  const image = page.getByRole('img', { name: 'Illustrated cover' });
+  const original = await image.getAttribute('src');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const replace = async (color: string) => {
+    const src = await page.evaluate(color => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 600;
+      canvas.height = 900;
+      const context = canvas.getContext('2d')!;
+      context.fillStyle = color;
+      context.fillRect(0, 0, 600, 900);
+      return canvas.toDataURL('image/jpeg');
+    }, color);
+    await page.getByLabel('Book cover', { exact: true }).setInputFiles({
+      name: 'revised.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(src.split(',')[1], 'base64'),
+    });
+    await expect(page.getByRole('img', { name: 'Manuscript cover' })).toHaveAttribute('src', src);
+    return src;
+  };
+  const updated = await replace('#154941');
+  const skip = page.getByLabel('Skip this image in Kindle downloads');
+  await expect(skip).not.toBeChecked();
+  await expect(page.getByRole('img', { name: 'Current title-page illustration' })).toHaveAttribute('src', original!);
+  const download = async (name: string) => {
+    const pending = page.waitForEvent('download');
+    await button(name).click();
+    return unzipSync(await readFile(await (await pending).path()));
+  };
+  const bundle = 'Download Kindle files (ZIP)';
+  const title = (epub: Uint8Array) => strFromU8(unzipSync(epub)['EPUB/chapter-1.xhtml']);
+  expect(title((await download(bundle))['manuscript.epub'])).toContain('Illustrated cover');
+  await skip.check();
+  await page.locator('.kindle-artwork').screenshot({ path: info.outputPath('skip.png') });
+  const files = await download(bundle);
+  expect(Buffer.from(files['cover.jpg']).toString('base64') === updated.split(',')[1]).toBe(true);
+  expect(title(files['manuscript.epub'])).not.toContain('<img');
+  expect(title(files['manuscript.epub'])).toContain('Creek discharge');
+  expect(strFromU8((await download('Export EPUB ↓'))['EPUB/chapter-1.xhtml'])).toContain('Illustrated cover');
+  await expect(image).toHaveAttribute('src', original!);
+  await replace('#734621');
+  await expect(skip).not.toBeChecked();
+});
+
 test('updates matching title-page artwork only on request and preserves it through original-layout export', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const epub = illustratedReport();

@@ -53,7 +53,7 @@ import { ColumnDivider, restoreColumnWidths } from './ColumnDivider';
 import { wordTitleUpdate } from './word-front-matter';
 import { BookSearch, titleMatches, type BookHit, type Replacement } from './BookSearch';
 import { Contributors } from './Contributors';
-import { BookCover, kindleTitleBody, matchingArtwork, replaceArtwork } from './BookCover';
+import { BookCover, kindleTitleBody, matchingArtwork, optionalKindleArtwork, replaceArtwork } from './BookCover';
 import { AttachImages } from './AttachImages';
 import { illustrationFiles, manuscriptInputs, type ManuscriptInput } from './markdown-images';
 import { importManuscript, manuscriptFiles } from './import-manuscript';
@@ -936,7 +936,12 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const titleUpdate = useMemo(() => wordTitleUpdate(book), [book]);
   const detailsUpdate = useMemo(() => wordTitleUpdate(book, 'from-page'), [book]);
   const wordPage = detailsUpdate ?? titleUpdate;
-  const kindleBody = titlePage && artwork && kindleTitleBody(titlePage.body, artwork);
+  const optionalArtwork = useMemo(() => titlePage && book.coverImage && !artwork
+    ? optionalKindleArtwork(titlePage.body) : undefined, [titlePage?.body, book.coverImage, artwork]);
+  const [skippedArtwork, setSkippedArtwork] = useState<typeof optionalArtwork>();
+  useEffect(() => { setSkippedArtwork(undefined); }, [optionalArtwork]);
+  const kindleBody = titlePage && artwork ? kindleTitleBody(titlePage.body, artwork)
+    : optionalArtwork && skippedArtwork === optionalArtwork ? optionalArtwork.withoutImage : undefined;
   const replaceSections = (changes: Replacement[], restore?: Map<string, EditorState>, coverImage?: string, kind: 'images' | 'title' | 'search' = 'search',
     metadataUpdate?: Pick<Book, 'title' | 'author'>) => {
     const latest = current.current;
@@ -1962,8 +1967,20 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             <button className="primary" aria-disabled={busy} onClick={event => void exportBook('epub', event.currentTarget)}>
               Export EPUB ↓
             </button>
+            {optionalArtwork && <div className="kindle-artwork">
+              <img src={optionalArtwork.src} alt="Current title-page illustration" />
+              <small>This image differs from the book cover. Keep it unless it shows an earlier cover.</small>
+              <label className="cover-sync">
+                <input type="checkbox" disabled={busy} checked={skippedArtwork === optionalArtwork}
+                  onChange={event => {
+                    setPrepared(null);
+                    setSkippedArtwork(event.currentTarget.checked ? optionalArtwork : undefined);
+                  }} />
+                Skip this image in Kindle downloads
+              </label>
+            </div>}
             {kindleBody && <>
-              <small>Kindle displays the cover separately. Skip the repeated title-page image in this download only.</small>
+              {artwork && <small>Kindle displays the cover separately. Skip the repeated title-page image in this download only.</small>}
               <button aria-disabled={busy} onClick={event => void exportBook('kindle', event.currentTarget)}>
                 Export Kindle EPUB with one cover
               </button>
@@ -1972,7 +1989,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               <button aria-disabled={busy} onClick={event => void exportBook('kindle-files', event.currentTarget)}>
                 Download Kindle files (ZIP)
               </button>
-              <small>Drop the ZIP here to reopen it. For KDP, unzip and upload the EPUB and cover separately.{kindleBody && ' This EPUB skips the repeated cover.'}</small>
+              <small>Drop the ZIP here to reopen it. For KDP, unzip and upload the EPUB and cover separately.{kindleBody && ' This EPUB skips the title-page image.'}</small>
             </>}
             {book.originalEPUB && <button aria-disabled={busy} onClick={event => void exportBook('original-layout', event.currentTarget)}>
               Export EPUB with original layout

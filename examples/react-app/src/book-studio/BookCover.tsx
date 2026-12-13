@@ -1,7 +1,7 @@
 import { incompleteArtwork } from './book-images';
 import { useEffect, useRef, useState } from 'react';
 import type { NodeJSON } from 'fountainjs-editor';
-import { downloadFile, filename, isBookCover, maxCoverBytes } from './project';
+import { downloadFile, filename, isBookCover, isBookIllustration, maxCoverBytes } from './project';
 
 export function storeCoverIssue(width: number, height: number) {
   const longest = Math.max(width, height);
@@ -49,14 +49,24 @@ function CoverArtwork({ image, title, remove }: { image: string; title: string; 
   </>;
 }
 
-export function matchingArtwork(body: NodeJSON, image: string): NodeJSON | undefined {
+export function matchingArtwork(body: NodeJSON, image?: string): NodeJSON | undefined {
   const matches: NodeJSON[] = [];
   function visit(node: NodeJSON) {
-    if (['image_super', 'inline_image'].includes(node.type) && node.attrs?.src === image) matches.push(node);
+    if (['image_super', 'inline_image'].includes(node.type) && (image === undefined || node.attrs?.src === image)) matches.push(node);
     node.content?.forEach(visit);
   }
   visit(body);
   return matches.length === 1 && !matches[0].attrs?.srcset ? matches[0] : undefined;
+}
+
+// A different illustration might be intentional. Only offer a choice for
+// one embedded image that the author can inspect locally.
+export function optionalKindleArtwork(body: NodeJSON) {
+  const image = matchingArtwork(body);
+  const src = image?.attrs?.src;
+  if (!image || !isBookIllustration(src) || image.attrs?.caption) return;
+  const withoutImage = kindleTitleBody(body, image);
+  if (withoutImage) return { src, withoutImage };
 }
 
 // Kindle displays the package cover separately. Only remove an isolated copy
