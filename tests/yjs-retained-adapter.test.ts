@@ -73,6 +73,34 @@ function peers(content = source, extensions: Parameters<typeof composeExtensions
   }, destroy: () => { left.destroy(); right.destroy(); leftDoc.destroy(); rightDoc.destroy(); } };
 }
 
+it.each([false, true])('does not write inferred defaults over a concurrent alignment change (reverse: %s)', reverse => {
+  const content = { type: 'doc', content: ['One', 'Two'].map(text => ({ type: 'paragraph', content: [{ type: 'text', text }] })) };
+  const pair = peers(content, [CoreExtension], {}, [101, 202]);
+  const { left, right, leftDoc, rightDoc, sync } = pair;
+  const align = 'attr:' + retainedNameKey('align');
+  const paragraphs = (doc: Y.Doc) => [...doc.getMap<Y.Map<unknown>>('fountain-nodes:nodes').values()]
+    .filter(record => record.get('type') === 'paragraph');
+  const alignments = () => left.state.doc.content.map(node => node.attrs.align);
+  try {
+    // A room written without the alignment extension relies on the reader's default.
+    leftDoc.transact(() => paragraphs(leftDoc).forEach(record => record.delete(align)), 'peer');
+    sync(reverse);
+    expect(alignments()).toEqual(['left', 'left']);
+    left.dispatch(left.createTransaction().setNodeAttrs([0], { align: 'center' }));
+    right.dispatch(right.createTransaction().setNodeAttrs([1], { align: 'right' }));
+    expect(paragraphs(rightDoc).filter(record => record.has(align))).toHaveLength(1);
+    sync(reverse);
+    expect(alignments()).toEqual(['center', 'right']);
+    expect(undoCollaboration(right)).toBe(true); sync(!reverse);
+    expect(alignments()).toEqual(['center', 'left']);
+    expect(redoCollaboration(right)).toBe(true); sync(reverse);
+    expect(alignments()).toEqual(['center', 'right']);
+    left.dispatch(left.createTransaction().setNodeAttrs([0], { align: 'left' }));
+    sync(!reverse);
+    expect(alignments()).toEqual(['left', 'right']);
+  } finally { pair.destroy(); }
+});
+
 it('keeps compact seed identities separate from later edits by the original writer and a peer', () => {
   const { left, right, leftDoc, rightDoc, sync, destroy } = peers(source, [CoreExtension], {}, [36, 37]);
   const keys = (doc: Y.Doc) => [...doc.getMap('fountain-nodes:nodes').keys()];

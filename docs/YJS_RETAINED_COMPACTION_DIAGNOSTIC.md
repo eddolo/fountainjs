@@ -638,3 +638,21 @@ In local Chromium, Firefox and WebKit, a new writer and the previous
 reader agreed after keyboard deletion of the full formatted run, undo
 and redo. In Node, both writer orders passed concurrent move and typing,
 undo, redo, split, checkpoint reopening and continued editing.
+
+### Why paragraph alignment stays explicit in fresh rooms
+
+Removing the default alignment register from every paragraph would save
+5,000 records in the plain fixture. A mixed-client replay exposed a lost
+update. With the registers absent, writer 101 centered paragraph one and
+writer 202 aligned paragraph two to the right offline. The older writer
+also wrote its inferred left alignment to paragraph one. Both clients then
+showed left and right. The control with explicit registers kept center and
+right. Fresh seeds therefore retain their paragraph alignment.
+
+For rooms already missing a schema default, reconciliation now compares
+an absent attribute with the prior model at the retained node's identity.
+An unchanged inferred value generates no write. The regression checks
+both delivery orders, author-local undo and redo, and explicitly returning
+a centered paragraph to left alignment. Chromium, Firefox and WebKit also
+verified both editors' computed alignment after sync, undo and redo.
+Older clients can still backfill missing defaults when they write.

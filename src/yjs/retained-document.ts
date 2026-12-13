@@ -417,11 +417,18 @@ export class RetainedDocumentStore {
     validateRetainedDocument(document, this.schema);
   }
 
-  private metadataFor(id: string, before: { type: string; attrs?: Attributes; marks?: readonly MarkJSON[] } | undefined, after: Node): void {
+  private metadataFor(id: string, before: { type: string; attrs?: Attributes; marks?: readonly MarkJSON[] } | undefined, after: Node, priorDoc?: Node): void {
     if (!before || before.type !== after.type.name) this.nodes.setType(id, after.type.name);
     const previous = before?.attrs ?? {};
     for (const name of new Set([...Object.keys(previous), ...Object.keys(after.attrs)])) {
-      if (!same(previous[name], after.attrs[name])) this.nodes.setAttribute(id, name, after.attrs[name]);
+      if (same(previous[name], after.attrs[name])) continue;
+      // The schema may have supplied a default absent from this room. Writing it
+      // during an unrelated edit can win against a peer's explicit change.
+      if (priorDoc && before?.type === after.type.name && !Object.hasOwn(previous, name)) {
+        const path = this.identityPaths.get(id);
+        if (path && same(getNodeAtPath(priorDoc, path).attrs[name], after.attrs[name])) continue;
+      }
+      this.nodes.setAttribute(id, name, after.attrs[name]);
     }
     const marks = serializeMarks(after);
     if (!same(before?.marks ?? [], marks)) this.nodes.setMarks(id, marks.length ? marks : undefined);
@@ -1128,7 +1135,7 @@ export class RetainedDocumentStore {
       if (created || !id) {
         id = created ?? this.nodes.create(nodeValue(node), parent);
         nextNodes.set(key, id); usedNodes.add(id);
-      } else this.metadataFor(id, values.get(id), node);
+      } else this.metadataFor(id, values.get(id), node, before);
       const children: (string | Group)[] = []; expected.set(id, children);
       for (let index = 0; index < node.childCount;) {
         const child = node.child(index);
