@@ -605,6 +605,25 @@ export class RetainedTextStore {
     }, this.origin);
   }
 
+  replaceRuns(id: string, from: number, to: number, runs: readonly RetainedTextRun[]): void {
+    const prepared = this.prepareRuns(runs);
+    const { text, position, characters, partition } = this.point(id, from);
+    const count = this.position(partition, to) - position;
+    const length = prepared.reduce((sum, run) => sum + run.text.length, 0);
+    if (count <= 0 || characters - count + length > MAX_TEXT) throw new RangeError('Invalid retained text replacement.');
+    this.document.transact(() => {
+      // Keep every inserted run ahead of the old interval until the last
+      // insertion. The immutable style already records its marks. Explicit
+      // formatting here could extend across a concurrent suffix on deletion.
+      let at = position;
+      for (const run of prepared) if (run.text) {
+        text.insert(at, run.text, { [PROVENANCE]: this.provenance(run.attributes) });
+        at += run.text.length;
+      }
+      text.delete(at, count);
+    }, this.origin);
+  }
+
   delete(id: string, from: number, to: number): void {
     const start = this.point(id, from), end = this.position(start.partition, to);
     if (to < from) throw new RangeError('Retained text deletion must be ordered.');

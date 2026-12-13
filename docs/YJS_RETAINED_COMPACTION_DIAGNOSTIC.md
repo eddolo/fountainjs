@@ -1696,6 +1696,27 @@ text with the peer's punctuation, and redo restores the paste. Chromium,
 Firefox and WebKit passed on both adapters. The public adapter also checks
 a two-run paste inside a plain paragraph with both delivery orders.
 
+The browser journey also selects through a bold-to-plain boundary in the
+same phrase. It checks the resulting text and the exact italic span, then
+undo, redo and a return to the original phrase. In the retained adapter,
+a continuous selection in one partition now inserts all replacement runs
+before removing the old interval. This keeps an unseen suffix after the
+entire paste and prevents it from inheriting the replacement's bold mark.
+The Node tests also check reopening the Yjs snapshot and typing over the
+same selection. Structural selections keep the existing mapping path.
+
+**Open limitation with two authors' formatting history.** Run
+`node scripts/check-sparse-keys.mjs dist --direction --peer-format` and
+repeat with `--sparse` to reproduce. Writer B bolds the prefix. Writer A
+replaces the entire phrase, then undoes, redoes and undoes the paste.
+B can undo their punctuation. B's earlier bold operation no longer
+reliably undoes on the restored characters. In Chromium the retained
+adapter returned false when no earlier change remained. With a preceding
+insertion it undid that insertion and left the bold prefix in place.
+The compact experiment also left the prefix bold. These checks remain
+failing diagnostics. A fix needs to distinguish restored characters from
+unrelated text at the same offsets before applying prior formatting history.
+
 Nested inline objects, selections crossing an isolation boundary and
 replacing a whole split isolate remain unsupported in the experiment. The separate
 `--selection-paste` test covers ordinary paragraph selections.

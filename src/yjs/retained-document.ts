@@ -171,6 +171,18 @@ interface NativeTextProof {
   readonly original: Node; readonly target: Node;
 }
 interface CapacityChange { before: Node; after: Node; mapping: Mapping; step: Step; native?: NativeTextProof; plan?: RetainedTextPlan }
+// A single selection can span differently marked runs. Do not combine
+// changes that also remove an inline object or join separate containers.
+function textOnlyRange(doc: Node, step: ReplaceTextRangeStep): boolean {
+  const parent = step.startPath.slice(0, -1);
+  if (pathKey(parent) !== pathKey(step.endPath.slice(0, -1))) return false;
+  const children = getNodeAtPath(doc, parent).content;
+  for (let i = step.startPath.at(-1)!; i <= step.endPath.at(-1)!; i++) {
+    if (!children[i].isText) return false;
+  }
+  return true;
+}
+
 function proveNativeText(before: Node, after: Node, mapping: Mapping, step: Step): NativeTextProof | undefined {
   if (!(step instanceof ReplaceTextStep) || step.apply !== ReplaceTextStep.prototype.apply) return;
   const { from, to, text } = step, path = Object.freeze([...step.path]);
@@ -899,9 +911,10 @@ export class RetainedDocumentStore {
     // same position. Preserve that original anchor across both validated maps.
     let richPaste = false;
     const [erase, paste] = changes;
-    if (changes.length === 2 && erase.step instanceof ReplaceTextStep && !erase.step.text &&
+    if (changes.length === 2 && (erase.step instanceof ReplaceTextStep ||
+        (erase.step instanceof ReplaceTextRangeStep && textOnlyRange(erase.before, erase.step))) && !erase.step.text &&
         paste.step instanceof ReplaceNodeStep && paste.step.content.every(node => node.isText) &&
-        pathKey(erase.step.path) === pathKey(paste.step.path)) {
+        pathKey(erase.step instanceof ReplaceTextStep ? erase.step.path : erase.step.startPath) === pathKey(paste.step.path)) {
       const maps = [...erase.mapping.maps, ...paste.mapping.maps];
       const [a, b] = maps;
       if (maps.length === 2 && a.ranges.length === 3 && b.ranges.length === 3 &&
@@ -1308,30 +1321,46 @@ export class RetainedDocumentStore {
     }
     // For a single replacement within one partition the old interval is
     // also the insertion anchor. Structural changes still resolve both sides.
-    let replacement: { id: string; from: number; to: number } | undefined;
+    let replacement: { id: string; offset: number } | undefined;
     if ((step instanceof ReplaceTextRangeStep || step instanceof ReplaceTextStep)
-      && plan.inserted.length && plan.removed.length === 1 && deletions.size === 1
+      && plan.inserted.length && plan.removed.length && deletions.size === 1
+      && (plan.removed.length === 1 || (step instanceof ReplaceTextRangeStep && textOnlyRange(before, step)))
       && (richPaste || (plan.inserted.length === 1 && pathKey(plan.removed[0].path) === pathKey(plan.inserted[0].path)
         && plan.removed[0].from === plan.inserted[0].from))) {
       const group = groupFor.get(leaves.get(pathKey(plan.inserted[0].path))!)!;
       const id = group.ids[0], ranges = deletions.get(id);
-      if (group.ids.length === 1 && ranges?.length === 1 && plan.inserted.every(part => groupFor.get(leaves.get(pathKey(part.path))!) === group)) {
-        replacement = { id, ...ranges[0] };
+      // Only contiguous offsets in the same physical stream are a single
+      // replacement. Disjoint ranges must keep their intervening characters.
+      if (group.ids.length === 1 && ranges?.length &&
+          ranges.every((range, i) => !i || ranges[i - 1].to === range.from) &&
+          plan.inserted.every(part => groupFor.get(leaves.get(pathKey(part.path))!) === group)) {
+        replacement = { id, offset: ranges[0].from };
+        const runs = plan.inserted.map(part => {
+          const leaf = leaves.get(pathKey(part.path))!;
+          return { text: leaf.node.text!.slice(part.from, part.to), attributes: format(leaf.node, leaf.leaf) };
+        });
+        const to = ranges.at(-1)!.to;
+        if (runs.length === 1 && ranges.length === 1) this.text.replace(id, replacement.offset, to, runs[0].text, runs[0].attributes);
+        else this.text.replaceRuns(id, replacement.offset, to, runs);
         deletions.clear();
       }
     }
     for (const [id, ranges] of deletions) for (const range of ranges.sort((a, b) => b.from - a.from)) this.text.delete(id, range.from, range.to);
     for (const inserted of plan.inserted) {
       const leaf = leaves.get(pathKey(inserted.path))!, group = groupFor.get(leaf)!, at = leaf.at + inserted.from;
-      const right = group.pieces.filter(piece => piece.at >= at).sort((a, b) => a.at - b.at)[0];
-      const left = group.pieces.filter(piece => piece.at + piece.to - piece.from <= at).sort((a, b) => b.at + b.to - b.from - a.at - a.to + a.from)[0];
-      const anchor = right?.start ?? left?.end, resolved = anchor ? this.text.resolve(anchor) : undefined;
-      const id = replacement?.id ?? resolved?.id ?? group.ids[0], offset = replacement?.from ?? resolved?.offset ?? 0;
+      let resolved: ReturnType<RetainedTextStore['resolve']>;
+      // A batch replacement already has consecutive offsets. Searching the
+      // growing list of earlier runs here would be quadratic on rich paste.
+      if (!replacement) {
+        const right = group.pieces.filter(piece => piece.at >= at).sort((a, b) => a.at - b.at)[0];
+        const left = group.pieces.filter(piece => piece.at + piece.to - piece.from <= at).sort((a, b) => b.at + b.to - b.from - a.at - a.to + a.from)[0];
+        const anchor = right?.start ?? left?.end;
+        if (anchor) resolved = this.text.resolve(anchor);
+      }
+      const id = replacement?.id ?? resolved?.id ?? group.ids[0], offset = replacement?.offset ?? resolved?.offset ?? 0;
       const value = leaf.node.text!.slice(inserted.from, inserted.to);
-      if (replacement) {
-        this.text.replace(id, offset, replacement.to, value, format(leaf.node, leaf.leaf));
-        replacement = undefined;
-      } else this.text.insert(id, offset, value, format(leaf.node, leaf.leaf));
+      if (replacement) replacement.offset += value.length;
+      else this.text.insert(id, offset, value, format(leaf.node, leaf.leaf));
       group.pieces.push({ original: id, id, from: 0, to: value.length, at, group, leaf,
         start: this.text.relative(id, offset, 1), end: this.text.relative(id, offset + value.length, -1) });
     }

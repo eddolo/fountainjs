@@ -201,6 +201,47 @@ it.each([false, true])('keeps peer punctuation after a rich replacement (reverse
   } finally { pair.destroy(); }
 });
 
+for (const action of ['pasting', 'typing'] as const) {
+  it.each([false, true])(`keeps a peer suffix after ${action} across formatting (reverse %s)`, reverse => {
+    const pair = peers({ type: 'doc', content: [{ type: 'paragraph', content: [
+      { type: 'text', text: 'AB', marks: [{ type: 'strong' }] }, { type: 'text', text: 'CD' },
+    ] }] }, [CoreExtension], {}, [202, 101]);
+    const { left, right } = pair;
+    const sync = (expected: string) => {
+      pair.sync(reverse);
+      expect(left.state.doc.child(0).textContent).toBe(expected);
+    };
+    try {
+      left.dispatch(left.createTransaction().setSelection(Selection.range([0, 0], 0, [0, 1], 2)));
+      if (action === 'pasting') {
+        const fragment = left.state.schema.nodeFromJSON({ type: 'doc', content: [{ type: 'paragraph', content: [
+          { type: 'text', text: 'new', marks: [{ type: 'em' }] }, { type: 'text', text: ' label' },
+        ] }] });
+        expect(insertDocument(left, fragment)).toBe(true);
+      } else expect(insertText(left, 'new label')).toBe(true);
+      right.dispatch(right.createTransaction().insertText([0, 1], 2, '!'));
+      sync('new label!');
+      const restored = new Y.Doc();
+      try {
+        Y.applyUpdate(restored, Y.encodeStateAsUpdate(pair.leftDoc));
+        const reader = pair.create(restored, 'reader');
+        try { expect(reader.getJSON()).toEqual(left.getJSON()); }
+        finally { reader.destroy(); }
+      } finally { restored.destroy(); }
+      const runs = left.state.doc.child(0).content;
+      if (action === 'typing') expect(runs[0].marks[0]?.type.name).toBe('strong');
+      if (action === 'pasting') expect(runs[0].marks[0]?.type.name).toBe('em');
+      expect(runs.find(run => run.text?.includes('!'))?.marks).toEqual([]);
+      expect(undoCollaboration(left)).toBe(true);
+      sync('ABCD!');
+      expect(redoCollaboration(left)).toBe(true);
+      sync('new label!');
+      expect(undoCollaboration(right)).toBe(true);
+      sync('new label');
+    } finally { pair.destroy(); }
+  });
+}
+
 it.each([false, true])('preserves peer edits inside the original run around rich paste (reverse %s)', reverse => {
   const pair = peers({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'ABCD' }] }] },
     [CoreExtension], {}, reverse ? [202, 101] : [101, 202]);

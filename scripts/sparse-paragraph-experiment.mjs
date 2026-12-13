@@ -1328,9 +1328,15 @@ export function sparseExperiment(core, Y) {
           ? new core.RangeSelection(next, end, start)
           : new core.RangeSelection(next, start, end);
       }
-      const reversed = a.block === b.block
-        ? core.textPointToPosition(next, a.path, a.index) > core.textPointToPosition(next, b.path, b.index)
-        : a.block > b.block;
+      // When a peer replaces the selection, opposite associations can
+      // resolve to adjacent runs at the same position in reverse path order.
+      let reversed = a.block > b.block;
+      if (a.block === b.block) {
+        const start = core.textPointToPosition(next, a.path, a.index);
+        const end = core.textPointToPosition(next, b.path, b.index);
+        if (start === end) return core.Selection.cursor(a.path, a.index);
+        reversed = start > end;
+      }
       return reversed
         ? core.Selection.range(b.path, b.index, a.path, a.index)
         : core.Selection.range(a.path, a.index, b.path, b.index);

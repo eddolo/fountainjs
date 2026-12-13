@@ -278,37 +278,54 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
           assert.deepEqual(await bdi.locator('strong').allTextContents(), bold ? ['של'] : []);
         }
       };
-      await page.locator('#a bdi').click();
-      await page.evaluate(() => {
-        const { editor } = window.rooms.a, peer = window.rooms.b.editor;
-        const path = [2, 1, 0];
-        editor.dispatch(editor.createTransaction().setSelection(window.fixture.core.Selection.range(path, 0, path, 4)));
-        const clip = new DataTransfer();
-        clip.setData('text/html', '<em>ABC</em>');
-        clip.setData('text/plain', 'ABC');
-        const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: clip });
-        if (event.clipboardData?.getData('text/html') !== clip.getData('text/html'))
-          Object.defineProperty(event, 'clipboardData', { value: clip });
-        if (document.activeElement.dispatchEvent(event)) throw Error('Whole phrase paste ignored');
-        peer.dispatch(peer.createTransaction().insertText(path, 4, '!'));
-      });
-      const wholePhrase = async () => {
-        await sync(['123', 'שלום', 'Next', 'See ABC! now']);
-        for (const id of ['a', 'b']) {
-          const span = page.locator('#' + id + ' bdi[dir="rtl"]');
-          assert.equal(await span.textContent(), 'ABC!');
-          assert.equal(await span.locator('em').textContent(), 'ABC');
+      const formatter = process.argv.includes('--peer-format') ? 'b' : 'a';
+      for (const marked of [false, true]) {
+        if (marked) {
+          await page.evaluate(id => {
+            const { editor } = window.rooms[id];
+            const path = [2, 1, 0];
+            editor.dispatch(editor.createTransaction().setSelection(window.fixture.core.Selection.range(path, 0, path, 2)));
+            if (!window.fixture.core.toggleMark(editor, 'strong')) throw Error('Cannot mark phrase prefix');
+          }, formatter);
+          await phrase('', true);
         }
-      };
-      await wholePhrase();
-      await history('a');
-      await phrase('!', false);
-      await history('a', true);
-      await wholePhrase();
-      await history('a');
-      await phrase('!', false);
-      await history('b');
-      await phrase('', false);
+        await page.locator('#a bdi').click();
+        await page.evaluate(marked => {
+          const { editor } = window.rooms.a, peer = window.rooms.b.editor;
+          const path = [2, 1, 0], end = marked ? [2, 1, 1] : path, offset = marked ? 2 : 4;
+          editor.dispatch(editor.createTransaction().setSelection(window.fixture.core.Selection.range(path, 0, end, offset)));
+          const clip = new DataTransfer();
+          clip.setData('text/html', '<em>ABC</em>');
+          clip.setData('text/plain', 'ABC');
+          const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: clip });
+          if (event.clipboardData?.getData('text/html') !== clip.getData('text/html'))
+            Object.defineProperty(event, 'clipboardData', { value: clip });
+          if (document.activeElement.dispatchEvent(event)) throw Error('Whole phrase paste ignored');
+          peer.dispatch(peer.createTransaction().insertText(end, offset, '!'));
+        }, marked);
+        const wholePhrase = async () => {
+          await sync(['123', 'שלום', 'Next', 'See ABC! now']);
+          for (const id of ['a', 'b']) {
+            const span = page.locator('#' + id + ' bdi[dir="rtl"]');
+            assert.equal(await span.textContent(), 'ABC!');
+            assert.equal(await span.locator('em').textContent(), 'ABC');
+            assert.equal(await span.locator('strong').count(), 0);
+          }
+        };
+        await wholePhrase();
+        await history('a');
+        await phrase('!', marked);
+        await history('a', true);
+        await wholePhrase();
+        await history('a');
+        await phrase('!', marked);
+        await history('b');
+        await phrase('', marked);
+        if (marked) {
+          await history(formatter);
+          await phrase('', false);
+        }
+      }
       await page.locator('#a bdi').click();
       await page.evaluate(() => {
         const { editor } = window.rooms.a;
