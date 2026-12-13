@@ -315,11 +315,14 @@ export function sparseExperiment(core, Y) {
               (key === 'level' && node.type.name === 'heading')
           ))) &&
       node.content.every(
-        (leaf) =>
-          leaf.isText &&
-          !Object.keys(leaf.attrs).length &&
-          (leaf.text || node.childCount === 1) &&
-          new Set(leaf.marks.map((mark) => mark.type.name)).size === leaf.marks.length
+        (leaf, index) =>
+          inline(leaf) ||
+          (leaf.isText &&
+            !Object.keys(leaf.attrs).length &&
+            (leaf.text ||
+              node.childCount === 1 ||
+              (index === node.childCount - 1 && inline(node.content[index - 1]))) &&
+            new Set(leaf.marks.map((mark) => mark.type.name)).size === leaf.marks.length)
       );
     // Keep independent mark keys so concurrent changes to different marks
     // can coexist. Preserve authored nesting, breaking concurrent ties by name.
@@ -338,20 +341,102 @@ export function sparseExperiment(core, Y) {
         .sort((a, b) => a[0] - b[0])
         .map((entry) => entry[1]);
     }
+    const inline = (leaf) => leaf?.type.name === 'inline_image' && !leaf.childCount;
+    // Embed identity keeps field edits independent of the surrounding text.
+    // An empty final text leaf is a caret, not a character in the stream.
+    function insertFigure(text, at, node, tail) {
+      const id = crypto.randomUUID();
+      text.insertEmbed(
+        at,
+        { inline: id, source: JSON.stringify(node.toJSON()), ...(tail && { caret: attributes(tail) }) },
+        { run: id }
+      );
+    }
+    function projectRun({ value, attrs, figure }) {
+      if (!figure) return { type: 'text', text: value, marks: decode(attrs) };
+      const node = JSON.parse(figure.source);
+      if (node.type !== 'inline_image') throw Error('Invalid inline image');
+      for (const name of Object.keys(node.attrs)) {
+        const field = blocks.get('/inline/' + figure.inline + '/' + name);
+        if (field !== undefined) node.attrs[name] = JSON.parse(field);
+      }
+      return node;
+    }
+    function changeInline(step, path, before, after) {
+      const [i, k] = path;
+      const old = before.child(i).child(k);
+      const { stream, offset, figure, value } = point(path);
+      const target = streamOf(stream);
+      if (inline(old)) {
+        if (!figure) throw Error('Missing inline image');
+        if (step instanceof core.SetNodeAttrsStep) {
+          const next = after.child(i).child(k);
+          if (
+            !inline(next) ||
+            Object.keys(next.attrs).length !== Object.keys(old.attrs).length ||
+            Object.keys(next.attrs).some((name) => !Object.hasOwn(old.attrs, name))
+          )
+            throw Error('Unsupported image fields');
+          doc.transact(() => {
+            for (const [name, field] of Object.entries(next.attrs)) {
+              const encoded = JSON.stringify(field);
+              if (encoded !== JSON.stringify(old.attrs[name]))
+                blocks.set('/inline/' + figure.inline + '/' + name, encoded);
+            }
+          }, origin);
+        } else {
+          const [typed] = step.content;
+          if (step.content.length > 1 || (typed && !typed.isText)) throw Error('Unsupported inline replacement');
+          doc.transact(() => {
+            target.delete(offset, 1);
+            if (typed?.text) target.insert(offset, typed.text, { ...attributes(typed), run: crypto.randomUUID() });
+          }, origin);
+        }
+      } else {
+        const index = step.content.findIndex(inline);
+        const node = step.content[index],
+          tail = step.content[index + 1],
+          head = index === 1 ? step.content[0] : undefined;
+        if (
+          !old.isText ||
+          value !== old.text ||
+          index < 0 ||
+          index > 1 ||
+          !tail?.isText ||
+          step.content.length !== index + 2 ||
+          (head && (!head.isText || !old.text.startsWith(head.text) || !old.withText(head.text).eq(head))) ||
+          !old.text.endsWith(tail.text) ||
+          !old.withText(tail.text).eq(tail)
+        )
+          throw Error('Unsupported inline insertion');
+        const from = head?.text.length ?? 0,
+          count = old.text.length - from - tail.text.length;
+        if (count < 0) throw Error('Invalid inline insertion');
+        doc.transact(() => {
+          if (count) target.delete(offset + from, count);
+          insertFigure(target, offset + from, node, tail.text ? undefined : tail);
+        }, origin);
+      }
+      scan(stream);
+    }
     function seed(id, block) {
       writeBlock(id, block);
-      if (block.childCount === 1 && !block.child(0).text) rememberEmpty(id, block.child(0));
-      if (!block.childCount || (block.childCount === 1 && !block.child(0).marks.length)) {
+      if (block.childCount === 1 && block.child(0).text === '') rememberEmpty(id, block.child(0));
+      if (!block.childCount || (block.childCount === 1 && block.child(0).isText && !block.child(0).marks.length)) {
         texts.set(id, new Y.Text(block.childCount ? block.child(0).text : ''));
         return;
       }
       const text = new Y.Text();
       texts.set(id, text);
-      for (const leaf of block.content)
-        text.insert(text.length, leaf.text, {
-          ...attributes(leaf),
-          ...(block.childCount > 1 ? { run: crypto.randomUUID() } : {}),
-        });
+      block.content.forEach((leaf, i) => {
+        const next = block.content[i + 1];
+        if (inline(leaf)) insertFigure(text, text.length, leaf, next?.text === '' ? next : undefined);
+        else if (leaf.text)
+          text.insert(text.length, leaf.text, {
+            ...attributes(leaf),
+            ...(block.childCount > 1 ? { run: crypto.randomUUID() } : {}),
+          });
+      });
     }
 
     let ids, history, ctx;
@@ -396,13 +481,34 @@ export function sparseExperiment(core, Y) {
         if (typeof insert === 'string') {
           part.runs.push({ stream, id: part.id, offset: part.offset + part.value.length, value: insert, attrs });
           part.value += insert;
+        } else if (typeof insert?.inline === 'string') {
+          part.runs.push({
+            stream,
+            id: part.id,
+            offset: part.offset + part.value.length,
+            value: '\uFFFC',
+            figure: insert,
+            attrs,
+          });
+          part.value += '\uFFFC';
         } else {
           if (typeof insert?.boundary !== 'string') throw Error('Invalid split marker');
           part = { stream, id: insert.boundary, offset: part.offset + part.value.length + 1, value: '', runs: [] };
           segments.push(part);
         }
       }
-      for (const segment of segments) parts.set(segment.id, segment);
+      for (const segment of segments) {
+        const caret = segment.runs.at(-1)?.figure?.caret;
+        if (caret)
+          segment.runs.push({
+            stream,
+            id: segment.id,
+            offset: segment.offset + segment.value.length,
+            value: '',
+            attrs: caret,
+          });
+        parts.set(segment.id, segment);
+      }
     }
     function format(step, before) {
       const first = flatPath(before, step.startPath ?? step.path),
@@ -413,6 +519,7 @@ export function sparseExperiment(core, Y) {
         const block = before.child(i);
         for (let j = i === first[0] ? first[1] : 0; j <= (i === last[0] ? last[1] : block.childCount - 1); j++) {
           const leaf = block.child(j);
+          if (!leaf.isText) continue;
           const from = i === first[0] && j === first[1] ? step.from : 0;
           const to = i === last[0] && j === last[1] ? step.to : leaf.text.length;
           if (from === to) continue;
@@ -666,7 +773,7 @@ export function sparseExperiment(core, Y) {
         const fragments = leaves(ids[path[0]]).flatMap(runs);
         let k = path[1];
         if (fragments.length !== block.childCount) {
-          for (let j = 0; j < k; j++) index += block.child(j).text.length;
+          for (let j = 0; j < k; j++) index += block.child(j).text?.length ?? 1;
           k = 0;
           while (k + 1 < fragments.length && index > fragments[k].value.length)
             index -= fragments[k++].value.length;
@@ -699,7 +806,13 @@ export function sparseExperiment(core, Y) {
           let match;
           for (let k = 0; k < fragments.length; k++) {
             const { stream, offset, value } = fragments[k];
-            if (streamOf(stream) !== pos.type || pos.index < offset || pos.index > offset + value.length) continue;
+            if (
+              fragments[k].figure ||
+              streamOf(stream) !== pos.type ||
+              pos.index < offset ||
+              pos.index > offset + value.length
+            )
+              continue;
             match = { path: paths ? [...paths[i], k] : [i, k], block: i, index: pos.index - offset };
             if (pin.assoc < 0 || match.index < value.length) break;
           }
@@ -734,13 +847,7 @@ export function sparseExperiment(core, Y) {
         if (!groups.has(id) && !parts.has(id) && stream?._hasFormatting === false && stream.length) {
           return projectBlock(id, [{ type: 'text', text: stream.toString() }], styled);
         }
-        return projectBlock(
-          id,
-          leaves(id)
-            .flatMap(runs)
-            .map(({ value, attrs }) => ({ type: 'text', text: value, marks: decode(attrs) })),
-          styled
-        );
+        return projectBlock(id, leaves(id).flatMap(runs).map(projectRun), styled);
       });
       // Independent deletions can leave no visible block. Give every peer
       // a local caret without creating a shared paragraph on each read.
@@ -865,6 +972,14 @@ export function sparseExperiment(core, Y) {
         if (containers.size) {
           before = layout(before);
           document = layout(document);
+        }
+        if (
+          transaction.steps.length === 1 &&
+          (step instanceof core.ReplaceNodeStep || step instanceof core.SetNodeAttrsStep)
+        ) {
+          const path = flatPath(before, step.path);
+          if (path.length === 2 && (inline(before.child(path[0]).child(path[1])) || step.content?.some(inline)))
+            return changeInline(step, path, before, document);
         }
         // The image view promotes the initial textarea to editable inline
         // content on blur. Keep the existing image identity and peer edits.
@@ -1061,7 +1176,7 @@ export function sparseExperiment(core, Y) {
             if (step.to > step.from) text.delete(offset + step.from, step.to - step.from);
             if (step.text) text.insert(offset + step.from, step.text, { ...attrs });
             const block = document.child(flatPath(before, step.path)[0]);
-            if (block.childCount === 1 && !block.child(0).text) rememberEmpty(id, block.child(0));
+            if (block.childCount === 1 && block.child(0).text === '') rememberEmpty(id, block.child(0));
           }, origin);
           if (parts.has(stream)) scan(stream);
           return;

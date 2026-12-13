@@ -102,6 +102,63 @@ const cell = (editor, r, c, offset = 0) =>
 const grid = (editor) =>
   editor.state.doc.child(1).content.map((row) => row.content.map((item) => item.textContent));
 for (const reverse of [false, true]) {
+  const icon = { src: '/figure.png', alt: 'Plot', width: '2em', height: '1em' };
+  pair(
+    reverse,
+    (left, right, sync) => {
+      caret(left, 1, 2);
+      assert.ok(core.insertInlineImage(left, icon));
+      right.dispatch(right.createTransaction().insertText([1, 0], 4, '!'));
+      sync();
+      const parts = () => left.state.doc.child(1).content.map((n) => n.text ?? n.attrs.alt);
+      assert.deepEqual(parts(), ['AB', 'Plot', 'CD!']);
+      assert.ok(core.setImageAttributes(left, { alt: 'Revised' }, [1, 1]));
+      assert.ok(core.setImageAttributes(right, { width: '3em' }, [1, 1]));
+      sync();
+      assert.equal(left.state.doc.child(1).child(1).attrs.width, '3em');
+      assert.deepEqual(parts(), ['AB', 'Revised', 'CD!']);
+      undo(left);
+      sync();
+      assert.deepEqual(parts(), ['AB', 'Plot', 'CD!']);
+      redo(left);
+      sync();
+      caret(left, 1, 0, 2);
+      assert.ok(core.deleteBackward(left));
+      sync();
+      assert.equal(left.state.doc.child(1).textContent, 'ABCD!');
+      undo(left);
+      sync();
+      assert.deepEqual(parts(), ['AB', 'Revised', 'CD!']);
+      assert.equal(left.state.doc.child(1).child(1).attrs.width, '3em');
+      caret(left, 1, 1, 2);
+      assert.ok(core.splitBlock(left));
+      assert.ok(core.setImageAttributes(right, { alt: 'Split' }, [1, 1]));
+      sync();
+      assert.deepEqual(parts(), ['AB', 'Split', 'C']);
+      assert.equal(right.state.doc.child(2).textContent, 'D!');
+      undo(left);
+      sync();
+      assert.deepEqual(parts(), ['AB', 'Split', 'CD!']);
+    },
+    [block('A'), block('ABCD'), block('Z')]
+  );
+  pair(reverse, (left, right, sync) => {
+    caret(left, 1, 1);
+    assert.ok(core.insertInlineImage(left, icon));
+    sync();
+    assert.equal(right.state.doc.child(1).child(2).text, '');
+    caret(right, 1, 0, 2);
+    assert.ok(core.insertText(right, 'next'));
+    sync();
+    assert.equal(left.state.doc.child(1).child(2).text, 'next');
+    undo(right);
+    sync();
+    undo(left);
+    sync(['A', 'B', 'C']);
+    redo(left);
+    sync();
+    assert.equal(right.state.doc.child(1).child(1).attrs.alt, 'Plot');
+  });
   pair(reverse, (left, right, sync, source) => {
     assert.ok(core.insertTable(left, { rows: 2, columns: 2 }));
     sync();
@@ -817,5 +874,5 @@ for (const reverse of [false, true]) {
   });
 }
 console.log(
-  'Passed table structure, list conversion, indent, checkboxes, block quotes, headings, alignment, direction, caret mapping, Replace All, rich formatting, concurrent split, join, insertion, deletion, typing, move, undo, redo and reopen checks in both sync orders.'
+  'Passed inline images, table structure, list conversion, indent, checkboxes, block quotes, headings, alignment, direction, caret mapping, Replace All, rich formatting, concurrent split, join, insertion, deletion, typing, move, undo, redo and reopen checks in both sync orders.'
 );

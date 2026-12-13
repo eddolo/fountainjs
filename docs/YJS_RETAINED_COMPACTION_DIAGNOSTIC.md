@@ -992,8 +992,7 @@ undoing deletion of the figure. The browser check in
 `scripts/check-sparse-keys.mjs` loads a local PNG in both views, commits a
 caption through the actual textarea, and checks that the peer's alt edit
 survives caption undo and redo in Chromium, Firefox and WebKit.
-Asset bytes remain external. Inline images and arbitrary caption nodes
-remain unqualified.
+Asset bytes remain external. Arbitrary caption nodes remain unqualified.
 
 This verifies document content only. Each transfer starts a new room and
 history. Existing undo stacks, relative anchors, auxiliary shared maps and
@@ -1067,3 +1066,28 @@ adapter was 21.95 ms, down from 35.40 and 34.50 ms in the earlier runs.
 Total opening measured 233.70 ms retained, 71.55 ms experimental and 60.35 ms
 Tiptap. Only the rendering work changed. Variation in Yjs decoding and
 model creation also affects these totals.
+
+### Inline images in the private adapter
+
+The experiment stores a portable inline image as a single Y.Text embed.
+Separate per-field changes follow its identity across text edits and splits.
+A trailing empty caret retains its marks without inserting a character in
+the manuscript. This stores image references, not copies of external files.
+
+Run these checks against the same local build as the opening comparison.
+
+- `node scripts/check-sparse-paragraphs.mjs dist` tests both synchronization
+  orders and fresh readers. It covers typing while a peer inserts an image,
+  concurrent alt and width changes, Backspace, a paragraph split during a
+  peer edit, undo, redo and typing after an image at the end of a paragraph.
+- `node scripts/check-sparse-migration.mjs dist` takes a linked inline image
+  with a stable ID inside a quote through both adapters and back.
+- `node scripts/check-sparse-keys.mjs dist --inline-images` mounts two editors
+  in Chromium, Firefox and WebKit. Both decode the fixture PNG. The second
+  author types, navigates back to the image and presses Backspace. The check
+  verifies surrounding text and image presence through undo and redo.
+
+The field overlay currently accepts changes to existing keys. Adding or
+removing optional keys, arbitrary multi-node paste and collection of orphaned
+field changes remain outside this experiment. Live rooms stay on the retained
+adapter.

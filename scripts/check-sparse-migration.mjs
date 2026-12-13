@@ -71,6 +71,12 @@ const source = {
               text: 'Reference',
               marks: [{ type: 'link', attrs: { href: 'https://example.org/' } }],
             },
+            {
+              type: 'inline_image',
+              attrs: { src: '/icon.png', alt: 'Dataset', nodeId: 'icon', width: '1em' },
+              marks: [{ type: 'link', attrs: { href: 'https://example.org/data' } }],
+            },
+            { type: 'text', text: ' appendix' },
           ],
         },
       ],

@@ -122,6 +122,55 @@ for (const engine of [chromium, firefox, webkit]) {
         )
       );
     }
+    if (process.argv.includes('--inline-images')) {
+      await caret('a', 0, 5);
+      assert.ok(
+        await page.evaluate(() =>
+          window.fixture.core.insertInlineImage(window.rooms.a.editor, {
+            src: '/figure.png',
+            alt: 'Small plot',
+            width: '2em',
+            height: '1em',
+          })
+        )
+      );
+      await sync(['waterfall']);
+      const check = async () => {
+        for (const id of ['a', 'b']) {
+          const image = page.locator('#' + id + ' p img');
+          assert.equal(await image.count(), 1);
+          assert.equal(await image.getAttribute('alt'), 'Small plot');
+          assert.ok(
+            await image.evaluate(async (el) => {
+              await el.decode();
+              return el.naturalWidth > 0;
+            })
+          );
+        }
+      };
+      await check();
+      await page.locator('#b [data-fountain-text-path="0.2"]').click();
+      await page.keyboard.press('End');
+      await page.keyboard.type('!');
+      await sync(['waterfall!']);
+      for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft');
+      await page.keyboard.press('Backspace');
+      await sync(['waterfall!']);
+      assert.equal(await page.locator('p img').count(), 0);
+      await history('b');
+      await sync(['waterfall!']);
+      await check();
+      await history('b', true);
+      await sync(['waterfall!']);
+      assert.equal(await page.locator('p img').count(), 0);
+      assert.deepEqual(errors, []);
+      console.log(
+        engine.name(),
+        browser.version(),
+        'passed inline image between words, peer typing, Backspace, undo and redo'
+      );
+      continue;
+    }
     if (captionCheck) {
       await page.evaluate(() => {
         const { editor } = window.rooms.a;
