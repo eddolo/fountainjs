@@ -109,7 +109,21 @@ export function openJournal(path, { project, seed }, readOnly = false) {
         Y.applyUpdate(candidate, prior.wire);
         if (!offline) Y.applyUpdate(candidate, delta);
         if (candidate.store.pendingStructs || candidate.store.pendingDs) throw Error('Incomplete update');
-        return commit(prior, prior.format, Y.encodeStateAsUpdate(candidate), prior.anchors, offline);
+        const merged = Y.encodeStateAsUpdate(candidate);
+        if (offline) {
+          // Copies can reuse a writer clock with a different payload, even
+          // inside the registered base. Yjs deduplicates by ID. Require the
+          // complete merged wire to agree in both orders before issuing a receipt.
+          const reverse = new Y.Doc();
+          try {
+            Y.applyUpdate(reverse, prior.wire);
+            Y.applyUpdate(reverse, delta);
+            if (reverse.store.pendingStructs || reverse.store.pendingDs ||
+                !isDeepStrictEqual(merged, Y.encodeStateAsUpdate(reverse)))
+              throw Error('Conflicting offline writer history. Keep the draft for recovery.');
+          } finally { reverse.destroy(); }
+        }
+        return commit(prior, prior.format, merged, prior.anchors, offline);
       } finally { candidate.destroy(); }
     }
     return {

@@ -595,18 +595,36 @@ async function verifyJournal(snapshot, before, readPath) {
       online.editor.dispatch(online.editor.createTransaction().setNodeAttrs([], { title: 'Published' }));
       connected(online.editor);
       const latest = coordinator.update(lease, () => save(online));
+      // A copied writer state can reuse the same client and clock for
+      // different edits. A successful merge must never discard either one.
+      const fork = open(adapter(format), { bytes: original.wire });
+      fork.document.clientID = online.document.clientID;
+      fork.editor.dispatch(fork.editor.createTransaction().setNodeAttrs([], { title: 'Offline title' }));
+      assert.equal(connected(fork.editor).attrs.title, 'Offline title');
+      const forkBytes = save(fork);
+      assert.throws(() => writer.finishOffline(ticket, forkBytes), /Conflicting offline writer/);
+      assert.equal(coordinator.read().model.attrs.title, 'Published');
+      assert.equal(coordinator.read().revision, latest.revision);
+      // The same fork can claim the entire registered clock range without
+      // containing the accepted title. A state vector alone cannot prove it.
+      const currentBytes = writer.beginOffline(latest, 'copied-state');
+      assert.throws(() => writer.finishOffline('copied-state', forkBytes), /Conflicting offline writer/);
+      assert.equal(coordinator.read().revision, latest.revision);
+      const accepted = writer.finishOffline('copied-state', currentBytes);
+      assert.equal(coordinator.read().model.attrs.title, 'Published');
+      assert.deepEqual(save(fork), forkBytes);
       assert.throws(() => writer.beginOffline(lease, 'late'), /Stale room writer/);
       writer.close();
       writer = openJournal(file, codec);
       assert.throws(() => writer.finishOffline(ticket, save(open(adapter(format), { content: before }))), /Foreign offline/);
       assert.throws(() => writer.finishOffline(ticket, new Uint8Array([0, 0])), /room identity/);
-      assert.throws(() => coordinator.transfer(latest), /Pending offline edits/);
+      assert.throws(() => coordinator.transfer(accepted), /Pending offline edits/);
       // Simulate a failure between writing the merged snapshot and its receipt.
       const fault = new DatabaseSync(file);
       try {
         fault.exec("CREATE TRIGGER fail_receipt BEFORE UPDATE ON trial_offline BEGIN SELECT RAISE(ABORT, 'receipt failed'); END");
         assert.throws(() => writer.finishOffline(ticket, bytes), /receipt failed/);
-        assert.equal(coordinator.read().revision, latest.revision);
+        assert.equal(coordinator.read().revision, accepted.revision);
         fault.exec('DROP TRIGGER fail_receipt');
       } finally { fault.close(); }
       const saved = writer.finishOffline(ticket, bytes);
@@ -787,7 +805,7 @@ async function verifyJournal(snapshot, before, readPath) {
       assert.throws(() => store.update(rollback, untouched), /corrupt room snapshot/);
       assert.deepEqual(store.read(rollback.revision).model, merged);
     } finally { corrupt.close(); }
-    console.log('SQLite offline handoff, atomic recovery, comment replies, resolution, relative anchors, writer fencing, concurrent retry, fresh process reopen, rollback, archived bytes, continued editing and corruption rejection passed.');
+    console.log('SQLite offline handoff, conflicting writer rejection, atomic recovery, comment replies, resolution, relative anchors, writer fencing, concurrent retry, fresh process reopen, rollback, archived bytes, continued editing and corruption rejection passed.');
   } finally {
     other?.close();
     store?.close();

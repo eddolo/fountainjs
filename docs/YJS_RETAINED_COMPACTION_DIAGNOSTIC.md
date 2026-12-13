@@ -1382,6 +1382,20 @@ The merged revision and receipt commit together. Keep the original bytes
 until acknowledgement. A retry with identical bytes returns the original
 receipt even after transfer. Different bytes require separate recovery.
 
+The journal also replays the offline snapshot and latest revision in both
+orders before acknowledging a merge. Two copies of the same Yjs writer can
+assign different edits the same client ID and clock. In the regression,
+offline-first replay silently replaced the saved title. This also happened
+when the offline state appeared to cover every clock in the registered base.
+If the two complete V1 encodings differ, the journal now refuses the merge,
+keeps the accepted revision and leaves the ticket open. Preserve the offline
+file separately for manual recovery. No automatic conflict resolution occurs.
+
+Run `node scripts/check-sparse-migration.mjs dist --sqlite` to exercise both
+formats. This conservative check costs a second isolated replay per offline
+submission and can reject equivalent content with different wire encodings.
+It applies only to the private SQLite trial.
+
 The two-connection check exercises both transfer directions, two offline
 authors, a concurrent online title edit, reopening the journal, stale and
 foreign snapshots, a forced receipt failure, retry and comment positions.
