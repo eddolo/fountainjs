@@ -377,11 +377,15 @@ function createContext(
     setPresences: (presences: readonly CollaborationPresence[]) => {
       if (!active()) return;
       const current = collaborationKey.get(runtime.editor.state) ?? disconnected;
-      setState(runtime.editor, snapshot(
-        current.status,
-        normalizePresences(presences, runtime.editor.state.doc),
-        current.error,
-      ));
+      const next = normalizePresences(presences, runtime.editor.state.doc);
+      if (next.length === current.presences.length && next.every((peer, index) => {
+        const previous = current.presences[index]!;
+        return peer.clientId === previous.clientId && peer.user.id === previous.user.id
+          && peer.user.name === previous.user.name && peer.user.color === previous.user.color
+          && peer.user.avatar === previous.user.avatar && peer.selection?.anchor === previous.selection?.anchor
+          && peer.selection?.head === previous.selection?.head;
+      })) return;
+      setState(runtime.editor, snapshot(current.status, next, current.error));
     },
     setStatus: (status: CollaborationStatus, error?: CollaborationError | string) => {
       if (!active()) return;

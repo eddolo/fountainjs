@@ -152,6 +152,27 @@ describe('provider-independent collaboration boundary', () => {
     expect(getCollaborationState(editor)).toMatchObject({ status: 'error', error: { recoverable: true } });
   });
 
+  it('skips equivalent presence transactions but publishes changed profiles and reversed selections', () => {
+    let context!: CollaborationAdapterContext;
+    const extension = createCollaborationExtension({
+      adapter: () => ({ connect: (value) => { context = value; } }),
+    });
+    const kit = composeExtensions([CoreExtension, extension]);
+    const editor = createEditor({ schema: kit.schema, plugins: kit.plugins, content: {
+      type: 'doc', content: [paragraph('Alpha')],
+    } });
+    const user = { id: 'ada', name: 'Ada', color: '#abcdef' };
+    const peer = { clientId: 'one', user, selection: { anchor: 1, head: 4 } };
+    context.setPresences([peer]);
+    const previous = editor.state;
+    context.setPresences([{ ...peer, user: { ...user, color: '#ABCDEF' } }]);
+    expect(editor.state).toBe(previous);
+    context.setPresences([{ ...peer, selection: { anchor: 4, head: 1 } }]);
+    expect(getCollaborationState(editor)?.presences[0]?.selection).toEqual({ anchor: 4, head: 1 });
+    context.setPresences([{ ...peer, selection: { anchor: 4, head: 1 }, user: { ...user, name: 'Grace' } }]);
+    expect(getCollaborationState(editor)?.presences[0]?.user.name).toBe('Grace');
+  });
+
   it('normalizes untrusted presence and keeps decorative carets outside selectable document text', () => {
     let context!: CollaborationAdapterContext;
     const extension = createCollaborationExtension({

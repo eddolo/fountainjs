@@ -1477,3 +1477,19 @@ These are local synchronous processing times. They exclude the network,
 the next browser paint and sender-side work. This measures an already
 open document, separately from the cold-opening results above. Each
 adapter ran on the same machine and results can vary with system load.
+
+### Default adapter peer selection reuse
+
+Back-to-back runs of the same 12-author test in Chromium 151.0.7922.34
+with 5,000 paragraphs gave these medians in milliseconds.
+
+| Build | Deliver 12 updates | Local edit |
+| --- | ---: | ---: |
+| 78d19cc0 | 70.05 | 23.30 |
+| Default adapter with peer range reuse | 50.45 | 23.45 |
+
+The adapter reuses resolved positions for unchanged peers between edits.
+Document changes, store updates and awareness notifications without a
+client delta invalidate the cached positions. Equivalent normalized peer
+lists no longer dispatch another editor transaction. The measured gain
+applies to cursor updates in an open room. Cold opening remains separate.

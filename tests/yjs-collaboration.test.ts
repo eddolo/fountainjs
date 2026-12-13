@@ -2,6 +2,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+import { RetainedDocumentStore } from '../src/yjs/retained-document';
 import { createRetainedYjsCollaborationExtension } from '../src/yjs/retained-adapter';
 import { YjsCollaborationAdapter as LegacyYjsCollaborationAdapter, createYjsCollaborationExtension as createLegacyYjsCollaborationExtension } from '../src/yjs/legacy';
 import {
@@ -98,7 +99,7 @@ class MemoryAwareness implements YjsAwareness {
 
   on(_event: 'change' | 'update', listener: (...args: any[]) => void): void { this.listeners.add(listener); }
   off(_event: 'change' | 'update', listener: (...args: any[]) => void): void { this.listeners.delete(listener); }
-  emit(): void { this.listeners.forEach((listener) => listener()); }
+  emit(change?: unknown): void { this.listeners.forEach((listener) => listener(change)); }
   get listenerCount(): number { return this.listeners.size; }
 }
 
@@ -324,6 +325,27 @@ describe('optional Yjs collaboration adapter', () => {
       user: { id: 'ada', name: 'Ada' },
       selection: { anchor: 2, head: 5 },
     }]);
+
+    const copy = structuredClone(leftAwareness.getLocalState()!);
+    const third = Math.max(leftDocument.clientID, rightDocument.clientID) + 1;
+    network.states.set(third, copy);
+    rightAwareness.emit({ added: [third], updated: [], removed: [] });
+    const resolve = vi.spyOn(RetainedDocumentStore.prototype, 'resolveTextAnchor');
+    try {
+      const { selection } = copy.fountain as { selection: { head: unknown; anchor: unknown } };
+      const head = selection.head;
+      selection.head = selection.anchor;
+      rightAwareness.emit({ added: [], updated: [third], removed: [] });
+      expect(resolve).toHaveBeenCalledTimes(2);
+      const peer = () => getCollaborationState(right)?.presences.find(item => item.clientId === String(third));
+      expect(peer()?.selection).toEqual({ anchor: 2, head: 2 });
+      selection.head = head;
+      rightAwareness.emit();
+      expect(peer()?.selection).toEqual({ anchor: 2, head: 5 });
+      network.states.delete(third);
+      rightAwareness.emit({ added: [], updated: [], removed: [third] });
+      expect(peer()).toBeUndefined();
+    } finally { resolve.mockRestore(); }
 
     right.dispatch(right.state.createTransaction().setSelection(Selection.cursor([0, 0], 0)));
     insertText(right, 'Z');

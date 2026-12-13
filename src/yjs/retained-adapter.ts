@@ -72,6 +72,8 @@ export class RetainedYjsCollaborationAdapter implements CollaborationAdapter {
   private presenceTimer?: ReturnType<typeof setTimeout>;
   private pendingPresence?: { value: Record<string, unknown>; signature: string };
   private published?: string;
+  private peerDocument?: Node;
+  private peerRanges = new Map<number, { raw: unknown; range: CollaborationPresence['selection'] }>();
   private lastPresence = Number.NEGATIVE_INFINITY;
   private readonly throttle: number;
   private readonly field: string;
@@ -140,7 +142,18 @@ export class RetainedYjsCollaborationAdapter implements CollaborationAdapter {
 
   private error(error: unknown): void { this.context?.setStatus('error', { message: error instanceof Error ? error.message : String(error), recoverable: true }); }
   private readonly awareness = () => this.localAwareness;
-  private readonly awarenessChanged = (): void => { try { this.presences(); } catch (error) { this.error(error); } };
+  private readonly awarenessChanged = (event?: unknown): void => {
+    try {
+      // Yjs reports changed clients. Providers without a delta may have mutated any selection in place.
+      const delta = event as { added?: unknown; updated?: unknown; removed?: unknown } | undefined;
+      if (Array.isArray(delta?.added) && Array.isArray(delta.updated) && Array.isArray(delta.removed)) {
+        for (const ids of [delta.added, delta.updated, delta.removed]) {
+          for (const id of ids) this.peerRanges.delete(id);
+        }
+      } else this.peerRanges.clear();
+      this.presences();
+    } catch (error) { this.error(error); }
+  };
   private readonly providerStatus = (value: string | { status?: string }): void => {
     if (this.roomConflict) return;
     const status = typeof value === 'string' ? value : value.status;
@@ -160,6 +173,7 @@ export class RetainedYjsCollaborationAdapter implements CollaborationAdapter {
 
   private canonical(transaction?: Y.Transaction, readOnly = false, joining?: CollaborationAdapterContext): Node {
     const store = this.store!;
+    this.peerRanges.clear();
     let base = transaction ? store.readAfterRemote(transaction) : store.read();
     if (!this.structured) return base;
     if (joining && this.context === joining && this.structured.needsInitialization(base)) {
@@ -381,6 +395,7 @@ export class RetainedYjsCollaborationAdapter implements CollaborationAdapter {
     this.options.document.off('afterTransaction', this.sharedChanged); this.awareness()?.off('change', this.awarenessChanged);
     this.options.provider?.off?.('status', this.providerStatus); this.releaseDirection?.(); this.releaseDirection = undefined;
     this.cancelPendingPresence(); this.published = undefined; this.lastPresence = Number.NEGATIVE_INFINITY;
+    this.peerDocument = undefined; this.peerRanges.clear();
     this.context = undefined; if (published) this.awareness()?.setLocalStateField(this.field, null);
     if (this.providerActive) { this.providerActive = false; return this.options.provider?.disconnect?.(); }
   }
@@ -393,6 +408,7 @@ export class RetainedYjsCollaborationAdapter implements CollaborationAdapter {
       const recordHistory = update.transaction.getMeta('addToHistory') !== false;
       this.pendingHistory = recordHistory ? { before: retainSelection(this.store, update.before, update.beforeSelection) } : undefined;
       this.options.document.transact(() => {
+        this.peerRanges.clear();
         this.store!.apply(update.transaction); updateAttributes?.();
         if (this.pendingHistory) this.pendingHistory.after = retainSelection(this.store!, update.document, update.selection);
       }, recordHistory ? this.origin : this.repair);
@@ -452,12 +468,21 @@ export class RetainedYjsCollaborationAdapter implements CollaborationAdapter {
     if (!this.context || !this.store || this.roomConflict) return;
     const awareness = this.awareness(); if (!awareness) return;
     const result: CollaborationPresence[] = [], document = this.context.editor.state.doc;
+    const next: typeof this.peerRanges = new Map();
     for (const [client, state] of awareness.getStates()) {
       if (client === (awareness.clientID ?? this.options.document.clientID) || result.length >= 1_000) continue;
       const value = state[this.field]; if (!value || typeof value !== 'object') continue;
-      const candidate = value as { user?: CollaborationUser; selection?: unknown }, selection = restoreSelection(this.store, document, candidate.selection);
-      result.push({ clientId: String(client), user: candidate.user as CollaborationUser, ...(selection ? { selection: bounds(document, selection) } : {}) });
+      const candidate = value as { user?: CollaborationUser; selection?: unknown };
+      let cached = this.peerDocument === document ? this.peerRanges.get(client) : undefined;
+      if (!cached || cached.raw !== candidate.selection) {
+        const selection = restoreSelection(this.store, document, candidate.selection);
+        cached = { raw: candidate.selection, range: selection && bounds(document, selection) };
+      }
+      next.set(client, cached);
+      result.push({ clientId: String(client), user: candidate.user as CollaborationUser, ...(cached.range ? { selection: cached.range } : {}) });
     }
+    this.peerDocument = document;
+    this.peerRanges = next;
     this.context.setPresences(result);
   }
 
