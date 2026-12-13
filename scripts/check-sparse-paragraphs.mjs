@@ -326,6 +326,53 @@ for (const reverse of [false, true]) {
     }, [wrapper, block('Tail')]);
   }
   if (publicPaste) continue;
+  const directionalSeed = [{ type: 'paragraph', content: [
+    { type: 'text', text: 'See ' },
+    { type: 'inline_direction', attrs: { dir: 'rtl' }, content: [{ type: 'text', text: 'שלום' }] },
+    { type: 'text', text: ' now' },
+  ] }, block('Tail')];
+  pair(reverse, (left, right, sync) => {
+    const path = [0, 1, 0];
+    for (const [editor, at] of [[left, 3], [right, 1]]) {
+      editor.dispatch(editor.createTransaction().setSelection(core.Selection.cursor(path, at)));
+      assert.ok(core.splitBlock(editor));
+    }
+    sync(['See ש', 'לו', 'ם now', 'Tail']);
+    undo(right);
+    sync(['See שלו', 'ם now', 'Tail']);
+    redo(right);
+    sync(['See ש', 'לו', 'ם now', 'Tail']);
+    left.dispatch(left.createTransaction().insertText([2, 1], 4, '!'));
+    sync(['See ש', 'לו', 'ם now!', 'Tail']);
+  }, directionalSeed);
+  pair(reverse, (left, right, sync) => {
+    const path = [0, 1, 0];
+    left.dispatch(left.createTransaction().setSelection(core.Selection.cursor(path, 2)));
+    assert.ok(core.splitBlock(left));
+    assert.equal(core.getCollaborationState(left).status, 'connected', core.getCollaborationState(left).error?.message);
+    right.dispatch(right.createTransaction().insertText(path, 4, '!'));
+    sync(['See של', 'ום! now', 'Tail']);
+    undo(left);
+    sync(['See שלום! now', 'Tail']);
+    redo(left);
+    sync(['See של', 'ום! now', 'Tail']);
+    right.dispatch(right.createTransaction().insertText([1, 0, 0], 1, 'ג'));
+    sync(['See של', 'וגם! now', 'Tail']);
+    undo(left);
+    sync(['See שלוגם! now', 'Tail']);
+    redo(left);
+    sync(['See של', 'וגם! now', 'Tail']);
+    left.dispatch(left.createTransaction().setSelection(core.Selection.cursor([1, 0, 0], 0)));
+    assert.ok(core.joinBackward(left));
+    right.dispatch(right.createTransaction().insertText([1, 0, 0], 4, '?'));
+    sync(['See שלוגם!? now', 'Tail']);
+    assert.ok(core.insertText(left, 'X'));
+    sync(['See שלXוגם!? now', 'Tail']);
+    undo(left);
+    sync(['See שלוגם!? now', 'Tail']);
+    undo(left);
+    sync(['See של', 'וגם!? now', 'Tail']);
+  }, directionalSeed);
   pair(reverse, (left, right, sync) => {
     const path = [0, 0, 1, 0];
     const phrase = () => left.getJSON().content[0].content[0].content[1];

@@ -321,7 +321,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
       await phrase('!', false);
       await history('a');
       await phrase('', false);
-      if (!process.argv.includes('--sparse')) {
+      {
         await page.locator('#a bdi').click();
         await page.evaluate(() => {
           const { editor } = window.rooms.a;
@@ -333,11 +333,18 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
           assert.deepEqual(await page.locator('#' + id + ' bdi[dir="rtl"]').allTextContents(), ['של', 'ום']);
         await page.keyboard.press('Backspace');
         await sync(['123', 'שלום', 'Next', 'See שלום now']);
+        await page.keyboard.type('XY');
+        await sync(['123', 'שלום', 'Next', 'See שלXYום now']);
+        for (const id of ['a', 'b'])
+          assert.deepEqual(await page.locator('#' + id + ' bdi[dir="rtl"]').allTextContents(), ['של', 'ום']);
+        await history('a');
+        await history('a');
+        await sync(['123', 'שלום', 'Next', 'See שלום now']);
         await history('a');
         await sync(['123', 'שלום', 'Next', 'See של', 'ום now']);
         await history('a');
         await phrase('', false);
-        console.log(engine.name(), 'passed retained paragraph split, backspace and undo inside RTL text');
+        console.log(engine.name(), 'passed paragraph split, backspace and undo inside RTL text');
       }
       assert.deepEqual(errors, []);
       console.log(engine.name(), browser.version(), 'passed shared direction, scope override, inline peer typing, formatting, rich paste, undo and redo');

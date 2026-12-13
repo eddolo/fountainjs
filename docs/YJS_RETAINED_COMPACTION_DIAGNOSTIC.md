@@ -1624,8 +1624,20 @@ and surrounding prose through undo and redo in all three engines. The
 two-order Node check pastes marked text inside a quote while another peer
 types at the end of the phrase. The peer edit survives paste undo and redo.
 
-The private adapter supports rich text replacement within one directional
-phrase. Nested inline objects, splits inside a phrase and selections crossing
-the phrase boundary remain unsupported. The separate `--selection-paste`
-test covers ordinary paragraph selections. Matching experimental clients
-are required.
+Enter inside an isolate now splits the enclosing paragraph. Both adapters
+passed the same Chromium, Firefox and WebKit journey through Enter, Backspace,
+typing between the two surviving isolates and undo. The check compares both
+editors and inspects both RTL spans after typing to detect a misplaced caret.
+
+The private adapter stores the break in the inner Y.Text. Each projected
+paragraph uses its own range in that stream. The Node test runs in both
+delivery orders and reopens a snapshot after every sync. It checks two
+concurrent splits at different offsets, typing on the far side of a split,
+peer edits during split and join, and undo and redo without losing peer text.
+The SQLite test exercises the existing directional fixture, not a live split.
+
+The experiment still requires matching clients. Nested inline objects,
+selections crossing an isolation boundary, replacing a whole split isolate,
+changing the direction of an individual fragment, and splitting or running
+search replacements at the join caret remain unsupported. The separate
+`--selection-paste` test covers ordinary paragraph selections.
