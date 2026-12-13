@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Editor, EditorState, EditorView, Selection, type NodeJSON, type ParagraphLayout } from 'fountainjs-editor';
+import { Editor, EditorState, EditorView, HTMLExporter, Selection, type NodeJSON, type ParagraphLayout } from 'fountainjs-editor';
 import { createPageGeometry } from 'fountainjs-editor/pages';
 import { layoutDOMPages } from 'fountainjs-editor/pages/dom';
 import { renderDOMPagePreview } from 'fountainjs-editor/pages/preview';
@@ -306,6 +306,54 @@ function textOffsets(body: NodeJSON, path: number[], block: HTMLElement, from: n
   }
 }
 
+// A native cross-sheet copy includes clipped lines and running text. Only
+// serialize the verified source runs, leaving the user's selection untouched.
+async function copyPassage(owner: Document, book: Book, notice: (message: string) => void, event?: ClipboardEvent) {
+  const selection = owner.getSelection();
+  if (event?.defaultPrevented) return;
+  if (!selection?.rangeCount || selection.isCollapsed) {
+    if (!event) notice('Select manuscript text on the page first.');
+    return;
+  }
+  const range = selection.getRangeAt(0);
+  const element = (node: Node) => node.nodeType === Node.ELEMENT_NODE ? node as Element : node.parentElement;
+  const start = element(range.startContainer), end = element(range.endContainer);
+  const sheet = start?.closest('[data-fountain-page]');
+  if (event && sheet && sheet === end?.closest('[data-fountain-page]')) return;
+  if (!owner.getElementById('book-page-output')?.contains(range.commonAncestorContainer)) return;
+  event?.preventDefault();
+  const block = start?.closest<HTMLElement>('[data-fountain-page] [data-edit-block]');
+  const target = block && manuscriptSelection(book, block, range);
+  const section = book.sections.find(item => item.id === block?.dataset.editSection);
+  if (!section || !target || target.path.length !== 2 || target.endPath.length !== 2) {
+    notice('Copy stopped. Select consecutive body text within one section, or copy from Write.');
+    return;
+  }
+  const [first, startRun] = target.path, [last, endRun] = target.endPath;
+  const content = section.body.content!.slice(first, last + 1).map((paragraph, index) => {
+    const left = index === 0, right = first + index === last;
+    const runs = paragraph.content!.slice(left ? startRun : 0, right ? endRun + 1 : undefined);
+    return { ...paragraph, content: runs.map((run, i) => ({
+      ...run, text: run.text!.slice(left && i === 0 ? target.from : 0, right && i === runs.length - 1 ? target.to : undefined),
+    })) };
+  });
+  try {
+    const fragment = schema.nodeFromJSON({ type: 'doc', content });
+    const text = fragment.content.map(item => item.textContent).join('\n');
+    if (!event) {
+      await navigator.clipboard.writeText(text);
+      notice('Selected text copied.');
+    } else {
+      if (!event.clipboardData) throw new Error('Clipboard unavailable');
+      event.clipboardData.setData('text/plain', text);
+      event.clipboardData.setData('text/html', HTMLExporter.export(fragment, { document: false }));
+      notice('');
+    }
+  } catch {
+    notice('Unable to copy this passage from the preview. Copy it from Write instead.');
+  }
+}
+
 interface MissingPrintImage {
   alt: string;
   source?: { section: string; title: string; path: number[] };
@@ -386,6 +434,15 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
     output.querySelectorAll('[data-fountain-page] [data-edit-block]').forEach(block => observer.observe(block));
     return () => { observer.disconnect(); setVisibleText(undefined); };
   }, [current]);
+  useEffect(() => {
+    if (!owner) return;
+    const copy = (event: ClipboardEvent) => {
+      if (current?.pages) void copyPassage(owner, book, setEditNotice, event);
+      else event.preventDefault();
+    };
+    owner.addEventListener('copy', copy);
+    return () => owner.removeEventListener('copy', copy);
+  }, [owner, current, book]);
   const editParagraph = (exact: boolean) => {
     const selection = current?.owner.getSelection();
     const start = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0).startContainer : null;
@@ -686,6 +743,8 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
       : canRetry ? 'Retrying missing images…' : shown?.pages ? 'Updating pages…' : 'Laying out pages…'}</p>
       <button disabled={!current || !visibleText} title="Edit the selected paragraph or the first visible text on the page"
         onMouseDown={event => event.preventDefault()} onClick={() => editParagraph(false)}>Edit paragraph</button>
+      <button disabled={!current || !visibleText} title="Copy the selected manuscript text without page numbers or running headers"
+        onMouseDown={event => event.preventDefault()} onClick={() => current && void copyPassage(current.owner, book, setEditNotice)}>Copy text</button>
       <button disabled={!current || !visibleText} title="Open the highlighted text in Write"
         onMouseDown={event => event.preventDefault()} onClick={() => editParagraph(true)}>Edit selection</button>
     </div>

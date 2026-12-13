@@ -3869,6 +3869,23 @@ test('edits visible text across two sheets of the same paragraph without copying
     return [start, end];
   });
   expect(source.slice(from, to).split(' ')).toHaveLength(4);
+  if (info.project.name === 'chromium' || info.project.name === 'firefox') {
+    await clips.first().evaluate(node => node.ownerDocument.defaultView!.focus());
+    await page.keyboard.press('ControlOrMeta+c');
+    const external = await page.evaluateHandle(() => document.body.appendChild(document.createElement('textarea')));
+    await external.evaluate(node => node.focus());
+    await page.keyboard.press('ControlOrMeta+v');
+    const pasted = await external.evaluate(node => { node.remove(); return node.value; });
+    expect(pasted.length).toBe(to - from);
+    expect(pasted).toBe(source.slice(from, to));
+    if (info.project.name === 'chromium') {
+      await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+      await page.evaluate(() => navigator.clipboard.writeText('before copy'));
+      await page.getByRole('button', { name: 'Copy text', exact: true }).click();
+      await expect(page.getByText(/Selected text copied/)).toBeVisible();
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(source.slice(from, to));
+    }
+  }
   await edit.click();
   await expect(writer).toBeFocused();
   await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe(source.slice(from, to));
@@ -3893,7 +3910,8 @@ test('edits consecutive paragraphs across automatic page turns but keeps manual 
     format: 'fountain-book', version: 1, id: 'trip', title: 'Field notes', author: 'Team',
     language: 'en', description: '', printSize: 'a5',
     sections: [{ id: 'walk', kind: 'chapter', title: 'Walk', omitTitle: true, body: { type: 'doc', content: [
-      paragraph(first), paragraph('Overnight stop.'), paragraph(last), { type: 'page_break' }, paragraph('After the break.'),
+      paragraph(first), { type: 'paragraph', content: [{ type: 'text', text: 'Overnight stop.', marks: [{ type: 'strong' }] }] },
+      paragraph(last), { type: 'page_break' }, paragraph('After the break.'),
     ] } }],
   };
   await page.getByLabel('Open book project file').setInputFiles({
@@ -3911,6 +3929,22 @@ test('edits consecutive paragraphs across automatic page turns but keeps manual 
     const end = root.querySelector('[data-fountain-page] [data-edit-block="4.0"] span')!.firstChild!;
     root.ownerDocument.getSelection()!.setBaseAndExtent(start, 8, end, 5);
   });
+  const copy = () => page.evaluate(() => {
+    const root = document.querySelector<HTMLIFrameElement>('iframe[title="Manuscript page layout"]')!.contentDocument!;
+    const data = new DataTransfer();
+    const event = new ClipboardEvent('copy', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: data });
+    root.dispatchEvent(event);
+    const html = new DOMParser().parseFromString(data.getData('text/html'), 'text/html');
+    return { handled: event.defaultPrevented, text: data.getData('text/plain'),
+      paragraphs: Array.from(html.querySelectorAll('p'), p => p.textContent), bold: html.querySelector('strong')?.textContent };
+  });
+  // Windows WebKit does not dispatch synthetic copy events inside this sandbox.
+  const events = info.project.name !== 'webkit' || process.platform !== 'win32';
+  const copyButton = page.getByRole('button', { name: 'Copy text', exact: true });
+  if (events) expect(await copy()).toMatchObject({ handled: true, text: '', paragraphs: [] });
+  await copyButton.click();
+  await expect(page.getByText(/Copy stopped/)).toBeVisible();
   await edit.click();
   await expect(page.getByText(/Avoid manual breaks/)).toBeVisible();
   await output.evaluate(root => {
@@ -3918,6 +3952,14 @@ test('edits consecutive paragraphs across automatic page turns but keeps manual 
     const end = Array.from(root.querySelectorAll('[data-fountain-page] [data-edit-block="2.0"] span')).at(-1)!.firstChild!;
     root.ownerDocument.getSelection()!.setBaseAndExtent(end, end.textContent!.length - 4, start, 8);
   });
+  const paragraphs = [first.slice(8), 'Overnight stop.', last.slice(0, -4)];
+  if (events) expect(await copy()).toEqual({ handled: true, text: paragraphs.join('\n'), paragraphs, bold: 'Overnight stop.' });
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: {
+    writeText: async (text: string) => { document.body.dataset.copied = text; },
+  } }));
+  await copyButton.click();
+  await expect(page.locator('body')).toHaveAttribute('data-copied', paragraphs.join('\n'));
+  await expect(page.getByText(/Selected text copied/)).toBeVisible();
   await edit.click();
   const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
   await expect(writer).toBeFocused();
