@@ -3,37 +3,61 @@ import { epubPreviewContents } from './epub-preview-contents';
 import { epubPreviewDocument, epubPreviewLinkMessage, type EPUBPreviewLocation } from './epub-preview-document';
 import { prepareOriginalLayoutEPUB, unpackOriginalEPUB } from './original-layout-epub';
 import { downloadFile, filename, type Book } from './project';
+import { publication, reviewExportArtwork } from './publication';
 
-type Edition = 'edited' | 'imported';
+type Edition = 'edited' | 'imported' | 'rebuilt' | 'kindle';
+type Published = Awaited<ReturnType<typeof publication>>;
+async function prepareEdition(book: Book, edition: Edition, kindle: Book | undefined, signal: AbortSignal) {
+  if (edition === 'edited' || edition === 'imported') return prepareOriginalLayoutEPUB(book, edition === 'imported');
+  const manuscript = edition === 'kindle' ? kindle : book;
+  if (!manuscript) throw Error('The title page changed. Choose the rebuilt EPUB or select the Kindle artwork again.');
+  const result = await publication(manuscript, 'epub', book);
+  signal.throwIfAborted();
+  if (!('readingOrder' in result) || !result.readingOrder) throw Error('Missing EPUB reading order.');
+  await reviewExportArtwork(result, manuscript, book, true, signal);
+  signal.throwIfAborted();
+  return { bytes: new Uint8Array(await result.blob.arrayBuffer()), chapters: result.readingOrder,
+    packagePath: 'EPUB/package.opf', result };
+}
 type PreviewSource = Awaited<ReturnType<typeof prepareOriginalLayoutEPUB>> & {
+  result?: Published;
   archive: ReturnType<typeof unpackOriginalEPUB>;
   contents: ReturnType<typeof epubPreviewContents>;
 };
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 
-export function OriginalEPUBPreview({ book }: { book: Book }) {
-  const [edition, setEdition] = useState<Edition>('edited');
+export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy }: {
+  busy: boolean; clearReview: (trigger: HTMLButtonElement) => void;
+  book: Book; kindle?: Book; download: (result: Published, name: string, trigger: HTMLButtonElement) => void;
+}) {
+  const [edition, setEdition] = useState<Edition>(book.originalEPUB ? 'edited' : 'rebuilt');
+  const selectedKindle = edition === 'kindle' ? kindle : undefined;
   const [location, setLocation] = useState<{ index: number; hash?: string; entry?: number }>({ index: 0 });
-  const [prepared, setPrepared] = useState<{ book: Book; edition: Edition; source?: PreviewSource; error?: string }>();
+  const [prepared, setPrepared] = useState<{ book: Book; edition: Edition; selectedKindle?: Book; source?: PreviewSource; error?: string }>();
   const [page, setPage] = useState<{ source: PreviewSource; chapter: string; url?: string; links?: EPUBPreviewLocation[]; error?: string }>();
   const frame = useRef<HTMLIFrameElement>(null);
-  const current = prepared?.book === book && prepared.edition === edition ? prepared : undefined;
+  const downloadButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const trigger = downloadButton.current;
+    return () => { if (trigger) clearReview(trigger); };
+  }, [edition, clearReview]);
+  const current = prepared?.book === book && prepared.edition === edition && prepared.selectedKindle === selectedKindle ? prepared : undefined;
   const source = current?.source;
   const chapter = source?.chapters[location.index] ?? source?.chapters[0];
   const reading = page?.source === source && page?.chapter === chapter ? page : undefined;
   useEffect(() => {
-    let active = true;
-    void prepareOriginalLayoutEPUB(book, edition === 'imported').then(result => {
-      if (!active) return;
+    const scan = new AbortController();
+    const timer = setTimeout(() => void prepareEdition(book, edition, selectedKindle, scan.signal).then(result => {
+      if (scan.signal.aborted) return;
       const archive = unpackOriginalEPUB(result.bytes);
       if (!result.chapters.length) throw Error('The EPUB has no reading files to preview.');
       const contents = epubPreviewContents(archive, result.packagePath, result.chapters);
-      setPrepared({ book, edition, source: { ...result, archive, contents } });
+      setPrepared({ book, edition, selectedKindle, source: { ...result, archive, contents } });
     }).catch(error => {
-      if (active) setPrepared({ book, edition, error: message(error) });
-    });
-    return () => { active = false; };
-  }, [book, edition]);
+      if (!scan.signal.aborted) setPrepared({ book, edition, selectedKindle, error: message(error) });
+    }), edition === 'rebuilt' || edition === 'kindle' ? 200 : 0);
+    return () => { clearTimeout(timer); scan.abort(); };
+  }, [book, edition, selectedKindle]);
   useEffect(() => {
     if (!source || !chapter) return;
     try {
@@ -62,9 +86,16 @@ export function OriginalEPUBPreview({ book }: { book: Book }) {
   }, [reading]);
   return <>
     <div className="print-layout-controls epub-preview-controls">
-      <label>Edition <select value={edition} onChange={event => setEdition(event.currentTarget.value === 'imported' ? 'imported' : 'edited')}>
-        <option value="edited">Edited EPUB</option>
-        <option value="imported">Imported EPUB</option>
+      <label>Edition <select value={edition} onChange={event => {
+        const next = event.currentTarget.value as Edition;
+        if (next === 'rebuilt' || next === 'kindle' || edition === 'rebuilt' || edition === 'kindle')
+          setLocation({ index: 0 });
+        setEdition(next);
+      }}>
+        {book.originalEPUB && <option value="edited">Edited EPUB</option>}
+        {book.originalEPUB && <option value="imported">Imported EPUB</option>}
+        <option value="rebuilt">Rebuilt EPUB</option>
+        {(kindle || edition === 'kindle') && <option value="kindle">Kindle EPUB · one cover</option>}
       </select></label>
       {!!source?.contents.length && <label>Contents <select value={location.entry ?? ''} onChange={event => {
         const value = event.currentTarget.value;
@@ -87,16 +118,20 @@ export function OriginalEPUBPreview({ book }: { book: Book }) {
           {position + 1}. {path.split('/').at(-1)}
         </option>)}
       </select></label>}
-      <button disabled={!source} onClick={() => {
-        if (source) downloadFile(new Blob([source.bytes], { type: 'application/epub+zip' }),
+      <button ref={downloadButton} disabled={!source || busy} onClick={event => {
+        if (source?.result) download(source.result, filename(book) + (edition === 'kindle' ? ' - Kindle.epub' : '.epub'), event.currentTarget);
+        else if (source) downloadFile(new Blob([source.bytes], { type: 'application/epub+zip' }),
           edition === 'imported' ? book.originalEPUB!.name : filename(book) + ' - original layout.epub');
       }}>Download this EPUB</button>
     </div>
-    <p className="preview-note">Scrolling preview with packaged styles and assets. Open Page layout for printed sheets.</p>
+    <p className="preview-note">{edition === 'kindle'
+      ? 'The cover is packaged separately from the title page. Check device layout in Kindle Previewer.'
+      : 'Scrolling preview with packaged styles and assets. Open Page layout for printed sheets.'}
+      {!!source?.result?.warnings.length && ' Review export warnings before downloading.'}</p>
     {current?.error || reading?.error
       ? <p className="preview-note" role="alert">{current?.error || reading?.error}</p>
       : reading?.url
-        ? <iframe key={reading.url} ref={frame} className="preview" title="Original-layout EPUB preview"
+        ? <iframe key={reading.url} ref={frame} className="preview" title={source?.result ? 'Published EPUB preview' : 'Original-layout EPUB preview'}
           sandbox={reading.links?.length ? 'allow-scripts' : ''} src={reading.url + (location.hash ?? '')} />
         : <p className="preview-note" role="status">Preparing the EPUB preview…</p>}
   </>;

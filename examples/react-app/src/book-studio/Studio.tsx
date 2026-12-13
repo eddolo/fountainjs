@@ -617,6 +617,9 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   }, [manuscriptCheck]);
   const manuscriptCheckId = useId();
   const [prepared, setPrepared] = useState<{ trigger: HTMLButtonElement; announce: boolean; blob: Blob; name: string; warnings: string[]; contentsWarning?: string; locations?: Map<string, Set<string>>; targets?: ReviewLocations } | null>(null);
+  const clearPreviewReview = useCallback((trigger: HTMLButtonElement) => {
+    setPrepared(previous => previous?.trigger === trigger ? null : previous);
+  }, []);
   const reviewTitle = useRef<HTMLHeadingElement>(null);
   const reviewId = useId();
   useLayoutEffect(() => {
@@ -940,8 +943,14 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     ? optionalKindleArtwork(titlePage.body) : undefined, [titlePage?.body, book.coverImage, artwork]);
   const [skippedArtwork, setSkippedArtwork] = useState<typeof optionalArtwork>();
   useEffect(() => { setSkippedArtwork(undefined); }, [optionalArtwork]);
-  const kindleBody = titlePage && artwork ? kindleTitleBody(titlePage.body, artwork)
-    : optionalArtwork && skippedArtwork === optionalArtwork ? optionalArtwork.withoutImage : undefined;
+  const kindleBody = useMemo(() => titlePage && artwork ? kindleTitleBody(titlePage.body, artwork)
+    : optionalArtwork && skippedArtwork === optionalArtwork ? optionalArtwork.withoutImage : undefined,
+    [titlePage, artwork, optionalArtwork, skippedArtwork]);
+  const kindleBook = useMemo(() => {
+    if (!titlePage || !kindleBody) return;
+    return { ...book, sections: book.sections.map(section =>
+      section === titlePage ? { ...section, body: kindleBody } : section) };
+  }, [book, titlePage, kindleBody]);
   const replaceSections = (changes: Replacement[], restore?: Map<string, EditorState>, coverImage?: string, kind: 'images' | 'title' | 'search' = 'search',
     metadataUpdate?: Pick<Book, 'title' | 'author'>) => {
     const latest = current.current;
@@ -1281,6 +1290,14 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     writer.current = new DraftWriter(session.db, 0);
     change({ ...original, id: crypto.randomUUID(), publicationId: original.publicationId ?? original.id });
   };
+  const offerDownload = (result: Pick<NonNullable<typeof prepared>, 'blob' | 'warnings' | 'contentsWarning' | 'locations' | 'targets'>,
+    name: string, trigger: HTMLButtonElement) => {
+    if (result.warnings.length) setPrepared({ ...result, name, trigger, announce: document.activeElement !== trigger });
+    else {
+      downloadFile(result.blob, name);
+      setNotice(name + ' is ready in your downloads.');
+    }
+  };
   const exportBook = async (kind: 'epub' | 'docx' | 'md' | 'original-layout' | 'kindle' | 'kindle-files', trigger: HTMLButtonElement) => {
     if (busy) return;
     const snapshot = current.current;
@@ -1293,10 +1310,9 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     try {
       let manuscript = snapshot;
       if (kind === 'kindle' || (kind === 'kindle-files' && kindleBody)) {
-        if (!kindleBody || !titlePage || !snapshot.sections.includes(titlePage) || snapshot.coverImage !== book.coverImage)
+        if (!kindleBook || snapshot !== book)
           throw Error('The cover or title page changed. Check the artwork and export again.');
-        manuscript = { ...snapshot, sections: snapshot.sections.map(section =>
-          section === titlePage ? { ...section, body: kindleBody } : section) };
+        manuscript = kindleBook;
       }
       const result = kind === 'original-layout'
         ? await import('./original-layout-epub').then(async ({ exportOriginalLayoutEPUB }) => ({
@@ -1321,11 +1337,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
         : kind === 'md' && result.blob.type === 'application/zip' ? ' - Markdown.zip'
         : kind === 'kindle-files' ? ' - Kindle files.zip'
         : kind === 'kindle' ? ' - Kindle.epub' : '.' + kind);
-      if (result.warnings.length) setPrepared({ ...result, name, trigger, announce: document.activeElement !== trigger });
-      else {
-        downloadFile(result.blob, name);
-        setNotice(name + ' is ready in your downloads.');
-      }
+      offerDownload(result, name, trigger);
     } catch (e) {
       if (current.current !== snapshot) {
         setNotice('The manuscript changed during export. Export the current draft again.');
@@ -1580,7 +1592,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               <button aria-pressed={mode === 'preview'} onClick={() => setMode('preview')}>
                 Book preview
               </button>
-              {book.originalEPUB && <button aria-pressed={mode === 'epub'} onClick={() => setMode('epub')}>EPUB preview</button>}
+              <button aria-pressed={mode === 'epub'} onClick={() => setMode('epub')}>EPUB preview</button>
             </div>
             {mode === 'write' && <div>
               {lastEdit.current && <button title="Return to the last text edit saved with this draft" onClick={() => {
@@ -1664,7 +1676,11 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             </Suspense>
           ) : mode === 'epub' ? (
             <Suspense fallback={<p className="preview-note" role="status">Opening EPUB preview…</p>}>
-              <OriginalEPUBPreview book={book} />
+              <OriginalEPUBPreview book={book} kindle={kindleBook} busy={busy} clearReview={clearPreviewReview} download={(result, name, trigger) => {
+                if (busy || current.current !== book) return;
+                setPrepared(null);
+                offerDownload(result, name, trigger);
+              }} />
             </Suspense>
           ) : (
             <iframe

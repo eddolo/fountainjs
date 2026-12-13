@@ -978,6 +978,60 @@ test('warns about a damaged shared cover only where each EPUB export includes it
     await expect(review.getByRole('button', { name: 'Find image · Illustrated cover' })).toHaveCount(name.includes('Kindle') ? 0 : 1);
     await review.getByRole('button', { name: 'Cancel export' }).click();
   }
+  await page.getByRole('button', { name: 'EPUB preview', exact: true }).click();
+  const edition = page.getByRole('combobox', { name: 'Edition', exact: true });
+  await edition.selectOption('kindle');
+  await page.getByRole('button', { name: 'Download this EPUB' }).click();
+  await expect(review.getByText(/verify the embedded cover/)).toBeVisible();
+  await expect(review).toContainText(' - Kindle.epub');
+  await edition.selectOption('rebuilt');
+  await expect(review).toHaveCount(0);
+  await page.getByRole('button', { name: 'Download this EPUB' }).click();
+  await expect(review.getByRole('button', { name: 'Find image · Illustrated cover' })).toBeVisible();
+  await page.getByRole('button', { name: 'Write', exact: true }).click();
+  await expect(review).toHaveCount(0);
+});
+
+test('previews and downloads the rebuilt and one-cover EPUB editions independently', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'illustrated.epub', illustratedReport());
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await expect(button('Export Kindle EPUB with one cover')).toBeVisible();
+  await button('EPUB preview').click();
+  const edition = page.getByRole('combobox', { name: 'Edition', exact: true });
+  await edition.selectOption('rebuilt');
+  const frame = page.frameLocator('iframe[title="Published EPUB preview"]');
+  await expect(frame.getByRole('img', { name: 'Illustrated cover' })).toBeVisible();
+  await edition.selectOption('kindle');
+  await expect(frame.getByText('Creek discharge', { exact: true })).toBeVisible();
+  await expect(frame.locator('img')).toHaveCount(0);
+  await page.locator('.epub-preview-controls').screenshot({ path: info.outputPath('edition.png') });
+  const download = page.waitForEvent('download');
+  await button('Download this EPUB').click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/ - Kindle\.epub$/);
+  const files = unzipSync(await readFile(await file.path()));
+  expect(strFromU8(files['EPUB/chapter-1.xhtml'])).not.toContain('<img');
+  expect(strFromU8(files['EPUB/package.opf'])).toContain('cover-image');
+  await edition.selectOption('rebuilt');
+  await expect(frame.getByRole('img', { name: 'Illustrated cover' })).toBeVisible();
+});
+
+test('previews a new manuscript through its exported contents and refreshes edited metadata', async ({ page }) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Book title', { exact: true }).fill('Estuary');
+  await page.getByLabel('Section title', { exact: true }).fill('Tides');
+  await page.getByRole('textbox', { name: 'Manuscript text', exact: true }).fill('A quiet morning.');
+  await page.getByRole('button', { name: 'EPUB preview', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Enter an author' })).toBeVisible();
+  await page.getByLabel('Author', { exact: true }).fill('Field team');
+  const frame = page.frameLocator('iframe[title="Published EPUB preview"]');
+  await expect(frame.getByText('Field team')).toBeVisible();
+  await page.getByLabel('Author', { exact: true }).fill('New team');
+  await expect(frame.getByText('New team')).toBeVisible();
+  await page.getByRole('combobox', { name: 'Contents', exact: true }).selectOption({ label: 'Tides' });
+  await expect(frame.getByText('A quiet morning.')).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Reading file', exact: true })).toHaveValue('2');
 });
 
 test('exports one Kindle cover without editing the illustrated title page', async ({ page }, info) => {
