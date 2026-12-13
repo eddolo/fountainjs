@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { Schema, StarterKit } from 'fountainjs-editor';
 import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
@@ -9819,7 +9819,17 @@ test('publishes distinct subheading links in generated chapter contents and rest
   const files = unzipSync(bytes);
   const links = [...strFromU8(files['EPUB/nav.xhtml']).matchAll(/href="chapter-2.xhtml#([^"]+)"/gu)];
   expect(new Set(links.map(match => match[1])).size).toBe(3);
-  for (const [, id] of links) expect(strFromU8(files['EPUB/chapter-2.xhtml'])).toContain('id="' + id + '"');
+  // Two links have the same visible title. Distinct IDs alone cannot
+  // detect those destinations getting swapped during publication.
+  const passages = await page.evaluate(({ source, ids }) => {
+    const chapter = new DOMParser().parseFromString(source, 'application/xhtml+xml');
+    return ids.map(id => {
+      const heading = chapter.getElementById(id)?.closest('h2,h3');
+      return [heading?.textContent, heading?.nextElementSibling?.textContent];
+    });
+  }, { source: strFromU8(files['EPUB/chapter-2.xhtml']), ids: links.map(match => match[1]) });
+  expect(passages).toEqual([['Readings', 'First pass.'], ['Water & air', 'Second pass.'], ['Readings', 'Last pass.']]);
+  await writeFile(info.outputPath('expedition.epub'), bytes);
   await chooseEPUB(page, 'Expedition.epub', bytes);
   await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Expedition report', exact: true })).toHaveCount(2);
   await settings.locator('summary').click();
