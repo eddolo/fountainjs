@@ -1048,3 +1048,22 @@ The current adapter still spends most of this interval applying the Yjs
 update. With the experimental representation, most of the remaining gap
 is in creating and mounting the editor. This comparison covers one local
 workload and gives no assurance of production compatibility for the experiment.
+
+### Mounting plain paragraphs without temporary style maps
+
+The shared view now writes model paths directly as data attributes. Plain
+blocks with no owned margins skip the style maps and still remove stale
+projection markers. Reused elements with owned margins retain the restoration
+path. No collaboration records or saved document fields changed.
+
+In two alternating Chromium comparisons against `5c0e91f4`, rendering
+the same 5,000-paragraph model produced identical HTML. The median time
+inside `renderDocument` fell from 23.05 to 13.55 ms and from 24.20 to
+13.90 ms (20 measured renders per build after four warmups).
+
+The [three-way run after the view change](yjs-opening-dom.json) used the
+command above with Chromium 151.0.7922.34. Median mount time for the public
+adapter was 21.95 ms, down from 35.40 and 34.50 ms in the earlier runs.
+Total opening measured 233.70 ms retained, 71.55 ms experimental and 60.35 ms
+Tiptap. Only the rendering work changed. Variation in Yjs decoding and
+model creation also affects these totals.

@@ -223,7 +223,9 @@ evidence](../artifacts/remote-typing-comparison-20261118/replay/README.md#openin
 A [three-way Chromium comparison](YJS_RETAINED_COMPACTION_DIAGNOSTIC.md#three-way-room-opening-on-fountainjs-2bf58b6e)
 on build `2bf58b6e` measured 258.5 ms for FountainJS and 61.9 ms for Tiptap
 2.27.3 through mounting 5,000 plain paragraphs. A private experimental room
-format measured 88.15 ms. The public adapter still has a large opening gap.
+format measured 88.15 ms. A [subsequent view optimization](YJS_RETAINED_COMPACTION_DIAGNOSTIC.md#mounting-plain-paragraphs-without-temporary-style-maps)
+reduced public adapter mount time from 35.40 to 21.95 ms. Total opening still
+took 233.70 ms against Tiptap’s 60.35 ms in that run.
 
 Checkpoint admission now reuses the isolated verified replay for eligible
 fresh clients and reconnects. The 5,000-paragraph checkpoint benchmark

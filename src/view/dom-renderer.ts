@@ -201,7 +201,7 @@ function caretPlaceholder(): HTMLBRElement {
 
 function renderText(node: Node, path: readonly number[], position: number, context: DOMRenderContext, sharedLink?: Mark, ownsWidgets = true): HTMLElement {
   const wrapper = document.createElement('span');
-  wrapper.dataset.fountainTextPath = path.join('.');
+  wrapper.setAttribute('data-fountain-text-path', path.join('.'));
 
   const value = node.text ?? '';
   // Without content decorations a nonempty run has just one segment.
@@ -303,8 +303,8 @@ export function renderNode(node: Node, path: readonly number[] = [], context: DO
     const images = dom.tagName === 'IMG' ? [dom as HTMLImageElement] : [...dom.querySelectorAll('img')];
     images.forEach(reserveInlineImageGeometry);
   }
-  dom.dataset.fountainNode = node.type.name;
-  dom.dataset.fountainPath = path.join('.');
+  dom.setAttribute('data-fountain-node', node.type.name);
+  dom.setAttribute('data-fountain-path', path.join('.'));
   applySharedDirectionProjection(dom, node, context.document ?? node);
   if (context.document) applyParagraphSpacingProjection(dom, node, context.document, path);
   if (node.type.spec.atom) dom.contentEditable = 'false';
@@ -316,9 +316,9 @@ export function renderNode(node: Node, path: readonly number[] = [], context: DO
     decoration.type === 'node' && decoration.from === position && decoration.to === position + node.nodeSize
   )).forEach((decoration) => applyDecorationAttributes(dom, decoration));
   const target = contentDOM ?? dom;
-  if (contentDOM) contentDOM.dataset.fountainContentDom = '';
+  if (contentDOM) contentDOM.setAttribute('data-fountain-content-dom', '');
   if (custom && contentDOM) target.replaceChildren();
-  delete dom.dataset.fountainEmptyTextBlock;
+  dom.removeAttribute('data-fountain-empty-text-block');
   if (contentDOM && (node.type.isBlock || node.type.isInline && node.type.spec.code) && !node.type.spec.atom && !node.childCount
     && node.type.spec.content && matchesContentExpression([node.type.schema.text('')], node.type.spec.content)) {
     // Childless text blocks and inline code sources are valid model nodes. Give them a visible hit

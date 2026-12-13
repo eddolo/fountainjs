@@ -2,6 +2,37 @@
 import { expect, it } from 'vitest';
 import { CoreSchemaSpec, EditorView, createEditor, type Node as ModelNode, type ParagraphLayout } from '../src';
 
+it('clears stale projection markers on a plain host without touching its own margins', () => {
+  class PlainView {
+    readonly dom = document.createElement('p');
+    readonly contentDOM = this.dom;
+    constructor() {
+      this.dom.style.marginBlockStart = '7pt';
+      this.dom.dataset.fountainParagraphSpacing = '';
+      this.dom.dataset.fountainParagraphMarkerFont = '';
+      this.dom.dataset.fountainEmptyTextBlock = 'true';
+    }
+  }
+  const schema = { ...CoreSchemaSpec, nodes: { ...CoreSchemaSpec.nodes,
+    paragraph: { ...CoreSchemaSpec.nodes.paragraph, nodeView: PlainView } } };
+  const editor = createEditor({ schema, content: { type: 'doc', content: [
+    { type: 'paragraph', content: [{ type: 'text', text: 'Plain' }] },
+  ] } });
+  const mount = document.body.appendChild(document.createElement('div'));
+  const view = new EditorView(mount, editor);
+  try {
+    const p = view.dom.querySelector('p')!;
+    expect(p.style.marginBlockStart).toBe('7pt');
+    expect(p.dataset.fountainParagraphSpacing).toBeUndefined();
+    expect(p.dataset.fountainParagraphMarkerFont).toBeUndefined();
+    expect(p.dataset.fountainEmptyTextBlock).toBeUndefined();
+    expect(p.dataset.fountainContentDom).toBe('');
+    expect(p.dataset.fountainNode).toBe('paragraph');
+    expect(p.dataset.fountainPath).toBe('0');
+    expect(p.querySelector('span')!.dataset.fountainTextPath).toBe('0.0');
+  } finally { view.destroy(); editor.destroy(); mount.remove(); }
+});
+
 it('does not restore stale projected margins after a reused custom view writes its new plain layout', () => {
   class ParagraphView {
     readonly dom = document.createElement('p');

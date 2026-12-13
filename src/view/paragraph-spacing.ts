@@ -28,6 +28,13 @@ export function clearParagraphSpacingProjection(element: HTMLElement): void {
  */
 export function applyParagraphSpacingProjection(element: HTMLElement, node: Node, document: Node, path: readonly number[]): void {
   const attrs = paragraphSpacingDOMAttributes(node, { document, path });
+  // Plain blocks have no projected margins. Clear stale host markers without
+  // allocating style maps or a DOMStringMap for every mounted paragraph.
+  if (typeof attrs.style !== 'string' && !owned.has(element)) {
+    element.removeAttribute('data-fountain-paragraph-marker-font');
+    element.removeAttribute('data-fountain-paragraph-spacing');
+    return;
+  }
   const styles = typeof attrs.style === 'string' ? new Map(attrs.style.split(';').map(item => {
     const colon = item.indexOf(':'); return [item.slice(0, colon), item.slice(colon + 1)];
   })) : new Map<string, string>();
