@@ -169,13 +169,18 @@ export class RetainedNodeStore {
     return next;
   }
 
-  private storedPlacement(nodeId: string): Placement | undefined {
+  private storedPlacement(nodeId: string, parent?: string, token?: string): Placement | undefined {
     const value = this.placements.get(nodeId);
     if (value === undefined) return undefined;
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid retained placement.');
     const candidate = value as Record<string, unknown>;
-    if (Object.keys(candidate).length !== 2 || !id(candidate.parent) || !id(candidate.token)) throw new Error('Invalid retained placement.');
-    return { parent: candidate.parent, token: candidate.token };
+    const { parent: owner, token: placement } = candidate;
+    // An exact match inherits the validated parent and reference token from
+    // this traversal. Stale placements and standalone reads still check both.
+    if (Object.keys(candidate).length !== 2) throw new Error('Invalid retained placement.');
+    if (parent !== undefined && token !== undefined && owner === parent && placement === token) return { parent, token };
+    if (!id(owner) || !id(placement)) throw new Error('Invalid retained placement.');
+    return { parent: owner, token: placement };
   }
 
   private recoverPlacements(missing: ReadonlySet<string>): ReadonlyMap<string, Placement> {
@@ -521,7 +526,6 @@ export class RetainedNodeStore {
     const issues: RetainedNodeIssue[] = [], parents = new Map<string, string>(), lifted = new Set<string>();
     const fields: ProjectionFields = { names: new Map() };
     let recovered: ReadonlyMap<string, Placement> | undefined;
-    const placementFor = (nodeId: string) => recovered?.get(nodeId) ?? this.storedPlacement(nodeId);
     const visited = new Set<string>();
     const needsRecovery = Symbol();
     const visit = (nodeId: string, depth = 0): RetainedNodeProjection => {
@@ -545,7 +549,7 @@ export class RetainedNodeStore {
       const values = array.length > 1 ? array.toArray() : undefined;
       for (let i = 0; i < array.length; i++) {
         const reference = this.readReference(values ? values[i] : array.get(0));
-        const child = reference.id, placement = placementFor(child);
+        const child = reference.id, placement = recovered?.get(child) ?? this.storedPlacement(child, nodeId, reference.token);
         const parent = recovered ? parents.get(child) : placement?.parent;
         if (parent !== undefined && parent !== nodeId && this.nodes.has(child)) displacedChild = true;
         // Only recovery can encounter deletions or skip a claimed child whose record
@@ -619,7 +623,7 @@ export class RetainedNodeStore {
         if (!(record instanceof Y.Map)) break;
         if (record.get('deleted') === true) { result = true; break; }
         path.push(current); seen.add(current);
-        const placement = placementFor(current);
+        const placement = recovered?.get(current) ?? this.storedPlacement(current);
         if (!placement || placement.parent !== ROOT && !this.nodes.has(placement.parent)) break;
         let entries = references.get(placement.parent);
         if (!entries) {

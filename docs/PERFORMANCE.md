@@ -1,5 +1,21 @@
 # Performance and memory contract
 
+## Reading retained placements
+
+For a matching placement, the tree traversal reuses the parent ID and token
+it has already validated. Stale placements still undergo both identity checks.
+A separate change skips per-child split lookups when the physical split map
+is empty. The reader checks the map again on every traversal, including reads
+inside a transaction.
+
+In Chromium 151.0.7922.34, the median time for RetainedNodeStore.project()
+fell from 5.95 to 4.95 ms against baseline `96511663`. Both implementations
+read the same loaded 5,000-paragraph Y.Doc (seed SHA-256 prefix `abd29685`).
+The probe compared the full projected trees, then alternated order across
+four warm-up pairs and 30 measured pairs. This timing covers only the
+placement change. It excludes split lookups, Yjs update application, editor
+setup and rendering. The end-to-end cold-open gap remains open.
+
 ## Building retained path indexes
 
 The initial traversal now builds each lookup key from its parent key and

@@ -524,6 +524,7 @@ export class RetainedDocumentStore {
     if (retainedMapExceeds(this.splits, MAX_SPLIT_PLACEMENTS)) throw new RangeError('Too many retained split placements.');
     const projection = this.nodes.project();
     if (projection.issues.some(issue => issue.kind === 'unattached')) throw new Error('Retained document has unattached records.');
+    const hasSplits = this.splits._map.size !== 0;
     const fields = new Set<string>(), placements = new Map<string, SplitPlacement>();
     const collect = (node: RetainedNodeProjection): RetainedNodeProjection | undefined => {
       if (node.type === 'text') {
@@ -532,7 +533,7 @@ export class RetainedDocumentStore {
       }
       let children: RetainedNodeProjection[] | undefined;
       for (let index = 0; index < node.content.length; index++) {
-        const child = node.content[index], placement = this.splitPlacement(child.id);
+        const child = node.content[index], placement = hasSplits ? this.splitPlacement(child.id) : undefined;
         if (placement) fields.add(placement.partition);
         const visible = collect(child);
         if (visible !== child) children ??= node.content.slice(0, index);

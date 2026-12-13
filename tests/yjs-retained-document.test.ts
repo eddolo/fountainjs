@@ -28,6 +28,23 @@ function fixture(content: NodeJSON = source, clientID = 101, extensions: Paramet
   return { doc, editor, store, transactions, apply: () => store.apply(transactions.at(-1)!),
     destroy: () => { editor.destroy(); store.destroy(); doc.destroy(); } };
 }
+it('skips an empty split pool and detects the first write during the same transaction', () => {
+  const pair = fixture();
+  try {
+    const splits = pair.doc.getMap('candidate:splits');
+    const get = vi.spyOn(splits, 'get');
+    pair.doc.transact(() => {
+      const before = pair.store.read().toJSON();
+      expect(get).not.toHaveBeenCalled();
+      const paragraph = pair.doc.getArray<{ id: string }>('candidate-nodes:root-children').get(0).id;
+      splits.set(paragraph, {});
+      expect(() => pair.store.read()).toThrow('Invalid retained split placement');
+      splits.delete(paragraph);
+      expect(pair.store.read().toJSON()).toEqual(before);
+    });
+  } finally { pair.destroy(); }
+});
+
 function peers(content = source, reverseIDs = false) {
   const left = fixture(content, reverseIDs ? 202 : 101), doc = new Y.Doc();
   doc.clientID = reverseIDs ? 101 : 202;
