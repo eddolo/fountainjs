@@ -828,6 +828,31 @@ it.each([
   expect(strFromU8(output[firstChapter])).toBe(strFromU8(unzipSync(source)[firstChapter]).replace(marker, ''));
 });
 
+it.each(['', '<p class="gap"><span></span></p>'])('removes a nested page marker without losing the quote, closing tag or authored spacing (%s)', async gap => {
+  const marker = '<hr style="page-break-before:always;display:none;"/>';
+  const passage = '<p class="quote"><span>Last quote.<br/>Last line.</span>\n  ' + marker + '\n</p>' + gap + '<p>Introduction.</p>';
+  const source = makeEPUB({ extraMarkup: passage });
+  const book = await project(source);
+  const body = book.sections[0].body;
+  expect(body.content!.filter(node => node.type === 'page_break')).toHaveLength(1);
+  body.content = body.content!.filter(node => node.type !== 'page_break');
+  const output = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(output[firstChapter])).toBe(strFromU8(unzipSync(source)[firstChapter]).replace(marker + '\n</p>', '\n</p><p></p>'));
+});
+
+it.each(['protected', 'repeated'])('refuses an unsafe nested page marker (%s)', async kind => {
+  const anchor = kind === 'protected' ? ' id="page-4"' : '';
+  const passage = '<p>Last quote.<hr' + anchor + ' style="page-break-before:always;display:none;"/></p><p>Introduction.</p>';
+  const source = makeEPUB({ extraMarkup: kind === 'repeated' ? passage + passage : passage });
+  const book = await project(source);
+  const blocks = book.sections[0].body.content!;
+  const at = blocks.findIndex(node => node.type === 'page_break');
+  expect(at).toBeGreaterThan(0);
+  book.sections[0].body.content = blocks.filter((_, index) => index !== at);
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('page break could not be removed safely');
+  expect(book.originalEPUB!.base64).toBe(Buffer.from(source).toString('base64'));
+});
+
 it.each([
   '<hr data-fountain-page-break="true" data-publisher="keep"/>',
   '<hr data-fountain-page-break="true" id="page-4"/>',

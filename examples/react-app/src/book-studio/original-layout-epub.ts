@@ -970,22 +970,39 @@ function removableParagraph(node: HTML.Element): boolean {
 }
 
 function locateParagraphRemovals(
-  siblings: HTML.ChildNode[], keys: (string | undefined)[], path: string,
+  siblings: HTML.ChildNode[], keys: (string | undefined)[], path: string, source: string,
   removals: readonly ParagraphRemoval[], found: (Patch[] | null)[][],
 ) {
   for (const [index, { previous, next, keys: target }] of removals.entries()) {
     if (found[index].length > 1) continue;
     if (target[0] === breakKey) {
       siblings.forEach((node, position) => {
-        if (!('tagName' in node) || node.tagName !== 'hr'
-          || previous && keys[position - 1] !== previous || next && keys[position + 1] !== next) return;
+        if (!('tagName' in node) || node.tagName !== 'hr') return;
+        // A final <hr/> inside an XHTML paragraph implicitly closes the
+        // paragraph in HTML. Its actual </p> then creates a sourceless p.
+        // Use the quote as context only. Never patch its inferred end tag.
+        const left = siblings[position - 1], right = siblings[position + 1];
+        const nested = left && 'tagName' in left && left.tagName === 'p' && !left.sourceCodeLocation?.endTag
+          && right && 'tagName' in right && right.tagName === 'p' && !right.sourceCodeLocation && !right.childNodes.length;
+        if (previous && (nested ? sourceParagraphKey(left, false) : keys[position - 1]) !== previous
+          || next && keys[position + (nested ? 2 : 1)] !== next) return;
         // Never remove anchors, extension data or unrelated rules. CSS-only
         // breaks on a heading have no standalone marker and require a rebuild.
         const safe = node.attrs.every(attr => /^(?:class|style|aria-hidden|data-fountain-page-break)$/u.test(attr.name))
           && node.attrs.some(attr => attr.name === 'data-fountain-page-break' && attr.value === 'true'
             || attr.name === 'class' || attr.name === 'style');
         const tag = node.sourceCodeLocation?.startTag;
-        found[index].push(safe && tag ? [{ path, from: tag.startOffset, to: tag.endOffset, insert: '' }] : null);
+        // The imported manuscript includes that empty paragraph. Keep it
+        // explicit when deleting the break, including for saved projects.
+        if (!safe || !tag) { found[index].push(null); return; }
+        const patches = [{ path, from: tag.startOffset, to: tag.endOffset, insert: '' }];
+        if (nested) {
+          const close = /^[\t\n\r ]*<\/p\s*>/u.exec(source.slice(tag.endOffset));
+          if (!close) { found[index].push(null); return; }
+          const at = tag.endOffset + close[0].length;
+          patches.push({ path, from: at, to: at, insert: '<p></p>' });
+        }
+        found[index].push(patches);
       });
       continue;
     }
@@ -1897,7 +1914,7 @@ function findPatches(
         if (additions.length) locateAdditions(siblings, keys, path, source, additions, added);
         if (blankRemovals.length) locateBlankRemovals(siblings, keys, path, blankRemovals, blanks);
       }
-      if (removals.length) locateParagraphRemovals(siblings, keys, path, removals, removed);
+      if (removals.length) locateParagraphRemovals(siblings, keys, path, source, removals, removed);
       boundaries.forEach((change, index) => {
         const target = 'split' in change ? [change.split] : change.join;
         keys.forEach((key, position) => {
