@@ -3,13 +3,26 @@ import { useEffect, useRef, useState } from 'react';
 import type { NodeJSON } from 'fountainjs-editor';
 import { downloadFile, filename, isBookCover, maxCoverBytes } from './project';
 
+export function storeCoverIssue(width: number, height: number) {
+  const longest = Math.max(width, height);
+  if (longest < 500) return 'The longest side must be at least 500 px.';
+  if (longest > 10000) return 'Neither side can exceed 10,000 px.';
+  if (longest > 500 * Math.min(width, height)) return 'The aspect ratio cannot exceed 500 to 1.';
+}
+
+export function coverFile(image: string) {
+  const data = atob(image.slice(image.indexOf(',') + 1));
+  return { bytes: Uint8Array.from(data, character => character.charCodeAt(0)),
+    extension: image.startsWith('data:image/png;') ? 'png' : 'jpg' };
+}
+
 function CoverArtwork({ image, title, remove }: { image: string; title: string; remove: () => void }) {
   const [size, setSize] = useState<{ width: number; height: number } | null>();
   const dimensions = size ? size.width + ' × ' + size.height + ' px' : size === null ? 'Preview unavailable' : '';
+  const issue = size && storeCoverIssue(size.width, size.height);
   const png = image.startsWith('data:image/png;');
   function download() {
-    const data = atob(image.slice(image.indexOf(',') + 1));
-    const bytes = Uint8Array.from(data, character => character.charCodeAt(0));
+    const { bytes } = coverFile(image);
     downloadFile(new Blob([bytes], { type: png ? 'image/png' : 'image/jpeg' }),
       filename({ title }) + ' - cover.' + (png ? 'png' : 'jpg'));
   }
@@ -18,7 +31,11 @@ function CoverArtwork({ image, title, remove }: { image: string; title: string; 
       setSize({ width: currentTarget.naturalWidth, height: currentTarget.naturalHeight })}
       onError={() => setSize(null)} />
     <small>{png ? 'PNG' : 'JPEG'}{dimensions && ' · ' + dimensions}</small>
-    {size && (size.width < 1600 || size.height < 2560) && (
+    {issue ? <p className="cover-resolution" role="status">
+      <strong>Outside KDP store cover limits</strong>
+      {issue} Choose different artwork for the separate store upload.
+      {' '}<a href="https://kdp.amazon.com/en_US/help/topic/G6GTK3T3NUHKLEFX" target="_blank" rel="noreferrer">Cover guidelines</a>
+    </p> : size && (size.width < 1600 || size.height < 2560) && (
       <p className="cover-resolution" role="status">
         <strong>Check cover resolution</strong>
         Small covers can look blurry on Kindle. If available, use a higher-resolution original.

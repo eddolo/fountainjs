@@ -1271,7 +1271,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     writer.current = new DraftWriter(session.db, 0);
     change({ ...original, id: crypto.randomUUID(), publicationId: original.publicationId ?? original.id });
   };
-  const exportBook = async (kind: 'epub' | 'docx' | 'md' | 'original-layout' | 'kindle', trigger: HTMLButtonElement) => {
+  const exportBook = async (kind: 'epub' | 'docx' | 'md' | 'original-layout' | 'kindle' | 'kindle-files', trigger: HTMLButtonElement) => {
     if (busy) return;
     const snapshot = current.current;
     const scan = new AbortController();
@@ -1282,7 +1282,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     setPrepared(null);
     try {
       let manuscript = snapshot;
-      if (kind === 'kindle') {
+      if (kind === 'kindle' || (kind === 'kindle-files' && kindleBody)) {
         if (!kindleBody || !titlePage || !snapshot.sections.includes(titlePage) || snapshot.coverImage !== book.coverImage)
           throw Error('The cover or title page changed. Check the artwork and export again.');
         manuscript = { ...snapshot, sections: snapshot.sections.map(section =>
@@ -1290,18 +1290,26 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       }
       const result = kind === 'original-layout'
         ? await import('./original-layout-epub').then(async ({ exportOriginalLayoutEPUB }) => ({
-          blob: new Blob([await exportOriginalLayoutEPUB(snapshot)], { type: 'application/epub+zip' }), warnings: [],
+          blob: new Blob([await exportOriginalLayoutEPUB(snapshot)], { type: 'application/epub+zip' }), warnings: [] as string[],
         }))
         : kind === 'md' ? await import('./markdown-publication').then(module => module.exportMarkdownBook(snapshot))
-        : await publication(manuscript, kind === 'kindle' ? 'epub' : kind, snapshot);
+        : await publication(manuscript, kind === 'kindle' || kind === 'kindle-files' ? 'epub' : kind, snapshot);
       if (!scan.signal.aborted) {
         const includeCover = kind !== 'md' && !(kind === 'docx' && manuscript.printScope === 'interior');
         await reviewExportArtwork(result, manuscript, snapshot, includeCover, scan.signal);
+      }
+      if (kind === 'kindle-files' && !scan.signal.aborted) {
+        if (!snapshot.coverImage) throw Error('Choose a book cover before downloading Kindle files.');
+        const { kindleFiles } = await import('./kindle-files');
+        const bundle = await kindleFiles(result.blob, snapshot.coverImage);
+        result.blob = bundle.blob;
+        if (bundle.warning) result.warnings.push(bundle.warning);
       }
       if (scan.signal.aborted || current.current !== snapshot)
         throw Error('The manuscript changed during export. Export the current draft again.');
       const name = filename(snapshot) + (kind === 'original-layout' ? ' - original layout.epub'
         : kind === 'md' && result.blob.type === 'application/zip' ? ' - Markdown.zip'
+        : kind === 'kindle-files' ? ' - Kindle files.zip'
         : kind === 'kindle' ? ' - Kindle.epub' : '.' + kind);
       if (result.warnings.length) setPrepared({ ...result, name, trigger, announce: document.activeElement !== trigger });
       else {
@@ -1954,6 +1962,12 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               <button aria-disabled={busy} onClick={event => void exportBook('kindle', event.currentTarget)}>
                 Export Kindle EPUB with one cover
               </button>
+            </>}
+            {book.coverImage && <>
+              <button aria-disabled={busy} onClick={event => void exportBook('kindle-files', event.currentTarget)}>
+                Download Kindle files (ZIP)
+              </button>
+              <small>Unzip first. Upload the EPUB and store cover separately to KDP.{kindleBody && ' This EPUB skips the repeated cover.'}</small>
             </>}
             {book.originalEPUB && <button aria-disabled={busy} onClick={event => void exportBook('original-layout', event.currentTarget)}>
               Export EPUB with original layout
