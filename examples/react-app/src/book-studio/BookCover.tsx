@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { downloadFile, filename, isBookCover, maxCoverBytes } from './project';
 
 function CoverArtwork({ image, title, remove }: { image: string; title: string; remove: () => void }) {
-  const [dimensions, setDimensions] = useState('');
+  const [size, setSize] = useState<{ width: number; height: number } | null>();
+  const dimensions = size ? size.width + ' × ' + size.height + ' px' : size === null ? 'Preview unavailable' : '';
   const png = image.startsWith('data:image/png;');
   function download() {
     const data = atob(image.slice(image.indexOf(',') + 1));
@@ -12,9 +13,16 @@ function CoverArtwork({ image, title, remove }: { image: string; title: string; 
   }
   return <>
     <img src={image} alt="Manuscript cover" onLoad={({ currentTarget }) =>
-      setDimensions(currentTarget.naturalWidth + ' × ' + currentTarget.naturalHeight + ' px')}
-      onError={() => setDimensions('Preview unavailable')} />
+      setSize({ width: currentTarget.naturalWidth, height: currentTarget.naturalHeight })}
+      onError={() => setSize(null)} />
     <small>{png ? 'PNG' : 'JPEG'}{dimensions && ' · ' + dimensions}</small>
+    {size && (size.width < 1600 || size.height < 2560) && (
+      <p className="cover-resolution" role="status">
+        <strong>Check cover resolution</strong>
+        Small covers can look blurry on Kindle. If available, use a higher-resolution original.
+        {' '}<a href="https://kdp.amazon.com/en_US/help/topic/G6GTK3T3NUHKLEFX" target="_blank" rel="noreferrer">Amazon recommends 1,600 × 2,560 px</a> for the separate store cover.
+      </p>
+    )}
     <div className="cover-actions">
       <button type="button" onClick={download}>Download cover</button>
       <button type="button" onClick={remove}>Remove cover</button>
@@ -60,7 +68,7 @@ export function BookCover({ image, title, change }: { image?: string; title: str
       e.target.value = '';
       if (file) void choose(file);
     }} />
-    {image && <CoverArtwork image={image} title={title} remove={() => {
+    {image && <CoverArtwork key={image} image={image} title={title} remove={() => {
       read.current++;
       setError('');
       change(undefined);

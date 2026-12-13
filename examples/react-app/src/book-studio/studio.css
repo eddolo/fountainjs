@@ -127,6 +127,9 @@ button:disabled,
 .column-divider:focus-visible { outline: 2px solid var(--pine); outline-offset: -2px; }
 .cover-note { font-size: 13px; color: var(--muted); }
 .cover-heading, .cover-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+.cover-resolution { margin: 10px 0; padding: 10px 12px; border-inline-start: 3px solid #ad7521; background: #fff6df; color: #594316; font-size: 13px; }
+.cover-resolution strong { display: block; margin-bottom: 3px; }
+.cover-resolution a { color: inherit; text-decoration: underline; }
 .cover-actions { margin-top: 8px; }
 .cover-actions button { flex: 1 0 auto; }
 .book-cover small { display: block; text-align: center; }

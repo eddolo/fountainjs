@@ -2150,6 +2150,8 @@ test('replaces a shared library cover in the original EPUB without changing manu
   });
   await expect(cover).toHaveAttribute('src', replacement);
   await expect(page.locator('.book-cover small')).toHaveText('JPEG · 480 × 720 px');
+  await expect(page.locator('.cover-resolution')).toContainText('Check cover resolution');
+  await expect(page.locator('.cover-resolution a')).toHaveAttribute('href', 'https://kdp.amazon.com/en_US/help/topic/G6GTK3T3NUHKLEFX');
   await saveCover('jpg', Buffer.from(replacement.split(',')[1], 'base64'));
   await expect(page.locator('.book-cover input[type=file]')).toBeHidden();
   await page.locator('.book-cover').screenshot({ path: info.outputPath('cover-download.png') });
@@ -5457,6 +5459,7 @@ test('carry the cover from authoring through project and EPUB reopening', async 
     return path;
   };
   await expect(page.locator('.book-cover small')).toHaveText('JPEG · 1600 × 2560 px');
+  await expect(page.locator('.cover-resolution')).toHaveCount(0);
   const artwork = await save('Download cover', 'atlas.jpg');
   expect((await readFile(artwork)).toString('base64') === cover.split(',')[1]).toBe(true);
   const project = await save('Save project file', 'covered.fbook');
