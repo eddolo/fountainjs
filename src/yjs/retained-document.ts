@@ -257,6 +257,22 @@ interface PortableBounds {
 // Weak keys retain no document snapshots. This certifies only immutable data
 // portability and aggregate bounds; live schema/factory rules remain separate.
 const portableSchemas = new WeakMap<Schema, { names: ReadonlyMap<NamedType, string>; bounds: WeakMap<Node, PortableBounds> }>();
+const nativeNodeJSON = Object.getOwnPropertyDescriptor(Node.prototype, 'toJSON')?.value;
+
+// Compare ordinary unmarked nodes directly without allocating two JSON
+// trees. Custom serializers and marked subtrees retain the wire comparison.
+function sameSeed(left: Node, right: Node): boolean {
+  if (left.marks.length || right.marks.length || Object.getPrototypeOf(left) !== Node.prototype
+    || Object.getPrototypeOf(right) !== Node.prototype || left.toJSON !== nativeNodeJSON || right.toJSON !== nativeNodeJSON)
+    return same(left.toJSON(), right.toJSON());
+  if (left.type.name !== right.type.name || left.text !== right.text ||
+      left.childCount !== right.childCount || !same(left.attrs, right.attrs)) return false;
+  for (let i = 0; i < left.childCount; i++) {
+    if (!sameSeed(left.child(i), right.child(i))) return false;
+  }
+  return true;
+}
+
 const nativeMarkJSON = Object.getOwnPropertyDescriptor(ModelMark.prototype, 'toJSON')?.value;
 function frozenJSON(value: unknown): boolean {
   if (value === null || typeof value !== 'object') return true;
@@ -478,7 +494,7 @@ export class RetainedDocumentStore {
       this.metadata.set('seeded', true);
     }, this.origin);
     const projected = this.read();
-    if (!same(projected.toJSON(), source.toJSON())) throw new Error('Retained seed changed source content.');
+    if (!sameSeed(projected, source)) throw new Error('Retained seed changed source content.');
     if (this.textProjection && projected.eq(source)) this.textProjection.model = source;
     this.model = source; return projected;
   }

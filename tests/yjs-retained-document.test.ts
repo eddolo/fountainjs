@@ -28,6 +28,19 @@ function fixture(content: NodeJSON = source, clientID = 101, extensions: Paramet
   return { doc, editor, store, transactions, apply: () => store.apply(transactions.at(-1)!),
     destroy: () => { editor.destroy(); store.destroy(); doc.destroy(); } };
 }
+it('still compares the serialized value of a custom descendant during seed verification', () => {
+  const schema = new Schema(composeExtensions([CoreExtension]).schema);
+  class CustomText extends ModelNode {
+    override toJSON() { return { ...super.toJSON(), text: 'Custom export' }; }
+  }
+  const text = new CustomText(schema.nodes.text, {}, [], 'Original');
+  const source = schema.node('doc', {}, [schema.node('paragraph', {}, [text])]);
+  const doc = new Y.Doc(), store = new RetainedDocumentStore(doc, 'custom', schema, factory('custom'));
+  try {
+    expect(() => store.seed(source)).toThrow('Retained seed changed source content');
+  } finally { store.destroy(); doc.destroy(); }
+});
+
 it('skips an empty split pool and detects the first write during the same transaction', () => {
   const pair = fixture();
   try {

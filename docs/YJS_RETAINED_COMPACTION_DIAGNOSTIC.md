@@ -1672,3 +1672,20 @@ paragraphs, matched the mounted HTML hash and edited the last paragraph.
 [Timings and hashes](yjs-opening-identity.json). The measured gain is
 limited to model creation. Yjs update application remains the largest
 cost. These runs did not include Tiptap or the private adapter.
+
+### Creating a fresh retained room
+
+Seed verification compares ordinary unmarked nodes directly. Marked and
+custom-serialized subtrees keep the JSON comparison. The original editing
+indexes remain necessary. An experiment that omitted them broke five pending
+image replacement cases when a peer edited surrounding content, so that
+change was discarded.
+
+Two alternating Chromium 151.0.7922.34 comparisons against `ae9ef5cc`
+created 5,000 plain paragraphs in a new room using a fixed writer ID and
+room UUID. Each build ran in 12 fresh pages per comparison, with two warmups.
+The encoded V1 and mounted HTML hashes matched, and typing at the end worked.
+Median editor creation measured 227.10 versus 205.25 ms, then 201.65 versus
+198.35 ms. The total through mount in the second comparison was nearly
+unchanged at 219.35 versus 219.00 ms. This avoids temporary allocations
+during initial creation. It does not reduce the records decoded on reopen.
