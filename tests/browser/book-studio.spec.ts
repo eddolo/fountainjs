@@ -3698,7 +3698,9 @@ test('carries a backward print selection across marks to the right repeated phra
         { type: 'text', text: 'Evening high ', marks: [{ type: 'strong' }] },
         { type: 'text', text: 'tide again.', marks: [{ type: 'em' }] },
       ] },
+      { type: 'paragraph', content: [{ type: 'text', text: 'Clouds gather.' }] },
       { type: 'paragraph', content: [{ type: 'text', text: 'Next observation.' }] },
+      { type: 'paragraph', content: [{ type: 'text', text: 'Low' }, { type: 'hard_break' }, { type: 'text', text: 'water' }] },
     ] } }],
   };
   await page.getByLabel('Open book project file').setInputFiles({
@@ -3711,7 +3713,7 @@ test('carries a backward print selection across marks to the right repeated phra
   const edit = page.getByRole('button', { name: 'Edit selection', exact: true });
   await expect(edit).toBeEnabled();
   await sheet.evaluate(root => root.ownerDocument.getSelection()!.setBaseAndExtent(
-    root.querySelector('strong')!.firstChild!, 8, root.querySelector('p:last-child span')!.firstChild!, 4));
+    root.querySelector('strong')!.firstChild!, 8, root.querySelector('p:last-child span:last-child')!.firstChild!, 4));
   await edit.click();
   await expect(page.getByText(/Select text within one paragraph/)).toBeVisible();
   await sheet.evaluate(root => root.ownerDocument.getSelection()!.setBaseAndExtent(
@@ -3726,6 +3728,23 @@ test('carries a backward print selection across marks to the right repeated phra
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(writer.locator('strong')).toHaveText('Evening high ');
   await expect(writer.locator('em')).toHaveText('tide again.');
+
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  await expect(edit).toBeEnabled();
+  await sheet.evaluate(root => root.ownerDocument.getSelection()!.setBaseAndExtent(
+    root.querySelectorAll('p[data-edit-block]')[2].querySelector('span')!.firstChild!, 4,
+    root.querySelector('strong')!.firstChild!, 8));
+  await edit.click();
+  await expect(writer).toBeFocused();
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString().replace(/\s+/g, ' '))).toBe('high tide again. Clouds gather. Next');
+  await expect(page.locator('.sheet .manuscript-count')).toContainText('6 selected');
+  await writer.screenshot({ path: info.outputPath('selected-paragraphs.png') });
+  await page.keyboard.insertText('low tide. Last');
+  await expect(writer.locator('p').first()).toHaveText('Morning high tide. Evening low tide. Last observation.');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(writer.locator('em')).toHaveText('tide again.');
+  await expect(writer.locator('p').nth(1)).toHaveText('Clouds gather.');
+  await expect(writer.locator('p').nth(2)).toHaveText('Next observation.');
 });
 
 test('returns from selected quote, list and table text without editing a neighbour', async ({ page }, info) => {

@@ -212,10 +212,38 @@ function pageGeometryWithRunningText(rendered: HTMLElement, setup: ReturnType<ty
 // The print renderer inserts empty chapter anchors before the first text run.
 // Map by UTF-16 offsets in the original paragraph, never by searching for the
 // selected phrase (which may occur several times in one sentence).
-function manuscriptSelection(book: Book, block: HTMLElement, range: Range) {
-  if (!block.contains(range.endContainer)) return;
+function manuscriptSelection(book: Book, block: HTMLElement, range: Range): Selection | undefined {
+  const body = book.sections.find(section => section.id === block.dataset.editSection)?.body;
+  if (!body) return;
   const path = block.dataset.editBlock!.split('.').map(Number).slice(0, -1);
-  let node: NodeJSON | undefined = book.sections.find(section => section.id === block.dataset.editSection)?.body;
+  if (!block.contains(range.endContainer)) {
+    // Only join consecutive, complete prose blocks on the same sheet. Page
+    // clips can contain hidden copies of lines from neighbouring sheets.
+    if (path.length !== 1) return;
+    const end = range.endContainer;
+    const last = (end.nodeType === Node.ELEMENT_NODE ? end as Element : end.parentElement)
+      ?.closest<HTMLElement>('[data-edit-block]');
+    if (!last || last.parentElement !== block.parentElement) return;
+    let index = path[0];
+    for (let item: Element | null = block; ; item = item.nextElementSibling) {
+      const paragraph = body.content?.[index];
+      if (!item || item.getAttribute('data-edit-section') !== block.dataset.editSection
+        || item.getAttribute('data-edit-block') !== `${index}.0`
+        || paragraph?.type !== 'paragraph' || !paragraph.content?.length
+        || paragraph.content.some(child => child.type !== 'text')
+        || item.textContent !== paragraph.content.map(child => child.text).join('')) return;
+      if (item === last) break;
+      index++;
+    }
+    const head = range.cloneRange(), tail = range.cloneRange();
+    head.setEnd(block, block.childNodes.length);
+    tail.setStart(last, 0);
+    const firstPart = manuscriptSelection(book, block, head);
+    const lastPart = manuscriptSelection(book, last, tail);
+    if (!firstPart || !lastPart) return;
+    return Selection.range(firstPart.path, firstPart.from, lastPart.endPath, lastPart.to);
+  }
+  let node: NodeJSON | undefined = body;
   for (const index of path) node = node?.content?.[index];
   const children = node?.content;
   if (!children) return;
@@ -336,7 +364,7 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
       ? selection && start && manuscriptSelection(book, block, selection.getRangeAt(0))
       : Selection.cursor(block.dataset.editBlock!.split('.').map(Number), 0);
     if (!target) {
-      setEditNotice('Select text within one paragraph, without crossing a break or embedded object.');
+      setEditNotice('Select text within one paragraph or consecutive body paragraphs on one page, without crossing a break or embedded object.');
       return;
     }
     setEditNotice('');
