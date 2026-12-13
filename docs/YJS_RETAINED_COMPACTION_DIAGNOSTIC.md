@@ -1143,9 +1143,29 @@ The default adapter keeps the empty caret fallback dormant while the
 field contains text. Concurrent first writes previously replaced the
 same layout key, so undo could remove the key and disconnect the room.
 Adapter tests also cover simultaneous typing followed by undoing both
-authors' edits and a paste across a partial text selection. These checks
-do not establish general selection replacement in the private experiment
-or cover a paste beginning with an atomic block.
+authors' edits and a paste across a partial text selection. The selected-text checks below extend this coverage.
+
+### Pasting over selected text
+
+Run `node scripts/check-sparse-keys.mjs dist --selection-paste` with and
+without `--sparse`. The browser selects two characters with Shift+Right
+and replaces them with two copied paragraphs while a peer types into
+the suffix. Each editor must retain the other author's changes through
+independent undo and redo. Chromium and Firefox exercised native clipboard
+shortcuts. Windows WebKit used transferred clipboard events.
+
+Run `node scripts/check-sparse-paragraphs.mjs dist` and repeat with
+`--retained-paste` for the default adapter's paste cases. These checks
+cover inline and multi-block replacements, selecting all the text of
+one paragraph, and a selection ending inside italic text. Both delivery
+orders compare replicas and reopen after syncing. The private adapter
+prepares the deletion and writes it alongside the insertion in one Yjs
+transaction. The editor keeps a surviving text run at the start of the
+suffix paragraph so the next keystroke there inherits its formatting.
+
+This evidence covers text selections within one paragraph. Selections
+across multiple blocks or embedded objects and pastes beginning with
+atomic blocks remain outside the private adapter's verified coverage.
 
 ### Cached V2 snapshots
 

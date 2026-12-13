@@ -595,7 +595,11 @@ export function insertDocument(editor: Editor, document: Node): boolean {
     const block = getNodeAtPath(state.doc, blockPath);
     const value = target.text ?? '';
     const left = block.copy([...block.content.slice(0, textIndex), target.withText(value.slice(0, from))]);
-    const right = block.type.create(block.attrs, [target.withText(value.slice(from)), ...block.content.slice(textIndex + 1)]);
+    const following = block.content.slice(textIndex + 1);
+    // At a run boundary the next text already supplies a caret. A synthetic
+    // empty run here would put the caret outside the surviving formatting.
+    const right = block.type.create(block.attrs, from === value.length && following[0]?.isText
+      ? following : [target.withText(value.slice(from)), ...following]);
     const transaction = state.createTransaction().step(new BlockPasteStep(blockPath, [left, ...blocks, right], textIndex, from));
     const lastInserted = blocks.at(-1);
     if (lastInserted) {

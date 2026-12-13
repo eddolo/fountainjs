@@ -8,7 +8,8 @@ import { sparseExperiment } from './sparse-paragraph-experiment.mjs';
 // --retained-move runs only the duplicate paragraph regression with the public Yjs adapter.
 const retainedMove = process.argv.includes('--retained-move');
 const emptyPaste = process.argv.includes('--empty-paste');
-const multi = emptyPaste || process.argv.includes('--block-paste');
+const selectionPaste = process.argv.includes('--selection-paste');
+const multi = selectionPaste || emptyPaste || process.argv.includes('--block-paste');
 const pasteCheck = multi || process.argv.includes('--paste');
 const captionCheck = process.argv.includes('--captions');
 const entry = resolve(process.argv[2] ?? 'dist', 'sparse-keys.mjs');
@@ -54,7 +55,7 @@ for (const engine of [chromium, firefox, webkit]) {
     await page.addStyleTag({ path: resolve('src/styles.css') });
     await page.addScriptTag({ content: [bundle].flat()[0].output[0].code });
     await page.evaluate(
-      ({ duplicate, pasteCheck, multi, emptyPaste }) => {
+      ({ duplicate, pasteCheck, multi, emptyPaste, selectionPaste }) => {
         const { core, Y, adapter } = window.fixture;
         function open(document, id, seed) {
           const kit = core.composeExtensions([
@@ -79,7 +80,7 @@ for (const engine of [chromium, firefox, webkit]) {
                             type: 'paragraph',
                             content: [{ type: 'text', text: 'Second', marks: [{ type: 'strong' }] }],
                           },
-                          { type: 'paragraph', content: [{ type: 'text', text: emptyPaste ? '' : 'ABCD' }] },
+                          { type: 'paragraph', content: [{ type: 'text', text: emptyPaste ? '' : selectionPaste ? 'ABxxCD' : 'ABCD' }] },
                         ]
                       : pasteCheck
                       ? [
@@ -122,7 +123,7 @@ for (const engine of [chromium, firefox, webkit]) {
             throw Error('Editor mismatch');
         };
       },
-      { duplicate: retainedMove, pasteCheck, multi, emptyPaste }
+      { duplicate: retainedMove, pasteCheck, multi, emptyPaste, selectionPaste }
     );
     async function sync(expected) {
       await page.evaluate(() => window.sync());
@@ -168,6 +169,11 @@ for (const engine of [chromium, firefox, webkit]) {
         });
       else await page.keyboard.press('Control+c');
       await caret('b', multi ? 2 : 1, emptyPaste ? 0 : 2);
+      if (selectionPaste) {
+        await page.keyboard.press('Shift+ArrowRight');
+        await page.keyboard.press('Shift+ArrowRight');
+        assert.equal(await page.evaluate(() => window.getSelection().toString()), 'xx');
+      }
       if (bridge)
         await page.evaluate(() => {
           document.activeElement.dispatchEvent(
@@ -179,7 +185,7 @@ for (const engine of [chromium, firefox, webkit]) {
         await page.waitForFunction(count => window.rooms.b.editor.state.doc.childCount === count, emptyPaste ? 4 : 6, {
           timeout: 3000,
         });
-        await caret('a', 2, emptyPaste ? 0 : 3);
+        await caret('a', 2, emptyPaste ? 0 : selectionPaste ? 5 : 3);
         await page.keyboard.type('!');
         let merged;
         const check = async (pasted, typed) => {
@@ -191,7 +197,7 @@ for (const engine of [chromium, firefox, webkit]) {
           const suffix = typed ? 'C!D' : 'CD';
           if (emptyPaste) {
             await sync(['First', 'Second', ...(pasted ? [typed ? merged : 'First', 'Second'] : ['!'])]);
-          } else await sync(['First', 'Second', ...(pasted ? ['AB', 'First', 'Second', suffix] : ['AB' + suffix])]);
+          } else await sync(['First', 'Second', ...(pasted ? ['AB', 'First', 'Second', suffix] : [(selectionPaste ? 'ABxx' : 'AB') + suffix])]);
           for (const id of ['a', 'b'])
             assert.deepEqual(
               await page.locator('#' + id + ' strong').allTextContents(),
@@ -212,7 +218,7 @@ for (const engine of [chromium, firefox, webkit]) {
           engine.name(),
           browser.version(),
           bridge ? 'transferred events' : 'native clipboard',
-          emptyPaste ? 'passed empty paragraph paste' : 'passed two-block paste',
+          emptyPaste ? 'passed empty paragraph paste' : selectionPaste ? 'passed selection paste' : 'passed two-block paste',
           'with peer typing and independent undo/redo'
         );
         continue;

@@ -5,12 +5,18 @@ import { pathToFileURL } from 'node:url';
 import * as Y from 'yjs';
 import { sparseExperiment } from './sparse-paragraph-experiment.mjs';
 const core = await import(pathToFileURL(resolve(process.argv[2] ?? 'dist', 'index.js')).href);
-const experiment = sparseExperiment(core, Y);
+const publicPaste = process.argv.includes('--retained-paste');
+const experiment = publicPaste
+  ? await import(pathToFileURL(resolve(process.argv[2] ?? 'dist', 'yjs.js')).href)
+  : sparseExperiment(core, Y);
 const block = (text) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
 const open = (document, seed) => {
   const kit = core.composeExtensions([
     ...core.StarterKit.extensions.filter((e) => e.name !== 'history'),
-    experiment.createYjsCollaborationExtension({ document }),
+    experiment.createYjsCollaborationExtension({
+      document, captureTimeout: 0,
+      user: { id: String(document.clientID), name: 'Author', color: '#7048e8' },
+    }),
   ]);
   const editor = core.createEditor({
     schema: kit.schema,
@@ -137,6 +143,47 @@ for (const reverse of [false, true]) {
     },
     [block(''), block('Tail')]
   );
+  for (const mode of ['inline', 'blocks', 'whole', 'marked']) {
+    const whole = mode === 'whole', marked = mode === 'marked', inline = mode === 'inline';
+    pair(
+      reverse,
+      (left, right, sync) => {
+        const from = whole ? 0 : 2;
+        const selection = core.Selection.range([0, 0], from, [0, marked ? 1 : 0], marked ? 1 : 4);
+        left.dispatch(left.createTransaction().setSelection(selection));
+        const bold = { type: 'paragraph', content: [{ type: 'text', text: 'Body', marks: [{ type: 'strong' }] }] };
+        const slice = left.state.schema.nodeFromJSON({
+          type: 'doc', content: inline ? [bold] : [block('Title'), bold],
+        });
+        assert.ok(left.runCommandBatch(() => core.insertDocument(left, slice)));
+        const state = core.getCollaborationState(left);
+        assert.equal(state.status, 'connected', mode + ' ' + state.error?.message);
+        right.dispatch(right.createTransaction().insertText([0, marked ? 1 : 0], whole ? 2 : marked ? 2 : 5, '!'));
+        if (marked) assert.equal(left.state.doc.child(3).child(0).text, 'CD');
+        const merged = sync();
+        if (whole) {
+          assert.ok(['Title!', '!Title'].includes(merged[0]));
+          assert.deepEqual(merged.slice(1), ['Body', 'Tail']);
+        } else assert.deepEqual(merged, inline ? ['ABBodyC!D', 'Tail'] : ['AB', 'Title', 'Body', 'C!D', 'Tail']);
+        for (let cycle = 0; cycle < 2; cycle++) {
+          undo(left);
+          sync([whole ? 'AB!CD' : 'ABxxC!D', 'Tail']);
+          if (marked) assert.equal(left.state.doc.child(0).child(1).marks[0].type.name, 'em');
+          redo(left);
+          sync(merged);
+          assert.equal(left.state.doc.child(inline ? 0 : whole ? 1 : 2).child(inline ? 1 : 0).marks[0].type.name, 'strong');
+        }
+        undo(right);
+        sync(whole ? ['Title', 'Body', 'Tail'] : inline ? ['ABBodyCD', 'Tail'] : ['AB', 'Title', 'Body', 'CD', 'Tail']);
+        redo(right);
+        sync(merged);
+      },
+      [marked ? { type: 'paragraph', content: [
+        { type: 'text', text: 'ABx' }, { type: 'text', text: 'xCD', marks: [{ type: 'em' }] },
+      ] } : block(whole ? 'ABCD' : 'ABxxCD'), block('Tail')]
+    );
+  }
+  if (publicPaste) continue;
   for (const offset of [0, 2, 4])
     pair(
       reverse,
@@ -976,5 +1023,6 @@ for (const reverse of [false, true]) {
   });
 }
 console.log(
+  publicPaste ? 'Passed retained paste and concurrent editing in both sync orders.' :
   'Passed block paste, inline images, table structure, list conversion, indent, checkboxes, block quotes, headings, alignment, direction, caret mapping, Replace All, rich formatting, concurrent split, join, insertion, deletion, typing, move, undo, redo and reopen checks in both sync orders.'
 );

@@ -1,10 +1,31 @@
 import { expect, it } from 'vitest';
-import { AllSelection, CoreSchemaSpec, GapSelection, Plugin, RangeSelection, StarterKit, createEditor, createHistoryPlugin, deleteBackward, deleteForward,
+import { AllSelection, CoreSchemaSpec, GapSelection, Plugin, RangeSelection, Selection, StarterKit, createEditor, createHistoryPlugin, deleteBackward, deleteForward,
   deleteSelection, insertDocument, insertHardBreak, insertPlainText, insertText, redo, splitBlock, toggleMark, undo,
   type DOMOutputSpec, type NodeJSON } from '../src';
 
 const p = (text: string): NodeJSON => ({ type: 'paragraph', content: [{ type: 'text', text }] });
 const image: NodeJSON = { type: 'image_super', attrs: { src: '/figure.png', alt: 'Figure' } };
+
+it('keeps the formatted suffix at the start of its paragraph after replacing a mixed selection', () => {
+  const editor = createEditor({ schema: StarterKit.schema, plugins: [createHistoryPlugin()],
+    content: { type: 'doc', content: [{ type: 'paragraph', content: [
+      { type: 'text', text: 'ABx' }, { type: 'text', text: 'xCD', marks: [{ type: 'em' }] },
+    ] }] },
+  });
+  try {
+    const original = editor.getJSON();
+    editor.dispatch(editor.createTransaction().setSelection(Selection.range([0, 0], 2, [0, 1], 1)));
+    const fragment = editor.state.schema.nodeFromJSON({ type: 'doc', content: [p('Title'), p('Body')] });
+    expect(editor.runCommandBatch(() => insertDocument(editor, fragment))).toBe(true);
+    expect(editor.state.doc.content.map(node => node.textContent)).toEqual(['AB', 'Title', 'Body', 'CD']);
+    expect(undo(editor)).toBe(true);
+    expect(editor.getJSON()).toEqual(original);
+    expect(redo(editor)).toBe(true);
+    editor.dispatch(editor.createTransaction().setSelection(Selection.cursor([3, 0], 0)));
+    expect(insertText(editor, '!')).toBe(true);
+    expect(editor.state.doc.child(3).toJSON().content).toEqual([{ type: 'text', text: '!CD', marks: [{ type: 'em' }] }]);
+  } finally { editor.destroy(); }
+});
 
 it.each([false, true])('replaces a directed partial-text-to-image range in one undoable edit (backward: %s)', backward => {
   const updates: unknown[] = [];

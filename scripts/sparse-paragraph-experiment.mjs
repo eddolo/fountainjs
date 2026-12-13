@@ -393,17 +393,44 @@ export function sparseExperiment(core, Y) {
       }
       scan(stream);
     }
-    function spliceInline(step, path, before) {
+    // Prepare the deletion without touching Yjs. Its replacement must be
+    // validated first and both changes must share a single undo item.
+    function selectedPaste(deletion, paste, before) {
+      const start = deletion.startPath ?? deletion.path, end = deletion.endPath ?? start;
+      const boundary = paste.getRetainedSplit?.();
+      const target = boundary?.textPath ?? paste.path;
+      if (start.length !== end.length || start.slice(0, -1).some((n, i) => n !== end[i] || n !== target[i]) ||
+          (target.length === start.length
+            ? target.at(-1) !== start.at(-1) || (boundary?.offset ?? paste.offset) !== deletion.from
+            : target.length !== start.length - 1 || deletion.from))
+        throw Error('Paste does not match selected text');
+      const [index, first] = flatPath(before, start), last = end.at(-1);
+      const fragments = leaves(ids[index]).flatMap(runs);
+      const spans = [];
+      for (let i = last; i >= first; i--) {
+        const { stream, offset, value } = fragments[i];
+        const from = i === first ? deletion.from : 0, to = i === last ? deletion.to : value.length;
+        const leaf = before.child(index).child(i);
+        if (!leaf.isText || value !== leaf.text || from < 0 || from > to || to > value.length)
+          throw Error('Stale paste selection');
+        if (to > from) spans.push({ stream, at: offset + from, count: to - from });
+      }
+      spans.sort((a, b) => b.at - a.at);
+      return () => {
+        for (const { stream, at, count } of spans) streamOf(stream).delete(at, count);
+      };
+    }
+    function spliceInline(step, path, before, erase) {
       const old = before.child(path[0]).child(path[1]);
       const { stream, offset, value } = point(path);
       const removed = step.removed ?? 0,
         start = step.offset,
         end = start + removed;
-      if (!old.isText || old.text !== value || start < 0 || removed < 0 || end > value.length)
+      if (!old.isText || (!erase && old.text !== value) || start < 0 || removed < 0 || end > old.text.length)
         throw Error('Invalid inline splice');
       // Only the inserted slice gets new character identities. Keep the
       // original prefix and suffix even when pasted text matches either one.
-      const inserted = step.content.slice(start ? 1 : 0, end < value.length ? -1 : undefined);
+      const inserted = step.content.slice(start ? 1 : 0, end < old.text.length ? -1 : undefined);
       if (
         inserted.reduce((n, leaf) => n + leaf.nodeSize, 0) !== step.length ||
         !inserted.every(
@@ -417,6 +444,7 @@ export function sparseExperiment(core, Y) {
         throw Error('Unsupported clipboard fragment');
       const target = streamOf(stream);
       doc.transact(() => {
+        erase?.();
         let at = offset + start;
         if (removed) target.delete(at, removed);
         inserted.forEach((leaf, i) => {
@@ -937,7 +965,7 @@ export function sparseExperiment(core, Y) {
       onLocalUpdate({ before, document, transaction }) {
         if (before.attrs !== document.attrs && JSON.stringify(before.attrs) !== JSON.stringify(document.attrs))
           throw Error('Editing root metadata is unsupported');
-        const [step, tail] = transaction.steps;
+        let [step, tail] = transaction.steps;
         // StarterKit appends an editable paragraph after a final quote or list.
         // Keep its stream alive when the author undoes the wrapper or move.
         if (
@@ -1045,6 +1073,14 @@ export function sparseExperiment(core, Y) {
           }, origin);
           return;
         }
+        let erase;
+        if (ids.length && transaction.steps.length === 2 && tail instanceof core.ReplaceNodeStep &&
+            (step instanceof core.ReplaceTextStep || step instanceof core.ReplaceTextRangeStep) && step.text === '') {
+          erase = selectedPaste(step, tail, before);
+          const cleared = step.apply(oldRoot);
+          before = before.starts ? layout(cleared) : cleared;
+          step = tail;
+        }
         if (ids.length && step instanceof core.ReplaceTextRangeStep) {
           replaceRanges(transaction.steps, before, document);
           return;
@@ -1099,7 +1135,7 @@ export function sparseExperiment(core, Y) {
         // removes its sibling. Only accept the precise two-to-one text join.
         let joinPath = step.getRetainedJoin?.();
         if (
-          transaction.steps.length === 2 &&
+          !erase && transaction.steps.length === 2 &&
           step instanceof core.ReplaceNodeStep &&
           tail instanceof core.ReplaceNodeStep &&
           step.content.length === 1 &&
@@ -1124,7 +1160,7 @@ export function sparseExperiment(core, Y) {
           )
             throw Error('Unsupported compound list join');
           joinPath = step.path;
-        } else if (transaction.steps.length !== 1) throw Error('Expected one operation');
+        } else if (!erase && transaction.steps.length !== 1) throw Error('Expected one operation');
         if (
           step instanceof core.AddMarkStep ||
           step instanceof core.RemoveMarkStep ||
@@ -1140,7 +1176,7 @@ export function sparseExperiment(core, Y) {
           flatPath(before, step.path).length === 2 &&
           Number.isInteger(step.offset)
         ) {
-          return spliceInline(step, flatPath(before, step.path), before);
+          return spliceInline(step, flatPath(before, step.path), before, erase);
         }
         if (
           step instanceof core.ReplaceNodeStep &&
@@ -1162,6 +1198,7 @@ export function sparseExperiment(core, Y) {
           fillTarget = { id, text: streamOf(stream) };
           try {
             doc.transact(() => {
+              erase?.();
               writeBlock(id, first, before.child(index));
               insertContent(streamOf(stream), first, offset);
               if (added.length) {
@@ -1199,6 +1236,7 @@ export function sparseExperiment(core, Y) {
             throw Error('Unsupported split');
           const boundary = '#' + crypto.randomUUID();
           doc.transact(() => {
+            erase?.();
             streamOf(stream).insertEmbed(offset + split.offset, { boundary });
             moves.push([[boundary, id, 'split', stream]]);
             writeBlock(ids[index], left, before.child(index));
@@ -1226,6 +1264,7 @@ export function sparseExperiment(core, Y) {
           ids = order();
           return;
         }
+        if (erase) throw Error('Unsupported paste over selected text');
         if (join) {
           const left = group(ids[join[0]]).at(-1),
             right = ids[join[0] + 1];
