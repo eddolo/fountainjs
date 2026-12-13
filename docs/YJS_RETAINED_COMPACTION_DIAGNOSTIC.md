@@ -1388,8 +1388,21 @@ assign different edits the same client ID and clock. In the regression,
 offline-first replay silently replaced the saved title. This also happened
 when the offline state appeared to cover every clock in the registered base.
 If the two complete V1 encodings differ, the journal now refuses the merge,
-keeps the accepted revision and leaves the ticket open. Preserve the offline
-file separately for manual recovery. No automatic conflict resolution occurs.
+keeps the accepted revision and leaves the ticket open. The journal archives
+each distinct order-dependent conflict under its ticket before reporting a
+recovery hash. Repeating the same submission rechecks the stored copy.
+Keep the local file until recovery is confirmed. Invalid snapshots, missing
+dependencies and failed storage writes have no recovery guarantee.
+
+Use `listConflicts(ticket)` to find recovery hashes. With the original ticket
+and hash, `recoverConflict(ticket, hash)` checks the draft against the ticket
+and original room generation. It returns the original bytes, model, format,
+identity and starting revision even after a format switch. Recovery does
+not acknowledge a ticket or apply edits. Review differences and apply chosen
+changes as ordinary editor transactions against a clean copy. Use the normal
+offline submission process to close an outstanding ticket with a valid
+snapshot. The journal retains full conflict copies indefinitely. Hosts must
+restrict archive access and plan storage before considering deployment.
 
 Run `node scripts/check-sparse-migration.mjs dist --sqlite` to exercise both
 formats. This conservative check costs a second isolated replay per offline

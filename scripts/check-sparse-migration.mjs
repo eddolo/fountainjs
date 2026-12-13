@@ -548,6 +548,15 @@ async function verifyJournal(snapshot, before, readPath) {
   if (readPath) {
     const reader = openJournal(readPath, codec, true);
     try {
+      if (process.argv[5]) {
+        const ticket = process.argv[5];
+        const drafts = reader.listConflicts(ticket).map(hash => {
+          const { format, model, wire } = reader.recoverConflict(ticket, hash);
+          return { format, model, data: Buffer.from(wire).toString('base64') };
+        });
+        process.stdout.write(JSON.stringify(drafts));
+        return;
+      }
       const row = reader.read();
       const { generation, identity, model, positions } = row;
       const { discussion } = readDiscussion(row, 'Reader');
@@ -605,6 +614,18 @@ async function verifyJournal(snapshot, before, readPath) {
       assert.throws(() => writer.finishOffline(ticket, forkBytes), /Conflicting offline writer/);
       assert.equal(coordinator.read().model.attrs.title, 'Published');
       assert.equal(coordinator.read().revision, latest.revision);
+      const [firstHash] = coordinator.listConflicts(ticket);
+      assert.ok(firstHash);
+      assert.throws(() => coordinator.finishOffline(ticket, forkBytes), /Conflicting offline writer/);
+      assert.deepEqual(writer.listConflicts(ticket), [firstHash]);
+      const firstModel = connected(fork.editor);
+      const recovered = writer.recoverConflict(ticket, firstHash);
+      assert.deepEqual(recovered.model, firstModel);
+      assert.equal(recovered.started, lease.revision);
+      assert.deepEqual(recovered.wire, forkBytes);
+      assert.throws(() => writer.recoverConflict('Grace-1', firstHash), /Unknown offline draft/);
+      recovered.wire.fill(0);
+      assert.deepEqual(coordinator.recoverConflict(ticket, firstHash).wire, forkBytes);
       // The same fork can claim the entire registered clock range without
       // containing the accepted title. A state vector alone cannot prove it.
       const currentBytes = writer.beginOffline(latest, 'copied-state');
@@ -613,6 +634,10 @@ async function verifyJournal(snapshot, before, readPath) {
       const accepted = writer.finishOffline('copied-state', currentBytes);
       assert.equal(coordinator.read().model.attrs.title, 'Published');
       assert.deepEqual(save(fork), forkBytes);
+      const secondModel = type(fork, 0, 'Z');
+      const revised = save(fork);
+      assert.throws(() => writer.finishOffline(ticket, revised), /Conflicting offline writer/);
+      assert.equal(coordinator.listConflicts(ticket).length, 2);
       assert.throws(() => writer.beginOffline(lease, 'late'), /Stale room writer/);
       writer.close();
       writer = openJournal(file, codec);
@@ -644,6 +669,31 @@ async function verifyJournal(snapshot, before, readPath) {
       assert.deepEqual(writer.finishOffline(ticket, bytes), saved);
       assert.throws(() => writer.finishOffline(ticket, save(peer)), /already closed/);
       assert.equal(writer.read().revision, switched.revision);
+      // Reopen archived drafts in a fresh process after switching codecs.
+      const result = execFileSync(process.execPath, [process.argv[1], process.argv[2], '--sqlite-reader', file, ticket],
+        { encoding: 'utf8', windowsHide: true, timeout: 30000 });
+      assert.deepEqual(JSON.parse(result), [
+        { format, model: firstModel, data: Buffer.from(forkBytes).toString('base64') },
+        { format, model: secondModel, data: Buffer.from(revised).toString('base64') },
+      ]);
+      // A host can copy a reviewed field into the active format with a
+      // normal transaction. Never submit the old writer's conflicting wire.
+      const selected = writer.recoverConflict(ticket, firstHash).model.attrs.title;
+      const active = open(adapter(switched.format), { bytes: coordinator.read().wire });
+      active.editor.dispatch(active.editor.createTransaction().setNodeAttrs([], { title: selected }));
+      connected(active.editor);
+      writer.update(switched, () => save(active));
+      const corrected = structuredClone(merged);
+      corrected.attrs.title = 'Offline title';
+      assert.deepEqual(coordinator.read().model, corrected);
+      assert.deepEqual(coordinator.read().positions, expected(corrected));
+      assert.deepEqual(writer.read(switched.revision).model, merged);
+      const damage = new DatabaseSync(file);
+      try {
+        damage.prepare('UPDATE trial_conflicts SET wire=? WHERE ticket=? AND digest=?').run(revised, ticket, firstHash);
+        assert.throws(() => writer.recoverConflict(ticket, firstHash), /Corrupt offline draft/);
+        assert.deepEqual(writer.read().model, corrected);
+      } finally { damage.close(); }
     } finally {
       coordinator?.close();
       writer?.close();
@@ -805,7 +855,7 @@ async function verifyJournal(snapshot, before, readPath) {
       assert.throws(() => store.update(rollback, untouched), /corrupt room snapshot/);
       assert.deepEqual(store.read(rollback.revision).model, merged);
     } finally { corrupt.close(); }
-    console.log('SQLite offline handoff, conflicting writer rejection, atomic recovery, comment replies, resolution, relative anchors, writer fencing, concurrent retry, fresh process reopen, rollback, archived bytes, continued editing and corruption rejection passed.');
+    console.log('SQLite offline handoff, conflicting writer rejection, archived draft recovery across formats, atomic recovery, comment replies, resolution, relative anchors, writer fencing, concurrent retry, fresh process reopen, rollback, archived bytes, continued editing and corruption rejection passed.');
   } finally {
     other?.close();
     store?.close();
