@@ -114,14 +114,27 @@ function plainPartition(partition: RetainedTextPartition, leaf: string): string 
 interface SplitPlacement { root: string; rootToken: string; token: string; partition: string }
 interface JoinedTail { root: string; rootToken: string; anchor: unknown; children: readonly (readonly [string, string])[] }
 type JoinStep = Step & { getRetainedJoin?: () => readonly number[] };
-// Partition/leaf identities cannot contain NUL; separate tuple fields without
-// allocating an array and JSON serialization for every normalized text leaf.
-// A partition has one start. Reuse its ID for offset zero and keep the
-// composite key for later runs. Both lookup paths still compare leaf identity.
-const bindingKey = (bindings: readonly Binding[], leaf: string): string => {
-  const first = bindings[0];
-  return first.from === 0 ? first.id : `${first.id}\0${first.from}\0${leaf}`;
-};
+interface PartitionEntry { path: readonly number[]; binding: Binding; bindings: Binding[] }
+type PartitionPaths = Map<string, PartitionEntry[]>;
+
+// A partition is projected once, in source order. Use its existing anchor
+// index for immutable-node reuse too. Search by offset for multi-style text
+// so a paragraph with many runs never needs a linear scan per candidate.
+function textCandidate(paths: PartitionPaths, first: Binding): PartitionEntry | undefined {
+  const entries = paths.get(first.id);
+  if (!entries) return;
+  let low = 0, high = entries.length - 1;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (entries[mid].binding.from < first.from) low = mid + 1;
+    else high = mid;
+  }
+  const entry = entries[low];
+  // A merged leaf may start in another partition. Only its first binding
+  // owns the candidate, and an ambiguous offset cannot certify reuse.
+  if (entry.binding.from === first.from && entry.bindings[0] === entry.binding
+    && entry.binding.leaf === first.leaf && entries[low + 1]?.binding.from !== first.from) return entry;
+}
 const sameBindings = (left: readonly Binding[], right: readonly Binding[]): boolean => left.length === right.length && left.every((entry, index) => {
   const other = right[index]!;
   return entry.id === other.id && entry.from === other.from && entry.length === other.length && entry.modelFrom === other.modelFrom && entry.leaf === other.leaf;
@@ -296,8 +309,7 @@ export class RetainedDocumentStore {
   private nodePaths = new Map<string, string>();
   private textPaths = new Map<string, Binding[]>();
   private identityPaths = new Map<string, readonly number[]>();
-  private partitionPaths = new Map<string, { path: readonly number[]; binding: Binding }[]>();
-  private textCandidates = new Map<string, { path: readonly number[]; bindings: readonly Binding[] } | null>();
+  private partitionPaths = new Map<string, PartitionEntry[]>();
   private groups = new Map<string, GroupState>();
   private graph?: RetainedNodeProjection;
   private textProjection?: { model: Node; factories: ReadonlyMap<NodeType, StaticAttributes> };
@@ -623,20 +635,18 @@ export class RetainedDocumentStore {
   }
 
   private updateBinding(path: readonly number[], before: Binding, bindings: Binding[],
-    entries: { path: readonly number[]; binding: Binding }[]): void {
-    const updated = entries.map(entry => entry.binding === before && entry.path === path ? { path, binding: bindings[0] } : entry);
+    entries: PartitionEntry[]): void {
+    const updated = entries.map(entry => entry.binding === before && entry.path === path ? { path, binding: bindings[0], bindings } : entry);
     this.textPaths.set(pathKey(path), bindings);
-    this.textCandidates.set(bindingKey(bindings, before.leaf), { path, bindings });
     this.partitionPaths.set(before.id, updated);
   }
 
   private reuseTextIndexes(result: Fragment, edit: TextIndexEdit,
     previous: { model?: Node; nodes: Map<string, string>; identities: Map<string, readonly number[]>; paths: Map<string, Binding[]>;
-      candidates: Map<string, { path: readonly number[]; bindings: readonly Binding[] } | null>;
-      partitions: Map<string, { path: readonly number[]; binding: Binding }[]> }): boolean {
+      partitions: PartitionPaths }): boolean {
     if (this.model !== previous.model || this.nodePaths !== previous.nodes || this.identityPaths !== previous.identities
-      || this.textPaths !== previous.paths || this.textCandidates !== previous.candidates || this.partitionPaths !== previous.partitions) return false;
-    let changed: { path: readonly number[]; before: Binding; bindings: Binding[]; key: string } | undefined;
+      || this.textPaths !== previous.paths || this.partitionPaths !== previous.partitions) return false;
+    let changed: { path: readonly number[]; before: Binding; bindings: Binding[] } | undefined;
     let visited = 0;
     const childPath = (path: readonly number[] | undefined, parent: readonly number[] | undefined, index: number): boolean => {
       if (!path) return false;
@@ -663,7 +673,7 @@ export class RetainedDocumentStore {
         const binding = fragment.bindings[0], entries = previous.partitions.get(binding.id);
         if (entries?.length === 1 && entries[0].binding === binding) return childPath(entries[0].path, parent, index);
       }
-      const key = bindingKey(fragment.bindings, fragment.leaf!), old = previous.candidates.get(key);
+      const old = textCandidate(previous.partitions, fragment.bindings[0]);
       if (!old || !childPath(old.path, parent, index)) return false;
       if (sameBindings(old.bindings, fragment.bindings)) return true;
       const before = old.bindings[0], next = fragment.bindings[0];
@@ -672,7 +682,7 @@ export class RetainedDocumentStore {
         || next.length !== fragment.node.nodeSize) return false;
       if (edit !== 'remote' && (before !== edit.binding || old.path.length !== edit.path.length
         || old.path.some((part, at) => part !== edit.path[at]) || next.length !== getNodeAtPath(edit.after, edit.path).nodeSize)) return false;
-      changed = { path: old.path, before, bindings: fragment.bindings, key };
+      changed = { path: old.path, before, bindings: fragment.bindings };
       return true;
     };
     // Every visited identity/binding has its unique former coordinate. Equal
@@ -682,9 +692,9 @@ export class RetainedDocumentStore {
       const { before, path } = changed;
       const entries = previous.partitions.get(before.id), positions = entries?.filter(entry => entry.binding === before && entry.path === path);
       const key = pathKey(path), { bindings } = changed;
-      if (positions?.length !== 1 || previous.paths.get(key) !== previous.candidates.get(changed.key)?.bindings) return false;
+      if (positions?.length !== 1 || previous.paths.get(key) !== textCandidate(previous.partitions, before)?.bindings) return false;
       // All validators and topology checks have returned. Publish only the
-      // proven binding without cloning three room-wide private indexes.
+      // proven binding without cloning either room-wide text index.
       this.updateBinding(path, before, bindings, entries!);
     }
     return true;
@@ -694,10 +704,10 @@ export class RetainedDocumentStore {
     indexEdit?: TextIndexEdit | 'projection'): Node {
     // Candidates come only from this store's existing model/bindings. Shared
     // data was checked by acquisition or the guarded native-write proof.
-    const previousModel = this.model, previousIdentities = this.identityPaths, previousTexts = this.textCandidates;
+    const previousModel = this.model, previousIdentities = this.identityPaths;
     const previousBindings = this.partitionPaths;
     const indexes = indexEdit && indexEdit !== 'projection' ? { model: previousModel, nodes: this.nodePaths, identities: previousIdentities,
-      paths: this.textPaths, candidates: previousTexts, partitions: previousBindings } : undefined;
+      paths: this.textPaths, partitions: previousBindings } : undefined;
     const used = new Set<Node>();
     // The checked graph fixes text ownership. Without split ordering, it
     // also fixes the iteration order used by subsequent local reconciliation.
@@ -793,7 +803,7 @@ export class RetainedDocumentStore {
       }
       return children.map(child => {
         if ('node' in child) return child;
-        const previous = previousTexts.get(bindingKey(child.bindings, child.leaf));
+        const previous = textCandidate(previousBindings, child.bindings[0]);
         const candidate = previousModel && previous && sameBindings(previous.bindings, child.bindings)
           ? getNodeAtPath(previousModel, previous.path) : undefined;
         return { node: this.projectionNode(this.schema.nodes.text, child.attrs, [], child.text, child.marks, used, candidate), leaf: child.leaf, bindings: child.bindings };
@@ -823,9 +833,8 @@ export class RetainedDocumentStore {
       return result.node;
     }
     const nodePaths = new Map<string, string>(), textPaths = new Map<string, Binding[]>();
-    const textCandidates = new Map<string, { path: readonly number[]; bindings: readonly Binding[] } | null>();
     const identityPaths = new Map<string, readonly number[]>();
-    const partitionPaths = new Map<string, { path: readonly number[]; binding: Binding }[]>();
+    const partitionPaths = new Map<string, PartitionEntry[]>();
     // Keep one mutable traversal stack. Only immutable snapshots escape into the indexes.
     const path: number[] = [];
     const bind = (fragment: Fragment, key: string) => {
@@ -833,12 +842,11 @@ export class RetainedDocumentStore {
       if (fragment.id) { nodePaths.set(key, fragment.id); identityPaths.set(fragment.id, frozen); }
       if (fragment.bindings) {
         textPaths.set(key, fragment.bindings);
-        const candidateKey = bindingKey(fragment.bindings, fragment.leaf!);
-        textCandidates.set(candidateKey, textCandidates.has(candidateKey) ? null : { path: frozen, bindings: fragment.bindings });
         for (const binding of fragment.bindings) {
           const entries = partitionPaths.get(binding.id);
-          if (entries) entries.push({ path: frozen, binding });
-          else partitionPaths.set(binding.id, [{ path: frozen, binding }]);
+          const entry = { path: frozen, binding, bindings: fragment.bindings };
+          if (entries) entries.push(entry);
+          else partitionPaths.set(binding.id, [entry]);
         }
       }
       if (fragment.children) for (let i = 0; i < fragment.children.length; i++) {
@@ -847,7 +855,7 @@ export class RetainedDocumentStore {
         path.pop();
       }
     };
-    bind(result, ''); this.nodePaths = nodePaths; this.textPaths = textPaths; this.textCandidates = textCandidates;
+    bind(result, ''); this.nodePaths = nodePaths; this.textPaths = textPaths;
     this.identityPaths = identityPaths; this.partitionPaths = partitionPaths;
     this.groups = groupStates; this.graph = projection.root; this.model = result.node;
     return result.node;
@@ -1356,5 +1364,5 @@ export class RetainedDocumentStore {
     return this.finishChange(after, shared);
   }
 
-  destroy(): void { this.document.off('afterTransaction', this.sharedFrameChanged); this.clearFrame(); this.text.destroy(); this.model = undefined; this.graph = undefined; this.groups.clear(); this.textPaths.clear(); this.nodePaths.clear(); this.textCandidates.clear(); this.identityPaths.clear(); this.partitionPaths.clear(); }
+  destroy(): void { this.document.off('afterTransaction', this.sharedFrameChanged); this.clearFrame(); this.text.destroy(); this.model = undefined; this.graph = undefined; this.groups.clear(); this.textPaths.clear(); this.nodePaths.clear(); this.identityPaths.clear(); this.partitionPaths.clear(); }
 }

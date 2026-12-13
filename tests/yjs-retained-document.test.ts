@@ -186,6 +186,30 @@ it('validates newly introduced metadata even when sibling portable subtrees are 
   expect(() => validateRetainedDocument(changed, schema)).toThrow('Retained metadata must be portable JSON.');
 });
 
+it('reuses styled runs by partition offset and updates anchors after a middle edit', () => {
+  const content = Array.from({ length: 65 }, (_, index) => ({
+    type: 'text', text: 'run' + index, marks: index % 2 ? [{ type: 'strong' }] : [],
+  }));
+  const pair = fixture({ type: 'doc', content: [{ type: 'paragraph', content }] });
+  try {
+    const before = pair.store.read(), paragraph = before.child(0);
+    expect(paragraph.childCount).toBe(content.length);
+    expect(pair.store.read()).toBe(before);
+    const edit = pair.editor.createTransaction().insertText([0, 31], 2, 'XYZ');
+    const after = pair.store.apply(edit);
+    expect(after.toJSON()).toEqual(edit.doc.toJSON());
+    const refreshed = pair.store.read();
+    expect(refreshed.toJSON()).toEqual(edit.doc.toJSON());
+    expect(pair.store.read()).toBe(refreshed);
+    for (const index of [0, 1, 30, 31, 32, 63, 64]) {
+      const path = [0, index], offset = after.child(0).child(index).nodeSize - 1;
+      const anchor = pair.store.textAnchor(path, offset, 1);
+      expect(pair.store.resolveTextAnchor(anchor)).toEqual({ path, offset });
+      if (index < 31) expect(after.child(0).child(index)).toBe(paragraph.child(index));
+    }
+  } finally { pair.destroy(); }
+});
+
 it('reuses unchanged immutable model branches after fresh projection and retains changed bindings', () => {
   const pair = fixture({ ...source, content: [source.content![0], { type: 'paragraph', content: [{ type: 'text', text: 'Beta', marks: [{ type: 'strong' }] }] }, source.content![1]] });
   try {
