@@ -64,7 +64,16 @@ export class CheckpointDecoder extends UpdateDecoderV1 {
         return previous.value;
       }
     }
-    const value = super.readString();
+    // Most unique retained IDs fit in a short flat string. Keep the cursor
+    // at the length prefix until every byte has been checked for ASCII.
+    let value: string;
+    if (length <= 16) {
+      let i = offset;
+      value = '';
+      for (; i < offset + length && bytes[i] < 128; i++) value += String.fromCharCode(bytes[i]);
+      if (i === offset + length) decoder.pos = i;
+      else value = super.readString();
+    } else value = super.readString();
     if (previous) {
       previous.offset = offset;
       previous.length = length;

@@ -333,6 +333,30 @@ paragraph. [Samples and bundle hashes](yjs-fresh-room-reuse.json).
 
 ## Opening a shared document
 
+### Short ASCII strings in isolated V1 replay
+
+On 5,000 plain paragraphs the retained decoder now reads up to 16 ASCII
+bytes directly on a cache miss. For non-ASCII strings Yjs still reads
+the entire string from its length prefix. The snapshot format is unchanged.
+
+| Chromium 151.0.7922.34, median ms | Previous decoder | Updated decoder |
+| --- | ---: | ---: |
+| Apply snapshot, run 1 / run 2 | 85.10 / 86.05 | 75.95 / 77.30 |
+| Through DOM mount | 147.75 / 149.30 | 141.60 / 141.35 |
+| Through forced layout | 175.60 / 177.00 | 169.35 / 169.90 |
+
+Each run alternated two decoders on identical bytes in fresh pages for ten
+measured pairs after two warmups. Mount time uses each sample's total plus view
+time. Each page verified every paragraph, exact V1 re-encoding and a final
+paragraph edit. The first pair also checked peer synchronization and undo.
+This isolates decoding and excludes the public loader's input copy. The
+Tiptap comparison below remains a separate measurement.
+
+[Raw samples](yjs-short-ascii.json). To reproduce after building, extract
+`67baa5bf:src/yjs/checkpoint-decoder.ts` into a local TypeScript file under
+the repository, set `FOUNTAIN_DECODER_BASELINE` to its path and run
+`node scripts/compare-yjs-opening.mjs dist --string-cache --mount`.
+
 ### Trusted V1 and stock loading on the same build
 
 For a 5,000-paragraph room on library build `bcc9a691`, the public

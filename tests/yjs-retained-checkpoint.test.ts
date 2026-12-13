@@ -463,7 +463,9 @@ it('refuses empty snapshots and unresolved V1 inserts and deletes', () => {
 it('replays colliding short strings, Unicode and multibyte lengths exactly as stock V1', () => {
   // Same length, first, middle, penultimate and last bytes. These deliberately share a slot.
   const strings = ['abcde', 'axcde', 'axcde', 'abcde', '日本語', '日本語', '🌊', 'e\u0301',
-    'a'.repeat(127), 'a'.repeat(128), 'a'.repeat(256)];
+    'a'.repeat(127), 'a'.repeat(128), 'a'.repeat(256),
+    'a'.repeat(14) + 'é', 'a'.repeat(12) + '🌊', 'a'.repeat(15) + '\0', 'a'.repeat(17),
+    ...Array.from({ length: 16 }, (_, i) => String.fromCharCode(...Array.from({ length: 8 }, (_, j) => i * 8 + j)))];
   const writer = new Y.Doc(), restored = new Y.Doc();
   try {
     strings.forEach((value, index) => writer.getText('text-' + index).insert(0, value));

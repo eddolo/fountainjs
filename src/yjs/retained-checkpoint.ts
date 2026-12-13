@@ -242,10 +242,13 @@ function fields<T extends object>(raw: T, keys: string): T {
   if (Object.keys(descriptors).sort().join(',') !== keys || Object.values(descriptors).some(entry => !entry.enumerable || !('value' in entry))) throw new Error('Invalid checkpoint manifest fields.');
   return Object.fromEntries(Object.entries(descriptors).map(([key, entry]) => [key, entry.value])) as T;
 }
-function copyRoots(raw: readonly Root[]): readonly Root[] {
-  if (!Array.isArray(raw) || Object.getPrototypeOf(raw) !== Array.prototype || raw.length > MAX_ROOTS
+function invalidRootArray(raw: readonly Root[]) {
+  return !Array.isArray(raw) || Object.getPrototypeOf(raw) !== Array.prototype || raw.length > MAX_ROOTS
     || Object.getOwnPropertySymbols(raw).length || Object.keys(raw).length !== raw.length
-    || Object.keys(raw).some((key, index) => key !== String(index))) throw new Error('Invalid checkpoint shared-root inventory.');
+    || Object.keys(raw).some((key, index) => key !== String(index));
+}
+function copyRoots(raw: readonly Root[]): readonly Root[] {
+  if (invalidRootArray(raw)) throw new Error('Invalid checkpoint shared-root inventory.');
   const seen = new Set<string>();
   const inventory = Array.from({ length: raw.length }, (_, index) => {
     const descriptor = Object.getOwnPropertyDescriptor(raw, String(index));
@@ -267,9 +270,7 @@ function manifestCopy(raw: RetainedCheckpointManifest, expected: string): Retain
     || typeof raw.roomId !== 'string' || !ROOM_ID.test(raw.roomId)
     || !Number.isSafeInteger(raw.bytes) || raw.bytes < 1 || raw.bytes > MAX_BYTES
     || ![raw.updateSha256, raw.documentSha256, raw.checkpointSha256].every(value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value))
-    || !Array.isArray(raw.roots) || Object.getPrototypeOf(raw.roots) !== Array.prototype || raw.roots.length > MAX_ROOTS
-    || Object.getOwnPropertySymbols(raw.roots).length || Object.keys(raw.roots).length !== raw.roots.length
-    || Object.keys(raw.roots).some((key, index) => key !== String(index))) throw new Error('Invalid or incompatible checkpoint manifest.');
+    || invalidRootArray(raw.roots)) throw new Error('Invalid or incompatible checkpoint manifest.');
   return Object.freeze({ ...raw, roots: copyRoots(raw.roots) });
 }
 
