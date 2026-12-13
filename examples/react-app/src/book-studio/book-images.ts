@@ -109,28 +109,42 @@ function incompletePNG(raw: string): boolean {
   return true;
 }
 
+const embeddedRaster = /^data:image\/(png|jpe?g|gif|webp);base64,/i;
+
+async function decodes(source: string, signal: AbortSignal) {
+  if (incompleteArtwork(source)) return false;
+  const image = new Image();
+  const release = () => image.removeAttribute('src');
+  signal.addEventListener('abort', release, { once: true });
+  try {
+    image.src = source;
+    await image.decode();
+    return true;
+  } catch {
+    return false;
+  } finally {
+    signal.removeEventListener('abort', release);
+    release();
+  }
+}
+
+// Validate before the upload task commits a replacement to the document.
+export async function checkIllustration(source: string, signal: AbortSignal) {
+  signal.throwIfAborted();
+  if (embeddedRaster.test(source) && !await decodes(source, signal)) {
+    signal.throwIfAborted();
+    throw new Error('This image is incomplete or unreadable. Choose a different file.');
+  }
+  return source;
+}
+
 // Decode one distinct embedded file at a time, including unmounted chapters.
 // Never resolve file paths, visit remote URLs or load active document formats.
 export async function unreadableImages(sources: ReadonlySet<string>, signal: AbortSignal) {
   const failed = new Set<string>();
   for (const source of sources) {
     if (signal.aborted) break;
-    if (!/^data:image\/(png|jpe?g|gif|webp);base64,/i.test(source) || incompleteArtwork(source)) {
-      failed.add(source);
-      continue;
-    }
-    const image = new Image();
-    const release = () => image.removeAttribute('src');
-    signal.addEventListener('abort', release, { once: true });
-    try {
-      image.src = source;
-      await image.decode();
-    } catch {
-      failed.add(source);
-    } finally {
-      signal.removeEventListener('abort', release);
-      release();
-    }
+    if (!embeddedRaster.test(source) || !await decodes(source, signal)) failed.add(source);
   }
   return failed;
 }

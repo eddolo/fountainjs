@@ -1,12 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
-import { nodeRangeAtPath, Selection, selectionAtPosition, textPointToPosition, type Editor, type ImageUploadSnapshot, type ImageUploadTask } from 'fountainjs-editor';
+import { imageFileToDataURL, nodeRangeAtPath, Selection, selectionAtPosition, textPointToPosition, type Editor, type ImageUploadHandler, type ImageUploadSnapshot, type ImageUploadTask } from 'fountainjs-editor';
 import { inspectFootnotes, insertFootnote, insertPageBreak, removeFootnote, selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import { FountainComposer, FountainToolbarButton, FountainToolbarGroup, useFountainState, type FountainEditorHandle } from 'fountainjs-editor/react';
 import { createPortal } from 'react-dom';
 import { FountainIntegrityInspector } from 'fountainjs-editor/react/integrity';
+import { checkIllustration } from './book-images';
 import { ChapterLink } from './ChapterLink';
 import type { Book } from './project';
 import { ParagraphSpacing } from './ParagraphSpacing';
+
+const readIllustration: ImageUploadHandler = async (file, { signal }) =>
+  checkIllustration(await imageFileToDataURL(file, undefined, signal), signal);
 
 function referenceMarker(target: EventTarget | null) {
   return target instanceof Element
@@ -174,6 +178,7 @@ export function BookWritingSurface({ editor, composer, chapterNotes, book, activ
     <FountainComposer
       ref={composer}
       editor={editor}
+      imageUpload={readIllustration}
       ariaLabel="Manuscript text"
       placeholder="Start writing…"
       toolbarProps={{

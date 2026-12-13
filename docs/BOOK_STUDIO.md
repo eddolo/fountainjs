@@ -107,7 +107,7 @@ Each chapter and front-matter section gets its own reading file in the EPUB. The
 
 ## Add illustrations
 
-In **Write**, drop image files onto a paragraph to place them after it. Studio embeds the images in the manuscript in the order received from the browser. You can also paste image files or choose **Upload image**. Each embedded file can be up to 8 MiB. If a file fails during a drop or paste, earlier images stay in place. Retry the failed file and any files that followed it.
+In **Write**, drop image files onto a paragraph to place them after it. Studio embeds the images in the manuscript in the order received from the browser. You can also paste image files or choose **Upload image**. Each embedded file can be up to 8 MiB. Studio checks PNG, JPEG, GIF and WebP files before inserting or replacing an illustration. If the check fails, the original image and its description stay in place. If a file fails during a drop or paste, earlier images stay in place. Retry the failed file and any files that followed it.
 
 To edit a caption or alternative text, leave **Replacement URL (optional)** blank to keep the embedded image. Enter a URL only if you want to replace it with a linked image.
 

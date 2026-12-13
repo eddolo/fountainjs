@@ -2753,6 +2753,50 @@ test('explains a rejected illustration and preserves the rest of the manuscript'
   await expect(editor).toBeFocused();
 });
 
+test('pasting a damaged illustration stops the batch and keeps earlier plates', async ({ page }) => {
+  const editor = await openIllustrationChapter(page);
+  await editor.getByText('Notes', { exact: true }).click();
+  await editor.evaluate(element => {
+    const canvas = document.createElement('canvas');
+    const bytes = Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0));
+    const transfer = new DataTransfer();
+    for (const name of ['First', 'Broken', 'Last']) {
+      transfer.items.add(new File([name === 'Broken' ? bytes.slice(0, -12) : bytes], name + '.png', { type: 'image/png' }));
+    }
+    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer });
+    // Firefox creates an empty clipboard for synthetic events even with clipboardData supplied.
+    if (!event.clipboardData?.files.length) Object.defineProperty(event, 'clipboardData', { value: transfer });
+    element.dispatchEvent(event);
+  });
+  await expect(page.getByRole('alert').filter({ hasText: 'Broken.png' })).toContainText('later files in this batch were skipped');
+  await expect(editor.locator('img')).toHaveCount(1);
+  await expect(editor.locator('img')).toHaveAttribute('alt', 'First');
+});
+
+test('rejects incomplete replacement artwork without overwriting the saved illustration', async ({ page }) => {
+  const editor = await openIllustrationChapter(page);
+  const png = await readFile('tests/fixtures/cross-container-figure.png');
+  const choose = async (name: string, buffer: Buffer) => {
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name, exact: true }).click();
+    await (await chooser).setFiles({ name: 'Plate.png', mimeType: 'image/png', buffer });
+  };
+  await choose('Upload image', png);
+  const form = page.locator('form.is-image');
+  await expect(form.getByLabel('Alternative text')).toHaveValue('Plate');
+  await form.getByLabel('Alternative text').fill('Harbour at dusk');
+  await form.getByRole('button', { name: 'Save image' }).click();
+  const original = editor.getByRole('img', { name: 'Harbour at dusk' });
+  await original.click();
+  await page.getByRole('button', { name: 'Edit selected image', exact: true }).click();
+  await choose('Replace file', png.subarray(0, 100));
+  await expect(form.getByRole('status')).toContainText('Upload failed');
+  await expect(original).toHaveAttribute('src', 'data:image/png;base64,' + png.toString('base64'));
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await expect(original).toHaveAttribute('src', 'data:image/png;base64,' + png.toString('base64'));
+});
+
 test('a direct upload starts without the previous illustration settings', async ({ page }, info) => {
   const editor = await openIllustrationChapter(page);
   const upload = async (name: string) => {
