@@ -220,6 +220,11 @@ which now passes in Chromium, Firefox, and WebKit. Initial update application
 and model construction still process the whole room. [Virtualized opening
 evidence](../artifacts/remote-typing-comparison-20261118/replay/README.md#opening-the-same-shared-document-with-a-virtualized-view).
 
+A [three-way Chromium comparison](YJS_RETAINED_COMPACTION_DIAGNOSTIC.md#three-way-room-opening-on-fountainjs-2bf58b6e)
+on build `2bf58b6e` measured 258.5 ms for FountainJS and 61.9 ms for Tiptap
+2.27.3 through mounting 5,000 plain paragraphs. A private experimental room
+format measured 88.15 ms. The public adapter still has a large opening gap.
+
 Checkpoint admission now reuses the isolated verified replay for eligible
 fresh clients and reconnects. The 5,000-paragraph checkpoint benchmark
 reduced acknowledged reconnect from 2.83–2.98 seconds to 1.60 seconds.

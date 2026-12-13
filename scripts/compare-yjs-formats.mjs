@@ -2,8 +2,11 @@
 // Append --sparse for the private paragraph prototype instead of XML.
 // --chapters adds a centered heading every 100 blocks and bold every tenth block.
 // --formatted seeds every paragraph with bold text.
+// --sparse --tiptap=<fixture directory> adds the pinned Tiptap control for plain rooms.
 // Synthetic rooms only. The XML control can lose concurrent edits.
 import { sparseExperiment } from './sparse-paragraph-experiment.mjs';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { chromium } from '@playwright/test';
@@ -18,6 +21,10 @@ const core = await load('index');
 const sparse = process.argv.includes('--sparse');
 const chapters = process.argv.includes('--chapters');
 const formatted = process.argv.includes('--formatted');
+const fixture = process.argv.find((arg) => arg.startsWith('--tiptap='))?.slice('--tiptap='.length);
+if (fixture && (!sparse || formatted || chapters))
+  throw Error('Three-way comparison requires --sparse with plain paragraphs');
+const tipEntry = fixture && resolve(fixture, 'tiptap-probe.mjs');
 const control = sparse ? 'sparse' : 'xml';
 const formats = {
   retained: await load('yjs'),
@@ -116,16 +123,27 @@ for (const [name, adapter] of Object.entries(formats)) {
 const entry = resolve(dist, 'compare-formats.mjs');
 const bundle = await build({
   configFile: false,
+  ...(fixture && { resolve: { dedupe: ['yjs'] } }),
   logLevel: 'error',
   plugins: [
     {
       name: 'compare-formats',
       resolveId(id) {
         if (id === entry) return entry;
+        if (fixture && id === 'virtual:tip') return tipEntry;
       },
       load(id) {
+        if (fixture && id === tipEntry)
+          return `
+          import { Editor } from '@tiptap/core';
+          import TipKit from '@tiptap/starter-kit';
+          import Collaboration from '@tiptap/extension-collaboration';
+          export function tip(element,document){
+            return new Editor({element,extensions:[TipKit.configure({history:false}),Collaboration.configure({document})]});
+          }`;
         if (id === entry)
           return (
+            (fixture ? "export {tip} from 'virtual:tip';" : '') +
             "import * as core from './index.js'; export {core}; export * as Y from 'yjs'; export * as retained from './yjs.js'; export * as xml from './yjs-legacy.js'; export " +
             open.toString() +
             (sparse
@@ -140,8 +158,49 @@ const bundle = await build({
 const code = [bundle].flat()[0].output[0].code;
 const browser = await chromium.launch();
 try {
+  if (fixture) {
+    assert.equal(createRequire(import.meta.url)('yjs/package.json').version, '13.6.32');
+    const versions = Object.fromEntries(
+      ['@tiptap/core', '@tiptap/extension-collaboration', '@tiptap/starter-kit', '@tiptap/pm', 'yjs'].map(
+        (name) => [
+          name,
+          JSON.parse(readFileSync(resolve(fixture, 'node_modules', name, 'package.json'), 'utf8')).version,
+        ]
+      )
+    );
+    for (const [name, version] of Object.entries(versions))
+      assert.equal(version, name === 'yjs' ? '13.6.32' : '2.27.3');
+    const page = await browser.newPage();
+    await page.addScriptTag({ content: code });
+    const data = (snapshots.tiptap = Uint8Array.from(
+      await page.evaluate((content) => {
+        const { Y, tip } = window.probe;
+        const doc = new Y.Doc();
+        doc.clientID = 123456789;
+        const editor = tip(document.body.appendChild(document.createElement('main')), doc);
+        if (!editor.commands.setContent(content)) throw Error('Tiptap seed failed');
+        const data = Array.from(Y.encodeStateAsUpdate(doc));
+        editor.destroy();
+        doc.destroy();
+        return data;
+      }, paragraphs(size))
+    ));
+    await page.close();
+    results.tiptap = {
+      versions,
+      bytes: data.length,
+      items: Y.decodeUpdate(data).structs.length,
+      hash: hash(data),
+      runs: [],
+    };
+  }
+  const order = (pair) => {
+    const base = pair % 2 ? [control, 'retained'] : ['retained', control];
+    if (fixture) base.splice(pair % 3, 0, 'tiptap');
+    return base;
+  };
   for (let pair = 0; pair < 12; pair++)
-    for (const name of pair % 2 ? [control, 'retained'] : ['retained', control]) {
+    for (const name of order(pair)) {
       const page = await browser.newPage();
       const timer = setTimeout(() => void browser.close(), 60_000).unref();
       await page.route('**/*', (route) =>
@@ -160,6 +219,27 @@ try {
             doc = new Y.Doc();
           Y.applyUpdate(doc, data);
           const applied = performance.now();
+          if (name === 'tiptap') {
+            const editor = window.probe.tip(host, doc);
+            const end = performance.now();
+            const check = (suffix) => {
+              const list = host.querySelectorAll('p'),
+                model = editor.state.doc;
+              if (list.length !== size || model.childCount !== size) throw Error('Incomplete Tiptap page');
+              for (let i = 0; i < size; i++) {
+                const wanted = 'Paragraph ' + i + (i === size - 1 ? suffix : '');
+                if (list[i].textContent !== wanted || model.child(i).textContent !== wanted)
+                  throw Error('Tiptap mismatch at ' + i);
+              }
+            };
+            check('');
+            if (!editor.commands.insertContentAt(editor.state.doc.content.size - 1, '!'))
+              throw Error('Tiptap edit failed');
+            check('!');
+            editor.destroy();
+            doc.destroy();
+            return { apply: applied - start, modelAndMount: end - applied, total: end - start };
+          }
           const editor = open(window.probe[name], doc, 'reader');
           const ready = performance.now();
           const view = new core.EditorView(host, editor);
@@ -270,6 +350,7 @@ try {
       await page.close();
     }
   for (const row of Object.values(results)) {
+    if (fixture) for (const run of row.runs) run.modelAndMount = run.total - run.apply;
     row.median = {};
     for (const key of Object.keys(row.runs[0])) {
       const values = row.runs

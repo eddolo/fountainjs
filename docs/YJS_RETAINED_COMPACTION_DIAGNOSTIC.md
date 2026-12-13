@@ -995,6 +995,11 @@ survives caption undo and redo in Chromium, Firefox and WebKit.
 Asset bytes remain external. Inline images and arbitrary caption nodes
 remain unqualified.
 
+This verifies document content only. Each transfer starts a new room and
+history. Existing undo stacks, relative anchors, auxiliary shared maps and
+pending offline updates remain outside this check. Root metadata is read-only
+in the experiment. Keep live rooms on the retained adapter.
+
 ### Concurrent first caption edits
 
 Run `node scripts/check-sparse-keys.mjs dist --captions` for the public
@@ -1007,7 +1012,39 @@ survives as an independent inline run. Undo removes only that author's run.
 The runs render adjacent to each other, so authors may still need to
 reconcile the wording. There is no automatic conflict resolution for prose.
 
-This verifies document content only. Each transfer starts a new room and
-history. Existing undo stacks, relative anchors, auxiliary shared maps and
-pending offline updates remain outside this check. Root metadata is read-only
-in the experiment. Keep live rooms on the retained adapter.
+### Three-way room opening on FountainJS 2bf58b6e
+
+Two Chromium 151.0.7922.34 runs used the same plain 5,000 paragraphs,
+Yjs 13.6.32, V1 updates and full DOM mounting in fresh pages. Each engine
+wrote its own room. The clock starts with a new Y.Doc after fetching the
+bytes and stops when the editor has mounted. The runner compares all model
+and DOM paragraphs before and after editing the last character. The edits,
+network, script loading and first paint are outside the timer.
+
+| Adapter | Update bytes | Yjs records | Apply (ms) | Create and mount (ms) | Total (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| FountainJS retained | 3,618,345 | 90,010 | 154.30 | 102.90 | 258.50 |
+| FountainJS private experiment | 255,435 | 10,001 | 23.90 | 64.15 | 88.15 |
+| Tiptap 2.27.3 | 260,589 | 15,000 | 22.10 | 40.70 | 61.90 |
+
+[Raw timings, bundle and update hashes](yjs-opening-2bf58b6e.json).
+The order rotates over 12 rounds. Each column uses the median of the last
+10 samples. Create and mount is total minus apply **per sample**. Individual
+medians need not sum to the total. The extra movement and peer checks in
+the report cover Fountain adapters only. A repeat with the same browser
+bundle measured 256.80 ms retained, 89.55 ms experimental and 61.05 ms
+Tiptap. [Repeat measurements](yjs-opening-2bf58b6e-repeat.json).
+
+After building FountainJS, use a separate fixture directory with
+`@tiptap/core`, `@tiptap/pm`, `@tiptap/starter-kit` and
+`@tiptap/extension-collaboration` at 2.27.3 and `yjs` at 13.6.32 installed
+in its node_modules. From the FountainJS repository run
+
+```sh
+node scripts/compare-yjs-formats.mjs dist --sparse --tiptap=path/to/fixture
+```
+
+The current adapter still spends most of this interval applying the Yjs
+update. With the experimental representation, most of the remaining gap
+is in creating and mounting the editor. This comparison covers one local
+workload and gives no assurance of production compatibility for the experiment.
