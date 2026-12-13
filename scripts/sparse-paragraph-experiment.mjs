@@ -640,6 +640,17 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
       }
       scan(stream);
     }
+    // Anchor inside a replacement to keep both edges available for peer
+    // typing. Never split a surrogate pair to manufacture an interior point.
+    function inset(value, from, count) {
+      const width = value.codePointAt(from) > 0xffff ? 2 : 1;
+      return width < count ? width : 0;
+    }
+    function replaceText(text, at, count, insert, attrs, shift) {
+      if (insert) text.insert(at + shift, insert, { ...attrs });
+      if (count) text.delete(at + shift + insert.length, count - shift);
+      if (shift) text.delete(at, shift);
+    }
     // Prepare the deletion without touching Yjs. Its replacement must be
     // validated first and both changes must share a single undo item.
     function pasteInPhrase(deletion, paste, before, document, start, end) {
@@ -673,14 +684,14 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
         throw Error('Unexpected directional paste boundaries');
       const inserted = slice(next, from, until);
       doc.transact(() => {
-        // Insert before the selected characters so a concurrent suffix
-        // remains after the paste regardless of the writers' Yjs client IDs.
-        let at = base + from;
+        const shift = inserted.length ? inset(old.textContent, from, to - from) : 0;
+        let at = base + from + shift;
         for (const leaf of inserted) {
           text.insert(at, leaf.text, { ...attributes(leaf), run: crypto.randomUUID() });
           at += leaf.text.length;
         }
-        if (to > from) text.delete(at, to - from);
+        if (to > from) text.delete(at, to - from - shift);
+        if (shift) text.delete(base + from, shift);
         if (!next.textContent.length) rememberEmpty(key, next.child(0));
       }, origin);
     }
@@ -750,7 +761,7 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
           const matches = figure ? inline(leaf) && from === 0 && to === 1 : leaf.isText && value === leaf.text;
           if (!matches || from < 0 || from > to || to > value.length)
             throw Error('Stale paste selection');
-          if (to > from) spans.push({ stream, at: offset + from, count: to - from });
+          if (to > from) spans.push({ stream, at: offset + from, count: to - from, value, from });
         }
       }
       collect(index, first, across ? before.child(index).childCount - 1 : last);
@@ -761,12 +772,23 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
       spans.sort((a, b) => b.at - a.at);
       return {
         across,
+        anchor(stream, start) {
+          const first = spans.at(-1), next = spans.at(-2);
+          if (across || first?.stream !== stream || first.at !== start) return start;
+          const adjacent = next?.stream === stream && next.at === start + first.count;
+          return start + inset(first.value, first.from, first.count + (adjacent ? next.count : 0));
+        },
         apply(insertedStream, start, length) {
           // A paste anchored before the old selection shifts only the spans
           // at or after the insertion in that same physical Y.Text.
           for (const { stream, at, count } of spans) {
-            const shift = stream === insertedStream && at >= start ? length : 0;
-            streamOf(stream).delete(at + shift, count);
+            const target = streamOf(stream);
+            if (stream !== insertedStream || at + count <= start) target.delete(at, count);
+            else if (at >= start) target.delete(at + length, count);
+            else {
+              target.delete(start + length, at + count - start);
+              target.delete(at, start - at);
+            }
           }
           if (!across || cells) return;
           // Keep both endpoint streams alive. A subsequent block split
@@ -802,9 +824,8 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
         throw Error('Unsupported clipboard fragment');
       const target = streamOf(stream);
       doc.transact(() => {
-        // Keep the selected characters as right origins until the insertion
-        // is integrated. Otherwise a concurrent suffix can sort before it.
-        let at = offset + start;
+        const anchor = erase?.anchor?.(stream, offset + start) ?? offset + start;
+        let at = anchor;
         inserted.forEach((leaf, i) => {
           if (inline(leaf)) {
             const next = inserted[i + 1];
@@ -815,7 +836,7 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
           }
         });
         if (removed) target.delete(at, removed);
-        erase?.apply(stream, offset + start, at - offset - start);
+        erase?.apply(stream, anchor, at - anchor);
       }, origin);
       if (erase?.across) ids = order();
       else scan(stream);
@@ -1183,7 +1204,8 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
           if (!edits.has(stream)) edits.set(stream, []);
           edits
             .get(stream)
-            .push({ at: offset + start, count: end - start, insert: k === first ? text : '', attrs });
+            .push({ at: offset + start, count: end - start, insert: k === first ? text : '', attrs,
+              shift: k === first && text ? inset(value, start, end - start) : 0 });
         }
       }
       // A moved paragraph can share a stream with its former neighbour.
@@ -1191,12 +1213,7 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
       doc.transact(() => {
         for (const [stream, batch] of edits) {
           const target = stream instanceof Y.Text ? stream : streamOf(stream);
-          for (const { at, count, insert, attrs } of batch) {
-            // Anchor the replacement before the old characters. Deleting
-            // first can put a peer's trailing punctuation ahead of it.
-            if (insert) target.insert(at, insert, { ...attrs });
-            if (count) target.delete(at + insert.length, count);
-          }
+          for (const { at, count, insert, attrs, shift } of batch) replaceText(target, at, count, insert, attrs, shift);
         }
         for (const [id, leaf] of blanks) rememberEmpty(id, leaf);
       }, origin);
@@ -1981,8 +1998,9 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
           doc.transact(() => {
             writeBlock(id, first, before.child(step.path[0]));
             const target = streamOf(stream), oldLength = target.length;
-            insertContent(target, first, offset);
-            erase?.apply(stream, offset, target.length - oldLength);
+            const at = erase?.anchor?.(stream, offset) ?? offset;
+            insertContent(target, first, at);
+            erase?.apply(stream, at, target.length - oldLength);
             if (added.length) {
               initial.push(added);
               added.forEach((key, i) => {
@@ -2101,16 +2119,16 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
             if (before.child(path[0]).child(path[1]).child(path[2]).text !== value)
               throw Error('Stale directional text');
             doc.transact(() => {
-              if (step.to > step.from) text.delete(offset + step.from, step.to - step.from);
-              if (step.text) text.insert(offset + step.from, step.text, { ...attrs });
+              const count = step.to - step.from;
+              replaceText(text, offset + step.from, count, step.text, attrs, step.text ? inset(value, step.from, count) : 0);
               if (!document.child(path[0]).child(path[1]).textContent) rememberEmpty(key, document.child(path[0]).child(path[1]).child(0));
             }, origin);
             return;
           }
-          const { stream, offset, attrs, id, text = streamOf(stream) } = point(path);
+          const { stream, offset, attrs, id, value, text = streamOf(stream) } = point(path);
           doc.transact(() => {
-            if (step.to > step.from) text.delete(offset + step.from, step.to - step.from);
-            if (step.text) text.insert(offset + step.from, step.text, { ...attrs });
+            const count = step.to - step.from;
+            replaceText(text, offset + step.from, count, step.text, attrs, step.text ? inset(value, step.from, count) : 0);
             const block = document.child(flatPath(before, step.path)[0]);
             if (block.childCount === 1 && block.child(0).text === '') rememberEmpty(id, block.child(0));
           }, origin);

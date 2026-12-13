@@ -175,6 +175,40 @@ for (const offset of [0, 2, 4]) {
   });
 }
 
+for (const paste of [false, true]) for (const reverse of [false, true]) {
+  it.each([101, 202])('keeps peer brackets around a replacement (writer %s, paste ' + paste + ', reverse ' + reverse + ')', writer => {
+    const original = 'A\ud83c\udf31BD';
+    const pair = peers({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: original }] }] },
+      [CoreExtension], {}, [writer, 303 - writer]);
+    const { left, right } = pair;
+    const check = (expected: string) => {
+      pair.sync(reverse);
+      expect(left.state.doc.child(0).textContent).toBe(expected);
+      expect(right.getJSON()).toEqual(left.getJSON());
+    };
+    try {
+      left.dispatch(left.createTransaction().setSelection(Selection.range([0, 0], 1, [0, 0], 4)));
+      if (paste) {
+        const slice = left.state.schema.nodeFromJSON({ type: 'doc', content: [{ type: 'paragraph', content: [
+          { type: 'text', text: 'new', marks: [{ type: 'strong' }] }, { type: 'text', text: ' label' },
+        ] }] });
+        expect(insertDocument(left, slice)).toBe(true);
+      } else expect(insertText(left, 'new label')).toBe(true);
+      right.dispatch(right.createTransaction().insertText([0, 0], 4, ']'));
+      right.dispatch(right.createTransaction().insertText([0, 0], 1, '['));
+      check('A[new label]D');
+      expect(undoCollaboration(left)).toBe(true);
+      check('A[\ud83c\udf31B]D');
+      expect(redoCollaboration(left)).toBe(true);
+      check('A[new label]D');
+      expect(undoCollaboration(right)).toBe(true);
+      check('Anew label]D');
+      expect(redoCollaboration(right)).toBe(true);
+      check('A[new label]D');
+    } finally { pair.destroy(); }
+  });
+}
+
 it.each([false, true])('keeps peer punctuation after a rich replacement (reverse %s)', reverse => {
   const pair = peers({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'ABCD' }] }] },
     [CoreExtension], {}, reverse ? [101, 202] : [202, 101]);

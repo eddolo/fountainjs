@@ -325,8 +325,7 @@ for (const reverse of [false, true]) {
       assert.deepEqual(read(), expected);
     }, [wrapper, block('Tail')]);
   }
-  // A replacement must precede peer punctuation at the end of the
-  // selection, even when the pasting author's Yjs client ID sorts last.
+  // Keep both peer brackets outside the replacement in either client order.
   for (const swap of [false, true]) for (const [prefix, suffix, marked] of [
     ['', ''], ['AB', 'CD'], ['', 'CD'], ['AB', ''], ['AB', 'CD', true], ['', '', true],
   ]) {
@@ -342,9 +341,10 @@ for (const reverse of [false, true]) {
         { type: 'text', text: 'new', marks: [{ type: 'strong' }] }, { type: 'text', text: ' text' },
       ] }] });
       assert.ok(writer.runCommandBatch(() => core.insertDocument(writer, slice)));
-      peer.dispatch(peer.createTransaction().insertText(last, end, '!'));
+      peer.dispatch(peer.createTransaction().insertText(last, end, ']'));
+      peer.dispatch(peer.createTransaction().insertText([0, 0], prefix.length, '['));
       const check = (pasted, punctuated) => {
-        sync([prefix + (pasted ? 'new text' : 'old') + (punctuated ? '!' : '') + suffix]);
+        sync([prefix + (punctuated ? '[' : '') + (pasted ? 'new text' : 'old') + ']' + suffix]);
         const bold = writer.state.doc.child(0).content.filter(node => node.marks.some(mark => mark.type.name === 'strong'));
         assert.deepEqual(bold.map(node => node.text), pasted ? ['new'] : []);
         const italic = writer.state.doc.child(0).content.filter(node => node.marks.some(mark => mark.type.name === 'em'));
@@ -354,8 +354,25 @@ for (const reverse of [false, true]) {
       undo(writer); check(false, true);
       redo(writer); check(true, true);
       undo(peer); check(true, false);
+      undo(peer); sync([prefix + 'new text' + suffix]);
+      redo(peer); check(true, false);
       redo(peer); check(true, true);
     }, [original]);
+  }
+  for (const swap of [false, true]) for (const search of [false, true]) {
+    pair(reverse, (left, right, sync) => {
+      const [writer, peer] = swap ? [right, left] : [left, right];
+      if (search) assert.equal(core.replaceAllText(writer, '\ud83c\udf31B', 'new'), 1);
+      else {
+        writer.dispatch(writer.createTransaction().setSelection(core.Selection.range([0, 0], 1, [0, 0], 4)));
+        assert.ok(core.insertText(writer, 'new'));
+      }
+      peer.dispatch(peer.createTransaction().insertText([0, 0], 4, ']'));
+      peer.dispatch(peer.createTransaction().insertText([0, 0], 1, '['));
+      sync(['A[new]D']);
+      undo(writer); sync(['A[\ud83c\udf31B]D']);
+      redo(writer); sync(['A[new]D']);
+    }, [block('A\ud83c\udf31BD')]);
   }
   const directionalSeed = [{ type: 'paragraph', content: [
     { type: 'text', text: 'See ' },

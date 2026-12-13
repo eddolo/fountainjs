@@ -591,6 +591,20 @@ export class RetainedTextStore {
     this.replace(id, offset, offset, value, format);
   }
 
+  // Anchor between two selected characters when possible. Using either
+  // endpoint would tie with peer typing at that edge and sort by writer ID.
+  private replacementInset(partition: RetainedTextPartition, from: number, count: number): number {
+    if (count < 2) return 0;
+    for (const run of partition.runs) {
+      if (from < run.text.length) {
+        const width = run.text.codePointAt(from)! > 0xffff ? 2 : 1;
+        return width < count ? width : 0;
+      }
+      from -= run.text.length;
+    }
+    return 0;
+  }
+
   replace(id: string, from: number, to: number, value: string, format?: Readonly<Record<string, string>>): void {
     const safeFormat = attributes(format), { text, position, characters, partition } = this.point(id, from);
     const count = this.position(partition, to) - position;
@@ -598,10 +612,10 @@ export class RetainedTextStore {
     if (typeof value !== 'string' || characters - count + value.length > MAX_TEXT) throw new RangeError('Invalid retained text insertion.');
     validateRetainedTextFormat(safeFormat as Record<string, string>);
     this.document.transact(() => {
-      // Insert against the original first character so concurrent typing
-      // after the last character stays on the far side of the replacement.
-      if (value) text.insert(position, value, { ...encodeAttributes(safeFormat), [PROVENANCE]: this.provenance(safeFormat as Record<string, string>) });
-      if (count) text.delete(position + value.length, count);
+      const inset = value ? this.replacementInset(partition, from, count) : 0;
+      if (value) text.insert(position + inset, value, { ...encodeAttributes(safeFormat), [PROVENANCE]: this.provenance(safeFormat as Record<string, string>) });
+      if (count) text.delete(position + inset + value.length, count - inset);
+      if (inset) text.delete(position, inset);
     }, this.origin);
   }
 
@@ -612,15 +626,16 @@ export class RetainedTextStore {
     const length = prepared.reduce((sum, run) => sum + run.text.length, 0);
     if (count <= 0 || characters - count + length > MAX_TEXT) throw new RangeError('Invalid retained text replacement.');
     this.document.transact(() => {
-      // Keep every inserted run ahead of the old interval until the last
-      // insertion. The immutable style already records its marks. Explicit
-      // formatting here could extend across a concurrent suffix on deletion.
-      let at = position;
+      // The immutable style already records marks. Explicit formatting
+      // here could extend across a concurrent suffix on deletion.
+      const inset = length ? this.replacementInset(partition, from, count) : 0;
+      let at = position + inset;
       for (const run of prepared) if (run.text) {
         text.insert(at, run.text, { [PROVENANCE]: this.provenance(run.attributes) });
         at += run.text.length;
       }
-      text.delete(at, count);
+      text.delete(at, count - inset);
+      if (inset) text.delete(position, inset);
     }, this.origin);
   }
 

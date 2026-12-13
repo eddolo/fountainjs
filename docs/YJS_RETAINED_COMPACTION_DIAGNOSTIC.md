@@ -1762,6 +1762,31 @@ undo and redo the punctuation. Chromium 151 and Firefox 153 used native
 clipboard operations. Windows WebKit 26.5 used transferred clipboard events.
 The compact format remains a private experiment.
 
+### Concurrent edits at both ends of a replacement
+
+A peer surrounded the selected text with brackets while the author
+replaced it. Anchoring at the first selected character kept a suffix in
+place, but a competing insertion at the start could sort after the entire
+replacement. Four of eight retained typing and rich-paste cases displayed
+`Anew label[]D` before the repair.
+
+In a contiguous retained text partition the writer now anchors just after
+the first selected Unicode code point when another selected character
+follows. It deletes the old text on both sides within the same transaction.
+This keeps both endpoints distinct without cutting a surrogate pair.
+A single code point has no interior boundary, so an insertion at its start
+can still tie with the replacement and follow Yjs client ordering. This
+does not specify ordering for overlapping edits or cross-block selections.
+
+The compact trial uses the same approach for inline paste and single-run
+replacements. Both Node checks above cover both author assignments,
+delivery orders, bracket edits around rich paste, typing and Replace All
+over an emoji followed by a letter, undo, redo and reopening.
+Run the browser commands above with `--prefix-paste` and `--suffix-paste`
+separately. Both adapters passed all twelve cases in Chromium 151,
+Firefox 153 and WebKit 26.5 with the clipboard methods described above.
+No existing room needs conversion.
+
 ### Retained identity checks on room opening
 
 The public adapter checks the ID length before scanning the alphabet.
