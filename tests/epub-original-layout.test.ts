@@ -1775,3 +1775,29 @@ it('keeps older project edits accessible even when the retained EPUB is truncate
   expect(recovered.sections[0].importedTitle).toBeUndefined();
   expect(recovered.originalEPUB).toEqual(book.originalEPUB);
 });
+
+it.each([
+  ['&#8203;', '\u200b', ''],
+  ['&#160;', '\u00a0', ' '],
+  ['&#xAD;', '\u00ad', ''],
+])('keeps untouched XML between hidden character corrections for %s', async (entity, character, replacement) => {
+  const passage = '<p><span class="lead">A' + entity + 'B &#x26; C' + entity +
+    'D</span><!--keep--> <span class="tail">E' + entity + 'F</span>.</p>';
+  const source = makeEPUB({ extraMarkup: passage });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text?.startsWith('A' + character))!;
+  const original = paragraph.content!.map(run => run.text).join('');
+  expect(original).toBe('A' + character + 'B & C' + character + 'D E' + character + 'F.');
+  paragraph.content = [{ type: 'text', text: original.replaceAll(character, replacement) }];
+  const output = await exportOriginalLayoutEPUB(book);
+  expect(strFromU8(unzipSync(output)[firstChapter])).toBe(strFromU8(unzipSync(source)[firstChapter])
+    .replace(passage, passage.replaceAll(entity, replacement)));
+});
+
+it('refuses to guess between repeated controls on opposite sides of a style boundary', async () => {
+  const source = makeEPUB({ extraMarkup: '<p><span class="lead">A&#8203;</span><span class="tail">&#8203;B&#8203;C</span></p>' });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text?.startsWith('A\u200b'))!;
+  paragraph.content = [{ type: 'text', text: 'A\u200bBC' }];
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow(/matched uniquely/);
+});

@@ -4,6 +4,7 @@ import { decodeXML } from 'entities/decode';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { parse, type DefaultTreeAdapterTypes as HTML } from 'parse5';
 import { HTMLExporter, isImageSize, isParagraphLayout, isSafeURL, type MarkJSON, type NodeJSON, type ParagraphLayout } from 'fountainjs-editor';
+import { scanInvisibleCharacters } from 'fountainjs-editor/integrity';
 import type { EPUBBookDetail } from './epub-package-metadata';
 import { epubPreviewAddress } from './epub-preview-document';
 import { bookContents, linkedContents, openingBookmarks } from './book-contents';
@@ -31,6 +32,7 @@ interface SourceRange {
   paragraph?: ParagraphLocation;
   paragraphOffset?: number;
   runOffset?: number;
+  requireSingleSpan?: boolean;
   inFootnote?: boolean;
 }
 type SourcePiece = string | readonly [from: number, to: number];
@@ -333,6 +335,36 @@ function compareEditedRun(before: NodeJSON, after: NodeJSON[], offset: number, e
   return true;
 }
 
+// A cleanup can touch several publisher spans inside one merged model run.
+// Keep each changed character at its original offset so all intervening XML
+// (including entity spellings, comments and differently styled text) survives.
+function cleanupEdits(before: string, after: string, offset: number): RangeEdit[] | undefined {
+  const removed = before.length - after.length;
+  if (removed < 0 || removed > maxSearchCandidates) return;
+  const positions: number[] = [];
+  let next = 0, ambiguous = false;
+  for (let i = 0; i < before.length; i++) {
+    if (before[i] === after[next]) { next++; continue; }
+    if (positions.length === maxSearchCandidates) return;
+    if (removed) {
+      const [finding] = scanInvisibleCharacters(before[i], { spaces: false, tabs: false, lineEndings: false });
+      if (!finding || finding.kind === 'unpaired-surrogate') return;
+      // The same deleted character could have supplied the last match.
+      // Don't choose between two differently styled source locations.
+      if (before[i] === after[next - 1]) ambiguous = true;
+    } else if (before[i] === '\u00a0' && after[next] === ' ') next++;
+    else return;
+    positions.push(i);
+  }
+  if (next !== after.length || (!ambiguous && positions.length < 2)) return;
+  const location = range(before, positions[0], positions.at(-1)! + 1, offset);
+  const lead = location.runOffset! - offset;
+  return positions.map(index => ({
+    ...location, from: index - lead, to: index - lead + 1,
+    insert: removed ? '' : ' ', requireSingleSpan: ambiguous,
+  }));
+}
+
 function compareRuns(before: NodeJSON[], after: NodeJSON[], groupOffset: number, edits: RangeEdit[], joinLinks: boolean): boolean {
   const original = runText(before), updated = runText(after);
   if (original === updated) return compareInlineFormats(before, after, groupOffset, edits, joinLinks);
@@ -343,7 +375,12 @@ function compareRuns(before: NodeJSON[], after: NodeJSON[], groupOffset: number,
   })) {
     let offset = groupOffset;
     before.forEach((node, index) => {
-      if (node.text !== after[index].text) addEdit(edits, replaceText(node.text!, after[index].text!, offset));
+      const updated = after[index].text!;
+      if (node.text !== updated) {
+        const cleanup = cleanupEdits(node.text!, updated, offset);
+        if (cleanup) cleanup.forEach(change => addEdit(edits, change));
+        else addEdit(edits, replaceText(node.text!, updated, offset));
+      }
       offset += node.text!.length;
     });
     return true;
@@ -1362,6 +1399,7 @@ function proofreadSpans(path: string, source: string, spans: readonly SourceText
 function patchTextSpans(
   path: string, source: string, spans: readonly SourceTextSpan[], start: number, edit: RangeEdit,
 ): TextMatch['patches'] {
+  if (edit.requireSingleSpan) return;
   const from = start + edit.from, to = start + edit.to;
   const targets = spans.filter(span => span.from <= from && span.to >= to);
   if (targets.length === 1) {

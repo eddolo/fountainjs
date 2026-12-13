@@ -7819,3 +7819,40 @@ test('reviews hidden characters across EPUB chapters without removing intentiona
   await mode.check();
   await expect(choices).toContainText('ZERO WIDTH SPACE (2)');
 });
+
+test('exports reviewed hidden character removals in the original EPUB and reopens the publisher styles', async ({ page }, info) => {
+  const passage = '<p><span class="lead">North&#8203;wind</span> &#38; <!--keep--><span class="tail">South&#x200B;wind</span> 👩&#x200D;💻.</p>';
+  const source = makeEPUB({ extraMarkup: passage });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'wind.epub', source);
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(writer).toContainText('North\u200bwind & South\u200bwind 👩\u200d💻.');
+  await page.getByRole('button', { name: 'Find in book' }).click();
+  const search = page.getByRole('search', { name: 'Find in book' });
+  await search.getByLabel('Hidden characters', { exact: true }).check();
+  await search.getByRole('combobox').selectOption('\u200b');
+  await search.getByRole('button', { name: 'Replace in book…' }).click();
+  const review = page.getByRole('dialog', { name: 'Replace in book' });
+  await review.getByRole('button', { name: 'Review changes' }).click();
+  await expect(review).toContainText('Delete 2 matches across 1 section?');
+  await review.getByRole('button', { name: 'Delete matches' }).click();
+  const clean = 'Northwind & Southwind 👩\u200d💻.';
+  await expect(writer).toContainText(clean);
+  await search.getByRole('button', { name: 'Close book search' }).click();
+  const file = info.outputPath('wind-edited.epub');
+  const download = page.waitForEvent('download', { timeout: 10000 });
+  await page.getByRole('button', { name: 'Export EPUB with original layout' }).click();
+  await (await download).saveAs(file);
+  const output = unzipSync(await readFile(file));
+  for (const [name, bytes] of Object.entries(unzipSync(source))) {
+    if (name === firstChapter) expect(strFromU8(output[name])).toBe(strFromU8(bytes)
+      .replace(passage, passage.replace('&#8203;', '').replace('&#x200B;', '')));
+    else expect(output[name]).toEqual(bytes);
+  }
+  await page.getByLabel('Open book project file').setInputFiles(file);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  const paragraph = writer.locator('p').filter({ hasText: 'Northwind' });
+  await expect(paragraph).toHaveText(clean);
+  await paragraph.screenshot({ path: info.outputPath('reopened.png') });
+});

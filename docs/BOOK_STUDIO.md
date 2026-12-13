@@ -115,6 +115,8 @@ In **Find in book**, turn on **Hidden characters**. Choose a character by its Un
 
 For example, choose **U+200B · ZERO WIDTH SPACE** to find an unexpected break inside a word. Use **Replace in book…** and leave the replacement empty to review deletions. The highlighted marker shows the position of the match. Clear the checkbox for any section or occurrence to keep it. Joiners and direction marks may be essential to an emoji or a language. Nothing is removed until you confirm. **Undo replacements** restores the affected sections together. Turn off **Hidden characters** to return to your text query and filters.
 
+After a cleanup in an imported EPUB, **Export EPUB with original layout** can remove multiple hidden characters or change multiple nonbreaking spaces to ordinary spaces within a text run. Each correction is applied to its original XHTML location, keeping intervening styles, comments and character references. If identical characters straddle different source spans and Studio cannot tell which one was removed, use **Export EPUB** to rebuild the book. The original file remains available.
+
 ### Search for words and phrases
 
 In **Write**, choose **Find in book** or press **Ctrl+F** (**Command+F** on Mac) in the section title or manuscript. Select a single line of text first to search for that phrase (up to 512 characters). You can also type a new phrase in the search field. Search follows the reading order of the open manuscript, including front matter, section titles and editable text, even when a phrase spans bold or italic text. Punctuation is literal. Turn on **Match case** to distinguish “Rose” from “rose” and **Whole words** to skip “Rosemary”. Both options apply to section titles and body text.
