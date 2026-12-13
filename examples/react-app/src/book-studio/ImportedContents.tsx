@@ -9,10 +9,28 @@ function hasMissing(entries: readonly EPUBContentsEntry[], destinations: Map<str
   return entries.some(entry => !!entry.target && !destinations.has(entry.target) || hasMissing(entry.children, destinations));
 }
 
+// Use the original field numbers until Save so removing an earlier sibling
+// cannot shift edits or redirects onto another entry.
+function removalPlan(view: EPUBContents | undefined, unlink: Set<string>) {
+  const discard = new Set<string>();
+  const visit = (entries: readonly EPUBContentsEntry[], prefix: string) => {
+    let kept = 0;
+    entries.forEach((entry, index) => {
+      const key = prefix + (index + 1);
+      const children = visit(entry.children, key + '.');
+      if (!children && (unlink.has(key) || (!entry.target && entry.children.length))) discard.add(key);
+      else kept++;
+    });
+    return kept;
+  };
+  const generated = !!view && unlink.size > 0 && !visit(view.entries, '');
+  return { discard, generated };
+}
+
 export function ImportedContents({ book, apply, editLabels, deleted }: {
   book: Book;
   deleted?: BookSection;
-  apply: (contents: EPUBContents, openings: Map<string, string>) => void;
+  apply: (contents: EPUBContents | undefined, openings: Map<string, string>) => void;
   editLabels: Ref<(error?: ContentsLabelError) => void>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -20,6 +38,8 @@ export function ImportedContents({ book, apply, editLabels, deleted }: {
   const [view, setView] = useState<EPUBContents>();
   const errorId = useId();
   const [error, setError] = useState<{ key: string; message: string; offset?: number }>();
+  const [unlink, setUnlink] = useState(new Set<string>());
+  const { discard, generated } = useMemo(() => removalPlan(view, unlink), [view, unlink]);
   const repairing = useRef(false);
   useImperativeHandle(editLabels, () => problem => {
     repairing.current = !problem;
@@ -47,15 +67,24 @@ export function ImportedContents({ book, apply, editLabels, deleted }: {
       return <li key={key}>
         <label>{entry.target ? 'Link' : 'Group'} {key}
           {entry.target && <span className="contents-destination"> → <bdi>{destinations.get(entry.target) || 'Destination unavailable'}</bdi></span>}
-          <input {...invalid(key)} name={key} required maxLength={512} defaultValue={entry.label} />
+          <input disabled={discard.has(key)} {...invalid(key)} name={key} required maxLength={512} defaultValue={entry.label} />
         </label>
+        {discard.has(key) && <span className="contents-destination">{entry.target ? 'Entry will be removed.' : 'Empty group will be removed.'}</span>}
         {entry.target && !destinations.has(entry.target) && <label>New destination for link {key}
-          <select name={'destination-' + key} defaultValue="">
+          <select name={'destination-' + key} defaultValue="" onChange={event => {
+            const next = new Set(unlink);
+            if (event.currentTarget.value === 'remove') next.add(key);
+            else next.delete(key);
+            setUnlink(next);
+          }}>
             <option value="">Keep unresolved</option>
             {choices.map(choice => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
+            <option value="remove">Remove this link</option>
           </select>
-          <span className="contents-destination">{choices.length
-            ? 'Choose a chapter opening or restore the missing section.'
+          <span className="contents-destination">{unlink.has(key)
+            ? discard.has(key) ? '' : 'The label stays as a group for its nested links.'
+            : choices.length
+            ? 'Choose a chapter, remove this link or restore the section.'
             : 'No chapter openings remain. Restore the missing section.'}</span>
         </label>}
         {!!entry.children.length && fields(entry.children, key + '.')}
@@ -68,16 +97,21 @@ export function ImportedContents({ book, apply, editLabels, deleted }: {
       setError(undefined);
       setView(linkedContents(book));
     }}>Edit contents labels</button>
-    <dialog ref={dialog} className="paper-settings-dialog contents-editor" aria-labelledby={heading} onClose={() => setView(undefined)}>
+    <dialog ref={dialog} className="paper-settings-dialog contents-editor" aria-labelledby={heading} onClose={() => { setView(undefined); setUnlink(new Set()); }}>
       <h2 id={heading}>Edit contents labels</h2>
-      <p className="paper-settings-note">Listed in the imported order. Editing labels keeps the chapter headings and link destinations. Use Export EPUB if the original layout cannot preserve these changes.</p>
+      <p className="paper-settings-note">Entries follow the imported order. Changes here leave chapter text and headings intact. Use Export EPUB for changes to the link structure.</p>
       {view && <form onInput={() => setError(undefined)} onSubmit={event => {
         event.preventDefault();
         const form = event.currentTarget;
+        if (generated) {
+          apply(undefined, new Map());
+          dialog.current?.close();
+          return;
+        }
         // Read input values before whitespace cleanup or FormData conversion
         // can turn an invalid character into a space or replacement symbol.
         const values = new Map<string, string>();
-        for (const input of form.querySelectorAll('input')) {
+        for (const input of form.querySelectorAll<HTMLInputElement>('input:enabled')) {
           const issue = contentsLabelError(input.name, input.value);
           const text = clean(input.value);
           if (issue || !text) {
@@ -92,23 +126,29 @@ export function ImportedContents({ book, apply, editLabels, deleted }: {
         };
         const openings = new Map<string, string>();
         const update = (entries: readonly EPUBContentsEntry[], visible: readonly EPUBContentsEntry[], prefix: string): EPUBContentsEntry[] =>
-          entries.map((entry, index) => {
+          entries.flatMap((entry, index) => {
             const key = prefix + (index + 1);
+            if (discard.has(key)) return [];
             // Keep automatic chapter renames linked until their label is edited.
             const target = (form.elements.namedItem('destination-' + key) as HTMLSelectElement | null)?.value;
             const choice = target && choices.find(option => option.id === target);
             if (choice && !destinations.has(choice.id)) openings.set(choice.section, choice.id);
-            return { ...entry, ...(choice && { target: choice.id }), label: saved(key, visible[index].label, entry.label),
-              children: update(entry.children, visible[index].children, key + '.') };
+            const label = saved(key, visible[index].label, entry.label);
+            const children = update(entry.children, visible[index].children, key + '.');
+            if (unlink.has(key)) return [{ label, children }];
+            return [{ ...entry, ...(choice && { target: choice.id }), label, children }];
           });
         const source = book.contents!;
         apply({ title: saved('heading', view.title, source.title),
           entries: update(source.entries, view.entries, '') }, openings);
         dialog.current?.close();
       }}>
-        <label>Contents heading<input {...invalid('heading')} name="heading" defaultValue={view.title} required maxLength={512} /></label>
+        <label>Contents heading<input disabled={generated} {...invalid('heading')} name="heading" defaultValue={view.title} required maxLength={512} /></label>
         {fields(view.entries, '')}
         <div className="paragraph-spacing-actions">
+          <p role="status" className="paper-settings-note">{generated
+            ? 'Removing the last imported link replaces this list and heading with contents generated from chapter titles.'
+            : unlink.size ? 'Saving removes the selected links and any groups left empty.' : ''}</p>
           {error && <p id={errorId} className="publication-error" role="alert">{error.message}</p>}
           <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
           <button type="submit" className="primary">Save labels</button>

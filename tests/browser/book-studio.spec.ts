@@ -7366,6 +7366,59 @@ test('updates paired navigation and follows the edited link through either reade
   }
 });
 
+for (const keepChild of [true, false]) {
+  test('removes broken contents links and ' + (keepChild ? 'preserves nested destinations' : 'returns to generated chapters'), async ({ page }, info) => {
+    const child = keepChild ? '<li><a href="Text/method.xhtml">Field procedure</a></li>' : '';
+    const toc = '<nav epub:type="toc"><h1>Field guide</h1><ol>' +
+      '<li><span>Old group</span><ol><li><a href="Text/observations.xhtml">Old notes</a></li></ol></li>' +
+      '<li><a href="Text/observations.xhtml">Research</a>' + (child ? '<ol>' + child + '</ol>' : '') + '</li></ol></nav>';
+    await page.goto('book-studio.html');
+    await chooseEPUB(page, 'field.epub', makeEPUB({ contents: toc, layout: '<dc:creator>Field team</dc:creator>' }));
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    await expect(page.getByLabel('Section title', { exact: true })).toHaveValue('Observations');
+    page.once('dialog', prompt => prompt.accept());
+    await button('Delete section').click();
+    await button('Check links and images').click();
+    const repair = button('Repair contents links');
+    const dialog = page.getByRole('dialog', { name: 'Edit contents labels' });
+    const first = dialog.getByLabel('New destination for link 1.1');
+    const parent = dialog.getByLabel('New destination for link 2');
+    await repair.click();
+    await first.selectOption({ label: 'Remove this link' });
+    await parent.selectOption({ label: 'Remove this link' });
+    await expect(dialog.getByText('Empty group will be removed.')).toBeVisible();
+    await button('Cancel').click();
+    await repair.click();
+    await expect(first).toHaveValue('');
+    await expect(parent).toHaveValue('');
+    if (keepChild) await dialog.getByRole('textbox', { name: /Link 2\.1/ }).fill('Revised procedure');
+    await parent.selectOption('remove');
+    await first.selectOption('remove');
+    await expect(dialog.getByLabel('Contents heading')).toBeEnabled({ enabled: keepChild });
+    await dialog.screenshot({ path: info.outputPath('remove.png') });
+    await expect(dialog.getByRole('status')).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole('status')).toContainText(keepChild ? 'selected links' : 'last imported link');
+    await button('Save labels').click();
+    await expect(page.locator('.save-state')).toHaveText('Saved locally');
+    await page.reload();
+    await button('Check links and images').click();
+    await expect(page.getByText('No missing chapter links or blank image descriptions found.')).toBeVisible();
+    await expect(button('Edit contents labels')).toHaveCount(keepChild ? 1 : 0);
+    const [file] = await Promise.all([page.waitForEvent('download'), button('Export EPUB \u2193').press('Enter')]);
+    const files = unzipSync(await readFile(await file.path()));
+    const nav = strFromU8(files['EPUB/nav.xhtml']!);
+    expect(nav).not.toMatch(/Old group|Old notes/);
+    const result = await page.evaluate(xml => {
+      const contents = new DOMParser().parseFromString(xml, 'application/xml').querySelector('nav#toc')!;
+      const links = Array.from(contents.querySelectorAll('a')).filter(link => link.textContent !== 'Title page');
+      return { labels: links.map(link => link.textContent), href: links[0].getAttribute('href'), group: contents.querySelector('li > span')?.textContent };
+    }, nav);
+    expect(result.group).toBe(keepChild ? 'Research' : undefined);
+    expect(result.labels).toEqual([keepChild ? 'Revised procedure' : 'Method']);
+    expect(strFromU8(files['EPUB/' + result.href!.split('#')[0]]!)).toContain('Sampling method');
+  });
+}
+
 test('repairs imported contents with a newly written chapter without resetting undo', async ({ page }) => {
   const toc = '<nav epub:type="toc"><h1>Field guide</h1><ol><li><a href="Text/observations.xhtml">Field notes</a></li></ol></nav>';
   await page.goto('book-studio.html');

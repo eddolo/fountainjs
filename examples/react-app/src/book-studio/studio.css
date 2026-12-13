@@ -676,6 +676,8 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
 .contents-editor ol { list-style: none; margin: 0; padding: 0; }
 .contents-editor ol ol { border-inline-start: 1px solid var(--line); padding-inline-start: min(1rem, 2vw); }
 .contents-editor .paragraph-spacing-actions { position: sticky; bottom: 0; background: #fffefa; padding-block: 8px; flex-wrap: wrap; }
+.contents-editor [role="status"]:not(:empty) { flex-basis: 100%; color: var(--pine); }
+.contents-editor input:disabled { opacity: .65; background: var(--line); }
 .contents-editor .publication-error { flex-basis: 100%; margin: 0; }
 .contents-editor select { display: block; width: 100%; margin-block: 4px; }
 .contents-editor input, .contents-editor select { scroll-margin-block-end: 8rem; }
