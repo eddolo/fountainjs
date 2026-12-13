@@ -88,7 +88,7 @@ function CompareDrafts({ db, book }: { db: IDBDatabase; book: Book }) {
 }
 
 type SaveStatus = 'saving' | 'saved' | 'conflict' | 'failed';
-type WriterJump = BookHit | { section: string } & ({ target: ReviewTarget | { kind: 'print'; selection: Selection } } | { bookmark: string } | { footnote: string; referenceIndex?: number } | { boundary: number });
+type WriterJump = BookHit | { section: string } & ({ target: ReviewTarget | { kind: 'heading' } | { kind: 'print'; selection: Selection } } | { bookmark: string } | { footnote: string; referenceIndex?: number } | { boundary: number });
 type NoteTrail = { id: string; from: string; to: string; index: number };
 const manuscriptExtensions = new Set(manuscriptFiles.split(','));
 const isManuscript = (name: string) => manuscriptExtensions.has('.' + name.split('.').pop()?.toLowerCase());
@@ -607,6 +607,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const layoutButton = useRef<HTMLButtonElement>(null);
   const checkButton = useRef<HTMLButtonElement>(null);
   const metadata = useRef<HTMLDetailsElement>(null);
+  const contentsSettings = useRef<HTMLDetailsElement>(null);
   const showBookDetails = () => {
     if (!metadata.current) return;
     setOutlineOpen(false);
@@ -616,7 +617,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const [problem, setProblem] = useState<PublicationFieldError>();
   const problemId = useId();
   const invalidField = (field: PublicationFieldError['field']) =>
-    problem?.field === field && (field !== 'section' || problem.sectionId === active.id)
+    problem?.field === field && (!problem.sectionId || problem.sectionId === active.id)
       ? { 'aria-invalid': true, 'aria-describedby': problemId } as const : {};
   const fieldMessage = (field: PublicationFieldError['field']) => invalidField(field)['aria-invalid'] && (
     <p className="publication-error" id={problemId} role="alert">{problem?.message}</p>
@@ -663,9 +664,13 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       setDraft({ book: next, deletedSection: deleted.current });
       setProblem(error => {
         if (!error) return;
-        if (error.field !== 'section') return prior[error.field] === next[error.field] ? error : undefined;
+        if (error.field !== 'section' && error.field !== 'contentsLabel') return prior[error.field] === next[error.field] ? error : undefined;
         const section = next.sections.find(item => item.id === error.sectionId);
-        return section && !section.title.trim() ? error : undefined;
+        const previous = prior.sections.find(item => item.id === error.sectionId);
+        if (!section || !previous) return;
+        if (error.field === 'contentsLabel')
+          return !section.omitFromContents && section.contentsLabel === previous.contentsLabel ? error : undefined;
+        return section.title === previous.title ? error : undefined;
       });
       setPrepared(null);
       setManuscriptCheck(undefined);
@@ -693,25 +698,25 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const focusProblem = useRef(false);
   useEffect(() => {
     if (!problem || !focusProblem.current) return;
-    if (problem.field === 'section') {
+    const focusInput = (input: HTMLInputElement | HTMLTextAreaElement | null) => {
+      input?.focus();
+      if (problem.characterIndex !== undefined) input?.setSelectionRange(problem.characterIndex, problem.characterIndex + 1);
+    };
+    if (problem.field === 'contentsLabel') {
+      if (active.id !== problem.sectionId || !contentsSettings.current) return;
+      contentsSettings.current.open = true;
+      focusInput(contentsSettings.current.querySelector<HTMLInputElement>('input[aria-invalid="true"]'));
+    } else if (problem.field === 'section') {
       if (active.id !== problem.sectionId || !editor || !sheet.current) return;
       if (usesBodyHeading(active)) {
-        const view = composer.current?.view;
-        if (!view) return;
-        // Empty headings have no text leaf. A text position there would resolve
-        // to the following paragraph and redirect the author's correction.
-        if (!editor.state.doc.content[0].childCount) selectNode(editor, [0]);
-        else selectText(editor, [0, 0], 0);
-        view.focus();
-        view.scrollSelectionIntoView();
+        setJump({ section: active.id, target: { kind: 'heading' } });
       } else {
-        sheet.current.querySelector<HTMLInputElement>('.chapter-title')?.focus();
+        focusInput(sheet.current.querySelector<HTMLInputElement>('.chapter-title'));
       }
     } else if (metadata.current) {
       metadata.current.open = true;
       const field = metadata.current.querySelector<HTMLInputElement | HTMLTextAreaElement>('[aria-describedby="' + problemId + '"]');
-      field?.focus();
-      if (problem.characterIndex !== undefined) field?.setSelectionRange(problem.characterIndex, problem.characterIndex + 1);
+      focusInput(field);
     }
     focusProblem.current = false;
   }, [problem, problemId, active, editor]);
@@ -781,6 +786,11 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
         if (jump.target.kind === 'image' || jump.target.kind === 'link' && jump.target.linkedImage) selectNode(editor, jump.target.path);
         else if (jump.target.kind === 'character') {
           selectText(editor, jump.target.path, jump.target.offset, jump.target.offset + 1);
+        } else if (jump.target.kind === 'heading') {
+          // An empty heading has no leaf. A text position there would redirect
+          // the correction to the following paragraph.
+          if (!editor.state.doc.content[0].childCount) selectNode(editor, [0]);
+          else selectText(editor, [0, 0], 0);
         } else if (jump.target.kind === 'print') {
           editor.dispatch(editor.state.createTransaction().setSelection(jump.target.selection).setMeta('addToHistory', false));
         } else selectText(editor, jump.target.path, 0);
@@ -1585,7 +1595,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               setMerge(undefined);
               change({ ...current.current, contents });
             }} />}
-            {!book.contents && !active.titlePage && <details className="contents-settings">
+            {!book.contents && !active.titlePage && <details ref={contentsSettings} className="contents-settings">
               <summary>Table of contents</summary>
               {active.kind === 'front' && <label className="merge-title">
                 <input type="checkbox" checked={!active.omitFromContents}
@@ -1593,9 +1603,10 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                 Include in contents
               </label>}
               {!active.omitFromContents && <label>Contents label
-                <input maxLength={512} value={active.contentsLabel ?? ''} placeholder={active.title || 'Section title'}
+                <input {...invalidField('contentsLabel')} maxLength={512} value={active.contentsLabel ?? ''} placeholder={active.title || 'Section title'}
                   onChange={e => updateContents(e.target.value, false)} />
               </label>}
+              {fieldMessage('contentsLabel')}
               <p className="cover-note">{active.omitFromContents
                 ? 'This page stays in the book. Only its contents link is hidden.'
                 : 'Leave blank to use the section title. The heading in the book stays unchanged.'}</p>

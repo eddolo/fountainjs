@@ -7,7 +7,7 @@ export const bookKit = composeExtensions(bookExtensions);
 export const schema = new Schema(bookKit.schema);
 export class PublicationFieldError extends Error {
   constructor(
-    readonly field: 'title' | 'author' | 'language' | 'description' | 'section',
+    readonly field: 'title' | 'author' | 'language' | 'description' | 'section' | 'contentsLabel',
     message: string,
     readonly sectionId?: string,
     readonly characterIndex?: number,
@@ -42,18 +42,31 @@ export function firstInvalidXMLCharacter(body: NodeJSON): CharacterTarget | unde
 
 export class PublicationTextError extends Error {
   constructor(readonly section: BookSection, readonly target: CharacterTarget) {
-    super('Original layout cannot store ' + target.label + ' in "' + section.title + '". Replace or delete this character and try again.');
+    super('EPUB cannot store ' + target.label + ' in "' + section.title + '". Replace or delete this character and try again.');
   }
 }
 
 export function validateEPUBDetails(book: Book) {
-  for (const field of ['title', 'author', 'description'] as const) {
-    const match = invalidXMLText.exec(book[field]);
-    if (!match) continue;
+  function check(field: PublicationFieldError['field'], value: string, label: string, section?: BookSection) {
+    const match = invalidXMLText.exec(value);
+    if (!match) return;
+    if (field === 'section' && section && usesBodyHeading(section)) {
+      // A linked heading can span several marks. Its trimmed outline title
+      // does not give a reliable offset into any individual text leaf.
+      const target = firstInvalidXMLCharacter(section.body.content![0]);
+      if (target) throw new PublicationTextError(section, { ...target, path: [0, ...target.path] });
+    }
     const code = match[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, '0');
     throw new PublicationFieldError(field,
-      'EPUB cannot store U+' + code + ' in the ' + field + '. Replace or delete the selected character.',
-      undefined, match.index);
+      'EPUB cannot store U+' + code + ' in the ' + label + '. Replace or delete the selected character.',
+      section?.id, match.index);
+  }
+  for (const field of ['title', 'author', 'description'] as const) check(field, book[field], field);
+  for (const section of inReadingOrder(book)) {
+    if (section.titlePage) continue;
+    check('section', section.title, 'section title', section);
+    if (!section.omitFromContents && section.contentsLabel)
+      check('contentsLabel', section.contentsLabel, 'contents label', section);
   }
 }
 

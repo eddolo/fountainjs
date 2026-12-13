@@ -2369,6 +2369,55 @@ test('replaces a shared library cover in the original EPUB without changing manu
   await page.locator('.inspector').screenshot({ path: info.outputPath('reopened.png') });
 });
 
+test('repairs EPUB section titles, contents labels and formatted headings in reading order', async ({ page }) => {
+  const paragraph = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Notes' }] }] };
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'navigation', title: 'Coast', author: 'Team', language: 'en', description: '',
+    sections: [
+      { id: 'intro', kind: 'front', title: 'Intro', body: paragraph, omitFromContents: true, contentsLabel: 'Hidden\0label' },
+      { id: 'east', kind: 'chapter', title: 'East\0shore', contentsLabel: 'East\u000btrail', body: paragraph },
+      { id: 'west', kind: 'chapter', title: 'West c\u0001ast', titleFromHeading: true, body: { type: 'doc', content: [
+        { type: 'heading', attrs: { level: 2 }, content: [
+          { type: 'text', text: 'West ' }, { type: 'text', text: 'c\u0001ast', marks: [{ type: 'strong' }] },
+        ] }, ...paragraph.content,
+      ] } },
+    ],
+  };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'navigation.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  const publish = page.getByRole('button', { name: 'Export EPUB \u2193', exact: true });
+  const downloads: string[] = [];
+  page.on('download', file => downloads.push(file.suggestedFilename()));
+  for (const [name, code, corrected] of [
+    ['Section title', 'U+0000', 'East shore'], ['Contents label', 'U+000B', 'East trail'],
+  ]) {
+    await publish.press('Enter');
+    const field = page.getByLabel(name, { exact: true });
+    await expect(field).toBeFocused();
+    await expect(field).toHaveAccessibleDescription(new RegExp(code.replace('+', '\\+')));
+    await page.keyboard.insertText(' ');
+    await expect(field).toHaveValue(corrected);
+    await expect(field).not.toHaveAttribute('aria-invalid', 'true');
+  }
+  await publish.press('Enter');
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(editor).toBeFocused();
+  await page.keyboard.insertText('o');
+  await expect(editor.locator('h2 strong')).toHaveText('coast');
+  expect(downloads).toEqual([]);
+  const [file] = await Promise.all([page.waitForEvent('download'), publish.press('Enter')]);
+  const files = unzipSync(await readFile(await file.path()));
+  const nav = strFromU8(files['EPUB/nav.xhtml']!);
+  expect(nav).toMatch(/East trail[\s\S]*West coast/);
+  expect(nav).not.toContain('Hidden');
+  expect(strFromU8(files['EPUB/chapter-3.xhtml']!)).toContain('East shore');
+  expect(strFromU8(files['EPUB/chapter-4.xhtml']!)).toContain('<strong>coast</strong>');
+  expect(downloads).toHaveLength(1);
+});
+
 test('rejects oversized EPUB details after escaping and invalid generated contents labels', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Package size and generated navigation checks use the same exporter.');
   await page.goto('book-studio.html');
@@ -2386,8 +2435,7 @@ test('rejects oversized EPUB details after escaping and invalid generated conten
   await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
   const publish = page.getByRole('button', { name: 'Export EPUB ↓', exact: true });
   await publish.press('Enter');
-  await expect(page.getByText(/A contents label contains a character/)).toBeVisible();
-  await page.locator('.contents-settings summary').click();
+  await expect(page.getByLabel('Contents label', { exact: true })).toHaveAccessibleDescription(/U\+000B in the contents label/);
   await page.getByLabel('Contents label', { exact: true }).fill('East shore');
   await publish.press('Enter');
   await expect(page.getByText(/EPUB package metadata exceeds 1 MiB/)).toBeVisible();
