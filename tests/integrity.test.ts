@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { visibleText } from '../src/react/integrity-preview';
 import { Selection, createEditor } from '../src/core';
 import { CoreExtension, composeExtensions } from '../src/extensions';
 import { TypographyExtension } from '../src/extensions/typography';
@@ -129,5 +130,26 @@ describe('invisible-character DOM extension', () => {
     editor.dispatch(editor.state.createTransaction().setSelection(Selection.cursor([1, 0], 1)));
     expect(getIntegrityDisplayState(editor)).toMatchObject({ verbatimRequested: true, verbatimActive: false });
     editor.destroy();
+  });
+});
+
+describe('reviewing cleanup before applying it', () => {
+  it('distinguishes literal markers from hidden controls, preserving Unicode offsets', () => {
+    const source = '🌱⟦U+200B ZWSP⟧\u200b\u202e123\u202c\u00a0End';
+    const preview = previewTextSanitization(source, { zeroWidthSpace: 'remove', bidiControls: 'remove', noBreakSpace: 'space' });
+    expect(visibleText(preview.before)).toBe('🌱⟦⟦U+200B·ZWSP⟧⟧⟦U+200B ZWSP⟧⟦U+202E RLO⟧123⟦U+202C PDF⟧⟦U+00A0 ⍽⟧End');
+    expect(visibleText(preview.after)).toBe('🌱⟦⟦U+200B·ZWSP⟧⟧123·End');
+    expect(preview.source).toBe(source);
+    expect(preview.result).toBe('🌱⟦U+200B ZWSP⟧123 End');
+  });
+
+  it('shows controls past the findings cap and preserves CRLF as one boundary', () => {
+    const report = inspectTextIntegrity('A\r\nB\u2067C\u2069\ud800', { maxFindings: 1 });
+    expect(visibleText(report)).toBe('A⟦U+000D U+000A CRLF⟧\nB⟦U+2067 RLI⟧C⟦U+2069 PDI⟧⟦U+D800⟧');
+  });
+
+  it('keeps an empty result distinct from a literal empty-set symbol', () => {
+    expect(visibleText(inspectTextIntegrity(''))).toBe('⟦empty⟧');
+    expect(visibleText(inspectTextIntegrity('∅'))).toBe('∅');
   });
 });

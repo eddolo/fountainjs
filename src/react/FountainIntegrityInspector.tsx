@@ -4,6 +4,7 @@ import {
   applySelectionSanitization,
   inspectSelectionIntegrity,
   previewSelectionSanitization,
+  type TextIntegrityReport,
   type SelectionSanitizationPreview,
   type TextSanitizationPolicy,
 } from '../integrity';
@@ -12,6 +13,7 @@ import {
   setShowInvisibles,
   setVerbatimMode,
 } from '../integrity/dom';
+import { visibleText } from './integrity-preview';
 import { useFountainState } from './useFountain';
 
 export interface FountainIntegrityInspectorProps {
@@ -57,13 +59,20 @@ function cleanupPolicy(choices: CleanupChoices): TextSanitizationPolicy {
   };
 }
 
-function visibleText(value: string): string {
-  if (!value) return '∅';
-  return value
-    .replaceAll('\r', '␍')
-    .replaceAll('\n', '↵\n')
-    .replaceAll('\t', '→')
-    .replaceAll(' ', '·');
+function PreviewText({ label, report }: { label: string; report: TextIntegrityReport }) {
+  const text = useMemo(() => visibleText(report), [report]);
+  const points = report.codePoints;
+  const codes = useMemo(() => points.map(point => point.codePoint).join(' '), [points]);
+  const last = points.at(-1);
+  return <div>
+    <span>{label}</span>
+    <pre dir="auto">{text}</pre>
+    <details>
+      <summary>Unicode code points</summary>
+      <pre dir="ltr">{codes || '∅'}</pre>
+      {last && last.index + last.length < report.text.length && <p>Showing the first {points.length} code points.</p>}
+    </details>
+  </div>;
 }
 
 /**
@@ -155,8 +164,8 @@ export function FountainIntegrityInspector({
         </fieldset>
 
         {preview && <section className="fountain-integrity__preview" aria-label="Cleanup preview">
-          <div><span>Before</span><pre>{visibleText(preview.source)}</pre></div>
-          <div><span>After</span><pre>{visibleText(preview.result)}</pre></div>
+          <PreviewText label="Before" report={preview.before} />
+          <PreviewText label="After" report={preview.after} />
           <button type="button" disabled={!preview.changed} onClick={applyPreview}>Apply reviewed cleanup</button>
         </section>}
       </>}

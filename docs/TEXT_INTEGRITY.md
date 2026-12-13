@@ -101,9 +101,16 @@ a sanitizer category automatically.
 React applications may import the optional reference inspector from
 `fountainjs-editor/react/integrity`. `FountainIntegrityInspector` shows raw
 facts, controls view/verbatim state, offers category checkboxes, and requires a
-separate preview and apply action. It is not required: any framework can render
-the same public state and commands, and every part of its UI and CSS may be
-replaced.
+separate preview and apply action. Hosts can also render the same state and
+commands with their own components.
+
+For example, removing a zero-width space changes the preview from
+`ABC123⟦U+200B ZWSP⟧xyz` to `ABC123xyz`. The preview doubles literal
+`⟦` and `⟧` characters, shows ordinary spaces as dots, and labels detected
+direction controls so they cannot reorder the displayed text. These markers
+exist only in the preview. Expand **Unicode code points** under either value
+to compare visually identical text, including composed and decomposed
+characters. Long code-point lists indicate when only a prefix is shown.
 
 ## Security boundary
 
