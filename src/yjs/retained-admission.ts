@@ -65,8 +65,10 @@ export async function prepareRetainedAdmission(document:Y.Doc,checkpoint:Retaine
     const canUseDelta = sameRootTypes && !document.store.pendingStructs && !document.store.pendingDs;
     const empty = before.length === 2;
     const reuse = canUseDelta && (empty || wire.sameBytes(before,update));
-    // Yjs includes deletion ranges even when the client and checkpoint vectors match.
-    const incoming = canUseDelta && !empty ? Y.encodeStateAsUpdate(staged,Y.encodeStateVector(document)) : update;
+    // Only byte equality proves the client already has every deletion.
+    // Apply an empty V1 transaction to retain the provider origin on reconnect.
+    const incoming = !canUseDelta || empty ? update : reuse ? new Uint8Array(2)
+      : Y.encodeStateAsUpdate(staged,Y.encodeStateVector(document));
     const hasLocalRoots = mergedRoots.length !== manifest.roots.length;
     let stagedUpdate=update;
     // A two-byte empty V1 delta has neither records nor deletion ranges.

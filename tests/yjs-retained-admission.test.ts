@@ -359,6 +359,18 @@ it('preserves the remote transaction on a current client and receives deletion-o
   catchUp.install('deletion catch-up');
   expect(updates).toHaveBeenCalledOnce();
   expect(Y.encodeStateAsUpdate(client)).toEqual(deleted.update);
+  // A second reconnect has the same deletion history on both sides.
+  transactions.mockClear();
+  updates.mockClear();
+  const matched = await prepareRetainedAdmission(client, deleted, server.editor.state.schema, version, 'fountain');
+  expect(matched.document.textContent).toBe('uthoritative paper');
+  matched.install('matched deletion history');
+  const replay = transactions.mock.calls.filter(([tx]) => tx.origin === 'matched deletion history');
+  expect(replay).toHaveLength(1);
+  expect(replay[0]![0].local).toBe(false);
+  expect(replay[0]![0].changed.size).toBe(0);
+  expect(updates).not.toHaveBeenCalled();
+  expect(Y.encodeStateAsUpdate(client)).toEqual(deleted.update);
   expect(make(client).getText()).toBe('uthoritative paper');
 });
 
