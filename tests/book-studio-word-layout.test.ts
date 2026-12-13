@@ -281,6 +281,37 @@ it.each(['different text', 'locked field', 'other field'])('keeps distinct Write
   expect(result.report.issues.some(issue => issue.code === 'section-templates-not-imported')).toBe(true);
 });
 
+// Book Studio's Expedition report from the browser subheadings test, opened
+// and resaved as Office Open XML Text by LibreOffice Writer 24.2.7.2.
+it('keeps distinct destinations for repeated headings through a Writer save', async () => {
+  const source = new Uint8Array(readFileSync('tests/fixtures/native-docx/writer-expedition.docx'));
+  const open = (blob: Blob) => importManuscript(new File([blob], 'expedition.docx'), new AbortController().signal);
+  const book = await open(new Blob([source]));
+  expect(book.sections).toMatchObject([
+    { title: 'Expedition report', titlePage: true },
+    { title: 'Field work', contentsLabel: 'Field', listHeadings: true },
+  ]);
+  const { blob } = await publication(book, 'docx');
+  const reopened = await open(blob);
+  expect(reopened.sections).toHaveLength(2);
+  expect(reopened.sections[1]).toMatchObject({ listHeadings: true, contentsLabel: 'Field' });
+  const headings = reopened.sections[1].body.content!.filter(n => n.type === 'heading');
+  expect(headings.map(n => schema.nodeFromJSON(n).textContent)).toEqual(['Field work', 'Readings', 'Water & air', 'Readings']);
+  const targets = headings.map(n => n.content![0].attrs?.id);
+  expect(new Set(targets).size).toBe(4);
+
+  // Exchanging the two identically labelled links changes their meaning.
+  // The contents must remain editable rather than silently regenerating them.
+  const files = unzipSync(source);
+  const xml = strFromU8(files['word/document.xml']);
+  const swapped = xml.replace(/w:anchor="FountainBookmark_([13])"/gu,
+    (_, id) => 'w:anchor="FountainBookmark_' + (id === '1' ? '3' : '1') + '"');
+  expect(swapped).not.toBe(xml);
+  files['word/document.xml'] = strToU8(swapped);
+  const custom = await open(new Blob([new Uint8Array(zipSync(files))]));
+  expect(custom.sections.map(s => s.title)).toEqual(['Expedition report', 'Contents', 'Field work']);
+});
+
 it('retains Word title styling and custom headers when applying revised book details', async () => {
   const open = (blob: Blob) => importManuscript(new File([blob], 'guide.docx'), new AbortController().signal);
   const book = await open(new Blob([new Uint8Array(readFileSync('tests/fixtures/native-docx/writer-field-guide.docx'))]));
