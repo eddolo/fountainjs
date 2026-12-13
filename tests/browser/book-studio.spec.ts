@@ -1542,6 +1542,46 @@ test('opens book search from a writing selection and resumes at the matched chap
   await expect(body).toContainText('Measure again.');
 });
 
+test('reviews mixed-direction matches in reading order with surrounding prose', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'labels.epub', makeEPUB({
+    extraMarkup: '<p>First badge <bdi dir="rtl">שלום <strong>Ba</strong>dge עולם</bdi> last BADGE.</p>',
+    extraMethodMarkup: '<p>Another badge here.</p>',
+  }));
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(writer.locator('bdi')).toHaveText('שלום Badge עולם');
+  await page.getByRole('button', { name: 'Find in book' }).click();
+  const search = page.getByRole('search', { name: 'Find in book' });
+  const input = search.getByRole('textbox', { name: 'Search manuscript' });
+  await input.fill('badge');
+  await expect(search.getByRole('status')).toHaveText('4 matches');
+  await input.press('Enter');
+  for (const [index, spelling] of ['badge', 'Badge', 'BADGE', 'badge'].entries()) {
+    if (index) await page.keyboard.press('F3');
+    await expect(search.getByRole('status')).toHaveText((index + 1) + ' of 4');
+    await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe(spelling);
+  }
+  await search.getByRole('button', { name: 'Replace in book…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Replace in book' });
+  await dialog.getByLabel('Replace with').fill('label');
+  await dialog.getByRole('button', { name: 'Review changes' }).click();
+  const group = dialog.getByRole('group', { name: 'Original text in Observations' });
+  await expect(group.locator('p')).toHaveText('First badge שלום Badge עולם last BADGE.');
+  await expect(group.locator('bdi[dir="rtl"]')).toHaveText('שלום Badge עולם');
+  await group.getByRole('button', { name: 'Next original passage' }).click();
+  await expect(group.locator('p')).toHaveText('First badge שלום Badge עולם last BADGE.');
+  await expect(group.locator('bdi[dir="rtl"] mark')).toHaveText('Badge');
+  await group.getByLabel('Include match').uncheck();
+  await page.screenshot({ path: info.outputPath('mixed-review.png') });
+  await dialog.getByRole('button', { name: 'Replace selected' }).click();
+  await expect(writer).toContainText('Another label here.');
+  await input.press('Enter');
+  await expect(writer).toContainText('First label שלום Badge עולם last label.');
+  await expect(writer.locator('bdi[dir="rtl"] strong')).toHaveText('Ba');
+  await search.getByRole('button', { name: 'Undo replacements' }).click();
+  await expect(writer).toContainText('First badge שלום Badge עולם last BADGE.');
+});
+
 test('finds manuscript text across chapters, titles and formatting without creating undo steps', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'find.epub', makeEPUB({ extraMethodMarkup: '<p>Show rising discharge again.</p>' }));

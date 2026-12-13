@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react';
 import { findText, ReplaceTextRangeStep, type NodeJSON, type SearchOptions } from 'fountainjs-editor';
 import { inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
 
@@ -21,18 +21,51 @@ type Review = Replacement & {
 };
 
 function context(before: BookSection, hit: Match, title: boolean) {
-  if (title) return { left: before.title.slice(0, hit.from), right: before.title.slice(hit.to) };
-  // Render one occurrence at a time. Offsets are local to each formatted run.
-  let block = before.body;
-  for (const child of hit.path.slice(0, -1)) block = block.content![child];
+  // Walk out from the match with a shared limit per side, including text
+  // inside neighboring isolates. Keep each phrase's original direction.
+  const isolate = (node: NodeJSON, children: ReactNode, key?: number) =>
+    <bdi key={key} dir={node.attrs?.dir === 'rtl' ? 'rtl' : node.attrs?.dir === 'ltr' ? 'ltr' : 'auto'}>{children}</bdi>;
+  function side(step: -1 | 1) {
+    let remaining = 60;
+    const clip = (value: string) => {
+      const size = remaining;
+      remaining -= value.length;
+      if (remaining >= 0) return value;
+      if (!size) return '\u2026';
+      return step < 0 ? '\u2026' + value.slice(-size).replace(/^[\uDC00-\uDFFF]/, '')
+        : value.slice(0, size).replace(/[\uD800-\uDBFF]$/, '') + '\u2026';
+    };
+    function siblings(nodes: readonly NodeJSON[], from: number): ReactNode[] {
+      const result: ReactNode[] = [];
+      for (let i = from; remaining >= 0 && i >= 0 && i < nodes.length; i += step) {
+        const node = nodes[i];
+        if (node.type === 'inline_direction' && node.content) {
+          result.push(isolate(node, siblings(node.content, step < 0 ? node.content.length - 1 : 0), i));
+        } else if (node.type === 'text') result.push(clip(node.text ?? ''));
+        else { remaining = -1; break; }
+      }
+      return step < 0 ? result.reverse() : result;
+    }
+    return { clip, siblings };
+  }
+  const left = side(-1), right = side(1);
+  const mark = <mark>{hit.text}</mark>;
+  if (title) return <>{left.clip(before.title.slice(0, hit.from))}{mark}{right.clip(before.title.slice(hit.to))}</>;
+  const parents = [before.body];
+  for (const child of hit.path.slice(0, -1)) parents.push(parents.at(-1)!.content![child]);
+  let block = parents.pop()!;
   const runs = block.content!;
-  const start = hit.path.at(-1)!;
-  const end = hit.endPath.at(-1)!;
-  let left = runs[start].text!.slice(Math.max(0, hit.from - 61), hit.from);
-  let right = runs[end].text!.slice(hit.to, hit.to + 61);
-  for (let i = start - 1; i >= 0 && left.length <= 60 && runs[i].text; i--) left = runs[i].text!.slice(-61) + left;
-  for (let i = end + 1; i < runs.length && right.length <= 60 && runs[i].text; i++) right += runs[i].text!.slice(0, 61);
-  return { left, right };
+  const start = hit.path.at(-1)!, end = hit.endPath.at(-1)!;
+  const prefix = left.clip(runs[start].text!.slice(Math.max(0, hit.from - 61), hit.from));
+  const suffix = right.clip(runs[end].text!.slice(hit.to, hit.to + 61));
+  let preview = <>{left.siblings(runs, start - 1)}{prefix}{mark}{suffix}{right.siblings(runs, end + 1)}</>;
+  while (block.type === 'inline_direction' && parents.length) {
+    const index = hit.path[parents.length - 1];
+    const parent = parents.pop()!;
+    preview = <>{left.siblings(parent.content!, index - 1)}{isolate(block, preview)}{right.siblings(parent.content!, index + 1)}</>;
+    block = parent;
+  }
+  return preview;
 }
 
 function PassagePreview({ section, title = false, toggle }: {
@@ -42,7 +75,6 @@ function PassagePreview({ section, title = false, toggle }: {
   const { before, included, skipped } = section;
   const passages = title ? section.titles : section.passages;
   const hit = passages[index];
-  const { left, right } = context(before, hit, title);
   const name = title ? 'Original title' : 'Original text';
   return <div className="original-passage" role="group" aria-label={name + ' in ' + before.title}>
     <div className="passage-controls">
@@ -59,11 +91,7 @@ function PassagePreview({ section, title = false, toggle }: {
         Include match
       </label>}
     </div>
-    <p dir="auto" aria-live="polite">
-      {left.length > 60 ? '\u2026' + left.slice(-60).replace(/^[\uDC00-\uDFFF]/, '') : left}
-      <mark>{hit.text}</mark>
-      {right.length > 60 ? right.slice(0, 60).replace(/[\uD800-\uDBFF]$/, '') + '\u2026' : right}
-    </p>
+    <p dir="auto" aria-live="polite">{context(before, hit, title)}</p>
   </div>;
 }
 
