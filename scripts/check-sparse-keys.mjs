@@ -44,6 +44,7 @@ for (const engine of [chromium, firefox, webkit]) {
     await page.setContent(
       '<main style="display:flex;gap:40px"><article id="a"></article><article id="b"></article></main>'
     );
+    await page.addStyleTag({ path: resolve('src/styles.css') });
     await page.addScriptTag({ content: [bundle].flat()[0].output[0].code });
     await page.evaluate((duplicate) => {
       const { core, Y, adapter } = window.fixture;
@@ -296,11 +297,55 @@ for (const engine of [chromium, firefox, webkit]) {
       assert.equal(await page.locator('#' + id + ' li').count(), 1);
       assert.equal(await page.locator('#' + id + ' li p').textContent(), 'Draft copy');
     }
+    await caret('a', 2, 0);
+    assert.ok(
+      await page.evaluate(() => window.fixture.core.insertTable(window.rooms.a.editor, { rows: 2, columns: 2 }))
+    );
+    const checkGrid = async (rows, columns, label) => {
+      await page.evaluate(() => window.sync());
+      for (const id of ['a', 'b']) {
+        const table = page.locator('#' + id + ' table');
+        assert.equal(await table.locator('tr').count(), rows);
+        assert.equal(await table.locator('th').count(), columns);
+        assert.equal(await table.locator('td').count(), (rows - 1) * columns);
+        assert.equal(await table.locator('td').last().textContent(), label);
+      }
+    };
+    await checkGrid(2, 2, '');
+    await page.locator('#b td p').last().click({ timeout: 5000 });
+    await page.keyboard.type('Price');
+    assert.ok(await page.evaluate(() => window.fixture.core.addTableColumn(window.rooms.a.editor, 'before')));
+    await checkGrid(2, 3, 'Price');
+    await page.keyboard.type(' USD');
+    assert.ok(await page.evaluate(() => window.fixture.core.addTableRow(window.rooms.a.editor)));
+    await checkGrid(3, 3, 'Price USD');
+    await page.keyboard.type('!');
+    await checkGrid(3, 3, 'Price USD!');
+    await history('a');
+    await checkGrid(2, 3, 'Price USD!');
+    await history('a', true);
+    await checkGrid(3, 3, 'Price USD!');
+    await page.locator('#a td p').first().click();
+    await page.locator('#b td p').last().click();
+    await page.evaluate(() => {
+      const { core } = window.fixture;
+      if (
+        !core.addTableColumn(window.rooms.a.editor, 'before') ||
+        !core.addTableColumn(window.rooms.b.editor, 'after')
+      )
+        throw Error('Column command failed');
+    });
+    await checkGrid(3, 5, '');
+    for (const id of ['a', 'b']) {
+      const rows = page.locator('#' + id + ' table tr');
+      for (let i = 0; i < 3; i++) assert.equal(await rows.nth(i).locator('td,th').count(), 5);
+      assert.equal(await rows.last().locator('td').nth(3).textContent(), 'Price USD!');
+    }
     assert.deepEqual(errors, []);
     console.log(
       engine.name(),
       browser.version(),
-      'passed tasks, quote, heading and alignment, nested Enter, Backspace, peer typing, overlapping bold and italic, Replace All, caret and backward selection, undo and redo'
+      'passed table editing, tasks, quote, heading and alignment, nested Enter, Backspace, peer typing, overlapping bold and italic, Replace All, caret and backward selection, undo and redo'
     );
   } finally {
     await browser.close();

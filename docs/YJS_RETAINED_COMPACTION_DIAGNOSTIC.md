@@ -928,3 +928,28 @@ Enter twice at the end let the author continue outside the list.
 This covers selected list operations. Concurrent structural rewrites,
 complex list styles, tables and migration remain outside the verified
 behavior.
+
+### Table editing in the private experiment
+
+The prototype follows the original paragraph objects through table commands
+so identical empty cells remain distinct. It reuses unchanged row and table
+identities and groups cells by row when concurrent insertions share a flat
+position. Without that grouping, adding columns at opposite ends could split
+one table into several tables or rows.
+
+On library build `76bd03a3`, `check-sparse-paragraphs.mjs` covers a header
+row, row and column insertion and removal, a width change, table deletion
+and restoration, and a four-cell merge with concurrent typing followed by
+undo, redo and split. Both delivery orders check peer JSON and reopening.
+A separate case checks opposite-end column additions with edits in the
+new cells and independent undo and redo.
+
+With the shipped editor stylesheet, `check-sparse-keys.mjs` clicked the
+last body cell, typed as a peer inserted a column and row, and checked the
+cell after author undo and redo. Chromium, Firefox and WebKit also verified
+that adding columns at opposite ends produced three rows of five cells and
+kept the typed value in the fourth column of the last row.
+
+These checks cover top-level tables. Concurrent row versus column insertion,
+overlapping merges, arbitrary cell replacement and migration remain
+unqualified. The experiment is isolated from production rooms.

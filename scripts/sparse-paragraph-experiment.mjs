@@ -1,5 +1,5 @@
 // Private synthetic experiment. Single seed with paragraphs, headings,
-// quotes and lists. Never attach to an application room.
+// quotes, lists and tables. Never attach to an application room.
 export function sparseExperiment(core, Y) {
   function adapter(doc) {
     if (
@@ -30,6 +30,10 @@ export function sparseExperiment(core, Y) {
     // of wrappers. Adjacent blocks share only their common ancestor prefix.
     const containerTypes = new Set([
       'blockquote',
+      'table',
+      'table_row',
+      'table_header',
+      'table_cell',
       'bullet_list',
       'ordered_list',
       'task_list',
@@ -53,12 +57,23 @@ export function sparseExperiment(core, Y) {
         if (
           !node.childCount ||
           node.marks.length ||
-          Object.values(node.attrs).some((v) => v !== null && typeof v === 'object')
+          Object.entries(node.attrs).some(
+            ([key, v]) =>
+              v !== null &&
+              typeof v === 'object' &&
+              !(key === 'colwidth' && Array.isArray(v) && v.every(Number.isFinite))
+          )
         )
           throw Error('Unsupported container');
         const descriptor = { type: node.type.name, attrs: { ...node.attrs }, first: content.length };
         const chain = [...parents, descriptor];
-        node.content.forEach((child, j) => visit(child, [...path, j], chain));
+        node.content.forEach((child, j) => {
+          // A row entirely covered by rowspans has no text stream.
+          if (node.type.name === 'table' && child.type.name === 'table_row' && !child.childCount) {
+            if (Object.keys(child.attrs).length || child.marks.length) throw Error('Unsupported empty row');
+            (descriptor.gaps ??= []).push(j);
+          } else visit(child, [...path, j], chain);
+        });
       }
       root.content.forEach((node, i) => {
         starts.push(content.length);
@@ -78,23 +93,27 @@ export function sparseExperiment(core, Y) {
     function wrap(content) {
       if (!containers.size) return content;
       const result = [],
-        stack = [];
+        stack = [],
+        gaps = [];
       content.forEach((node, i) => {
         const chain = containers.get(ids[i]) ?? [];
         let depth = 0;
         while (depth < chain.length && stack[depth]?.id === chain[depth].id) depth++;
         stack.length = depth;
         let target = stack.at(-1)?.content ?? result;
-        for (const { type, id, attrs } of chain.slice(depth)) {
+        for (const { type, id, attrs, gaps: missing } of chain.slice(depth)) {
           const children = [];
           const values = { ...attrs };
           if (type === 'task_item') values.checked = blocks.get(id + '/checked') ?? false;
           target.push({ type, attrs: values, content: children });
+          if (missing) gaps.push([children, missing]);
           stack.push({ id, content: children });
           target = children;
         }
         target.push(node);
       });
+      for (const [rows, indices] of gaps)
+        for (const j of indices) rows.splice(j, 0, { type: 'table_row', content: [] });
       return result;
     }
     function writeChain(frame, i, id, known = new Map()) {
@@ -112,15 +131,101 @@ export function sparseExperiment(core, Y) {
           delete attrs.checked;
         }
         const entry = { id: key, type, attrs, primary: first === i ? id : ids[first] };
+        if (descriptor.gaps) entry.gaps = descriptor.gaps;
         known.set(descriptor, entry);
         return entry;
       });
+      const previous = containers.get(id);
+      if (previous && previous.length === chain.length && chain.every((entry, k) => entry.id === previous[k].id))
+        return;
       if (chain.length) containers.set(id, chain);
       else if (containers.has(id)) containers.delete(id);
     }
     function setWrappers(frame, from, to) {
       const known = new Map();
       for (let i = frame.starts[from]; i < frame.starts[to]; i++) writeChain(frame, i, ids[i], known);
+    }
+    // Table commands rebuild rows and cells but reuse the paragraphs they
+    // contain. Use those exact references to carry the streams into the new
+    // grid. Identical empty cells must never match by text or coordinates.
+    function changeTable(before, after, index, insert, drop) {
+      const prior = layout(before),
+        next = layout(after);
+      const start = prior.starts[index],
+        end = insert ? start : prior.starts[index + 1];
+      const limit = drop ? start : next.starts[index + 1];
+      const byNode = new Map();
+      for (let i = start; i < end; i++) {
+        const node = prior.child(i);
+        if (byNode.has(node)) throw Error('Ambiguous reused cell paragraph');
+        byNode.set(node, ids[i]);
+      }
+      const added = new Map(),
+        sequence = [];
+      for (let i = start; i < limit; i++) {
+        const node = next.child(i);
+        let id = byNode.get(node);
+        if (id) byNode.delete(node);
+        else {
+          if (!supported(node)) throw Error('Unsupported table content');
+          id = '+' + crypto.randomUUID();
+          added.set(id, node);
+        }
+        sequence.push(id);
+      }
+      if (added.size && byNode.size) throw Error('Ambiguous replacement of table content');
+      const hidden = [...byNode.values()].flatMap(group);
+      const anchor = ids[end] ?? null;
+      const retained = ids.slice(start, end).filter((id, i) => !byNode.has(prior.child(start + i)));
+      const kept = sequence.filter((id) => !added.has(id));
+      const reordered = kept.some((id, i) => id !== retained[i]);
+      if (reordered && added.size) throw Error('Unsupported simultaneous insertion and reorder');
+      const placements = [];
+      if (reordered) {
+        for (const id of sequence) for (const member of group(id)) placements.push([member, anchor]);
+      } else {
+        let following = anchor;
+        for (let i = sequence.length - 1; i >= 0; i--) {
+          const id = sequence[i];
+          if (added.has(id)) placements.push([id, following]);
+          following = id;
+        }
+      }
+      // A new cell must inherit the existing table and row even when it
+      // becomes their first child. Otherwise concurrent column additions
+      // project as separate tables. Claim each old container at most once.
+      const known = new Map(),
+        claimed = new Set();
+      sequence.forEach((id, i) => {
+        const priorChain = containers.get(id);
+        if (!priorChain) return;
+        next.chains[start + i].forEach((descriptor, k) => {
+          const entry = priorChain[k];
+          if (
+            !entry ||
+            known.has(descriptor) ||
+            claimed.has(entry.id) ||
+            !['table', 'table_row', 'table_cell', 'table_header'].includes(descriptor.type) ||
+            descriptor.type !== entry.type ||
+            JSON.stringify(descriptor.attrs) !== JSON.stringify(entry.attrs) ||
+            JSON.stringify(descriptor.gaps) !== JSON.stringify(entry.gaps)
+          )
+            return;
+          known.set(descriptor, entry);
+          claimed.add(entry.id);
+        });
+      });
+      ids.splice(start, end - start, ...sequence);
+      doc.transact(() => {
+        if (added.size) initial.push([...added.keys()]);
+        for (const [id, node] of added) {
+          seed(id, node);
+          shown.set(id, true);
+        }
+        if (placements.length) moves.push(placements);
+        if (hidden.length) removed.push(hidden);
+        for (let i = start; i < limit; i++) writeChain(next, i, ids[i], known);
+      }, origin);
     }
     // Level carries heading identity, and alignment and explicit-left are a
     // single choice. Concurrent edits to different properties must commute.
@@ -358,7 +463,26 @@ export function sparseExperiment(core, Y) {
         } else visible.push(id);
         previous = id;
       }
-      return visible;
+      if (!containers.size) return visible;
+      // A last-column insertion and the next row's first-column insertion
+      // share a flat anchor. Group by row before mapping text paths so both
+      // edits stay in their own row regardless of Yjs delivery order.
+      const rows = new Map(),
+        ordered = [];
+      for (const id of visible) {
+        const row = containers.get(id)?.find((entry) => entry.type === 'table_row');
+        if (!row) {
+          ordered.push(id);
+          continue;
+        }
+        if (!rows.has(row.id)) {
+          const cells = [];
+          rows.set(row.id, cells);
+          ordered.push(cells);
+        }
+        rows.get(row.id).push(id);
+      }
+      return rows.size ? ordered.flat() : visible;
     }
 
     // Search emits non-overlapping ranges in reverse document order. Resolve
@@ -552,7 +676,7 @@ export function sparseExperiment(core, Y) {
           captureTimeout: 0,
           deleteFilter: (item) =>
             !(item.parent === texts && item.parentSub?.startsWith('~')) &&
-            (!undoingInsertion || item.parent === shown),
+            (!undoingInsertion || item.parent === shown || item.parent === containers),
         });
         history.on('stack-item-added', ({ stackItem, changedParentTypes }) => {
           if (changedParentTypes.has(shown)) stackItem.meta.set(shown, true);
@@ -595,6 +719,28 @@ export function sparseExperiment(core, Y) {
             ids.push(extra);
           }, origin);
           return;
+        }
+        if (transaction.steps.length === 1) {
+          if (
+            transaction.getMeta?.('table$resize') &&
+            step.path?.length === 1 &&
+            before.child(step.path[0]).type.name === 'table'
+          )
+            return changeTable(before, document, step.path[0], false, false);
+          if (
+            step instanceof core.ReplaceStep &&
+            step.from === step.to &&
+            step.content.length === 1 &&
+            step.content[0].type.name === 'table'
+          )
+            return changeTable(before, document, step.from, true, false);
+          if (
+            step instanceof core.ReplaceNodeStep &&
+            step.path.length === 1 &&
+            before.child(step.path[0]).type.name === 'table' &&
+            (!step.content.length || (step.content.length === 1 && step.content[0].type.name === 'table'))
+          )
+            return changeTable(before, document, step.path[0], false, !step.content.length);
         }
         const oldRoot = before,
           newRoot = document;

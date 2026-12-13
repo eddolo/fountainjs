@@ -97,7 +97,132 @@ function mark(editor, range, name, attrs) {
 }
 const marked = (editor) =>
   editor.getJSON().content[1].content.map((leaf) => [leaf.text, ...(leaf.marks ?? []).map((m) => m.type)]);
+const cell = (editor, r, c, offset = 0) =>
+  editor.dispatch(editor.createTransaction().setSelection(core.Selection.cursor([1, r, c, 0, 0], offset)));
+const grid = (editor) =>
+  editor.state.doc.child(1).content.map((row) => row.content.map((item) => item.textContent));
 for (const reverse of [false, true]) {
+  pair(reverse, (left, right, sync) => {
+    assert.ok(core.insertTable(left, { rows: 2, columns: 2 }));
+    sync();
+    cell(left, 1, 0);
+    cell(right, 1, 1);
+    assert.ok(core.addTableColumn(left, 'before'));
+    assert.ok(core.addTableColumn(right, 'after'));
+    assert.ok(core.insertText(left, 'Left'));
+    assert.ok(core.insertText(right, 'Right'));
+    sync();
+    assert.equal(left.state.doc.childCount, 4);
+    assert.deepEqual(grid(left), [
+      ['', '', '', ''],
+      ['Left', '', '', 'Right'],
+    ]);
+    undo(left);
+    sync();
+    undo(left);
+    sync();
+    assert.deepEqual(grid(left), [
+      ['', '', ''],
+      ['', '', 'Right'],
+    ]);
+    redo(left);
+    sync();
+    redo(left);
+    sync();
+    assert.deepEqual(grid(left), [
+      ['', '', '', ''],
+      ['Left', '', '', 'Right'],
+    ]);
+  });
+  pair(reverse, (left, right, sync) => {
+    assert.ok(core.insertTable(left, { rows: 2, columns: 2 }));
+    sync();
+    cell(right, 1, 1);
+    assert.ok(core.addTableColumn(left, 'before'));
+    assert.ok(core.insertText(right, 'Value'));
+    sync();
+    assert.deepEqual(grid(left), [
+      ['', '', ''],
+      ['', '', 'Value'],
+    ]);
+    assert.deepEqual(right.state.selection.path, [1, 1, 2, 0, 0]);
+    assert.ok(core.addTableRow(left));
+    assert.ok(core.insertText(right, '!'));
+    sync();
+    assert.deepEqual(grid(left), [
+      ['', '', ''],
+      ['', '', ''],
+      ['', '', 'Value!'],
+    ]);
+    assert.deepEqual(right.state.selection.path, [1, 2, 2, 0, 0]);
+    undo(left);
+    sync();
+    assert.deepEqual(grid(left), [
+      ['', '', ''],
+      ['', '', 'Value!'],
+    ]);
+    redo(left);
+    sync();
+    assert.deepEqual(grid(left), [
+      ['', '', ''],
+      ['', '', ''],
+      ['', '', 'Value!'],
+    ]);
+    cell(left, 1, 0);
+    assert.ok(core.deleteTableRow(left));
+    sync();
+    assert.deepEqual(grid(left), [
+      ['', '', ''],
+      ['', '', 'Value!'],
+    ]);
+    cell(left, 0, 0);
+    assert.ok(core.deleteTableColumn(left));
+    sync();
+    assert.deepEqual(grid(left), [
+      ['', ''],
+      ['', 'Value!'],
+    ]);
+    cell(left, 1, 1);
+    assert.ok(core.resizeTableColumn(left, 144));
+    sync();
+    assert.deepEqual(right.state.doc.child(1).child(1).child(1).attrs.colwidth, [144]);
+    assert.ok(core.deleteTable(left));
+    sync(['A', 'B', 'C']);
+    undo(left);
+    sync();
+    assert.deepEqual(grid(left), [
+      ['', ''],
+      ['', 'Value!'],
+    ]);
+  });
+  pair(reverse, (left, right, sync) => {
+    assert.ok(core.insertTable(left, { rows: 2, columns: 2, headerRow: false }));
+    sync();
+    left.dispatch(
+      left.createTransaction().setSelection(new core.CellSelection(left.state.doc, [1, 0, 0], [1, 1, 1]))
+    );
+    assert.ok(core.mergeTableCells(left));
+    cell(right, 1, 1);
+    assert.ok(core.insertText(right, 'Last'));
+    sync();
+    assert.deepEqual(grid(left), [['Last'], []]);
+    assert.deepEqual(right.state.selection.path, [1, 0, 0, 3, 0]);
+    undo(left);
+    sync();
+    assert.deepEqual(grid(left), [
+      ['', ''],
+      ['', 'Last'],
+    ]);
+    redo(left);
+    sync();
+    cell(left, 0, 0);
+    assert.ok(core.splitTableCell(left));
+    sync();
+    assert.deepEqual(grid(left), [
+      ['Last', ''],
+      ['', ''],
+    ]);
+  });
   pair(
     reverse,
     (left, right, sync) => {
@@ -611,5 +736,5 @@ for (const reverse of [false, true]) {
   });
 }
 console.log(
-  'Passed list conversion, indent, checkboxes, block quotes, headings, alignment, direction, caret mapping, Replace All, rich formatting, concurrent split, join, insertion, deletion, typing, move, undo, redo and reopen checks in both sync orders.'
+  'Passed table structure, list conversion, indent, checkboxes, block quotes, headings, alignment, direction, caret mapping, Replace All, rich formatting, concurrent split, join, insertion, deletion, typing, move, undo, redo and reopen checks in both sync orders.'
 );
