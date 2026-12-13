@@ -84,7 +84,7 @@ function wordContents(book: Book, chapters: ReturnType<typeof parts>, authored: 
   // An unresolved manuscript reference must never acquire a destination
   // just because the printed contents need a synthetic chapter bookmark.
   const used = reservedDestinations(book);
-  const front = new Set(book.sections.filter(part => part.kind === 'front').map(part => part.id));
+  const roles = new Map(book.sections.map(part => [part.id, part.kind]));
   let sectionNumber = 1;
   const destinations = chapters.map(chapter => {
     let id = chapter.bookmark;
@@ -93,8 +93,9 @@ function wordContents(book: Book, chapters: ReturnType<typeof parts>, authored: 
     if (!positions && !authored) {
       // Native Word bookmark names carry the outline role even without a
       // numbering restart. Keep separately referenced destinations intact.
-      const prefix = chapter.omitFromContents ? 'FountainUnlisted_' :
-        chapter.id && front.has(chapter.id) ? 'FountainFront_' : 'FountainChapter_';
+      const role = chapter.id && roles.get(chapter.id);
+      const prefix = role === 'back' ? (chapter.omitFromContents ? 'FountainBackUnlisted_' : 'FountainBack_')
+        : chapter.omitFromContents ? 'FountainUnlisted_' : role === 'front' ? 'FountainFront_' : 'FountainChapter_';
       if (id) chapter.content = withBookmark(chapter.content, id);
       if (typeof existing === 'string' && existing.startsWith(prefix) && /^\d+$/.test(existing.slice(prefix.length))) {
         return existing;
@@ -381,7 +382,7 @@ export function writeGeneratedContents(list: Element,
   }));
 }
 
-export function addReadingLandmarks(nav: Document, firstChapter: string) {
+export function addReadingLandmarks(nav: Document, firstChapter: string, firstBack?: string) {
   const epub = 'http://www.idpf.org/2007/ops';
   const element = (tag: string) => nav.createElementNS(nav.documentElement.namespaceURI, tag);
   const landmarks = element('nav');
@@ -393,6 +394,7 @@ export function addReadingLandmarks(nav: Document, firstChapter: string) {
   for (const [type, label, href] of [
     ['toc', 'Contents', 'nav.xhtml#toc'],
     ['bodymatter', 'Start of text', firstChapter],
+    ...(firstBack ? [['backmatter', 'Back matter', firstBack]] : []),
   ]) {
     const item = element('li');
     const link = element('a');
@@ -847,7 +849,9 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
   // The title page precedes the author's sections in the package.
   const firstChapter = inReadingOrder(book).findIndex((section) => section.kind === 'chapter');
   if (firstChapter < 0) throw Error('The manuscript needs a chapter to mark the start of its main text.');
-  addReadingLandmarks(nav, chapterFiles[generatedTitleCount + firstChapter]);
+  const firstBack = inReadingOrder(book).findIndex(section => section.kind === 'back');
+  addReadingLandmarks(nav, chapterFiles[generatedTitleCount + firstChapter],
+    firstBack < 0 ? undefined : chapterFiles[generatedTitleCount + firstBack]);
   const serialize = (document: Document) => strToU8(new XMLSerializer().serializeToString(document));
   for (const [index, file] of chapterFiles.entries()) {
     const name = 'EPUB/' + file;

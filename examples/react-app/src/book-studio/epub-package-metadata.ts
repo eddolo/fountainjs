@@ -619,7 +619,7 @@ function renumberNCX(xml: string) {
 }
 
 /** Move entire publisher elements, keeping their attributes and inner markup. */
-export function reorderEPUBChapters(archive: Record<string, Uint8Array>, packagePath: string, paths: readonly string[], studioStart?: string) {
+export function reorderEPUBChapters(archive: Record<string, Uint8Array>, packagePath: string, paths: readonly string[], studioStart?: string, studioBack?: string) {
   const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
   const encoder = new TextEncoder();
   const source = decoder.decode(archive[packagePath]);
@@ -728,13 +728,20 @@ export function reorderEPUBChapters(archive: Record<string, Uint8Array>, package
       to = parser.position - 1;
       from = xml.lastIndexOf(xml[to], to - 1) + 1;
     });
+    const updates: { from: number; to: number; href: string }[] = [];
     parser.on('opentag', tag => {
-      if (tag.local !== 'a' || !tag.attributes.href || !Object.values(tag.attributes).some(attr =>
-        attr.uri === 'http://www.idpf.org/2007/ops' && attr.local === 'type' && attr.value === 'bodymatter')) return;
-      if (!/^EPUB\/chapter-\d+\.xhtml$/u.test(studioStart)) throw unsupported();
-      archive[file] = encoder.encode(xml.slice(0, from) + studioStart.slice('EPUB/'.length) + xml.slice(to));
+      if (tag.local !== 'a' || !tag.attributes.href) return;
+      const role = Object.values(tag.attributes).find(attr =>
+        attr.uri === 'http://www.idpf.org/2007/ops' && attr.local === 'type')?.value;
+      const path = role === 'bodymatter' ? studioStart : role === 'backmatter' ? studioBack : undefined;
+      if (!path) return;
+      if (!/^EPUB\/chapter-\d+\.xhtml$/u.test(path)) throw unsupported();
+      updates.push({ from, to, href: path.slice('EPUB/'.length) });
     });
     parser.write(xml).close();
+    let result = xml;
+    for (const update of updates.reverse()) result = result.slice(0, update.from) + update.href + result.slice(update.to);
+    archive[file] = encoder.encode(result);
   }
   archive[packagePath] = encoder.encode(move(source, spine.filter(({ tag }) => tag.attributes.linear?.value !== 'no').map(({ start, end, tag }) =>
     ({ start, end, path: resources.get(tag.attributes.idref?.value) }))));

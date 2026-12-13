@@ -5,7 +5,7 @@ export function StudioGuide({ details, library, layout, publish }: Record<'detai
   const title = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const actions = [
-    ['Book details', 'Set the title, author, language and cover. Add chapters and front matter in the outline to build the table of contents.', details],
+    ['Book details', 'Set the title, author, language and cover. Add chapters, front matter and back matter in the outline to build the table of contents.', details],
     ['Library and backups', 'Drafts stay in this browser. Use Save project file or back up named versions before clearing site data.', library],
     ['Page layout', 'Check paper size, margins and page breaks before printing or saving a PDF. Use Book preview for reflowable text.', layout],
     ['Publishing tools', 'Check links and images, then export EPUB or Word. Review the EPUB in Kindle Previewer before submitting to KDP.', publish],

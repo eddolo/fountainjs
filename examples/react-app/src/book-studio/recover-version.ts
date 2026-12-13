@@ -155,7 +155,7 @@ export function recoverVersion(current: Book, saved: Book, selected: ReadonlySet
   // before its next surviving sibling, or at the end of its group.
   const present = new Set(current.sections.map(section => section.id));
   const insertions = new Map<string, BookSection[]>();
-  const pending: Record<BookSection['kind'], BookSection[]> = { front: [], chapter: [] };
+  const pending: Record<BookSection['kind'], BookSection[]> = { front: [], chapter: [], back: [] };
   for (const section of earlier) {
     if (present.has(section.id)) {
       insertions.set(section.id, pending[section.kind]);
@@ -165,7 +165,7 @@ export function recoverVersion(current: Book, saved: Book, selected: ReadonlySet
   const sections = inReadingOrder(current).filter(section => !superseded.has(section.id)).flatMap(section => [
     ...(insertions.get(section.id) ?? []), restore.get(section.id) ?? section,
   ]);
-  sections.push(...pending.front, ...pending.chapter);
+  sections.push(...pending.front, ...pending.chapter, ...pending.back);
   const copy = readBook({ ...draft, sections: recoveredFootnotes(inReadingOrder({ ...current, sections })) });
   checkReferences(copy);
   return copy;

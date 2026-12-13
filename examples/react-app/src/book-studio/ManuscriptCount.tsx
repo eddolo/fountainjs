@@ -148,10 +148,10 @@ export function ManuscriptCount({ book, active, editor, openSection }: {
           {report.selection && <tr><th scope="row">Selection</th>{values(report.selection)}</tr>}
           <tr className="book-total"><th scope="row">Whole book</th>{values(sum(report.rows.map(row => row.stats)))}</tr>
         </tbody>
-        {(['front', 'chapter'] as const).map(kind => {
+        {(['front', 'chapter', 'back'] as const).map(kind => {
           const rows = report.rows.filter(row => row.item.kind === kind);
           return rows.length > 0 && <tbody key={kind}>
-            <tr className="group-total"><th scope="row">{kind === 'front' ? 'Front matter' : 'Chapters'}</th>{values(sum(rows.map(row => row.stats)))}</tr>
+            <tr className="group-total"><th scope="row">{kind === 'front' ? 'Front matter' : kind === 'back' ? 'Back matter' : 'Chapters'}</th>{values(sum(rows.map(row => row.stats)))}</tr>
             {rows.map(({ item, stats }, index) => <tr key={item.id}>
               <th scope="row"><button aria-current={active.id === item.id ? 'location' : undefined} onClick={() => {
                 dialog.current?.close();

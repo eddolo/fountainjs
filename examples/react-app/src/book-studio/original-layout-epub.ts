@@ -2529,7 +2529,8 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   if (moved) {
     const { reorderEPUBChapters } = await import('./epub-package-metadata');
     reorderEPUBChapters(archive, packagePath, paths, generatedContents
-      ? sectionFiles[sections.findIndex(section => section.kind === 'chapter')] : undefined);
+      ? sectionFiles[sections.findIndex(section => section.kind === 'chapter')] : undefined,
+      generatedContents ? sectionFiles[sections.findIndex(section => section.kind === 'back')] : undefined);
   }
   if (updateGeneratedList) {
     // Import verified the generated page structure. Keep its landmarks and
@@ -2575,16 +2576,21 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
       throw Error('The contributor credits changed on reopening. Use Export EPUB instead.');
   }
   const reopened = await read(rebuilt, sourceLinks);
-  if (updateGeneratedList) {
-    // A file listed for the first time gains an opening bookmark on import.
+  const previousBack = source.state.sections.findIndex(section => section.kind === 'back');
+  const nextBack = sections.findIndex(section => section.kind === 'back');
+  if (updateGeneratedList || (moved && generatedContents && previousBack >= 0)) {
+    // Both a contents link and the back-matter landmark create an opening
+    // bookmark on import, even when that first back page is unlisted.
     // Remove only that single extra anchor from the comparison copy. Any
     // manuscript link depending on it will still fail byDestination below.
     for (const [i, section] of expected.sections.entries()) {
       const before = source.state.sections[order[i]!];
-      if (before.omitFromContents === section.omitFromContents) continue;
+      const wasLinked = !before.omitFromContents || order[i] === previousBack;
+      const nowLinked = !section.omitFromContents || i === nextBack;
+      if (wasLinked === nowLinked) continue;
       const after = reopened.state.sections[i];
       if (!after) continue;
-      const [listed, hidden] = section.omitFromContents ? [section, after] : [after, section];
+      const [listed, hidden] = nowLinked ? [after, section] : [section, after];
       const runs = listed.body.content?.[0]?.content;
       const count = (content?: readonly NodeJSON[]) => content?.filter(node => node.type === 'html_anchor').length ?? 0;
       if (runs?.[0]?.type === 'html_anchor' && String(runs[0].attrs?.id).startsWith('epub-bookmark-')

@@ -21,24 +21,27 @@ function generatedContents(part: BookSection, chapters: BookSection[], firstChap
   const indent = (line?: NodeJSON) => (line?.attrs?.layout as ParagraphLayout | undefined)?.indentStart;
   const updates: Partial<BookSection>[] = [];
   let index = 0;
-  let body = false;
+  let body = false, back = false;
   for (const chapter of chapters) {
     const anchor = chapter.body.content?.[0].content?.[0];
     const id = anchor?.type === 'html_anchor' && anchor.attrs?.id;
     if (typeof id !== 'string') return;
-    const role = /^Fountain(Front|Unlisted|Chapter|Bookmark)_\d+$/.exec(id)?.[1];
+    const role = /^Fountain(Front|Unlisted|Chapter|Back|BackUnlisted|Bookmark)_\d+$/.exec(id)?.[1];
     if (!role) return;
-    const front = role === 'Bookmark' ? chapter.kind === 'front' : role !== 'Chapter';
+    const ending = role === 'Back' || role === 'BackUnlisted';
+    if ((ending && !body) || (back && !ending)) return;
+    back = ending;
+    const front = role === 'Bookmark' ? chapter.kind === 'front' : !ending && role !== 'Chapter';
     if ((body && front) || (firstChapter !== undefined && front !== (chapter.kind === 'front'))) return;
     if (!front) body = true;
-    if (role === 'Unlisted') {
-      updates.push({ kind: 'front', omitFromContents: true });
+    if (role === 'Unlisted' || role === 'BackUnlisted') {
+      updates.push({ kind: ending ? 'back' : 'front', omitFromContents: true });
       continue;
     }
     const label = contentsLink(lines[index++], id);
     if (!label || label.length > 512) return;
-    const update: Partial<BookSection> = { kind: front ? 'front' : 'chapter', ...(label !== chapter.title && { contentsLabel: label }) };
-    if (!front && indent(lines[index]) === 14) {
+    const update: Partial<BookSection> = { kind: front ? 'front' : ending ? 'back' : 'chapter', ...(label !== chapter.title && { contentsLabel: label }) };
+    if (!front && !ending && indent(lines[index]) === 14) {
       for (const block of chapter.body.content?.slice(1) ?? []) {
         if (block.type !== 'heading' || Number(block.attrs?.level ?? 1) < 2) continue;
         const title = schema.nodeFromJSON(block).textContent.replace(/\s+/gu, ' ').trim();
@@ -118,7 +121,7 @@ export function restoreWordFrontMatter(book: Book, firstChapter: number | undefi
     notes.push('The linked Word contents list was rebuilt from the matching chapter headings.');
   } else if (roman || (contents?.title === 'Contents' && chapters.some(part => {
     const opening = part.body.content?.[0].content?.[0];
-    return opening?.type === 'html_anchor' && /^Fountain(Front|Chapter|Unlisted|Bookmark)_/.test(String(opening.attrs?.id));
+    return opening?.type === 'html_anchor' && /^Fountain(Front|Chapter|Unlisted|Back|BackUnlisted|Bookmark)_/.test(String(opening.attrs?.id));
   }))) {
     notes.push('The original opening pages remain in the manuscript. Check for duplicate title or contents pages before publishing.');
   }

@@ -10024,6 +10024,82 @@ test('publishes distinct subheading links in generated chapter contents and rest
   await expect(page.getByRole('textbox', { name: 'Manuscript text', exact: true })).toContainText('First survey');
 });
 
+test('keeps back matter after later chapters across project, EPUB and Word', async ({ page }, info) => {
+  test.setTimeout(60000);
+  await page.goto('book-studio.html');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const outline = page.getByRole('navigation', { name: 'Manuscript sections' });
+  const title = page.getByLabel('Section title', { exact: true });
+  const body = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const settings = page.locator('.contents-settings');
+  const write = async (name: string, text: string) => {
+    await title.fill(name);
+    await body.fill(text);
+  };
+  await page.getByLabel('Book title', { exact: true }).fill('Field guide');
+  await page.getByLabel('Author', { exact: true }).fill('Eve North');
+  await write('Arrival', 'The tide was low.');
+  await button('Add back matter').click();
+  await write('Appendix A', 'Measurements in metres.');
+  await button('Add back matter').click();
+  await write('About the author', 'Eve is a surveyor.');
+  await settings.locator('summary').click();
+  await settings.getByLabel('Include in contents').uncheck();
+  await button('Add chapter').click();
+  await expect(title).toHaveValue('Chapter 2');
+  await write('Departure', 'We left at sunset.');
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  const names = ['Arrival', 'Departure', 'Appendix A', 'About the author'];
+  const verify = async (wordTitle = false) => {
+    await expect(outline.locator('.section-link bdi')).toHaveText(wordTitle ? ['Field guide', ...names] : names);
+    await button('About the author').click();
+    await expect(page.locator('.sheet .section-kind')).toContainText('Back matter');
+    await expect(body).toContainText('Eve is a surveyor.');
+    await button('Book preview').click();
+    const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+    await expect(preview.getByRole('navigation', { name: 'Contents' }).getByRole('link')).toHaveText(names.slice(0, 3));
+    await expect(preview.locator('main section').last()).toContainText('Eve is a surveyor.');
+    await button('Write').click();
+  };
+  await verify();
+  await page.setViewportSize({ width: 1420, height: 1080 });
+  await page.locator('.binder').screenshot({ path: info.outputPath('back-matter.png') });
+  await page.locator('.sheet .manuscript-count').click();
+  const stats = page.getByRole('dialog', { name: 'Manuscript statistics' });
+  await expect(stats.getByRole('row', { name: /^Back matter/ }).getByRole('cell').first()).toHaveText('7');
+  await stats.getByRole('button', { name: 'Close' }).click();
+  await button('Page layout').click();
+  const print = page.frameLocator('iframe[title="Manuscript page layout"]');
+  await expect(print.locator('[data-fountain-page]').last()).toContainText('Eve is a surveyor.');
+  await expect(print.locator('[data-fountain-page] .book-contents-entry')).toHaveText(names.slice(0, 3));
+  await button('Write').click();
+  const download = async (action: string, file: string) => {
+    const pending = page.waitForEvent('download', { timeout: 8000 });
+    await button(action).click();
+    const path = info.outputPath(file);
+    await (await pending).saveAs(path);
+    return path;
+  };
+  const project = await download('Save project file', 'field.fbook');
+  const epub = await download('Export EPUB ↓', 'field.epub');
+  const word = await download('Export Word document', 'field.docx');
+  const nav = strFromU8(unzipSync(await readFile(epub))['EPUB/nav.xhtml']);
+  expect(nav).toContain('epub:type="backmatter" href="chapter-4.xhtml"');
+  for (const path of [project, epub, word]) {
+    await page.getByLabel('Open book project file').setInputFiles(path);
+    await expect(page.locator('.section-link[aria-current="page"]')).not.toContainText('About the author');
+    await verify(path === word);
+    if (path === epub) {
+      await button('Move up').click();
+      await expect(outline.locator('.section-link bdi')).toHaveText(['Arrival', 'Departure', 'About the author', 'Appendix A']);
+      const revised = await download('Export EPUB with original layout', 'reordered.epub');
+      const revisedNav = strFromU8(unzipSync(await readFile(revised))['EPUB/nav.xhtml']);
+      expect(revisedNav).toContain('epub:type="backmatter" href="chapter-5.xhtml"');
+    }
+  }
+});
+
 test('customizes generated contents without removing front matter or renaming the chapter', async ({ page }, info) => {
   test.setTimeout(90000);
   await page.goto('book-studio.html');

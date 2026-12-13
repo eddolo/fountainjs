@@ -3,6 +3,17 @@ import { newBook, schema, section } from '../examples/react-app/src/book-studio/
 import { mergeChapters } from '../examples/react-app/src/book-studio/merge-chapters';
 import { contentsComparison, recoverVersion } from '../examples/react-app/src/book-studio/recover-version';
 
+it('restores a deleted appendix after new chapters and before its surviving back matter sibling', () => {
+  const saved = newBook();
+  const appendix = section('back', 'Appendix');
+  const credits = section('back', 'Credits');
+  saved.sections.push(appendix, credits);
+  const last = section('chapter', 'Finale');
+  const current = { ...saved, sections: [saved.sections[0], credits, last] };
+  const restored = recoverVersion(current, saved, new Set([appendix.id]));
+  expect(restored.sections).toEqual([saved.sections[0], last, appendix, credits]);
+});
+
 it('restores consecutive deletions around surviving siblings and retains the active publication', () => {
   const saved = newBook();
   const [first] = saved.sections;

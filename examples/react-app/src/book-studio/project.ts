@@ -90,7 +90,7 @@ export function validateEPUBDetails(book: Book) {
 
 export interface BookSection {
   id: string;
-  kind: 'front' | 'chapter';
+  kind: 'front' | 'chapter' | 'back';
   title: string;
   body: NodeJSON;
   language?: string;
@@ -415,7 +415,7 @@ export function readBook(input: unknown): Book {
   for (const item of book.sections) {
     if (
       !item ||
-      !['front', 'chapter'].includes(item.kind) ||
+      !['front', 'chapter', 'back'].includes(item.kind) ||
       typeof item.title !== 'string' ||
       (item.language !== undefined && !isSectionLanguage(item.language)) ||
       (item.direction !== undefined && !isSectionDirection(item.direction)) ||
@@ -428,7 +428,7 @@ export function readBook(input: unknown): Book {
       (item.listHeadings !== undefined && (item.listHeadings !== true || item.kind !== 'chapter' || book.contents)) ||
       (item.contentsLabel !== undefined && (typeof item.contentsLabel !== 'string' || item.contentsLabel.length > 512
         || /[\r\n]/u.test(item.contentsLabel) || item.titlePage || book.contents)) ||
-      (item.omitFromContents !== undefined && (item.omitFromContents !== true || item.kind !== 'front' || item.titlePage || book.contents)) ||
+      (item.omitFromContents !== undefined && (item.omitFromContents !== true || item.kind === 'chapter' || item.titlePage || book.contents)) ||
       (item.omitTitle !== undefined && item.omitTitle !== true) ||
       typeof item.id !== 'string' ||
       !item.id ||
@@ -460,6 +460,7 @@ export function inReadingOrder(book: Book) {
     ...book.sections.filter((s) => s.titlePage),
     ...book.sections.filter((s) => s.kind === 'front' && !s.titlePage),
     ...book.sections.filter((s) => s.kind === 'chapter'),
+    ...book.sections.filter((s) => s.kind === 'back'),
   ];
 }
 export function downloadFile(blob: Blob, name: string) {

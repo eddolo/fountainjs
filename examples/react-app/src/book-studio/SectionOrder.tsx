@@ -10,7 +10,7 @@ export function SectionOrder({ peers, active, move }: { peers: BookSection[]; ac
   const id = useId();
   const target = input ? Number(input) - 1 : position;
   const destination = peers[target];
-  const label = active.kind === 'chapter' ? 'Chapter position' : 'Front matter position';
+  const label = active.kind === 'chapter' ? 'Chapter position' : active.kind === 'back' ? 'Back matter position' : 'Front matter position';
   return <>
     <div className="controls">
       <button disabled={!position} onClick={() => move(active, peers[position - 1])}>Move up</button>

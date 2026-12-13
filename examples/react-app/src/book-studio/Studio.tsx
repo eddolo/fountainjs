@@ -1185,7 +1185,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     append([
       section(
         kind,
-        kind === 'front' ? 'Preface' : 'Chapter ' + (ordered.filter((s) => s.kind === kind).length + 1)
+        kind === 'front' ? 'Preface' : kind === 'back' ? 'Appendix' : 'Chapter ' + (ordered.filter((s) => s.kind === kind).length + 1)
       ),
     ]);
   const remove = () => {
@@ -1510,6 +1510,11 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                 <h2>Chapters</h2>
               </div>
               {buttons('chapter')}
+              <div className="binder-label">
+                <h2>Back matter</h2>
+                <button aria-label="Add back matter" onClick={() => add('back')}>＋</button>
+              </div>
+              {buttons('back')}
               {book.contents && (
                 <details className="imported-contents" onToggle={event => setShowContents(event.currentTarget.open)}>
                   <summary>Imported contents</summary>
@@ -1586,7 +1591,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             <div className="writing-layout" data-pages={showPages}>
               <article className="sheet" ref={sheet} tabIndex={-1} aria-label={active.title} lang={active.language || book.language || undefined} dir={active.direction}>
                 <div className="section-kind" lang="en" dir="ltr">
-                  {active.titlePage ? 'Title page' : active.kind === 'chapter' ? 'Chapter ' + (peers.indexOf(active) + 1) : 'Front matter'}
+                  {active.titlePage ? 'Title page' : active.kind === 'chapter' ? 'Chapter ' + (peers.indexOf(active) + 1) : active.kind === 'back' ? 'Back matter' : 'Front matter'}
                   <ManuscriptCount editor={editor} key={active.id} book={book} active={active} openSection={section => {
                     go(section, true);
                     setJump({ section, boundary: 0 });
@@ -1770,7 +1775,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             }} />}
             {!book.contents && !active.titlePage && <details ref={contentsSettings} className="contents-settings">
               <summary>Table of contents</summary>
-              {active.kind === 'front' && <label className="merge-title">
+              {active.kind !== 'chapter' && <label className="merge-title">
                 <input type="checkbox" checked={!active.omitFromContents}
                   onChange={e => updateContents(active.contentsLabel ?? '', !e.target.checked)} />
                 Include in contents

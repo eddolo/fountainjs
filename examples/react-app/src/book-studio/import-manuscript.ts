@@ -37,7 +37,10 @@ async function generatedFrontMatter(bytes: Uint8Array, paths: readonly string[],
   const firstChapter = Array.from(actual.getElementsByTagName('a'))
     .find(a => a.getAttributeNS('http://www.idpf.org/2007/ops', 'type') === 'bodymatter')?.getAttribute('href');
   const mainIndex = firstChapter ? paths.indexOf('EPUB/' + firstChapter) : 2;
-  if (mainIndex < 2) return;
+  const firstBack = Array.from(actual.getElementsByTagName('a'))
+    .find(a => a.getAttributeNS('http://www.idpf.org/2007/ops', 'type') === 'backmatter')?.getAttribute('href');
+  const backIndex = firstBack ? paths.indexOf('EPUB/' + firstBack) : paths.length;
+  if (mainIndex < 2 || backIndex <= mainIndex) return;
   const toc = actual.body?.firstElementChild;
   const custom = toc?.getAttribute('data-fountain-book-contents') === 'custom';
   const overrides = new Map<number, { contentsLabel?: string; omitFromContents?: true; listHeadings?: true }>();
@@ -50,7 +53,7 @@ async function generatedFrontMatter(bytes: Uint8Array, paths: readonly string[],
     const link = expected.createElementNS(list.namespaceURI, 'a');
     const href = path.slice('EPUB/'.length);
     const actualLink = links.get(href);
-    if (custom && !actualLink && i >= 2 && i < mainIndex) {
+    if (custom && !actualLink && i >= 2 && (i < mainIndex || i >= backIndex)) {
       overrides.set(i, { omitFromContents: true });
       return;
     }
@@ -69,7 +72,7 @@ async function generatedFrontMatter(bytes: Uint8Array, paths: readonly string[],
       overrides.set(i, { contentsLabel: label });
     }
     item.append(link);
-    if (i >= mainIndex && actualLink?.parentElement?.getAttribute('data-fountain-headings') === 'true') {
+    if (i >= mainIndex && i < backIndex && actualLink?.parentElement?.getAttribute('data-fountain-headings') === 'true') {
       const nested = expected.createElementNS(list.namespaceURI, 'ol');
       for (const [index, block] of chapters[i].content.entries()) {
         if (block.type.name !== 'heading' || Number(block.attrs.level) < 2) continue;
@@ -92,13 +95,13 @@ async function generatedFrontMatter(bytes: Uint8Array, paths: readonly string[],
     }
     list.append(item);
   });
-  if (firstChapter) addReadingLandmarks(expected, firstChapter);
-  if (expected.body.isEqualNode(actual.body)) return { start: 2, mainText: mainIndex, authored: false, retained, overrides };
+  if (firstChapter) addReadingLandmarks(expected, firstChapter, firstBack ?? undefined);
+  if (expected.body.isEqualNode(actual.body)) return { start: 2, mainText: mainIndex, backIndex, authored: false, retained, overrides };
   if (toc?.getAttribute('data-fountain-book-contents') === 'authored') {
     // Generated nav files may carry arbitrary contents trees. Require the
     // rest of the page to match the generated landmarks before removing it.
     expected.body.firstElementChild?.replaceWith(toc.cloneNode(true));
-    if (expected.body.isEqualNode(actual.body)) return { start: 2, mainText: mainIndex, authored: true, retained };
+    if (expected.body.isEqualNode(actual.body)) return { start: 2, mainText: mainIndex, backIndex, authored: true, retained };
   }
 }
 
@@ -181,7 +184,7 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
     const heading = body[0];
     const label = defaultTitle ?? String(node.attrs.title || heading?.textContent || 'Chapter ' + (i - start + 1));
     const titlePage = front?.retained && i === 0;
-    const item = section(titlePage || i < mainText ? 'front' : 'chapter', label);
+    const item = section(titlePage || i < mainText ? 'front' : front && i >= front.backIndex ? 'back' : 'chapter', label);
     Object.assign(item, front?.overrides?.get(i));
     readingFiles.set(item.id, result.chapters[i]);
     if (book.contents && label.length <= 512) item.importedTitle = label;
