@@ -2782,6 +2782,79 @@ test('a direct upload starts without the previous illustration settings', async 
   await expect(editor.getByRole('textbox', { name: 'Image caption' }).last()).toHaveValue('');
 });
 
+test('finds undecodable embedded artwork in an unopened chapter and rechecks after replacement', async ({ page }, info) => {
+  const book = coastalNotesWithBrokenLinks();
+  const src = 'data:image/png;base64,iVBORw0KGgo=';
+  book.coverImage = src;
+  book.sections[2].body = { type: 'doc', content: [
+    { type: 'image_super', attrs: { src, alt: 'North shore' } },
+    { type: 'paragraph', content: [{ type: 'inline_image', attrs: { src, alt: '' } }] },
+  ] };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'plates.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  const check = page.getByRole('button', { name: 'Check links and images' });
+  await check.click();
+  const targets = page.getByRole('button', { name: /^Find image/ });
+  await expect(page.getByText(/cannot display 2 embedded images/)).toBeVisible();
+  await expect(page.getByText(/cannot display the cover/)).toBeVisible();
+  await expect(targets).toHaveText(['Find image 1 · Cannot display', 'Find image 2 · Cannot display']);
+  await page.locator('.export-review').filter({ has: targets.first() }).first().screenshot({ path: info.outputPath('broken-images.png') });
+  await targets.first().click();
+  await page.getByRole('button', { name: 'Edit selected image' }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Replace file', exact: true }).click();
+  await (await chooser).setFiles({ name: 'shore.png', mimeType: 'image/png', buffer: Buffer.from(unzipSync(makeEPUB())[imagePath]!) });
+  await expect(page.getByRole('img', { name: 'North shore' })).toHaveJSProperty('naturalWidth', 320);
+  await page.getByRole('button', { name: 'Save image', exact: true }).click();
+  await expect(targets).toHaveCount(0);
+  await check.click();
+  await expect(page.getByText(/cannot display 1 embedded image/)).toBeVisible();
+  await expect(targets).toHaveText(['Find image 2 · Cannot display']);
+});
+
+test('discards an embedded image scan if the manuscript changes while decoding', async ({ page }) => {
+  const book = coastalNotesWithBrokenLinks();
+  const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');
+  book.sections[2].body = { type: 'doc', content: [{ type: 'image_super', attrs: { src, alt: 'Map' } }] };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'map.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  const title = page.getByLabel('Book title', { exact: true });
+  await expect(title).toHaveValue(book.title);
+  const delayed = await page.evaluateHandle(() => {
+    const decode = HTMLImageElement.prototype.decode;
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    let scanning: HTMLImageElement | undefined;
+    HTMLImageElement.prototype.decode = function () {
+      scanning = this;
+      return pending;
+    };
+    return {
+      started: () => !!scanning,
+      released: () => !scanning?.hasAttribute('src'),
+      resume() {
+        HTMLImageElement.prototype.decode = decode;
+        finish();
+      },
+    };
+  });
+  const check = page.getByRole('button', { name: 'Check links and images' });
+  await check.click();
+  await expect.poll(() => delayed.evaluate(scan => scan.started())).toBe(true);
+  await title.fill('Revised notes');
+  await expect.poll(() => delayed.evaluate(scan => scan.released())).toBe(true);
+  await delayed.evaluate(scan => scan.resume());
+  await expect(page.getByText(/missing link destination/)).toHaveCount(0);
+  await check.click();
+  await expect(page.getByText(/missing link destination/)).toBeVisible();
+  await expect(page.getByText(/Checking embedded images|cannot display/)).toHaveCount(0);
+});
+
 test('reviews individual blank image descriptions across chapters and publishes the repaired EPUB', async ({ page }, info) => {
   const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');
   const book = coastalNotesWithBrokenLinks();

@@ -409,7 +409,11 @@ function recordOmission(omitted: Omissions, id: string | undefined, source: stri
   omitted.set(id, sources);
 }
 
-export function checkLinksAndImages(book: Book) {
+export function checkLinksAndImages(book: Book, failed?: ReadonlySet<string>) {
+  const pendingImages = new Set<string>();
+  if (book.coverImage && !failed) pendingImages.add(book.coverImage);
+  const brokenCover = !!book.coverImage && !!failed?.has(book.coverImage);
+  let brokenImages = 0;
   const sections = reviewSections(book, missingChapterLinks(book), 'link');
   let links = 0;
   let images = 0;
@@ -430,7 +434,11 @@ export function checkLinksAndImages(book: Book) {
         const blank = !String(node.attrs?.alt ?? '').trim();
         if (local) localImages++;
         if (blank) images++;
-        const source = web?.label ?? local;
+        const src = node.attrs?.src;
+        if (!failed && typeof src === 'string' && /^data:image\//i.test(src)) pendingImages.add(src);
+        const broken = typeof src === 'string' && failed?.has(src);
+        if (broken) brokenImages++;
+        const source = broken ? 'Cannot display' : web?.label ?? local;
         if (blank || source) targets.push({ kind: 'image', path: [...path], label: source ? ordinal + ' · ' + source : String(ordinal) });
       }
       node.content?.forEach((child, index) => {
@@ -442,7 +450,7 @@ export function checkLinksAndImages(book: Book) {
     visit(section.body);
     if (targets.length) sections.set(section.id, targets);
   }
-  return { sections, links, images, localImages, webImages, missingContents: missingContentsLinks(book).length };
+  return { sections, links, images, localImages, webImages, pendingImages, brokenImages, brokenCover, missingContents: missingContentsLinks(book).length };
 }
 
 function fragmentId(value: string) {

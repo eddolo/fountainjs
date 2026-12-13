@@ -59,3 +59,29 @@ export function bookImageSpec(spec: NodeSpec): NodeSpec {
     },
   };
 }
+
+// Decode one distinct embedded file at a time, including unmounted chapters.
+// Never resolve file paths, visit remote URLs or load active document formats.
+export async function unreadableImages(sources: ReadonlySet<string>, signal: AbortSignal) {
+  const failed = new Set<string>();
+  for (const source of sources) {
+    if (signal.aborted) break;
+    if (!/^data:image\/(png|jpe?g|gif|webp);base64,/i.test(source)) {
+      failed.add(source);
+      continue;
+    }
+    const image = new Image();
+    const release = () => image.removeAttribute('src');
+    signal.addEventListener('abort', release, { once: true });
+    try {
+      image.src = source;
+      await image.decode();
+    } catch {
+      failed.add(source);
+    } finally {
+      signal.removeEventListener('abort', release);
+      release();
+    }
+  }
+  return failed;
+}

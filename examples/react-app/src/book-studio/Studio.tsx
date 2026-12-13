@@ -1,3 +1,4 @@
+import { unreadableImages } from './book-images';
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { composeExtensions, createEditor, EditorState, findText, JSONExporter, Selection, nodeRangeAtPath, selectionAtPosition, selectNode, selectText, type Editor, type NodeJSON } from 'fountainjs-editor';
@@ -582,6 +583,17 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   }, [library]);
   const [busy, setBusy] = useState(false);
   const [manuscriptCheck, setManuscriptCheck] = useState<ReturnType<typeof checkLinksAndImages>>();
+  useEffect(() => {
+    if (!manuscriptCheck?.pendingImages.size) return;
+    const snapshot = current.current;
+    const scan = new AbortController();
+    void unreadableImages(manuscriptCheck.pendingImages, scan.signal).then(failed => {
+      if (scan.signal.aborted) return;
+      const result = failed.size ? checkLinksAndImages(snapshot, failed) : { ...manuscriptCheck, pendingImages: new Set<string>() };
+      setManuscriptCheck(previous => previous === manuscriptCheck ? result : previous);
+    });
+    return () => scan.abort();
+  }, [manuscriptCheck]);
   const manuscriptCheckId = useId();
   const [prepared, setPrepared] = useState<{ trigger: HTMLButtonElement; announce: boolean; blob: Blob; name: string; warnings: string[]; contentsWarning?: string; locations?: Map<string, Set<string>>; targets?: ReviewLocations } | null>(null);
   const reviewTitle = useRef<HTMLHeadingElement>(null);
@@ -1739,7 +1751,14 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                   </p>}
                   {manuscriptCheck.missingContents > 0 && <p>{manuscriptCheck.missingContents === 1
                     ? '1 missing contents link.' : manuscriptCheck.missingContents + ' missing contents links.'}</p>}
-                  {!manuscriptCheck.missingContents && !manuscriptCheck.sections.size && <p>No missing chapter links or blank image descriptions found.</p>}
+                  {manuscriptCheck.pendingImages.size > 0 && <p>Checking embedded images…</p>}
+                  {manuscriptCheck.brokenCover && <p>This browser cannot display the cover. Replace it under Book cover.</p>}
+                  {manuscriptCheck.brokenImages > 0 && <p>
+                    This browser cannot display {manuscriptCheck.brokenImages === 1 ? '1 embedded image' : manuscriptCheck.brokenImages + ' embedded images'}.
+                    {' '}Choose Find image, then Edit selected image and Replace file.
+                  </p>}
+                  {!manuscriptCheck.pendingImages.size && !manuscriptCheck.brokenCover &&
+                    !manuscriptCheck.missingContents && !manuscriptCheck.sections.size && <p>No missing chapter links or blank image descriptions found.</p>}
                 </>}
               </div>
               {manuscriptCheck && (manuscriptCheck.localImages > 0 || manuscriptCheck.webImages > 0) && <AttachImages
