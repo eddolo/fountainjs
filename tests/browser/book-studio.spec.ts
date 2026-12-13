@@ -9774,6 +9774,67 @@ test('edits imported contents labels without changing duplicate links, styles or
   await expect(edit).toBeFocused();
 });
 
+test('publishes distinct subheading links in generated chapter contents and restores the setting', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Expedition.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# Field work\n\n## Readings\n\nFirst pass.\n\n### **Water** & air\n\nSecond pass.\n\n## Readings\n\nLast pass.'),
+  });
+  await expect(page.locator('.section-link[aria-current="page"] bdi')).toHaveText('Field work');
+  await page.getByLabel('Book title', { exact: true }).fill('Expedition report');
+  await page.getByLabel('Author', { exact: true }).fill('Ada Vale');
+  const settings = page.locator('.contents-settings');
+  const toggle = settings.getByLabel('List subheadings under this chapter');
+  await settings.locator('summary').click();
+  await toggle.check();
+  await settings.getByLabel('Contents label').fill('Field');
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  const nav = preview.getByRole('navigation', { name: 'Contents' });
+  const labels = ['Field', 'Readings', 'Water & air', 'Readings'];
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const print = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const rows = print.locator('[data-fountain-page] .book-contents-entry');
+  await expect(rows).toHaveText(labels);
+  await print.locator('[data-fountain-page="2"]').screenshot({ path: info.outputPath('print-contents.png') });
+  await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+  await expect(nav.getByRole('link')).toHaveText(labels);
+  await nav.screenshot({ path: info.outputPath('chapter-contents.png') });
+  const targets = await nav.locator('ol ol a').evaluateAll(items => items.map(item => item.getAttribute('href')));
+  expect(new Set(targets).size).toBe(3);
+  await nav.getByRole('link', { name: 'Readings', exact: true }).last().click();
+  await expect(preview.getByRole('heading', { name: 'Readings' }).last()).toBeInViewport();
+  const download = async (name: string) => {
+    const pending = page.waitForEvent('download', { timeout: 8000 });
+    await page.getByRole('button', { name, exact: true }).click();
+    return readFile(await (await pending).path());
+  };
+  const xml = strFromU8(unzipSync(await download('Export Word document'))['word/document.xml']);
+  const anchors = [...xml.matchAll(/w:anchor="([^"]+)"/gu)].map(match => match[1]);
+  expect(new Set(anchors).size).toBe(4);
+  for (const name of anchors) expect(xml).toContain('w:name="' + name + '"');
+  const bytes = await download('Export EPUB ↓');
+  const files = unzipSync(bytes);
+  const links = [...strFromU8(files['EPUB/nav.xhtml']).matchAll(/href="chapter-2.xhtml#([^"]+)"/gu)];
+  expect(new Set(links.map(match => match[1])).size).toBe(3);
+  for (const [, id] of links) expect(strFromU8(files['EPUB/chapter-2.xhtml'])).toContain('id="' + id + '"');
+  await chooseEPUB(page, 'Expedition.epub', bytes);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Expedition report', exact: true })).toHaveCount(2);
+  await settings.locator('summary').click();
+  await expect(toggle).toBeChecked();
+  await expect(settings.getByLabel('Contents label')).toHaveValue('Field');
+  await settings.getByLabel('Contents label').fill('Expedition');
+  const revised = unzipSync(await download('Export EPUB with original layout'));
+  const revisedNav = strFromU8(revised['EPUB/nav.xhtml']);
+  expect(revisedNav).toContain('>Expedition</a>');
+  for (const [, id] of links) expect(revisedNav).toContain('chapter-2.xhtml#' + id);
+  await settings.getByLabel('Contents label').fill('Field');
+  await toggle.uncheck();
+  await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+  await expect(nav.getByRole('link')).toHaveText(['Field']);
+});
+
 test('customizes generated contents without removing front matter or renaming the chapter', async ({ page }, info) => {
   test.setTimeout(90000);
   await page.goto('book-studio.html');

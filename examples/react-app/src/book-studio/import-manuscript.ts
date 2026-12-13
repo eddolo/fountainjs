@@ -40,7 +40,7 @@ async function generatedFrontMatter(bytes: Uint8Array, paths: readonly string[],
   if (mainIndex < 2) return;
   const toc = actual.body?.firstElementChild;
   const custom = toc?.getAttribute('data-fountain-book-contents') === 'custom';
-  const overrides = new Map<number, { contentsLabel?: string; omitFromContents?: true }>();
+  const overrides = new Map<number, { contentsLabel?: string; omitFromContents?: true; listHeadings?: true }>();
   const links = new Map<string, Element>();
   if (custom) expected.body.firstElementChild!.setAttribute('data-fountain-book-contents', 'custom');
   for (const link of toc?.querySelectorAll('a[href]') ?? []) links.set(link.getAttribute('href')!, link);
@@ -69,6 +69,27 @@ async function generatedFrontMatter(bytes: Uint8Array, paths: readonly string[],
       overrides.set(i, { contentsLabel: label });
     }
     item.append(link);
+    if (i >= mainIndex && actualLink?.parentElement?.getAttribute('data-fountain-headings') === 'true') {
+      const nested = expected.createElementNS(list.namespaceURI, 'ol');
+      for (const [index, block] of chapters[i].content.entries()) {
+        if (block.type.name !== 'heading' || Number(block.attrs.level) < 2) continue;
+        const text = block.textContent.replace(/\s+/gu, ' ').trim();
+        if (!text || (!index && text === String(title).replace(/\s+/gu, ' ').trim())) continue;
+        const anchor = block.content[0];
+        const id = anchor?.type.name === 'html_anchor' && anchor.attrs.id;
+        if (typeof id !== 'string' || !/^epub-bookmark-[1-9]\d{0,5}$/u.test(id)) return;
+        const child = expected.createElementNS(list.namespaceURI, 'li');
+        const destination = link.cloneNode(false) as Element;
+        destination.removeAttribute('data-fountain-label');
+        destination.setAttribute('href', href + '#' + id);
+        destination.textContent = text;
+        child.append(destination);
+        nested.append(child);
+      }
+      item.setAttribute('data-fountain-headings', 'true');
+      item.append(nested);
+      overrides.set(i, { ...overrides.get(i), listHeadings: true });
+    }
     list.append(item);
   });
   if (firstChapter) addReadingLandmarks(expected, firstChapter);

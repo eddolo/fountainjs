@@ -24,16 +24,49 @@ function separateCover(book: Book, titlePage = originalTitlePage(book)) {
     && node.attrs?.src === book.coverImage) || node.content?.some(matches) === true;
   return book.coverImage && (!titlePage || !matches(titlePage.body)) ? book.coverImage : undefined;
 }
-export function parts(book: Book, positions?: Map<NodeJSON, number>): Array<Pick<BookSection, 'title' | 'language' | 'direction' | 'contentsLabel' | 'omitFromContents'> & { id?: string; bookmark?: string; content: readonly NodeJSON[] }> {
+interface Subheading { label: string; id: string }
+
+// Generate destinations in the publication copy only. A reopened Studio EPUB
+// can already have anchors, including ones referenced by the author's prose.
+export function outlinedSections(book: Book, existingOnly = false) {
+  const sections = distinctPublicationFootnotes(inReadingOrder(book));
+  const used = sections.some(s => s.listHeadings) ? reservedDestinations(book) : new Set<string>();
+  let next = 999999;
+  return sections.map(section => {
+    const subheadings: Subheading[] = [];
+    if (!section.listHeadings || book.contents) return { ...section, subheadings };
+    const content = section.body.content?.map((node, index) => {
+      if (node.type !== 'heading' || Number(node.attrs?.level ?? 1) < 2 || (!index && usesBodyHeading(section))) return node;
+      const label = schema.nodeFromJSON(node).textContent.replace(/\s+/gu, ' ').trim();
+      if (!label) return node;
+      const existing = node.content?.[0];
+      const anchor = existing?.type === 'html_anchor' && existing.attrs?.id;
+      if (typeof anchor === 'string' && /^epub-bookmark-[1-9]\d{0,5}$/u.test(anchor)) {
+        subheadings.push({ label, id: anchor });
+        return node;
+      }
+      if (existingOnly) throw Error('Use Export EPUB to create new subheading destinations.');
+      while (next && used.has('epub-bookmark-' + next)) next--;
+      if (!next) throw Error('No free bookmarks remain for subheadings.');
+      const id = 'epub-bookmark-' + next--;
+      subheadings.push({ label, id });
+      return { ...node, content: [{ type: 'html_anchor', attrs: { id } }, ...(node.content ?? [])] };
+    });
+    return { ...section, subheadings, body: { ...section.body, content } };
+  });
+}
+
+export function parts(book: Book, positions?: Map<NodeJSON, number>): Array<Pick<BookSection, 'title' | 'language' | 'direction' | 'contentsLabel' | 'omitFromContents'> & { subheadings?: Subheading[]; id?: string; bookmark?: string; content: readonly NodeJSON[] }> {
   const originalTitle = originalTitlePage(book);
   const links = chapterDestinations(book, true);
   return [
     ...(!originalTitle ? [{ title: 'Title page', content: [textBlock('heading', book.title), textBlock('paragraph', bookByline(book))] }] : []),
-    ...distinctPublicationFootnotes(inReadingOrder(book)).map(s => {
+    ...outlinedSections(book).map(s => {
       const body = s.body.content ?? [];
       if (positions) body.forEach((node, index) => positions.set(node, index));
       const content = s.titlePage || s.omitTitle || usesBodyHeading(s) ? body : [textBlock('heading', s.title), ...body];
       return {
+        subheadings: s.subheadings,
         id: s.id, bookmark: links.get(s.id),
         title: s.titlePage ? 'Title page' : s.title,
         contentsLabel: s.contentsLabel,
@@ -94,8 +127,9 @@ function wordContents(book: Book, chapters: ReturnType<typeof parts>, authored: 
     : chapters.flatMap((chapter, index) => {
       if (chapter.omitFromContents) return [];
       const label = entry(chapter.contentsLabel?.trim() || chapter.title, destinations[index], 0);
-      sources.set(label, chapter);
-      return [label];
+      const rows = [label, ...(chapter.subheadings ?? []).map(item => entry(item.label, item.id, 1))];
+      for (const row of rows) sources.set(row, chapter);
+      return rows;
     });
   return { sources, title: 'Contents', content: [textBlock('heading', authored?.title ?? 'Contents'), ...entries] };
 }
@@ -325,7 +359,7 @@ export function setContentsLanguage(link: Element, language?: string, direction?
 }
 
 export function writeGeneratedContents(list: Element,
-  sections: readonly Pick<BookSection, 'title' | 'contentsLabel' | 'omitFromContents' | 'language' | 'direction'>[],
+  sections: readonly (Pick<BookSection, 'title' | 'contentsLabel' | 'omitFromContents' | 'language' | 'direction'> & { subheadings?: Subheading[] })[],
   chapterFiles: readonly string[]) {
   if (sections.some(s => s.omitFromContents || s.contentsLabel?.trim())) {
     list.parentElement!.setAttribute('data-fountain-book-contents', 'custom');
@@ -333,7 +367,13 @@ export function writeGeneratedContents(list: Element,
   list.replaceChildren(...sections.flatMap((s, i) => {
     if (s.omitFromContents) return [];
     const label = s.contentsLabel?.trim();
-    const item = contentsEntry(list, label || s.title, chapterFiles[i]);
+    const children = s.subheadings?.map(heading => {
+      const child = contentsEntry(list, heading.label, chapterFiles[i] + '#' + heading.id);
+      setContentsLanguage(child.firstElementChild!, s.language, s.direction);
+      return child;
+    });
+    const item = contentsEntry(list, label || s.title, chapterFiles[i], children);
+    if (children?.length) item.setAttribute('data-fountain-headings', 'true');
     setContentsLanguage(item.firstElementChild!, s.language, s.direction);
     if (label) item.firstElementChild!.setAttribute('data-fountain-label', 'custom');
     return [item];
@@ -384,7 +424,7 @@ export function markMissingPreviewLinks(doc: Document | null) {
 
 export function previewHTML(book: Book) {
   const links = chapterDestinations(book, true);
-  const sections = distinctPublicationFootnotes(inReadingOrder(book));
+  const sections = outlinedSections(book);
   const authored = bookContents(book);
   const used = reservedDestinations(book);
   let extra = sections.length;
@@ -393,10 +433,10 @@ export function previewHTML(book: Book) {
     while (used.has(id)) id = 'section-' + extra++;
     return id;
   });
-  const item = (section: BookSection, href: string) => '<li><a href="' + href + '"' +
+  const item = (section: BookSection, href: string, label: string, children = '') => '<li><a href="' + href + '"' +
     (section.language ? ' lang="' + escape(section.language) + '"' : '') +
     (section.direction ? ' dir="' + section.direction + '"' : '') + '>' +
-    escape(section.contentsLabel?.trim() || section.title) + '</a></li>';
+    escape(label) + '</a>' + (children ? '<ol>' + children + '</ol>' : '') + '</li>';
   const entries = (nodes: readonly BookContentsEntry[]): string => nodes.map(entry => {
     const target = entry.sectionIndex === undefined ? entry.target : ids[entry.sectionIndex];
     const label = target ? '<a href="#' + escape(target) + '">' + escape(entry.label) + '</a>' : '<span>' + escape(entry.label) + '</span>';
@@ -406,7 +446,8 @@ export function previewHTML(book: Book) {
     '<nav aria-label="Contents"' + (authored ? ' data-fountain-book-contents="authored"' : '') + '><h2>' +
     escape(authored?.title ?? 'Contents') + '</h2><ol>' +
     (authored ? entries(authored.completeEntries)
-      : sections.map((s, i) => s.omitFromContents ? '' : item(s, '#' + ids[i])).join('')) +
+      : sections.map((s, i) => s.omitFromContents ? '' : item(s, '#' + ids[i], s.contentsLabel?.trim() || s.title,
+          s.subheadings.map(child => item(s, '#' + child.id, child.label)).join(''))).join('')) +
     '</ol></nav>';
   const sectionHTML = sections
     .map(

@@ -109,6 +109,7 @@ export interface BookSection {
   omitTitle?: true;
   /** Overrides apply only to the generated table of contents. */
   contentsLabel?: string;
+  listHeadings?: true;
   omitFromContents?: true;
 }
 
@@ -424,6 +425,7 @@ export function readBook(input: unknown): Book {
       (item.importedTitle !== undefined && (typeof item.importedTitle !== 'string' || item.importedTitle.length > 512)) ||
       (item.titleFromHeading !== undefined && typeof item.titleFromHeading !== 'boolean') ||
       (item.titlePage !== undefined && (item.titlePage !== true || item.kind !== 'front')) ||
+      (item.listHeadings !== undefined && (item.listHeadings !== true || item.kind !== 'chapter' || book.contents)) ||
       (item.contentsLabel !== undefined && (typeof item.contentsLabel !== 'string' || item.contentsLabel.length > 512
         || /[\r\n]/u.test(item.contentsLabel) || item.titlePage || book.contents)) ||
       (item.omitFromContents !== undefined && (item.omitFromContents !== true || item.kind !== 'front' || item.titlePage || book.contents)) ||

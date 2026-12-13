@@ -2391,6 +2391,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   const sectionChanges = new Map<string, SectionSettings>();
   const desired = new Map<string, SectionSettings>();
   let updateGeneratedList = false;
+  const listed = sections.some(section => section.listHeadings);
   const previousContents = source.state.settings.contents;
   const labels = previousContents && book.contents && !same(previousContents, book.contents)
     ? { before: previousContents, after: linkedContents(book)! } : undefined;
@@ -2407,6 +2408,10 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
         }
         updateGeneratedList = true;
       }
+      if (section.listHeadings !== props.listHeadings) {
+        throw Error('Use Export EPUB to change which chapters list subheadings.');
+      }
+      if (section.listHeadings && !same(body, updated)) updateGeneratedList = true;
       if (!same(rest, { ...next, title: section.title })) return false;
       if (section.title !== props.title) {
         if (!path || source.sectionPaths.indexOf(path) !== source.sectionPaths.lastIndexOf(path)) {
@@ -2537,15 +2542,17 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     }
     const file = 'EPUB/nav.xhtml';
     const nav = parser.parseFromString(decoder.decode(archive[file]), 'application/xhtml+xml');
-    const { writeGeneratedContents } = await import('./publication');
+    const { writeGeneratedContents, outlinedSections } = await import('./publication');
+    const outlines = listed ? outlinedSections(book, true) : undefined;
     const rows = sections.map((section, i) => ({
       title: section.titlePage ? 'Title page' : section.title,
       language: section.language, direction: section.direction,
       contentsLabel: section.contentsLabel, omitFromContents: section.omitFromContents,
+      subheadings: outlines?.[i].subheadings,
       href: sectionFiles[i].slice('EPUB/'.length),
     }));
     if (!sections[0].titlePage) rows.unshift({
-      title: 'Title page', href: 'chapter-1.xhtml', language: undefined, direction: undefined, contentsLabel: undefined, omitFromContents: undefined,
+      title: 'Title page', href: 'chapter-1.xhtml', subheadings: undefined, language: undefined, direction: undefined, contentsLabel: undefined, omitFromContents: undefined,
     });
     writeGeneratedContents(nav.querySelector('nav#toc > ol')!, rows, rows.map(row => row.href));
     archive[file] = strToU8(new XMLSerializer().serializeToString(nav));

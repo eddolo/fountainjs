@@ -35,7 +35,7 @@ export function mergeChapters(book: Book, id: string, keepTitle: boolean) {
   const joined = second.contentsBookmark ? withBookmark(tail, second.contentsBookmark) : tail;
   const body = { ...first.body, content: content.concat(destination ? withBookmark(joined, destination) : joined) };
   schema.validate(schema.nodeFromJSON(body));
-  const merged = { ...first, body };
+  const merged = { ...first, body, ...(second.listHeadings && { listHeadings: true as const }) };
   sections.splice(index - 1, 2, merged);
   // Once the second opening is internal, its renamed TOC label can no longer
   // be derived from a separate outline title.

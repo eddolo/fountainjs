@@ -119,6 +119,10 @@ Use **Export EPUB** to rebuild books with shared reading files, groups spanning 
 
 ### Customize the table of contents
 
+To include links within a chapter, open **Section settings → Table of contents** and select **List subheadings under this chapter**. Each nonempty H2–H6 directly in the chapter body gets a link one level below the chapter. Headings inside tables, quotes and lists stay out of the list. Repeated titles lead to separate passages. The chapter title appears once. Check the links in **Book preview** and the printed list in **Page layout**.
+
+This option applies to automatically generated contents. Books with publisher-authored navigation keep their own links. Project files retain the setting. Use **Export EPUB** to create new destinations or change which chapters list headings. A Studio EPUB with generated subheading links restores the option on import. **Export Word document** includes the links as bookmarks.
+
 For a book with automatically generated contents, open **Section settings → Table of contents**. Enter a shorter **Contents label** to keep a long chapter heading on the page while using a short link in the contents. Clear the field to follow the section title again. For a dedication or other front matter, uncheck **Include in contents** to keep the page in the book without a link in the list.
 
 These choices apply to Book preview, Page layout, print, Word and **Export EPUB**. Save a project file to keep all settings, including labels on hidden entries. Reopening a Studio EPUB restores its visible labels and hidden front matter. When reopening a Studio book, **Export EPUB with original layout** can also change the generated labels and show or hide front matter in the list. A hidden entry’s custom label stays in your project file and is omitted from both EPUB exports. To restore it, reopen the project and check **Include in contents**.

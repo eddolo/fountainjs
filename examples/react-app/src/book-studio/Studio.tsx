@@ -1770,6 +1770,19 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                   onChange={e => updateContents(e.target.value, false)} />
               </label>}
               {fieldMessage('contentsLabel')}
+              {active.kind === 'chapter' && <label className="merge-title">
+                <input type="checkbox" checked={!!active.listHeadings} onChange={event => {
+                  const enabled = event.target.checked;
+                  const latest = current.current;
+                  change({ ...latest, sections: latest.sections.map(section => {
+                    if (section.id !== active.id) return section;
+                    const { listHeadings: _, ...rest } = section;
+                    return enabled ? { ...rest, listHeadings: true as const } : rest;
+                  }) });
+                }} />
+                List subheadings under this chapter
+              </label>}
+              {active.listHeadings && <p className="cover-note">Includes H2–H6 in the chapter body. Use Export EPUB to rebuild the list.</p>}
               <p className="cover-note">{active.omitFromContents
                 ? 'This page stays in the book. Only its contents link is hidden.'
                 : 'Leave blank to use the section title. The heading in the book stays unchanged.'}</p>
