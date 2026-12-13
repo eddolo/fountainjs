@@ -24,6 +24,25 @@ character after the move in both orders, including after undo and redo.
 The retained adapter preserved it throughout. Switching to XML for faster
 startup would sacrifice a verified editing guarantee.
 
+## Retrying the same saved room
+
+When a client resends the complete V1 checkpoint byte for byte, the reference
+room authority verifies the saved checkpoint once and acknowledges that copy.
+It still runs host projection checks and rejects changes to shared state.
+Different bytes, even at the same length, require the usual history comparison
+and merge. Writers still need a current epoch and a writable room.
+
+A local Node 24.24.0 measurement of `applyRetainedRoomUpdate` compared
+`f265f118` with this change on the same 3,618,345-byte checkpoint. It used
+5,000 paragraphs named `Paragraph 0` through `Paragraph 4999`, client ID
+123456789 and no additional host projection callback. Eight pairs alternated
+order. After two warmups the previous implementation took 751, 807, 797, 808,
+738 and 810 ms (median 802 ms). Reusing the verified checkpoint took 182,
+189, 196, 183, 185 and 178 ms (median 184 ms). Every result matched the
+original manifest and update bytes. These timings cover server-side exact
+retries only. They exclude network and storage time, initial browser opening
+and updates containing new edits.
+
 ## Preparing checkpoint checksums
 
 Checkpoint serialization reuses up to 128 escaped property names per call.

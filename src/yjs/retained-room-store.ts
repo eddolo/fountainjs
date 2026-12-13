@@ -84,21 +84,33 @@ function checkWriterOverlap(document: Y.Doc, bytes: Uint8Array): void {
 }
 
 export async function applyRetainedRoomUpdate(source: RetainedCheckpoint, schema: Schema, schemaVersion: string, bytes: Uint8Array, check?: RetainedProjectionCheck): Promise<RetainedCheckpoint> {
-  const restored = await restoreRetainedCheckpoint(source, schema, schemaVersion);
+  const restored = await verifyRetainedCheckpoint(source, schema, schemaVersion);
+  const { checkpoint } = restored, { manifest } = checkpoint;
   try {
     assertCompleteRetainedRoom(restored.document);
     // Keep deletion history while assembling the authority's checkpoint.
     // Reopened clients still receive the room's saved GC preference.
-    const room = restored.manifest.room;
+    const room = manifest.room;
     const structuredMap = retainedStructuredMap(restored.document, room);
     restored.document.gc = false;
+    // A full retry can be the exact V1 history we just verified, including
+    // deletions. Compare against our owned snapshot, never a second read of
+    // the caller's source. Short deltas skip the comparison.
+    const verified = bytes.length === manifest.bytes && checkpoint.update;
+    if (verified && checkpointWire.sameBytes(bytes, verified)) {
+      if (check) {
+        check(restored.document, restored.baseDocument, room);
+        checkpointWire.assertUnchanged(restored.document, verified, manifest.roots);
+      }
+      return checkpoint;
+    }
     checkWriterOverlap(restored.document, bytes);
     Y.applyUpdate(restored.document, bytes);
-    restored.document.gc = restored.manifest.gc;
+    restored.document.gc = manifest.gc;
     assertCompleteRetainedRoom(restored.document);
     if (retainedStructuredMap(restored.document, room) !== structuredMap) throw new Error('Saved structured attribute map changed.');
     const next = await captureRetainedCheckpointWithProjection(restored.document, schema, schemaVersion, room, check);
-    if (next.manifest.roomId !== restored.manifest.roomId) throw new Error('Shared room identity changed.');
+    if (next.manifest.roomId !== manifest.roomId) throw new Error('Shared room identity changed.');
     return next;
   } catch (cause) { throw new RetainedRoomError('invalid-update', 'Retained update rejected; authoritative state was not changed.', { cause }); }
   finally { restored.document.destroy(); }

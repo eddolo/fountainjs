@@ -4,7 +4,7 @@ import * as Y from 'yjs';
 import { CoreExtension, Selection, composeExtensions, createEditor, insertText, type Schema } from '../src';
 import { createRetainedYjsCollaborationExtension } from '../src/yjs/retained-adapter';
 import { captureRetainedCheckpoint, restoreRetainedCheckpoint, type RetainedCheckpoint } from '../src/yjs/retained-checkpoint';
-import { FencedRetainedRoom, RetainedRoomError } from '../src/yjs/retained-room-store';
+import { applyRetainedRoomUpdate, FencedRetainedRoom, RetainedRoomError } from '../src/yjs/retained-room-store';
 
 const content = { type: 'doc', attrs: { title: 'Fenced recovery' }, content: [
   { type: 'paragraph', attrs: { nodeId: 'intro' }, content: [{ type: 'text', text: 'Alpha' }] },
@@ -114,6 +114,44 @@ it('compares overlapping text and array clocks across fragmentation without losi
     expect(await pair.authority.write({ epoch, update: first })).toEqual(saved);
     expect(await pair.authority.write({ epoch, update: wire(pair.document) })).toEqual(saved);
   } finally { peer.destroy(); pair.destroy(); }
+});
+
+it('checks exact full-state retries against owned bytes and still enforces the host projection', async () => {
+  const pair = await fixture();
+  try {
+    const { checkpoint, schema } = pair;
+    const bytes = checkpoint.update;
+    let reads = 0;
+    const source = { manifest: checkpoint.manifest, get update() {
+      if (++reads !== 1) throw new Error('Source read twice');
+      return bytes.slice();
+    } };
+    const check = vi.fn((doc: Y.Doc) => expect(doc.getMap('host-review').get('owner')).toBe('Grace'));
+    const saved = await applyRetainedRoomUpdate(source, schema, 'schema-1', bytes, check);
+    expect(check).toHaveBeenCalledOnce();
+    expect(saved.manifest).toEqual(checkpoint.manifest);
+    bytes.fill(0);
+    expect(saved.update).toEqual(checkpoint.update);
+    for (const reject of [
+      () => { throw new Error('Projection rejected'); },
+      (doc: Y.Doc) => { doc.getMap('host-review').set('owner', 'Unexpected'); },
+      (doc: Y.Doc) => { (doc.getMap('host-review').get('bytes') as Uint8Array).fill(0); },
+    ]) {
+      await expect(applyRetainedRoomUpdate(checkpoint, schema, 'schema-1', checkpoint.update, reject))
+        .rejects.toMatchObject({ code: 'invalid-update' });
+    }
+    // Same size and writer clocks, different value. It must reach collision detection.
+    const changed = checkpoint.update;
+    const owner = Buffer.from(changed).indexOf('Grace');
+    expect(owner).toBeGreaterThan(0);
+    changed.set(new TextEncoder().encode('Alice'), owner);
+    await expect(applyRetainedRoomUpdate(checkpoint, schema, 'schema-1', changed)).rejects.toMatchObject({
+      code: 'invalid-update', cause: { message: expect.stringContaining('Conflicting writer history') },
+    });
+    const damaged = { manifest: checkpoint.manifest, update: bytes };
+    await expect(applyRetainedRoomUpdate(damaged, schema, 'schema-1', bytes)).rejects.toThrow(/checksum/);
+    expect(pair.authority.snapshot().revision).toBe(0);
+  } finally { pair.destroy(); }
 });
 
 it('acknowledges a replay of already integrated native history without advancing the room', async () => {
