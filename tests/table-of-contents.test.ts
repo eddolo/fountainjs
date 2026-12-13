@@ -61,6 +61,23 @@ describe('table of contents', () => {
     editor.destroy();
   });
 
+  it('navigates default path entries without installing the extension', () => {
+    const { schema } = composeExtensions([CoreExtension]);
+    const editor = createEditor({ schema, content: { type: 'doc', content: [
+      { type: 'heading', content: [{ type: 'text', text: 'Repeated' }] },
+      { type: 'heading', content: [{ type: 'text', text: 'Repeated' }] },
+      { type: 'heading' },
+    ] } });
+    const { entries } = buildTableOfContents(editor.state.doc);
+    expect(getTableOfContentsState(editor)).toBeUndefined();
+    expect(navigateTableOfContents(editor, entries[1].id)).toBe(true);
+    expect(editor.state.selection).toEqual(Selection.cursor([1, 0], 0));
+    expect(navigateTableOfContents(editor, entries[2].anchor)).toBe(true);
+    expect(editor.state.selection).toMatchObject({ kind: 'node', nodePath: [2] });
+    expect(navigateTableOfContents(editor, 'unknown')).toBe(false);
+    editor.destroy();
+  });
+
   it('keeps anchors through title edits and block moves', () => {
     const editor = createDocumentEditor();
     const original = getTableOfContentsState(editor)?.entries.find((entry) => entry.title === 'Deep detail');

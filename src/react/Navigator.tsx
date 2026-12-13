@@ -29,7 +29,7 @@ export function Navigator({ editor, className, lang, dir, translate }: Navigator
           style={{ paddingInlineStart: `${item.depth * 12 + 8}px` }}
           onClick={event => {
             if (!navigateTableOfContents(editor, item.id)) return;
-            findMountedViewElement(editor, event.currentTarget.ownerDocument, `#${CSS.escape(item.anchor)}[data-fountain-toc-id]`)
+            findMountedViewElement(editor, event.currentTarget.ownerDocument, '[data-fountain-path="' + item.path.join('.') + '"]')
               ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
           }}
         >

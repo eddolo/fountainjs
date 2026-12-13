@@ -6717,6 +6717,22 @@ test('preserves copied line breaks in the public clipboard-history picker', asyn
   await picker.screenshot({ path: info.outputPath('clipboard-history-line-break.png') });
 });
 
+test('navigates repeated headings in the paired React editor without plugins', async ({ page }) => {
+  await page.goto('/browser-tests.html?fixture=navigator-fallback');
+  const first = page.getByRole('region', { name: 'First draft' });
+  const second = page.getByRole('region', { name: 'Second draft' });
+  const links = second.getByRole('button', { name: 'Notes', exact: true });
+  const destination = second.getByRole('heading', { name: 'Notes' }).last();
+  await expect(links.first()).toHaveAttribute('aria-current', 'location');
+  await expect(destination).toBeAttached();
+  await expect(destination).not.toBeInViewport();
+  await links.last().press('Enter');
+  await expect(links.last()).toHaveAttribute('aria-current', 'location');
+  await expect(destination).toBeInViewport();
+  await expect(first.getByRole('heading', { name: 'Notes' }).last()).not.toBeInViewport();
+  await expect(first.getByRole('button', { name: 'Notes' }).first()).toHaveAttribute('aria-current', 'location');
+});
+
 test('keeps the public outline stable, hierarchical, active, and navigable', async ({ page }) => {
   await page.goto('/');
   const outline = page.getByRole('navigation', { name: 'Document outline' });

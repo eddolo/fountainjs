@@ -84,7 +84,7 @@ not change the extension.
 
 `navigateTableOfContents(editor, idOrAnchor)` resolves the entry against the
 current snapshot and dispatches a logical selection at the heading start. It
-returns false for a missing or stale target. The command never queries a DOM
+returns false when the target is absent. The command never queries a DOM
 node and therefore works for custom renderers.
 
 When the DOM view is present, extension decorations add the following
@@ -106,7 +106,19 @@ style active navigation from `activeId` without rebuilding editor content.
 
 ## React
 
-The supplied `Navigator` reads the same plugin state, renders a labelled
+You can use `Navigator` with a basic editor that has headings. Without the
+extension, the component derives the default heading list and current location
+from the document and selection. Clicking an entry or pressing Enter selects
+that heading and scrolls its mounted block into view. The headless
+`navigateTableOfContents` command also accepts IDs and anchors returned by
+`buildTableOfContents(editor.state.doc)` with its default options.
+
+Path IDs describe positions. After a reorder, the same path can point to another
+heading. Install the extensions above for persistent identity, custom indexing,
+and DOM anchors. Without the plugin, `getTableOfContentsState` returns
+`undefined`.
+
+With the extension installed, `Navigator` reads the plugin state, renders a labelled
 navigation landmark, exposes the active item through `aria-current="location"`,
 indents by normalized depth, preserves complete titles in `title`, and scrolls
 the selected heading into view within its mounted `FountainEditor`. If the same

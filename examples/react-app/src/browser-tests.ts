@@ -1888,6 +1888,7 @@ if (new URLSearchParams(globalThis.location.search).get('fixture') === 'pages-pr
   contract.pages.preview(true);
 }
 // Test-only dynamic fixture; this entry is not a production website input.
+if (browserFixture === 'navigator-fallback') void import('../../../tests/browser/fixtures/navigator-fallback');
 Object.assign(globalThis, { auditSvelteLifecycle: async () => {
   const { auditSvelteLifecycle } = await import('../../../tests/browser/fixtures/svelte-lifecycle');
   return auditSvelteLifecycle();

@@ -1,10 +1,9 @@
 import { useMemo } from 'react';
 import type { Editor } from '../core';
 import {
-  buildTableOfContents,
+  createTableOfContentsState,
   tableOfContentsKey,
   type TableOfContentsEntry,
-  type TableOfContentsState,
 } from '../table-of-contents';
 import { useFountainState } from './useFountain';
 
@@ -25,11 +24,7 @@ export function useNavigatorTableOfContentsState(editor: Editor | null): Navigat
   const state = useFountainState(editor);
   return useMemo(() => {
     if (!state) return EMPTY_NAVIGATOR_STATE;
-    const installed = tableOfContentsKey.get(state);
-    const current: TableOfContentsState = installed ?? Object.freeze({
-      ...buildTableOfContents(state.doc),
-      activeId: null,
-    });
+    const current = tableOfContentsKey.get(state) ?? createTableOfContentsState(state.doc, state.selection);
     return Object.freeze({
       entries: Object.freeze(current.entries.map((entry) => Object.freeze({
         ...entry,

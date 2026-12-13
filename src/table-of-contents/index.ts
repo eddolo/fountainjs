@@ -238,8 +238,8 @@ function firstTextPath(document: Node, path: readonly number[]): readonly number
 
 /** Selects a heading start through the model; a renderer may scroll its exposed anchor. */
 export function navigateTableOfContents(editor: Editor, id: string): boolean {
-  const state = getTableOfContentsState(editor);
-  const entry = state?.entries.find((candidate) => candidate.id === id || candidate.anchor === id);
+  const state = getTableOfContentsState(editor) ?? buildTableOfContents(editor.state.doc);
+  const entry = state.entries.find((candidate) => candidate.id === id || candidate.anchor === id);
   if (!entry) return false;
   const path = firstTextPath(editor.state.doc, entry.path);
   const selection = path
