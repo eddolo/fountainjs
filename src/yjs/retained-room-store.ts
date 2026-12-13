@@ -1,6 +1,6 @@
 import * as Y from 'yjs';
 import type { Schema } from '../core/schema';
-import { captureRetainedCheckpoint, captureRetainedCheckpointWithProjection, restoreRetainedCheckpoint, verifyRetainedCheckpoint, type RetainedCheckpoint, type RetainedProjectionCheck } from './retained-checkpoint';
+import { checkpointWire, captureRetainedCheckpoint, captureRetainedCheckpointWithProjection, restoreRetainedCheckpoint, verifyRetainedCheckpoint, type RetainedCheckpoint, type RetainedProjectionCheck } from './retained-checkpoint';
 import { retainedStructuredMap } from './retained-structured-map';
 
 export type RetainedRoomErrorCode = 'closed' | 'stale-epoch' | 'frozen' | 'revision-conflict' | 'invalid-ticket' | 'invalid-update' | 'insufficient-savings';
@@ -32,6 +32,57 @@ export async function validateRetainedRoomCheckpoint(checkpoint: RetainedCheckpo
   } finally { restored.document.destroy(); }
 }
 
+// Yjs may merge adjacent runs or split them at a later edit. Compare the
+// same clock interval in both histories using V1's own payload encoding.
+function writeInterval(out: Y.UpdateEncoderV1, item: Y.Item, start: number, end: number): void {
+  const offset = start - item.id.clock;
+  const origin = offset ? Y.createID(item.id.client, start - 1) : item.origin;
+  const length = end - start;
+  let content = item.content;
+  if (offset || length !== item.length) {
+    if (content instanceof Y.ContentString) content = new Y.ContentString(content.str.slice(offset, offset + length));
+    else if (content instanceof Y.ContentAny) content = new Y.ContentAny(content.arr.slice(offset, offset + length));
+    else if (content instanceof Y.ContentJSON) content = new Y.ContentJSON(content.arr.slice(offset, offset + length));
+    else throw Error('Invalid retained clock range.');
+  }
+  // The decoder infers map keys from a neighboring ID on integration.
+  const key = origin || item.rightOrigin ? null : item.parentSub;
+  new Y.Item(item.id, null, origin, null, item.rightOrigin, item.parent, key, content).write(out, 0);
+}
+
+function checkWriterOverlap(document: Y.Doc, bytes: Uint8Array): void {
+  let saved = new Y.UpdateEncoderV1(), supplied = new Y.UpdateEncoderV1();
+  const compare = () => {
+    if (!checkpointWire.sameBytes(saved.toUint8Array(), supplied.toUint8Array()))
+      throw Error('Conflicting writer history. Keep the local draft for recovery.');
+  };
+  for (const item of Y.decodeUpdate(bytes).structs) {
+    if (!(item instanceof Y.Item) || item.content instanceof Y.ContentDeleted) continue;
+    const { client, clock } = item.id;
+    const end = Math.min(clock + item.length, Y.getState(document.store, client));
+    if (clock >= end) continue;
+    const history = document.store.clients.get(client)!;
+    let index = Y.findIndexSS(history, clock);
+    for (let at = clock; at < end;) {
+      const prior = history[index++];
+      const next = Math.min(end, prior.id.clock + prior.length);
+      if (prior instanceof Y.Item && !(prior.content instanceof Y.ContentDeleted)) {
+        writeInterval(saved, prior, at, next);
+        writeInterval(supplied, item, at, next);
+        // Bound temporary encodings on full-room retries. The encoder doubles
+        // its current chunk as it grows, and individual values remain atomic.
+        if (saved.restEncoder.cbuf.length >= 65536 || supplied.restEncoder.cbuf.length >= 65536) {
+          compare();
+          saved = new Y.UpdateEncoderV1();
+          supplied = new Y.UpdateEncoderV1();
+        }
+      }
+      at = next;
+    }
+  }
+  compare();
+}
+
 export async function applyRetainedRoomUpdate(source: RetainedCheckpoint, schema: Schema, schemaVersion: string, bytes: Uint8Array, check?: RetainedProjectionCheck): Promise<RetainedCheckpoint> {
   const restored = await restoreRetainedCheckpoint(source, schema, schemaVersion);
   try {
@@ -41,6 +92,7 @@ export async function applyRetainedRoomUpdate(source: RetainedCheckpoint, schema
     const room = restored.manifest.room;
     const structuredMap = retainedStructuredMap(restored.document, room);
     restored.document.gc = false;
+    checkWriterOverlap(restored.document, bytes);
     Y.applyUpdate(restored.document, bytes);
     restored.document.gc = restored.manifest.gc;
     assertCompleteRetainedRoom(restored.document);

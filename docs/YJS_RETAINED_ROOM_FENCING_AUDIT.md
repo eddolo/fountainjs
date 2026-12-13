@@ -153,3 +153,22 @@ arbitrary replacement checkpoint or silently drop history.
 
 The [checkpoint audit](YJS_RETAINED_CHECKPOINT_AUDIT.md) and
 [compaction diagnostic](YJS_RETAINED_COMPACTION_DIAGNOSTIC.md) remain applicable.
+
+## Follow-up on conflicting writer clocks — 2026-12-13
+
+The private retained authority previously acknowledged a copied writer's
+conflicting operation as a duplicate. This happened with a full snapshot
+and a delta. A later operation in the same submission could still commit.
+
+Before applying the update, the authority now compares overlapping clock
+intervals with available payloads in the saved history. It encodes matching
+slices with V1 so a split or merged text or array run can still be retried.
+A mismatch rejects the entire submission as `invalid-update` and leaves
+the saved revision intact. The host must preserve the rejected draft.
+Garbage-collected payloads cannot be compared. This check adds one decode
+per write and does not intercept traffic on independent Yjs providers.
+
+The room-store tests cover conflicting full and incremental submissions,
+partial overlaps, exact retries and a peer splitting both a text run and
+an array while their author extends them. Run
+`pnpm exec vitest run tests/yjs-retained-room-store.test.ts` to reproduce.

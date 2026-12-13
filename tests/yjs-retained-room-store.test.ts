@@ -65,6 +65,57 @@ it('validates and commits an editor update with auxiliary state and monotonicall
   } finally { pair.destroy(); }
 });
 
+it.each(['snapshot', 'delta'])('refuses conflicting writer clocks in a %s without acknowledging unrelated changes', async mode => {
+  const pair = await fixture(), fork = new Y.Doc();
+  try {
+    Y.applyUpdate(fork, pair.checkpoint.update);
+    const base = Y.encodeStateVector(fork);
+    fork.clientID = pair.document.clientID;
+    const { epoch } = pair.authority.snapshot();
+    pair.document.getMap('host-review').set('owner', 'Published');
+    const saved = await pair.authority.write({ epoch, update: wire(pair.document) });
+    const fields = fork.getMap('host-review');
+    fields.set('owner', 'Offline');
+    const collision = Y.encodeStateAsUpdate(fork, mode === 'delta' ? base : undefined);
+    await expect(pair.authority.write({ epoch, update: collision })).rejects.toMatchObject({ code: 'invalid-update' });
+    fields.set('later', 'must stay local');
+    const partial = Y.encodeStateAsUpdate(fork, mode === 'delta' ? base : undefined);
+    await expect(pair.authority.write({ epoch, update: partial })).rejects.toMatchObject({ code: 'invalid-update' });
+    expect(pair.authority.snapshot()).toEqual(saved);
+    expect(fields.get('owner')).toBe('Offline');
+    expect(fields.get('later')).toBe('must stay local');
+  } finally { fork.destroy(); pair.destroy(); }
+});
+
+it('compares overlapping text and array clocks across fragmentation without losing valid retries', async () => {
+  const pair = await fixture(), peer = new Y.Doc();
+  try {
+    const { epoch } = pair.authority.snapshot();
+    pair.document.getMap('host-review').set('attachment', new Uint8Array(70_000));
+    const text = pair.document.getText('notes'), array = pair.document.getArray('tags');
+    text.insert(0, 'Alpha');
+    array.push(['a', 'b']);
+    const first = wire(pair.document);
+    await pair.authority.write({ epoch, update: first });
+    Y.applyUpdate(peer, first);
+    // The original writer extends both runs. A peer splits the server copy.
+    text.insert(5, ' beta');
+    array.push(['c']);
+    peer.getText('notes').insert(2, '!');
+    peer.getArray('tags').insert(1, ['x']);
+    await pair.authority.write({ epoch, update: wire(peer) });
+    const saved = await pair.authority.write({ epoch, update: wire(pair.document) });
+    const check = new Y.Doc();
+    try {
+      Y.applyUpdate(check, saved.checkpoint.update);
+      expect(check.getText('notes').toString()).toBe('Al!pha beta');
+      expect(check.getArray('tags').toArray()).toEqual(['a', 'x', 'b', 'c']);
+    } finally { check.destroy(); }
+    expect(await pair.authority.write({ epoch, update: first })).toEqual(saved);
+    expect(await pair.authority.write({ epoch, update: wire(pair.document) })).toEqual(saved);
+  } finally { peer.destroy(); pair.destroy(); }
+});
+
 it('acknowledges a replay of already integrated native history without advancing the room', async () => {
   const pair = await fixture();
   try {
