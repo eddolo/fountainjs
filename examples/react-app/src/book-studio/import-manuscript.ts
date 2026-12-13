@@ -212,16 +212,20 @@ export async function recoverImportedTitles(book: Book): Promise<Book> {
   return restoreTitleLinks(book, original);
 }
 
-// Markdown has no universal heading ID scheme. Bind only simple, unique
-// chapter slugs and count nested headings too, since they can shadow a title.
-function bindMarkdownChapters(book: Book, document: Node) {
-  const candidates = new Map<string, string>();
+// Markdown has no universal heading ID scheme. Only bind simple titles
+// that identify one heading in the entire file, including nested headings.
+function bindMarkdownHeadings(book: Book, document: Node) {
+  const candidates = new Map<string, { id?: string; heading: NodeJSON }>();
   const destinations = chapterDestinations(book, false);
   const slug = (title: string) => title.trim().toLowerCase().replace(/ /gu, '-');
   for (const section of book.sections) {
-    const id = destinations.get(section.id);
-    if (id && section.titleFromHeading && /^[\p{L}\p{N}_-]+(?: [\p{L}\p{N}_-]+)*$/u.test(section.title))
-      candidates.set(slug(section.title), id);
+    for (const [index, heading] of (section.body.content ?? []).entries()) {
+      if (heading.type !== 'heading' || !heading.content?.every(run => run.type === 'text')) continue;
+      const title = heading.content.map(run => run.text).join('').trim();
+      if (!/^[\p{L}\p{N}_-]+(?: [\p{L}\p{N}_-]+)*$/u.test(title)) continue;
+      const id = index === 0 && section.titleFromHeading ? destinations.get(section.id) : undefined;
+      candidates.set(slug(title), { id, heading });
+    }
   }
   if (!candidates.size) return;
   const seen = new Set<string>();
@@ -240,11 +244,19 @@ function bindMarkdownChapters(book: Book, document: Node) {
       if (mark.type !== 'link' || typeof href !== 'string' || !href.startsWith('#')) return mark;
       let key: string;
       try { key = decodeURIComponent(href.slice(1)); } catch { return mark; }
-      const id = candidates.get(key);
-      return id ? { ...mark, attrs: { ...mark.attrs, href: '#' + id } } : mark;
+      const target = candidates.get(key);
+      if (!target) return mark;
+      // Anchor only referenced subheadings. Delay insertion until traversal
+      // finishes so self-links cannot shift the children being visited.
+      target.id ??= 'fjs-heading-' + crypto.randomUUID();
+      return { ...mark, attrs: { ...mark.attrs, href: '#' + target.id } };
     });
   };
   for (const chapter of book.sections) bind(chapter.body);
+  for (const { id, heading } of candidates.values()) {
+    if (id?.startsWith('fjs-heading-'))
+      heading.content = [{ type: 'html_anchor', attrs: { id } }, ...heading.content!];
+  }
 }
 
 export async function importManuscript(file: File, signal: AbortSignal): Promise<Book> {
@@ -282,8 +294,8 @@ export async function importManuscript(file: File, signal: AbortSignal): Promise
         // Keep opening prose without inserting a second copy of the book title.
         if (!chapters[0].titleFromHeading) chapters[0].omitTitle = true;
         book.sections = chapters;
-        bindMarkdownChapters(book, document);
       } else book.sections[0].body = body;
+      bindMarkdownHeadings(book, document);
       notes = [...changes];
     }
   } else throw Error('Choose an EPUB, Word (.docx), Book Studio (.fbook), Markdown or plain text file.');

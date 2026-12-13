@@ -190,7 +190,7 @@ Drop files on **Drop or open manuscripts or PDFs**, or click it to choose one or
 
 For Markdown manuscripts, start each chapter with a top-level heading such as `# First watch`. A title underlined with equals signs works too. Edit the heading directly in **Write** to update the outline and contents. Smaller headings, quoted headings and code examples stay inside the chapter. Opening prose gets its own section without an extra printed heading. Studio keeps chapters together when they reference the same footnote and records this in **Import notes**.
 
-A link such as `[Continue](#east-bay)` follows the chapter **East Bay** through renaming and reordering. Studio recognizes unique, lowercase destinations formed from simple titles with spaces replaced by hyphens. Duplicate headings and custom Markdown ID conventions can leave unresolved links. Use **Check links and images** before exporting.
+A link such as `[Continue](#east-bay)` follows the chapter or subheading **East Bay** through renaming and reordering. Studio adds a bookmark to a referenced subheading, including in a file without chapters. Keep that bookmark when editing the heading. Studio recognizes unique, lowercase destinations formed from simple titles with spaces replaced by hyphens. Duplicate headings and custom Markdown ID conventions can leave unresolved links. Use **Check links and images** before exporting.
 
 The Library loads the latest saved copy when you open a manuscript that is closed. If the last manuscript cannot be read, Studio resumes the newest readable draft and keeps the unreadable entry in the Library. You can continue saving and open your other manuscripts.
 

@@ -4439,6 +4439,38 @@ test('publish and reopen a long book with every chapter and contents link in ord
   await expect(body).not.toContainText('Private edit');
 });
 
+test('keeps Markdown subheading links working after editing and reopening an EPUB', async ({ page }) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Survey.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# Start\n\n[Details](#caf%C3%A9-notes)\n\n# Finish\n\n' + 'Observations.\n\n'.repeat(40) + '## **Café** notes\n\nEnd.'),
+  });
+  const outline = page.getByRole('navigation', { name: 'Manuscript sections' });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await outline.getByRole('button', { name: 'Finish', exact: true }).click();
+  await editor.getByRole('heading', { level: 2 }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' revised');
+  await page.getByRole('textbox', { name: 'Author', exact: true }).fill('A. Writer');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB \u2193', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads' })).toBeVisible();
+  const bytes = await readFile(await (await pending).path());
+  const files = unzipSync(bytes);
+  const link = strFromU8(files['EPUB/chapter-2.xhtml']).match(/href="chapter-3\.xhtml#([^"]+)"/);
+  expect(link).toBeTruthy();
+  expect(strFromU8(files['EPUB/chapter-3.xhtml'])).toContain('id="' + link![1] + '"');
+  await chooseEPUB(page, 'Survey.epub', bytes);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Survey' })).toHaveCount(2);
+  await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+  const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  const target = preview.getByRole('heading', { name: 'Café notes revised', level: 2 });
+  await expect(target).toHaveCount(1);
+  await expect(target).not.toBeInViewport();
+  await preview.getByRole('link', { name: 'Details', exact: true }).click();
+  await expect(target).toBeInViewport();
+});
+
 test('edits Markdown chapters through the outline and publishes each heading once', async ({ page }) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles({

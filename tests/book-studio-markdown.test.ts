@@ -1,3 +1,5 @@
+import { strFromU8, unzipSync } from 'fflate';
+import { publication } from '../examples/react-app/src/book-studio/publication';
 import { expect, it } from 'vitest';
 import { inspectFootnotes } from 'fountainjs-editor/pages';
 import { chapterDestinations, missingChapterLinks } from '../examples/react-app/src/book-studio/chapter-links';
@@ -58,4 +60,32 @@ it('binds only unique Markdown chapter links and leaves ambiguous or invalid tar
   book.sections.reverse();
   expect(chapterDestinations(book, true).get(chapter.id)).toBe(id);
   expect([...missingChapterLinks(book).values()]).toEqual([new Set(['#west', '#%zz'])]);
+});
+
+it('carries a renamed Markdown subheading through a project save and Word export', async () => {
+  const book = await open('# Start\n\n[Details](#caf%C3%A9-notes)\n\n# Finish\n\n## **Café** notes\n\nEnd.');
+  book.author = 'A. Writer';
+  const heading = book.sections[1].body.content![1];
+  expect(heading.content![0].type).toBe('html_anchor');
+  expect(heading.content![1].marks![0].type).toBe('strong');
+  heading.content![2].text = ' readings';
+  const reopened = readBook(JSON.parse(JSON.stringify(book)));
+  expect(missingChapterLinks(reopened).size).toBe(0);
+  const { blob, warnings } = await publication(reopened, 'docx');
+  expect(warnings).toEqual([]);
+  const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+  const xml = strFromU8(files['word/document.xml']);
+  const link = [...xml.matchAll(/<w:hyperlink\b([^>]*)>(.*?)<\/w:hyperlink>/gs)]
+    .find(([, , body]) => body.includes('>Details</w:t>'));
+  const id = link?.[1].match(/w:anchor="([^"]+)"/)?.[1];
+  expect(id).toBeTruthy();
+  expect(xml).toContain('w:name="' + id + '"');
+});
+
+it('links sections in a manuscript without chapters and leaves unreferenced headings untouched', async () => {
+  const book = await open('[Read](#notes)\n\n## Notes\n\n## More');
+  expect(missingChapterLinks(book).size).toBe(0);
+  const blocks = book.sections[0].body.content!;
+  expect(blocks[1].content![0].type).toBe('html_anchor');
+  expect(blocks[2].content).toEqual([{ type: 'text', text: 'More' }]);
 });
