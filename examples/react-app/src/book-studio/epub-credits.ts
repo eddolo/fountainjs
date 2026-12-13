@@ -5,7 +5,7 @@ import type { XMLElement } from '../../../../src/docx/xml-types';
 import { invalidXMLText } from './project';
 
 interface Detail { property: 'role' | 'file-as'; value: string; scheme?: string }
-interface Credit { name: string; details: Detail[] }
+export interface Credit { name: string; details: Detail[] }
 
 function text(element: XMLElement) {
   const value = element.children.filter(item => typeof item === 'string').join('').trim();
@@ -55,12 +55,13 @@ export function readCredits(bytes: Uint8Array, warnings: string[]) {
   return { creators, contributors };
 }
 
-export function restoreCredits(bytes: Uint8Array, metadata: Element, warnings: string[]) {
-  let source: ReturnType<typeof readCredits>;
-  try { source = readCredits(bytes, warnings); }
-  catch {
-    warnings.push('Could not read credits from the source EPUB. Check contributors, roles and sort names before publishing.');
-    return;
+export function restoreCredits(bytes: Uint8Array | undefined, metadata: Element, warnings: string[], edited?: Credit[]) {
+  let source: ReturnType<typeof readCredits> = { creators: [], contributors: [] };
+  if (bytes) {
+    try { source = readCredits(bytes, warnings); }
+    catch {
+      warnings.push('Could not read credits from the source EPUB. Check contributors, roles and sort names before publishing.');
+    }
   }
   const doc = metadata.ownerDocument;
   let sequence = 0;
@@ -94,7 +95,7 @@ export function restoreCredits(bytes: Uint8Array, metadata: Element, warnings: s
     else unmatched = true;
   });
   if (unmatched) warnings.push('A creator changed or has an ambiguous name. Their original role or sort name will be omitted. Check the credits before publishing.');
-  for (const { name, details } of source.contributors) {
+  for (const { name, details } of edited ?? source.contributors) {
     if (!name) continue;
     const contributor = doc.createElementNS(DC, 'dc:contributor');
     contributor.textContent = name;

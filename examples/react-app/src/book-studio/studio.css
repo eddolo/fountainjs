@@ -918,3 +918,19 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
   color: var(--muted);
   font-size: 13px;
 }
+
+.epub-credits fieldset { min-width: 0; margin: 16px 0; padding: 8px 14px 14px; border: 1px solid var(--line); border-radius: 8px; }
+.epub-credits legend { padding: 0 6px; font-weight: 600; }
+.epub-credits .paper-settings-fields { margin: 0; }
+.epub-credits .paper-settings-fields label { margin-top: 0; display: grid; min-width: 0; }
+.epub-credits .paper-settings-fields input { margin-top: 0; }
+.epub-credits .paragraph-spacing-actions { flex-wrap: wrap; }
+@media (min-height: 560px) {
+  .epub-credits { padding-bottom: 0; scroll-padding-bottom: 8rem; }
+  .epub-credits .paragraph-spacing-actions {
+    position: sticky; bottom: 0; background: #fffefa; border-top: 1px solid var(--line); padding-block: 10px;
+  }
+}
+@media (max-width: 440px) {
+  .epub-credits .paper-settings-fields { grid-template-columns: 1fr; }
+}

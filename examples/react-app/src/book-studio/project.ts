@@ -2,6 +2,7 @@ import { rasterType } from '../../../../src/core/raster-type';
 import { composeExtensions, HTMLAnchorExtension, isDocumentPageSettings, Schema, StarterKit, type DocumentPageSettings, type NodeJSON } from 'fountainjs-editor';
 import { PagesExtension } from 'fountainjs-editor/pages';
 import type { EPUBContents } from 'fountainjs-editor/epub';
+import type { Credit } from './epub-credits';
 import { bookImageSpec } from './book-images';
 
 const [core, ...extensions] = StarterKit.extensions;
@@ -186,6 +187,8 @@ export interface Book {
   title: string;
   author: string;
   additionalAuthors?: string;
+  /** Undefined inherits credits from the attached EPUB. An empty list removes them. */
+  epubContributors?: Credit[];
   publicationId?: string;
   language: string;
   description: string;
@@ -308,6 +311,14 @@ export function section(kind: BookSection['kind'], title: string): BookSection {
     body: blankBody(),
   };
 }
+export function validContributors(value: Credit[]): boolean {
+  const plain = (text: unknown) => typeof text === 'string' && !!text.trim() && !invalidXMLText.test(text);
+  return Array.isArray(value) && value.every(entry => entry && plain(entry.name) && Array.isArray(entry.details) &&
+    entry.details.every(detail => detail && plain(detail.value) &&
+      (detail.property === 'role' || detail.property === 'file-as') &&
+      (detail.scheme === undefined || (detail.property === 'role' && detail.scheme === 'marc:relators'))));
+}
+
 export function additionalAuthors(book: Pick<Book, 'additionalAuthors'>): string[] {
   return book.additionalAuthors?.split(/\r\n?|\n/).map(name => name.trim()).filter(Boolean) ?? [];
 }
@@ -368,6 +379,7 @@ export function readBook(input: unknown): Book {
     || !['number', 'page-of-total', 'roman-front'].includes(book.pageNumbering.format)
     || typeof book.pageNumbering.firstPage !== 'boolean')) throw Error('Invalid page numbering settings.');
   if (book.wordPaper !== undefined && !isWordPaperSettings(book.wordPaper)) throw Error('Invalid original Word paper setup.');
+  if (book.epubContributors !== undefined && !validContributors(book.epubContributors)) throw Error('Invalid EPUB contributor credits.');
   if (book.originalEPUB !== undefined && !isOriginalEPUB(book.originalEPUB)) throw Error('Invalid retained EPUB file.');
   if (book.importReports !== undefined && (!Array.isArray(book.importReports) || book.importReports.some(
     report => !report || typeof report.filename !== 'string' || !report.filename || !Array.isArray(report.notes)

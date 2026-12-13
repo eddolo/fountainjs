@@ -3804,6 +3804,67 @@ test('syncs Word title page and matching running headers on request', async ({ p
   await expect(sheets.last()).toContainText('Check the tide before leaving.');
 });
 
+test('edits EPUB contributors separately from authors and restores the source credits', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'credits.epub', makeEPUB({ layout: '<dc:creator>Ada</dc:creator>' +
+    '<dc:contributor id="tr">Kai</dc:contributor><meta refines="#tr" property="role" scheme="marc:relators">trl</meta>' }));
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('Creek discharge field report');
+  const open = page.getByRole('button', { name: 'EPUB contributors' });
+  const dialog = page.getByRole('dialog', { name: 'EPUB contributors' });
+  const names = dialog.getByLabel('Name', { exact: true });
+  const role = dialog.getByLabel('Role');
+  const action = (name: string) => dialog.getByRole('button', { name, exact: true }).click();
+  await open.click();
+  await expect(names).toHaveValue('Kai');
+  await expect(role).toHaveValue('trl');
+  await names.fill('Discard this name');
+  await page.keyboard.press('Escape');
+  await expect(open).toBeFocused();
+  await open.click();
+  await expect(names).toHaveValue('Kai');
+  await names.fill('Kai Lee');
+  await dialog.getByLabel('Sort name').fill('Lee, Kai');
+  await action('Add contributor');
+  await expect(names.last()).toBeFocused();
+  await names.last().fill('Jo & Kim');
+  await role.last().selectOption('ill');
+  await dialog.screenshot({ path: info.outputPath('credits.png') });
+  await action('Save credits');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save project file' }).click();
+  const project = info.outputPath('credits.fbook');
+  await (await download).saveAs(project);
+  await open.click();
+  await dialog.getByRole('button', { name: 'Remove contributor' }).last().click();
+  await expect(names).toBeFocused();
+  await action('Restore original credits');
+  await expect(names).toHaveValue('Kai');
+  await action('Save credits');
+  const title = page.getByLabel('Book title', { exact: true });
+  await title.fill('Source copy');
+  await page.getByLabel('Open book project file').setInputFiles(project);
+  await expect(title).toHaveValue('Creek discharge field report');
+  await open.click();
+  await expect(names).toHaveCount(2);
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 360, height: 740 });
+  await expect.poll(() => dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await dialog.screenshot({ path: info.outputPath('credits-mobile.png') });
+  await action('Cancel');
+  await page.setViewportSize(viewport);
+  const epub = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  const path = info.outputPath('credits.epub');
+  await (await epub).saveAs(path);
+  const opf = strFromU8(unzipSync(await readFile(path))['EPUB/package.opf']);
+  expect(opf).toContain('<dc:creator>Ada</dc:creator>');
+  expect(opf).toContain('>Kai Lee</dc:contributor>');
+  expect(opf).toContain('>Lee, Kai</meta>');
+  expect(opf).toContain('>Jo &amp; Kim</dc:contributor>');
+  expect(opf).toContain('>ill</meta>');
+  expect(opf).toContain('>trl</meta>');
+});
+
 test('keeps separate EPUB authors through original layout and rebuilt publication', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const source = makeEPUB({ layout: '<dc:creator>Lin, A.</dc:creator><dc:creator id="second">Kai</dc:creator>' +

@@ -692,9 +692,9 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
     element.textContent = value;
     metadata.append(element);
   }
-  if (book.originalEPUB) {
+  if (book.originalEPUB || book.epubContributors?.length) {
     const { restoreCredits } = await import('./epub-credits');
-    restoreCredits(originalEPUBBytes(book.originalEPUB), metadata, warnings);
+    restoreCredits(book.originalEPUB && originalEPUBBytes(book.originalEPUB), metadata, warnings, book.epubContributors);
   }
   const spine = opf.getElementsByTagName('spine')[0];
   const chapters = Array.from(spine.children);

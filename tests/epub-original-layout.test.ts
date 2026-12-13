@@ -5,7 +5,7 @@ import { strFromU8, strToU8, zipSync, unzipSync } from 'fflate';
 import { importManuscript, readEPUB } from '../examples/react-app/src/book-studio/import-manuscript';
 import { exportOriginalLayoutEPUB } from '../examples/react-app/src/book-studio/original-layout-epub';
 import { bookContents } from '../examples/react-app/src/book-studio/book-contents';
-import { newBook } from '../examples/react-app/src/book-studio/project';
+import { newBook, readBook } from '../examples/react-app/src/book-studio/project';
 import { firstChapter, secondChapter, makeEPUB, makeLegacyEPUB, imagePath, nativeNotes, crossChapterNotes, legacyNCXSource, legacyContentsPath, pairedContents } from './fixtures/epub-fixture';
 
 const line = 'Check the reading.';
@@ -19,6 +19,23 @@ async function project(bytes: Uint8Array) {
   book.originalEPUB = { name: file.name, base64: Buffer.from(bytes).toString('base64') };
   return book;
 }
+
+it('distinguishes removing all EPUB contributors from inheriting the source credits', async () => {
+  const book = await project(makeEPUB({ layout: '<dc:contributor>Kai</dc:contributor>' }));
+  book.epubContributors = [];
+  expect(readBook(book).epubContributors).toEqual([]);
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow(/edited contributor credits/);
+  delete book.epubContributors;
+  const original = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(original[packagePath])).toContain('<dc:contributor>Kai</dc:contributor>');
+});
+
+it('rejects malformed contributor data before opening a project', () => {
+  for (const credit of [{ name: ' ', details: [] }, { name: 'Kai', details: null },
+    { name: 'Kai', details: [{ property: 'role', value: 'bad\u0000text' }] }]) {
+    expect(() => readBook({ ...newBook(), epubContributors: [credit] })).toThrow(/Invalid EPUB contributor/);
+  }
+});
 
 it('recognizes a chapter title split across styled runs with adjoining spaces', async () => {
   const { mimetype, ...files } = unzipSync(makeEPUB());

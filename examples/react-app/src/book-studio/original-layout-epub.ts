@@ -2250,6 +2250,8 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   const source = await read(bytes);
   const { chapters: readingOrder, packagePath } = source;
   if (useImportedSource) return { bytes, chapters: readingOrder, packagePath };
+  if (book.epubContributors !== undefined)
+    throw Error('Use Export EPUB to publish edited contributor credits, or restore the original credits under EPUB contributors.');
   validateBookEPUB(book);
   const sections = inReadingOrder(book);
   for (const section of sections) {

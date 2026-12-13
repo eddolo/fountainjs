@@ -50,6 +50,7 @@ import { OfflineAccess } from './OfflineAccess';
 import { ColumnDivider, restoreColumnWidths } from './ColumnDivider';
 import { wordTitleUpdate } from './word-front-matter';
 import { BookSearch, titleMatches, type BookHit, type Replacement } from './BookSearch';
+import { Contributors } from './Contributors';
 import { BookCover, kindleTitleBody, matchingArtwork, replaceArtwork } from './BookCover';
 import { AttachImages } from './AttachImages';
 import { illustrationFiles, manuscriptInputs, type ManuscriptInput } from './markdown-images';
@@ -1620,6 +1621,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                 value={book.additionalAuthors ?? ''} onChange={e => field('additionalAuthors', e.target.value)} />
             </label>
             {fieldMessage('additionalAuthors')}
+            <Contributors book={book} apply={epubContributors => change({ ...current.current, epubContributors })} />
             {wordPage && <>
               <p>Word title page “{wordPage.title}” by {wordPage.author}
                 differs from Book details. Choose which version to keep. Matching running headers follow your choice.</p>
