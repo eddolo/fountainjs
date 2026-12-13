@@ -10104,7 +10104,7 @@ test('inserts a chapter title at the caret and retargets it without rewriting th
   await expect(link).toHaveAttribute('href', first);
 });
 
-test('repairs duplicate heading bookmarks in an older project without guessing the intended link', async ({ page }) => {
+function duplicateStationBookmarks() {
   const book = coastalNotesWithBrokenLinks();
   for (const section of book.sections.slice(0, 2)) {
     section.body = { type: 'doc', content: [{ type: 'heading', attrs: { level: 2 }, content: [
@@ -10114,6 +10114,55 @@ test('repairs duplicate heading bookmarks in an older project without guessing t
   book.sections[2].body = { type: 'doc', content: [{ type: 'paragraph', content: [
     { type: 'text', text: 'See readings', marks: [{ type: 'link', attrs: { href: '#station' } }] },
   ] }] };
+  return book;
+}
+
+test('omits ambiguous manuscript destinations from printed PDF links', async ({ page, context, browserName }, info) => {
+  const book = duplicateStationBookmarks();
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'stations.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await expect(button('North')).toBeVisible();
+  await button('Page layout').click();
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const link = frame.locator('[data-fountain-page] a').filter({ hasText: 'See readings' });
+  await expect(link).toHaveAttribute('aria-disabled', 'true');
+  await expect(link).not.toHaveAttribute('href');
+  await button('Print / Save PDF').click();
+  const review = page.getByRole('dialog', { name: 'Review before printing' });
+  await expect(review).toContainText('multiple destinations');
+  await review.getByRole('button', { name: 'Find link in South' }).click();
+  await button('Link to chapter').click();
+  await expect(page.getByRole('dialog')).toContainText('Several bookmarks');
+  await button('Cancel').click();
+  if (browserName !== 'chromium') return;
+  await button('Page layout').click();
+  await expect(link).toHaveAttribute('aria-disabled', 'true');
+  const output = await context.newPage();
+  try {
+    await output.setContent(await frame.locator('html').evaluate(element => {
+      const copy = element.cloneNode(true) as HTMLElement;
+      copy.querySelector('base')?.remove();
+      return '<!doctype html>' + copy.outerHTML;
+    }));
+    const bytes = await output.pdf({ preferCSSPageSize: true, path: info.outputPath('stations.pdf') });
+    const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const task = getDocument({ data: new Uint8Array(bytes) });
+    try {
+      const pdf = await task.promise;
+      const last = await pdf.getPage(pdf.numPages);
+      expect((await last.getTextContent()).items.flatMap(item => 'str' in item ? [item.str] : []).join(' ')).toContain('See readings');
+      expect((await last.getAnnotations()).filter(annotation => annotation.subtype === 'Link')).toHaveLength(0);
+      const contents = await pdf.getPage(2);
+      expect((await contents.getAnnotations()).filter(annotation => annotation.dest).length).toBeGreaterThanOrEqual(3);
+    } finally { await task.destroy(); }
+  } finally { await output.close(); }
+});
+
+test('repairs duplicate heading bookmarks in an older project without guessing the intended link', async ({ page }) => {
+  const book = duplicateStationBookmarks();
   await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles({
     name: 'stations.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),

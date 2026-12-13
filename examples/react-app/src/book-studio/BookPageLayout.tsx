@@ -5,7 +5,7 @@ import { layoutDOMPages } from 'fountainjs-editor/pages/dom';
 import { renderDOMPagePreview } from 'fountainjs-editor/pages/preview';
 import editorStyles from 'fountainjs-editor/styles.css?inline';
 import { missingContentsLinks } from './book-contents';
-import { bookPrintFlow, printLinkTargets, type ReviewTarget } from './publication';
+import { bookPrintFlow, markInvalidDestinations, printLinkTargets, type ReviewTarget } from './publication';
 import { bookPaper, bookPrintSetup, originalWordPaperLabel, schema, type Book, type BookPageNumbering, type BookPrintSize, type CustomBookPaper } from './project';
 import { CustomPaperDialog } from './CustomPaperDialog';
 import { RunningHeadersDialog } from './RunningHeadersDialog';
@@ -51,7 +51,8 @@ const previewDocument = `<!doctype html><html><head><meta charset="utf-8">
       content: ""; position: absolute; inset-block-start: 0; inset-inline-start: 0;
       inline-size: 25%; border-block-start: 1px solid currentColor;
     }
-    :is(#book-page-measure, #book-page-output) a { padding-block: 0; color: #245947; }
+    :is(#book-page-measure, #book-page-output) a { padding-block: 0; }
+    :is(#book-page-measure, #book-page-output) a[href] { color: #245947; }
     /* Reserve the number column before measurement so filling it cannot repaginate the book. */
     :is(#book-page-measure, #book-page-output) .book-contents-entry {
       position: relative; padding-inline-end: 3.5em;
@@ -570,6 +571,7 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
           if (item?.dir && !block.dir) block.dir = item.dir;
           if (item && layoutBook.originalEPUB) applyImportedParagraphFont(block, item.node);
         }
+        markInvalidDestinations(rendered, true);
         // Page clones retain the source path even when earlier rows or list items
         // are removed. Resolve the text leaf in the draft before synthetic bookmarks.
         const sections = new Map(layoutBook.sections.map(section => [section.id, section]));
@@ -656,7 +658,7 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
 
   const review = useRef<HTMLDialogElement>(null);
   const reviewTitle = useId();
-  const [pending, setPending] = useState<{ layout: NonNullable<typeof current>; links: string[]; references: ReturnType<typeof printLinkTargets> }>();
+  const [pending, setPending] = useState<{ layout: NonNullable<typeof current>; links: string[]; ambiguous: boolean; references: ReturnType<typeof printLinkTargets> }>();
   useLayoutEffect(() => {
     if (!pending) return;
     if (current !== pending.layout) {
@@ -676,10 +678,12 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
     const links = missingContentsLinks(current.book);
     const unresolved = new Set(Array.from(current.owner.querySelectorAll(
       '[data-fountain-page] a[data-fountain-unresolved-reference]'), item => item.getAttribute('data-fountain-unresolved-reference')!));
+    const conflicts = current.owner.querySelectorAll('[data-fountain-page] a[data-book-ambiguous-reference]');
+    for (const item of conflicts) unresolved.add(item.getAttribute('data-book-ambiguous-reference')!);
     const references = printLinkTargets(current.book, unresolved);
-    if (!links.length && !references.length && !current.missingImages.length) return frame.current?.contentWindow?.print();
+    if (!conflicts.length && !links.length && !references.length && !current.missingImages.length) return frame.current?.contentWindow?.print();
     printButton.current?.focus({ preventScroll: true });
-    setPending({ layout: current, links, references });
+    setPending({ layout: current, links, references, ambiguous: !!conflicts.length });
   };
   const closeSettings = () => {
     setSettings(undefined);
@@ -728,8 +732,10 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
             }}>Find image {i + 1} in <bdi>{source.title}</bdi></button>}
           </li>)}</ul>
         </>}
+        {pending.ambiguous ? <p>Some links have multiple destinations or no destination. The PDF will keep their text or images without a clickable link.
+          Choose Check links and images to locate the duplicate bookmarks.</p>
+          : !!pending.references.length && <p>These manuscript links have no destination in the PDF. Their text or images will still appear.</p>}
         {!!pending.references.length && <>
-          <p>These manuscript links have no destination in the PDF. Their text or images will still appear.</p>
           <ul>{pending.references.map(({ section, title, target }, index) => <li key={index}>
             <bdi>{target.label.slice(0, 100)}</bdi>
             <button onClick={() => {

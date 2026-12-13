@@ -1,6 +1,6 @@
 import { previewBlock, unreadableImages } from './book-images';
 import { localImagePath, webImage } from './markdown-images';
-import { chapterDestinations, chapterLinkReview, missingChapterLinks, reservedChapterLinks, withBookmark } from './chapter-links';
+import { chapterDestinations, chapterLinkReview, reservedChapterLinks, withBookmark } from './chapter-links';
 import { addReaderMargins } from './epub-margins';
 import { MAX_ARCHIVE_BYTES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES } from '../../../../src/epub/profile';
 import { HTMLExporter, Schema, composeExtensions } from 'fountainjs-editor';
@@ -412,7 +412,12 @@ function reservedDestinations(book: Book) {
 }
 
 export function markMissingPreviewLinks(doc: Document | null) {
-  if (!doc) return;
+  if (doc) markInvalidDestinations(doc, false);
+}
+
+// Check the source before pagination. A single source block can appear on
+// multiple sheets, and the page renderer gives each clone its own ID.
+export function markInvalidDestinations(doc: Document | HTMLElement, printing: boolean) {
   const names = new Set<string>(), duplicates = new Set<string>();
   for (const element of doc.querySelectorAll('[id], a[name]')) {
     for (const name of new Set([element.id, element.matches('a') && element.getAttribute('name')])) {
@@ -423,7 +428,8 @@ export function markMissingPreviewLinks(doc: Document | null) {
   }
   for (const link of doc.querySelectorAll('a[href^="#"]')) {
     const id = fragmentId(link.getAttribute('href')!.slice(1));
-    if (!id || (names.has(id) && !duplicates.has(id))) continue;
+    if (!id || (!duplicates.has(id) && (printing || names.has(id)))) continue;
+    if (printing) link.setAttribute('data-book-ambiguous-reference', id);
     link.removeAttribute('href');
     link.setAttribute('aria-disabled', 'true');
     link.setAttribute('title', duplicates.has(id)
@@ -566,7 +572,10 @@ function fragmentId(value: string) {
 
 export function printLinkTargets(book: Book, unresolved: Set<string>) {
   if (!unresolved.size) return [];
-  const omitted = missingChapterLinks(book);
+  const { missing: omitted, ambiguous } = chapterLinkReview(book);
+  for (const [section, sources] of ambiguous) {
+    for (const href of sources) recordOmission(omitted, section, href);
+  }
   for (const [section, sources] of omitted) {
     for (const href of sources) if (!unresolved.has(fragmentId(href.slice(1)))) sources.delete(href);
     if (!sources.size) omitted.delete(section);
