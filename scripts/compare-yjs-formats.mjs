@@ -8,6 +8,7 @@ import { sparseExperiment, sparseSource } from './sparse-paragraph-experiment.mj
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
+import { mock } from 'node:test';
 import { createHash } from 'node:crypto';
 import { chromium } from '@playwright/test';
 import { build } from 'vite';
@@ -109,7 +110,19 @@ const snapshots = {},
 for (const [name, adapter] of Object.entries(formats)) {
   const source = new Y.Doc();
   source.clientID = 123456789;
-  const writer = open(adapter, source, 'writer', paragraphs(size));
+  // Keep the synthetic snapshot byte-identical across builds. Restore real
+  // IDs before testing independent peers, even if the seed writer throws.
+  let sequence = 0;
+  const ids = mock.method(globalThis.crypto, 'randomUUID', () => {
+    const hex = hash('room-benchmark-' + sequence++);
+    return [hex.slice(0, 8), hex.slice(8, 12), '4' + hex.slice(13, 16), 'a' + hex.slice(17, 20), hex.slice(20, 32)].join('-');
+  });
+  let writer;
+  try {
+    writer = open(adapter, source, 'writer', paragraphs(size));
+  } finally {
+    ids.mock.restore();
+  }
   const data = (snapshots[name] = snapshot(Y.encodeStateAsUpdate(source)));
   results[name] = {
     bytes: data.length,
@@ -380,7 +393,7 @@ try {
   }
   console.log(
     JSON.stringify(
-      { size, formatted, chapters, encoding: v2 ? 'V2' : 'V1', chromium: browser.version(), bundle: hash(code), results },
+      { size, formatted, chapters, encoding: v2 ? 'V2' : 'V1', chromium: browser.version(), bundle: hash(code), harness: hash(readFileSync(new URL(import.meta.url))), results },
       null,
       2
     )

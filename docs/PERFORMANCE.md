@@ -93,7 +93,7 @@ ten measured pairs after two warm-ups, alternating order per pair.
 
 Each column has its own median. Applying the update was the largest single
 stage for both encodings. This compares two FountainJS loading paths on one
-build. The separate matched Tiptap comparison remains open.
+build. The [matched opening benchmark](#opening-a-shared-document) ends at mount, before forced layout.
 
 The compact single-run reader now checks each paragraph's owner once
 during projection. It reads the owner again on the next projection, even
@@ -111,6 +111,29 @@ concurrent edits and author-local undo with a V1 peer.
 Compare encodings within this run. The two runs used different room
 snapshots and machine load varied. They do not establish an end-to-end
 speedup from removing the duplicate reads.
+
+## Opening a shared document
+
+On December 13, 2026, the public retained adapter in `83847a0f` took
+179.10 ms to open 5,000 plain paragraphs through DOM mount, about 3.5 times
+Tiptap's 51.40 ms. Applying the retained update alone took 115.95 ms.
+The next performance target is the cost of decoding and integrating the
+90,010 Yjs structures in that snapshot.
+
+| Adapter | V1 bytes | Apply (ms) | Create and mount (ms) | Total (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| FountainJS retained | 3,618,345 | 115.95 | 63.75 | 179.10 |
+| FountainJS private experiment | 255,503 | 19.90 | 37.15 | 57.15 |
+| Tiptap 2.27.3 | 260,589 | 18.35 | 32.95 | 51.40 |
+
+Each column reports an independent median of ten samples after two warmups
+in Chromium 151.0.7922.34 with Yjs 13.6.32. Each sample opened a fresh page
+and checked paragraph text in the model and DOM. Timing excludes fetching
+the snapshot, forced layout and typing. The private format is experimental.
+Its timing does not establish compatibility with existing rooms.
+
+[Raw samples and hashes](yjs-opening-83847a0f.json) ·
+[Setup and reproduction](YJS_RETAINED_COMPACTION_DIAGNOSTIC.md#repeatable-room-snapshots)
 
 ## Rendering a loaded collaborative document — 2026-12-13
 
@@ -153,8 +176,7 @@ alternating order. The supplied path includes polling for async completion.
 Library `298a6954`, Chromium 151.0.7922.34, Node 24.24.0, 3,973,356 bytes.
 Every run checked all paragraph texts and edited the last paragraph. The
 first pair also checked concurrent edits and author undo against a V1 peer.
-This compares two existing FountainJS APIs. The separate cold-open comparison
-with Tiptap remains open.
+This compares two existing FountainJS APIs. The [matched opening benchmark](#opening-a-shared-document) measures a fresh document.
 
 ## Initial Yjs update encoding — 2026-12-12
 

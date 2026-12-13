@@ -1773,3 +1773,25 @@ Median editor creation measured 227.10 versus 205.25 ms, then 201.65 versus
 198.35 ms. The total through mount in the second comparison was nearly
 unchanged at 219.35 versus 219.00 ms. This avoids temporary allocations
 during initial creation. It does not reduce the records decoded on reopen.
+
+### Repeatable room snapshots
+
+For the [matched opening benchmark](PERFORMANCE.md#opening-a-shared-document),
+build FountainJS with `pnpm build`. Install `@tiptap/core`, `@tiptap/pm`,
+`@tiptap/starter-kit` and `@tiptap/extension-collaboration` at 2.27.3 and
+`yjs` at 13.6.32 in a separate fixture directory. Run
+
+```sh
+node scripts/compare-yjs-formats.mjs dist --sparse --tiptap=path/to/fixture
+```
+
+The Node writer uses deterministic UUIDs only while creating the synthetic
+fixture. The harness restores the real generator before opening peers.
+Compare the SHA-256 snapshot hash for each adapter across builds before
+attributing a timing difference to code. The bundle and harness hashes
+identify the browser code and the measurement script separately.
+
+A trial that skipped a redundant set for unsplit text reproduced all three
+snapshot hashes. Retained model creation measured 48.50 ms both ways.
+The trial was discarded. The [recorded run](yjs-opening-83847a0f.json)
+uses the unchanged library at `83847a0f39f4b445c849bff2a0aed310f73deb1d`.
