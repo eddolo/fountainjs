@@ -167,7 +167,7 @@ The destination follows the section through renames and moves. When another sect
 
 ## Navigate a long chapter
 
-In **Write**, expand **Headings in this section** under the active chapter or front matter page in the manuscript outline. On a phone, first open **Manuscript outline**. Choose a heading or press Enter on it to move the cursor there. The list follows heading edits and marks the heading above the cursor. Repeated headings have separate destinations. This writing aid leaves the published table of contents unchanged.
+In **Write**, expand **Headings in this section** under the active chapter or front matter page in the manuscript outline. On a phone, first open **Manuscript outline**. Choose a heading or press Enter on it to move the cursor there. The list follows heading edits and marks the heading above the cursor. On desktop, the expanded outline stays visible and scrolls to the current heading as you move between passages. Repeated headings have separate destinations. This writing aid leaves the published table of contents unchanged.
 
 ## Find text across chapters
 

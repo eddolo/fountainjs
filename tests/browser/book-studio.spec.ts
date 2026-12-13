@@ -4836,6 +4836,30 @@ test('edits first-line and hanging indents and keeps them in original EPUB passa
   } finally { await rtlProof.close(); }
 });
 
+test('keeps the current heading in view inside a long manuscript outline', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Journey.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# Journey\n\n' + Array.from({ length: 30 }, (_, i) =>
+      '## Stop ' + (i + 1) + '\n\nField notes.').join('\n\n')),
+  });
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const nav = page.getByRole('navigation', { name: 'Manuscript sections' });
+  const active = nav.locator('button[aria-current="location"]');
+  await nav.getByText('Headings in this section', { exact: true }).click();
+  await writer.locator('p').last().click();
+  await expect(active).toHaveText('H2 Stop 30');
+  await expect(active).toBeInViewport({ ratio: 0.95 });
+  await expect(writer).toBeFocused();
+  await page.keyboard.insertText('Last ');
+  await expect(writer.locator('p').last()).toContainText('Last ');
+  await nav.screenshot({ path: info.outputPath('long-outline.png') });
+  await writer.locator('p').first().click();
+  await expect(active).toHaveText('H2 Stop 1');
+  await expect(active).toBeInViewport({ ratio: 0.95 });
+  await expect(writer).toBeFocused();
+});
+
 test('jumps to duplicate headings in the active manuscript section', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles({

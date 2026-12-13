@@ -234,7 +234,7 @@ button:disabled,
   background: transparent;
 }
 @media (min-width: 761px) {
-  .binder-inner:has(.imported-contents) {
+  .binder-inner:has(.imported-contents, .section-headings[open]) {
     position: sticky;
     top: 16px;
     max-height: calc(100dvh - 32px);

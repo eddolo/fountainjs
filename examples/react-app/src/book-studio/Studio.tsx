@@ -544,7 +544,8 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       const room = Math.max(120, window.innerHeight - top - 32) + 'px';
       if (list.style.getPropertyValue('--outline-room') !== room) list.style.setProperty('--outline-room', room);
       const bounds = list.getBoundingClientRect();
-      const entry = selected.getBoundingClientRect();
+      const heading = list.querySelector<HTMLElement>('[aria-current="location"]');
+      const entry = (heading ?? selected).getBoundingClientRect();
       if (entry.top < bounds.top) list.scrollTop += entry.top - bounds.top;
       else if (entry.bottom > bounds.bottom) list.scrollTop += entry.bottom - bounds.bottom;
     };
@@ -557,9 +558,16 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     };
     const observer = new ResizeObserver(schedule);
     observer.observe(list);
+    // The live heading list subscribes to selection changes independently.
+    // Follow transitions only, leaving manual outline scrolling alone as the author types.
+    const headingChanges = new MutationObserver(records => {
+      if (records.some(({ target }) => target instanceof Element && target.closest('.section-headings'))) schedule();
+    });
+    headingChanges.observe(list, { subtree: true, attributes: true, attributeFilter: ['aria-current', 'open'] });
     window.addEventListener('resize', schedule);
     return () => {
       observer.disconnect();
+      headingChanges.disconnect();
       if (frame) cancelAnimationFrame(frame);
       window.removeEventListener('resize', schedule);
     };
