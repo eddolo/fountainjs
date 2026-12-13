@@ -10104,6 +10104,43 @@ test('inserts a chapter title at the caret and retargets it without rewriting th
   await expect(link).toHaveAttribute('href', first);
 });
 
+test('keeps heading bookmarks distinct when a deleted chapter is restored', async ({ page }) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'River.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# Field notes\n\n## Winter\n\nFirst.\n\n# Appendix\n\n## Summer\n\nSecond.'),
+  });
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const options = page.getByRole('dialog', { name: 'Link to chapter' }).locator('optgroup[label="Bookmarked headings"] option');
+  const bookmark = async (title: string) => {
+    const heading = writer.locator('h2');
+    await expect(heading).toHaveText(title);
+    await heading.click();
+    await button('Link to chapter').click();
+    await expect(options).toHaveCount(0);
+    await button('Bookmark this heading').click();
+    const anchor = heading.locator('a[id]');
+    await expect(anchor).toHaveCount(1);
+    return anchor.getAttribute('id');
+  };
+  const winter = await bookmark('Winter');
+  page.once('dialog', dialog => dialog.accept());
+  await button('Delete section').click();
+  await expect(button('Restore section')).toBeVisible();
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  const summer = await bookmark('Summer');
+  expect(summer).not.toBe(winter);
+  await button('Restore section').click();
+  await expect(writer.locator('h2')).toHaveText('Winter');
+  await writer.locator('p').first().click();
+  await button('Link to chapter').click();
+  await expect(options).toHaveCount(2);
+  await expect(options.first()).toHaveAttribute('value', winter!);
+  await expect(options.last()).toHaveAttribute('value', summer!);
+});
+
 test('bookmarks a heading and links to it within and across chapters', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles({

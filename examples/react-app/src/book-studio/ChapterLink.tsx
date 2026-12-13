@@ -3,10 +3,10 @@ import { createPortal } from 'react-dom';
 import { ReplaceNodeStep, Selection, editLink, getActiveLink, removeLink, type Editor, type EditorState, type ActiveLink } from 'fountainjs-editor';
 import { FountainToolbarButton } from 'fountainjs-editor/react';
 import { chapterLinkChoices } from './chapter-links';
-import { inReadingOrder, type Book } from './project';
+import { inReadingOrder, type Book, type BookSection } from './project';
 
-export function ChapterLink({ editor, book, activeId, focusEditor }: {
-  editor: Editor; book: Book; activeId: string; focusEditor: () => void;
+export function ChapterLink({ editor, book, deleted, activeId, focusEditor }: {
+  editor: Editor; book: Book; deleted?: BookSection; activeId: string; focusEditor: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
@@ -19,7 +19,7 @@ export function ChapterLink({ editor, book, activeId, focusEditor }: {
   function open() {
     const active = getActiveLink(editor);
     const existing = active?.href.startsWith('#') ? active.href.slice(1) : '';
-    const choices = chapterLinkChoices(book, activeId, existing);
+    const choices = chapterLinkChoices(book, activeId, existing, deleted);
     setDestination(choices.selected);
     setError('');
     setDraft({ state: editor.state, active, choices });

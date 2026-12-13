@@ -58,6 +58,15 @@ it('excludes ambiguous heading bookmarks and reserves unresolved manuscript and 
   expect([...choices.headings.keys()]).toEqual(['epub-bookmark-999999']);
   expect(choices.selected).toBe('epub-bookmark-999999');
   expect(choices.nextBookmark).toBe('epub-bookmark-999996');
+
+  const deleted = section('chapter', 'Deleted');
+  deleted.body = { type: 'doc', content: [heading('epub-bookmark-999996'),
+    { type: 'paragraph', content: [{ type: 'text', text: 'Missing',
+      marks: [{ type: 'link', attrs: { href: '#epub-bookmark-999995' } }] }] },
+  ] };
+  const recovering = chapterLinkChoices(book, chapter.id, '', deleted);
+  expect(recovering.headings).toEqual(choices.headings);
+  expect(recovering.nextBookmark).toBe('epub-bookmark-999994');
 });
 
 function withNote(title: string, id: string) {

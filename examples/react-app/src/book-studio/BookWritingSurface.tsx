@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom';
 import { FountainIntegrityInspector } from 'fountainjs-editor/react/integrity';
 import { checkIllustration } from './book-images';
 import { ChapterLink } from './ChapterLink';
-import type { Book } from './project';
+import type { Book, BookSection } from './project';
 import { ParagraphSpacing } from './ParagraphSpacing';
 
 const readIllustration: ImageUploadHandler = async (file, { signal }) =>
@@ -34,8 +34,8 @@ interface ChapterNoteNavigation {
   returnTo?: { id: string; open: () => void };
 }
 
-export function BookWritingSurface({ editor, composer, chapterNotes, book, activeId }: {
-  book: Book; activeId: string;
+export function BookWritingSurface({ editor, composer, chapterNotes, book, deleted, activeId }: {
+  book: Book; deleted?: BookSection; activeId: string;
   editor: Editor;
   composer: RefObject<FountainEditorHandle | null>;
   chapterNotes: ChapterNoteNavigation;
@@ -186,7 +186,7 @@ export function BookWritingSurface({ editor, composer, chapterNotes, book, activ
         dir: 'ltr',
         groups: ['history', 'block-types', 'marks', 'alignment', 'insert', 'table'],
         extraActions: <>
-          <ChapterLink editor={editor} book={book} activeId={activeId} focusEditor={focusEditor} />
+          <ChapterLink editor={editor} book={book} deleted={deleted} activeId={activeId} focusEditor={focusEditor} />
           <ParagraphSpacing editor={editor} focusEditor={focusEditor} />
           <FountainToolbarButton actionId="inspect-text" label="Inspect text" aria-haspopup="dialog"
             title="Inspect Unicode, reveal invisible characters or review cleanup" onAction={() => setInspecting(true)} />

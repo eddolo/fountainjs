@@ -82,7 +82,7 @@ export function chapterDestinations(book: Book, referencedOnly: boolean) {
   return sectionTargets(book, referencedOnly, linkInventory(book));
 }
 
-export function chapterLinkChoices(book: Book, activeId: string, target: string) {
+export function chapterLinkChoices(book: Book, activeId: string, target: string, deleted?: BookSection) {
   const inventory = linkInventory(book);
   const destinations = sectionTargets(book, false, inventory);
   const currentSection = inventory.existing.get(target);
@@ -90,6 +90,10 @@ export function chapterLinkChoices(book: Book, activeId: string, target: string)
   destinations.delete(activeId);
   const headings = new Map<string, { title: string; label: string }>();
   const reserved = new Set([...inventory.references, ...inventory.existing.keys()]);
+  // Restoring a section must not create duplicate anchors or retarget its unresolved links.
+  if (deleted) {
+    for (const id of reservedChapterLinks({ ...book, sections: [deleted] })) reserved.add(id);
+  }
   for (const [index, section] of inReadingOrder(book).entries()) {
     if (section.titlePage) continue;
     let number = 0;
