@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react';
-import { countTextMatches, findText, ReplaceTextRangeStep, type NodeJSON, type SearchOptions } from 'fountainjs-editor';
+import { countTextMatches, findText, type NodeJSON, type SearchOptions } from 'fountainjs-editor';
+import { replacePassages } from './replace-passages';
 import { hiddenCharacters, revealHidden } from './hidden-characters';
 import { inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
 
@@ -109,16 +110,7 @@ function prepareSection(before: BookSection, titles: Match[], passages: Match[],
     if (!skipped.has(hit)) title = title.slice(0, hit.from) + replacement + title.slice(hit.to);
   }
   const body = passages.filter(hit => !skipped.has(hit));
-  if (body.length) {
-    const blocks = [...doc.content];
-    for (let i = body.length - 1; i >= 0; i--) {
-      const hit = body[i];
-      const [index, ...start] = hit.path;
-      const step = new ReplaceTextRangeStep(start, hit.from, hit.endPath.slice(1), hit.to, replacement);
-      blocks[index] = step.apply(blocks[index]);
-    }
-    doc = doc.copy(blocks);
-  }
+  if (body.length) doc = replacePassages(doc, body, replacement);
   schema.validate(doc);
   if (usesBodyHeading(before) && body.some(hit => hit.path[0] === 0)) title = doc.child(0).textContent.trim();
   const after = { ...before, title, body: body.length ? doc.toJSON() : before.body };
