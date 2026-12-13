@@ -144,11 +144,25 @@ for (const engine of [chromium, firefox, webkit]) {
     await history('a', true);
     await sync(['waters', 'fall']);
     await styles('fal', 'all');
+    assert.equal(
+      await page.evaluate(() => window.fixture.core.replaceAllText(window.rooms.a.editor, 'a', 'oo')),
+      2
+    );
+    await caret('b', 0, 6);
+    await page.keyboard.type('!');
+    await sync(['wooters!', 'fooll']);
+    await styles('fool', 'ooll');
+    await history('a');
+    await sync(['waters!', 'fall']);
+    await styles('fal', 'all');
+    await history('a', true);
+    await sync(['wooters!', 'fooll']);
+    await styles('fool', 'ooll');
     assert.deepEqual(errors, []);
     console.log(
       engine.name(),
       browser.version(),
-      'passed nested Enter, Backspace, peer typing, overlapping bold and italic, undo and redo'
+      'passed nested Enter, Backspace, peer typing, overlapping bold and italic, Replace All, undo and redo'
     );
   } finally {
     await browser.close();

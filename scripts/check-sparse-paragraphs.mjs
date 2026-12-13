@@ -68,7 +68,7 @@ function pair(reverse, run) {
     return content(left);
   };
   try {
-    run(left, right, sync);
+    run(left, right, sync, a);
   } finally {
     left.destroy();
     right.destroy();
@@ -87,6 +87,37 @@ function mark(editor, range, name, attrs) {
 const marked = (editor) =>
   editor.getJSON().content[1].content.map((leaf) => [leaf.text, ...(leaf.marks ?? []).map((m) => m.type)]);
 for (const reverse of [false, true]) {
+  pair(reverse, (left, right, sync) => {
+    insert(left, 1, 'rain rain');
+    mark(left, [0, 1, 0, 3], 'strong');
+    sync();
+    assert.equal(core.replaceAllText(left, 'ai', ''), 2);
+    sync(['A', 'rn rn', 'B', 'C']);
+    undo(left);
+    sync(['A', 'rain rain', 'B', 'C']);
+  });
+  pair(reverse, (left, right, sync, a) => {
+    insert(left, 1, 'rain rain', 'rain');
+    mark(left, [0, 1, 0, 3], 'strong');
+    sync();
+    let updates = 0;
+    const count = () => updates++;
+    a.on('update', count);
+    assert.equal(core.replaceAllText(left, 'rain', 'sun'), 3);
+    a.off('update', count);
+    assert.equal(updates, 1);
+    type(right, 0);
+    sync(['A!', 'sun sun', 'sun', 'B', 'C']);
+    undo(left);
+    sync(['A!', 'rain rain', 'rain', 'B', 'C']);
+    assert.deepEqual(marked(left), [['r'], ['ai', 'strong'], ['n rain']]);
+    redo(left);
+    sync(['A!', 'sun sun', 'sun', 'B', 'C']);
+    assert.equal(core.replaceAllText(left, 'sun', ''), 3);
+    sync(['A!', ' ', '', 'B', 'C']);
+    undo(left);
+    sync(['A!', 'sun sun', 'sun', 'B', 'C']);
+  });
   pair(reverse, (left, right, sync) => {
     const paragraph = left.state.schema.nodeFromJSON({
       type: 'paragraph',
@@ -364,5 +395,5 @@ for (const reverse of [false, true]) {
   });
 }
 console.log(
-  'Passed rich formatting, concurrent split, join, insertion, deletion, typing, move, undo, redo and reopen checks in both sync orders.'
+  'Passed Replace All, rich formatting, concurrent split, join, insertion, deletion, typing, move, undo, redo and reopen checks in both sync orders.'
 );

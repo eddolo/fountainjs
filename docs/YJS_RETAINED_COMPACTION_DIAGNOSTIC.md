@@ -790,3 +790,18 @@ for heavily fragmented text or long histories. The prototype still lacks
 general nested blocks, repeated marks of the same type, arbitrary multi-step
 transactions, full concurrent formatting guarantees and migration support.
 It remains isolated from deployed documents.
+
+### Replace All in isolated rooms
+
+The prototype handles the descending, non-overlapping text ranges emitted by
+`replaceAllText` inside text paragraphs. It resolves the fragments before
+writing, then applies all replacements in one Yjs transaction. This does
+not cover arbitrary batches or replacements across paragraph boundaries.
+
+Against core build `58945482`, `scripts/check-sparse-paragraphs.mjs` counted
+one update for three matches, including a match across marked fragments.
+Deletion, undo and reopening agreed in both delivery orders.
+`scripts/check-sparse-keys.mjs` exercised two mounted editors in Chromium
+151, Firefox 153 and WebKit 26.5. Replacing text in two paragraphs retained
+overlapping bold and italic styling and a peer's concurrent typing through
+undo and redo. The published collaboration format remains unchanged.

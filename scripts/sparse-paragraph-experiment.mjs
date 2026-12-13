@@ -232,6 +232,65 @@ export function sparseExperiment(core, Y) {
       return visible;
     }
 
+    // Search emits non-overlapping ranges in reverse document order. Resolve
+    // every fragment first because a thrown Yjs transaction still commits.
+    function replaceRanges(steps, before, document) {
+      const edits = new Map(),
+        blanks = new Map();
+      let previous = Infinity,
+        limit,
+        endOffset,
+        fragments;
+      for (const step of steps) {
+        if (!(step instanceof core.ReplaceTextRangeStep)) throw Error('Expected search ranges');
+        const { startPath, endPath, from, to, text } = step;
+        const [i, first] = startPath,
+          [j, last] = endPath;
+        if (
+          startPath.length !== 2 ||
+          endPath.length !== 2 ||
+          i !== j ||
+          first > last ||
+          i > previous ||
+          (i === previous && (last > limit || (last === limit && to > endOffset)))
+        ) {
+          throw Error('Expected descending paragraph ranges');
+        }
+        if (i !== previous) {
+          fragments = leaves(ids[i]).flatMap(runs);
+          const block = document.child(i);
+          if (!block.textContent) blanks.set(ids[i], block.child(0));
+        }
+        previous = i;
+        limit = first;
+        endOffset = from;
+        for (let k = last; k >= first; k--) {
+          const { stream, offset, value, attrs } = fragments[k];
+          const start = k === first ? from : 0;
+          const end = k === last ? to : value.length;
+          if (before.child(i).child(k).text !== value || start < 0 || end > value.length || start > end)
+            throw Error('Stale search range');
+          if (!edits.has(stream)) edits.set(stream, []);
+          edits
+            .get(stream)
+            .push({ at: offset + start, count: end - start, insert: k === first ? text : '', attrs });
+        }
+      }
+      // A moved paragraph can share a stream with its former neighbour.
+      for (const batch of edits.values()) batch.sort((a, b) => b.at - a.at);
+      doc.transact(() => {
+        for (const [stream, batch] of edits) {
+          const target = texts.get(stream);
+          for (const { at, count, insert, attrs } of batch) {
+            if (count) target.delete(at, count);
+            if (insert) target.insert(at, insert, { ...attrs });
+          }
+        }
+        for (const [id, leaf] of blanks) rememberEmpty(id, leaf);
+      }, origin);
+      for (const stream of edits.keys()) if (parts.has(stream)) scan(stream);
+    }
+
     function read(transaction) {
       if (transaction?.origin === origin) return;
       ids = order();
@@ -282,6 +341,10 @@ export function sparseExperiment(core, Y) {
       },
       onLocalUpdate({ before, document, transaction }) {
         const [step] = transaction.steps;
+        if (ids.length && step instanceof core.ReplaceTextRangeStep) {
+          replaceRanges(transaction.steps, before, document);
+          return;
+        }
         if (transaction.steps.length !== 1) throw Error('Expected one operation');
         if (
           step instanceof core.AddMarkStep ||
@@ -303,12 +366,10 @@ export function sparseExperiment(core, Y) {
           if (!inserted?.isText || inserted.text.length !== step.length) throw Error('Unsupported insertion');
           doc.transact(
             () =>
-              texts
-                .get(stream)
-                .insert(offset + step.offset, inserted.text, {
-                  ...attributes(inserted),
-                  run: crypto.randomUUID(),
-                }),
+              texts.get(stream).insert(offset + step.offset, inserted.text, {
+                ...attributes(inserted),
+                run: crypto.randomUUID(),
+              }),
             origin
           );
           scan(stream);
