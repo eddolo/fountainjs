@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { NodeJSON } from 'fountainjs-editor';
 import { downloadFile, filename, isBookCover, maxCoverBytes } from './project';
 
 function CoverArtwork({ image, title, remove }: { image: string; title: string; remove: () => void }) {
@@ -30,13 +31,37 @@ function CoverArtwork({ image, title, remove }: { image: string; title: string; 
   </>;
 }
 
-export function BookCover({ image, title, change }: { image?: string; title: string; change: (value?: string) => void }) {
+export function matchingArtwork(body: NodeJSON, image: string): NodeJSON | undefined {
+  const matches: NodeJSON[] = [];
+  function visit(node: NodeJSON) {
+    if (['image_super', 'inline_image'].includes(node.type) && node.attrs?.src === image) matches.push(node);
+    node.content?.forEach(visit);
+  }
+  visit(body);
+  return matches.length === 1 && !matches[0].attrs?.srcset ? matches[0] : undefined;
+}
+
+export function replaceArtwork(body: NodeJSON, target: NodeJSON, src: string, ratio: number): NodeJSON {
+  if (body === target) {
+    const width = String(body.attrs?.width);
+    const height = width.endsWith('px') && body.attrs?.height !== 'auto'
+      ? Math.max(1, Math.round(parseFloat(width) * ratio)) + 'px' : 'auto';
+    return { ...body, attrs: { ...body.attrs, src, height } };
+  }
+  return body.content ? { ...body, content: body.content.map(child => replaceArtwork(child, target, src, ratio)) } : body;
+}
+
+export function BookCover({ image, title, artwork, change }: {
+  image?: string; title: string; artwork?: NodeJSON; change: (value?: string, ratio?: number) => void;
+}) {
+  const updateArtwork = useRef<HTMLInputElement>(null);
   const [error, setError] = useState('');
   const read = useRef(0);
   const fileInput = useRef<HTMLInputElement>(null);
   const picker = useRef<HTMLButtonElement>(null);
   useEffect(() => () => { read.current++; }, []);
   async function choose(file: File) {
+    const both = updateArtwork.current?.checked;
     const request = ++read.current;
     setError('');
     try {
@@ -51,7 +76,7 @@ export function BookCover({ image, title, change }: { image?: string; title: str
       const img = new Image();
       img.src = source;
       try { await img.decode(); } catch { throw Error('The cover image could not be decoded.'); }
-      if (request === read.current) change(source);
+      if (request === read.current) change(source, both ? img.naturalHeight / img.naturalWidth : undefined);
     } catch (e) {
       if (request === read.current) setError(e instanceof Error ? e.message : String(e));
     }
@@ -63,6 +88,9 @@ export function BookCover({ image, title, change }: { image?: string; title: str
         {image ? 'Replace cover' : 'Choose cover'}
       </button>
     </div>
+    {artwork && <label className="cover-sync">
+      <input key={image} ref={updateArtwork} type="checkbox" />Also replace matching title-page artwork
+    </label>}
     <input hidden ref={fileInput} aria-label="Book cover" type="file" accept="image/jpeg,image/png" onChange={e => {
       const file = e.target.files?.[0];
       e.target.value = '';

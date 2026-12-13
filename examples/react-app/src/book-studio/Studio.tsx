@@ -43,7 +43,7 @@ import { StudioGuide } from './StudioGuide';
 import { OfflineAccess } from './OfflineAccess';
 import { ColumnDivider, restoreColumnWidths } from './ColumnDivider';
 import { BookSearch, titleMatches, type BookHit, type Replacement } from './BookSearch';
-import { BookCover } from './BookCover';
+import { BookCover, matchingArtwork, replaceArtwork } from './BookCover';
 import { importManuscript, manuscriptFiles } from './import-manuscript';
 import { isPDFName, openPDFWorkspace, pdfFileLimit, pdfFileLimitMessage } from '../pdf-workspace/file-handoff';
 
@@ -819,7 +819,10 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       }
     };
   }, [active.id, change, editorVersion]);
-  const replaceSections = (changes: Replacement[], restore?: Map<string, EditorState>) => {
+  const titlePage = book.sections.find(section => section.titlePage);
+  const artwork = useMemo(() => titlePage && book.coverImage ? matchingArtwork(titlePage.body, book.coverImage) : undefined,
+    [titlePage?.body, book.coverImage]);
+  const replaceSections = (changes: Replacement[], restore?: Map<string, EditorState>, coverImage?: string) => {
     const latest = current.current;
     const bySection = new Map(changes.map(({ before, after }) => restore ? [after, before] : [before, after]));
     const sections = latest.sections.map(s => bySection.get(s) ?? s);
@@ -854,8 +857,8 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       } else editors.current.get(prior.id)?.destroy();
       editors.current.delete(prior.id);
     }
-    setReplacements(restore ? undefined : { changes, originals });
-    change({ ...latest, sections });
+    setReplacements(restore || coverImage ? undefined : { changes, originals });
+    change({ ...latest, sections, coverImage: coverImage ?? latest.coverImage });
     return true;
   };
   useSessionLifetime(() => {
@@ -1503,8 +1506,17 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               />
             </label>
             {fieldMessage('description')}
-            <BookCover title={book.title} image={book.coverImage} change={coverImage => change({ ...current.current, coverImage })} />
-            {book.originalEPUB && <p className="cover-note">Original-layout export changes the library cover. It keeps title-page artwork and previous image files in the EPUB.</p>}
+            <BookCover title={book.title} image={book.coverImage} artwork={artwork} change={(coverImage, ratio) => {
+              const latest = current.current;
+              if (ratio && coverImage) {
+                const before = latest.sections.find(section => section.titlePage);
+                if (!before || !artwork || before.body !== titlePage?.body || latest.coverImage !== book.coverImage)
+                  throw Error('The title page or cover changed. Choose the replacement again.');
+                const after = { ...before, body: replaceArtwork(before.body, artwork, coverImage, ratio) };
+                replaceSections([{ before, after, count: 1 }], undefined, coverImage);
+              } else change({ ...latest, coverImage });
+            }} />
+            {book.originalEPUB && <p className="cover-note">Original-layout export keeps previous image files in the EPUB. Replacing the cover alone leaves manuscript artwork unchanged.</p>}
           </details>
           <section>
             <h2>Section settings</h2>

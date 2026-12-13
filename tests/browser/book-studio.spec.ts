@@ -788,7 +788,7 @@ test('trims a blank line and reopens a separator in the original EPUB layout', a
   await expect(frame.getByText('—', { exact: true })).toHaveCSS('text-align', 'center');
 });
 
-test('keeps a styled illustrated title page ahead of the contents through EPUB export and reopen', async ({ page }, info) => {
+function illustratedReport() {
   const { mimetype, ...files } = unzipSync(makeEPUB({
     contents: '<nav epub:type="toc"><h1>Contents</h1><ol><li><a href="Text/observations.xhtml#observations">Observations</a></li><li><a href="Text/observations.xhtml#conclusion">Conclusion</a></li></ol></nav>',
   }));
@@ -812,6 +812,55 @@ test('keeps a styled illustrated title page ahead of the contents through EPUB e
       <h2 id="conclusion">Conclusion</h2><p>The field copy is complete.</p>
     </body>`));
   const epub = zipSync({ mimetype: [mimetype!, { level: 0 }], ...files });
+  return epub;
+}
+
+test('updates matching title-page artwork only on request and preserves it through original-layout export', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const epub = illustratedReport();
+  await chooseEPUB(page, 'illustrated.epub', epub);
+  const option = page.getByLabel('Also replace matching title-page artwork');
+  await expect(option).not.toBeChecked();
+  await option.check();
+  const image = page.getByRole('img', { name: 'Illustrated cover' });
+  const before = await image.getAttribute('src');
+  const src = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 400;
+    canvas.height = 640;
+    return canvas.toDataURL('image/jpeg');
+  });
+  await page.getByLabel('Book cover', { exact: true }).setInputFiles({
+    name: 'updated.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(src.split(',')[1], 'base64'),
+  });
+  await expect(image).toHaveAttribute('src', src);
+  await expect(option).not.toBeChecked();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(image).toHaveAttribute('src', before!);
+  await expect(page.getByRole('img', { name: 'Manuscript cover' })).toHaveAttribute('src', src);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(image).toHaveAttribute('src', src);
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const file = info.outputPath('updated.epub');
+  await (await pending).saveAs(file);
+  const archive = unzipSync(await readFile(file));
+  expect(strFromU8(archive[firstChapter])).toContain('height:512px');
+  expect(archive[imagePath]).toEqual(unzipSync(epub)[imagePath]);
+  await page.getByLabel('Open book project file').setInputFiles(file);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await expect(image).toHaveAttribute('src', src);
+  await expect(option).not.toBeChecked();
+  await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+  const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  await expect(preview.locator('body > :first-child')).toHaveClass('title-page');
+  await expect(preview.locator('img')).toHaveCount(1);
+});
+
+test('keeps a styled illustrated title page ahead of the contents through EPUB export and reopen', async ({ page }, info) => {
+  const epub = illustratedReport();
   const external: string[] = [];
   page.on('request', request => { if (request.url().startsWith('https://example.test')) external.push(request.url()); });
   await page.goto('book-studio.html');

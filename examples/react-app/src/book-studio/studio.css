@@ -659,6 +659,8 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
   color: #496e58;
   margin-top: 10px;
 }
+.inspector .cover-sync { display: flex; align-items: flex-start; gap: 7px; line-height: 1.45; cursor: pointer; }
+.inspector .cover-sync input { flex: 0 0 16px; width: 16px; height: 16px; margin: 1px 0 0; accent-color: var(--pine); }
 .inspector .merge-title input { display: inline-block; width: 16px; height: 16px; margin: 0 5px 0 0; vertical-align: middle; accent-color: var(--pine); }
 .inspector .merge-title { font-size: 15px; color: inherit; overflow-wrap: anywhere; }
 .contents-destination { font-weight: 600; color: var(--pine); }
