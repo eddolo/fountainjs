@@ -325,12 +325,31 @@ for (const reverse of [false, true]) {
       assert.deepEqual(read(), expected);
     }, [wrapper, block('Tail')]);
   }
-  if (publicPaste) continue;
   const directionalSeed = [{ type: 'paragraph', content: [
     { type: 'text', text: 'See ' },
     { type: 'inline_direction', attrs: { dir: 'rtl' }, content: [{ type: 'text', text: 'שלום' }] },
     { type: 'text', text: ' now' },
   ] }, block('Tail')];
+  pair(reverse, (left, right, sync) => {
+    assert.equal(core.replaceAllText(left, 'ID', 'ISBN'), 4);
+    right.dispatch(right.createTransaction().insertText([0, 1, 1], 4, '!'));
+    sync(['ISBN ISBN ISBN! ISBN']);
+    const phrase = left.state.doc.child(0).child(1);
+    assert.equal(phrase.attrs.dir, 'rtl');
+    assert.equal(phrase.child(0).marks[0].type.name, 'strong');
+    undo(left);
+    sync(['ID ID ID! ID']);
+    redo(left);
+    sync(['ISBN ISBN ISBN! ISBN']);
+  }, [{ type: 'paragraph', content: [
+    { type: 'text', text: 'ID ' },
+    { type: 'inline_direction', attrs: { dir: 'rtl' }, content: [
+      { type: 'text', text: 'I', marks: [{ type: 'strong' }] },
+      { type: 'text', text: 'D ID' },
+    ] },
+    { type: 'text', text: ' ID' },
+  ] }]);
+  if (publicPaste) continue;
   pair(reverse, (left, right, sync) => {
     const set = (editor, path, dir) => {
       editor.dispatch(editor.createTransaction().setSelection(core.Selection.cursor(path, 0)));

@@ -859,6 +859,30 @@ describe('document model and transactions', () => {
     expect(editor.getText()).toBe('Hello world\nHELLO again');
   });
 
+  it('visits matches inside directional text before the following prose', () => {
+    const editor = createEditor({ schema: CoreSchemaSpec, plugins: [historyPlugin],
+      content: { type: 'doc', content: [{ type: 'paragraph', content: [
+        { type: 'text', text: 'ID ' },
+        { type: 'inline_direction', attrs: { dir: 'rtl' }, content: [
+          { type: 'text', text: 'I', marks: [{ type: 'strong' }] },
+          { type: 'text', text: 'D' },
+        ] },
+        { type: 'text', text: ' ID' },
+      ] }] } });
+    const original = editor.getJSON();
+    const paths = [[0, 0], [0, 1, 0], [0, 2]];
+    expect(findText(editor.state.doc, 'ID').map(match => match.path)).toEqual(paths);
+    for (const path of [...paths, paths[0]]) {
+      expect(selectNextMatch(editor, 'ID')).toBe(true);
+      expect(editor.state.selection.path).toEqual(path);
+    }
+    expect(replaceAllText(editor, 'ID', 'ISBN')).toBe(3);
+    expect(editor.state.doc.textContent).toBe('ISBN ISBN ISBN');
+    expect(editor.state.doc.child(0).child(1).attrs.dir).toBe('rtl');
+    expect(undo(editor)).toBe(true);
+    expect(editor.getJSON()).toEqual(original);
+  });
+
   it('uses original character offsets for case-insensitive search and replacement', () => {
     const editor = createEditor({ schema: CoreSchemaSpec, plugins: [historyPlugin] });
     expect(insertText(editor, 'İ [Release] owner stays.')).toBe(true);

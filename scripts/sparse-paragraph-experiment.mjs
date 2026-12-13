@@ -1112,41 +1112,43 @@ export function sparseExperiment(core, Y) {
     function replaceRanges(steps, before, document) {
       const edits = new Map(),
         blanks = new Map();
-      let previous = Infinity,
-        limit,
-        endOffset,
-        fragments;
+      let previous, fragments, phrase;
       for (const step of steps) {
         if (!(step instanceof core.ReplaceTextRangeStep)) throw Error('Expected search ranges');
         const { from, to, text } = step;
         const startPath = flatPath(before, step.startPath),
           endPath = flatPath(before, step.endPath);
-        const [i, first] = startPath,
-          [j, last] = endPath;
+        const [i, outer] = startPath;
+        const nested = startPath.length === 3;
+        const first = startPath.at(-1), last = endPath.at(-1);
+        // Compare full leaf positions. Several isolates and the plain text
+        // between them can all share the same underlying Y.Text.
+        const end = [i, endPath[1], endPath[2] ?? 0, to];
+        const diff = previous && end.findIndex((n, k) => n !== previous[k]);
         if (
-          startPath.length !== 2 ||
-          endPath.length !== 2 ||
-          i !== j ||
-          first > last ||
-          i > previous ||
-          (i === previous && (last > limit || (last === limit && to > endOffset)))
-        ) {
-          throw Error('Expected descending paragraph ranges');
-        }
-        if (i !== previous) {
+          (!nested && startPath.length !== 2) || endPath.length !== startPath.length ||
+          i !== endPath[0] || (nested && outer !== endPath[1]) || first > last ||
+          (previous && diff !== -1 && end[diff] > previous[diff])
+        ) throw Error('Expected descending paragraph ranges');
+        if (i !== previous?.[0]) {
           fragments = fragmentsOf(ids[i]);
           const block = document.child(i);
-          if (!block.textContent) blanks.set(ids[i], block.child(0));
+          if (!block.textContent && block.child(0).isText) blanks.set(ids[i], block.child(0));
         }
-        previous = i;
-        limit = first;
-        endOffset = from;
+        if (nested && (i !== previous?.[0] || outer !== previous[1])) {
+          phrase = innerPoint(startPath);
+          const final = document.child(i).content[outer];
+          if (directional(final) && !final.textContent) blanks.set(phrase.key, final.child(0));
+        }
+        previous = [i, outer, startPath[2] ?? 0, from];
+        const parent = nested ? before.child(i).child(outer) : before.child(i);
         for (let k = last; k >= first; k--) {
-          const { stream, offset, value, attrs } = fragments[k];
-          if (fragments[k].text) throw Error('Unsupported search between phrases');
+          const run = nested ? phrase.runs[k] : fragments[k];
+          const { offset, value, attrs } = run;
+          const stream = nested ? phrase.text : run.text ?? run.stream;
           const start = k === first ? from : 0;
           const end = k === last ? to : value.length;
-          if (before.child(i).child(k).text !== value || start < 0 || end > value.length || start > end)
+          if (parent.child(k).text !== value || start < 0 || end > value.length || start > end)
             throw Error('Stale search range');
           if (!edits.has(stream)) edits.set(stream, []);
           edits
@@ -1158,10 +1160,12 @@ export function sparseExperiment(core, Y) {
       for (const batch of edits.values()) batch.sort((a, b) => b.at - a.at);
       doc.transact(() => {
         for (const [stream, batch] of edits) {
-          const target = streamOf(stream);
+          const target = stream instanceof Y.Text ? stream : streamOf(stream);
           for (const { at, count, insert, attrs } of batch) {
-            if (count) target.delete(at, count);
+            // Anchor the replacement before the old characters. Deleting
+            // first can put a peer's trailing punctuation ahead of it.
             if (insert) target.insert(at, insert, { ...attrs });
+            if (count) target.delete(at + insert.length, count);
           }
         }
         for (const [id, leaf] of blanks) rememberEmpty(id, leaf);

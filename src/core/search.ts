@@ -31,6 +31,7 @@ export function findText(document: Node, query: string, options: SearchOptions =
   // Match in the original string so Unicode case folding cannot shift model offsets.
   const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), options.caseSensitive ? 'gu' : 'giu');
   const matches: TextMatch[] = [];
+  let nested = false;
   document.descendants((node, path) => {
     if (node.isText || !node.content.some((child) => child.isText) || !node.content.every((child) => child.type.isInline)) return;
     let value = '';
@@ -59,6 +60,7 @@ export function findText(document: Node, query: string, options: SearchOptions =
     };
     node.content.forEach((child, index) => {
       if (!child.isText && child.type.name !== 'hard_break') {
+        if (child.childCount) nested = true;
         // An opaque inline node breaks the searched run and must survive replacement.
         collectMatches();
         value = '';
@@ -71,6 +73,9 @@ export function findText(document: Node, query: string, options: SearchOptions =
     });
     collectMatches();
   });
+  // The parent visits its trailing text before descendants visit inline
+  // containers. Restore reading order for navigation and reverse edits.
+  if (nested) matches.sort((a, b) => comparePaths(a.path, b.path) || a.from - b.from);
   return Object.freeze(matches);
 }
 

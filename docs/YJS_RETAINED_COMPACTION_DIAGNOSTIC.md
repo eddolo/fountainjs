@@ -1656,9 +1656,23 @@ the second half to LTR, commits it alongside another writer's edit, and
 checks both halves after restart and rollback to the retained adapter.
 The restored editor can continue typing in the unmarked suffix.
 
+Search visits the text inside an isolate before the prose that follows it.
+The browser journey replaces text between rejoined isolates and inside an
+isolate, then undoes each replacement. Both adapters passed in Chromium
+151, Firefox 153 and WebKit 26.5.
+
+Run `node scripts/check-sparse-paragraphs.mjs dist` with and without
+`--retained-paste` to check both adapters. One writer replaces four
+occurrences of ID with ISBN, including one across a bold boundary. A peer
+adds an exclamation mark immediately after the last ID inside the RTL span.
+Both delivery orders preserved the trailing punctuation, emphasis and
+direction through undo, redo and reopen. For single-partition replacements
+the retained writer inserts before removing the old characters so the
+replacement remains anchored ahead of the peer's punctuation.
+
 The experiment still requires matching clients. Nested inline objects,
 selections crossing an isolation boundary, replacing a whole split isolate,
-and splitting or running search replacements at the join caret remain unsupported. The separate
+and splitting at the join caret remain unsupported. The separate
 `--selection-paste` test covers ordinary paragraph selections.
 
 ### Retained identity checks on room opening

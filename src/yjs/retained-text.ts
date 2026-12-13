@@ -588,11 +588,20 @@ export class RetainedTextStore {
   }
 
   insert(id: string, offset: number, value: string, format?: Readonly<Record<string, string>>): void {
-    const safeFormat = attributes(format), { text, position, characters } = this.point(id, offset);
-    if (typeof value !== 'string' || characters + value.length > MAX_TEXT) throw new RangeError('Invalid retained text insertion.');
+    this.replace(id, offset, offset, value, format);
+  }
+
+  replace(id: string, from: number, to: number, value: string, format?: Readonly<Record<string, string>>): void {
+    const safeFormat = attributes(format), { text, position, characters, partition } = this.point(id, from);
+    const count = this.position(partition, to) - position;
+    if (count < 0) throw new RangeError('Invalid retained text range.');
+    if (typeof value !== 'string' || characters - count + value.length > MAX_TEXT) throw new RangeError('Invalid retained text insertion.');
     validateRetainedTextFormat(safeFormat as Record<string, string>);
     this.document.transact(() => {
+      // Insert against the original first character so concurrent typing
+      // after the last character stays on the far side of the replacement.
       if (value) text.insert(position, value, { ...encodeAttributes(safeFormat), [PROVENANCE]: this.provenance(safeFormat as Record<string, string>) });
+      if (count) text.delete(position + value.length, count);
     }, this.origin);
   }
 

@@ -352,6 +352,13 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
         await sync(['123', 'שלום', 'Next', 'See שלXYום now']);
         for (const id of ['a', 'b'])
           assert.deepEqual(await page.locator('#' + id + ' bdi[dir="rtl"]').allTextContents(), ['של', 'ום']);
+        for (const [query, expected] of [['XY', 'See שלZום now'], ['של', 'See ZXYום now']]) {
+          assert.equal(await page.evaluate(query =>
+            window.fixture.core.replaceAllText(window.rooms.a.editor, query, 'Z'), query), query === 'XY' ? 1 : 2);
+          await sync(['123', query === 'XY' ? 'שלום' : 'Zום', 'Next', expected]);
+          await history('a');
+          await sync(['123', 'שלום', 'Next', 'See שלXYום now']);
+        }
         await history('a');
         await history('a');
         await sync(['123', 'שלום', 'Next', 'See שלום now']);

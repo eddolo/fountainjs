@@ -8,6 +8,7 @@ import { Mapping } from '../core/transaction/mapping';
 import type { Step } from '../core/transaction/step';
 import type { Transaction } from '../core/transaction/transaction';
 import { ReplaceStep } from '../core/transaction/replace-step';
+import { ReplaceTextRangeStep } from '../core/transaction/replace-text-range-step';
 import { ReplaceTextStep } from '../core/transaction/replace-text-step';
 import { getNodeAtPath, getTextLeaves, replaceNodeAtPath } from '../core/transaction/path';
 import { RetainedNodeStore, retainedNameKey as nameKey, retainedKeyName as keyName, validateRetainedMetadata, type RetainedNodeProjection, type RetainedNodeSeed } from './retained-nodes';
@@ -1071,8 +1072,9 @@ export class RetainedDocumentStore {
 
   private changeText(after: Node, { text, path }: NativeTextProof, shared: Y.Transaction,
     { binding, frame, proof, desired, from, to }: NonNullable<ReturnType<RetainedDocumentStore['prepareChangeText']>>): Node {
-    if (to > from) this.text.delete(binding.id, from, to);
-    if (text) this.text.insert(binding.id, from, text, desired);
+    if (to === from) this.text.insert(binding.id, from, text, desired);
+    else if (text) this.text.replace(binding.id, from, to, text, desired);
+    else this.text.delete(binding.id, from, to);
     const partitions = proof?.partitions();
     return this.finishChange(after, shared, frame && proof && partitions
       ? { frame, partitions, guard: proof.unchangedOutside, path, binding } : undefined);
@@ -1286,14 +1288,30 @@ export class RetainedDocumentStore {
         if (a < b) { const entries = deletions.get(segment.id) ?? []; entries.push({ from: a - segment.from, to: b - segment.from }); deletions.set(segment.id, entries); }
       }
     }
+    // For a single replacement within one partition the old interval is
+    // also the insertion anchor. Structural changes still resolve both sides.
+    let replacement: { id: string; from: number; to: number } | undefined;
+    if ((step instanceof ReplaceTextRangeStep || step instanceof ReplaceTextStep)
+      && plan.inserted.length === 1 && plan.removed.length === 1 && deletions.size === 1
+      && pathKey(plan.removed[0].path) === pathKey(plan.inserted[0].path)
+      && plan.removed[0].from === plan.inserted[0].from) {
+      const group = groupFor.get(leaves.get(pathKey(plan.inserted[0].path))!)!;
+      const id = group.ids[0], ranges = deletions.get(id);
+      if (group.ids.length === 1 && ranges?.length === 1) {
+        replacement = { id, ...ranges[0] };
+        deletions.clear();
+      }
+    }
     for (const [id, ranges] of deletions) for (const range of ranges.sort((a, b) => b.from - a.from)) this.text.delete(id, range.from, range.to);
     for (const inserted of plan.inserted) {
       const leaf = leaves.get(pathKey(inserted.path))!, group = groupFor.get(leaf)!, at = leaf.at + inserted.from;
       const right = group.pieces.filter(piece => piece.at >= at).sort((a, b) => a.at - b.at)[0];
       const left = group.pieces.filter(piece => piece.at + piece.to - piece.from <= at).sort((a, b) => b.at + b.to - b.from - a.at - a.to + a.from)[0];
       const anchor = right?.start ?? left?.end, resolved = anchor ? this.text.resolve(anchor) : undefined;
-      const id = resolved?.id ?? group.ids[0], offset = resolved?.offset ?? 0, value = leaf.node.text!.slice(inserted.from, inserted.to);
-      this.text.insert(id, offset, value, format(leaf.node, leaf.leaf));
+      const id = replacement?.id ?? resolved?.id ?? group.ids[0], offset = replacement?.from ?? resolved?.offset ?? 0;
+      const value = leaf.node.text!.slice(inserted.from, inserted.to);
+      if (replacement) this.text.replace(id, offset, replacement.to, value, format(leaf.node, leaf.leaf));
+      else this.text.insert(id, offset, value, format(leaf.node, leaf.leaf));
       group.pieces.push({ original: id, id, from: 0, to: value.length, at, group, leaf,
         start: this.text.relative(id, offset, 1), end: this.text.relative(id, offset + value.length, -1) });
     }
