@@ -1,0 +1,2 @@
+# Unified diff context includes space-only lines.
+leaf.patch whitespace=-blank-at-eol

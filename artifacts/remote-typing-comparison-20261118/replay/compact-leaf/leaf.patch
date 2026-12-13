@@ -1,0 +1,197 @@
+--- a/src/yjs/legacy-migration.ts
++++ b/src/yjs/legacy-migration.ts
+@@ -50,7 +50,7 @@
+   try {
+     if (!/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,193}$/.test(room)) throw new Error('Legacy source requires an explicit retained destinationRoom namespace.');
+     store = new RetainedDocumentStore(target, room, schema, retainedSeedAllocator(target)); store.seed(document);
+-    const gate = new Y.XmlElement('fountain-retained-room'); gate.setAttribute('format', 'fountain-retained-document/3'); gate.setAttribute('room', `r-${crypto.randomUUID()}`); target.getXmlFragment(room).insert(0, [gate]);
++    const gate = new Y.XmlElement('fountain-retained-room'); gate.setAttribute('format', 'fountain-retained-document/leaf-probe'); gate.setAttribute('room', `r-${crypto.randomUUID()}`); target.getXmlFragment(room).insert(0, [gate]);
+     const core = new Set(target.share.keys()), owners = new Map<string, string>();
+     for (const migrator of policy.migrators) for (const name of migrator.roots) {
+       if (typeof name !== 'string' || name === reservedRoot || !from.share.has(name) || core.has(name) || owners.has(name)) throw new Error(`Missing, reserved or duplicate legacy migration root: ${String(name)}`);
+--- a/src/yjs/retained-adapter.ts
++++ b/src/yjs/retained-adapter.ts
+@@ -21,7 +21,7 @@
+   readonly admission?: RetainedAdmission;
+ }
+ 
+-const GATE = 'fountain-retained-room', FORMAT = 'fountain-retained-document/3';
++const GATE = 'fountain-retained-room', FORMAT = 'fountain-retained-document/leaf-probe';
+ const BEFORE = Symbol('retained-selection-before'), AFTER = Symbol('retained-selection-after');
+ const REDUNDANT_UNDO = Symbol('retained-redundant-undo');
+ 
+--- a/src/yjs/retained-checkpoint.ts
++++ b/src/yjs/retained-checkpoint.ts
+@@ -4,7 +4,7 @@
+ import { assertRetainedWireData } from './retained-wire';
+ 
+ const FORMAT = 'fountain-retained-checkpoint/1';
+-const ROOM_FORMAT = 'fountain-retained-document/3';
++const ROOM_FORMAT = 'fountain-retained-document/leaf-probe';
+ const ROOM_NAME = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,193}$/;
+ const ROOM_ID = /^r-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+ const MAX_BYTES = 64 * 1024 * 1024, MAX_ROOTS = 1_000;
+--- a/src/yjs/retained-document.ts
++++ b/src/yjs/retained-document.ts
+@@ -16,7 +16,7 @@
+ import { retainedMapExceeds } from './retained-map-capacity';
+ import { assertRetainedWireString } from './retained-wire';
+ 
+-const VERSION = 'fountain-retained-document/3';
++const VERSION = 'fountain-retained-document/leaf-probe';
+ const MAX_SPLIT_PLACEMENTS = 100_000;
+ const leafIdentity = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/;
+ const EMPTY_ATTRS: Attributes = Object.freeze({});
+--- a/src/yjs/retained-migration.ts
++++ b/src/yjs/retained-migration.ts
+@@ -102,7 +102,7 @@
+     const document = sourceStore?.read() ?? baseDocument;
+     targetStore = new RetainedDocumentStore(target, room, schema, retainedSeedAllocator(target));
+     targetStore.seed(document);
+-    const gate = new Y.XmlElement('fountain-retained-room'); gate.setAttribute('format', 'fountain-retained-document/3'); gate.setAttribute('room', `r-${globalThis.crypto.randomUUID()}`);
++    const gate = new Y.XmlElement('fountain-retained-room'); gate.setAttribute('format', 'fountain-retained-document/leaf-probe'); gate.setAttribute('room', `r-${globalThis.crypto.randomUUID()}`);
+     target.getXmlFragment(room).insert(0, [gate]);
+     const core = new Set(target.share.keys()), owners = new Map<string, string>();
+     if (!equal(targetStore.read().toJSON(), document.toJSON())) throw new Error('Migration seed changed the document.');
+--- a/src/yjs/retained-nodes.ts
++++ b/src/yjs/retained-nodes.ts
+@@ -3,7 +3,7 @@
+ import { validRetainedId as id } from './retained-identity';
+ import { retainedMapExceeds } from './retained-map-capacity';
+ 
+-const VERSION = 'fountain-retained-nodes/2';
++const VERSION = 'fountain-retained-nodes/leaf-probe';
+ const ROOT = 'root';
+ const MAX_NODES = 100_000;
+ const MAX_REFERENCES = 1_000_000;
+@@ -239,6 +239,7 @@
+   }
+ 
+   private readLiveChildren(parent: string): readonly string[] {
++    if (parent !== ROOT && this.readRecord(parent).has('leaf')) return [];
+     const references = this.readReferences(this.readChildren(parent));
+     let missing: Set<string> | undefined;
+     const live: string[] = [];
+@@ -318,12 +319,17 @@
+     return { type, attrs, marks: marks === '[]' ? undefined : marks, layout };
+   }
+ 
+-  private createRecord({ type, attrs, marks, layout }: ReturnType<RetainedNodeStore['prepare']>, children = new Y.Array<unknown>()): Y.Map<unknown> {
++  private createRecord({ type, attrs, marks, layout }: ReturnType<RetainedNodeStore['prepare']>, children: Y.Array<unknown> | null = new Y.Array<unknown>()): Y.Map<unknown> {
+     const record = new Y.Map<unknown>();
+-    record.set('type', type); record.set('children', children);
++    // A seeded text field never contains structural children. Its layout
++    // register identifies the leaf and keeps its empty-state edits atomic.
++    if (type === 'text' && layout && !children) record.set('leaf', layout);
++    else {
++      record.set('type', type); record.set('children', children);
++      if (layout !== undefined) record.set('textLayout', layout);
++    }
+     attrs.forEach(([name, entry]) => record.set(name, entry));
+     if (marks !== undefined) record.set('marks', marks);
+-    if (layout !== undefined) record.set('textLayout', layout);
+     return record;
+   }
+ 
+@@ -358,10 +364,10 @@
+       const visit = (values: readonly Prepared[], parent: string, array: Y.Array<unknown>) => {
+         if (!values.length) return;
+         const references = values.map(value => {
+-          const children = new Y.Array<unknown>();
++          const children = value.layout && !value.content.length ? null : new Y.Array<unknown>();
+           this.nodes.set(value.id, this.createRecord(value, children));
+           const reference = this.place(value.id, parent, initial ?? value.id);
+-          visit(value.content, value.id, children);
++          if (children) visit(value.content, value.id, children);
+           return reference;
+         });
+         // One seed write per sibling list lets Yjs store adjacent references
+@@ -418,6 +424,10 @@
+   setType(nodeId: string, type: string): void {
+     const record = this.record(nodeId);
+     if (!key(type) || !type.length) throw new TypeError('Invalid retained node type.');
++    if (record.has('leaf')) {
++      if (type !== 'text') throw new Error('Cannot change a retained text leaf into a container.');
++      return;
++    }
+     if (record.get('type') === type) return;
+     this.document.transact(() => record.set('type', type), this.origin);
+   }
+@@ -438,10 +448,12 @@
+   }
+ 
+   setTextLayout(nodeId: string, value: RetainedTextLayout): void {
+-    const record = this.record(nodeId), layout = this.layout(record.get('type'), value);
+-    const previous = record.get('textLayout') as RetainedTextLayout | undefined;
++    const record = this.record(nodeId), leaf = record.has('leaf');
++    const field = leaf ? 'leaf' : 'textLayout';
++    const layout = this.layout(leaf ? 'text' : record.get('type'), value);
++    const previous = record.get(field) as RetainedTextLayout | undefined;
+     if (previous?.field === layout.field && previous.empty === layout.empty) return;
+-    this.document.transact(() => record.set('textLayout', layout), this.origin);
++    this.document.transact(() => record.set(field, layout), this.origin);
+   }
+ 
+   move(nodeId: string, parent: string, index: number): void {
+@@ -466,7 +478,9 @@
+ 
+   private projectRecord(nodeId: string, record: Y.Map<unknown>, fields: ProjectionFields, content: RetainedNodeProjection[]): RetainedNodeProjection {
+     if (retainedMapExceeds(record, 1_005)) throw new Error('Invalid retained node metadata.');
+-    let type: unknown, marks: unknown, layout: unknown, hasLayout = false;
++    const leaf = record.has('leaf');
++    if (leaf && (record.has('type') || record.has('children') || record.has('textLayout'))) throw new Error('Conflicting retained leaf metadata.');
++    let type: unknown = leaf ? 'text' : undefined, marks: unknown, layout: unknown, hasLayout = false;
+     let attributeNames: string[] | undefined;
+     let firstName: string | undefined, firstAttribute: unknown;
+     record.forEach((value, name) => {
+@@ -477,7 +491,7 @@
+         return;
+       }
+       if (name === 'marks') { marks = value; return; }
+-      if (name === 'textLayout') { layout = value; hasLayout = true; return; }
++      if (name === 'textLayout' || name === 'leaf') { layout = value; hasLayout = true; return; }
+       if (!name.startsWith('attr:')) throw new Error('Unknown retained node metadata.');
+       if (firstName === undefined) { firstName = name; firstAttribute = value; }
+       else (attributeNames ??= [firstName]).push(name);
+@@ -531,10 +545,11 @@
+       if (!recovered && nodeId !== ROOT && record.get('deleted') === true) throw needsRecovery;
+       if (depth > 100 || visited.has(nodeId)) throw new Error('Invalid retained node depth or duplicate ownership.');
+       visited.add(nodeId);
++      const content: RetainedNodeProjection[] = [];
++      const projection = this.projectRecord(nodeId, record, fields, content);
++      if (nodeId !== ROOT && record.has('leaf')) return projection;
+       const array = nodeId === ROOT ? this.rootChildren : record.get('children');
+       if (!(array instanceof Y.Array)) throw new Error('Invalid retained children.');
+-      const content: RetainedNodeProjection[] = [];
+-      const projection = this.projectRecord(nodeId, record, fields, content);
+       const seen = array.length > 1 || nodeId === ROOT ? new Set<string>() : undefined;
+       // Projection is a synchronous read. Pool bounds were checked at entry;
+       // validate every reference/record without rescanning global map sizes.
+--- a/tests/yjs-retained-nodes.test.ts
++++ b/tests/yjs-retained-nodes.test.ts
+@@ -648,3 +648,25 @@
+     });
+   } finally { pair.destroy(); }
+ });
++
++it('keeps a seeded leaf editable and refuses conflicting metadata and child insertion', () => {
++  const document = new Y.Doc();
++  try {
++    const store = new RetainedNodeStore(document, 'seed', factory('local'));
++    store.seed([{ id: 't', type: 'text', textLayout: { field: 't', empty: false }, content: [] }]);
++    const record = document.getMap<Y.Map<unknown>>('seed:nodes').get('t')!;
++    expect([...record.keys()]).toEqual(['leaf']);
++    expect(store.childrenOf('t')).toEqual([]);
++    expect(() => store.create({ type: 'paragraph' }, 't', 0)).toThrow();
++    expect(() => store.setType('t', 'paragraph')).toThrow();
++    store.setTextLayout('t', { field: 't', empty: true });
++    expect(store.project().root.content[0].textLayout?.empty).toBe(true);
++    for (const key of ['type', 'children', 'textLayout']) {
++      record.set(key, key === 'children' ? new Y.Array() : 'text');
++      expect(() => store.project()).toThrow('Conflicting retained leaf metadata');
++      record.delete(key);
++    }
++    record.set('leaf', { field: 't', empty: 'yes' });
++    expect(() => store.project()).toThrow('Invalid retained text layout');
++  } finally { document.destroy(); }
++});

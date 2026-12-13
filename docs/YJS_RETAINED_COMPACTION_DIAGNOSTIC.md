@@ -656,3 +656,11 @@ both delivery orders, author-local undo and redo, and explicitly returning
 a centered paragraph to left alignment. Chromium, Firefox and WebKit also
 verified both editors' computed alignment after sync, undo and redo.
 Older clients can still backfill missing defaults when they write.
+
+### Compact text leaves in an isolated format
+
+A [separate writer and reader experiment](../artifacts/remote-typing-comparison-20261118/replay/compact-leaf/README.md)
+reduced fresh 5,000-paragraph rooms from 90,010 to 80,010 Yjs items.
+Median opening through mount measured 238.9 ms for the control and
+229.4 ms for the experiment. The sample ranges overlap. The two formats
+reject one another, so existing rooms retain their original representation.
