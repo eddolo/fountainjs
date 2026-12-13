@@ -1005,6 +1005,15 @@ test('previews and downloads the rebuilt and one-cover EPUB editions independent
   await edition.selectOption('kindle');
   await expect(frame.getByText('Creek discharge', { exact: true })).toBeVisible();
   await expect(frame.locator('img')).toHaveCount(0);
+  await button('View packaged cover').click();
+  const cover = page.getByRole('dialog', { name: 'Packaged cover' });
+  await expect(cover.getByRole('status')).toContainText(' px');
+  const bytes = await cover.getByRole('img').evaluate(async (img: HTMLImageElement) =>
+    Array.from(new Uint8Array(await (await fetch(img.src)).arrayBuffer())));
+  expect(Buffer.from(bytes)).toEqual(Buffer.from(unzipSync(illustratedReport())['OEBPS/Images/discharge chart.png']));
+  await page.keyboard.press('Escape');
+  await expect(button('View packaged cover')).toBeFocused();
+  await expect(frame.getByText('Creek discharge', { exact: true })).toBeVisible();
   await page.locator('.epub-preview-controls').screenshot({ path: info.outputPath('edition.png') });
   const download = page.waitForEvent('download');
   await button('Download this EPUB').click();
@@ -1029,8 +1038,16 @@ test('previews a new manuscript through its exported contents and refreshes edit
   await expect(frame.getByText('Field team')).toBeVisible();
   await page.getByLabel('Author', { exact: true }).fill('New team');
   await expect(frame.getByText('New team')).toBeVisible();
+  const previous = page.getByRole('button', { name: 'Previous file', exact: true });
+  const next = page.getByRole('button', { name: 'Next file', exact: true });
+  await expect(previous).toBeDisabled();
+  await next.click();
+  await expect(page.getByText('File 2 of 3', { exact: true })).toBeVisible();
+  await previous.click();
+  await expect(frame.getByText('New team')).toBeVisible();
   await page.getByRole('combobox', { name: 'Contents', exact: true }).selectOption({ label: 'Tides' });
   await expect(frame.getByText('A quiet morning.')).toBeVisible();
+  await expect(next).toBeDisabled();
   await expect(page.getByRole('combobox', { name: 'Reading file', exact: true })).toHaveValue('2');
 });
 

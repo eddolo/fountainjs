@@ -502,6 +502,9 @@ button:disabled,
   border-radius: 6px;
   padding: 5px 8px;
 }
+.epub-cover-dialog { text-align: center; }
+.epub-cover-dialog img { display: block; margin: auto; max-width: 100%; max-height: 64dvh; }
+.epub-file-navigation { font-size: 13px; justify-content: center; gap: 12px; }
 .epub-preview-controls label { max-width: 100%; }
 .epub-preview-controls select { min-width: 0; }
 .writing-layout[data-pages='true'] {

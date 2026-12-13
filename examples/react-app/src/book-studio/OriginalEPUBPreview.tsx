@@ -22,9 +22,33 @@ async function prepareEdition(book: Book, edition: Edition, kindle: Book | undef
 type PreviewSource = Awaited<ReturnType<typeof prepareOriginalLayoutEPUB>> & {
   result?: Published;
   archive: ReturnType<typeof unpackOriginalEPUB>;
-  contents: ReturnType<typeof epubPreviewContents>;
-};
+} & ReturnType<typeof epubPreviewContents>;
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+function PackagedCover({ cover }: { cover: Blob }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [url, setURL] = useState<string>();
+  const [size, setSize] = useState('');
+  useEffect(() => {
+    if (url) return () => URL.revokeObjectURL(url);
+  }, [url]);
+  return <>
+    <button type="button" onClick={() => {
+      setSize('');
+      setURL(URL.createObjectURL(cover));
+      dialog.current?.showModal();
+    }}>View packaged cover</button>
+    <dialog className="paper-settings-dialog epub-cover-dialog" ref={dialog} aria-label="Packaged cover"
+      onClose={() => setURL(undefined)} onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}>
+      <h2>Packaged cover</h2>
+      {url && <img alt="Packaged EPUB cover" src={url} onLoad={({ currentTarget }) =>
+        setSize(currentTarget.naturalWidth + ' × ' + currentTarget.naturalHeight + ' px')}
+        onError={() => setSize('Unable to display this cover.')} />}
+      <p role="status">{size}</p>
+      <button type="button" onClick={() => dialog.current?.close()}>Close cover</button>
+    </dialog>
+  </>;
+}
 
 export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy }: {
   busy: boolean; clearReview: (trigger: HTMLButtonElement) => void;
@@ -43,7 +67,8 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy 
   }, [edition, clearReview]);
   const current = prepared?.book === book && prepared.edition === edition && prepared.selectedKindle === selectedKindle ? prepared : undefined;
   const source = current?.source;
-  const chapter = source?.chapters[location.index] ?? source?.chapters[0];
+  const index = source?.chapters[location.index] ? location.index : 0;
+  const chapter = source?.chapters[index];
   const reading = page?.source === source && page?.chapter === chapter ? page : undefined;
   useEffect(() => {
     const scan = new AbortController();
@@ -51,8 +76,8 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy 
       if (scan.signal.aborted) return;
       const archive = unpackOriginalEPUB(result.bytes);
       if (!result.chapters.length) throw Error('The EPUB has no reading files to preview.');
-      const contents = epubPreviewContents(archive, result.packagePath, result.chapters);
-      setPrepared({ book, edition, selectedKindle, source: { ...result, archive, contents } });
+      const navigation = epubPreviewContents(archive, result.packagePath, result.chapters);
+      setPrepared({ book, edition, selectedKindle, source: { ...result, archive, ...navigation } });
     }).catch(error => {
       if (!scan.signal.aborted) setPrepared({ book, edition, selectedKindle, error: message(error) });
     }), edition === 'rebuilt' || edition === 'kindle' ? 200 : 0);
@@ -112,18 +137,24 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy 
           <option key={entry} value={entry} disabled={!destination}>{'\u00a0\u00a0'.repeat(depth) + label}</option>
         ))}
       </select></label>}
-      {source && (source.chapters.length > 1 || !source.contents.length) && <label>Reading file <select value={location.index}
+      {source && (source.chapters.length > 1 || !source.contents.length) && <label>Reading file <select value={index}
         onChange={event => setLocation({ index: event.currentTarget.selectedIndex, hash: '#' })}>
         {source.chapters.map((path, position) => <option key={position} value={position}>
           {position + 1}. {path.split('/').at(-1)}
         </option>)}
       </select></label>}
+      {source?.cover && <PackagedCover cover={source.cover} />}
       <button ref={downloadButton} disabled={!source || busy} onClick={event => {
         if (source?.result) download(source.result, filename(book) + (edition === 'kindle' ? ' - Kindle.epub' : '.epub'), event.currentTarget);
         else if (source) downloadFile(new Blob([source.bytes], { type: 'application/epub+zip' }),
           edition === 'imported' ? book.originalEPUB!.name : filename(book) + ' - original layout.epub');
       }}>Download this EPUB</button>
     </div>
+    {source && source.chapters.length > 1 && <div className="print-layout-controls epub-file-navigation">
+      <button disabled={!index} onClick={() => setLocation({ index: index - 1 })}>Previous file</button>
+      <span role="status">File {index + 1} of {source.chapters.length}</span>
+      <button disabled={index === source.chapters.length - 1} onClick={() => setLocation({ index: index + 1 })}>Next file</button>
+    </div>}
     <p className="preview-note">{edition === 'kindle'
       ? 'The cover is packaged separately from the title page. Check device layout in Kindle Previewer.'
       : 'Scrolling preview with packaged styles and assets. Open Page layout for printed sheets.'}
