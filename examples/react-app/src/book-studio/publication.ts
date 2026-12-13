@@ -53,6 +53,10 @@ function wordContents(book: Book, chapters: ReturnType<typeof parts>, authored: 
   let sectionNumber = 1;
   const destinations = chapters.map(chapter => {
     let id = chapter.bookmark;
+    const opening = chapter.content[0]?.content?.[0];
+    const existing = opening?.type === 'html_anchor' && opening.attrs?.id;
+    // Reuse the Word destination already at this heading on subsequent exports.
+    if (!id && typeof existing === 'string' && /^FountainBookmark_\d+$/.test(existing)) return existing;
     if (!id) {
       do { id = 'book-section-' + sectionNumber++; } while (used.has(id));
     }

@@ -3,6 +3,7 @@ import { chaptersByHeading } from './chapters-by-heading';
 import { isSectionLanguage, schema, section, type BookImportReport, type BookSection } from './project';
 
 interface WordChapter {
+  firstChapter?: number;
   defaultLanguage?: string;
   mixedChapter: boolean;
   mixedSections: boolean;
@@ -42,6 +43,11 @@ export async function readChapter(file: File): Promise<WordChapter> {
   }
   const byHeading = chaptersByHeading(result.document, body, title, 'Word', changes);
   const blocks = body.content ?? [];
+  const firstChapter = result.romanFrontMatterBlocks === undefined ? undefined :
+    byHeading.findIndex(part => part.body.content?.[0] === blocks[result.romanFrontMatterBlocks!]);
+  if (firstChapter !== undefined && firstChapter < 1) {
+    changes.add('The Word numbering restart did not match a chapter heading. Check page numbering.');
+  }
   const proofing = new Map(blocks.map((block, index) => [block, result.blockProofingLanguages?.[index]]));
   const untagged = new Set(blocks.filter((block, index) => result.blockProofingLanguages &&
     proofing.get(block) === undefined && result.document.child(index).textContent.trim()));
@@ -56,6 +62,7 @@ export async function readChapter(file: File): Promise<WordChapter> {
   };
   const mixedSections = byHeading.map(assignLanguage).some(Boolean);
   return {
+    firstChapter,
     defaultLanguage: isSectionLanguage(result.proofingLanguage) ? result.proofingLanguage : undefined,
     mixedChapter: assignLanguage(chapter),
     mixedSections,

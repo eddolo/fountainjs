@@ -154,6 +154,28 @@ it('validates custom project paper in the preview and Word units', () => {
   expect(() => readBook({ ...saved, customPaper: { ...customPaper, height: 559 } })).toThrow('Invalid custom paper setup');
 });
 
+it('reopens a Roman Word manuscript twice without multiplying its title or contents', async () => {
+  let book = newBook();
+  book.title = 'The estuary';
+  book.author = 'Field team';
+  book.pageNumbering = { format: 'roman-front', position: 'outside', firstPage: false };
+  book.runningHeaders = { even: 'author', odd: 'title', firstPage: false };
+  book.sections = [section('front', 'Preface'), section('chapter', 'The tidal basin')];
+  for (let pass = 0; pass < 2; pass++) {
+    const { blob } = await publication(book, 'docx');
+    book = await importManuscript(new File([blob], 'water.docx'), new AbortController().signal);
+    expect(book.title).toBe('The estuary');
+    expect(book.author).toBe('Field team');
+    expect(book.sections.map(part => part.kind)).toEqual(['front', 'front', 'chapter']);
+    expect(book.sections[0].titlePage).toBe(true);
+    expect(book.sections[2].title).toBe('The tidal basin');
+    expect(book.sections[2].body.content?.[0].content?.filter(node => node.type === 'html_anchor')).toHaveLength(1);
+    expect(book.pageNumbering).toEqual({ format: 'roman-front', position: 'outside', firstPage: false });
+    expect(book.sections.flatMap(part => part.body.content ?? []).filter(node => node.type === 'page_header')).toHaveLength(3);
+    readBook(JSON.parse(JSON.stringify(book)));
+  }
+});
+
 it('uses subtractive Roman numerals up to the first chapter and restarts there', () => {
   expect([1, 4, 9, 14, 39, 44, 49, 99, 100, 101, 110].map(sheet => printedNumber(sheet, 100)))
     .toEqual(['i', 'iv', 'ix', 'xiv', 'xxxix', 'xliv', 'xlix', 'xcix', '1', '2', '11']);

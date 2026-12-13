@@ -79,6 +79,8 @@ export interface DOCXChartWorkbook {
 }
 
 export interface DOCXImportResult {
+  /** Number of imported body blocks before a compatible Roman-to-decimal restart. */
+  readonly romanFrontMatterBlocks?: number;
   /** Uniform document default, when declared. */
   readonly proofingLanguage?: string;
   /** Per top-level child. Null means mixed or invalid. Undefined means unspecified. */
@@ -1195,7 +1197,8 @@ function contentControlContents(element: XMLElement, issues: DOCXIssue[], path: 
  * Control properties are never document content or executable form bindings.
  */
 function parseBlocks(container: XMLElement, schema: Schema, media: ImportMediaContext,
-  numbering: ReadonlyMap<string, NumberingLevel>, issues: DOCXIssue[], path: readonly number[]): FountainNode[] {
+  numbering: ReadonlyMap<string, NumberingLevel>, issues: DOCXIssue[], path: readonly number[],
+  boundary?: { paragraph: XMLElement; count?: number }): FountainNode[] {
   const blocks: FountainNode[] = [];
   const paragraphs: ParsedParagraph[] = [];
   const flush = () => { if (paragraphs.length) blocks.push(...groupLists(paragraphs.splice(0), schema, issues, media.definitionIndent ?? 0)); };
@@ -1203,6 +1206,11 @@ function parseBlocks(container: XMLElement, schema: Schema, media: ImportMediaCo
     const siblings = elements(parent);
     let precedingParagraph: ParsedParagraph | undefined;
     for (const [index, item] of siblings.entries()) {
+      if (boundary && parent === container && siblings[index - 1] === boundary.paragraph) {
+        flush();
+        boundary.count = blocks.length;
+        precedingParagraph = undefined;
+      }
       const currentPath = [...parentPath, index];
       const name = localName(item.name);
       if (name === 'p') {
@@ -2150,11 +2158,31 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
   const media: ImportMediaContext = { languages: new Map(), readChartPart, readImagePart: readBinaryPart, relationships, options, restoredMath, importedParts, footnotes, themeFonts, resolveThemeColor, styles, paragraphBridge, comments,
     bookmarks: schema.nodes.html_anchor ? collectWordBookmarks(body) : undefined,
     textRevisions: readWordTextRevisions(schema, issues), hiddenFieldContent: hiddenComplexFieldContent(body) };
-  const blocks = parseBlocks(body, schema, media, numbering, issues, []);
+  const sections = descendants(body, 'sectPr').filter(item => expandedName(item) === `${WORD_NS}|sectPr`);
+  // Only combine the exact shared section layout emitted by our two-section
+  // exporter. Different geometry or references must stay on the loss path.
+  let boundary: { paragraph: XMLElement; count?: number } | undefined;
+  if (sections.length === 2 && sections[1] === elements(body).at(-1)) {
+    const front = elements(sections[0]!);
+    const rest = elements(sections[1]!);
+    if (front.at(-1)?.name === 'w:titlePg') front.pop();
+    const numbered = (parts: XMLElement[], format: string) => {
+      const number = parts.pop();
+      return number?.name === 'w:pgNumType' && Object.keys(number.attrs).length === 2 && number.attrs['w:fmt'] === format && number.attrs['w:start'] === '1';
+    };
+    if (numbered(front, 'lowerRoman') && numbered(rest, 'decimal') && front.length <= 8 && front.length === rest.length
+        && front.every((item, i) => /^w:(pgSz|pgMar|headerReference|footerReference)$/.test(item.name)
+          && !item.children.length && !rest[i]!.children.length && JSON.stringify(item) === JSON.stringify(rest[i]))) {
+      const paragraph = elements(body, 'p').find(p => child(child(p, 'pPr'), 'sectPr') === sections[0]);
+      if (paragraph) boundary = { paragraph };
+    }
+  }
+  const blocks = parseBlocks(body, schema, media, numbering, issues, [], boundary);
+  const romanFrontMatterBlocks = boundary?.count && boundary.count < blocks.length ? boundary.count : undefined;
+  if (romanFrontMatterBlocks) sections.pop();
   if (media.textRevisions?.hasUnsupportedStructure(body)) issues.push({ code: 'docx-structural-revisions-not-imported', severity: 'warning', sourcePart: 'word/document.xml',
     message: 'An unsupported Word formatting or structural decision remains in the original file. The editable projection can differ from Word’s accepted view.' });
   const importedStories = new Set<string>();
-  const sections = descendants(body, 'sectPr').filter(item => expandedName(item) === `${WORD_NS}|sectPr`);
   let pageSettings = sections.length === 1 ? readWordPageSettings(sections[0]!, issues) : undefined;
   if (sections.length === 1) {
     readExtraParts(['word/settings.xml']);
@@ -2164,13 +2192,13 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
     const unsupported = pageSettings && settings ? elements(settings).filter(item => ['gutterAtTop', 'bookFoldPrinting', 'bookFoldRevPrinting', 'printTwoOnOne'].includes(localName(item.name)) && !['0', 'false', 'off'].includes(attr(item, 'val') ?? 'true')) : [];
     if (unsupported.length) issues.push({ code: 'document-layout-mode-not-imported', severity: 'warning', message: `Physical dimensions are retained, but ${unsupported.map(item => localName(item.name)).join(', ')} layout behaviour is not represented.`, sourcePart: 'word/settings.xml' });
   }
-  if (sections.length > 1) issues.push({ code: 'section-page-settings-not-imported', severity: 'warning', message: 'Multiple sections need section-scoped page settings. Their geometry was not flattened into one global page size or margin set.', sourcePart: 'word/document.xml' });
+  if (sections.length > 1) issues.push({ code: 'section-page-settings-not-imported', severity: 'warning', message: 'Section-specific paper sizes and margins were omitted.', sourcePart: 'word/document.xml' });
   if (schema.nodes.page_header || schema.nodes.page_footer) {
-    if (sections.length > 1) issues.push({ code: 'section-templates-not-imported', severity: 'warning', message: 'Multiple Word sections require section-scoped templates. Their headers/footers were not flattened into one global template set; retain the original.', sourcePart: 'word/document.xml' });
+    if (sections.length > 1) issues.push({ code: 'section-templates-not-imported', severity: 'warning', message: 'Section-specific headers and footers remain in the original Word file.', sourcePart: 'word/document.xml' });
     else if (sections.length === 1) {
       const section = sections[0]!;
       const pageNumbering = wordStyleChild(section, 'pgNumType');
-      const customNumbering = pageNumbering && (
+      const customNumbering = !romanFrontMatterBlocks && pageNumbering && (
         (wordPageAttribute(pageNumbering, 'fmt') ?? 'decimal') !== 'decimal'
         || (wordPageAttribute(pageNumbering, 'start') ?? '1') !== '1'
         || wordPageAttribute(pageNumbering, 'chapStyle') !== undefined
@@ -2295,6 +2323,7 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
     return value;
   });
   return Object.freeze({ document, ...(proofingLanguage && { proofingLanguage }),
+    ...(romanFrontMatterBlocks && { romanFrontMatterBlocks }),
     ...(languages.some(tag => tag !== undefined) && { blockProofingLanguages: Object.freeze(languages) }), comments: reviewThreads, report: report(issues), packageParts, ...(options.includeChartWorkbooks ? { chartWorkbooks: Object.freeze(chartWorkbooks) } : {}) });
 }
 
@@ -3334,7 +3363,7 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
       bodyParts[split - 1] = last.slice(0, at) + (props ? front : '<w:pPr>' + front + '</w:pPr>') + last.slice(at);
     }
     section = '<w:sectPr>' + common + '<w:pgNumType w:fmt="decimal" w:start="1"/></w:sectPr>';
-    issues.push({ code: 'word-section-restart', severity: 'warning', message: 'Word starts decimal numbering after Roman front matter. Reimport skips section numbering, margins, headers and footers. Keep the project file.' });
+    issues.push({ code: 'word-section-restart', severity: 'warning', message: 'Roman front matter restarts at 1 in the body. Keep the project for edits.' });
   }
   let body = bodyParts.join('');
   if (context.writtenBookmarks.size < context.bookmarks.size) {

@@ -3840,7 +3840,7 @@ test('restarts print numbering after Roman front matter and keeps contents linke
   }
   await button('Export Word document').click();
   const review = page.getByRole('group', { name: 'Review these export changes' });
-  await expect(review).toContainText('Reimport skips section numbering');
+  await expect(review).toContainText('Roman front matter');
   const saved = page.waitForEvent('download');
   await button('Download with these changes').click();
   const path = info.outputPath('walks.docx');
@@ -3850,6 +3850,16 @@ test('restarts print numbering after Roman front matter and keeps contents linke
     '<w:pgNumType w:fmt="lowerRoman" w:start="1"/>', '<w:pgNumType w:fmt="decimal" w:start="1"/>',
   ]);
   expect(xml).toMatch(/lowerRoman[\s\S]*?With thanks to the harbour master\.[\s\S]*?East quay/);
+  await page.getByLabel('Open book project file').setInputFiles(path);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Harbour walks', exact: true })).toHaveCount(2);
+  await expect(page.getByLabel('Author', { exact: true })).toHaveValue('S. Walker');
+  await button('Page layout').click();
+  await expect(page.getByLabel('Paper size')).toHaveValue('word');
+  await expect(footers).toHaveText(labels);
+  await expect(entries).toHaveCount(4);
+  await button('Page numbers').click();
+  await expect(page.getByLabel('Number format')).toHaveValue('roman-front');
 });
 
 test('updates printed contents page numbers when the paper size changes', async ({ page, context, browserName }, info) => {

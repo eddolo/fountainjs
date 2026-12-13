@@ -887,7 +887,7 @@ for the scientific source, separator control and browser export.
 
 ## Headers footers and page fields
 
-For a book with a Roman preface, pass `romanFrontMatterBlocks` to `exportDOCX`. For example, a value of 3 places the first three top-level body blocks in a lower Roman section and restarts decimal numbering at 1 on the fourth block. Supply a PAGE field in a running template to display the numbers. The section boundary starts a new page, so omit a redundant manual page break. The first-sheet template applies only to the opening section. Importing multi-section files still omits section geometry and running templates and reports those omissions. Retain the source project.
+For a book with a Roman preface, pass `romanFrontMatterBlocks` to `exportDOCX`. For example, a value of 3 places the first three top-level body blocks in a lower Roman section and restarts decimal numbering at 1 on the fourth block. Supply a PAGE field in a running template to display the numbers. The section boundary starts a new page, so omit a redundant manual page break. The first-sheet template applies only to the opening section. For the compatible two-section layout emitted here, `importDOCX` returns `romanFrontMatterBlocks` alongside the document. This counts imported body blocks before the restart. Pass the count back on export if the boundary is unchanged. Recalculate it after structural edits. The document alone does not store the restart.
 
 Unreleased 2026-09-12: with the Pages schema above, single-section DOCX files
 import their active header/footer relationships into `page_header` and
@@ -903,9 +903,9 @@ being activated. Enabled but missing first/even references become blank template
 to preserve the first-section blank behaviour. Missing, ambiguous or invalid
 internal references and invalid story roots fail closed; external stories are
 reported and never fetched. Extra XML parts count against the same expansion
-limits. Multi-section headers are explicitly reported as unrepresented because
-the current Pages templates are global, not section-scoped; this remains open
-work, not a reason to consider multi-section fidelity complete.
+limits. The Roman-to-decimal pair can share global templates when the layout
+and reference elements match. Other multi-section layouts still report the
+omission of section-specific templates and paper settings.
 
 Export writes native header/footer XML, part relationships, content types and
 section references. First/even selection switches are emitted as needed. Fountain

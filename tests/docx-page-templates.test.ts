@@ -47,8 +47,20 @@ describe('native DOCX page templates', () => {
     expect(xml.match(/<w:titlePg\/>/g)).toHaveLength(1);
     expect(result.report.issues.some(issue => issue.code === 'word-section-restart')).toBe(true);
     const reopened = read(result.bytes);
-    expect(reopened.document.content.map(node => node.textContent)).toEqual(['Preface', 'Opening']);
-    expect(reopened.report.issues.some(issue => issue.code === 'section-templates-not-imported')).toBe(true);
+    expect(reopened.romanFrontMatterBlocks).toBe(1);
+    expect(reopened.document.content.slice(0, 2).map(node => node.textContent)).toEqual(['Preface', 'Opening']);
+    expect(inspectPageTemplates(reopened.document).fields.map(field => field.kind)).toEqual(['page-number']);
+    expect(reopened.document.attrs.pageSettings).toBeDefined();
+    expect(reopened.report.issues.some(issue => issue.code === 'section-templates-not-imported')).toBe(false);
+    const files = unzipSync(result.bytes);
+    for (const changed of [xml.replace('<w:pgMar ', '<w:pgMar w:custom="different" '),
+      xml.replace('w:start="1"', 'w:start="2"'), xml.replace('rIdPageTemplate1', 'other'),
+      xml.replaceAll('<w:pgSz ', '<w:type w:val="continuous"/><w:pgSz '),
+      xml.replace('w:fmt="lowerRoman"', 'w:fmt="lowerRoman" w:chapStyle="1"')]) {
+      const different = read(zipSync({ ...files, 'word/document.xml': strToU8(changed) }));
+      expect(different.romanFrontMatterBlocks).toBeUndefined();
+      expect(different.report.issues.some(issue => issue.code === 'section-templates-not-imported')).toBe(true);
+    }
     for (const count of [0, 1.5, 2, 10]) {
       expect(() => exportDOCX(doc, { romanFrontMatterBlocks: count })).toThrow('Invalid Word section boundary');
     }
