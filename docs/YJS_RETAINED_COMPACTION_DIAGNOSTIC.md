@@ -1001,19 +1001,22 @@ retained adapter.
 
 #### Editing document metadata
 
-The private compact adapter now supports a standalone `setNodeAttrs([], fields)`
-step. It keeps the original seed and stores subsequent edits in a separate Yjs
+The private compact adapter supports `setNodeAttrs([], fields)` alone or
+alongside a supported body edit. It keeps the original seed and stores
+subsequent edits in a separate Yjs
 map so earlier experimental readers reject snapshots with edits they cannot
 read. Different top-level fields merge independently. A nested object is a
-single value. Combining a root edit with body changes in one transaction
-remains unsupported in the experiment.
+single value. Root fields are validated before the body write. The author’s
+changes share one Yjs update and one undo item. Existing restrictions on
+body operations still apply.
 
 Run `node scripts/check-sparse-keys.mjs dist --metadata` and repeat with
-`--sparse`. In Chromium, Firefox and WebKit two authors changed title and
-author independently while one typed in the body. Both views kept the body
-edit through undo and redo of the title and undo of the author. The migration
-check also covers both delivery orders, reopening, transfer back to retained
-storage and rejection of a non-finite field before updating the destination.
+`--sparse`. In Chromium, Firefox and WebKit one author changed the title
+and inserted text together while a peer typed and changed the author field.
+Undo and redo affected the title and its text together, preserving the peer’s
+work. The migration check covers both metadata delivery orders, insertion
+of a chapter with metadata, reopening, transfer back to retained storage
+and rejection of a non-finite field before updating the destination.
 
 ### Concurrent first caption edits
 

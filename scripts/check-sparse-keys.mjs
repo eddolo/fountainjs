@@ -227,11 +227,11 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
       await page.keyboard.type('s');
       await page.evaluate(() => {
         const { a, b } = window.rooms;
-        a.editor.dispatch(a.editor.createTransaction().setNodeAttrs([], { title: 'River' }));
+        a.editor.dispatch(a.editor.createTransaction().setNodeAttrs([], { title: 'River' }).insertText([0, 0], 0, 'New '));
         b.editor.dispatch(b.editor.createTransaction().setNodeAttrs([], { author: 'Ada' }));
       });
       const check = async (attrs) => {
-        await sync(['watersfall']);
+        await sync([attrs.title ? 'New watersfall' : 'watersfall']);
         for (const id of ['a', 'b'])
           assert.deepEqual(await page.evaluate(id => window.rooms[id].editor.state.doc.attrs, id), attrs);
       };
@@ -243,7 +243,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
       await history('b');
       await check({ title: 'River' });
       assert.deepEqual(errors, []);
-      console.log(engine.name(), browser.version(), 'passed concurrent title, author, body and independent history');
+      console.log(engine.name(), browser.version(), 'passed atomic title and body edits with concurrent author, typing and independent history');
       continue;
     }
     if (peers) {

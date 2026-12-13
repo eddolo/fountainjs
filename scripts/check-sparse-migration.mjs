@@ -213,6 +213,51 @@ function verifyRootEdits() {
     assert.deepEqual(connected(transfer(retained, merged).editor), merged);
   }
 }
+function verifyCompoundRootEdits() {
+  for (const insertBlock of [false, true]) {
+    const a = open(sparse, { content: { type: 'doc', content: [para('intro', 'Opening')] } });
+    const b = open(sparse, { bytes: save(a) });
+    const updates = [];
+    a.document.on('update', bytes => updates.push(bytes));
+    const edit = a.editor.createTransaction();
+    if (insertBlock) {
+      edit.replace(1, 1, [a.editor.state.schema.nodeFromJSON(para('chapter', 'Chapter'))]);
+      edit.setNodeAttrs([], { title: 'Title' });
+    } else {
+      edit.setNodeAttrs([], { title: 'Title' });
+      edit.insertText([0, 0], 0, 'New ');
+    }
+    edit.setNodeAttrs([], { edition: 2 });
+    a.editor.dispatch(edit);
+    connected(a.editor);
+    assert.equal(updates.length, 1);
+    b.editor.dispatch(b.editor.createTransaction().setNodeAttrs([], { author: 'Ada' }));
+    type(b, 0, 'P');
+    const peerDraft = connected(b.editor);
+    sync(a, b);
+    sync(b, a);
+    const merged = connected(a.editor);
+    assert.deepEqual(merged, connected(b.editor));
+    assert.deepEqual(merged.attrs, { title: 'Title', edition: 2, author: 'Ada' });
+    assert.equal(merged.content[0].content[0].text, insertBlock ? 'OPpening' : 'New OPpening');
+    if (insertBlock) assert.equal(merged.content[1].content[0].text, 'Chapter');
+    assert.ok(core.undoCollaboration(a.editor));
+    sync(a, b);
+    assert.deepEqual(connected(b.editor), peerDraft);
+    assert.equal(core.canUndoCollaboration(a.editor), false);
+    assert.ok(core.redoCollaboration(a.editor));
+    sync(a, b);
+    assert.deepEqual(connected(b.editor), merged);
+    assert.deepEqual(connected(open(sparse, { bytes: save(b) }).editor), merged);
+  }
+  const invalid = open(sparse, { content: source });
+  const original = save(invalid);
+  invalid.editor.dispatch(invalid.editor.createTransaction().insertText([0, 0], 0, 'Local ')
+    .setNodeAttrs([], { edition: Infinity }));
+  assert.equal(core.getCollaborationState(invalid.editor).status, 'error');
+  assert.deepEqual(save(invalid), original);
+  assert.equal(invalid.editor.state.doc.child(0).textContent, 'Local Opening');
+}
 function verifyCodeSource() {
   for (const reverse of [false, true]) {
     const a = open(sparse, { content: { type: 'doc', content: [para('title', 'Proof')] } });
@@ -606,6 +651,7 @@ if (process.argv[3] === '--sqlite-reader' && process.argv[4]) {
   verifyIsolation();
   verifyBreaks();
   verifyRootEdits();
+  verifyCompoundRootEdits();
   verifyCodeSource();
   verifyEquations(sparse);
   verifyEquations(retained);

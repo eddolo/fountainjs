@@ -90,7 +90,7 @@ export function sparseExperiment(core, Y) {
       }
       return attrs;
     }
-    function updateRoot(before, after) {
+    function rootChanges(before, after) {
       validateRootValue(after.attrs);
       const changes = [];
       for (const name of new Set([...Object.keys(before.attrs), ...Object.keys(after.attrs)])) {
@@ -98,9 +98,7 @@ export function sparseExperiment(core, Y) {
         const next = Object.hasOwn(after.attrs, name) ? JSON.stringify(after.attrs[name]) : null;
         if (previous !== next) changes.push([JSON.stringify(name), next]);
       }
-      if (changes.length) doc.transact(() => {
-        for (const [key, value] of changes) rootFields.set(key, value);
-      }, origin);
+      return changes;
     }
     // Independently created axes have no pre-existing cell at their crossing.
     // Use a named Y.Text so simultaneous first edits merge instead of racing
@@ -1300,7 +1298,7 @@ export function sparseExperiment(core, Y) {
                 // A paste also splits an existing text stream. Undo the cut
                 // and its ordering record while keeping pasted streams for redo.
                 (!undoingInsertion ||
-                  item.parent === shown || item.parent === removed ||
+                  item.parent === shown || item.parent === removed || item.parent === rootFields ||
                   // A fill paste writes into the original stream too. Only
                   // newly allocated siblings should keep their data on undo.
                   (fillTarget && (item.parent === fillTarget.text ||
@@ -1363,16 +1361,31 @@ export function sparseExperiment(core, Y) {
         if (!writable()) return;
         try {
           cursorIndex = undefined;
-          this[write](update);
+          const { before, document, transaction } = update;
+          const rootStep = step => step instanceof core.SetNodeAttrsStep && !step.path.length;
+          if (!transaction.steps.some(rootStep)) {
+            if (before.attrs !== document.attrs && JSON.stringify(before.attrs) !== JSON.stringify(document.attrs))
+              throw Error('Expected explicit root metadata steps');
+            return this[write](update);
+          }
+          // Root attribute steps leave every body path intact. Preflight their
+          // values first because Yjs transactions do not roll back on throw.
+          const changes = rootChanges(before, document);
+          const steps = transaction.steps.filter(step => !rootStep(step));
+          doc.transact(() => {
+            if (steps.length) this[write]({ before, document, transaction: {
+              steps, selection: transaction.selection, getMeta: key => transaction.getMeta(key),
+            } });
+            for (const [key, value] of changes) rootFields.set(key, value);
+          }, origin);
         } catch (error) {
           stop(error);
+        } finally {
+          // Keep paste ownership available until the outer undo item is added.
+          fillTarget = undefined;
         }
       },
       [write]({ before, document, transaction }) {
-        if (transaction.steps.length === 1 && transaction.steps[0] instanceof core.SetNodeAttrsStep &&
-            !transaction.steps[0].path.length) return updateRoot(before, document);
-        if (before.attrs !== document.attrs && JSON.stringify(before.attrs) !== JSON.stringify(document.attrs))
-          throw Error('Compound root metadata edits are unsupported');
         let [step, tail] = transaction.steps;
         // StarterKit appends an editable paragraph after a final quote or list.
         // Keep its stream alive when the author undoes the wrapper or move.
@@ -1685,23 +1698,19 @@ export function sparseExperiment(core, Y) {
           const added = rest.map(() => '+' + crypto.randomUUID());
           const anchor = ids[index + 1] ?? null;
           fillTarget = { id, text: streamOf(stream) };
-          try {
-            doc.transact(() => {
-              erase?.apply();
-              writeBlock(id, first, before.child(step.path[0]));
-              insertContent(streamOf(stream), first, offset);
-              if (added.length) {
-                initial.push(added);
-                added.forEach((key, i) => {
-                  seed(key, rest[i]);
-                  shown.set(key, true);
-                });
-                moves.push(added.map((key) => [key, anchor]));
-              }
-            }, origin);
-          } finally {
-            fillTarget = undefined;
-          }
+          doc.transact(() => {
+            erase?.apply();
+            writeBlock(id, first, before.child(step.path[0]));
+            insertContent(streamOf(stream), first, offset);
+            if (added.length) {
+              initial.push(added);
+              added.forEach((key, i) => {
+                seed(key, rest[i]);
+                shown.set(key, true);
+              });
+              moves.push(added.map((key) => [key, anchor]));
+            }
+          }, origin);
           ids = order();
           return;
         }
