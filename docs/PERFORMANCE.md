@@ -112,6 +112,29 @@ Compare encodings within this run. The two runs used different room
 snapshots and machine load varied. They do not establish an end-to-end
 speedup from removing the duplicate reads.
 
+### Repeated strings during V1 replay
+
+Run `node scripts/compare-yjs-opening.mjs --mount --string-cache` after building.
+Both paths consume identical V1 bytes in fresh Chromium pages. The experimental
+decoder keeps 256 slots per update and verifies every byte before reusing a
+decoded string. After timing, both paths must reproduce the input byte for byte
+and render all 5,000 paragraphs. Every run checks the first edit. The first pair
+also checks concurrent peer edits and author-local undo.
+
+On Chromium 151.0.7922.34 the experimental path finished layout sooner in
+all ten measured pairs after two warmups. Median times in milliseconds were
+
+| V1 decoder | Apply | Through editor readiness | Through forced layout |
+| --- | ---: | ---: | ---: |
+| Standard | 117.20 | 166.15 | 211.45 |
+| Experimental | 105.95 | 151.90 | 196.20 |
+
+Snapshot SHA-256 was `c8b4c88f6a3886b16a87c5dee1431716185b9aa16a62bf921a095d4b625b7882`.
+The 7.2% reduction through layout leaves over 100 ms in update application
+alone. This diagnostic depends on Yjs decoder internals and covers one plain
+document shape. The library continues to use the standard decoder. The matched
+comparison below stops earlier, at mount.
+
 ## Opening a shared document
 
 On December 13, 2026, the public retained adapter in `83847a0f` took

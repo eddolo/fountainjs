@@ -8,7 +8,9 @@ import * as Y from 'yjs';
 
 const verified = process.argv.includes('--verified');
 const mount = process.argv.includes('--mount');
-const dist = resolve(process.argv.slice(2).find(arg => arg !== '--verified' && arg !== '--mount') ?? 'dist');
+const cache = process.argv.includes('--string-cache');
+if (verified && cache) throw Error('Choose either checkpoint verification or V1 decoder comparison.');
+const dist = resolve(process.argv.slice(2).find(arg => !['--verified', '--mount', '--string-cache'].includes(arg)) ?? 'dist');
 const size = 5000;
 const load = file => import(pathToFileURL(resolve(dist, file)).href);
 const core = await load('index.js');
@@ -24,13 +26,14 @@ const author = core.createEditor({ schema: kit.schema, plugins: kit.plugins, con
 if (core.getCollaborationState(author).status !== 'connected') throw Error('Room seed failed');
 const formats = { v1: Y.encodeStateAsUpdate, v2: Y.encodeStateAsUpdateV2 };
 const snapshots = { v1: formats.v1(source), v2: formats.v2(source) };
+if (cache) snapshots.cached = snapshots.v1;
 const schemaVersion = 'opening-1';
 const checkpoint = verified && await (await load('yjs-room.js')).captureRetainedCheckpoint(source, author.state.schema, schemaVersion);
 if (verified) snapshots.bound = snapshots.supplied = checkpoint.update;
-const order = n => verified ? (n % 2 ? ['bound', 'supplied'] : ['supplied', 'bound']) : n % 2 ? ['v2', 'v1'] : ['v1', 'v2'];
+const order = n => cache ? (n % 2 ? ['cached', 'v1'] : ['v1', 'cached']) : verified ? (n % 2 ? ['bound', 'supplied'] : ['supplied', 'bound']) : n % 2 ? ['v2', 'v1'] : ['v1', 'v2'];
 const pairs = 12;
 const encoding = { v1: [], v2: [] };
-if (!verified) for (let i = 0; i < pairs; i++) for (const format of order(i)) {
+if (!verified && !cache) for (let i = 0; i < pairs; i++) for (const format of order(i)) {
   const start = performance.now();
   const bytes = formats[format](source);
   encoding[format].push(performance.now() - start);
@@ -66,8 +69,32 @@ try {
     });
     await page.goto('https://room.invalid/');
     await page.addScriptTag({ content: code });
-    runs[format].push(await page.evaluate(async ({ format, size, mount, checkPeer, manifest, schemaVersion }) => {
+    runs[format].push(await page.evaluate(async ({ format, size, mount, compareBytes, checkPeer, manifest, schemaVersion }) => {
       const { Y, core, extension } = window.probe;
+      // Diagnostic only. Each decoder owns its slots and the snapshot is immutable.
+      // A slot collision must compare all bytes before skipping a V1 string.
+      class CachedDecoder extends Y.UpdateDecoderV1 {
+        slots = new Array(256);
+        readString() {
+          const decoder = this.restDecoder, bytes = decoder.arr, start = decoder.pos, length = bytes[start];
+          // Delegate multi-byte lengths, empty strings and malformed input to Yjs.
+          if (!(length > 0 && length < 128 && start + length < bytes.length)) return super.readString();
+          const offset = start + 1;
+          const slot = (length * 31 ^ bytes[offset] ^ bytes[start + length] * 7 ^ bytes[offset + (length >> 1)]) & 255;
+          const previous = this.slots[slot];
+          if (previous?.length === length) {
+            let i = 0;
+            while (i < length && bytes[offset + i] === bytes[previous.offset + i]) i++;
+            if (i === length) {
+              decoder.pos = offset + length;
+              return previous.value;
+            }
+          }
+          const value = super.readString();
+          this.slots[slot] = { length, offset, value };
+          return value;
+        }
+      }
       const open = (document, id, custom) => {
         const kit = core.composeExtensions([...core.StarterKit.extensions.filter(e => e.name !== 'history'),
           custom ?? extension.createYjsCollaborationExtension({ document, user: { id, name: id, color: '#355577' } })]);
@@ -115,7 +142,8 @@ try {
         if (connected !== 1) throw Error('Expected one provider connection');
       } else {
         doc = new Y.Doc();
-        (format === 'v1' ? Y.applyUpdate : Y.applyUpdateV2)(doc, input);
+        if (format === 'cached') Y.applyUpdateV2(doc, input, null, CachedDecoder);
+        else (format === 'v1' ? Y.applyUpdate : Y.applyUpdateV2)(doc, input);
         applied = performance.now();
         editor = open(doc, 'reader');
       }
@@ -138,6 +166,10 @@ try {
       }
       if (editor.state.doc.childCount !== size || !editor.state.doc.content.every((n, i) => n.textContent === 'Paragraph ' + i)) {
         throw Error('Incomplete document');
+      }
+      if (compareBytes) {
+        const output = Y.encodeStateAsUpdate(doc);
+        if (output.length !== input.length || !input.every((byte, i) => output[i] === byte)) throw Error('Room bytes changed');
       }
       const last = size - 1, tail = 'Paragraph ' + last;
       editor.dispatch(editor.createTransaction().insertText([last, 0], tail.length, '!'));
@@ -166,7 +198,7 @@ try {
       editor.destroy();
       doc.destroy();
       return timings;
-    }, { format, size, mount, checkPeer: i === 0, manifest: checkpoint?.manifest, schemaVersion }));
+    }, { format, size, mount, compareBytes: cache, checkPeer: i === 0, manifest: checkpoint?.manifest, schemaVersion }));
     await page.close();
   }
   const median = samples => {
@@ -175,8 +207,8 @@ try {
   };
   const summary = {};
   for (const format of order(0)) {
-    summary[format] = { bytes: snapshots[format].length, sha256: hash(snapshots[format]), encodeNodeMs: verified ? undefined : median(encoding[format]) };
+    summary[format] = { bytes: snapshots[format].length, sha256: hash(snapshots[format]), encodeNodeMs: verified || cache ? undefined : median(encoding[format]) };
     for (const key of Object.keys(runs[format][0])) summary[format][key + 'Ms'] = median(runs[format].map(run => run[key]));
   }
-  console.log(JSON.stringify({ size, chromium: browser.version(), node: process.version, bundle: hash(code), summary, encoding: verified ? undefined : encoding, runs }, null, 2));
+  console.log(JSON.stringify({ size, chromium: browser.version(), node: process.version, bundle: hash(code), summary, encoding: verified || cache ? undefined : encoding, runs }, null, 2));
 } finally { await browser.close(); }
