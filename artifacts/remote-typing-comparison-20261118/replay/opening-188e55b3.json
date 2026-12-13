@@ -1,0 +1,163 @@
+{
+  "variant": "188e55b35ba6f9b20240cc4b33b905673193bf34",
+  "codec": "v1",
+  "browser": "151.0.7922.34",
+  "bundles": [
+    {
+      "file": "assets/index-eW-pcwPL.js",
+      "sha256": "acdd6097bc713ae182faf183b639b324d69b7cf89601e545fa22107e476b2d0f"
+    }
+  ],
+  "word": "abcdefghijklmnopqrstuvwx",
+  "warmupPerTrial": 3,
+  "results": [
+    {
+      "size": 5000,
+      "engine": "fountain",
+      "inputs": [
+        {
+          "index": 0,
+          "seedHash": "72d29b62ccc7f613a31f770a4d9f9744cc985f97d5f6da7a37b7750333d94c66",
+          "wireHash": "9684a7ca5feb12adf00fbd46b0093462ddb2b9643fbe0f02dc6383a8baee2bbc",
+          "jsonHash": "51f641ea27f5561c6eb0034013ffd52fcbac0fe0610c6a80118c0b0a9cf61e7e",
+          "seedBytes": 3673348
+        },
+        {
+          "index": 4999,
+          "seedHash": "31cfe8d81349311518c9a43d5d9451cd209a2937e5bf248fb6f7a324b1c7aa97",
+          "wireHash": "1d8dbd760ddaaa5666632c59aac9aabf98173e782883d96e618dedcd3f9d1e80",
+          "jsonHash": "556acf2c20a5f559880a24737f9084593a3c0d54ba3c78f5c498029f7194823b",
+          "seedBytes": 3683348
+        }
+      ],
+      "runs": [
+        {
+          "first": "fountain",
+          "seedMs": 150.75,
+          "editorMs": 110.1,
+          "modelMs": 69.75,
+          "viewMs": 38.15,
+          "totalMs": 261.35,
+          "remoteEditMs": 2.4,
+          "openingSamples": [
+            [
+              165,
+              105.80000001192093
+            ],
+            [
+              149.30000001192093,
+              112.69999998807907
+            ],
+            [
+              144.09999999403954,
+              111.7000000178814
+            ],
+            [
+              152.2000000178814,
+              108.5
+            ]
+          ]
+        },
+        {
+          "first": "tiptap",
+          "seedMs": 174.45,
+          "editorMs": 139.9,
+          "modelMs": 95.2,
+          "viewMs": 44.65,
+          "totalMs": 314.35,
+          "remoteEditMs": 2.6,
+          "openingSamples": [
+            [
+              139.90000000596046,
+              101.59999999403954
+            ],
+            [
+              166.19999998807907,
+              137.10000002384186
+            ],
+            [
+              182.7000000178814,
+              142.69999998807907
+            ],
+            [
+              199.5,
+              182.2000000178814
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "size": 5000,
+      "engine": "tiptap",
+      "inputs": [
+        {
+          "index": 0,
+          "seedHash": "e66a9608a8c5063c80aceaff46ada85b873b37b3d6c9b6fb736e977c51ca0b79",
+          "wireHash": "64b2003fd6d7fff11f150856ae9f689f750c62d99221a7c9839489947c171b21",
+          "jsonHash": "69eab8cca63fb4fda16f038f30c90b5589b334347bf4210912f9005ab6c32be2",
+          "seedBytes": 275589
+        },
+        {
+          "index": 4999,
+          "seedHash": "b2a8207b1e13f19092dcbe2b568b3bc38db9f8a944880e369a3eb882deb5bd56",
+          "wireHash": "4b687517aa04eb740fb2468d96d76dd579ef03eecb5facca351ac35d4b858558",
+          "jsonHash": "f0364d8409d1c20612be2a9f486da0b0f104ed12ecd032ba2eaa88e04fe5420d",
+          "seedBytes": 275589
+        }
+      ],
+      "runs": [
+        {
+          "first": "fountain",
+          "seedMs": 18.25,
+          "editorMs": 46.25,
+          "totalMs": 65.15,
+          "remoteEditMs": 1.2,
+          "openingSamples": [
+            [
+              18.400000005960464,
+              50.5
+            ],
+            [
+              25.099999994039536,
+              48.69999998807907
+            ],
+            [
+              17.599999994039536,
+              43.80000001192093
+            ],
+            [
+              18.100000023841858,
+              37.599999994039536
+            ]
+          ]
+        },
+        {
+          "first": "tiptap",
+          "seedMs": 21.9,
+          "editorMs": 49.2,
+          "totalMs": 71.95,
+          "remoteEditMs": 1.2,
+          "openingSamples": [
+            [
+              27.899999976158142,
+              51.70000001788139
+            ],
+            [
+              21.80000001192093,
+              35.29999998211861
+            ],
+            [
+              17.600000023841858,
+              46.69999998807907
+            ],
+            [
+              22,
+              63.5
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

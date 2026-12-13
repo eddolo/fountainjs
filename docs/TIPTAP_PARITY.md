@@ -295,6 +295,12 @@ Single remote character updates took 2.4-2.5 ms versus 1.2-1.3 ms.
 These synchronous medians exclude network and paint. The startup gap remains open.
 [Paired results, archived inputs and reproduction](../artifacts/remote-typing-comparison-20261118/replay/README.md#matched-mounted-opening-on-f55b9d9e).
 
+On `188e55b3`, fresh 5,000-paragraph rooms opened in 261-314 ms in
+FountainJS and 65-72 ms in Tiptap 2.27.3 across both Chromium run orders.
+Applying Fountain's initial Yjs update alone took 151-174 ms. The two
+formats held 90,010 and 15,000 records respectively. Large-room opening
+remains a performance gap. [Reproducible inputs and results](../artifacts/remote-typing-comparison-20261118/replay/README.md#matched-mounted-opening-on-188e55b3).
+
 New 5,000-paragraph rooms now need 90,010 Yjs records, down from
 100,009 after sharing the initial placement token. In a fresh Chromium
 comparison, median opening took 237.4 ms for FountainJS and 58.1 ms for

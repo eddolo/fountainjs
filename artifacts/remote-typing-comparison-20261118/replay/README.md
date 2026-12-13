@@ -187,6 +187,55 @@ node artifacts/remote-typing-comparison-20261118/replay/virtual-opening/run.mjs 
 
 Use `firefox` or `webkit` for the corresponding native smoke test.
 
+### Matched mounted opening on `188e55b3`
+
+Chromium 151.0.7922.34, FountainJS `188e55b35ba6f9b20240cc4b33b905673193bf34`,
+Tiptap 2.27.3 and Yjs 13.6.32. The first run created fresh native rooms.
+The reversed run replayed the identical V1 updates for each editor. Writers
+typed 24 characters at paragraph 0 and paragraph 4,999 in separate rooms.
+Each receiver matched its writer's final JSON and Yjs state vector. Mounted
+receivers also checked the edited paragraph in the DOM after each character.
+
+| First engine | Receiver | Apply seed | Apply through mount | Remote character |
+| --- | --- | ---: | ---: | ---: |
+| Fountain | Fountain | 150.75 ms | 261.35 ms | 2.40 ms |
+| Fountain | Tiptap | 18.25 ms | 65.15 ms | 1.20 ms |
+| Tiptap | Fountain | 174.45 ms | 314.35 ms | 2.60 ms |
+| Tiptap | Tiptap | 21.90 ms | 71.95 ms | 1.20 ms |
+
+Opening uses four fresh mounted receivers per row. Remote edit medians
+pool the last 21 updates per receiver. These measurements exclude network
+and paint. Different seeds and machine load prevent attributing changes
+from earlier runs to any individual optimization.
+
+Both Fountain seeds contain 90,010 Yjs records. Of these, 45,000 belong
+to the node registry, 25,000 to text streams, 10,000 to placements and
+5,000 each to text ownership and style definitions. Each Tiptap seed has
+15,000 records. Counts describe this plain-text workload. They do not
+establish that any particular record can safely be removed.
+
+[Paired summary](opening-188e55b3.json) and [synthetic inputs and raw reports](opening-188e55b3.zip).
+Verify the archived reports from this directory with the following commands.
+
+```sh
+python -m zipfile -e opening-188e55b3.zip saved-188
+node paired-opening.mjs saved-188/fountain/report.json saved-188/tiptap/report.json opening-188e55b3.json
+```
+
+For a fresh replay, use the isolated environment described below, supply
+the absolute build directory in `FOUNTAIN_REPLAY_DIST` and the revision in
+`FOUNTAIN_REPLAY_PACKAGE`, and extract the archive in the replay workspace.
+
+```powershell
+$env:FOUNTAIN_REPLAY_INPUT = 'saved-188/captures'
+$env:FOUNTAIN_REPLAY_SEED_CODEC = 'v1'
+$env:FOUNTAIN_REPLAY_FIRST_ENGINE = 'fountain'
+node run.mjs forward 5000
+$env:FOUNTAIN_REPLAY_FIRST_ENGINE = 'tiptap'
+node run.mjs reverse 5000
+node paired-opening.mjs forward/report.json reverse/report.json opening-188e55b3.json
+```
+
 ### Matched mounted opening on `f55b9d9e`
 
 Chromium 151.0.7922.34 replayed the exact `b4e10577` inputs with the
