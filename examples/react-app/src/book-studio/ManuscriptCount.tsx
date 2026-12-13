@@ -69,7 +69,7 @@ export function ManuscriptCount({ book, active, editor }: { book: Book; active: 
     return () => window.clearTimeout(timer);
   }, [active.id, book.sections, book.language]);
   return <span className="manuscript-count" title="Body text across all chapters and front matter, excluding separate titles">
-    {selected !== undefined && <>{format.format(selected)} selected · </>}
+    {selected !== undefined && <>{format.format(selected)} selected{result && ' · '}</>}
     {result && <>{format.format(result.section)} {result.section === 1 ? 'word' : 'words'} here · {format.format(result.total)} in book</>}
   </span>;
 }

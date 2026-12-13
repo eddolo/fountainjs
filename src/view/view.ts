@@ -238,7 +238,7 @@ export class EditorView {
 
   /** Reveal the current selection without changing document state. */
   scrollSelectionIntoView(): void {
-    if (!this.destroyed) this.revealCaret();
+    if (!this.destroyed) this.revealCaret(true);
   }
 
   /** Project view-owned labels or controls after reconciliation, outside input observation. */
@@ -400,7 +400,7 @@ export class EditorView {
     });
   };
 
-  private revealCaret(): void {
+  private revealCaret(includeRange = false): void {
     const selection = this.editor.state.selection;
     if (selection instanceof NodeSelection) {
       this.dom.querySelector<HTMLElement>(`[data-fountain-path="${selection.nodePath.join('.')}"]`)
@@ -408,7 +408,10 @@ export class EditorView {
       return;
     }
     const native = this.dom.ownerDocument.getSelection(), ownerWindow = this.dom.ownerDocument.defaultView;
-    if (!native?.isCollapsed || !native.rangeCount || !native.focusNode || !this.dom.contains(native.focusNode) || !ownerWindow) return;
+    if (!native?.rangeCount || !native.focusNode || !this.dom.contains(native.focusNode) || !ownerWindow) return;
+    // Explicit navigation may select a passage. Automatic typing scroll must
+    // never move the viewport during a drag or a selection outside the editor.
+    if (!native.isCollapsed && (!includeRange || !this.dom.contains(native.anchorNode))) return;
     const element = native.focusNode.nodeType === 1 ? native.focusNode as HTMLElement : native.focusNode.parentElement;
     if (!element) return;
     const range = native.getRangeAt(0);

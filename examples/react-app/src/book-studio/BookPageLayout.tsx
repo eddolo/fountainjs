@@ -209,6 +209,27 @@ function pageGeometryWithRunningText(rendered: HTMLElement, setup: ReturnType<ty
   });
 }
 
+// A split paragraph is cloned in full on every sheet. Use only the two
+// visible endpoints, since Range.toString() across clones includes hidden
+// text, running headers and page numbers.
+function visibleClipOffset(block: HTMLElement, node: Node, offset: number, start: boolean) {
+  const clip = block.parentElement;
+  if (!clip?.classList.contains('fountain-page-preview__clip') || node.nodeType !== Node.TEXT_NODE) return;
+  const index = start ? offset : offset - 1;
+  if (index < 0 || index >= (node as Text).length) return;
+  const probe = block.ownerDocument.createRange();
+  probe.setStart(node, index);
+  probe.setEnd(node, index + 1);
+  const rect = probe.getClientRects()[0];
+  if (!rect || !rect.height) return;
+  const bounds = clip.getBoundingClientRect();
+  const center = (rect.top + rect.bottom) / 2;
+  if (center < bounds.top || center >= bounds.bottom) return;
+  probe.selectNodeContents(block);
+  probe.setEnd(node, offset);
+  return probe.toString().length;
+}
+
 // The print renderer inserts empty chapter anchors before the first text run.
 // Map by UTF-16 offsets in the original paragraph, never by searching for the
 // selected phrase (which may occur several times in one sentence).
@@ -216,6 +237,15 @@ function manuscriptSelection(book: Book, block: HTMLElement, range: Range): Sele
   const body = book.sections.find(section => section.id === block.dataset.editSection)?.body;
   if (!body) return;
   const path = block.dataset.editBlock!.split('.').map(Number).slice(0, -1);
+  if (!block.contains(range.endContainer) && block.parentElement?.classList.contains('fountain-page-preview__clip')) {
+    const last = range.endContainer.parentElement?.closest<HTMLElement>('[data-fountain-page] [data-edit-block]');
+    if (!last || last.dataset.editSection !== block.dataset.editSection || last.dataset.editBlock !== block.dataset.editBlock
+      || last.dataset.fountainPageItem !== block.dataset.fountainPageItem || last.textContent !== block.textContent) return;
+    const from = visibleClipOffset(block, range.startContainer, range.startOffset, true);
+    const to = visibleClipOffset(last, range.endContainer, range.endOffset, false);
+    if (from === undefined || to === undefined || from >= to) return;
+    return textOffsets(body, path, block, from, to);
+  }
   if (!block.contains(range.endContainer)) {
     // Only join consecutive, complete prose blocks on the same sheet. Page
     // clips can contain hidden copies of lines from neighbouring sheets.
@@ -243,17 +273,18 @@ function manuscriptSelection(book: Book, block: HTMLElement, range: Range): Sele
     if (!firstPart || !lastPart) return;
     return Selection.range(firstPart.path, firstPart.from, lastPart.endPath, lastPart.to);
   }
-  let node: NodeJSON | undefined = body;
-  for (const index of path) node = node?.content?.[index];
-  const children = node?.content;
-  if (!children) return;
   const prefix = range.cloneRange();
   prefix.selectNodeContents(block);
   prefix.setEnd(range.startContainer, range.startOffset);
   const from = prefix.toString().length;
-  const text = range.toString();
-  const to = from + text.length;
-  if (!text || block.textContent !== children.map(child => child.text ?? '').join('')) return;
+  return textOffsets(body, path, block, from, from + range.toString().length);
+}
+
+function textOffsets(body: NodeJSON, path: number[], block: HTMLElement, from: number, to: number) {
+  let node: NodeJSON | undefined = body;
+  for (const index of path) node = node?.content?.[index];
+  const children = node?.content;
+  if (!children || from >= to || block.textContent !== children.map(child => child.text ?? '').join('')) return;
   let offset = 0;
   let start: { path: number[]; offset: number } | undefined;
   for (const [index, child] of children.entries()) {
@@ -364,7 +395,7 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
       ? selection && start && manuscriptSelection(book, block, selection.getRangeAt(0))
       : Selection.cursor(block.dataset.editBlock!.split('.').map(Number), 0);
     if (!target) {
-      setEditNotice('Select text within one paragraph or consecutive body paragraphs on one page, without crossing a break or embedded object.');
+      setEditNotice('Select text within one paragraph, or consecutive body paragraphs on one page. Avoid breaks and embedded objects.');
       return;
     }
     setEditNotice('');

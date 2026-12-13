@@ -3831,6 +3831,58 @@ test('edits the chosen repeated paragraph from printed and live pages', async ({
   await expect(lines).toHaveText(['Early. The tide turns.', 'The tide turns.', 'The tide turns.']);
 });
 
+test('edits visible text across two sheets of the same paragraph without copying hidden lines', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await page.goto('book-studio.html');
+  const source = Array.from({ length: 450 }, (_, i) => 'Reading' + i).join(' ');
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await writer.click();
+  await page.keyboard.insertText(source);
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const clips = frame.locator('[data-fountain-page] .fountain-page-preview__clip > p[data-edit-block]');
+  await expect(clips.nth(1)).toBeAttached();
+  const edit = page.getByRole('button', { name: 'Edit selection', exact: true });
+  await expect(edit).toBeEnabled();
+  // The opening word of the second clone is hidden above its sheet.
+  await clips.evaluateAll(([a, b]) => a.ownerDocument.getSelection()!.setBaseAndExtent(
+    a.querySelector('span')!.firstChild!, 0, b.querySelector('span')!.firstChild!, 7));
+  await edit.click();
+  await expect(page.getByText(/Select text within one paragraph/)).toBeVisible();
+  const [from, to] = await clips.evaluateAll(([a, b]) => {
+    const visibleWords = (block: Element) => {
+      const text = block.querySelector('span')!.firstChild!;
+      const bounds = block.parentElement!.getBoundingClientRect();
+      const probe = block.ownerDocument.createRange();
+      const words = [...text.textContent!.matchAll(/Reading\d+/g)].filter(match => {
+        probe.setStart(text, match.index!);
+        probe.setEnd(text, match.index! + match[0].length);
+        const rect = probe.getBoundingClientRect();
+        const center = rect.top + rect.height / 2;
+        return center >= bounds.top && center < bounds.bottom;
+      });
+      return { text, words };
+    };
+    const left = visibleWords(a), right = visibleWords(b);
+    const start = left.words.at(-2)!.index!, end = right.words[1].index! + right.words[1][0].length;
+    a.ownerDocument.getSelection()!.setBaseAndExtent(right.text, end, left.text, start);
+    return [start, end];
+  });
+  expect(source.slice(from, to).split(' ')).toHaveLength(4);
+  await edit.click();
+  await expect(writer).toBeFocused();
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe(source.slice(from, to));
+  await expect.poll(() => page.evaluate(() => {
+    const rect = getSelection()!.getRangeAt(0).getBoundingClientRect();
+    return rect.top >= 0 && rect.bottom <= innerHeight + 1;
+  })).toBe(true);
+  await page.screenshot({ path: info.outputPath('across-sheets.png') });
+  await page.keyboard.insertText('Corrected');
+  await expect(writer.locator('p').first()).toHaveText(source.slice(0, from) + 'Corrected' + source.slice(to));
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(writer.locator('p').first()).toHaveText(source);
+});
+
 test('targets the visible bookmark in an EPUB paragraph split across sheets', async ({ page }) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'readings.epub', makeEPUB({
