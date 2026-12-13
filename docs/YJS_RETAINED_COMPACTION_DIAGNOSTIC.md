@@ -695,10 +695,37 @@ Each author's undo and redo preserved the other's work. Both editors
 agreed after each exchange and a fresh replica reopened the final document.
 A separate Node check exercised both delivery orders on four paragraphs.
 
-This experiment handles only one initial writer, plain text steps and
-single top-level moves in a fixed set of paragraphs. It rebuilds the
+The measured revision (`cc5d629e`) handled one initial writer, plain text
+steps and single top-level moves in a fixed set of paragraphs. It rebuilds the
 projection on remote updates and replays the whole move log. It cannot
 replace the retained adapter. Rich formatting, insertion and deletion of
 blocks, split and join semantics, relative anchors, long histories and
 protocol migration remain unresolved. Existing rooms and published
 entry points are unchanged. This comparison does not measure Tiptap.
+
+### Paragraph insertion and deletion in the private experiment
+
+The [experimental adapter](../scripts/sparse-paragraph-experiment.mjs) now
+stores newly inserted paragraphs and their positions in a single transaction.
+Undo hides an insertion while retaining the text that another author may
+have edited offline. Each deletion has its own record, so undoing one
+author's deletion leaves a concurrent deletion in effect. Positions resolve
+against hidden paragraphs too. An append records its position explicitly
+so it follows previous moves to the end during replay.
+
+When separate deletions remove every visible paragraph, each editor projects
+one empty paragraph locally. The first edit creates a new shared paragraph.
+A reader opening that empty state creates no shared blocks.
+
+After building, run `node scripts/check-sparse-paragraphs.mjs` for both
+delivery orders, including independent deletions of the last visible blocks,
+concurrent insertions at one position, typing into a deleted paragraph,
+reordering and author undo. The checks reopen a fresh replica at every sync.
+The Chromium `--sparse` diagnostic also edits a newly inserted paragraph
+from a disconnected peer, deletes it, undoes the deletion and insertion,
+then redoes the insertion and compares the reopened document.
+
+These are whole-paragraph transactions with a single initial writer.
+Enter inside a paragraph and Backspace across paragraphs need split and
+join semantics. Hidden streams and move records still consume space.
+The adapter remains outside all published entry points.

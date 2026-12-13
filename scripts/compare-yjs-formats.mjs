@@ -1,6 +1,7 @@
 // After pnpm build, run node scripts/compare-yjs-formats.mjs [dist].
 // Append --sparse for the private plain-paragraph prototype instead of XML.
 // Synthetic rooms only. The XML control can lose concurrent edits.
+import { sparseExperiment } from './sparse-paragraph-experiment.mjs';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { chromium } from '@playwright/test';
@@ -192,6 +193,32 @@ try {
             verify(0, '');
             if (!core.redoCollaboration(editor)) throw Error('Text redo failed');
             verify(0, '!');
+            if (name === 'sparse') {
+              const paragraph = editor.state.schema.nodeFromJSON({
+                type: 'paragraph',
+                content: [{ type: 'text', text: 'Inserted' }],
+              });
+              editor.dispatch(editor.createTransaction().replace(1, 1, [paragraph]));
+              const compare = (expected) => {
+                exchange(doc, remote);
+                exchange(remote, doc);
+                if (
+                  host.querySelectorAll('p')[1]?.textContent !== expected ||
+                  JSON.stringify(editor.getJSON()) !== JSON.stringify(peer.getJSON())
+                )
+                  throw Error('Diverged after insertion, deletion or restoration');
+              };
+              compare('Inserted');
+              peer.dispatch(peer.createTransaction().insertText([1, 0], 8, '!'));
+              editor.dispatch(editor.createTransaction().replace(1, 2, []));
+              compare('Paragraph 0');
+              if (!core.undoCollaboration(editor)) throw Error('Delete undo failed');
+              compare('Inserted!');
+              if (!core.undoCollaboration(editor)) throw Error('Insert undo failed');
+              compare('Paragraph 0');
+              if (!core.redoCollaboration(editor)) throw Error('Insert redo failed');
+              compare('Inserted!');
+            }
             const restored = new Y.Doc();
             Y.applyUpdate(restored, Y.encodeStateAsUpdate(doc));
             const reopened = open(window.probe[name], restored, 'reopened');
@@ -226,111 +253,4 @@ try {
   console.log(JSON.stringify({ size, chromium: browser.version(), bundle: hash(code), results }, null, 2));
 } finally {
   await browser.close();
-}
-
-// Private synthetic experiment. Only a single seed, plain paragraphs,
-// text steps and single top-level moves. Never attach to an application room.
-function sparseExperiment(core, Y) {
-  function adapter(doc) {
-    if (
-      [...doc.share.keys()].some(
-        (key) => !['experiment:order', 'experiment:text', 'experiment:moves'].includes(key)
-      )
-    )
-      throw Error('Expected an isolated experimental room');
-    const initial = doc.getArray('experiment:order');
-    const texts = doc.getMap('experiment:text');
-    const moves = doc.getArray('experiment:moves');
-    const origin = {};
-    let ids, history, ctx;
-
-    function order() {
-      const result = initial.toArray();
-      if (new Set(result).size !== result.length || result.length !== texts.size) throw Error('Invalid seed');
-      for (const [id, anchor] of moves.toArray()) {
-        const from = result.indexOf(id);
-        if (from < 0) throw Error('Missing paragraph');
-        result.splice(from, 1);
-        const to = anchor === null ? result.length : result.indexOf(anchor);
-        if (to < 0) throw Error('Missing destination');
-        result.splice(to, 0, id);
-      }
-      return result;
-    }
-
-    function read(transaction) {
-      if (transaction?.origin === origin) return;
-      ids = order();
-      const content = ids.map((id) => {
-        const value = texts.get(id);
-        if (!(value instanceof Y.Text)) throw Error('Invalid text');
-        return { type: 'paragraph', content: [{ type: 'text', text: value.toString() }] };
-      });
-      const next = ctx.editor.state.schema.nodeFromJSON({ type: 'doc', content });
-      if (!next.eq(ctx.editor.state.doc) && !ctx.applyRemoteDocument(next)) throw Error('Projection rejected');
-    }
-
-    return {
-      connect(context) {
-        ctx = context;
-        if (!initial.length) {
-          const blocks = ctx.editor.state.doc.content;
-          if (
-            doc.store.clients.size ||
-            !blocks.every(
-              (node) =>
-                node.type.name === 'paragraph' &&
-                node.childCount === 1 &&
-                node.child(0).isText &&
-                !node.child(0).marks.length &&
-                node.attrs.align === 'left'
-            )
-          )
-            throw Error('Expected a fresh synthetic document');
-          ids = blocks.map((_, i) => i.toString(36));
-          doc.transact(() => {
-            initial.push(ids);
-            blocks.forEach((node, i) => texts.set(ids[i], new Y.Text(node.textContent)));
-          });
-        } else read();
-        history = new Y.UndoManager([texts, moves], { trackedOrigins: new Set([origin]), captureTimeout: 0 });
-        doc.on('afterTransaction', read);
-        ctx.setStatus('connected');
-      },
-      onLocalUpdate({ before, document, transaction }) {
-        const [step] = transaction.steps;
-        if (transaction.steps.length !== 1) throw Error('Expected one operation');
-        if (step instanceof core.ReplaceTextStep) {
-          const text = texts.get(ids[step.path[0]]);
-          doc.transact(() => {
-            if (step.to > step.from) text.delete(step.from, step.to - step.from);
-            if (step.text) text.insert(step.from, step.text);
-          }, origin);
-          return;
-        }
-        const to = transaction.selection.path[0];
-        const from = before.content.indexOf(document.child(to));
-        if (from < 0 || from === to) throw Error('Expected a move');
-        const expected = [...before.content];
-        expected.splice(to, 0, ...expected.splice(from, 1));
-        if (expected.length !== document.childCount || expected.some((node, i) => node !== document.child(i)))
-          throw Error('Unsupported structure');
-        const [moved] = ids.splice(from, 1);
-        ids.splice(to, 0, moved);
-        doc.transact(() => moves.push([[moved, ids[to + 1] ?? null]]), origin);
-      },
-      undo: () => !!history.undo(),
-      redo: () => !!history.redo(),
-      canUndo: () => history.canUndo(),
-      canRedo: () => history.canRedo(),
-      destroy() {
-        doc.off('afterTransaction', read);
-        history?.destroy();
-      },
-    };
-  }
-  return {
-    createYjsCollaborationExtension: ({ document }) =>
-      core.createCollaborationExtension({ adapter: () => adapter(document) }),
-  };
 }
