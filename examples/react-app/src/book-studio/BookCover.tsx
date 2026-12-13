@@ -72,6 +72,7 @@ export function BookCover({ image, title, artwork, change }: {
   const updateArtwork = useRef<HTMLInputElement>(null);
   const [error, setError] = useState('');
   const read = useRef(0);
+  const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const picker = useRef<HTMLButtonElement>(null);
   useEffect(() => () => { read.current++; }, []);
@@ -97,13 +98,36 @@ export function BookCover({ image, title, artwork, change }: {
       if (request === read.current) setError(e instanceof Error ? e.message : String(e));
     }
   }
-  return <div className="book-cover">
+  return <div className="book-cover" data-dragging={dragging || undefined}
+    onDragOver={event => {
+      if (!event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+      setDragging(true);
+    }}
+    onDragLeave={event => {
+      if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDragging(false);
+    }}
+    onDrop={event => {
+      setDragging(false);
+      if (event.defaultPrevented || !event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const files = event.dataTransfer.files;
+      if (files.length !== 1) {
+        read.current++;
+        setError('Drop one JPEG or PNG cover at a time.');
+        return;
+      }
+      void choose(files[0]);
+    }}>
     <div className="cover-heading">
       <span>Book cover</span>
       <button ref={picker} type="button" onClick={() => fileInput.current?.click()}>
         {image ? 'Replace cover' : 'Choose cover'}
       </button>
     </div>
+    <p className="cover-drop-hint">{image ? 'Drop a replacement here' : 'Drop a cover here'} · JPEG or PNG up to 4 MiB</p>
     {artwork && <label className="cover-sync">
       <input key={image} ref={updateArtwork} type="checkbox" />Also replace matching title-page artwork
     </label>}

@@ -6907,6 +6907,67 @@ test('keeps the previous cover when a JPEG ends inside the main scan after a com
   await expect(page.getByText(/cover file is incomplete/)).toHaveCount(0);
 });
 
+test('drops cover artwork and keeps the last valid image through EPUB export', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Book title', { exact: true }).fill('Tidal Atlas');
+  await page.getByLabel('Author', { exact: true }).fill('Field editor');
+  await page.locator('.sheet [contenteditable=true]').first().fill('Evening tide.');
+  const panel = page.locator('.book-cover');
+  const thumbnail = panel.getByRole('img', { name: 'Manuscript cover' });
+  const drop = async (mode: 'first' | 'batch' | 'invalid' | 'replace') => {
+    const target = mode === 'first' ? panel.locator('.cover-drop-hint') : thumbnail;
+    return target.evaluate((element, mode) => {
+      const transfer = new DataTransfer();
+      const canvas = document.createElement('canvas');
+      canvas.width = 420; canvas.height = 660;
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = mode === 'first' ? '#254739' : '#152e47';
+      ctx.fillRect(0, 0, 420, 660);
+      ctx.fillStyle = '#ffe5b0'; ctx.font = '56px Georgia'; ctx.fillText('Tidal Atlas', 45, 154);
+      const url = canvas.toDataURL();
+      const data = Uint8Array.from(atob(url.split(',')[1]), c => c.charCodeAt(0));
+      for (let i = 0; i < (mode === 'batch' ? 2 : 1); i++)
+        transfer.items.add(new File([mode === 'invalid' ? 'broken' : data], i + '.png', { type: 'image/png' }));
+      for (const name of ['dragover', 'drop']) {
+        if (element.dispatchEvent(new DragEvent(name, { bubbles: true, cancelable: true, dataTransfer: transfer })))
+          throw Error('Unhandled file ' + name);
+      }
+      return url;
+    }, mode);
+  };
+  const first = await drop('first');
+  await expect(thumbnail).toHaveAttribute('src', first);
+  await drop('batch');
+  await expect(panel.getByRole('alert')).toContainText('one JPEG or PNG');
+  await drop('invalid');
+  await expect(panel.getByRole('alert')).toContainText('Choose a JPEG or PNG');
+  await expect(thumbnail).toHaveAttribute('src', first);
+  const replacement = await drop('replace');
+  await expect(thumbnail).toHaveAttribute('src', replacement);
+  await expect(panel.getByRole('alert')).toHaveCount(0);
+  await expect(panel).not.toHaveAttribute('data-dragging', 'true');
+  await panel.screenshot({ path: info.outputPath('drop-cover.png') });
+  await expect(page.getByText('Saved locally', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(thumbnail).toHaveAttribute('src', replacement);
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  const path = info.outputPath('dropped.epub');
+  await (await download).saveAs(path);
+  expect(importEPUB(await readFile(path), new Schema(StarterKit.schema)).coverImage).toBe(replacement);
+  await thumbnail.evaluate(element => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['# Mainland\n\nAnother manuscript.'], 'Mainland.md', { type: 'text/markdown' }));
+    for (const name of ['dragover', 'drop'])
+      element.dispatchEvent(new DragEvent(name, { bubbles: true, cancelable: true, dataTransfer: transfer }));
+  });
+  await expect(page.locator('.sheet')).toContainText('Another manuscript.');
+  await page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Tidal Atlas', exact: true }).click();
+  await expect(thumbnail).toHaveAttribute('src', replacement);
+  await expect(panel.getByRole('alert')).toHaveCount(0);
+  await expect(panel).not.toHaveAttribute('data-dragging', 'true');
+});
+
 test('carry the cover from authoring through project and EPUB reopening', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const cover = await page.evaluate(() => {

@@ -429,7 +429,8 @@ export function Studio() {
     if (event.target instanceof Element && event.target.closest('.manuscript-drop')) return;
     if (!files.some(file => isPDFName(file.name) || isManuscript(file.name))) return;
     event.preventDefault();
-    event.stopPropagation();
+    // Let the cover panel clear its drag highlight for manuscript drops.
+    if (!(event.target instanceof Element && event.target.closest('.book-cover'))) event.stopPropagation();
     void openFiles(files);
   }} onDrop={event => {
     if (event.dataTransfer.types.includes('Files')) event.preventDefault();
@@ -1695,9 +1696,10 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             </div>}
             <BookCover title={book.title} image={book.coverImage} artwork={artwork} change={(coverImage, ratio) => {
               const latest = current.current;
+              if (latest.coverImage !== book.coverImage) throw Error('The cover changed. Choose the replacement again.');
               if (ratio && coverImage) {
                 const before = latest.sections.find(section => section.titlePage);
-                if (!before || !artwork || before.body !== titlePage?.body || latest.coverImage !== book.coverImage)
+                if (!before || !artwork || before.body !== titlePage?.body)
                   throw Error('The title page or cover changed. Choose the replacement again.');
                 const after = { ...before, body: replaceArtwork(before.body, artwork, coverImage, ratio) };
                 replaceSections([{ before, after, count: 1 }], undefined, coverImage);
