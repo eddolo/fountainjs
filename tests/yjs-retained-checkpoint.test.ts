@@ -466,6 +466,9 @@ it('replays colliding short strings, Unicode and multibyte lengths exactly as st
     'a'.repeat(127), 'a'.repeat(128), 'a'.repeat(256),
     'a'.repeat(14) + 'é', 'a'.repeat(12) + '🌊', 'a'.repeat(15) + '\0', 'a'.repeat(17),
     'a'.repeat(24), 'a'.repeat(25), 'a'.repeat(20) + '🌊',
+    'a'.repeat(63), 'a'.repeat(64), 'a'.repeat(65), 'a'.repeat(60) + '🌊',
+    'a'.repeat(62) + 'é', 'a'.repeat(63) + 'é', 'a'.repeat(63) + '\0',
+    ...Array.from({ length: 63 }, (_, i) => 'x'.repeat(i) + 'é' + 'y'.repeat(62 - i)),
     ...Array.from({ length: 23 }, (_, i) => 'x'.repeat(i) + 'é' + 'y'.repeat(22 - i)),
     ...Array.from({ length: 16 }, (_, i) => String.fromCharCode(...Array.from({ length: 8 }, (_, j) => i * 8 + j)))];
   const writer = new Y.Doc(), restored = new Y.Doc();

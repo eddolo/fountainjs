@@ -64,10 +64,11 @@ export class CheckpointDecoder extends UpdateDecoderV1 {
         return previous.value;
       }
     }
-    // Most unique retained IDs fit in a short flat string. Keep the cursor
-    // at the length prefix until every byte has been checked for ASCII.
+    // Retained IDs and their serialized partition, leaf and clock records
+    // usually fit in 64 bytes. Keep the cursor at the length prefix until
+    // every byte has been checked for ASCII.
     let value: string;
-    if (length <= 24) {
+    if (length <= 64) {
       let i = offset;
       value = '';
       // Decode full ASCII groups together. A mixed group falls through to

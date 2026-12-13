@@ -427,6 +427,29 @@ Tiptap comparison below remains a separate measurement.
 the repository, set `FOUNTAIN_DECODER_BASELINE` to its path and run
 `node scripts/compare-yjs-opening.mjs dist --string-cache --mount`.
 
+### Retained record strings up to 64 bytes
+
+On the 5,000-paragraph fixture, partition markers, leaf records and clock
+tuples often exceed the previous 24-byte ASCII cutoff. The isolated V1
+decoder now checks up to 64 bytes before delegating to Yjs. Non-ASCII input
+still goes through Yjs from the original length prefix.
+
+| Chromium 151.0.7922.34, median ms | 24 bytes | 64 bytes |
+| --- | ---: | ---: |
+| Apply snapshot, run 1 / run 2 | 96.60 / 94.00 | 79.00 / 88.65 |
+| Through DOM mount | 182.35 / 182.65 | 162.10 / 187.45 |
+| Through forced layout | 219.05 / 226.35 | 194.65 / 223.90 |
+
+[Both runs](yjs-record-ascii.json) used the preceding reproduction steps
+with baseline `c82082d5`. The snapshot hash starts with `e1841bfb`.
+Both apply medians improved. The second mount median regressed, so these
+runs do not establish a consistent end-to-end speedup. A separate in-page
+probe recorded the 250,023 V1 string offsets and replayed them in sequence
+with fresh decoder tables, checking all results against stock Yjs strings.
+After six warmups the new path took 11.5 ms versus 18.6 ms median and won
+29 of 30 alternating pairs. That isolates string decoding from integrating
+Yjs records, editor construction and rendering.
+
 ### Trusted V1 and stock loading on the same build
 
 For a 5,000-paragraph room on library build `ad4dfe1d`, the public
