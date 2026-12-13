@@ -1,4 +1,4 @@
-import { previewBlock } from './book-images';
+import { previewBlock, unreadableImages } from './book-images';
 import { localImagePath, webImage } from './markdown-images';
 import { chapterDestinations, missingChapterLinks, reservedChapterLinks, withBookmark } from './chapter-links';
 import { addReaderMargins } from './epub-margins';
@@ -511,6 +511,44 @@ function characterTargets(draft: Book, affected: Set<string>) {
     if (target) sections.set(section.id, [target]);
   }
   return sections;
+}
+
+// Check the manuscript snapshot even when the author skips the manual review.
+// Only walk editable paths again on failure, since Kindle can omit title-page art.
+export async function reviewExportArtwork(
+  result: { warnings: string[]; locations?: Map<string, Set<string>>; targets?: ReviewLocations },
+  manuscript: Book, draft: Book, includeCover: boolean, signal: AbortSignal,
+) {
+  const sources = new Set<string>();
+  const cover = includeCover && manuscript.coverImage;
+  if (cover) sources.add(cover);
+  const placements = new Map<string, Set<string>>();
+  function collect(node: NodeJSON, id: string) {
+    const src = node.attrs?.src;
+    if ((node.type === 'image_super' || node.type === 'inline_image') &&
+      typeof src === 'string' && /^data:image\//i.test(src)) {
+      sources.add(src);
+      recordOmission(placements, id, src);
+    }
+    node.content?.forEach(child => collect(child, id));
+  }
+  for (const section of manuscript.sections) collect(section.body, section.id);
+  if (!sources.size) return;
+  const failed = await unreadableImages(sources, signal);
+  if (!failed.size || signal.aborted) return;
+  if (cover && failed.has(cover)) {
+    result.warnings.push('This browser could not verify the embedded cover. Replace it under Book cover before publishing.');
+  }
+  const omitted = new Map<string, Set<string>>();
+  for (const [id, images] of placements) {
+    for (const image of images) if (failed.has(image)) recordOmission(omitted, id, image);
+  }
+  const targets = reviewSections(draft, omitted, 'image');
+  if (!targets.size) return;
+  const warning = 'Some embedded images could not be verified in this browser and may appear broken. Replace the files before publishing.';
+  result.warnings.push(warning);
+  (result.locations ??= new Map()).set(warning, new Set(targets.keys()));
+  (result.targets ??= new Map()).set(warning, targets);
 }
 
 export async function publication(book: Book, kind: 'epub' | 'docx', draft = book) {

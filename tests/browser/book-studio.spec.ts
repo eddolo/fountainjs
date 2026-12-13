@@ -920,6 +920,20 @@ test('updates matching title-page artwork only on request and preserves it throu
   await expect(preview.locator('img')).toHaveCount(1);
 });
 
+test('warns about a damaged shared cover only where each EPUB export includes it', async ({ page }) => {
+  const { mimetype, ...files } = unzipSync(illustratedReport());
+  files[imagePath] = Buffer.from('iVBORw0KGgo=', 'base64');
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'damaged.epub', zipSync({ mimetype: [mimetype!, { level: 0 }], ...files }));
+  const review = page.getByRole('group', { name: 'Review these export changes' });
+  for (const name of ['Export EPUB with original layout', 'Export Kindle EPUB with one cover']) {
+    await page.getByRole('button', { name, exact: true }).click();
+    await expect(review.getByText(/verify the embedded cover/)).toBeVisible();
+    await expect(review.getByRole('button', { name: 'Find image · Illustrated cover' })).toHaveCount(name.includes('Kindle') ? 0 : 1);
+    await review.getByRole('button', { name: 'Cancel export' }).click();
+  }
+});
+
 test('exports one Kindle cover without editing the illustrated title page', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const source = illustratedReport();
@@ -2780,6 +2794,43 @@ test('a direct upload starts without the previous illustration settings', async 
   await expect(editor.locator('img').last()).toHaveAttribute('alt', 'Second plate');
   await expect(editor.getByRole('textbox', { name: 'Image caption' }).first()).toHaveValue('First plate');
   await expect(editor.getByRole('textbox', { name: 'Image caption' }).last()).toHaveValue('');
+});
+
+test('reviews damaged artwork before direct downloads and clears the warning after repair', async ({ page }) => {
+  const src = 'data:image/png;base64,iVBORw0KGgo=';
+  const book = coastalNotesWithBrokenLinks();
+  book.sections = [book.sections[1]];
+  book.sections[0].body = { type: 'doc', content: [{ type: 'image_super', attrs: { src, alt: 'Damaged plate' } }] };
+  book.coverImage = src;
+  book.printScope = 'interior';
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'art.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  const downloads: string[] = [];
+  page.on('download', file => downloads.push(file.suggestedFilename()));
+  const review = page.getByRole('group', { name: 'Review these export changes' });
+  for (const name of ['Export Markdown', 'Export EPUB ↓', 'Export Word document']) {
+    await page.getByRole('button', { name, exact: true }).click();
+    await expect(review.getByText(/Some embedded images/)).toBeVisible();
+    await expect(review.getByText(/verify the embedded cover/)).toHaveCount(name === 'Export EPUB ↓' ? 1 : 0);
+    expect(downloads).toEqual([]);
+    if (name !== 'Export Word document') await review.getByRole('button', { name: 'Cancel export' }).click();
+  }
+  await review.getByRole('button', { name: 'Find image · Damaged plate' }).click();
+  await page.getByRole('button', { name: 'Edit selected image' }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Replace file', exact: true }).click();
+  const png = Buffer.from(unzipSync(makeEPUB())[imagePath]!);
+  await (await chooser).setFiles({ name: 'plate.png', mimeType: 'image/png', buffer: png });
+  await expect(page.getByRole('img', { name: 'Damaged plate' })).toHaveJSProperty('naturalWidth', 320);
+  await page.getByRole('button', { name: 'Save image', exact: true }).click();
+  await expect(review).toHaveCount(0);
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export Markdown', exact: true }).click();
+  const files = unzipSync(await readFile(await (await pending).path()));
+  expect(Buffer.from(files['figure-1.png'])).toEqual(png);
 });
 
 test('finds undecodable embedded artwork in an unopened chapter and rechecks after replacement', async ({ page }, info) => {

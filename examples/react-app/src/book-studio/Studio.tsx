@@ -34,7 +34,7 @@ import {
   type BookSection,
   type CustomBookPaper,
 } from './project';
-import { checkLinksAndImages, markMissingPreviewLinks, previewHTML, publication, type ReviewLocations, type ReviewTarget } from './publication';
+import { checkLinksAndImages, markMissingPreviewLinks, previewHTML, publication, reviewExportArtwork, type ReviewLocations, type ReviewTarget } from './publication';
 import { chapterFootnotes, importedFootnotes, publicationFootnoteLabels } from './publication-footnotes';
 import { ManuscriptCount } from './ManuscriptCount';
 import { SectionOrder, useSectionDrag } from './SectionOrder';
@@ -582,6 +582,8 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     if (library && document.activeElement === libraryTrigger.current) libraryClose.current?.focus();
   }, [library]);
   const [busy, setBusy] = useState(false);
+  const exportScan = useRef<AbortController | null>(null);
+  useEffect(() => () => exportScan.current?.abort(), []);
   const [manuscriptCheck, setManuscriptCheck] = useState<ReturnType<typeof checkLinksAndImages>>();
   useEffect(() => {
     if (!manuscriptCheck?.pendingImages.size) return;
@@ -684,6 +686,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
         if (!after || before?.body !== after.body) lastEdit.current = undefined;
       }
       if (prior.id !== next.id || prior.title !== next.title) updateTab(prior.id, next);
+      exportScan.current?.abort();
       current.current = next;
       setDraft({ book: next, deletedSection: deleted.current });
       setProblem(error => {
@@ -1217,6 +1220,8 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const exportBook = async (kind: 'epub' | 'docx' | 'md' | 'original-layout' | 'kindle', trigger: HTMLButtonElement) => {
     if (busy) return;
     const snapshot = current.current;
+    const scan = new AbortController();
+    exportScan.current = scan;
     setBusy(true);
     setProblem(undefined);
     setNotice('');
@@ -1235,7 +1240,11 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
         }))
         : kind === 'md' ? await import('./markdown-publication').then(module => module.exportMarkdownBook(snapshot))
         : await publication(manuscript, kind === 'kindle' ? 'epub' : kind, snapshot);
-      if (current.current !== snapshot)
+      if (!scan.signal.aborted) {
+        const includeCover = kind !== 'md' && !(kind === 'docx' && manuscript.printScope === 'interior');
+        await reviewExportArtwork(result, manuscript, snapshot, includeCover, scan.signal);
+      }
+      if (scan.signal.aborted || current.current !== snapshot)
         throw Error('The manuscript changed during export. Export the current draft again.');
       const name = filename(snapshot) + (kind === 'original-layout' ? ' - original layout.epub'
         : kind === 'md' && result.blob.type === 'application/zip' ? ' - Markdown.zip'
@@ -1268,6 +1277,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
         setNotice(errorText(e));
       }
     } finally {
+      exportScan.current = null;
       setBusy(false);
     }
   };
