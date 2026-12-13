@@ -69,13 +69,16 @@ export async function prepareRetainedAdmission(document:Y.Doc,checkpoint:Retaine
     const incoming = canUseDelta && !empty ? Y.encodeStateAsUpdate(staged,Y.encodeStateVector(document)) : update;
     const hasLocalRoots = mergedRoots.length !== manifest.roots.length;
     let stagedUpdate=update;
+    // A two-byte empty V1 delta has neither records nor deletion ranges.
+    // Only this case leaves the isolated local replay completely untouched.
+    const localOnly = canUseDelta && incoming.length === 2 && incoming[0] === 0 && incoming[1] === 0;
     if(reuse){
       // Keep local declarations even when they contributed no wire records.
       if (hasLocalRoots) wire.declare(staged,mergedRoots);
     }else{
       staged.destroy();staged=undefined;
       staged=wire.load(before,mergedRoots,guid);
-      Y.applyUpdate(staged,incoming);
+      if (!localOnly) Y.applyUpdate(staged,incoming);
       if(staged.store.pendingStructs||staged.store.pendingDs)throw new Error('Admission has unresolved shared dependencies.');
       stagedUpdate=Y.encodeStateAsUpdate(staged);
     }
@@ -86,7 +89,7 @@ export async function prepareRetainedAdmission(document:Y.Doc,checkpoint:Retaine
     // Even a stale client may merge to exactly the archive already verified.
     // Compare full updates because state vectors omit deletion ranges.
     if(!reuse&&!(sameRootTypes&&wire.sameBytes(stagedUpdate,update))){
-      value=await wire.replay(staged,schema,room,{update:stagedUpdate,identity:manifest.roomId,project});
+      value=await wire.replay(staged,schema,room,{update:stagedUpdate,identity:manifest.roomId,project,replayed:localOnly ? before : undefined});
     }else{
       // Identical wire bytes and root types preserve the verified base model.
       // Apply the overlay against the merged inventory, including local roots.

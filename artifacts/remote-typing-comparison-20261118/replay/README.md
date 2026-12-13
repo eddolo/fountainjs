@@ -1255,3 +1255,34 @@ python summarize.py my-control/report.json
 ```
 
 Choose a fresh output directory for each run. With the input variable unset, the runner creates new captures through an actual writer. To repeat the discarded experiment, apply the supplied diff to its parent in a separate checkout, build the package and set `FOUNTAIN_REPLAY_PACKAGE` to its installed alias. Repeating the same bytes controls document content and Yjs identities. Timing still varies with the machine and browser.
+
+### Reusing an isolated offline draft
+
+When a local draft is ahead of the server, admission loads the draft into
+an isolated Y.Doc. If the incoming V1 delta is empty and the isolated copy
+re-encodes to exactly the original bytes, that copy can serve as the replay.
+The room identity, portable schema, structured fields and final wire checks
+still run. A server edit, deletion range, pending dependency or nonidentical
+re-encoding retains the regular merge or replay path.
+
+[Node samples and build hashes](offline-local-replay.json) compare the
+baseline followed by the candidate on the same two 5,000-paragraph
+checkpoints. The median time to connected with a local edit went from
+1,671 to 1,485 ms. The control with edits on both sides also varied from
+2,082 to 1,437 ms, despite using the original merge path. The sequential
+Node timings alone cannot isolate the improvement. Both builds checked
+every paragraph and continued editing after reconnect.
+
+To repeat with two built package directories, run from the repository root.
+Use the same output directory for both runs so the second reads the first
+run's saved checkpoints.
+
+```powershell
+$runner = 'artifacts/remote-typing-comparison-20261118/replay/checkpoint-join.mjs'
+$env:FOUNTAIN_ADMISSION_OFFLINE = '1'
+$env:FOUNTAIN_SAVE_ADMISSION_FIXTURE = '1'
+node --expose-gc $runner $baseline before artifacts/reconnect-local/before.json
+Remove-Item Env:FOUNTAIN_SAVE_ADMISSION_FIXTURE
+node --expose-gc $runner $candidate after artifacts/reconnect-local/after.json
+Remove-Item Env:FOUNTAIN_ADMISSION_OFFLINE
+```

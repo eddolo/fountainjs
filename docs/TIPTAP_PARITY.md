@@ -269,6 +269,12 @@ writing a checkpoint. Three browser engines verified that both authors' edits
 survive reconnect, undo, redo, and saving. The local timings did not confirm
 a speedup. [Offline merge measurements](../artifacts/remote-typing-comparison-20261118/replay/README.md#serializing-the-model-only-when-writing-a-checkpoint).
 
+When only the offline client edited the room, an empty server delta and
+a byte-exact local replay now let admission reuse the isolated draft.
+The 5,000-paragraph check retained the draft and allowed further editing.
+Remote changes still take the full merge path. Cold opening remains open.
+[Offline reconnect evidence](../artifacts/remote-typing-comparison-20261118/replay/README.md#reusing-an-isolated-offline-draft).
+
 Direct byte comparison reduced the median verified SQLite checkpoint write
 from 1.79 seconds to 1.53 seconds in the 5,000-paragraph fixture. The two
 builds produced the same checkpoint hash at every revision and restored

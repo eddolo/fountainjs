@@ -1,0 +1,89 @@
+{
+  "baseCommit": "dffc93fb",
+  "candidateBlobs": {
+    "src/yjs/retained-admission.ts": "9d49ee3f846a1a1c99207fe91df1cb0029223edb",
+    "src/yjs/retained-checkpoint.ts": "3818c7708754b5b8f3f6d3d043c95fd17c46cd5b"
+  },
+  "nodeRunsInOrder": [
+    {
+      "label": "dffc93fb",
+      "bundleSha256": "c7f4c90f654f96feb69ecce6dcc6ab42f2789c8d25f3358ad3cb088c3a809a52",
+      "node": "v24.24.0",
+      "bytes": 3683348,
+      "sourceCheckpointSha256": "00264da59274a18b27e0c221de71e411bdf9c60bb4ae8cc670dcb1d3bf03cc75",
+      "advancedCheckpointSha256": "3f62c409d5873dc96bdf26a9274051f21dfac4cbcefef617307f65bb09615c3c",
+      "runs": [
+        {
+          "scenario": "offline draft",
+          "providerMs": 1664.1021999999998,
+          "readyMs": 1664.2746000000002
+        },
+        {
+          "scenario": "offline combined",
+          "providerMs": 2351.0667000000003,
+          "readyMs": 2351.219
+        },
+        {
+          "scenario": "offline combined",
+          "providerMs": 2081.58,
+          "readyMs": 2082.138500000001
+        },
+        {
+          "scenario": "offline draft",
+          "providerMs": 1670.8773,
+          "readyMs": 1671.0838000000003
+        },
+        {
+          "scenario": "offline draft",
+          "providerMs": 1706.7626999999993,
+          "readyMs": 1706.9742999999999
+        },
+        {
+          "scenario": "offline combined",
+          "providerMs": 1785.4747999999981,
+          "readyMs": 1786.6747999999989
+        }
+      ]
+    },
+    {
+      "label": "9d49ee3f846a1a1c99207fe91df1cb0029223edb",
+      "bundleSha256": "62009797dd5943af59d548f3fcf1e564b07c3c353c52ac8993c6dd262b2084cc",
+      "node": "v24.24.0",
+      "bytes": 3683348,
+      "sourceCheckpointSha256": "00264da59274a18b27e0c221de71e411bdf9c60bb4ae8cc670dcb1d3bf03cc75",
+      "advancedCheckpointSha256": "3f62c409d5873dc96bdf26a9274051f21dfac4cbcefef617307f65bb09615c3c",
+      "runs": [
+        {
+          "scenario": "offline draft",
+          "providerMs": 1649.6735999999999,
+          "readyMs": 1650.1015
+        },
+        {
+          "scenario": "offline combined",
+          "providerMs": 1688.5739999999996,
+          "readyMs": 1688.7853999999998
+        },
+        {
+          "scenario": "offline combined",
+          "providerMs": 1436.7047000000002,
+          "readyMs": 1436.9545000000007
+        },
+        {
+          "scenario": "offline draft",
+          "providerMs": 1104.4515000000001,
+          "readyMs": 1104.6091000000006
+        },
+        {
+          "scenario": "offline draft",
+          "providerMs": 1484.884,
+          "readyMs": 1485.4938000000002
+        },
+        {
+          "scenario": "offline combined",
+          "providerMs": 1292.7088999999996,
+          "readyMs": 1293.2556999999997
+        }
+      ]
+    }
+  ]
+}

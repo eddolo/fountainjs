@@ -285,6 +285,37 @@ it('admits a fresh client with an empty host map without replacing that map', as
   expect(Y.encodeStateVector(client)).toEqual(Y.encodeStateVector(server.document));
 });
 
+it('keeps offline-only edits isolated through admission and refuses a stale installation', async () => {
+  const server = await source(), client = doc();
+  Y.applyUpdate(client, server.checkpoint.update);
+  const offline = make(client);
+  offline.dispatch(offline.createTransaction().insertText([0, 0], 0, 'Offline '));
+  const draft = offline.getJSON(), before = Y.encodeStateAsUpdate(client);
+  expect(Y.encodeStateAsUpdate(server.document, Y.encodeStateVector(client))).toEqual(Uint8Array.of(0, 0));
+  const prepare = () => prepareRetainedAdmission(client, server.checkpoint, server.editor.state.schema, version, 'fountain');
+  const candidate = await prepare();
+  expect(candidate.document.toJSON()).toEqual(draft);
+  expect(Y.encodeStateAsUpdate(client)).toEqual(before);
+  offline.dispatch(offline.createTransaction().insertText([0, 0], 0, 'New '));
+  expect(() => candidate.install('stale')).toThrow('changed shared state');
+  const ready = await prepare(), latest = Y.encodeStateAsUpdate(client);
+  ready.install('offline');
+  expect(Y.encodeStateAsUpdate(client)).toEqual(latest);
+  expect(ready.document.toJSON()).toEqual(offline.getJSON());
+  expect(offline.getText()).toBe('New Offline Authoritative paper');
+  expect(server.editor.getText()).toBe('Authoritative paper');
+});
+
+it('checks the room gate even when only the offline client has additional records', async () => {
+  const server = await source(), client = doc();
+  Y.applyUpdate(client, server.checkpoint.update);
+  client.getXmlFragment('fountain').insert(1, [new Y.XmlElement('extra')]);
+  const before = Y.encodeStateAsUpdate(client);
+  await expect(prepareRetainedAdmission(client, server.checkpoint, server.editor.state.schema, version, 'fountain'))
+    .rejects.toThrow('compatible retained room');
+  expect(Y.encodeStateAsUpdate(client)).toEqual(before);
+});
+
 it('includes an offline deletion even when the client and checkpoint state vectors match', async () => {
   const server = await source(), client = doc();
   Y.applyUpdate(client, server.checkpoint.update);

@@ -167,7 +167,7 @@ export function captureRetainedCheckpoint(document: Y.Doc, schema: Schema, schem
 export type RetainedProjectionCheck = (document: Y.Doc, base: Node, room: string) => void;
 
 interface ArchiveReplay { schemaVersion: string; check?: RetainedProjectionCheck }
-interface MergeReplay { update: Uint8Array; identity: string; project(copy: Y.Doc, base: Node): Node }
+interface MergeReplay { update: Uint8Array; replayed?: Uint8Array; identity: string; project(copy: Y.Doc, base: Node): Node }
 
 function checkpointReplay(document: Y.Doc, schema: Schema, room: string, plan: ArchiveReplay): Promise<RetainedCheckpoint>;
 function checkpointReplay(document: Y.Doc, schema: Schema, room: string, plan: MergeReplay): Promise<Node>;
@@ -178,9 +178,13 @@ async function checkpointReplay(document: Y.Doc, schema: Schema, room: string, p
   assertRetainedWireData(document);
   const inventory = roots(document), original = archive ? Y.encodeStateAsUpdate(document) : plan.update, guid = document.guid, gc = document.gc;
   if (!original.length || original.length > MAX_BYTES || typeof guid !== 'string' || !guid || guid.length > 1_000) throw new Error('Checkpoint exceeds its archive bounds.');
-  const copy = load(original, inventory, guid);
+  // Offline-only admission already loaded the full local update in isolation.
+  // Require an exact re-encoding, including tombstones, before using that copy.
+  // Archive capture and actual merges always need their own fresh replay.
+  const isolated = !archive && plan.replayed && sameBytes(plan.replayed, original);
+  const copy = isolated ? document : load(original, inventory, guid);
   try {
-    const update = Y.encodeStateAsUpdate(copy);
+    const update = isolated ? original : Y.encodeStateAsUpdate(copy);
     if (update.length > MAX_BYTES) throw new Error('Checkpoint exceeds its archive bounds.');
     if (!sameBytes(original, update) && !preservesWire(document, copy, original)) throw new Error('Checkpoint validation changed shared state.');
     const roomId = gate(copy, room), projected = projection(copy, room, schema);
@@ -200,10 +204,11 @@ async function checkpointReplay(document: Y.Doc, schema: Schema, room: string, p
       copy.gc = gc;
       result = plan.project(copy, projected.node);
     }
-    assertUnchanged(copy, update, projected.roots); assertUnchanged(document, original, inventory);
+    assertUnchanged(copy, update, projected.roots);
+    if (!isolated) assertUnchanged(document, original, inventory);
     if (document.guid !== guid || document.gc !== gc) throw new Error('Checkpoint source options changed during capture.');
     return result;
-  } finally { copy.destroy(); }
+  } finally { if (!isolated) copy.destroy(); }
 }
 
 /** Run authority-owned validation on the isolated capture without reopening it. */
