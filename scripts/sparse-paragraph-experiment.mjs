@@ -709,6 +709,9 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
       if (fromPath.length !== 2 || toPath.length !== 2) throw Error('Unsupported nested paste selection');
       const [index, first] = fromPath, [stop, last] = toPath;
       const across = stop !== index;
+      const gap = point(fromPath)?.text;
+      if (gap && (across || boundary || target.length !== start.length))
+        throw Error('Unsupported cross-phrase paste');
       // Follow the core deletion's actual shape. Sibling list items can
       // join, whereas cells must retain separate streams and grid positions.
       const chains = before.chains?.slice(index, stop + 1) ?? [];
@@ -757,11 +760,12 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
           const leaf = before.child(block).child(i);
           // An inline image occupies one Y.Text unit. Leave its identity
           // and attribute overrides intact so undo reveals concurrent edits.
-          if (fragments[i].text || (figure && innerHasSplit(figure))) throw Error('Unsupported split phrase replacement');
+          if (fragments[i].text !== gap || (gap && fragments[i].attrs.between !== fragments[first].attrs.between) ||
+              (figure && innerHasSplit(figure))) throw Error('Unsupported split phrase replacement');
           const matches = figure ? inline(leaf) && from === 0 && to === 1 : leaf.isText && value === leaf.text;
           if (!matches || from < 0 || from > to || to > value.length)
             throw Error('Stale paste selection');
-          if (to > from) spans.push({ stream, at: offset + from, count: to - from, value, from });
+          if (to > from) spans.push({ stream: gap ?? stream, at: offset + from, count: to - from, value, from });
         }
       }
       collect(index, first, across ? before.child(index).childCount - 1 : last);
@@ -782,7 +786,7 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
           // A paste anchored before the old selection shifts only the spans
           // at or after the insertion in that same physical Y.Text.
           for (const { stream, at, count } of spans) {
-            const target = streamOf(stream);
+            const target = gap ?? streamOf(stream);
             if (stream !== insertedStream || at + count <= start) target.delete(at, count);
             else if (at >= start) target.delete(at + length, count);
             else {
@@ -802,7 +806,7 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
     }
     function spliceInline(step, path, before, erase) {
       const old = before.child(path[0]).child(path[1]);
-      const { stream, offset, value } = point([erase?.destination ?? path[0], path[1]]);
+      const { stream, offset, value, text: gap, attrs } = point([erase?.destination ?? path[0], path[1]]);
       const removed = step.removed ?? 0,
         start = step.offset,
         end = start + removed;
@@ -822,24 +826,28 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
         )
       )
         throw Error('Unsupported clipboard fragment');
-      const target = streamOf(stream);
+      // A joined directional pair shares one outer embed. The editable
+      // text between its halves lives in the inner stream, outside both runs.
+      if (gap && (!attrs.between || inserted.some(leaf => !leaf.isText)))
+        throw Error('Unsupported directional gap paste');
+      const target = gap ?? streamOf(stream);
       doc.transact(() => {
-        const anchor = erase?.anchor?.(stream, offset + start) ?? offset + start;
+        const anchor = erase?.anchor?.(gap ?? stream, offset + start) ?? offset + start;
         let at = anchor;
         inserted.forEach((leaf, i) => {
           if (inline(leaf)) {
             const next = inserted[i + 1];
             insertFigure(target, at++, leaf, next?.text === '' ? next : undefined);
           } else if (leaf.text) {
-            target.insert(at, leaf.text, { ...attributes(leaf), run: crypto.randomUUID() });
+            target.insert(at, leaf.text, { ...attributes(leaf), ...(gap && { between: attrs.between }), run: crypto.randomUUID() });
             at += leaf.text.length;
           }
         });
         if (removed) target.delete(at, removed);
-        erase?.apply(stream, anchor, at - anchor);
+        erase?.apply(gap ?? stream, anchor, at - anchor);
       }, origin);
       if (erase?.across) ids = order();
-      else scan(stream);
+      else if (!gap) scan(stream);
     }
     function seed(id, block) {
       writeBlock(id, block);

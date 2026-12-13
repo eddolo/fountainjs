@@ -385,9 +385,9 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
       });
       await phrase('!', true);
       await page.locator('#a bdi').click();
-      await page.evaluate(() => {
+      const pasteItalic = (from, to) => page.evaluate(({ from, to }) => {
         const { editor } = window.rooms.a;
-        editor.dispatch(editor.createTransaction().setSelection(window.fixture.core.Selection.range([2, 1, 0], 1, [2, 1, 1], 1)));
+        editor.dispatch(editor.createTransaction().setSelection(window.fixture.core.Selection.range(...from, ...to)));
         const clip = new DataTransfer();
         clip.setData('text/html', '<em>אב</em>');
         clip.setData('text/plain', 'אב');
@@ -395,7 +395,8 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
         if (event.clipboardData?.getData('text/html') !== clip.getData('text/html'))
           Object.defineProperty(event, 'clipboardData', { value: clip });
         if (document.activeElement.dispatchEvent(event)) throw Error('Directional paste ignored');
-      });
+      }, { from, to });
+      await pasteItalic([[2, 1, 0], 1], [[2, 1, 1], 1]);
       const pastedPhrase = async () => {
         await sync(['123', 'שלום', 'Next', 'See שאבם! now']);
         for (const id of ['a', 'b']) {
@@ -467,6 +468,14 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
         await sync(['123', 'שלום', 'Next', 'See שלXYום now']);
         for (const id of ['a', 'b'])
           assert.deepEqual(await page.locator('#' + id + ' bdi[dir="rtl"]').allTextContents(), ['של', 'ום']);
+        await pasteItalic([[2, 2], 0], [[2, 2], 2]);
+        await sync(['123', 'שלום', 'Next', 'See שלאבום now']);
+        for (const id of ['a', 'b']) {
+          assert.deepEqual(await page.locator('#' + id + ' bdi[dir="rtl"]').allTextContents(), ['של', 'ום']);
+          assert.deepEqual(await page.locator('#' + id + ' em').allTextContents(), ['אב']);
+        }
+        await history('a');
+        await sync(['123', 'שלום', 'Next', 'See שלXYום now']);
         for (const [query, expected] of [['XY', 'See שלZום now'], ['של', 'See ZXYום now']]) {
           assert.equal(await page.evaluate(query =>
             window.fixture.core.replaceAllText(window.rooms.a.editor, query, 'Z'), query), query === 'XY' ? 1 : 2);

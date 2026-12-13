@@ -1735,6 +1735,22 @@ Mixed history entries, missing or ambiguous ancestry and larger searches
 keep native Yjs history behavior, which can still skip deleted operations.
 Text equality and screen position alone never transfer undo ownership.
 
+### Pasting between rejoined directional fragments
+
+After Enter inside a right-to-left phrase and Backspace at the start of
+the second half, the caret sits outside both halves. The compact adapter
+previously failed to share formatted paste at this caret. It now writes
+text and marks into the same inner Y.Text as ordinary typing, preserving
+the marker that keeps those characters outside both directional spans.
+
+`node scripts/check-sparse-paragraphs.mjs dist` covers insertion at an
+empty caret and replacement inside existing text, with concurrent typing
+in the second half, undo, redo and reopening in both delivery orders.
+`node scripts/check-sparse-keys.mjs dist --direction` with and without
+`--sparse` passed in Chromium 151, Firefox 153 and WebKit 26.5. A synthetic
+HTML paste replaced XY with italic Hebrew text. Both editors rendered
+the two original RTL spans separately and undo restored XY.
+
 Nested inline objects, selections crossing an isolation boundary and
 replacing a whole split isolate remain unsupported in the experiment. The separate
 `--selection-paste` test covers ordinary paragraph selections.

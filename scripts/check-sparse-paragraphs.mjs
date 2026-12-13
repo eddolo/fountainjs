@@ -457,6 +457,37 @@ for (const reverse of [false, true]) {
     }, directionalSeed);
   }
   if (publicPaste) continue;
+  for (const selected of [false, true]) {
+    pair(reverse, (left, right, sync) => {
+      const place = (path, at) => left.dispatch(left.createTransaction().setSelection(core.Selection.cursor(path, at)));
+      place([0, 1, 0], 2);
+      assert.ok(core.splitBlock(left));
+      place([1, 0, 0], 0);
+      assert.ok(core.joinBackward(left));
+      if (selected) {
+        assert.ok(core.insertText(left, 'AoldB'));
+        left.dispatch(left.createTransaction().setSelection(core.Selection.range([0, 2], 1, [0, 2], 4)));
+      }
+      sync();
+      const slice = left.state.schema.nodeFromJSON({ type: 'doc', content: [{ type: 'paragraph', content: [
+        { type: 'text', text: 'new', marks: [{ type: 'strong' }] }, { type: 'text', text: ' text' },
+      ] }] });
+      assert.ok(left.runCommandBatch(() => core.insertDocument(left, slice)));
+      right.dispatch(right.createTransaction().insertText([0, 3, 0], 2, '!'));
+      const check = pasted => {
+        const gap = pasted ? (selected ? 'Anew textB' : 'new text') : (selected ? 'AoldB' : '');
+        sync(['See של' + gap + 'ום! now', 'Tail']);
+        const leaves = left.state.doc.child(0).content;
+        assert.deepEqual(leaves.filter(node => node.type.name === 'inline_direction').map(node => node.attrs.dir), ['rtl', 'rtl']);
+        assert.deepEqual(leaves.filter(node => node.marks.some(mark => mark.type.name === 'strong')).map(node => node.text), pasted ? ['new'] : []);
+      };
+      check(true);
+      undo(left);
+      check(false);
+      redo(left);
+      check(true);
+    }, directionalSeed);
+  }
   pair(reverse, (left, right, sync) => {
     const set = (editor, path, dir) => {
       editor.dispatch(editor.createTransaction().setSelection(core.Selection.cursor(path, 0)));
