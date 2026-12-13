@@ -1105,6 +1105,45 @@ it('writes alignment and spacing only to the repeated separator identified by it
   }
 });
 
+it('changes and clears paragraph direction while preserving the surrounding XHTML', async () => {
+  const source = makeEPUB({ extraMarkup: '<p class="verse">River</p><h2 dir="ltr">Bank</h2>' });
+  const book = await project(source);
+  const find = (draft: typeof book, text: string) => draft.sections[0].body.content!.find(node => node.content?.[0]?.text === text)!;
+  const verse = find(book, 'River'), heading = find(book, 'Bank');
+  verse.attrs = { ...verse.attrs, dir: 'rtl', align: 'start', layout: { unit: 'pt', indentStart: 21, indentEnd: 3 } };
+  heading.attrs = { ...heading.attrs, dir: 'auto' };
+  const bytes = await exportOriginalLayoutEPUB(book);
+  const files = unzipSync(bytes);
+  const html = strFromU8(files[firstChapter]!);
+  expect(html).toContain('<p class="verse" dir="rtl" style="margin-left:3pt!important;margin-right:21pt!important');
+  expect(html).toContain('<h2 dir="auto">Bank</h2>');
+  for (const [path, data] of Object.entries(unzipSync(source))) if (path !== firstChapter) expect(files[path]).toEqual(data);
+  const reopened = await project(bytes);
+  const updated = find(reopened, 'River');
+  expect(updated.attrs?.dir).toBe('rtl');
+  delete updated.attrs!.dir;
+  const result = await exportOriginalLayoutEPUB(reopened);
+  expect(strFromU8(unzipSync(result)[firstChapter]!)).toMatch(/<p class="verse" +style="margin-left:21pt!important;margin-right:3pt!important/);
+  expect(find(await project(result), 'River').attrs?.dir).toBeUndefined();
+});
+
+it('keeps an explicitly left-aligned passage left when its direction changes', async () => {
+  const book = await project(makeEPUB({ extraMarkup: '<p style="text-align:left">Fixed edge</p>' }));
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text === 'Fixed edge')!;
+  expect(paragraph.attrs).toMatchObject({ align: 'left', alignExplicit: true });
+  paragraph.attrs = { ...paragraph.attrs, dir: 'rtl' };
+  const reopened = await project(await exportOriginalLayoutEPUB(book));
+  expect(reopened.sections[0].body.content!.find(node => node.content?.[0]?.text === 'Fixed edge')?.attrs)
+    .toMatchObject({ align: 'left', alignExplicit: true, dir: 'rtl' });
+});
+
+it('refuses automatic paragraph direction in EPUB 2', async () => {
+  const book = await project(makeLegacyEPUB());
+  const paragraph = book.sections[1].body.content!.find(node => node.type === 'paragraph')!;
+  paragraph.attrs = { ...paragraph.attrs, dir: 'auto' };
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('fixed direction for EPUB 2');
+});
+
 it('maps paired indents to physical edges only when direction is fixed', async () => {
   const source = makeEPUB({ extraMarkup: '<p>Inherited</p><p dir="ltr">Local</p><p dir="auto">Automatic</p><p>Single</p>' });
   const book = await project(source);

@@ -83,6 +83,7 @@ export function ParagraphSpacing({ editor, focusEditor }: { editor: Editor; focu
           transaction.setNodeAttrs(path, {
             ...node.attrs,
             ...(spacingChanged && { layout: next }),
+            ...(directionChanged && direction && node.attrs.align === 'left' && !node.attrs.alignExplicit && { align: 'start' }),
             ...(directionChanged && { dir: direction || undefined, directionGroup: undefined }),
           });
         }

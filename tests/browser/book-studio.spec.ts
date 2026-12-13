@@ -4876,6 +4876,13 @@ test('changes paragraph direction independently and preserves mixed selections',
   await expect(first).toHaveCSS('margin-block-end', '12px');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(first).toHaveCSS('direction', 'rtl');
+  const original = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const originalFile = info.outputPath('mixed-original.epub');
+  await (await original).saveAs(originalFile);
+  const xhtml = strFromU8(unzipSync(await readFile(originalFile))[firstChapter]!);
+  expect(xhtml).toMatch(/<p [^>]*dir="rtl"[^>]*>المياه<\/p>/u);
   await page.getByLabel('Author', { exact: true }).fill('Survey team');
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();

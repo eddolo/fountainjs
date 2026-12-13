@@ -66,6 +66,7 @@ interface ParagraphStyleEdit extends ParagraphLocation {
   style: string;
   layout?: ParagraphLayout;
   explicitLeft?: boolean;
+  direction?: string;
 }
 interface Patch { path: string; from: number; to: number; insert: string }
 type BlockGroup = NodeJSON | NodeJSON[] | undefined;
@@ -660,8 +661,8 @@ function paragraphSpacingStyles(previous: unknown, layout: unknown): string[] | 
 
 function paragraphStyle(before: NodeJSON, after: NodeJSON, neighbors: { previous?: string; next?: string }): ParagraphStyleEdit | undefined {
   const key = modelParagraphKey(before);
-  const { level: oldLevel, layout: previous, align: oldAlignment, alignExplicit: wasExplicit, ...oldAttrs } = before.attrs ?? {};
-  const { level, layout, align, alignExplicit, ...newAttrs } = after.attrs ?? {};
+  const { level: oldLevel, dir: oldDir, layout: previous, align: oldAlignment, alignExplicit: wasExplicit, ...oldAttrs } = before.attrs ?? {};
+  const { level, dir, layout, align, alignExplicit, ...newAttrs } = after.attrs ?? {};
   if (!key || !same(before.marks, after.marks) || !same(oldAttrs, newAttrs)) return;
   const tag = before.type !== after.type || oldLevel !== level
     ? after.type === 'heading' ? 'h' + level : after.type === 'paragraph' ? 'p' : ''
@@ -669,14 +670,20 @@ function paragraphStyle(before: NodeJSON, after: NodeJSON, neighbors: { previous
   if (tag !== undefined && !paragraphTag.test(tag)) return;
   const styles = paragraphSpacingStyles(previous, layout);
   if (!styles) return;
-  let explicitLeft: boolean | undefined;
-  if (oldAlignment !== align || wasExplicit !== alignExplicit) {
+  let explicitLeft = dir && !oldDir && alignExplicit === true ? true : undefined;
+  // XHTML defaults to logical start with dir and implicit left without it.
+  // Keep logical start explicit when removing the direction override.
+  const implicitStart = dir && !oldDir && oldAlignment === 'left' && !wasExplicit && align === 'start';
+  if ((!implicitStart && oldAlignment !== align) || wasExplicit !== alignExplicit || (oldDir && !dir && align === 'start')) {
     if (typeof align !== 'string' || !/^(?:left|right|center|justify|start|end)$/u.test(align)
       || (align === 'left') !== (alignExplicit === true)) return;
     styles.push(`text-align:${align}!important`);
     explicitLeft = align === 'left';
   }
-  if (styles.length || tag) return {
+  if (dir !== undefined && !isSectionDirection(dir)) return;
+  const direction = oldDir === dir ? undefined : dir ?? '';
+  if (styles.length || tag || direction !== undefined) return {
+    direction,
     key, ...neighbors, tag, style: styles.join(';'), explicitLeft,
     layout: !same(previous, layout) && isParagraphLayout(layout) ? layout : undefined,
   };
@@ -952,15 +959,18 @@ function styleTargets(styles: readonly ParagraphStyleEdit[]) {
 // margin on an edge that belongs to the publisher's stylesheet.
 function paragraphCSS(node: HTML.Element, edit: ParagraphStyleEdit, sectionDirection?: string) {
   const { indentStart, indentEnd } = edit.layout ?? {};
-  if (indentStart === undefined || indentEnd === undefined || !edit.style.includes('margin-inline-')) return edit.style;
   let direction = sectionDirection;
   for (let ancestor: HTML.ParentNode | null = node; ancestor && 'tagName' in ancestor; ancestor = ancestor.parentNode) {
     if (ancestor.tagName === 'body' || ancestor.tagName === 'html') break;
-    const local = ancestor.attrs.find(attr => attr.name === 'dir')?.value.toLowerCase();
+    const local = ancestor === node && edit.direction !== undefined ? edit.direction
+      : ancestor.attrs.find(attr => attr.name === 'dir')?.value.toLowerCase();
     if (local) { direction = local; break; }
   }
+  if (indentStart === undefined || indentEnd === undefined || !edit.style.includes('margin-inline-')) {
+    return { css: edit.style, direction };
+  }
   const other = edit.style.split(';').filter(rule => !rule.startsWith('margin-inline-'));
-  return [indentDeclarations(indentStart + 'pt', indentEnd + 'pt', direction), ...other].join(';');
+  return { css: [indentDeclarations(indentStart + 'pt', indentEnd + 'pt', direction), ...other].join(';'), direction };
 }
 
 function paragraphStylePatches(path: string, source: string, node: HTML.Element, edit: ParagraphStyleEdit, margins: ReadonlySet<string> | undefined, sectionDirection?: string): Patch[] | undefined {
@@ -979,9 +989,18 @@ function paragraphStylePatches(path: string, source: string, node: HTML.Element,
       if (source.slice(from, to).toLowerCase() !== node.tagName) return;
       patches.push({ path, from, to, insert: edit.tag });
     }
-    if (!edit.style) return patches;
   }
-  let css = paragraphCSS(node, edit, sectionDirection);
+  let { css, direction } = paragraphCSS(node, edit, sectionDirection);
+  let newAttributes = '';
+  if (edit.direction !== undefined) {
+    const dir = attrs?.dir;
+    const insert = edit.direction ? 'dir="' + edit.direction + '"' : '';
+    if (dir) {
+      if (!isQuoted(dir.endOffset)) return;
+      patches.push({ path, from: dir.startOffset, to: dir.endOffset, insert });
+    } else if (insert) newAttributes += ' ' + insert;
+    else return;
+  }
   // Studio writes space as margins. Adding padding to a reopened paragraph
   // would leave its previous margin in place and count that space twice.
   if (css.includes('padding-')) {
@@ -1001,8 +1020,12 @@ function paragraphStylePatches(path: string, source: string, node: HTML.Element,
       return reset + 'margin-' + edge + ':' + value + ';' + logical + ':' + value;
     });
   }
-  let newAttributes = style ? '' : ` style="${css}"`;
-  if (style) patches.push({ path, from: style.endOffset - 1, to: style.endOffset - 1, insert: ';' + css });
+  if (style) {
+    const raw = source.slice(style.startOffset, style.endOffset);
+    const updated = edit.direction === undefined ? raw : refreshIndents(raw, direction);
+    if (updated !== raw || css) patches.push({ path, from: style.startOffset, to: style.endOffset,
+      insert: css ? updated.slice(0, -1) + ';' + css + updated.slice(-1) : updated });
+  } else if (css) newAttributes += ' style="' + css + '"';
   const explicitName = 'data-fountain-align-explicit';
   const explicit = attrs?.[explicitName];
   if (edit.explicitLeft !== undefined) {
@@ -2104,7 +2127,7 @@ function findPatches(
     const node = styled.resolve(edit);
     const patches = node && paragraphStylePatches(path, source, node, edit, margins.get(node), sectionDirection);
     if (!patches) {
-      const type = edit.tag ? 'or heading' : edit.explicitLeft === undefined ? 'spacing' : 'alignment';
+      const type = edit.direction !== undefined ? 'direction' : edit.tag ? 'or heading' : edit.explicitLeft === undefined ? 'spacing' : 'alignment';
       throw Error(`A paragraph ${type} edit could not be matched uniquely to the original XHTML.`);
     }
     return patches;
@@ -2447,10 +2470,12 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   const coverChanged = preserveCover || current.coverImage !== source.state.coverImage;
   if (coverChanged && current.coverImage !== undefined && !isBookCover(current.coverImage)) throw Error('Invalid embedded book cover.');
   const packageChanged = statements.length || listChanged || credits !== undefined || resources.size || coverChanged || authorEdits.size || detailEdits.size;
-  if (packageChanged || writesLinks || sectionChanges.size) {
+  const automaticParagraph = styles.some(edit => edit.direction === 'auto');
+  if (packageChanged || writesLinks || sectionChanges.size || automaticParagraph) {
     const { replaceCreatorList, replaceContributors, replaceEPUBBookDetails, isEPUB3Package, changePackageCover, addPackageIllustrations } = await import('./epub-package-metadata');
     let opf = decoder.decode(archive[source.packagePath]);
-    if (writesLinks || sectionChanges.size) modern = isEPUB3Package(opf);
+    modern = isEPUB3Package(opf);
+    if (!modern && automaticParagraph) throw Error('Choose a fixed direction for EPUB 2 or use Export EPUB.');
     if (writesLinks) targetAllowed = modern;
     if (statements.length || authorEdits.size || detailEdits.size) opf = replaceEPUBBookDetails(opf, detailEdits, authorEdits, statements);
     if (listChanged) opf = replaceCreatorList(opf, priorNames.map(escapeText), nextNames.map(escapeText));
