@@ -51,6 +51,8 @@ Under **Page breaks**, choose **Keep with next paragraph** to keep a caption or 
 
 To divide a draft while writing, place the cursor in a chapter paragraph and choose **Section settings → Split chapter at cursor**. The text after the cursor and all following blocks move to a new chapter immediately below the current one. To start the chapter with an existing heading, put the cursor at the beginning of that heading. Studio keeps its formatting and uses it as the chapter title. Otherwise you can rename the numbered chapter.
 
+If an imported chapter title looks like a heading but is stored as ordinary text, place the cursor anywhere in its paragraph. Choose **Section settings → Start chapter with this paragraph**. The entire paragraph becomes the next chapter's heading, keeping its formatting and bookmarks. The new chapter appears in the contents even when smaller headings within it already have links. Use a single line of up to 512 characters.
+
 **Undo split** in the new chapter restores the original text before you edit either half, split again or reload. Each half starts with a fresh editor history. Both chapters save together in the local draft. For an imported book, use **Export EPUB** to publish the new chapter structure. Original-layout export cannot add reading files.
 
 To combine two chapters, open the **second** chapter in Write and choose **Section settings → Merge with previous chapter**. The dialog names both chapters. Leave the checkbox selected to keep a separate chapter title as a subheading, or clear it if you want the text to continue without that title. Headings already in the manuscript stay formatted. If the chapters have different language or reading direction settings, match them first.

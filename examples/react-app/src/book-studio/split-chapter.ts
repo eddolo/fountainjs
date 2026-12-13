@@ -2,7 +2,7 @@ import type { Editor, NodeJSON } from 'fountainjs-editor';
 import { schema, section, type BookSection } from './project';
 
 /** Partition one chapter without publishing a half-completed editor transaction. */
-export function splitChapter(source: BookSection, state: Editor['state'], fallbackTitle: string) {
+export function splitChapter(source: BookSection, state: Editor['state'], fallbackTitle: string, mode: 'cursor' | 'title' = 'cursor') {
   const { selection, doc } = state;
   if (source.kind !== 'chapter' || selection.kind !== 'text' || !selection.isCollapsed || selection.path.length !== 2) {
     throw Error('Place the cursor in a chapter paragraph or at the start of a heading.');
@@ -16,7 +16,9 @@ export function splitChapter(source: BookSection, state: Editor['state'], fallba
   const blocks = source.body.content ?? [];
   const before = blocks.slice(0, index);
   const after = blocks.slice(index + 1);
-  const offset = selection.from;
+  // The title action moves the whole block, even with the caret inside a
+  // styled run. Leave the imported JSON intact so Undo split can restore it.
+  const offset = mode === 'title' ? 0 : selection.from;
   const text = leaf.text ?? '';
   if (/[\uD800-\uDBFF]/u.test(text[offset - 1] ?? '') && /[\uDC00-\uDFFF]/u.test(text[offset] ?? '')) {
     throw Error('Move the cursor to the edge of the character.');
@@ -24,7 +26,17 @@ export function splitChapter(source: BookSection, state: Editor['state'], fallba
   const atStart = !offset && block.content.slice(0, run).every(n => n.type.name === 'html_anchor' || (n.isText && !n.text));
   const atEnd = offset === text.length && block.content.slice(run + 1).every(n => n.isText && !n.text);
   if (!blocks[index]) throw Error('Place the cursor before the content for the new chapter.');
-  if (atStart) after.unshift(blocks[index]);
+  if (mode === 'title') {
+    const title = block.textContent.trim();
+    if (!title || title.length > 512 || block.content.some(node => node.type.name === 'hard_break')) {
+      throw Error('Choose a single-line chapter title of 1 to 512 characters.');
+    }
+    const opening = blocks[0];
+    const level = opening.type === 'heading' ? opening.attrs?.level ?? 1 : 1;
+    const selected = blocks[index];
+    after.unshift(selected.type === 'heading' ? selected
+      : { ...selected, type: 'heading', attrs: { ...selected.attrs, level } });
+  } else if (atStart) after.unshift(blocks[index]);
   else if (atEnd) before.push(blocks[index]);
   else {
     if (block.type.name !== 'paragraph') throw Error('Place the cursor at the start of the heading to use it as the new chapter title.');

@@ -2715,6 +2715,41 @@ test('merges imported chapters, undoes and publishes working cross-references in
   expect(chapter).toContain('Check the upstream gauge.');
 });
 
+test('starts a chapter from a styled paragraph and keeps its nested contents links', async ({ page }) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'notes.epub', makeEPUB({
+    extraMarkup: '<p style="text-align:center"><strong>Evening tide</strong></p><h3 id="dock">Dock</h3><p>At dusk.</p>',
+    contents: '<nav epub:type="toc"><ol><li><a href="Text/observations.xhtml">Observations</a>'
+      + '<ol><li><a href="Text/observations.xhtml#dock">Dock</a></li></ol></li>'
+      + '<li><a href="Text/method.xhtml">Method</a></li></ol></nav>',
+  }));
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const promote = page.getByRole('button', { name: 'Start chapter with this paragraph' });
+  const line = editor.locator('p strong').filter({ hasText: 'Evening tide' });
+  await line.click();
+  await promote.click();
+  await page.getByRole('button', { name: 'Undo split' }).click();
+  await line.click();
+  await promote.click();
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  const title = editor.getByRole('heading', { name: 'Evening tide' });
+  await expect(title).toHaveCSS('text-align', 'center');
+  await expect(title.locator('strong')).toHaveText('Evening tide');
+  await page.getByLabel('Author', { exact: true }).fill('Ada');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  const bytes = await readFile(await (await download).path());
+  const files = unzipSync(bytes);
+  const nav = strFromU8(files['EPUB/nav.xhtml']!);
+  expect(nav).toMatch(/href="chapter-3.xhtml">Evening tide<\/a><ol><li><a href="chapter-3.xhtml#[^"]+">Dock<\/a>/);
+  expect(strFromU8(files['EPUB/chapter-3.xhtml']!).match(/Evening tide/g)).toHaveLength(2); // metadata and heading
+  await chooseEPUB(page, 'published.epub', bytes);
+  await page.getByRole('navigation', { name: 'Manuscript sections' }).getByRole('button', { name: 'Evening tide', exact: true }).click();
+  await expect(title).toHaveCount(1);
+  await expect(editor).toContainText('At dusk.');
+});
+
 test('splits a formatted chapter at the caret, restores it, and keeps both halves after reload', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const book: Book = {

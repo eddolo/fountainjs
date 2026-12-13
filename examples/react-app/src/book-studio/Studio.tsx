@@ -998,7 +998,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     setReviewTarget(merge.second.id);
   };
   const canRestoreSplit = split && book.sections.includes(split.first) && book.sections.includes(split.next);
-  const splitHere = () => {
+  const splitHere = (mode: 'cursor' | 'title') => {
     if (!editor) return;
     const latest = current.current;
     const sections = inReadingOrder(latest);
@@ -1009,7 +1009,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       const titles = new Set(sections.map(item => item.title));
       let number = peers.indexOf(active) + 2;
       while (titles.has('Chapter ' + number)) number++;
-      const { first, next } = splitChapter({ ...source, body: manuscriptBody(editor.state.doc) }, editor.state, 'Chapter ' + number);
+      const { first, next } = splitChapter({ ...source, body: manuscriptBody(editor.state.doc) }, editor.state, 'Chapter ' + number, mode);
       sections.splice(index, 1, first, next);
       // The cached editor contains both halves. Its history must never put
       // the moved text back into the first chapter after the split.
@@ -1544,7 +1544,11 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             <SectionOrder key={'order-' + active.id} active={active} peers={peers} move={move} />
             <span className="move-status" role="status">{moveStatus}</span>
             {mode === 'write' && active.kind === 'chapter' &&
-              <button className="split-chapter" disabled={!editor} onMouseDown={event => event.preventDefault()} onClick={splitHere}>Split chapter at cursor</button>}
+              <>
+                <button className="split-chapter" disabled={!editor} onMouseDown={event => event.preventDefault()} onClick={() => splitHere('cursor')}>Split chapter at cursor</button>
+                <button className="split-chapter" disabled={!editor} onMouseDown={event => event.preventDefault()} onClick={() => splitHere('title')}>Start chapter with this paragraph</button>
+                <p className="cover-note">The whole paragraph becomes the new chapter title. Its formatting stays in the manuscript.</p>
+              </>}
             {canRestoreSplit && active === split.next && <div className="section-recovery">
               <p role="status">Split from “<bdi>{split.first.title}</bdi>”. You can undo before editing either chapter.</p>
               <button onClick={undoSplit}>Undo split</button>

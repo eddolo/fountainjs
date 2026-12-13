@@ -81,6 +81,7 @@ export function bookContents(book: Book) {
   };
   sections.forEach((section, index) => visit(section.body, index));
   const covered = new Set<number>();
+  const targets = new Set<string>();
   const indexOf = (entry: BookContentsEntry): number => entry.sectionIndex ?? (
     entry.target !== undefined ? bookmarks.get(entry.target)! : indexOf(entry.children[0]!));
   const resolve = (entries: readonly EPUBContentsEntry[]): EPUBContentsEntry[] => entries.flatMap(entry => {
@@ -88,6 +89,7 @@ export function bookContents(book: Book) {
     const section = entry.target === undefined ? undefined : bookmarks.get(entry.target);
     if (section === undefined) return children.length ? [{ label: entry.label, children }] : [];
     covered.add(section);
+    if (entry.target) targets.add(entry.target);
     return [{ label: entry.label, target: entry.target, children }];
   });
   const { entries, hierarchyChanged } = orderContentsByChapter(resolve(contents.entries),
@@ -95,8 +97,33 @@ export function bookContents(book: Book) {
   if (!entries.length) return;
   const lastSection = (entry: BookContentsEntry): number =>
     entry.children.reduce((last, child) => Math.max(last, lastSection(child)), indexOf(entry));
-  const missing = sections.flatMap((section, index): BookContentsEntry[] =>
-    covered.has(index) ? [] : [{ label: section.title, sectionIndex: index, children: [] }]);
+  // A split may move subheadings into a new chapter. Links to those
+  // subheadings do not take the place of a link to its opening.
+  const splitIds = new Set(book.chapterLinks?.map(([, id]) => id));
+  const needsTitle = new Set<number>();
+  sections.forEach((section, index) => {
+    if (splitIds.has(section.id) && covered.has(index) && !openingBookmarks(section).some(id => targets.has(id))) {
+      needsTitle.add(index);
+    }
+  });
+  const nested = new Map<number, BookContentsEntry[]>();
+  const group = (items: readonly BookContentsEntry[]): BookContentsEntry[] => items.flatMap(entry => {
+    const index = indexOf(entry);
+    if (needsTitle.has(index) && lastSection(entry) === index) {
+      const children = nested.get(index) ?? [];
+      children.push(entry);
+      nested.set(index, children);
+      return [];
+    }
+    const children = group(entry.children);
+    return entry.target || children.length ? [{ ...entry, children }] : [];
+  });
+  const outline = needsTitle.size ? group(entries) : entries;
+  const missing = sections.flatMap((section, index): BookContentsEntry[] => {
+    const children = nested.get(index);
+    if (!children && covered.has(index)) return [];
+    return [{ label: section.title, sectionIndex: index, children: children ?? [] }];
+  });
   let next = 0;
   const before = (index: number) => {
     const start = next;
@@ -115,5 +142,5 @@ export function bookContents(book: Book) {
     result.push(...before(end));
     return result;
   };
-  return { title: book.contents.title, entries, indexOf, hierarchyChanged, completeEntries: fill(entries, Infinity) };
+  return { title: book.contents.title, entries, indexOf, hierarchyChanged, completeEntries: fill(outline, Infinity) };
 }

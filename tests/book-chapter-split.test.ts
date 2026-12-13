@@ -56,3 +56,27 @@ it('rejects ranges, empty halves, partial headings and broken Unicode', () => {
   expect(() => draft(Selection.cursor([1, 1], 1))).toThrow('heading');
   expect(() => draft(Selection.cursor([0, 0], 4))).toThrow('character');
 });
+
+it('promotes a formatted paragraph with its bookmark, regardless of caret position', () => {
+  const source = section('chapter', 'One');
+  const title = { type: 'paragraph', attrs: { align: 'center' }, content: [
+    { type: 'html_anchor', attrs: { id: 'epub-bookmark-7' } },
+    { type: 'text', text: 'Second', marks: [{ type: 'strong' }] },
+    { type: 'text', text: ' chapter' },
+  ] };
+  source.body = { type: 'doc', content: [
+    { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'One' }] }, title,
+    { type: 'paragraph', content: [{ type: 'text', text: 'After' }] },
+  ] };
+  const editor = createEditor({ schema: bookKit.schema, content: source.body });
+  try {
+    editor.dispatch(editor.state.createTransaction().setSelection(Selection.cursor([1, 2], 3)));
+    const { first, next } = splitChapter(source, editor.state, 'Fallback', 'title');
+    expect(first.body.content).toHaveLength(1);
+    expect(next.title).toBe('Second chapter');
+    expect(next.titleFromHeading).toBe(true);
+    expect(next.body.content![0]).toEqual({ ...title, type: 'heading', attrs: { align: 'center', level: 2 } });
+    expect(next.body.content![1].content![0].text).toBe('After');
+    expect(source.body.content![1].type).toBe('paragraph');
+  } finally { editor.destroy(); }
+});
