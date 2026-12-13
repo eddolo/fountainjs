@@ -735,6 +735,7 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
   background: #fffefa;
 }
 .book-versions summary { cursor: pointer; font-weight: 600; }
+.book-versions .paragraph-spacing-actions { flex-wrap: wrap; }
 .book-versions p { margin: 8px 0; }
 .book-versions form, .book-versions > ul > li { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
 .book-versions form label { width: min(100%, 22rem); }

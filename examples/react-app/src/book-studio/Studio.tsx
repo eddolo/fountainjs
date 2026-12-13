@@ -1337,7 +1337,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
           }}>
             New manuscript
           </button>
-          {session.db && <Versions key={book.id} book={book} open={openVersion} />}
+          {session.db && <Versions key={book.id} book={book} writer={writer.current} open={openVersion} />}
           <OfflineAccess />
         </section>
       )}

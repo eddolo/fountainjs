@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { VersionComparison } from './VersionComparison';
 import { downloadFile, downloadProject, filename, readBook, type Book } from './project';
 
 import { versions, type VersionKey } from './version-store';
+import type { Draft, DraftWriter } from './library';
 
 async function listVersions(id: string) {
   const range = IDBKeyRange.bound([id], [id, []]);
@@ -10,9 +11,10 @@ async function listVersions(id: string) {
   return (keys as VersionKey[]).reverse();
 }
 
-type VersionSource = { book: Book; recovery?: never } | { book?: never; recovery: Pick<Book, 'id' | 'title'> };
+type VersionSource = { book: Book; writer: DraftWriter; recovery?: never }
+  | { book?: never; writer?: never; recovery: Pick<Book, 'id' | 'title'> };
 
-export function Versions({ book, recovery, open }: VersionSource & { open: (copy: Book, notice: string) => void }) {
+export function Versions({ book, writer, recovery, open }: VersionSource & { open: (copy: Book, notice: string) => void }) {
   const id = (book ?? recovery).id;
   const [expanded, setExpanded] = useState(!!recovery);
   const [items, setItems] = useState<VersionKey[]>([]);
@@ -22,6 +24,9 @@ export function Versions({ book, recovery, open }: VersionSource & { open: (copy
   const [comparison, setComparison] = useState<{ saved: Book; label: string }>();
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [choice, setChoice] = useState<{ local: Book; saved?: Draft }>();
+  const backupButton = useRef<HTMLButtonElement>(null);
+  const returnToBackup = useRef(false);
   const compareButton = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDetailsElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -58,7 +63,7 @@ export function Versions({ book, recovery, open }: VersionSource & { open: (copy
     setLabel('');
     setMessage('Version saved on this device.');
   };
-  const backup = async () => {
+  const backup = async (chosen?: Book) => {
     // Check keys without loading the full snapshots twice. Compare membership
     // even when a deletion and an addition leave the same number of versions.
     const matchesList = async () => {
@@ -73,21 +78,42 @@ export function Versions({ book, recovery, open }: VersionSource & { open: (copy
     };
     try {
       if (!await matchesList()) return;
+      if (book && !chosen) {
+        // A different tab can advance the draft without saving a named version.
+        // Keep a backup of this tab available even if the disk copy is unreadable.
+        const saved = await writer.newerDraft(id).catch(() => null);
+        if (!panel.current?.isConnected || !panel.current.open) return;
+        if (saved !== undefined) {
+          setChoice({ local: book, saved: saved ?? undefined });
+          return;
+        }
+      }
+      const draft = chosen ?? book;
       const { versionArchive } = await import('./version-archive');
-      const archive = await versionArchive(book, items, async key => {
+      const archive = await versionArchive(draft, items, async key => {
         if (!panel.current?.isConnected || !panel.current.open) throw Error('Backup cancelled.');
         const saved = readBook(await versions('readonly', store => store.get(key)));
         if (saved.id !== id) throw Error('Mismatched manuscript.');
         return saved;
       });
       if (!await matchesList()) return;
-      downloadFile(archive, filename(book ?? recovery) + ' - versions.zip');
+      downloadFile(archive, filename(draft ?? recovery!) + ' - versions.zip');
       setMessage('Backup download started. Drop the ZIP into Studio to open a separate copy of a version.');
     } catch {
       setError('Could not back up every version. No ZIP was downloaded. Reopen the list and try again or download individual project files.');
       // A listed snapshot can disappear between the two inventory checks.
       try { await matchesList(); } catch { /* Keep the backup error when storage is unavailable. */ }
     }
+  };
+  useLayoutEffect(() => {
+    if (!returnToBackup.current || choice || pending) return;
+    returnToBackup.current = false;
+    if (document.activeElement === document.body) backupButton.current?.focus({ preventScroll: true });
+  }, [choice, pending]);
+  const finishChoice = (draft?: Book) => {
+    returnToBackup.current = true;
+    setChoice(undefined);
+    if (draft) void run(() => backup(draft));
   };
   const inspect = async (key: VersionKey, action: 'compare' | 'download' | 'open') => {
     const saved = readBook(await versions('readonly', store => store.get(key)));
@@ -121,11 +147,27 @@ export function Versions({ book, recovery, open }: VersionSource & { open: (copy
       <button className="primary" disabled={pending || !label.trim()}>Save version</button>
     </form>}
     {!!items.length && <p>
-      {book && <small>The ZIP includes the draft open in this tab and the versions listed below.</small>}
-      <button disabled={pending} onClick={() => void run(backup)}>
+      {book && <small>Back up this draft and the versions below. If the Library has a newer draft, you can choose which copy to include.</small>}
+      <button ref={backupButton} disabled={pending} onClick={() => void run(backup)}>
         {book ? 'Back up draft and versions (ZIP)' : 'Back up saved versions (ZIP)'}
       </button>
     </p>}
+    {choice && <dialog className="paper-settings-dialog" aria-label="Choose a draft to back up"
+      ref={dialog => { if (dialog && !dialog.open) dialog.showModal(); }}
+      onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}
+      onCancel={() => finishChoice()}>
+      <h2>Choose a draft to back up</h2>
+      <p>{choice.saved ? 'Another tab saved a newer draft.' : 'Studio could not check the Library draft.'}
+        {' '}The ZIP includes the selected draft and the listed versions. Both drafts stay unchanged.</p>
+      <p>This tab · <bdi>{choice.local.title || 'Untitled manuscript'}</bdi></p>
+      {choice.saved && <p>Library · <bdi>{choice.saved.book.title || 'Untitled manuscript'}</bdi>
+        <small>Saved {new Date(choice.saved.updated).toLocaleString()}</small></p>}
+      <div className="paragraph-spacing-actions">
+        <button onClick={() => finishChoice()}>Cancel</button>
+        <button onClick={() => finishChoice(choice.local)}>Back up this tab</button>
+        {choice.saved && <button className="primary" onClick={() => finishChoice(choice.saved?.book)}>Back up Library draft</button>}
+      </div>
+    </dialog>}
     {!pending && !items.length && !error && !message && <p role="status">{recovery
       ? 'No saved versions found for this manuscript. You can open a .fbook backup if you have one.'
       : 'No versions saved yet.'}</p>}

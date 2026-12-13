@@ -136,6 +136,11 @@ export class DraftWriter {
   private next: Pick<Draft, 'book' | 'deleted' | 'lastEdit'> | undefined;
   private writing: Promise<void> | undefined;
   constructor(private db: IDBDatabase | null, private revision: number) {}
+  async newerDraft(id: string) {
+    if (!this.db) return;
+    const saved = await readDraft(this.db, id);
+    return saved && saved.revision > this.revision ? saved : undefined;
+  }
   save(book: Book, deleted?: DeletedSection, lastEdit?: WritingPlace): Promise<void> {
     this.next = { book, deleted, lastEdit };
     if (!this.writing)

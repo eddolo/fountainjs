@@ -5321,7 +5321,7 @@ test('recover edits from a stale browser tab as a separate local manuscript', as
   await expect(editor(stale)).toHaveText('The first draft. A separate ending.');
 });
 
-test('detects versions added in another tab before moving a backup to a fresh profile', async ({ page, context, browser }) => {
+test('detects versions added in another tab before moving a backup to a fresh profile', async ({ page, context, browser }, info) => {
   const editor = (tab: Page) => tab.getByRole('textbox', { name: 'Manuscript text', exact: true });
   const versions = async (tab: Page) => {
     await tab.getByRole('button', { name: 'Library', exact: true }).click();
@@ -5347,6 +5347,10 @@ test('detects versions added in another tab before moving a backup to a fresh pr
   await editor(other).fill('Revised opening.');
   await expect(other.locator('.save-state')).toHaveText('Saved locally');
   await saveVersion(other, 'Second pass');
+  await other.getByRole('region', { name: 'Manuscript library' }).getByRole('button', { name: 'Close', exact: true }).click();
+  await other.getByLabel('Book title', { exact: true }).fill('Island history revised');
+  await editor(other).fill('Latest unsnapshotted text.');
+  await expect(other.locator('.save-state')).toHaveText('Saved locally');
   await other.close();
   const downloads: string[] = [];
   page.on('download', file => downloads.push(file.suggestedFilename()));
@@ -5355,7 +5359,24 @@ test('detects versions added in another tab before moving a backup to a fresh pr
   await expect(list.getByRole('alert')).toContainText('No ZIP was downloaded');
   await expect(list.locator('li strong')).toHaveText(['Second pass', 'First pass']);
   expect(downloads).toEqual([]);
-  const [file] = await Promise.all([page.waitForEvent('download'), backup.click()]);
+  const choice = page.getByRole('dialog', { name: 'Choose a draft to back up' });
+  await backup.click();
+  await expect(choice).toContainText('Island history revised');
+  await choice.screenshot({ path: info.outputPath('choose-draft.png') });
+  await page.keyboard.press('Escape');
+  await expect(choice).toHaveCount(0);
+  await expect(backup).toBeFocused();
+  expect(downloads).toEqual([]);
+  await backup.click();
+  const [newer] = await Promise.all([page.waitForEvent('download'), choice.getByRole('button', { name: 'Back up Library draft' }).click()]);
+  expect(newer.suggestedFilename()).toBe('Island history revised - versions.zip');
+  const savedFiles = unzipSync(await readFile(await newer.path()));
+  expect(strFromU8(savedFiles['current.fbook'])).toContain('Latest unsnapshotted text.');
+  expect(strFromU8(savedFiles['version-0001.fbook'])).toContain('Revised opening.');
+  await expect(editor(page)).toHaveText('Opening chapter.');
+  await backup.click();
+  const [file] = await Promise.all([page.waitForEvent('download'), choice.getByRole('button', { name: 'Back up this tab' }).click()]);
+  expect(file.suggestedFilename()).toBe('Island history - versions.zip');
   const clean = await browser.newContext();
   try {
     const destination = await clean.newPage();
