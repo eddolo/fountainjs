@@ -395,11 +395,11 @@ export function sparseExperiment(core, Y) {
     }
     // Prepare the deletion without touching Yjs. Its replacement must be
     // validated first and both changes must share a single undo item.
-    function selectedPaste(deletion, paste, before) {
+    function selectedPaste(deletion, paste, before, cleared) {
       const start = deletion.startPath ?? deletion.path, end = deletion.endPath ?? start;
       const boundary = paste.getRetainedSplit?.();
       const target = boundary?.textPath ?? paste.path;
-      if (start.length !== end.length || start.slice(0, -2).some((n, i) => n !== end[i]) ||
+      if (start.length !== end.length ||
           start.slice(0, -1).some((n, i) => n !== target[i]) ||
           (target.length === start.length
             ? target.at(-1) !== start.at(-1) || (boundary?.offset ?? paste.offset) !== deletion.from
@@ -407,17 +407,41 @@ export function sparseExperiment(core, Y) {
         throw Error('Paste does not match selected text');
       const [index, first] = flatPath(before, start), [stop, last] = flatPath(before, end);
       const across = stop !== index;
-      // Flattened neighbours may belong to unrelated list items or cells.
-      // Only siblings with the same structural owner can share a join.
-      const owner = before.chains?.[index].at(-1);
+      // Follow the core deletion's actual shape. Sibling list items can
+      // join, whereas cells must retain separate streams and grid positions.
+      const chains = before.chains?.slice(index, stop + 1) ?? [];
+      const owner = chains[0]?.at(-1);
+      const siblings = chains.every(chain => chain.at(-1) === owner);
+      const items = owner?.type === 'list_item' &&
+        chains.every(chain => chain.at(-1)?.type === 'list_item' && chain.at(-2) === chains[0].at(-2));
+      const cells = !siblings && chains.every(chain =>
+        ['table_cell', 'table_header'].includes(chain.at(-1)?.type) && chain.at(-3) === chains[0].at(-3));
       if (stop < index || (across && (
-          before.chains?.slice(index, stop + 1).some(chain => chain.at(-1) !== owner) ||
+          (!siblings && !items && !cells) ||
+          cleared.childCount !== before.childCount - (cells ? 0 : stop - index) ||
           image(before.child(index)) || image(before.child(stop)) ||
           !before.content.slice(index, stop + 1).every(supported))))
         throw Error('Unsupported cross-block paste');
+      if (cells && chains.some((_, i) => {
+        const row = index + i;
+        return before.paths[row].join('.') !== cleared.paths[row].join('.') ||
+          (i && row !== stop && cleared.child(row).textContent);
+      })) throw Error('Unsupported grid replacement');
+      // The last list item's remaining paragraphs now belong to the
+      // first item. Preserve their streams and any deeper container IDs.
+      const continuations = [];
+      if (items && !siblings) {
+        const depth = chains[0].length;
+        const destination = chainOf(ids[index]);
+        const source = chains.at(-1).at(-1);
+        for (let i = stop + 1; before.chains[i]?.[depth - 1] === source; i++) {
+          const chain = chainOf(ids[i]);
+          continuations.push([ids[i], [...destination, ...chain.slice(depth)]]);
+        }
+      }
       // A start-to-start deletion preserves the entire last block, including
       // its formatting, identity and stream. Paste directly into that block.
-      if (across && !first && !last && !deletion.from && !deletion.to) {
+      if (across && siblings && !first && !last && !deletion.from && !deletion.to) {
         const hidden = ids.slice(index, stop).flatMap(group);
         return { across, destination: stop, apply: () => removed.push(hidden) };
       }
@@ -438,15 +462,19 @@ export function sparseExperiment(core, Y) {
         }
       }
       collect(index, first, across ? before.child(index).childCount - 1 : last);
+      if (cells) {
+        for (let block = index + 1; block < stop; block++) collect(block, 0, before.child(block).childCount - 1);
+      }
       if (across) collect(stop, 0, last);
       spans.sort((a, b) => b.at - a.at);
       return {
         across,
         apply() {
           for (const { stream, at, count } of spans) streamOf(stream).delete(at, count);
-          if (!across) return;
+          if (!across || cells) return;
           // Keep both endpoint streams alive. A subsequent block split
           // transfers the join to its right half during order replay.
+          for (const [id, chain] of continuations) containers.set(id, chain);
           const hidden = ids.slice(index + 1, stop).flatMap(group);
           if (hidden.length) removed.push(hidden);
           moves.push([[group(ids[index]).at(-1), ids[stop], 'join']]);
@@ -1110,9 +1138,10 @@ export function sparseExperiment(core, Y) {
         let erase;
         if (ids.length && transaction.steps.length === 2 && tail instanceof core.ReplaceNodeStep &&
             (step instanceof core.ReplaceTextStep || step instanceof core.ReplaceTextRangeStep) && step.text === '') {
-          erase = selectedPaste(step, tail, before);
           const cleared = step.apply(oldRoot);
-          before = before.starts ? layout(cleared) : cleared;
+          const next = before.starts ? layout(cleared) : cleared;
+          erase = selectedPaste(step, tail, before, next);
+          before = next;
           step = tail;
         }
         if (ids.length && step instanceof core.ReplaceTextRangeStep) {

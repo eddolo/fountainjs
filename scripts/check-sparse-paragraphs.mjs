@@ -287,6 +287,44 @@ for (const reverse of [false, true]) {
       [wrapper, block('Tail')]
     );
   }
+  for (const table of [false, true]) for (const multi of [false, true]) {
+    const values = ['ABx', 'Middle', 'xCD', 'Outside'];
+    const children = values.map(text => ({ type: table ? 'table_cell' : 'list_item', content: [block(text)] }));
+    if (!table) children[2].content.push(block('Continuation'));
+    const wrapper = table
+      ? { type: 'table', content: [children.slice(0, 2), children.slice(2)].map(content => ({ type: 'table_row', content })) }
+      : { type: 'bullet_list', content: children };
+    const path = index => table ? [0, Math.floor(index / 2), index % 2, 0, 0] : [0, index, 0, 0];
+    pair(reverse, (left, right, sync) => {
+      const read = () => {
+        const outer = left.state.doc.child(0);
+        assert.equal(outer.type.name, wrapper.type);
+        assert.equal(left.state.doc.child(1).textContent, 'Tail');
+        if (table) assert.deepEqual(outer.content.map(row => row.childCount), [2, 2]);
+        const parts = table ? outer.content.flatMap(row => row.content) : outer.content;
+        return parts.map(child => child.content.map(p => p.textContent));
+      };
+      left.dispatch(left.createTransaction().setSelection(core.Selection.range(path(0), 2, path(2), 1)));
+      const slice = left.state.schema.nodeFromJSON({
+        type: 'doc', content: multi ? [block('Title'), block('Body')] : [block('Body')],
+      });
+      assert.ok(left.runCommandBatch(() => core.insertDocument(left, slice)));
+      const state = core.getCollaborationState(left);
+      assert.equal(state.status, 'connected', state.error?.message);
+      right.dispatch(right.createTransaction().insertText(path(2), 2, '!'));
+      const expected = table
+        ? [multi ? ['AB', 'Title', 'Body', ''] : ['ABBody'], [''], ['C!D'], ['Outside']]
+        : [multi ? ['AB', 'Title', 'Body', 'C!D', 'Continuation'] : ['ABBodyC!D', 'Continuation'], ['Outside']];
+      sync();
+      assert.deepEqual(read(), expected);
+      undo(left);
+      sync();
+      assert.deepEqual(read(), [['ABx'], ['Middle'], table ? ['xC!D'] : ['xC!D', 'Continuation'], ['Outside']]);
+      redo(left);
+      sync();
+      assert.deepEqual(read(), expected);
+    }, [wrapper, block('Tail')]);
+  }
   if (publicPaste) continue;
   for (const offset of [0, 2, 4])
     pair(

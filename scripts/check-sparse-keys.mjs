@@ -9,7 +9,9 @@ import { sparseExperiment } from './sparse-paragraph-experiment.mjs';
 const retainedMove = process.argv.includes('--retained-move');
 const emptyPaste = process.argv.includes('--empty-paste');
 const quotePaste = process.argv.includes('--quote-paste');
-const crossPaste = quotePaste || process.argv.includes('--cross-paste');
+const cellPaste = process.argv.includes('--cell-paste');
+const listPaste = process.argv.includes('--list-paste');
+const crossPaste = cellPaste || listPaste || quotePaste || process.argv.includes('--cross-paste');
 const imagePaste = process.argv.includes('--image-paste');
 const selectionPaste = imagePaste || crossPaste || process.argv.includes('--selection-paste');
 const multi = selectionPaste || emptyPaste || process.argv.includes('--block-paste');
@@ -58,7 +60,7 @@ for (const engine of [chromium, firefox, webkit]) {
     await page.addStyleTag({ path: resolve('src/styles.css') });
     await page.addScriptTag({ content: [bundle].flat()[0].output[0].code });
     await page.evaluate(
-      ({ duplicate, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste }) => {
+      ({ duplicate, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }) => {
         const { core, Y, adapter } = window.fixture;
         const paragraph = text => ({ type: 'paragraph', content: [{ type: 'text', text }] });
         function destination() {
@@ -69,6 +71,16 @@ for (const engine of [chromium, firefox, webkit]) {
           ] }];
           if (crossPaste) {
             const content = ['ABx', 'Middle', 'xCD'].map(paragraph);
+            if (cellPaste || listPaste) {
+              const items = [...content, paragraph('Outside')].map(node => ({
+                type: cellPaste ? 'table_cell' : 'list_item', content: [node],
+              }));
+              if (listPaste) items[2].content.push(paragraph('Continuation'));
+              const wrapper = cellPaste
+                ? { type: 'table', content: [{ type: 'table_row', content: items }] }
+                : { type: 'bullet_list', content: items };
+              return [wrapper, paragraph('Tail')];
+            }
             return quotePaste ? [{ type: 'blockquote', content }, paragraph('Tail')] : content;
           }
           return [paragraph(emptyPaste ? '' : selectionPaste ? 'ABxxCD' : 'ABCD')];
@@ -139,7 +151,7 @@ for (const engine of [chromium, firefox, webkit]) {
             throw Error('Editor mismatch');
         };
       },
-      { duplicate: retainedMove, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste }
+      { duplicate: retainedMove, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }
     );
     async function sync(expected) {
       await page.evaluate(() => window.sync());
@@ -185,7 +197,17 @@ for (const engine of [chromium, firefox, webkit]) {
         });
       else await page.keyboard.press('Control+c');
       await caret('b', multi ? 2 : 1, emptyPaste ? 0 : 2);
-      if (crossPaste) {
+      if (cellPaste || listPaste) {
+        const selected = await page.evaluate(() => {
+          const paragraphs = document.querySelectorAll('#b p');
+          const selection = window.getSelection();
+          const text = i => document.createTreeWalker(paragraphs[i], NodeFilter.SHOW_TEXT).nextNode();
+          selection.setBaseAndExtent(text(2), 2, text(4), 1);
+          return selection.getRangeAt(0).cloneContents().textContent;
+        });
+        assert.equal(selected, 'xMiddlex');
+        await page.waitForFunction(() => !window.rooms.b.editor.state.selection.isCollapsed, undefined, { timeout: 3000 });
+      } else if (crossPaste) {
         await page.keyboard.press('Shift+ArrowDown');
         await page.keyboard.press('Shift+ArrowDown');
         await page.keyboard.press('Shift+Home');
@@ -213,10 +235,12 @@ for (const engine of [chromium, firefox, webkit]) {
         });
       else await page.keyboard.press('Control+v');
       if (multi) {
-        await page.waitForFunction(({ quotePaste, emptyPaste }) => {
+        await page.waitForFunction(({ quotePaste, emptyPaste, cellPaste, listPaste }) => {
           const doc = window.rooms.b.editor.state.doc;
+          if (listPaste) return doc.child(2).childCount === 2;
+          if (cellPaste) return doc.child(2).child(0).child(0).childCount === 4;
           return quotePaste ? doc.child(2).childCount === 4 : doc.childCount === (emptyPaste ? 4 : 6);
-        }, { quotePaste, emptyPaste }, { timeout: 3000 });
+        }, { quotePaste, emptyPaste, cellPaste, listPaste }, { timeout: 3000 });
         if (imagePaste) {
           assert.ok(await page.evaluate(() =>
             window.fixture.core.setImageAttributes(window.rooms.a.editor, { alt: 'Edited plot' }, [2, 1])));
@@ -233,7 +257,19 @@ for (const engine of [chromium, firefox, webkit]) {
             assert.ok(['!First', 'First!'].includes(merged), 'Missing concurrent edit: ' + merged);
           }
           const suffix = typed ? 'C!D' : 'CD';
-          if (quotePaste) {
+          if (cellPaste || listPaste) {
+            const groups = !pasted ? [['ABx'], ['Middle'], ['x' + suffix], ['Outside']]
+              : cellPaste ? [['AB', 'First', 'Second', ''], [''], [suffix], ['Outside']]
+              : [['AB', 'First', 'Second', suffix], ['Outside']];
+            if (listPaste) groups[pasted ? 0 : 2].push('Continuation');
+            await sync(['First', 'Second', ...groups.flat(), 'Tail']);
+            for (const id of ['a', 'b']) {
+              const items = page.locator('#' + id + (cellPaste ? ' td' : ' li'));
+              assert.equal(await items.count(), groups.length);
+              for (const [i, expected] of groups.entries())
+                assert.deepEqual(await items.nth(i).locator('p').allTextContents(), expected);
+            }
+          } else if (quotePaste) {
             const inside = pasted ? ['AB', 'First', 'Second', suffix] : ['ABx', 'Middle', 'x' + suffix];
             await sync(['First', 'Second', ...inside, 'Tail']);
             for (const id of ['a', 'b']) {

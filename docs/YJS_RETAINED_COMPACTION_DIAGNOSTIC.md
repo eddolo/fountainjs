@@ -1202,9 +1202,27 @@ The replica commands also cover a standalone image between the selected
 endpoints and sibling paragraphs within one list item. They exercise both
 inline and multi-block replacements in both delivery orders and reopen
 after sync. The private adapter treats an inline image as one shared unit
-and retains its field overrides. Nested joins require a common parent.
-These checks do not cover selections crossing different list items or
-cells, or clipboard fragments beginning with an atomic block.
+and retains its field overrides. The following checks extend coverage across containers.
+
+### Text selections spanning list items and table cells
+
+Use `--list-paste` or `--cell-paste` with the same browser command.
+The test sets a native DOM text selection across three items or cells,
+then pastes two paragraphs while another editor types in the suffix.
+It checks the paragraphs inside each rendered list item or cell in both
+editors through independent undo and redo. Chromium and Firefox use the
+native clipboard and Windows WebKit uses transferred events. Selection
+setup uses the DOM API, so this does not verify pointer dragging.
+
+The list joins the two cut edges. Any unselected continuation paragraph
+must follow the suffix inside the merged item and return to the original
+item on undo. The table keeps its cells separate, including a cleared
+middle cell. Replica checks cover a two-row grid, inline and multi-block
+paste, both update orders and reopening. The browser case uses one row.
+
+This covers text selections in ordinary bullet lists and table cells.
+Rectangular cell selections, merged cells, incompatible wrappers and
+clipboard fragments beginning with an atomic block are outside this check.
 
 ### Cached V2 snapshots
 
