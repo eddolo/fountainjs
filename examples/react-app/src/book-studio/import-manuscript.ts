@@ -1,5 +1,7 @@
 import { composeExtensions, MarkdownImporter, Schema, type Node, type NodeJSON } from 'fountainjs-editor';
 import { bookExtensions, isBookCover, isSectionDirection, isSectionLanguage, isWordPaperSettings, inReadingOrder, maxEPUBBytes, newBook, originalEPUBBytes, recordImport, retainOriginalEPUB, schema, section, type Book } from './project';
+import { chapterDestinations } from './chapter-links';
+import { chaptersByHeading } from './chapters-by-heading';
 import { restoreTitleLinks } from './book-contents';
 import { openProjectFile } from './project-file';
 import { readChapter, wordImportNotes } from './WordChapterImport';
@@ -210,6 +212,41 @@ export async function recoverImportedTitles(book: Book): Promise<Book> {
   return restoreTitleLinks(book, original);
 }
 
+// Markdown has no universal heading ID scheme. Bind only simple, unique
+// chapter slugs and count nested headings too, since they can shadow a title.
+function bindMarkdownChapters(book: Book, document: Node) {
+  const candidates = new Map<string, string>();
+  const destinations = chapterDestinations(book, false);
+  const slug = (title: string) => title.trim().toLowerCase().replace(/ /gu, '-');
+  for (const section of book.sections) {
+    const id = destinations.get(section.id);
+    if (id && section.titleFromHeading && /^[\p{L}\p{N}_-]+(?: [\p{L}\p{N}_-]+)*$/u.test(section.title))
+      candidates.set(slug(section.title), id);
+  }
+  if (!candidates.size) return;
+  const seen = new Set<string>();
+  document.descendants(node => {
+    if (node.type.name !== 'heading') return;
+    const key = slug(node.textContent.replace(/[^\p{L}\p{N}_ -]/gu, ''));
+    if (seen.has(key)) candidates.delete(key);
+    seen.add(key);
+  });
+  // These are fresh toJSON records. Replace only their link marks instead
+  // of allocating another copy of the entire manuscript.
+  const bind = (node: NodeJSON) => {
+    node.content?.forEach(bind);
+    if (node.marks?.some(mark => mark.type === 'link')) node.marks = node.marks.map(mark => {
+      const href = mark.attrs?.href;
+      if (mark.type !== 'link' || typeof href !== 'string' || !href.startsWith('#')) return mark;
+      let key: string;
+      try { key = decodeURIComponent(href.slice(1)); } catch { return mark; }
+      const id = candidates.get(key);
+      return id ? { ...mark, attrs: { ...mark.attrs, href: '#' + id } } : mark;
+    });
+  };
+  for (const chapter of book.sections) bind(chapter.body);
+}
+
 export async function importManuscript(file: File, signal: AbortSignal): Promise<Book> {
   const extension = file.name.split('.').pop()?.toLowerCase();
   const book = newBook();
@@ -234,9 +271,21 @@ export async function importManuscript(file: File, signal: AbortSignal): Promise
     else if (paper) notes.push('Studio uses its standard A4 setup because this Word file has incomplete or unsupported page dimensions or margins.');
   } else if (extension === 'md' || extension === 'markdown' || extension === 'txt') {
     const text = await file.text();
-    book.sections[0].body = extension === 'txt'
-      ? { type: 'doc', content: text.split(/\r\n|\r|\n/).map(line => ({ type: 'paragraph', content: [{ type: 'text', text: line }] })) }
-      : MarkdownImporter.parse(text, schema).toJSON();
+    if (extension === 'txt') {
+      book.sections[0].body = { type: 'doc', content: text.split(/\r\n|\r|\n/).map(line => ({ type: 'paragraph', content: [{ type: 'text', text: line }] })) };
+    } else {
+      const document = MarkdownImporter.parse(text, schema);
+      const body = document.toJSON();
+      const changes = new Set<string>();
+      const chapters = chaptersByHeading(document, body, book.title, 'Markdown', changes);
+      if (chapters.length) {
+        // Keep opening prose without inserting a second copy of the book title.
+        if (!chapters[0].titleFromHeading) chapters[0].omitTitle = true;
+        book.sections = chapters;
+        bindMarkdownChapters(book, document);
+      } else book.sections[0].body = body;
+      notes = [...changes];
+    }
   } else throw Error('Choose an EPUB, Word (.docx), Book Studio (.fbook), Markdown or plain text file.');
   signal.throwIfAborted();
   return recordImport(book, { filename: file.name, notes });

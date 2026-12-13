@@ -21,7 +21,7 @@ export function StudioGuide({ details, library, layout, publish }: Record<'detai
         <h2 id={title}>Using Book Studio</h2>
         <button type="button" onClick={event => event.currentTarget.closest('dialog')?.close()}>Close</button>
       </div>
-      <p>Start typing in Write, or drop a manuscript into Studio to open a separate copy. Your original file stays unchanged.</p>
+      <p>Start typing in Write, or drop a manuscript into Studio to open a separate copy. Your original file stays unchanged. In Markdown, use <strong># Chapter title</strong> to start a chapter and <strong>## Subheading</strong> within it.</p>
       <p>Select a phrase in Write and choose <strong>Inspect text</strong> to reveal hidden characters and preview any cleanup.</p>
       {actions.map(([label, description, go]) => <section key={label}>
         <button type="button" onClick={event => {

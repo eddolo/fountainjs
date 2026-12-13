@@ -4439,6 +4439,40 @@ test('publish and reopen a long book with every chapter and contents link in ord
   await expect(body).not.toContainText('Private edit');
 });
 
+test('edits Markdown chapters through the outline and publishes each heading once', async ({ page }) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Voyage.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# **First** watch\n\n## Crew\n\nThree aboard. [Continue](#landfall)\n\n# Landfall\n\nWe arrived.'),
+  });
+  const outline = page.getByRole('navigation', { name: 'Manuscript sections' });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(editor.getByRole('heading', { name: 'Crew', level: 2 })).toBeVisible();
+  await expect(editor.locator('h1 strong')).toHaveText('First');
+  await outline.getByRole('button', { name: 'Landfall', exact: true }).click();
+  await editor.getByRole('heading', { name: 'Landfall' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' at dawn');
+  await expect(outline.getByRole('button', { name: 'Landfall at dawn', exact: true })).toBeVisible();
+  await page.getByRole('textbox', { name: 'Author', exact: true }).fill('A. Writer');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB \u2193', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads' })).toBeVisible();
+  const bytes = await readFile(await (await pending).path());
+  const files = unzipSync(bytes);
+  const nav = strFromU8(files['EPUB/nav.xhtml']);
+  expect(nav).toContain('>First watch</a>');
+  expect(nav).toContain('>Landfall at dawn</a>');
+  const link = strFromU8(files['EPUB/chapter-2.xhtml']).match(/href="chapter-3\.xhtml#([^"]+)"/);
+  expect(link).toBeTruthy();
+  expect(strFromU8(files['EPUB/chapter-3.xhtml'])).toContain('id="' + link![1] + '"');
+  for (const item of [2, 3]) expect(strFromU8(files['EPUB/chapter-' + item + '.xhtml']).match(/<h1\b/g)).toHaveLength(1);
+  await chooseEPUB(page, 'Voyage.epub', bytes);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Voyage' })).toHaveCount(2);
+  await outline.getByRole('button', { name: 'Landfall at dawn', exact: true }).click();
+  await expect(editor.getByText('We arrived.', { exact: true })).toBeVisible();
+});
+
 test('open text, Markdown and Word as independent manuscripts and recover from a bad import', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
