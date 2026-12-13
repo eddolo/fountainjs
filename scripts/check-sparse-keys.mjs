@@ -40,7 +40,8 @@ const crossPaste = cellPaste || listPaste || quotePaste || process.argv.includes
 const imagePaste = process.argv.includes('--image-paste');
 const selectionPaste = imagePaste || crossPaste || process.argv.includes('--selection-paste');
 const multi = selectionPaste || emptyPaste || process.argv.includes('--block-paste');
-const pasteCheck = multi || process.argv.includes('--paste');
+const suffixPaste = process.argv.includes('--suffix-paste');
+const pasteCheck = multi || suffixPaste || process.argv.includes('--paste');
 const captionCheck = process.argv.includes('--captions');
 const entry = resolve(process.argv[2] ?? 'dist', 'sparse-keys.mjs');
 const bundle = await build({
@@ -90,7 +91,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
     await page.addStyleTag({ path: resolve('src/styles.css') });
     await page.addScriptTag({ content: [bundle].flat()[0].output[0].code });
     await page.evaluate(
-      ({ duplicate, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }) => {
+      ({ duplicate, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, suffixPaste, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }) => {
         const { core, Y, adapter } = window.fixture;
         const layout = window.fixture.defineStructuredAttribute?.({ nodeType: 'paragraph', attribute: 'layout', root: 'object' });
         const reviews = window.fixture.comments && new window.fixture.comments.InMemoryCommentsStore();
@@ -119,6 +120,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
         }
         function open(document, id, seed) {
           if (direction) document.clientID = seed ? 202 : 101;
+          if (suffixPaste) document.clientID = seed ? 101 : 202;
           const awareness = window.fixture.protocol && new window.fixture.protocol.Awareness(document);
           const kit = core.composeExtensions([
             ...(mathCheck ? [core.MathExtension] : []),
@@ -168,7 +170,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
                               { type: 'text', text: ' text' },
                             ],
                           },
-                          { type: 'paragraph', content: [{ type: 'text', text: 'ABCD' }] },
+                          { type: 'paragraph', content: [{ type: 'text', text: suffixPaste ? 'ABxxCD' : 'ABCD' }] },
                         ]
                       : (duplicate ? ['same', 'same'] : ['waterfall']).map((text) => ({
                           type: 'paragraph',
@@ -212,7 +214,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
             throw Error('Editor mismatch');
         };
       },
-      { duplicate: retainedMove, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }
+      { duplicate: retainedMove, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, suffixPaste, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }
     );
     async function sync(expected) {
       await page.evaluate(() => window.sync());
@@ -1065,7 +1067,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
           const selected = window.getSelection().getRangeAt(0).cloneContents();
           return [selected.textContent, ...Array.from(selected.querySelectorAll('img'), img => img.alt)];
         }), ['xx', 'Plot']);
-      } else if (selectionPaste) {
+      } else if (selectionPaste || suffixPaste) {
         await page.keyboard.press('Shift+ArrowRight');
         await page.keyboard.press('Shift+ArrowRight');
         assert.equal(await page.evaluate(() => window.getSelection().toString()), 'xx');
@@ -1166,7 +1168,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
         undefined,
         { timeout: 3000 }
       );
-      await caret('a', 1, 3);
+      await caret('a', 1, suffixPaste ? 4 : 3);
       await page.keyboard.type('!');
       const checkPaste = async (expected) => {
         await page.evaluate(() => window.sync());
@@ -1179,15 +1181,16 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
           );
         }
       };
-      await checkPaste('ABrich textC!D');
+      const punctuated = suffixPaste ? 'ABrich text!CD' : 'ABrich textC!D';
+      await checkPaste(punctuated);
       await history('b');
-      await checkPaste('ABC!D');
+      await checkPaste(suffixPaste ? 'ABxx!CD' : 'ABC!D');
       await history('b', true);
-      await checkPaste('ABrich textC!D');
+      await checkPaste(punctuated);
       await history('a');
       await checkPaste('ABrich textCD');
       await history('a', true);
-      await checkPaste('ABrich textC!D');
+      await checkPaste(punctuated);
       assert.deepEqual(errors, []);
       console.log(
         engine.name(),

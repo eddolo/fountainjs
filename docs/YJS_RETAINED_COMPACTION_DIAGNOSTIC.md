@@ -1739,6 +1739,29 @@ Nested inline objects, selections crossing an isolation boundary and
 replacing a whole split isolate remain unsupported in the experiment. The separate
 `--selection-paste` test covers ordinary paragraph selections.
 
+### Punctuation at the end of a pasted selection
+
+In the private compact adapter, writer 202 pasted bold **new** over
+**old** while writer 101 typed an exclamation mark immediately after the
+selection. Both delivery orders yielded `!new`. The public retained adapter
+already produced `new!`. The compact adapter now inserts the replacement
+while the old characters still anchor its position, then removes the
+selected spans in the same transaction. Only spans in the modified text
+stream shift by the inserted length.
+
+After building, run `node scripts/check-sparse-paragraphs.mjs` and
+`node scripts/check-sparse-paragraphs.mjs dist --retained-paste`.
+Both adapters passed both writer assignments and delivery orders, including
+selections spanning an italic run, separate author undo and redo, and
+reopening after each exchange.
+
+Run `node scripts/check-sparse-keys.mjs dist --suffix-paste` and repeat
+with `--sparse`. Both adapters rendered `ABrich text!CD` after replacing
+`xx` in `ABxxCD`. Undo restored `ABxx!CD`, and the peer could independently
+undo and redo the punctuation. Chromium 151 and Firefox 153 used native
+clipboard operations. Windows WebKit 26.5 used transferred clipboard events.
+The compact format remains a private experiment.
+
 ### Retained identity checks on room opening
 
 The public adapter checks the ID length before scanning the alphabet.

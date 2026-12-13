@@ -761,8 +761,13 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
       spans.sort((a, b) => b.at - a.at);
       return {
         across,
-        apply() {
-          for (const { stream, at, count } of spans) streamOf(stream).delete(at, count);
+        apply(insertedStream, start, length) {
+          // A paste anchored before the old selection shifts only the spans
+          // at or after the insertion in that same physical Y.Text.
+          for (const { stream, at, count } of spans) {
+            const shift = stream === insertedStream && at >= start ? length : 0;
+            streamOf(stream).delete(at + shift, count);
+          }
           if (!across || cells) return;
           // Keep both endpoint streams alive. A subsequent block split
           // transfers the join to its right half during order replay.
@@ -797,9 +802,9 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
         throw Error('Unsupported clipboard fragment');
       const target = streamOf(stream);
       doc.transact(() => {
-        erase?.apply();
+        // Keep the selected characters as right origins until the insertion
+        // is integrated. Otherwise a concurrent suffix can sort before it.
         let at = offset + start;
-        if (removed) target.delete(at, removed);
         inserted.forEach((leaf, i) => {
           if (inline(leaf)) {
             const next = inserted[i + 1];
@@ -809,6 +814,8 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
             at += leaf.text.length;
           }
         });
+        if (removed) target.delete(at, removed);
+        erase?.apply(stream, offset + start, at - offset - start);
       }, origin);
       if (erase?.across) ids = order();
       else scan(stream);
@@ -1972,9 +1979,10 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
           const anchor = ids[index + 1] ?? null;
           fillTarget = { id, text: streamOf(stream) };
           doc.transact(() => {
-            erase?.apply();
             writeBlock(id, first, before.child(step.path[0]));
-            insertContent(streamOf(stream), first, offset);
+            const target = streamOf(stream), oldLength = target.length;
+            insertContent(target, first, offset);
+            erase?.apply(stream, offset, target.length - oldLength);
             if (added.length) {
               initial.push(added);
               added.forEach((key, i) => {
