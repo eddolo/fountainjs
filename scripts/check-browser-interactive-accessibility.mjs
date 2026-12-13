@@ -304,6 +304,40 @@ scenarios.push({ name: 'comment-saved-reader', route: '/demos/node-markdown.html
   return { surface, capture: surface.locator('body'), sandbox: 'unchanged empty sandbox; DOM/ARIA inspection only, no document script execution' };
 } });
 
+for (const [name, label, role, accessibleName] of [
+  ['studio-guide', 'Quick guide', 'dialog', 'Using Book Studio'],
+  ['studio-library', 'Library', 'region', 'Manuscript library'],
+  ['studio-search', 'Find in book', 'search', 'Find in book'],
+]) scenarios.push({
+  name, route: '/book-studio.html',
+  async open(page, failures) {
+    const trigger = page.getByRole('button', { name: label, exact: true });
+    const panel = page.getByRole(role, { name: accessibleName, exact: true });
+    if (name === 'studio-search') {
+      await page.getByRole('textbox', { name: 'Manuscript text', exact: true }).click();
+      await page.keyboard.insertText('Low tide. High tide.');
+    }
+    await trigger.press('Enter');
+    await expect(panel).toBeVisible();
+    if (!await panel.evaluate(element => element.contains(document.activeElement))) failures.push('Focus did not enter ' + label);
+    if (name === 'studio-search') {
+      await page.keyboard.type('tide');
+      await expect(panel.getByRole('status')).toHaveText('2 matches');
+      const buttons = await Promise.all(['Previous book match', 'Next book match', 'Close book search']
+        .map(text => panel.getByRole('button', { name: text }).boundingBox()));
+      const width = page.viewportSize().width;
+      if (buttons.some(box => !box || box.x < 0 || box.x + box.width > width || box.y !== buttons[0].y)) {
+        failures.push('Match navigation is split or outside the viewport');
+      }
+    }
+    return { surface: page, capture: panel, async close() {
+      await page.keyboard.press('Escape');
+      await expect(panel).toBeHidden();
+      await expect(trigger).toBeFocused();
+    } };
+  },
+});
+
 await mkdir(output, { recursive: true });
 const selectedNames = process.argv[6]?.split(',');
 if (selectedNames) for (const name of selectedNames) assert.ok(scenarios.some(scenario => scenario.name === name), `Unknown scenario ${name}`);

@@ -348,9 +348,11 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
       }} />}
     <span role="status">{pending ? 'Selecting…' : !query ? '' : !total ? 'No matches' : position?.total !== total
       ? total + (total === 1 ? ' match' : ' matches') : (position.index + 1) + ' of ' + total}</span>
-    <button disabled={!total} onClick={() => move(-1)} aria-keyshortcuts="Shift+F3" title="Previous match (Shift+F3)" aria-label="Previous book match">Previous</button>
-    <button disabled={!total} onClick={() => move(1)} aria-keyshortcuts="F3" title="Next match (F3)" aria-label="Next book match">Next</button>
-    <button onClick={close} aria-label="Close book search">Close</button>
+    <div className="book-search-navigation">
+      <button disabled={!total} onClick={() => move(-1)} aria-keyshortcuts="Shift+F3" title="Previous match (Shift+F3)" aria-label="Previous book match">Previous</button>
+      <button disabled={!total} onClick={() => move(1)} aria-keyshortcuts="F3" title="Next match (F3)" aria-label="Next book match">Next</button>
+      <button onClick={close} aria-label="Close book search">Close</button>
+    </div>
     <div className="book-search-options">
       <label><input type="checkbox" checked={hidden} onChange={event => changeMode(event.target.checked ? '' : undefined)} />Hidden characters</label>
       {!hidden && (['caseSensitive', 'wholeWord'] as const).map(key => <label key={key}>

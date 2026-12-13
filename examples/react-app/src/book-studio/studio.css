@@ -439,6 +439,7 @@ button:disabled,
 .deletion-point { display: inline-block; width: 2px; height: 1em; margin-inline: -1px; background: #9b3921; vertical-align: text-bottom; }
 .original-passage p, .proposed-passage p { white-space: pre-wrap; font: 16px/1.5 Georgia, serif; margin: 0; }
 .original-passage mark { background: #ffe39b; color: #33250f; }
+.book-search-navigation { display: flex; flex-wrap: wrap; gap: 6px; }
 .book-search-options {
   display: flex;
   flex: 1 0 100%;
@@ -450,7 +451,7 @@ button:disabled,
 .book-search-options input { margin: 0; accent-color: var(--pine); }
 .book-search [role='status'] { font-size: 13px; color: var(--muted); }
 @container (width < 480px) {
-  .book-search > select, .book-search input[type="text"] { flex-basis: 70%; }
+  .book-search > select, .book-search > input[type="text"] { flex-basis: 100%; }
   .book-search [role='status'] { margin-inline-end: auto; }
 }
 .preview-note {

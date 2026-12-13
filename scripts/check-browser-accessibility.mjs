@@ -15,7 +15,11 @@ const requestedEngines = (process.argv[5] ?? 'chromium,firefox,webkit').split(',
 const engines = { chromium, firefox, webkit };
 for (const engine of requestedEngines) assert.ok(Object.hasOwn(engines, engine), `Unknown browser ${engine}`);
 const routes = ['/demos/go-docs-service.html', '/demos/plain-dom-notes.html', '/demos/node-markdown.html',
-  '/conversion-lab.html', '/issue-editor.html', '/task-workflow.html'];
+  '/conversion-lab.html', '/issue-editor.html', '/task-workflow.html', '/book-studio.html'];
+if (process.argv[6]) {
+  assert.ok(routes.includes(process.argv[6]), 'Choose an existing accessibility route');
+  routes.splice(0, routes.length, process.argv[6]);
+}
 const tags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
 await mkdir(output, { recursive: true });
 const summary = [];
