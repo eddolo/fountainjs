@@ -1,3 +1,4 @@
+import { headingWithRules } from '../core/importers/html-heading';
 import { readListLayout } from '../core/list-layout';
 import { splitStyleDeclarations } from './style-declarations';
 import { compile as compileSelector, selectAll } from 'css-select';
@@ -948,9 +949,14 @@ function projectBlock(element: SourceElement, schema: Schema, context: ImportCon
   if (math) return math;
   if (/^h[1-6]$/.test(tag)) {
     const dir = readTextDirection(element, schema);
+    const attrs = { level: Number(tag[1]), ...alignment(element, dir), ...dir, ...readExplicitEmphasis(element), ...readParagraphLayout(element) };
+    const split = headingWithRules(element.childNodes, schema, attrs,
+      (child): child is SourceElement => child.kind === 'element' && child.tagName === 'hr',
+      run => inlineChildren(inlineGroup(run), schema, [], context), rule => block(rule, schema, context));
+    if (split) return split;
     const content = inlineChildren(element, schema, [], context);
     const emptyText = !content.length && !element.childNodes.length && element.getAttribute('data-fountain-empty') === 'text';
-    return [schema.node('heading', { level: Number(tag[1]), ...alignment(element, dir), ...dir, ...readExplicitEmphasis(element), ...readParagraphLayout(element) }, emptyText ? [schema.text('')] : content)];
+    return [schema.node('heading', attrs, emptyText ? [schema.text('')] : content)];
   }
   if (tag === 'p') return [paragraph(element, schema, context)];
   if (tag === 'blockquote') {

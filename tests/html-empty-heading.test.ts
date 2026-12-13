@@ -6,6 +6,17 @@ import { ServerHTMLImporter } from '../src/html/server';
 const schema = new Schema(CoreSchemaSpec);
 for (const [name, importer] of [['browser', HTMLImporter], ['server', ServerHTMLImporter]] as const) {
   describe(`${name} empty heading HTML retention`, () => {
+    it('keeps rules at heading boundaries and between styled runs in reading order', () => {
+      const html = '<h2 style="text-align:center"><strong>First</strong><hr><em>Second</em><br><hr> \n</h2><p>After</p>';
+      const doc = importer.parse(html, schema);
+      expect(doc.content.map(node => node.type.name)).toEqual(['heading', 'horizontal_rule', 'heading', 'horizontal_rule', 'paragraph']);
+      expect(doc.child(0).child(0).marks[0].type.name).toBe('strong');
+      expect(doc.child(2).child(0).marks[0].type.name).toBe('em');
+      expect(doc.child(2).child(1).type.name).toBe('hard_break');
+      expect(doc.child(2).attrs).toMatchObject({ align: 'center', level: 2 });
+      expect(importer.parse(HTMLExporter.export(doc), schema).toJSON()).toEqual(doc.toJSON());
+    });
+
     it.each([1, 2, 3, 4, 5, 6])('keeps an empty text leaf in level %i through safe HTML', level => {
       const doc = schema.node('doc', {}, [schema.node('heading', { level, dir: 'rtl', align: 'right' }, [schema.text('')]),
         schema.node('paragraph', {}, [schema.text('Keep this sibling.')])]);

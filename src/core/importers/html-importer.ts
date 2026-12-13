@@ -1,3 +1,4 @@
+import { headingWithRules } from './html-heading';
 import { readListLayout } from '../list-layout';
 import {
   Mark,
@@ -111,7 +112,7 @@ function configuredRuby(
   return projectHTMLRuby(type, annotation, inlineChildren(baseRoot, schema, inheritedMarks), inheritedMarks, schema);
 }
 
-function inlineChildren(parent: globalThis.Node, schema: Schema, marks: readonly Mark[] = [], literalText = false): FountainNode[] {
+function inlineChildren(parent: globalThis.Node | { childNodes: globalThis.Node[] }, schema: Schema, marks: readonly Mark[] = [], literalText = false): FountainNode[] {
   const result: FountainNode[] = [];
   parent.childNodes.forEach((child) => {
     if (child.nodeType === globalThis.Node.COMMENT_NODE) {
@@ -302,11 +303,16 @@ function projectBlock(element: Element, schema: Schema): FountainNode[] {
   if (math) return math;
   if (/^h[1-6]$/.test(tag)) {
     const dir = readTextDirection(element, schema);
+    const attrs = { level: Number(tag[1]), ...alignment(element, dir), ...dir, ...readExplicitEmphasis(element), ...readParagraphLayout(element) };
+    const split = headingWithRules(element.childNodes, schema, attrs,
+      (child): child is HTMLElement => child instanceof HTMLElement && child.tagName.toLowerCase() === 'hr',
+      childNodes => inlineChildren({ childNodes }, schema), rule => block(rule, schema));
+    if (split) return split;
     const content = inlineChildren(element, schema);
     // Only a writer-marked, literally empty heading restores a text leaf.
     // Ordinary childless HTML and source children keep their existing meaning.
     const emptyText = !content.length && !element.childNodes.length && element.getAttribute('data-fountain-empty') === 'text';
-    return [schema.node('heading', { level: Number(tag[1]), ...alignment(element, dir), ...dir, ...readExplicitEmphasis(element), ...readParagraphLayout(element) }, emptyText ? [schema.text('')] : content)];
+    return [schema.node('heading', attrs, emptyText ? [schema.text('')] : content)];
   }
   if (tag === 'p') return [paragraph(element, schema)];
   if (tag === 'blockquote') {

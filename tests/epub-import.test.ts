@@ -282,6 +282,17 @@ describe('reflowable EPUB import', () => {
     expect(selected(reopened.document)).toEqual(selected(original.document));
   });
 
+  it('preserves the rules inside publisher headings when rebuilding a chapter', () => {
+    const file = makeEPUB({ extraMarkup: '<h2><span>First section<br/></span>\n<hr/>\n</h2>'
+      + '<h3><span>Final log</span><hr/></h3><p>Last entry.</p>' });
+    const { schema } = createLabContext({ epubNavigation: true });
+    const first = importEPUB(file, schema).document;
+    const expected = ['heading', 'horizontal_rule', 'heading', 'horizontal_rule', 'paragraph'];
+    expect(first.child(0).content.slice(-5).map(node => node.type.name)).toEqual(expected);
+    const second = importEPUB(exportEPUB(first).bytes, schema).document;
+    expect(second.child(0).content.slice(-5).map(node => node.type.name)).toEqual(expected);
+  });
+
   it('retains explicit page boundaries alongside visible thematic rules on import and export', () => {
     const file = makeEPUB({ extraMarkup: `<p>Before the break.</p>
       <hr style="page-break-before:always;display:none;" />
