@@ -784,6 +784,7 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
 .contents-editor [role="status"]:not(:empty) { flex-basis: 100%; color: var(--pine); }
 .contents-editor input:disabled { opacity: .65; background: var(--line); }
 .contents-editor .publication-error { flex-basis: 100%; margin: 0; }
+.contents-editor .change-destination { color: var(--pine); font-size: .85rem; margin-block-end: .5rem; }
 .contents-editor select { display: block; width: 100%; margin-block: 4px; }
 .contents-editor input, .contents-editor select { scroll-margin-block-end: 8rem; }
 .inspector :is(.contents-settings, .section-group) { margin: 12px 0; }

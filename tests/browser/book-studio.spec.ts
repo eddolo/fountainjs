@@ -9385,6 +9385,47 @@ test('review and edit a Word chapter with embedded images in an existing book', 
   ).toBe(true);
 });
 
+test('redirects a working imported contents link without changing its label or sibling', async ({ page }, info) => {
+  const toc = '<nav epub:type="toc"><h1>Contents</h1><ol><li><span>Field work</span><ol>' +
+    '<li><a href="Text/observations.xhtml">Notes</a></li>' +
+    '<li><a href="Text/observations.xhtml">Procedure</a></li></ol></li></ol></nav>';
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'field.epub', makeEPUB({ contents: toc, layout: '<dc:creator>Field team</dc:creator>' }));
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('Edit contents labels').click();
+  const dialog = page.getByRole('dialog', { name: 'Edit contents labels' });
+  const destination = dialog.getByLabel('New destination for link 1.2');
+  await button('Change destination for link 1.2').click();
+  await destination.selectOption({ label: '2. Method' });
+  await button('Cancel destination change for link 1.2').click();
+  await button('Change destination for link 1.2').click();
+  await expect(destination).toHaveValue('');
+  await expect(destination).toBeFocused();
+  await expect.poll(() => destination.evaluate(select => select.getBoundingClientRect().bottom <
+    select.closest('form')!.querySelector('.paragraph-spacing-actions')!.getBoundingClientRect().top)).toBe(true);
+  const [target] = await destination.selectOption({ label: '2. Method' });
+  await dialog.screenshot({ path: info.outputPath('redirect.png') });
+  await button('Save labels').click();
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await button('Book preview').click();
+  const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  await preview.getByRole('link', { name: 'Procedure', exact: true }).click();
+  await expect(preview.getByRole('heading', { name: 'Sampling method' })).toBeInViewport();
+  const pending = page.waitForEvent('download');
+  await button('Export EPUB \u2193').click();
+  const file = info.outputPath('redirected.epub');
+  await (await pending).saveAs(file);
+  const files = unzipSync(await readFile(file));
+  const links = await page.evaluate(xml => Array.from(new DOMParser().parseFromString(xml, 'application/xml')
+    .querySelectorAll('nav#toc ol ol a'), node => [node.textContent, node.getAttribute('href')]), strFromU8(files['EPUB/nav.xhtml']));
+  expect(links.map(item => item[0])).toEqual(['Notes', 'Procedure']);
+  const [chapter, anchor] = links[1][1]!.split('#');
+  expect(anchor).toBe(target);
+  expect(chapter).not.toBe(links[0][1]!.split('#')[0]);
+  expect(strFromU8(files['EPUB/' + chapter])).toContain('id="' + anchor + '"');
+});
+
 test('recovers one nested contents label without reverting other labels or chapter edits', async ({ page }, info) => {
   const toc = '<nav epub:type="toc"><h1>Contents</h1><ol><li><span>Field work</span><ol>' +
     '<li><a href="Text/observations.xhtml">Notes</a></li>' +

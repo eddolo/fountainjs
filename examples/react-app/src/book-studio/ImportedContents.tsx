@@ -38,9 +38,19 @@ export function ImportedContents({ book, apply, editLabels, deleted }: {
   const [view, setView] = useState<EPUBContents>();
   const errorId = useId();
   const [error, setError] = useState<{ key: string; message: string; offset?: number }>();
+  const [redirect, setRedirect] = useState(new Set<string>());
   const [unlink, setUnlink] = useState(new Set<string>());
   const { discard, generated } = useMemo(() => removalPlan(view, unlink), [view, unlink]);
   const repairing = useRef(false);
+  const focusDestination = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    const key = focusDestination.current;
+    if (!key) return;
+    focusDestination.current = undefined;
+    const picker = dialog.current?.querySelector<HTMLSelectElement>('select[name="destination-' + key + '"]');
+    picker?.focus({ preventScroll: true });
+    picker?.scrollIntoView({ block: 'center' });
+  }, [redirect]);
   useImperativeHandle(editLabels, () => problem => {
     repairing.current = !problem;
     setView(linkedContents(book));
@@ -60,28 +70,39 @@ export function ImportedContents({ book, apply, editLabels, deleted }: {
   }, [view, error]);
   const invalid = (key: string) => error?.key === key ? { 'aria-invalid': true, 'aria-describedby': errorId } as const : {};
   const destinations = useMemo(() => view ? contentsDestinations(book.sections) : new Map<string, string>(), [view, book.sections]);
-  const choices = useMemo(() => view && hasMissing(view.entries, destinations) ? contentsChoices(book, deleted) : [], [book, deleted, destinations, view]);
+  const choices = useMemo(() => view && (redirect.size || hasMissing(view.entries, destinations)) ? contentsChoices(book, deleted) : [], [book, deleted, destinations, view, redirect.size]);
   const fields = (entries: readonly EPUBContentsEntry[], prefix: string) => (
     <ol>{entries.map((entry, index) => {
       const key = prefix + (index + 1);
+      const resolved = !!entry.target && destinations.has(entry.target);
       return <li key={key}>
         <label>{entry.target ? 'Link' : 'Group'} {key}
           {entry.target && <span className="contents-destination"> → <bdi>{destinations.get(entry.target) || 'Destination unavailable'}</bdi></span>}
           <input disabled={discard.has(key)} {...invalid(key)} name={key} required maxLength={512} defaultValue={entry.label} />
         </label>
         {discard.has(key) && <span className="contents-destination">{entry.target ? 'Entry will be removed.' : 'Empty group will be removed.'}</span>}
-        {entry.target && !destinations.has(entry.target) && <label>New destination for link {key}
+        {resolved && <button type="button" className="change-destination" aria-expanded={redirect.has(key)}
+          aria-label={(redirect.has(key) ? 'Cancel destination change for link ' : 'Change destination for link ') + key}
+          onClick={() => {
+            const next = new Set(redirect);
+            if (next.has(key)) next.delete(key);
+            else { next.add(key); focusDestination.current = key; }
+            setRedirect(next);
+          }}>{redirect.has(key) ? 'Cancel destination change' : 'Change destination'}</button>}
+        {entry.target && (!resolved || redirect.has(key)) && <label>New destination for link {key}
           <select name={'destination-' + key} defaultValue="" onChange={event => {
             const next = new Set(unlink);
             if (event.currentTarget.value === 'remove') next.add(key);
             else next.delete(key);
             setUnlink(next);
           }}>
-            <option value="">Keep unresolved</option>
+            <option value="">{resolved ? 'Keep current destination' : 'Keep unresolved'}</option>
             {choices.map(choice => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
-            <option value="remove">Remove this link</option>
+            {!resolved && <option value="remove">Remove this link</option>}
           </select>
-          <span className="contents-destination">{unlink.has(key)
+          <span className="contents-destination">{resolved
+            ? 'Choose a section opening. The link label stays the same unless you edit it.'
+            : unlink.has(key)
             ? discard.has(key) ? '' : 'The label stays as a group for its nested links.'
             : choices.length
             ? 'Choose a chapter, remove this link or restore the section.'
@@ -97,7 +118,7 @@ export function ImportedContents({ book, apply, editLabels, deleted }: {
       setError(undefined);
       setView(linkedContents(book));
     }}>Edit contents labels</button>
-    <dialog ref={dialog} className="paper-settings-dialog contents-editor" aria-labelledby={heading} onClose={() => { setView(undefined); setUnlink(new Set()); }}>
+    <dialog ref={dialog} className="paper-settings-dialog contents-editor" aria-labelledby={heading} onClose={() => { setView(undefined); setUnlink(new Set()); setRedirect(new Set()); }}>
       <h2 id={heading}>Edit contents labels</h2>
       <p className="paper-settings-note">Entries follow the imported order. Changes here leave chapter text and headings intact. Use Export EPUB for changes to the link structure.</p>
       {view && <form onInput={() => setError(undefined)} onSubmit={event => {
