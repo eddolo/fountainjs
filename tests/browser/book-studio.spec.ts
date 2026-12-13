@@ -4439,6 +4439,35 @@ test('publish and reopen a long book with every chapter and contents link in ord
   await expect(body).not.toContainText('Private edit');
 });
 
+test('keeps unattached Markdown image paths off the network in Write, preview and print layout', async ({ page }) => {
+  const requested: string[] = [];
+  await page.route('**/*private-figure*', route => {
+    requested.push(route.request().url());
+    return route.abort();
+  });
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Field.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# Field study\n\n![Private chart](figures/private-figure.png)\n\nSee ![Private inset](../private-figure-inset.png).'),
+  });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(editor.getByRole('img', { name: 'Private chart' })).toBeVisible();
+  await expect(editor.getByRole('img', { name: 'Private inset' })).toBeVisible();
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await expect(editor.getByRole('img', { name: 'Private chart' })).toBeVisible();
+  await page.getByRole('button', { name: 'Check links and images' }).click();
+  await expect(page.getByText('2 images use local paths.', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+  const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  await expect(preview.getByRole('heading', { name: 'Field study' })).toBeVisible();
+  await expect(preview.getByText('[Local image: Private chart]')).toBeVisible();
+  await expect(preview.getByText('See [Local image: Private inset].')).toBeVisible();
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  await expect(page.getByText(/2 images could not be loaded/).first()).toBeVisible();
+  expect(requested).toEqual([]);
+});
+
 test('attaches missing illustrations after writing and undoes the batch across chapters', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const png = Buffer.from(unzipSync(makeEPUB())[imagePath]);
@@ -4464,7 +4493,7 @@ test('attaches missing illustrations after writing and undoes the batch across c
   await choose();
   await page.locator('.export-review').filter({ hasText: 'Choose local images' }).screenshot({ path: info.outputPath('local-images.png') });
   await page.getByRole('button', { name: 'Cancel image review' }).click();
-  await expect(chart).toHaveAttribute('src', 'figures/chart.png');
+  await expect(chart).not.toHaveAttribute('src', /.+/);
   await choose();
   const apply = page.getByRole('button', { name: 'Attach matching images' });
   await apply.click();
@@ -4477,9 +4506,9 @@ test('attaches missing illustrations after writing and undoes the batch across c
   const lake = editor.getByRole('img', { name: 'Lake levels' });
   await expect(lake).toHaveAttribute('src', /^data:image\/png/);
   await page.getByRole('button', { name: 'Undo attached images' }).click();
-  await expect(lake).toHaveAttribute('src', 'figures/chart.png');
+  await expect(lake).not.toHaveAttribute('src', /.+/);
   await outline.getByRole('button', { name: 'River', exact: true }).click();
-  await expect(chart).toHaveAttribute('src', 'figures/chart.png');
+  await expect(chart).not.toHaveAttribute('src', /.+/);
   await expect(editor.getByText('Draft. Revised.')).toBeVisible();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(editor.getByText('Draft.', { exact: true })).toBeVisible();

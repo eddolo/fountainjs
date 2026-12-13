@@ -1,3 +1,4 @@
+import { previewBlock } from './book-images';
 import { localImagePath } from './markdown-images';
 import { chapterDestinations, missingChapterLinks, reservedChapterLinks, withBookmark } from './chapter-links';
 import { addReaderMargins } from './epub-margins';
@@ -371,7 +372,7 @@ export function previewHTML(book: Book) {
         (s.contentsBookmark ? '<a id="' + escape(s.contentsBookmark) + '"></a>' : '') +
         (links.has(s.id) ? '<a id="' + links.get(s.id) + '"></a>' : '') +
         (s.titlePage || s.omitTitle || usesBodyHeading(s) ? '' : '<h1>' + escape(s.title) + '</h1>') +
-        HTMLExporter.export(schema.nodeFromJSON({ ...s.body, content: s.body.content?.filter(node => !isRunningTemplate(node)) }), { document: false }) +
+        HTMLExporter.export(schema.nodeFromJSON({ ...s.body, content: s.body.content?.filter(node => !isRunningTemplate(node)).map(previewBlock) }), { document: false }) +
         '</section>'
     );
   const original = originalTitlePage(book);

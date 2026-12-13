@@ -1,8 +1,14 @@
 import { composeExtensions, HTMLAnchorExtension, isDocumentPageSettings, Schema, StarterKit, type DocumentPageSettings, type NodeJSON } from 'fountainjs-editor';
 import { PagesExtension } from 'fountainjs-editor/pages';
 import type { EPUBContents } from 'fountainjs-editor/epub';
+import { bookImageSpec } from './book-images';
 
-export const bookExtensions = [...StarterKit.extensions, HTMLAnchorExtension, PagesExtension];
+const [core, ...extensions] = StarterKit.extensions;
+export const bookExtensions = [{ ...core, nodes: {
+  ...core.nodes,
+  image_super: bookImageSpec(core.nodes!.image_super),
+  inline_image: bookImageSpec(core.nodes!.inline_image),
+} }, ...extensions, HTMLAnchorExtension, PagesExtension];
 export const bookKit = composeExtensions(bookExtensions);
 export const schema = new Schema(bookKit.schema);
 export class PublicationFieldError extends Error {

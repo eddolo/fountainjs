@@ -1,0 +1,61 @@
+import type { Node, NodeJSON, NodeSpec } from 'fountainjs-editor';
+
+// A relative path from a local Markdown file is not a URL on the Studio
+// server. Keep the original address in the model for repair and undo.
+export function isFileReference(src: unknown): src is string {
+  return typeof src === 'string' && !/^[a-z][a-z\d+.-]*:/i.test(src.trim());
+}
+
+// Book preview uses the HTML exporter rather than the writing surface.
+// Show the description even when the reader cannot render a broken image.
+export function previewBlock(node: NodeJSON): NodeJSON {
+  if ((node.type === 'image_super' || node.type === 'inline_image') &&
+      node.attrs?.localIllustration === true && isFileReference(node.attrs.src)) {
+    const label = String(node.attrs.alt || node.attrs.title || '').trim();
+    const text = { type: 'text', text: label ? '[Local image: ' + label + ']' : '[Local image]' };
+    if (node.type === 'inline_image') return { ...text, marks: node.marks };
+    const caption = node.content?.length ? node.content.map(previewBlock)
+      : node.attrs.caption ? [{ type: 'text', text: String(node.attrs.caption) }] : [];
+    return { type: 'paragraph', content: caption.length ? [text, { type: 'hard_break' }, ...caption] : [text] };
+  }
+  if (!node.content?.length) return node;
+  const content = node.content.map(previewBlock);
+  return content.some((child, index) => child !== node.content![index]) ? { ...node, content } : node;
+}
+
+function pending(node: Node) {
+  return node.attrs.localIllustration === true && isFileReference(node.attrs.src);
+}
+
+function displayNode(node: Node) {
+  return pending(node) ? node.withAttrs({ ...node.attrs, src: '', srcset: '', sizes: '' }) : node;
+}
+
+export function bookImageSpec(spec: NodeSpec): NodeSpec {
+  const View = spec.nodeView;
+  return {
+    ...spec,
+    toDOM: (node, context) => spec.toDOM!(displayNode(node), context),
+    nodeView: View && class extends View {
+      constructor(node: Node, view: unknown, path: () => number[]) {
+        super(displayNode(node), view, path);
+        if (pending(node)) {
+          this.dom.querySelector('img')?.removeAttribute('src');
+          const error = this.dom.querySelector('.fountain-image__error');
+          if (error) {
+            error.textContent = 'Local image. Choose Check links and images to attach the file.';
+            error.removeAttribute('hidden');
+          }
+          this.dom.dataset.localIllustration = 'true';
+        }
+      }
+      update(node: Node) {
+        const local = pending(node);
+        if (local !== (this.dom.dataset.localIllustration === 'true')) return false;
+        const updated = super.update?.(displayNode(node)) ?? false;
+        if (local) this.dom.querySelector('img')?.removeAttribute('src');
+        return updated;
+      }
+    },
+  };
+}

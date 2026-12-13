@@ -1,4 +1,5 @@
 import type { NodeJSON } from 'fountainjs-editor';
+import { isFileReference } from './book-images';
 import { rasterDataURL, rasterType } from '../../../../src/core/raster-type';
 import { maxCoverBytes, type Book } from './project';
 
@@ -25,9 +26,14 @@ function localPath(source: string) {
   } catch { return; }
 }
 
-export function localImagePath(node: NodeJSON) {
+function imageFile(node: NodeJSON) {
   if ((node.type === 'image_super' || node.type === 'inline_image') && typeof node.attrs?.src === 'string')
-    return localPath(node.attrs.src);
+    return isFileReference(node.attrs.src) ? node.attrs.src : undefined;
+}
+
+export function localImagePath(node: NodeJSON) {
+  const file = imageFile(node);
+  if (file) return localPath(file) ?? (node.attrs?.localIllustration === true ? file : undefined);
 }
 
 async function resolveImages(bodies: NodeJSON[], files: File[], notes: Set<string>, signal: AbortSignal, mode: 'import' | 'repair') {
@@ -42,7 +48,9 @@ async function resolveImages(bodies: NodeJSON[], files: File[], notes: Set<strin
   // two distinct source paths even when their last components match.
   const references = new Map<string, { paths: Set<string>; nodes: NodeJSON[] }>();
   const visit = (node: NodeJSON) => {
-    const path = localImagePath(node);
+    const file = imageFile(node);
+    const path = file && localPath(file);
+    if (file && !path) notes.add('Replace “' + file + '” individually in Write. Its path cannot be matched automatically.');
     if (path) {
       const name = path.slice(path.lastIndexOf('/') + 1);
       const group = references.get(name) ?? { paths: new Set<string>(), nodes: [] as NodeJSON[] };
@@ -108,7 +116,14 @@ async function resolveImages(bodies: NodeJSON[], files: File[], notes: Set<strin
 
 export async function embedMarkdownImages(body: NodeJSON, files: File[], notes: Set<string>, signal: AbortSignal) {
   const resolved = await resolveImages([body], files, notes, signal, 'import');
-  for (const [node, src] of resolved) node.attrs = { ...node.attrs, src };
+  const assign = (node: NodeJSON) => {
+    const src = resolved.get(node);
+    if (src) node.attrs = { ...node.attrs, src };
+    else if (imageFile(node))
+      node.attrs = { ...node.attrs, localIllustration: true };
+    node.content?.forEach(assign);
+  };
+  assign(body);
 }
 
 export async function planLocalImages(book: Book, files: File[], signal: AbortSignal) {
@@ -125,7 +140,8 @@ export async function planLocalImages(book: Book, files: File[], signal: AbortSi
         const picture = pictures.get(path) ?? { src, count: 0 };
         picture.count++;
         pictures.set(path, picture);
-        return { ...node, attrs: { ...node.attrs, src } };
+        const { localIllustration: _pending, ...attrs } = node.attrs!;
+        return { ...node, attrs: { ...attrs, src } };
       }
       const children = node.content;
       if (!children) return node;
