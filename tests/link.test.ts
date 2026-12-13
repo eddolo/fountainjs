@@ -13,6 +13,7 @@ import {
   normalizeLinkURL,
   removeLink,
   selectText,
+  selectNode,
   setLink,
 } from '../src';
 
@@ -118,6 +119,27 @@ describe('link behavior extension', () => {
     expect(links(ordinaryEditor)).toEqual([]);
     ordinaryView.destroy();
     ordinaryEditor.destroy();
+  });
+
+  it('links, retargets and unlinks just the selected inline image', () => {
+    const editor = createEditor({ schema: StarterKit.schema, plugins: StarterKit.plugins, content: {
+      type: 'doc', content: [{ type: 'paragraph', content: [
+        { type: 'text', text: 'See ', marks: [{ type: 'link', attrs: { href: '#one' } }] },
+        { type: 'inline_image', attrs: { src: '/map.png', alt: 'Map' }, marks: [{ type: 'em' }] },
+      ] }],
+    } });
+    try {
+      selectNode(editor, [0, 1]);
+      const original = editor.getJSON();
+      expect(editLink(editor, '#one')).toBe(true);
+      expect(getActiveLink(editor)?.href).toBe('#one');
+      expect(editLink(editor, 'javascript:alert(1)')).toBe(false);
+      expect(editLink(editor, '#two', { title: 'Details', target: '_self' })).toBe(true);
+      expect(getActiveLink(editor)).toMatchObject({ href: '#two', title: 'Details', target: '_self', path: [0, 1] });
+      expect(editor.state.selection.kind).toBe('node');
+      expect(removeLink(editor)).toBe(true);
+      expect(editor.getJSON()).toEqual(original);
+    } finally { editor.destroy(); }
   });
 
   it('edits or removes the complete link surrounding a collapsed caret', () => {

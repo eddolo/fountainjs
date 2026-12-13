@@ -1,5 +1,6 @@
 import {
   Node,
+  NodeSelection,
   Plugin,
   Selection,
   isSafeURL,
@@ -73,9 +74,19 @@ function linkIn(node: Node): Mark | undefined {
   return node.marks.find((mark) => mark.type.name === 'link');
 }
 
-/** Returns the complete contiguous link surrounding the caret or selection start. */
+/** Returns the selected inline image link or the contiguous link at the text selection start. */
 export function getActiveLink(editor: Editor): ActiveLink | null {
   const selection = editor.state.selection;
+  if (selection.kind === 'node' && selection.nodeType === 'inline_image') {
+    const active = linkIn(getNodeAtPath(editor.state.doc, selection.nodePath));
+    if (!active) return null;
+    const index = selection.nodePath.at(-1)!;
+    return Object.freeze({
+      href: String(active.attrs.href), title: String(active.attrs.title ?? ''),
+      target: active.attrs.target === '_self' ? '_self' : '_blank',
+      text: '', path: selection.nodePath, from: index, to: index,
+    });
+  }
   if (selection.kind !== 'text') return null;
   let node: Node;
   try { node = getNodeAtPath(editor.state.doc, selection.path); }
@@ -103,19 +114,28 @@ export function getActiveLink(editor: Editor): ActiveLink | null {
 function rewriteActiveLink(editor: Editor, href: string | null, attrs: Omit<Attributes, 'href'> = {}): boolean {
   const active = getActiveLink(editor);
   const selection = editor.state.selection;
-  if (!active || selection.kind !== 'text') return false;
-  const parentPath = active.path.slice(0, -1);
-  const parent = getNodeAtPath(editor.state.doc, parentPath);
+  const image = selection.kind === 'node' && selection.nodeType === 'inline_image';
+  if (!active && (!image || !href)) return false;
   const linkType = editor.state.schema.marks.link;
   if (!linkType) return false;
   let replacement: Mark | undefined;
   try {
     if (href) replacement = linkType.create({
       href,
-      title: String(attrs.title ?? active.title),
+      title: String(attrs.title ?? active?.title ?? ''),
       target: attrs.target === '_self' ? '_self' : '_blank',
     });
   } catch { return false; }
+  if (image) {
+    const node = getNodeAtPath(editor.state.doc, selection.nodePath);
+    const updated = node.withMarks(replacement ? replaceOrAppendMark(node.marks, replacement)
+      : node.marks.filter(mark => mark.type !== linkType));
+    const transaction = editor.state.createTransaction().replaceNode(selection.nodePath, [updated]);
+    return editor.dispatch(transaction.setSelection(new NodeSelection(transaction.doc, selection.nodePath)));
+  }
+  if (!active || selection.kind !== 'text') return false;
+  const parentPath = active.path.slice(0, -1);
+  const parent = getNodeAtPath(editor.state.doc, parentPath);
   const content = parent.content.map((child, index) => {
     if (!child.isText || index < active.from || index > active.to) return child;
     return child.withMarks(replacement
@@ -128,7 +148,7 @@ function rewriteActiveLink(editor: Editor, href: string | null, attrs: Omit<Attr
   return true;
 }
 
-/** Applies a link to a selection or edits the whole link surrounding a caret. */
+/** Links selected text or an inline image, or edits the whole link surrounding a caret. */
 export function editLink(
   editor: Editor,
   value: string,
@@ -138,14 +158,18 @@ export function editLink(
   const href = normalizeLinkURL(value, options, 'manual');
   if (!href) return false;
   const markAttrs = { title: attrs.title ?? '', target: attrs.target ?? '_blank' };
-  if (!editor.state.selection.isCollapsed) return setLink(editor, href, markAttrs);
+  const { selection } = editor.state;
+  if (selection.kind === 'node' && selection.nodeType === 'inline_image') return rewriteActiveLink(editor, href, markAttrs);
+  if (!selection.isCollapsed) return setLink(editor, href, markAttrs);
   if (getActiveLink(editor)) return rewriteActiveLink(editor, href, markAttrs);
   return insertLinkAtCaret(editor, href, attrs.text?.trim() || href, attrs);
 }
 
 /** Removes a selected link or the complete link surrounding a caret. */
 export function removeLink(editor: Editor): boolean {
-  return editor.state.selection.isCollapsed ? rewriteActiveLink(editor, null) : unsetLink(editor);
+  const { selection } = editor.state;
+  return selection.isCollapsed || selection.kind === 'node' && selection.nodeType === 'inline_image'
+    ? rewriteActiveLink(editor, null) : unsetLink(editor);
 }
 
 function splitLinkedText(

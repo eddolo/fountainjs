@@ -81,7 +81,9 @@ Each chapter and front-matter section gets its own reading file in the EPUB. The
 
 In **Write**, select words, choose **Link to chapter**, pick a destination and choose **Apply link**. With an empty caret, Studio inserts the destination title. The picker lists other chapters and front matter in reading order. Click inside an existing link and open **Link to chapter** to change its destination or choose **Remove link** to keep just the text. For a bookmark inside a merged chapter, the dialog names the section containing the bookmark. If the destination is missing, Studio tells you so. Choose **Cancel** to leave the link untouched.
 
-Before publishing, choose **Publish manuscript → Check links and images**. Studio scans every section for missing chapter and bookmark destinations. Choose **Find link** to open the passage in **Write**, then use **Link to chapter** to repair it.
+Select an inline image and choose **Link to chapter** to make the illustration a link. You can change the destination or choose **Remove link** while keeping the image and its alternative text. This applies to images within a paragraph. Separate figure blocks are outside this workflow.
+
+Before publishing, choose **Publish manuscript → Check links and images**. Studio scans every section for missing chapter and bookmark destinations. Choose **Find link** to open the passage or select the linked inline image in **Write**, then use **Link to chapter** to repair it.
 
 Choose **Find image** to select an illustration with blank alternative text, then **Edit selected image** to describe it. Image numbers count all illustrations in the section, including ones with descriptions. Reusing the same file in two places lets you describe it differently in each. Leave decorative images blank. The check is advisory and excludes the separate book cover.
 

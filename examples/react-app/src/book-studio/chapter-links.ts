@@ -28,7 +28,7 @@ function linkInventory(book: Book, removing?: string, collect?: (section: string
       const href = renderedLinkDestination(mark.attrs.href, mark.attrs.htmlHref).trim();
       if (!href.startsWith('#')) continue;
       references.add(href.slice(1));
-      if (node.type === 'text') collect?.(section.id, href);
+      if (node.type === 'text' || node.type === 'inline_image') collect?.(section.id, href);
     }
     for (const child of node.content ?? []) visit(child, section);
   };

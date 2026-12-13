@@ -49,6 +49,7 @@ export function ChapterLink({ editor, book, activeId, focusEditor }: {
     }
     dialog.current?.close();
   }
+  const image = draft?.state.selection.kind === 'node' && draft.state.selection.nodeType === 'inline_image';
   return <>
     <FountainToolbarButton actionId="chapter-link" label="Link to chapter" aria-haspopup="dialog" onAction={open} />
     {draft && createPortal(<dialog ref={dialog} className="paper-settings-dialog paragraph-spacing-dialog"
@@ -57,7 +58,7 @@ export function ChapterLink({ editor, book, activeId, focusEditor }: {
       <form onSubmit={event => { event.preventDefault(); apply(); }}>
         {draft.hint && <p>{draft.hint}</p>}
         {!draft.destinations.size ? <p>No other sections are available. Add a chapter or front matter page to link to.</p>
-          : <><p>{draft.state.selection.isCollapsed
+          : <><p>{image ? 'Use the selected image as the chapter link.' : draft.state.selection.isCollapsed
             ? draft.hint ? 'Choose a new destination or remove the link to keep just the text.'
               : draft.active ? 'Change the destination and keep the current link text.' : 'Insert the section title at the cursor.'
             : 'Use the selected words as the link text.'}</p>
@@ -70,7 +71,7 @@ export function ChapterLink({ editor, book, activeId, focusEditor }: {
           </label></>}
         {error && <p role="alert">{error}</p>}
         <div className="paragraph-spacing-actions" style={{ flexWrap: 'wrap' }}>
-          {draft.active && draft.state.selection.isCollapsed && <button type="button" onClick={unlink}>Remove link</button>}
+          {draft.active && (image || draft.state.selection.isCollapsed) && <button type="button" onClick={unlink}>Remove link</button>}
           <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
           <button type="submit" className="primary" disabled={!destination}>Apply link</button>
         </div>

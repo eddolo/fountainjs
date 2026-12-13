@@ -358,6 +358,7 @@ export function previewHTML(book: Book) {
 
 export interface ReviewTarget {
   kind: 'link' | 'image';
+  linkedImage?: boolean;
   path: number[];
   label: string;
 }
@@ -418,9 +419,14 @@ function reviewSections(book: Book, omitted: Omissions, kind: ReviewTarget['kind
         }
         return;
       }
-      if (!node.isText || !parent) return;
+      if ((!node.isText && node.type.name !== 'inline_image') || !parent) return;
       const mark = node.marks.find(item => item.type.name === 'link');
       if (!mark || !sources.has(renderedLinkDestination(String(mark.attrs.href), mark.attrs.htmlHref).trim())) return;
+      if (node.type.name === 'inline_image') {
+        const alt = String(node.attrs.alt || node.attrs.title || '').trim();
+        targets.push({ kind, path, linkedImage: true, label: alt ? 'Image: ' + alt : 'Inline image' });
+        return;
+      }
       const index = path.at(-1)!;
       if (index && parent.child(index - 1).isText && parent.child(index - 1).marks.some(item => item.eq(mark))) {
         targets[targets.length - 1].label += node.textContent;

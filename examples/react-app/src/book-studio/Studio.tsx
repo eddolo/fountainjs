@@ -745,7 +745,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
         return;
       }
       if ('target' in jump) {
-        if (jump.target.kind === 'image') selectNode(editor, jump.target.path);
+        if (jump.target.kind === 'image' || jump.target.kind === 'link' && jump.target.linkedImage) selectNode(editor, jump.target.path);
         else if (jump.target.kind === 'print') {
           editor.dispatch(editor.state.createTransaction().setSelection(jump.target.selection).setMeta('addToHistory', false));
         } else selectText(editor, jump.target.path, 0);
