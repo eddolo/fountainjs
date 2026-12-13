@@ -9748,6 +9748,44 @@ test('reviews hidden characters across EPUB chapters without removing intentiona
   await expect(choices).toContainText('ZERO WIDTH SPACE (2)');
 });
 
+test('keeps an empty language span and linked text after EPUB inspector cleanup', async ({ page }, info) => {
+  const passage = '<p>Badge <strong>A</strong><span lang="en">&#8203;</span>' +
+    '<a href="https://example.org/field">B</a> 👩&#x200d;💻 می&#x200c;روم.</p>';
+  const source = makeEPUB({ extraMarkup: passage });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'badge.epub', source);
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const line = writer.locator('p').filter({ hasText: 'Badge A' });
+  await line.click();
+  await line.evaluate(p => getSelection()!.setBaseAndExtent(p, 0, p, p.childNodes.length));
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toContain('A\u200bB');
+  await page.getByRole('button', { name: 'Inspect text', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Inspect manuscript text' });
+  await dialog.getByLabel('Remove zero-width spaces (U+200B)').check();
+  await dialog.getByRole('button', { name: 'Preview cleanup' }).click();
+  await dialog.getByRole('button', { name: 'Apply reviewed cleanup' }).click();
+  await dialog.getByRole('button', { name: 'Back to writing' }).click();
+  const clean = 'Badge AB 👩\u200d💻 می\u200cروم.';
+  await expect(line).toHaveText(clean);
+  const file = info.outputPath('badge-revised.epub');
+  const download = page.waitForEvent('download', { timeout: 10000 });
+  await page.getByRole('button', { name: 'Export EPUB with original layout' }).click();
+  await (await download).saveAs(file);
+  const output = unzipSync(await readFile(file));
+  for (const [name, bytes] of Object.entries(unzipSync(source))) {
+    if (name === firstChapter) expect(strFromU8(output[name])).toBe(strFromU8(bytes)
+      .replace(passage, passage.replace('&#8203;', '')));
+    else expect(output[name]).toEqual(bytes);
+  }
+  await page.getByLabel('Open book project file').setInputFiles(file);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await expect(line).toHaveText(clean);
+  await expect(line.locator('strong')).toHaveText('A');
+  await expect(line.locator('a[href="https://example.org/field"]')).toHaveText('B');
+  await line.screenshot({ path: info.outputPath('badge.png') });
+});
+
 test('exports reviewed hidden character removals in the original EPUB and reopens the publisher styles', async ({ page }, info) => {
   const passage = '<p><span class="lead">North&#8203;wind</span> &#38; <!--keep--><span class="tail">South&#x200B;wind</span> 👩&#x200D;💻.</p>';
   const source = makeEPUB({ extraMarkup: passage });

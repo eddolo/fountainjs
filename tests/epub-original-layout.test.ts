@@ -1967,6 +1967,39 @@ it.each([
     .replace(passage, passage.replaceAll(entity, replacement)));
 });
 
+it.each(['<em>&#8203;</em>', '<strong>i&#8203;d</strong>', '<span lang="en">&#8203;</span>'])(
+  'keeps surrounding links and language markup after cleaning %s', async fragment => {
+    const passage = '<p>Badge <strong>A</strong>' + fragment +
+      '<a href="https://example.org/field">B</a> 👩&#x200d;💻 می&#x200c;روم.</p>';
+    const source = makeEPUB({ extraMarkup: passage });
+    const book = await project(source);
+    const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text?.startsWith('Badge'))!;
+    const run = paragraph.content!.find(node => node.text?.includes('\u200b'))!;
+    run.text = run.text!.replace('\u200b', '');
+    const output = await exportOriginalLayoutEPUB(book);
+    expect(strFromU8(unzipSync(output)[firstChapter])).toBe(strFromU8(unzipSync(source)[firstChapter])
+      .replace(passage, passage.replace('&#8203;', '')));
+  });
+
+it('preserves separate publisher spans when removing a space and replacing an NBSP together', async () => {
+  const passage = '<p><span class="lead">Rain&#8203;fall</span><!--source--><span lang="en"> at&#160;noon</span>.</p>';
+  const source = makeEPUB({ extraMarkup: passage });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text?.startsWith('Rain'))!;
+  paragraph.content = [{ type: 'text', text: 'Rainfall at noon.' }];
+  const output = await exportOriginalLayoutEPUB(book);
+  expect(strFromU8(unzipSync(output)[firstChapter])).toBe(strFromU8(unzipSync(source)[firstChapter])
+    .replace(passage, passage.replace('&#8203;', '').replace('&#160;', ' ')));
+});
+
+it('refuses ambiguous conversion and deletion of neighboring NBSPs across publisher styles', async () => {
+  const source = makeEPUB({ extraMarkup: '<p><span class="lead">A&#160;</span><span class="tail">&#160;B</span></p>' });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text?.startsWith('A\u00a0'))!;
+  paragraph.content = [{ type: 'text', text: 'A B' }];
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow(/matched uniquely/);
+});
+
 it('refuses to guess between repeated controls on opposite sides of a style boundary', async () => {
   const source = makeEPUB({ extraMarkup: '<p><span class="lead">A&#8203;</span><span class="tail">&#8203;B&#8203;C</span></p>' });
   const book = await project(source);

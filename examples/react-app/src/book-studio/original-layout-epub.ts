@@ -102,6 +102,20 @@ function canonical(node: NodeJSON, sourceLinks: readonly ExternalLink[] = []): N
   return { ...rest, content: children };
 }
 
+function withoutEmptyCaret(node: NodeJSON): NodeJSON {
+  const children = node.content;
+  if (!children) return node;
+  let changed: NodeJSON[] | undefined;
+  for (const [i, child] of children.entries()) {
+    const skip = child.type === 'text' && child.text === '' && !child.marks && !child.attrs
+      && children[i - 1]?.type === 'text' && children[i + 1]?.type === 'text';
+    const next = skip ? undefined : withoutEmptyCaret(child);
+    if (child !== next) changed ??= children.slice(0, i);
+    if (next) changed?.push(next);
+  }
+  return changed ? canonical({ ...node, content: changed }) : node;
+}
+
 function snapshot(book: Book, sourceLinks?: readonly ExternalLink[]) {
   const { id: _id, originalEPUB: _source, sections: _sections, printSize: _printSize, customPaper: _customPaper,
     pageNumbering: _pageNumbering, runningHeaders: _runningHeaders, printScope: _printScope,
@@ -344,18 +358,21 @@ function cleanupEdits(before: string, after: string, offset: number): RangeEdit[
   const removed = before.length - after.length;
   if (removed < 0 || removed > maxSearchCandidates) return;
   const positions: number[] = [];
-  let next = 0, ambiguous = false;
+  const spaces = new Set<number>();
+  let next = 0, lastConverted = -1, ambiguous = false;
   for (let i = 0; i < before.length; i++) {
     if (before[i] === after[next]) { next++; continue; }
     if (positions.length === maxSearchCandidates) return;
-    if (removed) {
+    if (before[i] === '\u00a0' && after[next] === ' ') {
+      spaces.add(i);
+      lastConverted = next++;
+    } else if (removed) {
       const [finding] = scanInvisibleCharacters(before[i], { spaces: false, tabs: false, lineEndings: false });
       if (!finding || finding.kind === 'unpaired-surrogate') return;
       // The same deleted character could have supplied the last match.
       // Don't choose between two differently styled source locations.
-      if (before[i] === after[next - 1]) ambiguous = true;
-    } else if (before[i] === '\u00a0' && after[next] === ' ') next++;
-    else return;
+      if (before[i] === after[next - 1] || (before[i] === '\u00a0' && next && lastConverted === next - 1)) ambiguous = true;
+    } else return;
     positions.push(i);
   }
   if (next !== after.length || (!ambiguous && positions.length < 2)) return;
@@ -363,7 +380,7 @@ function cleanupEdits(before: string, after: string, offset: number): RangeEdit[
   const lead = location.runOffset! - offset;
   return positions.map(index => ({
     ...location, from: index - lead, to: index - lead + 1,
-    insert: removed ? '' : ' ', requireSingleSpan: ambiguous,
+    insert: spaces.has(index) ? ' ' : '', requireSingleSpan: ambiguous,
   }));
 }
 
@@ -2543,6 +2560,10 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
       }
     }
   }
+  // An edit can leave a caret in an empty plain text run between formatted
+  // siblings. XML has no zero-length text node to read back. Ignore only
+  // that caret in the comparison, after patching the original source.
+  for (const section of expected.sections) section.body = withoutEmptyCaret(section.body);
   if (moved || updateGeneratedList
     ? !same(paths, reopened.chapters) || !same(byDestination(reopened.state), byDestination(expected))
     : !same(reopened.state, expected)) {
