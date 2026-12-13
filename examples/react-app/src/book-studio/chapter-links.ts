@@ -32,8 +32,20 @@ function linkInventory(book: Book, removing?: string, collect?: (section: string
     }
     for (const child of node.content ?? []) visit(child, section);
   };
-  for (const section of book.sections) visit(section.body, section);
+  for (const section of book.sections) {
+    if (section.contentsBookmark) {
+      existing.set(section.contentsBookmark, section);
+      if (section.id === removing) removed.add(section.contentsBookmark);
+    }
+    visit(section.body, section);
+  }
   return { existing, references, removed };
+}
+
+export function reservedChapterLinks(book: Book) {
+  const { existing, references } = linkInventory(book);
+  for (const id of existing.keys()) references.add(id);
+  return references;
 }
 
 // Run on request, never on each keystroke. Resolve forward references only

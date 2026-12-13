@@ -1,3 +1,4 @@
+import { reservedChapterLinks } from './chapter-links';
 import type { NodeJSON } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { orderContentsByChapter } from '../../../../src/epub/contents-order';
@@ -15,9 +16,30 @@ export function contentsDestinations(sections: readonly BookSection[]) {
       if (node.type === 'html_anchor' && typeof node.attrs?.id === 'string') titles.set(node.attrs.id, section.title);
       node.content?.forEach(visit);
     };
+    if (section.contentsBookmark) titles.set(section.contentsBookmark, section.title);
     visit(section.body);
   }
   return titles;
+}
+
+// Allocate only for the dialog. Persist selected openings on Save, leaving
+// imported fragments and unresolved links reserved, even across deletion.
+export function contentsChoices(book: Book, deleted?: BookSection) {
+  const used = reservedChapterLinks(deleted ? { ...book, sections: [...book.sections, deleted] } : book);
+  const reserve = (entry: EPUBContentsEntry) => {
+    if (entry.target) used.add(entry.target);
+    entry.children.forEach(reserve);
+  };
+  book.contents?.entries.forEach(reserve);
+  let next = 999999;
+  return inReadingOrder(book).flatMap((section, index) => {
+    const existing = openingBookmarks(section).find(key => /^epub-bookmark-[1-9]\d{0,5}$/u.test(key));
+    if (section.titlePage && !existing) return [];
+    while (next && used.has('epub-bookmark-' + next)) next--;
+    if (!existing && !next) return [];
+    const id = existing ?? 'epub-bookmark-' + next--;
+    return [{ id, section: section.id, label: (index + 1) + '. ' + (section.title || 'Untitled') }];
+  });
 }
 
 export function missingContentsLinks(book: Book, removing?: string) {
@@ -34,7 +56,7 @@ export function missingContentsLinks(book: Book, removing?: string) {
 }
 
 export function openingBookmarks(section: BookSection) {
-  const ids: string[] = [];
+  const ids: string[] = section.contentsBookmark ? [section.contentsBookmark] : [];
   for (const child of section.body.content?.[0]?.content ?? []) {
     if (child.type !== 'html_anchor') break;
     if (typeof child.attrs?.id === 'string') ids.push(child.attrs.id);
@@ -125,7 +147,10 @@ export function bookContents(book: Book) {
     if (node.type === 'html_anchor' && typeof id === 'string' && !bookmarks.has(id)) bookmarks.set(id, index);
     node.content?.forEach(child => visit(child, index));
   };
-  sections.forEach((section, index) => visit(section.body, index));
+  sections.forEach((section, index) => {
+    if (section.contentsBookmark) bookmarks.set(section.contentsBookmark, index);
+    visit(section.body, index);
+  });
   const covered = new Set<number>();
   const targets = new Set<string>();
   const indexOf = (entry: BookContentsEntry): number => entry.sectionIndex ?? (

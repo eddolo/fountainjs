@@ -7366,6 +7366,48 @@ test('updates paired navigation and follows the edited link through either reade
   }
 });
 
+test('repairs imported contents with a newly written chapter without resetting undo', async ({ page }) => {
+  const toc = '<nav epub:type="toc"><h1>Field guide</h1><ol><li><a href="Text/observations.xhtml">Field notes</a></li></ol></nav>';
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'field.epub', makeEPUB({ contents: toc, layout: '<dc:creator>Field team</dc:creator>' }));
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await expect(page.getByLabel('Section title', { exact: true })).toHaveValue('Observations');
+  page.once('dialog', prompt => prompt.accept());
+  await button('Delete section').click();
+  await button('Add chapter').click();
+  await page.getByLabel('Section title', { exact: true }).fill('Winter survey');
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await editor.click();
+  await page.keyboard.insertText('Fresh snow.');
+  await button('Check links and images').click();
+  await button('Repair contents links').click();
+  const destination = page.getByLabel('New destination for link 1');
+  const [selected] = await destination.selectOption({ label: '2. Winter survey' });
+  await button('Save labels').click();
+  await editor.click();
+  await page.keyboard.press('Control+z');
+  await expect(editor).not.toContainText('Fresh snow.');
+  await page.keyboard.press('Control+Shift+z');
+  await expect(editor).toContainText('Fresh snow.');
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await button('Book preview').click();
+  const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  const link = preview.getByRole('link', { name: 'Field notes', exact: true });
+  await expect(link).toHaveAttribute('href', '#' + selected);
+  await link.click();
+  await expect(preview.getByRole('heading', { name: 'Winter survey' })).toBeInViewport();
+  const [file] = await Promise.all([page.waitForEvent('download'), button('Export EPUB \u2193').press('Enter')]);
+  const files = unzipSync(await readFile(await file.path()));
+  const nav = strFromU8(files['EPUB/nav.xhtml']!);
+  const href = await page.evaluate(xml => Array.from(new DOMParser().parseFromString(xml, 'application/xml')
+    .querySelectorAll('nav#toc a')).find(node => node.textContent === 'Field notes')?.getAttribute('href'), nav);
+  expect(href).toContain('#' + selected);
+  const chapter = strFromU8(files['EPUB/' + href!.split('#')[0]]!);
+  expect(chapter).toContain('id="' + selected + '"');
+  expect(chapter).toContain('Fresh snow.');
+});
+
 test('reviews and reconnects a missing nested contents link after deleting a chapter', async ({ page }, info) => {
   const toc = '<nav epub:type="toc"><h1>Field guide</h1><ol><li><span>Research</span><ol>' +
     '<li><a href="Text/observations.xhtml">Site notes</a></li>' +

@@ -1,13 +1,18 @@
 import { type Ref, useImperativeHandle, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { EPUBContents, EPUBContentsEntry } from 'fountainjs-editor/epub';
-import { contentsDestinations, contentsLabelError, linkedContents, openingBookmarks, type ContentsLabelError } from './book-contents';
-import { inReadingOrder, type Book } from './project';
+import { contentsChoices, contentsDestinations, contentsLabelError, linkedContents, type ContentsLabelError } from './book-contents';
+import type { Book, BookSection } from './project';
 
 const clean = (value: string) => value.trim().replace(/\s+/gu, ' ');
 
-export function ImportedContents({ book, apply, editLabels }: {
+function hasMissing(entries: readonly EPUBContentsEntry[], destinations: Map<string, string>): boolean {
+  return entries.some(entry => !!entry.target && !destinations.has(entry.target) || hasMissing(entry.children, destinations));
+}
+
+export function ImportedContents({ book, apply, editLabels, deleted }: {
   book: Book;
-  apply: (contents: EPUBContents) => void;
+  deleted?: BookSection;
+  apply: (contents: EPUBContents, openings: Map<string, string>) => void;
   editLabels: Ref<(error?: ContentsLabelError) => void>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -35,10 +40,7 @@ export function ImportedContents({ book, apply, editLabels }: {
   }, [view, error]);
   const invalid = (key: string) => error?.key === key ? { 'aria-invalid': true, 'aria-describedby': errorId } as const : {};
   const destinations = useMemo(() => view ? contentsDestinations(book.sections) : new Map<string, string>(), [view, book.sections]);
-  const choices = useMemo(() => view ? inReadingOrder(book).flatMap((section, index) => {
-    const id = openingBookmarks(section).find(key => /^epub-bookmark-[1-9]\d{0,5}$/u.test(key));
-    return id ? [{ id, label: (index + 1) + '. ' + (section.title || 'Untitled') }] : [];
-  }) : [], [book, view]);
+  const choices = useMemo(() => view && hasMissing(view.entries, destinations) ? contentsChoices(book, deleted) : [], [book, deleted, destinations, view]);
   const fields = (entries: readonly EPUBContentsEntry[], prefix: string) => (
     <ol>{entries.map((entry, index) => {
       const key = prefix + (index + 1);
@@ -53,8 +55,8 @@ export function ImportedContents({ book, apply, editLabels }: {
             {choices.map(choice => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
           </select>
           <span className="contents-destination">{choices.length
-            ? 'Choose a bookmarked chapter opening or restore the missing section.'
-            : 'No bookmarked chapter openings remain. Restore the missing section.'}</span>
+            ? 'Choose a chapter opening or restore the missing section.'
+            : 'No chapter openings remain. Restore the missing section.'}</span>
         </label>}
         {!!entry.children.length && fields(entry.children, key + '.')}
       </li>;
@@ -88,17 +90,20 @@ export function ImportedContents({ book, apply, editLabels }: {
           const text = values.get(key)!;
           return text === clean(visible) && !contentsLabelError(key, visible) ? source : text;
         };
+        const openings = new Map<string, string>();
         const update = (entries: readonly EPUBContentsEntry[], visible: readonly EPUBContentsEntry[], prefix: string): EPUBContentsEntry[] =>
           entries.map((entry, index) => {
             const key = prefix + (index + 1);
             // Keep automatic chapter renames linked until their label is edited.
             const target = (form.elements.namedItem('destination-' + key) as HTMLSelectElement | null)?.value;
-            return { ...entry, ...(target && destinations.has(target) && { target }), label: saved(key, visible[index].label, entry.label),
+            const choice = target && choices.find(option => option.id === target);
+            if (choice && !destinations.has(choice.id)) openings.set(choice.section, choice.id);
+            return { ...entry, ...(choice && { target: choice.id }), label: saved(key, visible[index].label, entry.label),
               children: update(entry.children, visible[index].children, key + '.') };
           });
         const source = book.contents!;
         apply({ title: saved('heading', view.title, source.title),
-          entries: update(source.entries, view.entries, '') });
+          entries: update(source.entries, view.entries, '') }, openings);
         dialog.current?.close();
       }}>
         <label>Contents heading<input {...invalid('heading')} name="heading" defaultValue={view.title} required maxLength={512} /></label>

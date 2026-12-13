@@ -1,9 +1,35 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import { chapterLinkChoices, missingChapterLinks, chapterDestinations, hasIncomingLinks } from '../examples/react-app/src/book-studio/chapter-links';
+import { bookContents, contentsChoices, missingContentsLinks } from '../examples/react-app/src/book-studio/book-contents';
+import { recoverVersion } from '../examples/react-app/src/book-studio/recover-version';
 import { mergeChapters } from '../examples/react-app/src/book-studio/merge-chapters';
 import { newBook, section, schema } from '../examples/react-app/src/book-studio/project';
 import { chapterFootnotes } from '../examples/react-app/src/book-studio/publication-footnotes';
+
+it('keeps repaired openings distinct from deleted, stale and unresolved links through recovery and merge', () => {
+  const book = newBook();
+  const first = book.sections[0], second = section('chapter', 'Winter'), deleted = section('chapter', 'Summer');
+  book.sections.push(second);
+  deleted.contentsBookmark = 'epub-bookmark-999999';
+  first.body = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Lost',
+    marks: [{ type: 'link', attrs: { href: '#epub-bookmark-999998' } }] }] }] };
+  book.contents = { title: 'Contents', entries: [{ label: 'Notes', target: 'epub-bookmark-999997', children: [] }] };
+  const target = contentsChoices(book, deleted).find(item => item.section === second.id)!.id;
+  expect(target).not.toMatch(/99999[789]$/);
+  second.contentsBookmark = target;
+  book.contents = { title: 'Contents', entries: [{ label: 'Notes', target, children: [] }] };
+  expect(missingContentsLinks(book)).toEqual([]);
+  expect(missingContentsLinks(book, second.id)).toEqual(['Notes']);
+  expect(missingChapterLinks(book).get(first.id)).toContain('#epub-bookmark-999998');
+  first.body = section('chapter', 'Clean').body;
+  const copy = recoverVersion(book, structuredClone(book), new Set([second.id]));
+  const { result } = mergeChapters(copy, second.id, true);
+  expect(missingContentsLinks(result)).toEqual([]);
+  const toc = bookContents(result)!;
+  expect(toc.indexOf(toc.entries[0])).toBe(0);
+  expect(result.sections[0].body.content?.find(node => node.type === 'heading')?.content?.[0].attrs?.id).toBe(target);
+});
 
 function withNote(title: string, id: string) {
   const item = section('chapter', title);

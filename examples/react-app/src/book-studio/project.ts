@@ -81,6 +81,8 @@ export interface BookSection {
   titleFromHeading?: boolean;
   /** Source title used to distinguish linked chapter labels from custom navigation. */
   importedTitle?: string;
+  /** A repaired contents link to this opening, independent of editable text. */
+  contentsBookmark?: string;
   /** Position in the imported manuscript, including sections split from one file. */
   importedSectionIndex?: number;
   /** A source title page that precedes the book's contents. */
@@ -315,6 +317,7 @@ export function readBook(input: unknown): Book {
   )
     throw Error('The project is missing manuscript data.');
   const ids = new Set<string>();
+  const openings = new Set<string>();
   if (book.chapterLinks !== undefined && (!Array.isArray(book.chapterLinks) || book.chapterLinks.some(pair =>
     !Array.isArray(pair) || pair.length !== 2 || pair[0] === pair[1] || pair.some(id => typeof id !== 'string' || !id)))) {
     throw Error('Invalid chapter history.');
@@ -346,6 +349,8 @@ export function readBook(input: unknown): Book {
       (item.language !== undefined && !isSectionLanguage(item.language)) ||
       (item.direction !== undefined && !isSectionDirection(item.direction)) ||
       (item.importedSectionIndex !== undefined && (!Number.isSafeInteger(item.importedSectionIndex) || item.importedSectionIndex < 0)) ||
+      (item.contentsBookmark !== undefined && (typeof item.contentsBookmark !== 'string'
+        || !/^epub-bookmark-[1-9]\d{0,5}$/u.test(item.contentsBookmark) || openings.has(item.contentsBookmark) || item.titlePage)) ||
       (item.importedTitle !== undefined && (typeof item.importedTitle !== 'string' || item.importedTitle.length > 512)) ||
       (item.titleFromHeading !== undefined && typeof item.titleFromHeading !== 'boolean') ||
       (item.titlePage !== undefined && (item.titlePage !== true || item.kind !== 'front')) ||
@@ -360,6 +365,7 @@ export function readBook(input: unknown): Book {
     )
       throw Error('Invalid or repeated manuscript section.');
     schema.validate(schema.nodeFromJSON(item.body));
+    if (item.contentsBookmark) openings.add(item.contentsBookmark);
     ids.add(item.id);
   }
   if (!book.sections.some((item) => item.kind === 'chapter'))

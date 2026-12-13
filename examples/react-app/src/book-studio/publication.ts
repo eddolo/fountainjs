@@ -30,6 +30,7 @@ function parts(book: Book, positions?: Map<NodeJSON, number>): Array<Pick<BookSe
     ...distinctPublicationFootnotes(inReadingOrder(book)).map(s => {
       const body = s.body.content ?? [];
       if (positions) body.forEach((node, index) => positions.set(node, index));
+      const content = s.titlePage || s.omitTitle || usesBodyHeading(s) ? body : [textBlock('heading', s.title), ...body];
       return {
         id: s.id, bookmark: links.get(s.id),
         title: s.titlePage ? 'Title page' : s.title,
@@ -37,7 +38,7 @@ function parts(book: Book, positions?: Map<NodeJSON, number>): Array<Pick<BookSe
         omitFromContents: s.omitFromContents,
         language: s.language,
         direction: s.direction,
-        content: s.titlePage || s.omitTitle || usesBodyHeading(s) ? body : [textBlock('heading', s.title), ...body],
+        content: s.contentsBookmark ? withBookmark(content, s.contentsBookmark, positions) : content,
       };
     }),
   ];
@@ -341,6 +342,7 @@ export function previewHTML(book: Book) {
         i + '"' + (s.titlePage ? ' class="title-page"' : '') +
         (s.language ? ' lang="' + escape(s.language) + '"' : '') +
         (s.direction ? ' dir="' + s.direction + '"' : '') + '>' +
+        (s.contentsBookmark ? '<a id="' + escape(s.contentsBookmark) + '"></a>' : '') +
         (links.has(s.id) ? '<a id="' + links.get(s.id) + '"></a>' : '') +
         (s.titlePage || s.omitTitle || usesBodyHeading(s) ? '' : '<h1>' + escape(s.title) + '</h1>') +
         HTMLExporter.export(schema.nodeFromJSON({ ...s.body, content: s.body.content?.filter(node => !isRunningTemplate(node)) }), { document: false }) +

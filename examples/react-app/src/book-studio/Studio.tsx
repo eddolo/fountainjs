@@ -985,7 +985,8 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     if (!imported || !entry.target) return;
     const section = ordered[imported.indexOf(entry)];
     go(section.id, true);
-    setJump({ section: section.id, bookmark: entry.target });
+    if (entry.target === section.contentsBookmark) setJump({ section: section.id, boundary: 0 });
+    else setJump({ section: section.id, bookmark: entry.target });
   };
   const contentsList = (entries: readonly EPUBContentsEntry[]) => (
     <ul>
@@ -1596,10 +1597,14 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                   return { ...rest, ...settings };
                 }),
               })} />
-            {book.contents && <ImportedContents editLabels={editLabels} book={book} apply={contents => {
+            {book.contents && <ImportedContents editLabels={editLabels} book={book} deleted={deleted.current?.section} apply={(contents, openings) => {
               if (JSON.stringify(contents) === JSON.stringify(current.current.contents)) return;
               setMerge(undefined);
-              change({ ...current.current, contents });
+              const sections = current.current.sections.map(section => {
+                const contentsBookmark = openings.get(section.id);
+                return contentsBookmark ? { ...section, contentsBookmark } : section;
+              });
+              change({ ...current.current, contents, sections });
             }} />}
             {!book.contents && !active.titlePage && <details ref={contentsSettings} className="contents-settings">
               <summary>Table of contents</summary>

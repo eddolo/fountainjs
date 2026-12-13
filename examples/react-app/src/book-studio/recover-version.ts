@@ -45,7 +45,10 @@ function checkReferences(book: Book) {
     if (entry.target) links.add('#' + entry.target);
     entry.children.forEach(contents);
   }
-  book.sections.forEach(section => visit(section.body));
+  book.sections.forEach(section => {
+    if (section.contentsBookmark) visit({ type: 'html_anchor', attrs: { id: section.contentsBookmark } });
+    visit(section.body);
+  });
   book.contents?.entries.forEach(contents);
   for (const link of links) {
     if (!targets.has(link)) throw Error('A bookmark or footnote would have no destination. Include its section or open the full saved version.');
