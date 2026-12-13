@@ -7,6 +7,7 @@ import { sparseExperiment } from './sparse-paragraph-experiment.mjs';
 
 // --retained-move runs only the duplicate paragraph regression with the public Yjs adapter.
 const retainedMove = process.argv.includes('--retained-move');
+const pasteCheck = process.argv.includes('--paste');
 const captionCheck = process.argv.includes('--captions');
 const entry = resolve(process.argv[2] ?? 'dist', 'sparse-keys.mjs');
 const bundle = await build({
@@ -19,7 +20,7 @@ const bundle = await build({
         if (id === entry) return entry;
       },
       load(id) {
-        if (id === entry && (retainedMove || (captionCheck && !process.argv.includes('--sparse'))))
+        if (id === entry && (retainedMove || ((captionCheck || pasteCheck) && !process.argv.includes('--sparse'))))
           return "import * as core from './index.js';import * as Y from 'yjs';import * as adapter from './yjs.js';export {core,Y,adapter};";
         if (id === entry)
           return (
@@ -50,54 +51,68 @@ for (const engine of [chromium, firefox, webkit]) {
     );
     await page.addStyleTag({ path: resolve('src/styles.css') });
     await page.addScriptTag({ content: [bundle].flat()[0].output[0].code });
-    await page.evaluate((duplicate) => {
-      const { core, Y, adapter } = window.fixture;
-      function open(document, id, seed) {
-        const kit = core.composeExtensions([
-          ...core.StarterKit.extensions.filter((e) => e.name !== 'history'),
-          adapter.createYjsCollaborationExtension({
-            document,
-            captureTimeout: 0,
-            user: { id, name: id, color: '#7048e8' },
-          }),
-        ]);
-        const editor = core.createEditor({
-          schema: kit.schema,
-          plugins: kit.plugins,
-          ...(seed
-            ? {
-                content: {
-                  type: 'doc',
-                  content: (duplicate ? ['same', 'same'] : ['waterfall']).map((text) => ({
-                    type: 'paragraph',
-                    content: [{ type: 'text', text }],
-                  })),
-                },
-              }
-            : {}),
-        });
-        const state = core.getCollaborationState(editor);
-        if (state?.status !== 'connected') throw Error(state?.error?.message ?? 'Editor failed to connect');
-        const view = new core.EditorView(window.document.getElementById(id), editor);
-        return { document, editor, view };
-      }
+    await page.evaluate(
+      ({ duplicate, pasteCheck }) => {
+        const { core, Y, adapter } = window.fixture;
+        function open(document, id, seed) {
+          const kit = core.composeExtensions([
+            ...core.StarterKit.extensions.filter((e) => e.name !== 'history'),
+            adapter.createYjsCollaborationExtension({
+              document,
+              captureTimeout: 0,
+              user: { id, name: id, color: '#7048e8' },
+            }),
+          ]);
+          const editor = core.createEditor({
+            schema: kit.schema,
+            plugins: kit.plugins,
+            ...(seed
+              ? {
+                  content: {
+                    type: 'doc',
+                    content: pasteCheck
+                      ? [
+                          {
+                            type: 'paragraph',
+                            content: [
+                              { type: 'text', text: 'rich', marks: [{ type: 'strong' }] },
+                              { type: 'text', text: ' text' },
+                            ],
+                          },
+                          { type: 'paragraph', content: [{ type: 'text', text: 'ABCD' }] },
+                        ]
+                      : (duplicate ? ['same', 'same'] : ['waterfall']).map((text) => ({
+                          type: 'paragraph',
+                          content: [{ type: 'text', text }],
+                        })),
+                  },
+                }
+              : {}),
+          });
+          const state = core.getCollaborationState(editor);
+          if (state?.status !== 'connected') throw Error(state?.error?.message ?? 'Editor failed to connect');
+          const view = new core.EditorView(window.document.getElementById(id), editor);
+          return { document, editor, view };
+        }
 
-      const a = open(new Y.Doc(), 'a', true);
-      const copy = new Y.Doc();
-      Y.applyUpdate(copy, Y.encodeStateAsUpdate(a.document));
-      const b = open(copy, 'b', false);
-      window.rooms = { a, b };
-      window.sync = () => {
-        const send = (from, to) => Y.applyUpdate(to, Y.encodeStateAsUpdate(from, Y.encodeStateVector(to)));
-        send(a.document, b.document);
-        send(b.document, a.document);
-        for (const { editor } of [a, b])
-          if (core.getCollaborationState(editor).status !== 'connected')
-            throw Error(JSON.stringify(core.getCollaborationState(editor)));
-        if (JSON.stringify(a.editor.getJSON()) !== JSON.stringify(b.editor.getJSON()))
-          throw Error('Editor mismatch');
-      };
-    }, retainedMove);
+        const a = open(new Y.Doc(), 'a', true);
+        const copy = new Y.Doc();
+        Y.applyUpdate(copy, Y.encodeStateAsUpdate(a.document));
+        const b = open(copy, 'b', false);
+        window.rooms = { a, b };
+        window.sync = () => {
+          const send = (from, to) => Y.applyUpdate(to, Y.encodeStateAsUpdate(from, Y.encodeStateVector(to)));
+          send(a.document, b.document);
+          send(b.document, a.document);
+          for (const { editor } of [a, b])
+            if (core.getCollaborationState(editor).status !== 'connected')
+              throw Error(JSON.stringify(core.getCollaborationState(editor)));
+          if (JSON.stringify(a.editor.getJSON()) !== JSON.stringify(b.editor.getJSON()))
+            throw Error('Editor mismatch');
+        };
+      },
+      { duplicate: retainedMove, pasteCheck }
+    );
     async function sync(expected) {
       await page.evaluate(() => window.sync());
       for (const id of ['a', 'b'])
@@ -121,6 +136,68 @@ for (const engine of [chromium, firefox, webkit]) {
           { id, redo }
         )
       );
+    }
+    if (pasteCheck) {
+      await caret('a', 0, 0);
+      await page.keyboard.press('Shift+End');
+      // Windows Playwright WebKit drops event-authored clipboard payloads
+      // even for a plain textarea. Exercise the actual handlers separately.
+      const bridge = engine === webkit && process.platform === 'win32';
+      if (bridge)
+        await page.evaluate(() => {
+          window.clip = new DataTransfer();
+          const event = new ClipboardEvent('copy', {
+            bubbles: true,
+            cancelable: true,
+            clipboardData: window.clip,
+          });
+          document.activeElement.dispatchEvent(event);
+          if (!window.clip.getData('text/html')) throw Error('Missing copied HTML');
+        });
+      else await page.keyboard.press('Control+c');
+      await caret('b', 1, 2);
+      if (bridge)
+        await page.evaluate(() => {
+          document.activeElement.dispatchEvent(
+            new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: window.clip })
+          );
+        });
+      else await page.keyboard.press('Control+v');
+      await page.waitForFunction(
+        () => window.rooms.b.editor.state.doc.child(1).textContent === 'ABrich textCD',
+        undefined,
+        { timeout: 3000 }
+      );
+      await caret('a', 1, 3);
+      await page.keyboard.type('!');
+      const checkPaste = async (expected) => {
+        await page.evaluate(() => window.sync());
+        for (const id of ['a', 'b']) {
+          const paragraph = page.locator('#' + id + ' p').nth(1);
+          assert.equal(await paragraph.textContent(), expected);
+          assert.deepEqual(
+            await paragraph.locator('strong').allTextContents(),
+            expected.includes('rich') ? ['rich'] : []
+          );
+        }
+      };
+      await checkPaste('ABrich textC!D');
+      await history('b');
+      await checkPaste('ABC!D');
+      await history('b', true);
+      await checkPaste('ABrich textC!D');
+      await history('a');
+      await checkPaste('ABrich textCD');
+      await history('a', true);
+      await checkPaste('ABrich textC!D');
+      assert.deepEqual(errors, []);
+      console.log(
+        engine.name(),
+        browser.version(),
+        bridge ? 'passed transferred clipboard events' : 'passed native clipboard',
+        'with concurrent typing and independent undo and redo'
+      );
+      continue;
     }
     if (process.argv.includes('--inline-images')) {
       await caret('a', 0, 5);

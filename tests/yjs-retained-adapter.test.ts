@@ -2,7 +2,7 @@
 import { expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { AllSelection, CellSelection, CoreExtension, GapSelection, NodeSelection, Plugin, RangeSelection, Selection, composeExtensions, createEditor,
-  canRedoCollaboration, canUndoCollaboration, createCollaborationExtension, defineExtension, deleteBackward, disconnectCollaboration, getCollaborationState, insertText, reconnectCollaboration,
+  canRedoCollaboration, canUndoCollaboration, createCollaborationExtension, defineExtension, deleteBackward, disconnectCollaboration, getCollaborationState, insertDocument, insertInlineImage, insertText, reconnectCollaboration,
   redoCollaboration, replaceCollaborationAdapter, splitBlock, setMark, startImageUpload, toggleList, toggleQuote, undoCollaboration, moveBlock,
   type NodeJSON } from '../src';
 import { createYjsCollaborationExtension, type YjsAwareness, type YjsCollaborationExtensionOptions, type YjsProvider } from '../src/yjs/legacy';
@@ -72,6 +72,63 @@ function peers(content = source, extensions: Parameters<typeof composeExtensions
     expect(left.getJSON()).toEqual(right.getJSON());
   }, destroy: () => { left.destroy(); right.destroy(); leftDoc.destroy(); rightDoc.destroy(); } };
 }
+
+it.each([false, true])('preserves peer edits inside the original run around rich paste (reverse %s)', reverse => {
+  const pair = peers({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'ABCD' }] }] },
+    [CoreExtension], {}, reverse ? [202, 101] : [101, 202]);
+  const { left, right } = pair;
+  const sync = (expected: string) => {
+    pair.sync(reverse);
+    expect(left.state.doc.child(0).textContent).toBe(expected);
+  };
+  try {
+    left.dispatch(left.createTransaction().setSelection(Selection.cursor([0, 0], 2)));
+    const slice = left.state.schema.nodeFromJSON({ type: 'doc', content: [{ type: 'paragraph', content: [
+      { type: 'text', text: 'rich', marks: [{ type: 'strong' }] },
+      { type: 'text', text: ' text' },
+    ] }] });
+    expect(insertDocument(left, slice)).toBe(true);
+    right.dispatch(right.createTransaction().insertText([0, 0], 3, '!').insertText([0, 0], 1, '?'));
+    sync('A?Brich textC!D');
+    expect(left.state.doc.child(0).content.find(n => n.text === 'rich')?.marks[0]?.type.name).toBe('strong');
+    expect(undoCollaboration(left)).toBe(true);
+    sync('A?BC!D');
+    expect(redoCollaboration(left)).toBe(true);
+    sync('A?Brich textC!D');
+    expect(undoCollaboration(right)).toBe(true);
+    sync('ABrich textCD');
+    expect(redoCollaboration(right)).toBe(true);
+    sync('A?Brich textC!D');
+  } finally { pair.destroy(); }
+});
+
+it('only removes the selected characters when inserting an inline image alongside peer edits', () => {
+  const pair = peers({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'ABxxCD' }] }] });
+  const { left, right } = pair;
+  try {
+    expect(insertInlineImage(left, { src: '/figure.png', alt: 'Plot' }, Selection.range([0, 0], 2, [0, 0], 4))).toBe(true);
+    right.dispatch(right.createTransaction().insertText([0, 0], 5, '!').insertText([0, 0], 1, '?'));
+    pair.sync();
+    // Retained authorship can split adjacent unmarked text into separate runs.
+    const check = () => {
+      const nodes = left.state.doc.child(0).content;
+      const images = nodes.filter(node => !node.isText);
+      expect(images).toHaveLength(1);
+      expect(images[0].type.name).toBe('inline_image');
+      expect(images[0].attrs.alt).toBe('Plot');
+      const index = nodes.indexOf(images[0]);
+      expect(nodes.slice(0, index).map(n => n.text).join('')).toBe('A?B');
+      expect(nodes.slice(index + 1).map(n => n.text).join('')).toBe('C!D');
+    };
+    check();
+    expect(undoCollaboration(left)).toBe(true);
+    pair.sync(true);
+    expect(left.state.doc.child(0).textContent).toBe('A?BxxC!D');
+    expect(redoCollaboration(left)).toBe(true);
+    pair.sync();
+    check();
+  } finally { pair.destroy(); }
+});
 
 for (const concurrent of ['caption', 'alt']) {
   it.each([false, true])('keeps one figure through caption promotion alongside peer ' + concurrent + ' (reverse %s)', reverse => {

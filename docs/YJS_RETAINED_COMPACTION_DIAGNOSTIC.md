@@ -1091,3 +1091,24 @@ The field overlay currently accepts changes to existing keys. Adding or
 removing optional keys, arbitrary multi-node paste and collection of orphaned
 field changes remain outside this experiment. Live rooms stay on the retained
 adapter.
+
+### Preserving peer positions around rich inline paste
+
+The earlier view build `283a0642` reproduced a public adapter defect in
+Chromium. One author copied a bold word and plain text between two Fountain
+editors, pasting into the middle of `ABCD`. The other inserted `!` after
+`C` before syncing. Both saw `!ABrich textCD` instead of `ABrich textC!D`.
+Replacing the whole text run in the position map discarded both original
+anchors. The command now maps only the actual inline insertion or selected
+image replacement. The surrounding characters keep their identity.
+
+After building the library, run `node scripts/check-sparse-keys.mjs dist --paste`
+for the default adapter and append `--sparse` for the private experiment.
+Both checks exercise independent undo and redo and verify the visible bold
+range. Chromium and Firefox use native copy and paste. Windows Playwright
+WebKit transfers the copy handler's DataTransfer to the paste handler
+because its native clipboard dropped the payload. Native Safari remains
+unverified. The replica check also pastes a marked fragment with an inline
+image and repeated text, then reopens the result in both delivery orders.
+This check covers a single paragraph of rich inline content. A paste that
+splits the destination into multiple blocks takes a different path.

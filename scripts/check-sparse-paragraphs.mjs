@@ -107,6 +107,38 @@ for (const reverse of [false, true]) {
     reverse,
     (left, right, sync) => {
       caret(left, 1, 2);
+      const slice = left.state.schema.nodeFromJSON({
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'text', text: 'AB', marks: [{ type: 'strong' }] },
+              { type: 'inline_image', attrs: icon },
+              { type: 'text', text: 'CD', marks: [{ type: 'em' }] },
+            ],
+          },
+        ],
+      });
+      assert.ok(core.insertDocument(left, slice));
+      right.dispatch(right.createTransaction().insertText([1, 0], 3, '!'));
+      sync();
+      const parts = () =>
+        left.state.doc.child(1).content.map((n) => [n.text ?? n.attrs.alt, ...n.marks.map((m) => m.type.name)]);
+      const expected = [['AB'], ['AB', 'strong'], ['Plot'], ['CD', 'em'], ['C!D']];
+      assert.deepEqual(parts(), expected);
+      undo(left);
+      sync(['A', 'ABC!D', 'Z']);
+      redo(left);
+      sync();
+      assert.deepEqual(parts(), expected);
+    },
+    [block('A'), block('ABCD'), block('Z')]
+  );
+  pair(
+    reverse,
+    (left, right, sync) => {
+      caret(left, 1, 2);
       assert.ok(core.insertInlineImage(left, icon));
       right.dispatch(right.createTransaction().insertText([1, 0], 4, '!'));
       sync();

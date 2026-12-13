@@ -365,58 +365,70 @@ export function sparseExperiment(core, Y) {
     function changeInline(step, path, before, after) {
       const [i, k] = path;
       const old = before.child(i).child(k);
-      const { stream, offset, figure, value } = point(path);
+      const { stream, offset, figure } = point(path);
       const target = streamOf(stream);
-      if (inline(old)) {
-        if (!figure) throw Error('Missing inline image');
-        if (step instanceof core.SetNodeAttrsStep) {
-          const next = after.child(i).child(k);
-          if (
-            !inline(next) ||
-            Object.keys(next.attrs).length !== Object.keys(old.attrs).length ||
-            Object.keys(next.attrs).some((name) => !Object.hasOwn(old.attrs, name))
-          )
-            throw Error('Unsupported image fields');
-          doc.transact(() => {
-            for (const [name, field] of Object.entries(next.attrs)) {
-              const encoded = JSON.stringify(field);
-              if (encoded !== JSON.stringify(old.attrs[name]))
-                blocks.set('/inline/' + figure.inline + '/' + name, encoded);
-            }
-          }, origin);
-        } else {
-          const [typed] = step.content;
-          if (step.content.length > 1 || (typed && !typed.isText)) throw Error('Unsupported inline replacement');
-          doc.transact(() => {
-            target.delete(offset, 1);
-            if (typed?.text) target.insert(offset, typed.text, { ...attributes(typed), run: crypto.randomUUID() });
-          }, origin);
-        }
-      } else {
-        const index = step.content.findIndex(inline);
-        const node = step.content[index],
-          tail = step.content[index + 1],
-          head = index === 1 ? step.content[0] : undefined;
+      if (!figure) throw Error('Missing inline image');
+      if (step instanceof core.SetNodeAttrsStep) {
+        const next = after.child(i).child(k);
         if (
-          !old.isText ||
-          value !== old.text ||
-          index < 0 ||
-          index > 1 ||
-          !tail?.isText ||
-          step.content.length !== index + 2 ||
-          (head && (!head.isText || !old.text.startsWith(head.text) || !old.withText(head.text).eq(head))) ||
-          !old.text.endsWith(tail.text) ||
-          !old.withText(tail.text).eq(tail)
+          !inline(next) ||
+          Object.keys(next.attrs).length !== Object.keys(old.attrs).length ||
+          Object.keys(next.attrs).some((name) => !Object.hasOwn(old.attrs, name))
         )
-          throw Error('Unsupported inline insertion');
-        const from = head?.text.length ?? 0,
-          count = old.text.length - from - tail.text.length;
-        if (count < 0) throw Error('Invalid inline insertion');
+          throw Error('Unsupported image fields');
         doc.transact(() => {
-          if (count) target.delete(offset + from, count);
-          insertFigure(target, offset + from, node, tail.text ? undefined : tail);
+          for (const [name, field] of Object.entries(next.attrs)) {
+            const encoded = JSON.stringify(field);
+            if (encoded !== JSON.stringify(old.attrs[name]))
+              blocks.set('/inline/' + figure.inline + '/' + name, encoded);
+          }
+        }, origin);
+      } else {
+        const [typed] = step.content;
+        if (step.content.length > 1 || (typed && !typed.isText)) throw Error('Unsupported inline replacement');
+        doc.transact(() => {
+          target.delete(offset, 1);
+          if (typed?.text) target.insert(offset, typed.text, { ...attributes(typed), run: crypto.randomUUID() });
         }, origin);
       }
+      scan(stream);
+    }
+    function spliceInline(step, path, before) {
+      const old = before.child(path[0]).child(path[1]);
+      const { stream, offset, value } = point(path);
+      const removed = step.removed ?? 0,
+        start = step.offset,
+        end = start + removed;
+      if (!old.isText || old.text !== value || start < 0 || removed < 0 || end > value.length)
+        throw Error('Invalid inline splice');
+      // Only the inserted slice gets new character identities. Keep the
+      // original prefix and suffix even when pasted text matches either one.
+      const inserted = step.content.slice(start ? 1 : 0, end < value.length ? -1 : undefined);
+      if (
+        inserted.reduce((n, leaf) => n + leaf.nodeSize, 0) !== step.length ||
+        !inserted.every(
+          (leaf, index) =>
+            inline(leaf) ||
+            (leaf.isText &&
+              !Object.keys(leaf.attrs).length &&
+              (leaf.text || (index === inserted.length - 1 && inline(inserted[index - 1]))))
+        )
+      )
+        throw Error('Unsupported clipboard fragment');
+      const target = streamOf(stream);
+      doc.transact(() => {
+        let at = offset + start;
+        if (removed) target.delete(at, removed);
+        inserted.forEach((leaf, i) => {
+          if (inline(leaf)) {
+            const next = inserted[i + 1];
+            insertFigure(target, at++, leaf, next?.text === '' ? next : undefined);
+          } else if (leaf.text) {
+            target.insert(at, leaf.text, { ...attributes(leaf), run: crypto.randomUUID() });
+            at += leaf.text.length;
+          }
+        });
+      }, origin);
       scan(stream);
     }
     function seed(id, block) {
@@ -978,7 +990,7 @@ export function sparseExperiment(core, Y) {
           (step instanceof core.ReplaceNodeStep || step instanceof core.SetNodeAttrsStep)
         ) {
           const path = flatPath(before, step.path);
-          if (path.length === 2 && (inline(before.child(path[0]).child(path[1])) || step.content?.some(inline)))
+          if (path.length === 2 && inline(before.child(path[0]).child(path[1])))
             return changeInline(step, path, before, document);
         }
         // The image view promotes the initial textarea to editable inline
@@ -1110,19 +1122,7 @@ export function sparseExperiment(core, Y) {
           flatPath(before, step.path).length === 2 &&
           Number.isInteger(step.offset)
         ) {
-          const { stream, offset } = point(flatPath(before, step.path));
-          const inserted = step.content[step.offset ? 1 : 0];
-          if (!inserted?.isText || inserted.text.length !== step.length) throw Error('Unsupported insertion');
-          doc.transact(
-            () =>
-              streamOf(stream).insert(offset + step.offset, inserted.text, {
-                ...attributes(inserted),
-                run: crypto.randomUUID(),
-              }),
-            origin
-          );
-          scan(stream);
-          return;
+          return spliceInline(step, flatPath(before, step.path), before);
         }
         const split = step.getRetainedSplit?.();
         const join = joinPath && flatPath(before, joinPath);

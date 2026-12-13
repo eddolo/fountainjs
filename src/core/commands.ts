@@ -344,14 +344,15 @@ function preserveTextSelectionAfterMark(
   }
 }
 
-class MarkedInsertionStep extends ReplaceNodeStep {
-  constructor(path: readonly number[], content: readonly Node[], private readonly offset: number, private readonly length: number) {
+class InlineSpliceStep extends ReplaceNodeStep {
+  constructor(path: readonly number[], content: readonly Node[], private readonly offset: number, private readonly length: number, private readonly removed = 0) {
     super(path, content);
   }
 
   override getMap(doc: Node): StepMap {
-    // Starting a new mark splits the text run without replacing its characters.
-    return new StepMap([textPointToPosition(doc, this.path, this.offset), 0, this.length]);
+    // New marks, clipboard fragments and inline images can split one run.
+    // Keep the original characters on either side mapped to their authors.
+    return new StepMap([textPointToPosition(doc, this.path, this.offset), this.removed, this.length]);
   }
 }
 
@@ -370,7 +371,7 @@ export function insertText(editor: Editor, text: string): boolean {
     const index = path.at(-1) as number;
     const insertedPath = [...path.slice(0, -1), index + (from > 0 ? 1 : 0)];
     transaction
-      .step(new MarkedInsertionStep(path, [
+      .step(new InlineSpliceStep(path, [
         ...(from ? [target.withText(value.slice(0, from))] : []),
         state.schema.text(text, state.storedMarks),
         ...(from < value.length ? [target.withText(value.slice(from))] : []),
@@ -531,7 +532,8 @@ export function insertDocument(editor: Editor, document: Node): boolean {
         : lastInserted && !lastInserted.isText ? [state.schema.text('')] : []),
     ];
     if (!content.length) content.push(target.withText(''));
-    const transaction = state.createTransaction().replaceNode(path, content);
+    const insertedSize = single.content.reduce((size, child) => size + child.nodeSize, 0);
+    const transaction = state.createTransaction().step(new InlineSpliceStep(path, content, from, insertedSize));
     if (lastInserted) {
       const index = (path.at(-1) as number) + (prefix ? 1 : 0) + single.content.length - 1;
       transaction.setSelection(Selection.cursor([...path.slice(0, -1), index + (lastInserted.isText ? 0 : 1)],
@@ -1072,7 +1074,9 @@ export function insertInlineImage(
   ];
   const imagePath = [...targetSelection.path.slice(0, -1), index + (before ? 1 : 0)];
   try {
-    const transaction = editor.state.createTransaction().replaceNode(targetSelection.path, replacement);
+    const transaction = editor.state.createTransaction().step(new InlineSpliceStep(
+      targetSelection.path, replacement, targetSelection.from, image.nodeSize, targetSelection.to - targetSelection.from,
+    ));
     if (selectInserted) transaction.setSelection(new NodeSelection(transaction.doc, imagePath));
     editor.state.schema.validate(transaction.doc);
     return editor.dispatch(transaction);
