@@ -2,7 +2,7 @@ import { renderedLinkDestination } from '../../../../src/core/link-destination';
 import type { NodeJSON } from 'fountainjs-editor';
 import { isRunningTemplate } from './page-numbering';
 import { isFootnoteDefinition } from './publication-footnotes';
-import { inReadingOrder, type Book, type BookSection } from './project';
+import { inReadingOrder, schema, type Book, type BookSection } from './project';
 
 const prefix = 'fjs-chapter-';
 
@@ -14,13 +14,15 @@ function bookmark(id: string) {
 
 function linkInventory(book: Book, removing?: string, collect?: (section: string, href: string) => void) {
   const existing = new Map<string, BookSection>();
+  const duplicates = new Set<string>();
   const removed = new Set<string>();
   const references = new Set<string>();
   const visit = (node: NodeJSON, section: BookSection) => {
     const inside = section.id === removing;
     if (node.type === 'html_anchor') {
       const id = String(node.attrs?.id || node.attrs?.name || '');
-      if (!existing.has(id)) existing.set(id, section);
+      if (existing.has(id)) duplicates.add(id);
+      else existing.set(id, section);
       if (inside) removed.add(id);
     }
     if (!inside) for (const mark of node.marks ?? []) {
@@ -34,12 +36,13 @@ function linkInventory(book: Book, removing?: string, collect?: (section: string
   };
   for (const section of book.sections) {
     if (section.contentsBookmark) {
+      if (existing.has(section.contentsBookmark)) duplicates.add(section.contentsBookmark);
       existing.set(section.contentsBookmark, section);
       if (section.id === removing) removed.add(section.contentsBookmark);
     }
     visit(section.body, section);
   }
-  return { existing, references, removed };
+  return { existing, references, removed, duplicates };
 }
 
 export function reservedChapterLinks(book: Book) {
@@ -85,12 +88,42 @@ export function chapterLinkChoices(book: Book, activeId: string, target: string)
   const currentSection = inventory.existing.get(target);
   const self = destinations.get(activeId) === target;
   destinations.delete(activeId);
-  const selected = [...destinations.values()].includes(target) ? target : '';
-  const hint = !target || selected ? ''
+  const headings = new Map<string, { title: string; label: string }>();
+  const reserved = new Set([...inventory.references, ...inventory.existing.keys()]);
+  for (const [index, section] of inReadingOrder(book).entries()) {
+    if (section.titlePage) continue;
+    let number = 0;
+    for (const block of section.body.content ?? []) {
+      if (block.type !== 'heading') continue;
+      number++;
+      for (const child of block.content ?? []) {
+        if (child.type !== 'html_anchor' || child.content?.length) break;
+        const id = child.attrs?.id;
+        if (typeof id !== 'string' || !/^[A-Za-z_][\w.:-]*$/u.test(id) || inventory.duplicates.has(id)) continue;
+        const title = schema.nodeFromJSON(block).textContent.trim();
+        if (!title) break;
+        headings.set(id, { title, label: (index + 1) + '.' + number + ' ' + title + ' — ' + (section.title || 'Untitled') });
+        break;
+      }
+    }
+  }
+  // Never turn a broken contents entry into a link to an unrelated heading.
+  const reserve = (entries: NonNullable<Book['contents']>['entries']) => {
+    for (const entry of entries) {
+      if (entry.target) reserved.add(entry.target);
+      reserve(entry.children);
+    }
+  };
+  if (book.contents) reserve(book.contents.entries);
+  let number = 999999;
+  while (number && reserved.has('epub-bookmark-' + number)) number--;
+  const nextBookmark = number ? 'epub-bookmark-' + number : undefined;
+  const selected = [...destinations.values()].includes(target) || headings.has(target) ? target : '';
+  const hint = !target || (selected && !headings.has(target)) ? ''
     : currentSection ? 'This link points to a bookmark in “' + (currentSection.title || 'Untitled') + '”.'
     : self ? 'This link points to the start of this section.'
     : 'No matching chapter or bookmark was found for this link.';
-  return { destinations, selected, hint };
+  return { destinations, selected, hint, headings, nextBookmark };
 }
 
 function sectionTargets(book: Book, referencedOnly: boolean, { existing, references }: ReturnType<typeof linkInventory>) {

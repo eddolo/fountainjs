@@ -10104,6 +10104,61 @@ test('inserts a chapter title at the caret and retargets it without rewriting th
   await expect(link).toHaveAttribute('href', first);
 });
 
+test('bookmarks a heading and links to it within and across chapters', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'River.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# Field notes\n\nSee below.\n\n## Results\n\nFirst pass.\n\n## Results\n\nLast pass.\n\n# Appendix\n\nSee also.'),
+  });
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const open = button('Link to chapter');
+  const dialog = page.getByRole('dialog', { name: 'Link to chapter' });
+  const heading = writer.locator('h2').last();
+  await heading.click();
+  await page.keyboard.press('End');
+  await open.click();
+  await button('Bookmark this heading').click();
+  const anchor = heading.locator('a[id]');
+  await expect(anchor).toHaveCount(1);
+  const id = await anchor.getAttribute('id');
+  await button('Undo').click();
+  await expect(anchor).toHaveCount(0);
+  await button('Redo').click();
+  await expect(anchor).toHaveAttribute('id', id!);
+  const insert = async (label: string) => {
+    await writer.locator('p').first().click();
+    await page.keyboard.press('End');
+    await page.keyboard.insertText(' ');
+    await open.click();
+    await dialog.getByLabel('Destination').selectOption({ label: '1.3 ' + label + ' — Field notes' });
+    await dialog.screenshot({ path: info.outputPath('heading-picker.png') });
+    await button('Apply link').click();
+    await expect(writer.locator('a[href]')).toHaveText(label);
+    await expect(writer.locator('a[href]')).toHaveAttribute('href', '#' + id);
+  };
+  await insert('Results');
+  await heading.click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' revised');
+  await button('Appendix').click();
+  await insert('Results revised');
+  await page.getByLabel('Author', { exact: true }).fill('Field team');
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await button('Book preview').click();
+  const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  const links = preview.locator('main a[href="#' + id + '"]');
+  await expect(links).toHaveText(['Results', 'Results revised']);
+  await links.last().click();
+  await expect(preview.locator('h2').filter({ hasText: 'Results revised' })).toBeInViewport();
+  const download = page.waitForEvent('download');
+  await button('Export EPUB ↓').click();
+  const files = unzipSync(await readFile(await (await download).path()));
+  expect(strFromU8(files['EPUB/chapter-3.xhtml'])).toContain('chapter-2.xhtml#' + id);
+  expect(strFromU8(files['EPUB/chapter-2.xhtml'])).toContain('id="' + id + '"');
+});
+
 test('links selected words to a renamed and reordered chapter across preview, EPUB and Word', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Book title', { exact: true }).fill('Tidal atlas');

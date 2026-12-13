@@ -43,6 +43,23 @@ it.each([true, false])('tracks the edited leaf past a bookmark and optional titl
   expect(movePlace(place)).toEqual({ section: first.id, path: [boundary + Number(keep), keep ? 1 : 2], offset: 3 });
 });
 
+it('excludes ambiguous heading bookmarks and reserves unresolved manuscript and contents links', () => {
+  const book = newBook();
+  const chapter = book.sections[0];
+  const heading = (id: string) => ({ type: 'heading', attrs: { level: 2 }, content: [
+    { type: 'html_anchor', attrs: { id } }, { type: 'text', text: 'Readings' },
+  ] });
+  chapter.body = { type: 'doc', content: [heading('same'), heading('same'), heading('epub-bookmark-999999'),
+    { type: 'paragraph', content: [{ type: 'text', text: 'Missing',
+      marks: [{ type: 'link', attrs: { href: '#epub-bookmark-999998' } }] }] },
+  ] };
+  book.contents = { title: 'Contents', entries: [{ label: 'Missing', target: 'epub-bookmark-999997', children: [] }] };
+  const choices = chapterLinkChoices(book, chapter.id, 'epub-bookmark-999999');
+  expect([...choices.headings.keys()]).toEqual(['epub-bookmark-999999']);
+  expect(choices.selected).toBe('epub-bookmark-999999');
+  expect(choices.nextBookmark).toBe('epub-bookmark-999996');
+});
+
 function withNote(title: string, id: string) {
   const item = section('chapter', title);
   item.body = schema.node('doc', {}, [
