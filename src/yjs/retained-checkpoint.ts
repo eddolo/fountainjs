@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { CheckpointDecoder } from './checkpoint-decoder';
 import type { Node, Schema } from '../core/schema';
 import { RetainedDocumentStore } from './retained-document';
 import { assertRetainedWireData } from './retained-wire';
@@ -130,7 +131,10 @@ function load(update: Uint8Array, entries: readonly Root[], guid: string): Y.Doc
     declare(document, entries);
     // Yjs can decode nested ContentAny byte arrays as views of its input.
     // A live value must never alias the archive or the validation baseline.
-    Y.applyUpdate(document, Uint8Array.from(update));
+    const bytes = Uint8Array.from(update);
+    // applyUpdateV2 accepts a decoder constructor. Checkpoints stay V1.
+    if (bytes.length >= 64 * 1024) Y.applyUpdateV2(document, bytes, null, CheckpointDecoder);
+    else Y.applyUpdate(document, bytes);
     assertIdle(document);
     return document;
   }

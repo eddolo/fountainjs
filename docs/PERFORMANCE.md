@@ -132,8 +132,38 @@ all ten measured pairs after two warmups. Median times in milliseconds were
 Snapshot SHA-256 was `c8b4c88f6a3886b16a87c5dee1431716185b9aa16a62bf921a095d4b625b7882`.
 The 7.2% reduction through layout leaves over 100 ms in update application
 alone. This diagnostic depends on Yjs decoder internals and covers one plain
-document shape. The library continues to use the standard decoder. The matched
+document shape. This run preceded adoption for isolated checkpoint replay. The matched
 comparison below stops earlier, at mount.
+
+### Verified V1 checkpoint replay
+
+Large retained checkpoints (64 KiB and above) now use the short-string
+cache on a private copy of the update. Smaller checkpoints and live provider
+updates keep the standard decoder. The stored format, schema validation,
+checksums and byte-for-byte replay checks are unchanged.
+
+On December 13, 2026, fresh Chromium 151.0.7922.34 pages opened one
+3,683,348-byte checkpoint of 5,000 paragraphs through the bound room API.
+Each page verified the checkpoint, connected a local provider stub, mounted
+the editor and forced layout. The new build reached layout sooner in nine
+of ten alternating pairs after two warmups.
+
+| Median elapsed time | Baseline 07249a73 | With cache |
+| --- | ---: | ---: |
+| Through connection | 341.10 ms | 324.80 ms |
+| Through first layout | 384.30 ms | 368.85 ms |
+
+For reproduction, save the older build's `dist/*.js` files in a separate
+directory under the same project before rebuilding. Run
+`node scripts/compare-yjs-opening.mjs --verified --mount --baseline=path/to/older-build`.
+Both bundles use the same checkpoint. Every sample checks the re-encoded
+bytes, the model, the rendered paragraphs and an edit. The first pair also
+checks concurrent edits with a standard V1 peer and author undo.
+[Raw samples and bundle fingerprints](yjs-checkpoint-opening-07249a73.json).
+
+This measures local verification and rendering. It excludes network time.
+The comparison with Tiptap below uses direct update application and has a
+different endpoint. Its performance gap remains open.
 
 ## Opening a shared document
 

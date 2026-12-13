@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+import { CheckpointDecoder } from '../src/yjs/checkpoint-decoder';
 import { CoreExtension, Selection, composeExtensions, createEditor, insertText, redoCollaboration, toggleQuote, undoCollaboration } from '../src';
 import { createRetainedYjsCollaborationExtension } from '../src/yjs/retained-adapter';
 import { RetainedDocumentStore } from '../src/yjs/retained-document';
@@ -420,4 +421,42 @@ it('preserves stored relative-position JSON containing standard Y.ID records', a
     try { control.read(); expect(control.resolveTextAnchor(restored.document.getMap('anchors').get('cursor'))).toEqual({ path: [0, 0], offset: 2 }); }
     finally { control.destroy(); restored.document.destroy(); }
   } finally { reader.destroy(); pair.destroy(); }
+});
+
+it('replays colliding short strings, Unicode and multibyte lengths exactly as stock V1', () => {
+  // Same length, first, middle and last bytes. These deliberately share a slot.
+  const strings = ['abcde', 'axcde', 'axcde', 'abcde', '日本語', '日本語', '🌊', 'e\u0301',
+    'a'.repeat(127), 'a'.repeat(128), 'a'.repeat(256)];
+  const writer = new Y.Doc(), restored = new Y.Doc();
+  try {
+    strings.forEach((value, index) => writer.getText('text-' + index).insert(0, value));
+    const update = wire(writer);
+    Y.applyUpdateV2(restored, update, null, CheckpointDecoder);
+    expect(strings.map((_, i) => restored.getText('text-' + i).toString())).toEqual(strings);
+    expect(wire(restored)).toEqual(update);
+    const broken = update.slice(0, -10);
+    for (const decoder of [Y.UpdateDecoderV1, CheckpointDecoder]) {
+      const invalid = new Y.Doc();
+      try { expect(() => Y.applyUpdateV2(invalid, broken, null, decoder)).toThrow(); }
+      finally { invalid.destroy(); }
+    }
+  } finally { writer.destroy(); restored.destroy(); }
+});
+
+it('checks large V1 archives against the stock wire and keeps their input isolated', async () => {
+  const pair = fixture();
+  try {
+    const outside = pair.document.getText('notes');
+    outside.insert(0, 'Z'.repeat(65536));
+    const saved = await captureRetainedCheckpoint(pair.document, pair.schema, 'schema-1');
+    expect(saved.update.length).toBeGreaterThan(65536);
+    const copy = await verifyRetainedCheckpoint(saved, pair.schema, 'schema-1');
+    try {
+      const original = saved.update.slice();
+      saved.update.fill(0);
+      expect(checkpointWire.sameBytes(wire(copy.document), original)).toBe(true);
+      expect(copy.baseDocument.toJSON()).toEqual(pair.editor.getJSON());
+      expect(copy.document.getText('notes').toString()).toBe(outside.toString());
+    } finally { copy.document.destroy(); }
+  } finally { pair.destroy(); }
 });

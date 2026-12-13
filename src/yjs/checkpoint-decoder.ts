@@ -1,0 +1,29 @@
+import { UpdateDecoderV1 } from 'yjs';
+
+// Only for the isolated input copy owned by checkpoint replay. The decoder
+// and its bounded table die with this update. Never share offsets across
+// buffers or use this on a provider's mutable input.
+export class CheckpointDecoder extends UpdateDecoderV1 {
+  private readonly slots = new Array<{ offset: number; length: number; value: string } | undefined>(256);
+
+  override readString(): string {
+    const decoder = this.restDecoder;
+    const bytes = decoder.arr, start = decoder.pos, length = bytes[start];
+    // Leave empty strings, multi-byte lengths and truncated data to Yjs.
+    if (!(length > 0 && length < 128 && start + length < bytes.length)) return super.readString();
+    const offset = start + 1;
+    const slot = (length * 31 ^ bytes[offset] ^ bytes[start + length] * 7 ^ bytes[offset + (length >> 1)]) & 255;
+    const previous = this.slots[slot];
+    if (previous?.length === length) {
+      let i = 0;
+      while (i < length && bytes[offset + i] === bytes[previous.offset + i]) i++;
+      if (i === length) {
+        decoder.pos = offset + length;
+        return previous.value;
+      }
+    }
+    const value = super.readString();
+    this.slots[slot] = { offset, length, value };
+    return value;
+  }
+}

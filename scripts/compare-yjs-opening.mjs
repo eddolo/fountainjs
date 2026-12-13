@@ -6,11 +6,13 @@ import { chromium } from '@playwright/test';
 import { build } from 'vite';
 import * as Y from 'yjs';
 
+const baseline = process.argv.find(arg => arg.startsWith('--baseline='))?.slice(11);
 const verified = process.argv.includes('--verified');
 const mount = process.argv.includes('--mount');
 const cache = process.argv.includes('--string-cache');
+if (baseline && !verified) throw Error('Use --baseline=path with --verified to compare bound checkpoint replay.');
 if (verified && cache) throw Error('Choose either checkpoint verification or V1 decoder comparison.');
-const dist = resolve(process.argv.slice(2).find(arg => !['--verified', '--mount', '--string-cache'].includes(arg)) ?? 'dist');
+const dist = resolve(process.argv.slice(2).find(arg => !arg.startsWith('--baseline=') && !['--verified', '--mount', '--string-cache'].includes(arg)) ?? 'dist');
 const size = 5000;
 const load = file => import(pathToFileURL(resolve(dist, file)).href);
 const core = await load('index.js');
@@ -30,7 +32,8 @@ if (cache) snapshots.cached = snapshots.v1;
 const schemaVersion = 'opening-1';
 const checkpoint = verified && await (await load('yjs-room.js')).captureRetainedCheckpoint(source, author.state.schema, schemaVersion);
 if (verified) snapshots.bound = snapshots.supplied = checkpoint.update;
-const order = n => cache ? (n % 2 ? ['cached', 'v1'] : ['v1', 'cached']) : verified ? (n % 2 ? ['bound', 'supplied'] : ['supplied', 'bound']) : n % 2 ? ['v2', 'v1'] : ['v1', 'v2'];
+if (baseline) snapshots.baseline = checkpoint.update;
+const order = n => baseline ? (n % 2 ? ['bound', 'baseline'] : ['baseline', 'bound']) : cache ? (n % 2 ? ['cached', 'v1'] : ['v1', 'cached']) : verified ? (n % 2 ? ['bound', 'supplied'] : ['supplied', 'bound']) : n % 2 ? ['v2', 'v1'] : ['v1', 'v2'];
 const pairs = 12;
 const encoding = { v1: [], v2: [] };
 if (!verified && !cache) for (let i = 0; i < pairs; i++) for (const format of order(i)) {
@@ -42,20 +45,25 @@ if (!verified && !cache) for (let i = 0; i < pairs; i++) for (const format of or
 author.destroy();
 source.destroy();
 
-const entry = resolve(dist, 'opening-probe.mjs');
-const bundle = await build({
-  configFile: false, logLevel: 'error',
-  plugins: [{
-    name: 'opening-probe',
-    resolveId(id) { if (id === entry) return entry; },
-    load(id) {
-      if (id === entry) return "export * as Y from 'yjs'; export * as core from './index.js'; export * as extension from './yjs.js';"
-        + (verified ? "export * as room from './yjs-room.js';" : '');
-    },
-  }],
-  build: { write: false, lib: { entry, name: 'probe', formats: ['iife'] } },
-});
-const code = [bundle].flat()[0].output[0].code;
+async function probe(path) {
+  const entry = resolve(path, 'opening-probe.mjs');
+  const bundle = await build({
+    configFile: false, logLevel: 'error',
+    plugins: [{
+      name: 'opening-probe',
+      resolveId(id) { if (id === entry) return entry; },
+      load(id) {
+        if (id === entry) return "export * as Y from 'yjs'; export * as core from './index.js'; export * as extension from './yjs.js';"
+          + (cache ? 'export { CheckpointDecoder } from ' + JSON.stringify(resolve('src/yjs/checkpoint-decoder.ts').replaceAll('\\', '/')) + ';' : '')
+          + (verified ? "export * as room from './yjs-room.js';" : '');
+      },
+    }],
+    build: { write: false, lib: { entry, name: 'probe', formats: ['iife'] } },
+  });
+  return [bundle].flat()[0].output[0].code;
+}
+const code = await probe(dist);
+const previous = baseline && await probe(resolve(baseline));
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const browser = await chromium.launch();
 const runs = Object.fromEntries(order(0).map(key => [key, []]));
@@ -68,33 +76,9 @@ try {
         : route.fulfill({ contentType: 'application/octet-stream', body: Buffer.from(snapshots[path.slice(1)]) });
     });
     await page.goto('https://room.invalid/');
-    await page.addScriptTag({ content: code });
+    await page.addScriptTag({ content: format === 'baseline' ? previous : code });
     runs[format].push(await page.evaluate(async ({ format, size, mount, compareBytes, checkPeer, manifest, schemaVersion }) => {
       const { Y, core, extension } = window.probe;
-      // Diagnostic only. Each decoder owns its slots and the snapshot is immutable.
-      // A slot collision must compare all bytes before skipping a V1 string.
-      class CachedDecoder extends Y.UpdateDecoderV1 {
-        slots = new Array(256);
-        readString() {
-          const decoder = this.restDecoder, bytes = decoder.arr, start = decoder.pos, length = bytes[start];
-          // Delegate multi-byte lengths, empty strings and malformed input to Yjs.
-          if (!(length > 0 && length < 128 && start + length < bytes.length)) return super.readString();
-          const offset = start + 1;
-          const slot = (length * 31 ^ bytes[offset] ^ bytes[start + length] * 7 ^ bytes[offset + (length >> 1)]) & 255;
-          const previous = this.slots[slot];
-          if (previous?.length === length) {
-            let i = 0;
-            while (i < length && bytes[offset + i] === bytes[previous.offset + i]) i++;
-            if (i === length) {
-              decoder.pos = offset + length;
-              return previous.value;
-            }
-          }
-          const value = super.readString();
-          this.slots[slot] = { length, offset, value };
-          return value;
-        }
-      }
       const open = (document, id, custom) => {
         const kit = core.composeExtensions([...core.StarterKit.extensions.filter(e => e.name !== 'history'),
           custom ?? extension.createYjsCollaborationExtension({ document, user: { id, name: id, color: '#355577' } })]);
@@ -119,7 +103,7 @@ try {
         };
         const user = { id: 'reader', name: 'reader', color: '#355577' };
         const provider = { connect() { if (!accepted) throw Error('Early transport'); connected++; } };
-        if (format === 'bound') {
+        if (format === 'bound' || format === 'baseline') {
           const bound = await room.openYjsRoom({
             schema: new core.Schema(core.StarterKit.schema), schemaVersion,
             expected: { key: reference.key, protocol: reference.protocol }, open: () => offer, admit: bind,
@@ -142,7 +126,7 @@ try {
         if (connected !== 1) throw Error('Expected one provider connection');
       } else {
         doc = new Y.Doc();
-        if (format === 'cached') Y.applyUpdateV2(doc, input, null, CachedDecoder);
+        if (format === 'cached') Y.applyUpdateV2(doc, input, null, window.probe.CheckpointDecoder);
         else (format === 'v1' ? Y.applyUpdate : Y.applyUpdateV2)(doc, input);
         applied = performance.now();
         editor = open(doc, 'reader');
@@ -198,7 +182,7 @@ try {
       editor.destroy();
       doc.destroy();
       return timings;
-    }, { format, size, mount, compareBytes: cache, checkPeer: i === 0, manifest: checkpoint?.manifest, schemaVersion }));
+    }, { format, size, mount, compareBytes: cache || Boolean(baseline), checkPeer: i === 0, manifest: checkpoint?.manifest, schemaVersion }));
     await page.close();
   }
   const median = samples => {
@@ -210,5 +194,5 @@ try {
     summary[format] = { bytes: snapshots[format].length, sha256: hash(snapshots[format]), encodeNodeMs: verified || cache ? undefined : median(encoding[format]) };
     for (const key of Object.keys(runs[format][0])) summary[format][key + 'Ms'] = median(runs[format].map(run => run[key]));
   }
-  console.log(JSON.stringify({ size, chromium: browser.version(), node: process.version, bundle: hash(code), summary, encoding: verified || cache ? undefined : encoding, runs }, null, 2));
+  console.log(JSON.stringify({ size, chromium: browser.version(), node: process.version, bundle: hash(code), baselineBundle: previous && hash(previous), summary, encoding: verified || cache ? undefined : encoding, runs }, null, 2));
 } finally { await browser.close(); }
