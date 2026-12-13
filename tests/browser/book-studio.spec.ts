@@ -7856,3 +7856,37 @@ test('exports reviewed hidden character removals in the original EPUB and reopen
   await expect(paragraph).toHaveText(clean);
   await paragraph.screenshot({ path: info.outputPath('reopened.png') });
 });
+
+test('Book Studio selects a hidden NUL before EPUB download and exports the correction', async ({ page }, info) => {
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'xml-sample', title: 'Coast', author: 'Team', language: 'en', description: '',
+    sections: ['East', 'West'].map((title, index) => ({
+      id: title.toLowerCase(), kind: 'chapter', title,
+      body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: index ? 'Before \ud83c\udf31A\0B after.' : 'First' }] }] },
+    })),
+  };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'sample.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  const publish = page.getByRole('button', { name: 'Export EPUB \u2193', exact: true });
+  const downloads: string[] = [];
+  page.on('download', file => downloads.push(file.suggestedFilename()));
+  await publish.press('Enter');
+  const find = page.getByRole('button', { name: 'Find character \u00b7 U+0000' });
+  await expect(find).toBeVisible();
+  await find.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('review.png') });
+  expect(downloads).toEqual([]);
+  await find.click();
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(editor).toBeFocused();
+  await page.keyboard.insertText(' & ');
+  await expect(editor).toContainText('Before \ud83c\udf31A & B after.');
+  await expect(find).toBeHidden();
+  const [file] = await Promise.all([page.waitForEvent('download'), publish.press('Enter')]);
+  const files = unzipSync(await readFile(await file.path()));
+  expect(strFromU8(files['EPUB/chapter-3.xhtml']!)).toContain('Before \ud83c\udf31A &amp; B after.');
+  expect(downloads).toHaveLength(1);
+});

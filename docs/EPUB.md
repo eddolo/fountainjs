@@ -4,6 +4,8 @@ Use the [Conversion Lab](https://eddolo.github.io/fountainjs/conversion-lab.html
 
 Applications can use the optional `fountainjs-editor/epub` entry in Node.js or in the browser. Pass your editor's schema so the imported document uses the same node and mark rules as the rest of your application.
 
+When manuscript text contains a character forbidden in XML, including NUL, `exportEPUB` writes U+FFFD at that position and reports `epub-xml-character-replaced` with zero-based `chapterIndexes`. The original document remains unchanged. Check the issues before offering the file for download.
+
 ```ts
 import { readFile, writeFile } from 'node:fs/promises';
 import { exportEPUB, importEPUB } from 'fountainjs-editor/epub';

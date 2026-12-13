@@ -125,7 +125,9 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
   const content = structured && isAutomaticTrailingParagraph(document.content.at(-1))
     ? document.copy(document.content.slice(0, -1)) : document;
   const html = HTMLExporter.export(content, { document: false, omitMarkdownCaretHosts: true });
-  const fragment = parseFragment(html);
+  // HTML parsing drops NUL in text. Carry it as another XML-forbidden control
+  // so escape() replaces it and reports the affected chapter during rendering.
+  const fragment = parseFragment(html.replaceAll('\0', '\u0001'));
   const parts = readingParts(fragment.childNodes, structured);
   // mimetype, container, package document, navigation and stylesheet share the archive with the reading files.
   const availableFiles = MAX_ARCHIVE_ENTRIES - 5 - parts.length;

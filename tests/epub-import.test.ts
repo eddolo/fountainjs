@@ -6,6 +6,19 @@ import { exportEPUB, importEPUB, readEPUBContents } from 'fountainjs-editor/epub
 import { chartAlt, crossChapterNotes, firstChapter, imagePath, legacyContentsPath, legacyNCXSource, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeMath, nativeNotes, secondChapter } from './fixtures/epub-fixture';
 
 describe('reflowable EPUB import', () => {
+  it('reports NUL in the affected chapter instead of silently joining adjacent text', () => {
+    const { schema } = createLabContext({ epubNavigation: true });
+    const chapter = (title: string, text: string) => schema.node('epub_chapter', { title }, [
+      schema.node('paragraph', {}, [schema.text(text)]),
+    ]);
+    const doc = schema.node('doc', {}, [chapter('First', 'Real \ufffd'), chapter('Second', 'A\0B\u0001C\0\ud83c\udf31')]);
+    const { bytes, issues } = exportEPUB(doc);
+    expect(issues.filter(issue => issue.code === 'epub-xml-character-replaced').map(issue => issue.chapterIndexes)).toEqual([[1]]);
+    expect(strFromU8(unzipSync(bytes)['EPUB/chapter-2.xhtml']!)).toContain('A\ufffdB\ufffdC\ufffd\ud83c\udf31');
+    expect(importEPUB(bytes, schema).document.child(1).textContent).toContain('A\ufffdB\ufffdC\ufffd\ud83c\udf31');
+    expect(doc.child(1).textContent).toContain('A\0B');
+  });
+
   it('keeps reader defaults out of list paragraph layout while respecting added publisher styles', () => {
     const { schema } = createLabContext({ epubNavigation: true });
     const source = importEPUB(makeEPUB({ extraMarkup: '<ul><li><p>Sample row</p></li></ul>' }), schema);

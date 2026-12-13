@@ -363,12 +363,10 @@ export function previewHTML(book: Book) {
   );
 }
 
-export interface ReviewTarget {
-  kind: 'link' | 'image';
-  linkedImage?: boolean;
+export type ReviewTarget = ({ kind: 'link' | 'image'; linkedImage?: boolean } | { kind: 'character'; offset: number }) & {
   path: number[];
   label: string;
-}
+};
 
 export type ReviewLocations = Map<string, Map<string, ReviewTarget[]>>;
 type Omissions = Map<string, Set<string>>;
@@ -412,7 +410,7 @@ export function checkLinksAndImages(book: Book) {
 }
 
 // Use the editable paths, since generated headings and title pages offset export paths.
-function reviewSections(book: Book, omitted: Omissions, kind: ReviewTarget['kind']) {
+function reviewSections(book: Book, omitted: Omissions, kind: 'link' | 'image') {
   const sections = new Map<string, ReviewTarget[]>();
   for (const section of book.sections) {
     const sources = omitted.get(section.id);
@@ -444,7 +442,23 @@ function reviewSections(book: Book, omitted: Omissions, kind: ReviewTarget['kind
   return sections;
 }
 
-export async function publication(book: Book, kind: 'epub' | 'docx') {
+function characterTargets(draft: Book, affected: Set<string>) {
+  const sections = new Map<string, ReviewTarget[]>();
+  for (const section of draft.sections) {
+    if (!affected.has(section.id)) continue;
+    schema.nodeFromJSON(section.body).descendants((node, path) => {
+      if (sections.has(section.id)) return false;
+      if (!node.isText) return;
+      const match = invalidXMLText.exec(node.textContent);
+      if (!match) return;
+      const label = 'U+' + match[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, '0');
+      sections.set(section.id, [{ kind: 'character', label, path, offset: match.index }]);
+    });
+  }
+  return sections;
+}
+
+export async function publication(book: Book, kind: 'epub' | 'docx', draft = book) {
   if (kind === 'epub') validateEPUBDetails(book);
   validatePublication(book);
   const sections = parts(book);
@@ -615,10 +629,18 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
   if (bytes.length > MAX_ARCHIVE_BYTES) throw Error('EPUB exceeds the 8 MiB archive limit.');
   for (const issue of result.issues) {
     if (issue.code === 'epub-reflowable-export') continue;
-    warnings.push(issue.message);
-    if (issue.code === 'epub-link-omitted') targets.set(issue.message, reviewSections(book, omittedLinks, 'link'));
-    if (issue.code === 'epub-image-omitted') targets.set(issue.message, reviewSections(book, omittedImages, 'image'));
-    for (const index of issue.chapterIndexes ?? []) locate(issue.message, sections[index]?.id);
+    const message = issue.code === 'epub-xml-character-replaced'
+      ? 'This EPUB will show a replacement symbol (U+FFFD) for unsupported characters. Your draft is unchanged.'
+      : issue.message;
+    warnings.push(message);
+    if (issue.code === 'epub-link-omitted') targets.set(message, reviewSections(book, omittedLinks, 'link'));
+    if (issue.code === 'epub-image-omitted') targets.set(message, reviewSections(book, omittedImages, 'image'));
+    for (const index of issue.chapterIndexes ?? []) locate(message, sections[index]?.id);
+    // The Kindle export can omit cover art, so resolve text paths in the editable draft.
+    if (issue.code === 'epub-xml-character-replaced') {
+      const affected = locations.get(message);
+      if (affected) targets.set(message, characterTargets(draft, affected));
+    }
   }
   return {
     blob: new Blob([Uint8Array.from(bytes)], { type: 'application/epub+zip' }),

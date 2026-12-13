@@ -778,7 +778,9 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       }
       if ('target' in jump) {
         if (jump.target.kind === 'image' || jump.target.kind === 'link' && jump.target.linkedImage) selectNode(editor, jump.target.path);
-        else if (jump.target.kind === 'print') {
+        else if (jump.target.kind === 'character') {
+          selectText(editor, jump.target.path, jump.target.offset, jump.target.offset + 1);
+        } else if (jump.target.kind === 'print') {
           editor.dispatch(editor.state.createTransaction().setSelection(jump.target.selection).setMeta('addToHistory', false));
         } else selectText(editor, jump.target.path, 0);
         view.focus();
@@ -1188,7 +1190,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
         ? await import('./original-layout-epub').then(async ({ exportOriginalLayoutEPUB }) => ({
           blob: new Blob([await exportOriginalLayoutEPUB(snapshot)], { type: 'application/epub+zip' }), warnings: [],
         }))
-        : await publication(manuscript, kind === 'kindle' ? 'epub' : kind);
+        : await publication(manuscript, kind === 'kindle' ? 'epub' : kind, snapshot);
       if (current.current !== snapshot)
         throw Error('The manuscript changed during export. Export the current draft again.');
       const name = filename(snapshot) + (kind === 'original-layout' ? ' - original layout.epub'
