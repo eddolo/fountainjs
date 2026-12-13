@@ -141,7 +141,7 @@ export interface RunningHeaders {
 }
 export interface BookPageNumbering {
   readonly position: typeof pageNumberPositions[number];
-  readonly format: 'number' | 'page-of-total';
+  readonly format: 'number' | 'page-of-total' | 'roman-front';
   readonly firstPage: boolean;
 }
 
@@ -354,7 +354,7 @@ export function readBook(input: unknown): Book {
     || typeof book.runningHeaders.firstPage !== 'boolean')) throw Error('Invalid running header settings.');
   if (book.pageNumbering !== undefined && (!book.pageNumbering
     || !pageNumberPositions.includes(book.pageNumbering.position)
-    || !['number', 'page-of-total'].includes(book.pageNumbering.format)
+    || !['number', 'page-of-total', 'roman-front'].includes(book.pageNumbering.format)
     || typeof book.pageNumbering.firstPage !== 'boolean')) throw Error('Invalid page numbering settings.');
   if (book.wordPaper !== undefined && !isWordPaperSettings(book.wordPaper)) throw Error('Invalid original Word paper setup.');
   if (book.originalEPUB !== undefined && !isOriginalEPUB(book.originalEPUB)) throw Error('Invalid retained EPUB file.');

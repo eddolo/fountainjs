@@ -33,6 +33,20 @@ export function withRunningHeaders(templates: NodeJSON[], book: Book): NodeJSON[
   return result;
 }
 
+// Sheet indexes still control facing margins and outside-edge alignment.
+export function printedNumber(sheet: number, firstChapter: number): string {
+  if (sheet >= firstChapter) return String(sheet - firstChapter + 1);
+  let label = '';
+  for (const [value, symbol] of [
+    [1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'],
+    [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i'],
+  ] as const) {
+    label += symbol.repeat(Math.floor(sheet / value));
+    sheet %= value;
+  }
+  return label;
+}
+
 export function publicationTemplates(templates: NodeJSON[], numbering?: BookPageNumbering): NodeJSON[] {
   if (!numbering || templates.some(hasPageNumber)) return templates;
   const originals = templates.filter(node => node.type === 'page_footer');
@@ -41,7 +55,7 @@ export function publicationTemplates(templates: NodeJSON[], numbering?: BookPage
   const ordinary = footers.get('default');
   const odd = footers.get('odd') ?? ordinary;
   const number = (align: string): NodeJSON => ({
-    type: 'paragraph', attrs: { align, alignExplicit: true }, content: numbering.format === 'number'
+    type: 'paragraph', attrs: { align, alignExplicit: true }, content: numbering.format !== 'page-of-total'
       ? [{ type: 'page_field', attrs: { kind: 'page-number' } }]
       : [
           { type: 'text', text: 'Page ' }, { type: 'page_field', attrs: { kind: 'page-number' } },

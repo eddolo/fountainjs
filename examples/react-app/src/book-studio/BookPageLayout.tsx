@@ -9,6 +9,7 @@ import { bookPrintFlow, printLinkTargets, type ReviewTarget } from './publicatio
 import { bookPaper, bookPrintSetup, originalWordPaperLabel, schema, type Book, type BookPageNumbering, type BookPrintSize, type CustomBookPaper } from './project';
 import { CustomPaperDialog } from './CustomPaperDialog';
 import { RunningHeadersDialog } from './RunningHeadersDialog';
+import { hasRunningPageNumbers, printedNumber } from './page-numbering';
 import { PageNumbersDialog } from './PageNumbersDialog';
 import { incompleteArtwork } from './book-images';
 import { paperbackMarginCheck } from './paperback';
@@ -452,11 +453,25 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
         const preview = renderDOMPagePreview(rendered, target, geometry, layout, {
           ariaLabel: 'Printed book pages', mirrorMargins: setup.word.mirrorMargins,
         });
+        // Resolve the chapter boundary after text, images and footnotes have flowed.
+        // Keep the physical page attributes intact for navigation and print geometry.
+        if (layoutBook.pageNumbering?.format === 'roman-front' && !hasRunningPageNumbers(layoutBook)) {
+          const start = preview.pages.findIndex(sheet => Array.from(sheet.querySelectorAll<HTMLElement>('[data-book-print-section]'))
+            .some(block => sections.get(block.dataset.bookPrintSection!)?.kind === 'chapter'));
+          if (start < 0) throw Error('Could not locate the first chapter. Check its contents or choose continuous page numbers.');
+          preview.pages.forEach((sheet, index) => {
+            const label = printedNumber(index + 1, start + 1);
+            sheet.dataset.printedNumber = label;
+            for (const field of sheet.querySelectorAll('.fountain-page-preview__footer [data-fountain-page-field="page-number"]')) {
+              field.textContent = label;
+            }
+          });
+        }
         // The preview has now resolved internal links to the actual sheet clones.
         for (const entry of target.querySelectorAll<HTMLElement>('[data-fountain-page] .book-contents-entry')) {
           const id = entry.querySelector('a[href^="#"]')?.getAttribute('href')?.slice(1);
           const sheet = id && owner.getElementById(id)?.closest<HTMLElement>('[data-fountain-page]');
-          if (sheet && sheet.dataset.fountainPage) entry.dataset.contentsPage = sheet.dataset.fountainPage;
+          if (sheet && sheet.dataset.fountainPage) entry.dataset.contentsPage = sheet.dataset.printedNumber ?? sheet.dataset.fountainPage;
         }
         focusReadingDestinations(target);
         viewport.style.setProperty('--book-stack-height', target.offsetHeight + 'px');

@@ -10,7 +10,7 @@ import { rasterDimensions } from '../../../../src/core/raster-dimensions';
 import { contentsHierarchyMessage } from '../../../../src/epub/contents-order';
 import { bookContents, missingContentsLinks, validateBookEPUB, type BookContentsEntry } from './book-contents';
 import { distinctPublicationFootnotes, isFootnoteDefinition } from './publication-footnotes';
-import { isRunningTemplate, publicationTemplates, withRunningHeaders } from './page-numbering';
+import { hasRunningPageNumbers, isRunningTemplate, publicationTemplates, withRunningHeaders } from './page-numbering';
 import { PublicationFieldError, invalidXMLText, firstInvalidXMLCharacter, type CharacterTarget, bookExtensions, bookMarginMm, bookPrintSetup, inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
 
 const textBlock = (type: string, text: string): NodeJSON => ({
@@ -575,6 +575,9 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
   };
   const targets: ReviewLocations = new Map();
   if (kind === 'docx') {
+    if (book.pageNumbering?.format === 'roman-front' && !hasRunningPageNumbers(book)) {
+      warnings.push('Word export uses continuous page numbers. Use Print / Save PDF to keep Roman front matter and restart at the first chapter.');
+    }
     const { exportDOCX } = await import('fountainjs-editor/docx');
     const { document, sectionIds, languages } = wordDocument(book, sections, authored);
     const result = exportDOCX(document, {

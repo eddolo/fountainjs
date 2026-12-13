@@ -5,7 +5,7 @@ import { inspectFootnotes } from 'fountainjs-editor/pages';
 import { importManuscript, readEPUB } from '../examples/react-app/src/book-studio/import-manuscript';
 import { bookPrintSetup, newBook, readBook, schema, section, type BookPaper } from '../examples/react-app/src/book-studio/project';
 import { publication } from '../examples/react-app/src/book-studio/publication';
-import { publicationTemplates, withRunningHeaders } from '../examples/react-app/src/book-studio/page-numbering';
+import { printedNumber, publicationTemplates, withRunningHeaders } from '../examples/react-app/src/book-studio/page-numbering';
 import { paperbackMarginCheck } from '../examples/react-app/src/book-studio/paperback';
 import type { NodeJSON } from 'fountainjs-editor';
 import { makeEPUB } from './fixtures/epub-fixture';
@@ -152,6 +152,11 @@ it('validates custom project paper in the preview and Word units', () => {
   expect(() => readBook({ ...book, printSize: 'custom' })).toThrow('Invalid custom paper setup');
   expect(() => readBook({ ...saved, customPaper: { ...customPaper, width: 40.001 } })).toThrow('Invalid custom paper setup');
   expect(() => readBook({ ...saved, customPaper: { ...customPaper, height: 559 } })).toThrow('Invalid custom paper setup');
+});
+
+it('uses subtractive Roman numerals up to the first chapter and restarts there', () => {
+  expect([1, 4, 9, 14, 39, 44, 49, 99, 100, 101, 110].map(sheet => printedNumber(sheet, 100)))
+    .toEqual(['i', 'iv', 'ix', 'xiv', 'xxxix', 'xliv', 'xlix', 'xcix', '1', '2', '11']);
 });
 
 it('resolves running headers from current book details and respects existing headers', () => {

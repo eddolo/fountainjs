@@ -37,9 +37,10 @@ export function PageNumbersDialog({ book, apply, close }: {
             {pageNumberPositions.map(position => <option value={position} key={position}>{positions[position]}</option>)}
           </select></label>
           <label>Number format <select value={numbering.format} onChange={event =>
-            setNumbering({ ...numbering, format: event.currentTarget.value === 'page-of-total' ? 'page-of-total' : 'number' })}>
+            setNumbering({ ...numbering, format: event.currentTarget.value as BookPageNumbering['format'] })}>
             <option value="number">Number only</option>
             <option value="page-of-total">Page X of Y</option>
+            <option value="roman-front">i, ii, iii then 1, 2, 3</option>
           </select></label>
         </div>
         <label className="paper-settings-check">
@@ -47,7 +48,9 @@ export function PageNumbersDialog({ book, apply, close }: {
             setNumbering({ ...numbering, firstPage: event.currentTarget.checked })} />
           Show number on the first sheet
         </label>
-        <p className="paper-settings-note">Numbering counts every sheet, including the first.</p>
+        <p className="paper-settings-note">{numbering.format === 'roman-front'
+          ? 'Print and PDF count opening sheets from i, including the first sheet even when hidden. The first chapter starts at 1. Word uses continuous numbers.'
+          : 'Numbering counts every sheet, including the first.'}</p>
       </>}
       <div className="paragraph-spacing-actions">
         <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>

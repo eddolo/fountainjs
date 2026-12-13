@@ -3783,6 +3783,65 @@ test('targets the visible bookmark in an EPUB paragraph split across sheets', as
   expect(await entry.getAttribute('data-contents-page')).toBe(target.page);
 });
 
+test('restarts print numbering after Roman front matter and keeps contents linked to physical sheets', async ({ page, context, browserName }, info) => {
+  await page.goto('book-studio.html');
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'harbour', title: 'Harbour walks', author: 'S. Walker',
+    language: 'en', description: '', printSize: 'a5',
+    sections: ['Preface', 'Acknowledgements', 'East quay', 'The lighthouse'].map((title, i) => ({
+      id: 'part-' + i, kind: i < 2 ? 'front' : 'chapter', title,
+      body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text',
+        text: ['A guide to walks along the shore.', 'With thanks to the harbour master.', 'Follow the old railway line.', 'Turn left at the pier.'][i],
+      }] }] },
+    })),
+  };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'walks.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('Page layout').click();
+  await button('Page numbers').click();
+  await page.getByLabel('Add automatic page numbers').check();
+  await page.getByLabel('Number format').selectOption('roman-front');
+  await button('Apply page numbers').click();
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const footers = frame.locator('[data-fountain-page] .fountain-page-preview__footer');
+  const entries = frame.locator('[data-fountain-page] .book-contents-entry');
+  const labels = ['', 'ii', 'iii', 'iv', '1', '2'];
+  await expect(footers).toHaveText(labels);
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await button('Page layout').click();
+  await expect(footers).toHaveText(labels);
+  expect(await entries.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-contents-page')))).toEqual(labels.slice(2));
+  await entries.nth(2).locator('a').click();
+  await expect(frame.locator('[data-fountain-page="5"]')).toBeInViewport();
+  if (browserName === 'chromium') {
+    const print = await context.newPage();
+    try {
+      await print.setContent(await frame.locator('html').evaluate(root => '<!doctype html>' + root.outerHTML));
+      const bytes = await print.pdf({ preferCSSPageSize: true, path: info.outputPath('walks.pdf') });
+      const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+      const task = getDocument({ data: new Uint8Array(bytes) });
+      try {
+        const pdf = await task.promise;
+        expect(pdf.numPages).toBe(labels.length);
+        for (let i = 1; i < labels.length; i++) {
+          const items = (await (await pdf.getPage(i + 1)).getTextContent()).items;
+          // PDF text order can put the footer before positioned contents entries.
+          const footer = items.flatMap(item => 'str' in item && item.transform[5] < 60 && item.str.trim() ? [item.str] : []);
+          expect(footer).toEqual([labels[i]]);
+          const text = items.flatMap(item => 'str' in item ? [item.str] : []).join(' ');
+          if (i === 1) expect(text).toMatch(/Preface\s+iii.*Acknowledgements\s+iv.*East quay\s+1.*The lighthouse\s+2/);
+        }
+      } finally { await task.destroy(); }
+    } finally { await print.close(); }
+  }
+  await button('Export Word document').click();
+  await expect(page.getByRole('group', { name: 'Review these export changes' })).toContainText('continuous page numbers');
+});
+
 test('updates printed contents page numbers when the paper size changes', async ({ page, context, browserName }, info) => {
   await page.setViewportSize({ width: 1600, height: 960 });
   await page.goto('book-studio.html');
