@@ -686,6 +686,8 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
     ['creator', book.author],
     ...additionalAuthors(book).map(name => ['creator', name]),
     ['description', book.description],
+    ...(book.publishers ?? []).map(value => ['publisher', value]),
+    ...(book.rights ?? []).map(value => ['rights', value]),
   ]) {
     if (!value.trim()) continue;
     const element = opf.createElementNS('http://purl.org/dc/elements/1.1/', 'dc:' + tag);

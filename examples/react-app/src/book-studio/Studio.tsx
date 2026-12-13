@@ -1657,6 +1657,25 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               />
             </label>
             {fieldMessage('description')}
+            {(['publishers', 'rights'] as const).map(key => {
+              const label = key === 'publishers' ? 'EPUB publisher' : 'EPUB rights notice';
+              const entries = book[key]?.length ? book[key] : [''];
+              return <div className="epub-statements" key={key}>
+                {entries.map((value, index) => <div key={index}>
+                  <label htmlFor={problemId + key + index}>{label}{index ? ' ' + (index + 1) : ''}</label>
+                  <textarea id={problemId + key + index} rows={key === 'rights' ? 2 : 1} value={value}
+                    {...(problem?.entryIndex === index ? invalidField(key) : {})}
+                    onChange={event => change({ ...current.current,
+                      [key]: entries.map((item, i) => i === index ? event.target.value : item) })} />
+                </div>)}
+                {fieldMessage(key)}
+                {entries.every(value => value.trim()) && <button type="button" onClick={event => {
+                  const parent = event.currentTarget.parentElement;
+                  change({ ...current.current, [key]: [...entries, ''] });
+                  requestAnimationFrame(() => parent?.querySelectorAll('textarea')[entries.length]?.focus());
+                }}>Add another {key === 'publishers' ? 'publisher' : 'rights notice'}</button>}
+              </div>;
+            })}
             <BookCover title={book.title} image={book.coverImage} artwork={artwork} change={(coverImage, ratio) => {
               const latest = current.current;
               if (ratio && coverImage) {

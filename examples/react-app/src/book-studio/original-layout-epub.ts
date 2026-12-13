@@ -105,9 +105,11 @@ function canonical(node: NodeJSON, sourceLinks: readonly ExternalLink[] = []): N
 function snapshot(book: Book, sourceLinks?: readonly ExternalLink[]) {
   const { id: _id, originalEPUB: _source, sections: _sections, printSize: _printSize, customPaper: _customPaper,
     pageNumbering: _pageNumbering, runningHeaders: _runningHeaders, printScope: _printScope,
-    importReports: _importReports, chapterLinks: _chapterLinks, coverImage, title, author, additionalAuthors: _authors, epubContributors: _credits, description, language, ...settings } = book;
+    importReports: _importReports, chapterLinks: _chapterLinks, coverImage, title, author, additionalAuthors: _authors, epubContributors: _credits, publishers, rights, description, language, ...settings } = book;
   return {
-    settings, coverImage, authors: additionalAuthors(book), details: { title, creator: author, description, language },
+    settings, coverImage, authors: additionalAuthors(book),
+    publishers: (publishers ?? []).map(value => value.trim()).filter(Boolean),
+    rights: (rights ?? []).map(value => value.trim()).filter(Boolean), details: { title, creator: author, description, language },
     sections: inReadingOrder(book).map(({ id: _sectionId, importedTitle: _importedTitle, importedSectionIndex: _index, body, ...props }) => {
       // Hidden labels are draft settings saved only in the project file.
       // Compare the public contents, leaving the manuscript itself intact.
@@ -2306,6 +2308,15 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     return new PublicationSectionError(section.id, section.title, reason);
   };
   if (credits === undefined && !moved && same(source.state, current)) return { bytes, chapters: readingOrder, packagePath };
+  const statements: { name: 'publisher' | 'rights'; index: number; value: string }[] = [];
+  for (const key of ['publishers', 'rights'] as const) {
+    const prior = source.state[key], entries = book[key] ?? [];
+    for (let index = 0; index < Math.max(prior.length, entries.length); index++) {
+      const value = entries[index]?.trim() ?? '';
+      if (value !== (prior[index] ?? ''))
+        statements.push({ name: key === 'rights' ? key : 'publisher', index, value: escapeText(value) });
+    }
+  }
   const authorEdits = new Map<number, string>();
   const priorNames = [source.state.details.creator, ...source.state.authors].filter(Boolean);
   const nextNames = [current.details.creator, ...current.authors].filter(Boolean);
@@ -2417,13 +2428,13 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     [...(illustrations.get(source.sectionPaths[0])?.edits.values() ?? [])].some(edit => edit.image && edit.original === current.coverImage);
   const coverChanged = preserveCover || current.coverImage !== source.state.coverImage;
   if (coverChanged && current.coverImage !== undefined && !isBookCover(current.coverImage)) throw Error('Invalid embedded book cover.');
-  const packageChanged = listChanged || credits !== undefined || resources.size || coverChanged || authorEdits.size || detailEdits.size;
+  const packageChanged = statements.length || listChanged || credits !== undefined || resources.size || coverChanged || authorEdits.size || detailEdits.size;
   if (packageChanged || writesLinks || sectionChanges.size) {
     const { replaceCreatorList, replaceContributors, replaceEPUBBookDetails, isEPUB3Package, changePackageCover, addPackageIllustrations } = await import('./epub-package-metadata');
     let opf = decoder.decode(archive[source.packagePath]);
     if (writesLinks || sectionChanges.size) modern = isEPUB3Package(opf);
     if (writesLinks) targetAllowed = modern;
-    if (authorEdits.size || detailEdits.size) opf = replaceEPUBBookDetails(opf, detailEdits, authorEdits);
+    if (statements.length || authorEdits.size || detailEdits.size) opf = replaceEPUBBookDetails(opf, detailEdits, authorEdits, statements);
     if (listChanged) opf = replaceCreatorList(opf, priorNames.map(escapeText), nextNames.map(escapeText));
     if (credits !== undefined) opf = replaceContributors(opf, credits);
     if (coverChanged) opf = changePackageCover(opf, archive, packagePath, current.coverImage, preserveCover);

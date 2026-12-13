@@ -161,6 +161,8 @@ export function VersionComparison({ saved, current, label, close, open }: {
   const fields = (['title', 'author', 'additionalAuthors', 'language', 'description'] as const).filter(key => saved[key] !== current[key]);
   const settings = [
     ['Contents', !contents && JSON.stringify(saved.contents) !== JSON.stringify(current.contents)],
+    ['EPUB publishers', JSON.stringify(saved.publishers ?? []) !== JSON.stringify(current.publishers ?? [])],
+    ['EPUB rights notices', JSON.stringify(saved.rights ?? []) !== JSON.stringify(current.rights ?? [])],
     ['EPUB contributors', JSON.stringify(saved.epubContributors) !== JSON.stringify(current.epubContributors)],
     ['Print settings', (['printSize', 'printScope', 'wordPaper', 'customPaper', 'pageNumbering', 'runningHeaders'] as const)
       .some(key => JSON.stringify(saved[key]) !== JSON.stringify(current[key]))],

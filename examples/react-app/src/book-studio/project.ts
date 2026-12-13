@@ -15,10 +15,11 @@ export const bookKit = composeExtensions(bookExtensions);
 export const schema = new Schema(bookKit.schema);
 export class PublicationFieldError extends Error {
   constructor(
-    readonly field: 'title' | 'author' | 'additionalAuthors' | 'language' | 'description' | 'section' | 'contentsLabel',
+    readonly field: 'title' | 'author' | 'additionalAuthors' | 'language' | 'description' | 'publishers' | 'rights' | 'section' | 'contentsLabel',
     message: string,
     readonly sectionId?: string,
     readonly characterIndex?: number,
+    readonly entryIndex?: number,
   ) {
     super(message);
   }
@@ -61,7 +62,7 @@ export class PublicationTextError extends Error {
 }
 
 export function validateEPUBDetails(book: Book) {
-  function check(field: PublicationFieldError['field'], value: string, label: string, section?: BookSection) {
+  function check(field: PublicationFieldError['field'], value: string, label: string, section?: BookSection, entryIndex?: number) {
     const match = invalidXMLText.exec(value);
     if (!match) return;
     if (field === 'section' && section && usesBodyHeading(section)) {
@@ -73,8 +74,10 @@ export function validateEPUBDetails(book: Book) {
     const code = match[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, '0');
     throw new PublicationFieldError(field,
       'EPUB cannot store U+' + code + ' in the ' + label + '. Replace or delete the selected character.',
-      section?.id, match.index);
+      section?.id, match.index, entryIndex);
   }
+  for (const key of ['publishers', 'rights'] as const)
+    book[key]?.forEach((value, i) => check(key, value, key === 'rights' ? 'rights notice' : 'publisher', undefined, i));
   if (book.additionalAuthors) check('additionalAuthors', book.additionalAuthors, 'additional authors');
   for (const field of ['title', 'author', 'description'] as const) check(field, book[field], field);
   for (const section of inReadingOrder(book)) {
@@ -187,6 +190,8 @@ export interface Book {
   title: string;
   author: string;
   additionalAuthors?: string;
+  publishers?: readonly string[];
+  rights?: readonly string[];
   /** Undefined inherits credits from the attached EPUB. An empty list removes them. */
   epubContributors?: Credit[];
   publicationId?: string;
@@ -351,6 +356,8 @@ export function readBook(input: unknown): Book {
   if (!book || book.format !== 'fountain-book' || book.version !== 1)
     throw Error('Choose a Book Studio project saved as .fbook.');
   if (
+    [book.publishers, book.rights].some(list => list !== undefined &&
+      (!Array.isArray(list) || list.some(value => typeof value !== 'string'))) ||
     (book.additionalAuthors !== undefined && typeof book.additionalAuthors !== 'string') ||
     ![book.id, book.title, book.author, book.language, book.description].every(
       (value) => typeof value === 'string'

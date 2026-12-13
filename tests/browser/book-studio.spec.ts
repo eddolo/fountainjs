@@ -3804,6 +3804,49 @@ test('syncs Word title page and matching running headers on request', async ({ p
   await expect(sheets.last()).toContainText('Check the tide before leaving.');
 });
 
+test('publishes edited publisher and rights notices through both EPUB exports', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'publisher.epub', makeEPUB({ layout: '<dc:creator>Jo</dc:creator>' +
+    '<dc:publisher>River Press</dc:publisher><dc:rights>Original notice</dc:rights>' }));
+  const publisher = page.getByLabel('EPUB publisher', { exact: true });
+  const rights = page.getByLabel('EPUB rights notice', { exact: true });
+  await expect(publisher).toHaveValue('River Press');
+  await publisher.fill('River & Field');
+  await rights.fill('© 2026 Jo');
+  await page.getByRole('button', { name: 'Add another rights notice' }).click();
+  const second = page.getByLabel('EPUB rights notice 2');
+  await expect(second).toBeFocused();
+  await second.fill('Illustrations by Pat');
+  await second.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('notices.png') });
+  for (const [button, file, path] of [
+    ['Export EPUB with original layout', 'original.epub', 'OEBPS/book.opf'],
+    ['Export EPUB ↓', 'rebuilt.epub', 'EPUB/package.opf'],
+  ]) {
+    const pending = page.waitForEvent('download', { timeout: 8000 });
+    await page.getByRole('button', { name: button, exact: true }).click();
+    const target = info.outputPath(file);
+    await (await pending).saveAs(target);
+    const opf = strFromU8(unzipSync(await readFile(target))[path]);
+    expect(opf).toContain('>River &amp; Field</dc:publisher>');
+    expect(opf).toContain('>© 2026 Jo</dc:rights>');
+    expect(opf).toContain('>Illustrations by Pat</dc:rights>');
+  }
+  await publisher.fill('Edited draft');
+  await page.getByLabel('Open book project file').setInputFiles(info.outputPath('rebuilt.epub'));
+  await expect(publisher).toHaveValue('River & Field');
+  await expect(second).toHaveValue('Illustrations by Pat');
+  await publisher.clear();
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save project file' }).click();
+  const project = info.outputPath('cleared.fbook');
+  await (await pending).saveAs(project);
+  await publisher.fill('Before reopening');
+  await page.getByLabel('Open book project file').setInputFiles(project);
+  await expect(publisher).toHaveValue('');
+  await expect(second).toHaveValue('Illustrations by Pat');
+});
+
 test('edits EPUB contributors separately from authors and restores the source credits', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'credits.epub', makeEPUB({ layout: '<dc:creator>Ada</dc:creator>' +

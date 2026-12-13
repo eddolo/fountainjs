@@ -133,6 +133,8 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
     .map(name => name.replace(/[\r\n]+/gu, ' ')).join('\n');
   book.language = language || book.language;
   book.description = description ?? '';
+  book.publishers = result.metadata.publishers ?? [];
+  book.rights = result.metadata.rights ?? [];
   const notes = new Set(result.issues.map(issue => issue.message));
   if (result.coverImage) {
     if (isBookCover(result.coverImage)) book.coverImage = result.coverImage;
@@ -205,7 +207,7 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
 export async function recoverImportedTitles(book: Book): Promise<Book> {
   const source = book.originalEPUB;
   const recoverLinks = book.contents && !book.sections.some(section => section.importedTitle !== undefined);
-  if (!source || (!recoverLinks && book.additionalAuthors !== undefined)) return book;
+  if (!source || (!recoverLinks && book.additionalAuthors !== undefined && book.publishers && book.rights)) return book;
   const original = newBook();
   try {
     await readEPUB(new File([originalEPUBBytes(source)], source.name, { type: 'application/epub+zip' }), original, false);
@@ -216,7 +218,8 @@ export async function recoverImportedTitles(book: Book): Promise<Book> {
   }
   // Older projects did not store the secondary creators. An explicit empty
   // field in a newer draft means the author deliberately removed the names.
-  const draft = book.additionalAuthors === undefined ? { ...book, additionalAuthors: original.additionalAuthors } : book;
+  const draft = { ...book, additionalAuthors: book.additionalAuthors ?? original.additionalAuthors,
+    publishers: book.publishers ?? original.publishers, rights: book.rights ?? original.rights };
   return recoverLinks ? restoreTitleLinks(draft, original) : draft;
 }
 

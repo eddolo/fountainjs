@@ -13,7 +13,7 @@ function metadataSpans(source: string, inspectCover = false, stylesheets?: strin
   const parser = new SaxesParser({ xmlns: true });
   const stack: Pick<ElementSpan, 'tag' | 'start' | 'inner'>[] = [];
   const fields = new Map<string, ElementSpan>();
-  const creators: ElementSpan[] = [];
+  const creators: ElementSpan[] = [], publisher: ElementSpan[] = [], rights: ElementSpan[] = [];
   const contributors: ElementSpan[] = [], refinements: ElementSpan[] = [];
   const duplicateIds = new Set<string>();
   let metadata: ElementSpan | undefined;
@@ -79,12 +79,14 @@ function metadataSpans(source: string, inspectCover = false, stylesheets?: strin
     if (stack.length === 2 && stack[1].tag.uri === opf && stack[1].tag.local === 'metadata'
       && tag.uri === dc) {
       if (tag.local === 'creator') creators.push(span);
+      if (tag.local === 'publisher') publisher.push(span);
+      if (tag.local === 'rights') rights.push(span);
       if (tag.local === 'contributor') contributors.push(span);
       if (!fields.has(tag.local)) fields.set(tag.local, span);
     }
   });
   parser.write(source).close();
-  return { metadata, fields, creators, contributors, refinements, duplicateIds, version, manifest, covers, legacy, ids, names, attributes, items, spine };
+  return { metadata, fields, creators, publisher, rights, contributors, refinements, duplicateIds, version, manifest, covers, legacy, ids, names, attributes, items, spine };
 }
 
 export function packageStylesheets(source: string, packagePath: string) {
@@ -100,14 +102,19 @@ export function isEPUB3Package(source: string): boolean {
 /** Preserve the OPF's namespace prefixes, attributes and unrelated entries.
  * Values supplied by the caller are already XML-escaped. */
 export function replaceEPUBBookDetails(source: string, changes: ReadonlyMap<EPUBBookDetail, string>,
-  authorEdits: ReadonlyMap<number, string> = new Map()): string {
-  const { metadata, fields, creators } = metadataSpans(source);
+  authorEdits: ReadonlyMap<number, string> = new Map(),
+  statements: { name: 'publisher' | 'rights'; index: number; value: string }[] = []): string {
+  const spans = metadataSpans(source);
+  const { metadata, fields, creators } = spans;
   if (!metadata || metadata.tag.isSelfClosing) throw Error('The original EPUB has no editable metadata section.');
   const patches: { from: number; to: number; text: string }[] = [];
   const additions: string[] = [];
-  for (const [key, value] of [...changes, ...authorEdits]) {
-    const name = typeof key === 'number' ? 'creator' : key;
-    const field = typeof key === 'number' ? creators[key] : fields.get(key);
+  const edits = [
+    ...Array.from(changes, ([name, value]) => ({ name, value, field: fields.get(name) })),
+    ...Array.from(authorEdits, ([index, value]) => ({ name: 'creator', value, field: creators[index] })),
+    ...statements.map(({ name, index, value }) => ({ name, value, field: spans[name][index] })),
+  ];
+  for (const { name, value, field } of edits) {
     if (!field) {
       if (value) additions.push(`<dc:${name} xmlns:dc="${dc}">${value}</dc:${name}>`);
       continue;

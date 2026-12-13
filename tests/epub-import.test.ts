@@ -17,6 +17,16 @@ describe('reflowable EPUB import', () => {
     expect(credits.contributors).toEqual([{ name: 'Pat', details: [{ property: 'role', value: 'ill', scheme: 'marc:relators' }] }]);
   });
 
+  it('reports all publisher and rights statements in package order', () => {
+    const { schema } = createLabContext({ epubNavigation: true });
+    const { metadata } = importEPUB(makeEPUB({ layout: '<dc:publisher>P &amp; Co</dc:publisher>' +
+      '<dc:rights>Text</dc:rights><dc:publisher>Second</dc:publisher><dc:rights>Art</dc:rights>' }), schema);
+    expect(metadata.publishers).toEqual(['P & Co', 'Second']);
+    expect(metadata.rights).toEqual(['Text', 'Art']);
+    expect(Object.isFrozen(metadata.publishers)).toBe(true);
+    expect(Object.isFrozen(metadata.rights)).toBe(true);
+  });
+
   it('keeps ordered EPUB creator names alongside the primary creator', () => {
     const { schema } = createLabContext({ epubNavigation: true });
     const { metadata } = importEPUB(makeEPUB({ layout: '<dc:creator>Lin, A.</dc:creator>' +

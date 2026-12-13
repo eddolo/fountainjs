@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { strFromU8, strToU8, zipSync, unzipSync } from 'fflate';
-import { importManuscript, readEPUB } from '../examples/react-app/src/book-studio/import-manuscript';
+import { importManuscript, readEPUB, recoverImportedTitles } from '../examples/react-app/src/book-studio/import-manuscript';
 import { exportOriginalLayoutEPUB } from '../examples/react-app/src/book-studio/original-layout-epub';
 import { bookContents } from '../examples/react-app/src/book-studio/book-contents';
 import { newBook, readBook } from '../examples/react-app/src/book-studio/project';
@@ -19,6 +19,26 @@ async function project(bytes: Uint8Array) {
   book.originalEPUB = { name: file.name, base64: Buffer.from(bytes).toString('base64') };
   return book;
 }
+
+it('keeps repeated publisher and rights entries, including explicit removals in an older project', async () => {
+  const source = makeEPUB({ layout: '<dc:publisher>One</dc:publisher><dc:publisher>Two</dc:publisher>' +
+    '<dc:rights xml:lang="en">First notice</dc:rights><dc:rights>Other</dc:rights>' });
+  const book = await project(source);
+  expect(book.publishers).toEqual(['One', 'Two']);
+  expect(book.rights).toEqual(['First notice', 'Other']);
+  delete book.rights;
+  book.publishers = ['', 'Two'];
+  const recovered = await recoverImportedTitles(book);
+  expect(recovered.publishers).toEqual(['', 'Two']);
+  expect(recovered.rights).toEqual(['First notice', 'Other']);
+  recovered.rights = ['Updated & corrected', '', 'Last notice'];
+  const output = await exportOriginalLayoutEPUB(recovered);
+  expect(strFromU8(unzipSync(output)[packagePath])).toContain('<dc:rights xml:lang="en">Updated &amp; corrected</dc:rights>');
+  const back = await project(output);
+  expect(back.publishers).toEqual(['Two']);
+  expect(back.rights).toEqual(['Updated & corrected', 'Last notice']);
+  expect(() => readBook({ ...book, publishers: [1] })).toThrow();
+});
 
 it('distinguishes removing all EPUB contributors from inheriting the source credits', async () => {
   const book = await project(makeEPUB({ layout: '<dc:contributor>Kai</dc:contributor>' }));

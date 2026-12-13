@@ -31,7 +31,7 @@ export interface EPUBImportIssue {
 
 export interface EPUBImportResult {
   readonly document: Node;
-  readonly metadata: Readonly<{ title?: string; language?: string; identifier?: string; creator?: string; creators?: readonly string[]; description?: string }>;
+  readonly metadata: Readonly<{ title?: string; language?: string; identifier?: string; creator?: string; creators?: readonly string[]; publishers?: readonly string[]; rights?: readonly string[]; description?: string }>;
   readonly packagePath: string;
   readonly chapters: readonly string[];
   /** Original supported raster cover, including covers outside the reading order. */
@@ -370,6 +370,7 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
   const document = schema.topNodeType.create(epubContents ? { epubContents } : {}, blocks.length ? blocks : editableEmpty());
   schema.validate(document);
   const creators = meta('creator');
+  const values = (entries: string[], min = 1) => entries.length >= min ? Object.freeze(entries) : undefined;
   const creator = creators[0];
   const description = meta('description')[0];
   let coverImage: string | undefined;
@@ -390,7 +391,8 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
   return Object.freeze({
     ...(coverImage && { coverImage }),
     document, metadata: Object.freeze({ title: meta('title')[0] || undefined, language: meta('language')[0] || undefined, identifier: meta('identifier', packageNode.attrs['unique-identifier'])[0] || undefined,
-      ...(creator && { creator }), ...(creators.length > 1 && { creators: Object.freeze(creators) }), ...(description && { description }) }),
+      publishers: values(meta('publisher')), rights: values(meta('rights')),
+      ...(creator && { creator }), creators: values(creators, 2), ...(description && { description }) }),
     packagePath, chapters: Object.freeze(chapters), issues: Object.freeze(issues),
   });
 }

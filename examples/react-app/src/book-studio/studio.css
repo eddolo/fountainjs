@@ -919,6 +919,8 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
   font-size: 13px;
 }
 
+.epub-statements { margin-bottom: 12px; }
+.epub-statements > button { margin-top: 6px; }
 .epub-credits fieldset { min-width: 0; margin: 16px 0; padding: 8px 14px 14px; border: 1px solid var(--line); border-radius: 8px; }
 .epub-credits legend { padding: 0 6px; font-weight: 600; }
 .epub-credits .paper-settings-fields { margin: 0; }
