@@ -1305,6 +1305,17 @@ keep the separate visible drafts and allow continued local typing without
 changing shared bytes. The private replica check also verifies that a
 clean reconnect retains author undo.
 
+The compact adapter also checks for unresolved Yjs insertions and deletions
+before joining or rejoining. A partial update can leave the client pool
+empty even though the original room is still arriving. Previously, a direct
+connection could seed a second room over that update. The migration check
+bypasses the file loader and exercises missing dependencies with and without
+a prior snapshot. It verifies that a rejected session preserves the local
+draft and shared bytes, and that a new session reads the completed room.
+A connected peer still accepts the same updates out of order. The compact
+`--rejoin` journey also types into the draft before the initial snapshot
+arrives and checks the displayed text and shared bytes in all three browsers.
+
 ### Durable compact-room handoff trial
 
 On Node 24 run `node scripts/check-sparse-migration.mjs dist --sqlite`.

@@ -854,9 +854,56 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
       continue;
     }
     if (rejoin) {
+      // Hold the seed until after a live view has already received a peer edit.
+      if (process.argv.includes('--sparse')) await page.evaluate(() => {
+        const { Y } = window.fixture;
+        const { document } = window.rooms.a;
+        window.seed = Y.encodeStateAsUpdate(document);
+        window.basis = Y.encodeStateVector(document);
+      });
       await caret('a', 0, 0);
       await page.keyboard.type('A');
       await sync(['Awaterfall']);
+      if (process.argv.includes('--sparse')) {
+        const status = await page.evaluate(() => {
+          const { Y, core, adapter } = window.fixture;
+          const pending = new Y.Doc();
+          Y.applyUpdate(pending, Y.encodeStateAsUpdate(window.rooms.a.document, window.basis));
+          if (!pending.store.pendingStructs) throw Error('Expected a missing seed');
+          const kit = core.composeExtensions([
+            ...core.StarterKit.extensions.filter(e => e.name !== 'history'),
+            adapter.createYjsCollaborationExtension({ document: pending,
+              user: { id: 'waiting', name: 'Waiting', color: '#7048e8' } }),
+          ]);
+          const editor = core.createEditor({ schema: kit.schema, plugins: kit.plugins,
+            content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Draft' }] }] } });
+          const host = document.createElement('article');
+          host.id = 'waiting';
+          document.body.append(host);
+          window.waiting = { pending, editor, view: new core.EditorView(host, editor) };
+          return core.getCollaborationState(editor);
+        });
+        assert.equal(status.status, 'error');
+        assert.match(status.error.message, /unresolved update dependencies/i);
+        await caret('waiting', 0, 0);
+        await page.keyboard.type('Local ');
+        assert.ok(await page.evaluate(() => {
+          const { pending, editor } = window.waiting, { core, Y } = window.fixture;
+          Y.applyUpdate(pending, window.seed);
+          const bytes = Y.encodeStateAsUpdate(pending);
+          const expected = Y.encodeStateAsUpdate(window.rooms.a.document);
+          return !pending.store.pendingStructs && !pending.store.pendingDs &&
+            bytes.length === expected.length && bytes.every((v, i) => v === expected[i]) &&
+            !core.reconnectCollaboration(editor) && !core.canUndoCollaboration(editor);
+        }));
+        assert.equal(await page.locator('#waiting p').textContent(), 'Local Draft');
+        await page.evaluate(() => {
+          const { view, editor, pending } = window.waiting;
+          view.destroy(); editor.destroy(); pending.destroy();
+          document.getElementById('waiting').remove();
+        });
+        console.log(engine.name(), 'kept local typing isolated when a missing seed arrived late');
+      }
       assert.ok(await page.evaluate(() => window.fixture.core.disconnectCollaboration(window.rooms.a.editor)));
       await caret('a', 0, 0);
       await page.keyboard.type('Local ');

@@ -26,6 +26,11 @@ function open(adapter, { content, bytes, expectedIdentity, extensions = [] } = {
     if (adapter === sparse && document.getArray('experiment:gate').length !== 1)
       throw Error('Invalid compact room identity');
   }
+  const editor = attach(adapter, document, content, expectedIdentity, extensions);
+  connected(editor);
+  return { editor, document };
+}
+function attach(adapter, document, content, expectedIdentity, extensions = []) {
   const id = 'author-' + resources.length;
   const kit = core.composeExtensions([
     core.MathExtension,
@@ -39,8 +44,7 @@ function open(adapter, { content, bytes, expectedIdentity, extensions = [] } = {
   ]);
   const editor = core.createEditor({ schema: kit.schema, plugins: kit.plugins, ...(content && { content }) });
   resources.push(editor);
-  connected(editor);
-  return { editor, document };
+  return editor;
 }
 const save = (room) => Y.encodeStateAsUpdate(room.document);
 function transfer(adapter, content) {
@@ -374,6 +378,54 @@ function verifyIsolation() {
   assert.equal(status().status, 'error');
   assert.deepEqual(save(a), frozen);
   assert.deepEqual(connected(b.editor).content[0].content[0].text, 'DBraft');
+}
+// Exercise the adapter itself, bypassing the file reader's completeness check.
+function verifyIncompleteAdmission() {
+  const draft = { type: 'doc', content: [para('local', 'Draft')] };
+  for (const operation of ['insert', 'delete']) {
+    const source = open(sparse, { content: { type: 'doc', content: [para('main', 'Opening')] } });
+    const seed = save(source);
+    type(source, 0, 'X');
+    const missing = save(source);
+    const vector = Y.encodeStateVector(source.document);
+    source.editor.dispatch(source.editor.createTransaction().replaceText([0, 0], 1, operation === 'insert' ? 1 : 2, operation === 'insert' ? 'Y' : ''));
+    const latest = connected(source.editor);
+    const delta = Y.encodeStateAsUpdate(source.document, vector);
+    // A clean disconnect must also recheck the incoming state. Once
+    // connected, ordinary out-of-order transport can settle in Yjs.
+    const paused = open(sparse, { bytes: seed });
+    const live = open(sparse, { bytes: seed });
+    assert.ok(core.disconnectCollaboration(paused.editor));
+    for (const room of [paused, live]) Y.applyUpdate(room.document, delta);
+    assert.equal(core.reconnectCollaboration(paused.editor), false);
+    assert.match(core.getCollaborationState(paused.editor).error.message, /unresolved update dependencies/i);
+    for (const room of [paused, live]) Y.applyUpdate(room.document, missing);
+    assert.deepEqual(connected(live.editor), latest);
+    assert.equal(paused.editor.state.doc.textContent, 'Opening');
+    assert.equal(core.reconnectCollaboration(paused.editor), false);
+    for (const seeded of [false, true]) {
+      const target = new Y.Doc();
+      resources.push(target);
+      if (seeded) Y.applyUpdate(target, seed);
+      Y.applyUpdate(target, delta);
+      assert.ok(operation === 'insert' ? target.store.pendingStructs : target.store.pendingDs);
+      const before = Y.encodeStateAsUpdate(target);
+      const waiting = attach(sparse, target, draft);
+      const state = core.getCollaborationState(waiting);
+      assert.equal(state.status, 'error', operation + ' seeded=' + seeded);
+      assert.match(state.error.message, /unresolved update dependencies/i);
+      assert.equal(waiting.state.doc.textContent, 'Draft');
+      assert.deepEqual(Y.encodeStateAsUpdate(target), before);
+      waiting.dispatch(waiting.createTransaction().insertText([0, 0], 5, '!'));
+      Y.applyUpdate(target, missing);
+      assert.equal(target.store.pendingStructs, null);
+      assert.equal(target.store.pendingDs, null);
+      assert.equal(core.reconnectCollaboration(waiting), false);
+      assert.equal(waiting.state.doc.textContent, 'Draft!');
+      const recovered = attach(sparse, target);
+      assert.deepEqual(connected(recovered), latest);
+    }
+  }
 }
 function verifyRecovery() {
   const content = { type: 'doc', content: [para('intro', 'Opening')] };
@@ -753,6 +805,7 @@ if (process.argv[3] === '--sqlite-reader' && process.argv[4]) {
   verifyCodeSource();
   verifyEquations(sparse);
   verifyEquations(retained);
+  verifyIncompleteAdmission();
   verifyRecovery();
   const original = open(retained, { content: source });
   const before = type(original, 0, '!');
@@ -832,7 +885,7 @@ if (process.argv[3] === '--sqlite-reader' && process.argv[4]) {
   assert.deepEqual(save(original), snapshot);
   assert.deepEqual(connected(open(retained, { bytes: snapshot }).editor), before);
   console.log(
-    'Room isolation, offline draft protection, staged retained / sparse / retained model transfer, concurrent edits, undo, redo, root fields, image metadata and caption edits, equation conflicts and replacement, divider, code, direction scope, inline directional text and hard break transfer, unsupported nested break rejection and original snapshot passed.'
+    'Room isolation, incomplete admission, offline draft protection, staged retained / sparse / retained model transfer, concurrent edits, undo, redo, root fields, image metadata and caption edits, equation conflicts and replacement, divider, code, direction scope, inline directional text and hard break transfer, unsupported nested break rejection and original snapshot passed.'
   );
 } finally {
   for (const resource of resources.reverse()) resource.destroy();

@@ -1478,6 +1478,13 @@ export function sparseExperiment(core, Y) {
       disconnect,
       connect(context) {
         if (failure) throw failure;
+        // A delta may be waiting for an earlier insertion or deletion target
+        // even when there are no integrated clients. Never seed over it or
+        // let a late base update replace this editor's local draft on retry.
+        if (doc.store.pendingStructs || doc.store.pendingDs) {
+          failure = Error('Room has unresolved update dependencies. Preserve the draft and replace the session.');
+          throw failure;
+        }
         if (disconnectedDraft && !disconnectedDraft.eq(context.editor.state.doc))
           throw Error('Local draft changed while disconnected. Preserve it before rejoining.');
         ctx = context;
