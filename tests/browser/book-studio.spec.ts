@@ -6319,6 +6319,48 @@ test('resize both sidebars and keep a usable writing area after reopening', asyn
   await expect.poll(() => width('.inspector')).toBe(initialRight + 44);
 });
 
+test('reviews manuscript statistics and jumps from the breakdown to a chapter', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const title = page.getByLabel('Section title', { exact: true });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const count = page.locator('.sheet .manuscript-count');
+  await title.fill('Arrival');
+  await editor.fill('Early dawn');
+  await button('Add chapter').click();
+  await title.fill('The long road through the mountains and back again');
+  await editor.fill('Cafe\u0301 🌲');
+  await button('Add front matter').click();
+  await title.fill('Dedication');
+  await editor.fill('For Ada');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Shift+Home');
+  await expect(count).toContainText('2 selected');
+  await count.click();
+  const dialog = page.getByRole('dialog', { name: 'Manuscript statistics' });
+  const cells = (label: string) => dialog.getByRole('row').filter({ has: page.getByText(label, { exact: true }) }).getByRole('cell');
+  await expect(cells('Selection')).toHaveText(['2', '7', '6']);
+  await expect(cells('Whole book')).toHaveText(['5', '23', '20']);
+  await expect(cells('Front matter')).toHaveText(['2', '7', '6']);
+  await expect(cells('Chapters')).toHaveText(['3', '16', '14']);
+  await dialog.screenshot({ path: info.outputPath('counts.png') });
+  await page.keyboard.press('Escape');
+  await expect(count).toBeFocused();
+  await page.setViewportSize({ width: 360, height: 800 });
+  await count.press('Enter');
+  await expect(dialog).toBeVisible();
+  expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await dialog.screenshot({ path: info.outputPath('phone.png') });
+  await dialog.getByRole('button', { name: '1. Arrival' }).click();
+  await expect(title).toHaveValue('Arrival');
+  await expect(editor).toBeFocused();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' came');
+  await count.click();
+  await expect(cells('Chapters')).toHaveText(['4', '21', '18']);
+  await expect(cells('Whole book')).toHaveText(['6', '28', '24']);
+});
+
 test('counts manuscript words across formatting, chapters, undo and reopening', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });

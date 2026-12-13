@@ -1,23 +1,40 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useFountainState } from 'fountainjs-editor/react';
 import type { Editor, Node, NodeJSON, Selection } from 'fountainjs-editor';
-import type { Book, BookSection } from './project';
+import { createPortal } from 'react-dom';
+import { inReadingOrder, type Book, type BookSection } from './project';
 
 // A formatting boundary can fall inside a word. Separate blocks and hard
 // breaks, while reading adjacent text runs as a single passage.
-function countBody(body: NodeJSON | Node, language: string, range?: Selection) {
+function countBody(body: NodeJSON | Node, language: string, range?: Selection, details = false) {
   let segmenter: Intl.Segmenter | undefined;
   if (typeof Intl.Segmenter === 'function') {
     try { segmenter = new Intl.Segmenter(language || undefined, { granularity: 'word' }); }
     catch { segmenter = new Intl.Segmenter(undefined, { granularity: 'word' }); }
   }
-  let total = 0;
+  const graphemes = details && segmenter && new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  let characters = 0, compact = 0, total = 0;
   function visit(node: NodeJSON | Node, depth = 0, start = !!range, end = !!range) {
     let text = '';
     function flush() {
       if (!text) return;
+      if (details && /^[\x20-\x7e]+$/u.test(text)) {
+        characters += text.length;
+        compact += text.replaceAll(' ', '').length;
+      } else if (details) {
+        const count = (part: string) => {
+          characters++;
+          if (!/^\s+$/u.test(part)) compact++;
+        };
+        if (graphemes) for (const part of graphemes.segment(text)) count(part.segment);
+        else for (const part of text) count(part);
+      }
       if (segmenter) {
-        for (const part of segmenter.segment(text)) if (part.isWordLike) total++;
+        // Some Firefox builds report false for words ending in a combining
+        // accent and for Han text. Keep their boundaries and count letters.
+        for (const part of segmenter.segment(text)) {
+          if (part.isWordLike || /[\p{L}\p{Nd}]/u.test(part.segment)) total++;
+        }
       } else total += text.match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}'’]*/gu)?.length ?? 0;
       text = '';
     }
@@ -38,18 +55,44 @@ function countBody(body: NodeJSON | Node, language: string, range?: Selection) {
     flush();
   }
   visit(body);
-  return total;
+  return { words: total, characters, compact };
 }
 
 // Studio replaces the edited section's body on each document transaction.
-const counts = new WeakMap<NodeJSON, { language: string; words: number }>();
+const counts = new WeakMap<NodeJSON, { language: string; words: number; stats?: Statistics }>();
 const format = new Intl.NumberFormat('en');
-export function ManuscriptCount({ book, active, editor }: { book: Book; active: BookSection; editor?: Editor }) {
+type Statistics = ReturnType<typeof countBody>;
+function sectionStats(item: BookSection, book: Book) {
+  const language = item.language || book.language;
+  const cached = counts.get(item.body);
+  if (cached?.language === language && cached.stats) return cached.stats;
+  const stats = countBody(item.body, language, undefined, true);
+  counts.set(item.body, { language, words: stats.words, stats });
+  return stats;
+}
+
+function values(stats: Statistics) {
+  return <><td>{format.format(stats.words)}</td><td>{format.format(stats.characters)}</td><td>{format.format(stats.compact)}</td></>;
+}
+
+function sum(rows: Statistics[]) {
+  return rows.reduce((a, b) => ({
+    words: a.words + b.words, characters: a.characters + b.characters, compact: a.compact + b.compact,
+  }), { words: 0, characters: 0, compact: 0 });
+}
+
+export function ManuscriptCount({ book, active, editor, openSection }: {
+  book: Book; active: BookSection; editor?: Editor; openSection: (id: string) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const title = useId();
+  const [report, setReport] = useState<{ rows: { item: BookSection; stats: Statistics }[]; selection?: Statistics }>();
+  useEffect(() => { if (report) dialog.current?.showModal(); }, [report]);
   const state = useFountainState(editor ?? null);
   const selection = state?.selection;
   const range = selection?.kind === 'range' ? selection.textSelection : selection?.kind === 'text' ? selection : null;
   const selected = state && range && !range.isCollapsed
-    ? countBody(state.doc, active.language || book.language, range) : undefined;
+    ? countBody(state.doc, active.language || book.language, range).words : undefined;
   const [result, setResult] = useState<{ section: number; total: number }>();
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -58,7 +101,7 @@ export function ManuscriptCount({ book, active, editor }: { book: Book; active: 
         const language = item.language || book.language;
         let cached = counts.get(item.body);
         if (cached?.language !== language) {
-          cached = { language, words: countBody(item.body, language) };
+          cached = { language, words: countBody(item.body, language).words };
           counts.set(item.body, cached);
         }
         total += cached.words;
@@ -68,8 +111,44 @@ export function ManuscriptCount({ book, active, editor }: { book: Book; active: 
     }, 250);
     return () => window.clearTimeout(timer);
   }, [active.id, book.sections, book.language]);
-  return <span className="manuscript-count" title="Body text across all chapters and front matter, excluding separate titles">
-    {selected !== undefined && <>{format.format(selected)} selected{result && ' · '}</>}
-    {result && <>{format.format(result.section)} {result.section === 1 ? 'word' : 'words'} here · {format.format(result.total)} in book</>}
-  </span>;
+  return <>
+    <button type="button" className="manuscript-count" aria-haspopup="dialog" title="View manuscript statistics"
+      onClick={event => {
+        // WebKit does not focus a clicked button before opening a modal.
+        event.currentTarget.focus({ preventScroll: true });
+        setReport({
+          rows: inReadingOrder(book).map(item => ({ item, stats: sectionStats(item, book) })),
+          selection: state && range && !range.isCollapsed ? countBody(state.doc, active.language || book.language, range, true) : undefined,
+        });
+      }}>
+      {!result && selected === undefined && <>Word count</>}
+      {selected !== undefined && <>{format.format(selected)} selected{result && ' · '}</>}
+      {result && <>{format.format(result.section)} {result.section === 1 ? 'word' : 'words'} here · {format.format(result.total)} in book</>}
+    </button>
+    {report && createPortal(<dialog ref={dialog} aria-labelledby={title} className="paper-settings-dialog manuscript-stats"
+      onClose={() => setReport(undefined)}>
+      <header><h2 id={title}>Manuscript statistics</h2><button onClick={() => dialog.current?.close()}>Close</button></header>
+      <table aria-label="Manuscript counts">
+        <thead><tr><th scope="col">Section</th><th scope="col">Words</th><th scope="col">Characters</th><th scope="col">Without spaces</th></tr></thead>
+        <tbody>
+          {report.selection && <tr><th scope="row">Selection</th>{values(report.selection)}</tr>}
+          <tr className="book-total"><th scope="row">Whole book</th>{values(sum(report.rows.map(row => row.stats)))}</tr>
+        </tbody>
+        {(['front', 'chapter'] as const).map(kind => {
+          const rows = report.rows.filter(row => row.item.kind === kind);
+          return rows.length > 0 && <tbody key={kind}>
+            <tr className="group-total"><th scope="row">{kind === 'front' ? 'Front matter' : 'Chapters'}</th>{values(sum(rows.map(row => row.stats)))}</tr>
+            {rows.map(({ item, stats }, index) => <tr key={item.id}>
+              <th scope="row"><button aria-current={active.id === item.id ? 'location' : undefined} onClick={() => {
+                dialog.current?.close();
+                openSection(item.id);
+              }}>{kind === 'chapter' && (index + 1) + '. '}<bdi>{item.title.trim() || 'Untitled'}</bdi></button></th>
+              {values(stats)}
+            </tr>)}
+          </tbody>;
+        })}
+      </table>
+      <p>Choose a section to go there. Counts include body headings and exclude separate titles, generated contents and paragraph breaks.</p>
+    </dialog>, document.body)}
+  </>;
 }

@@ -549,11 +549,68 @@ button:disabled,
   color: #566954;
 }
 .manuscript-count {
-  min-height: 18px;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-decoration: underline dotted;
+  text-underline-offset: 4px;
   font: 400 12px/1.5 system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
   text-transform: none;
   letter-spacing: normal;
+}
+.manuscript-stats {
+  width: min(42rem, calc(100% - 1rem));
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+}
+.manuscript-stats header {
+  position: sticky;
+  top: 0;
+  background: #fffefa;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px;
+  gap: 8px;
+}
+.manuscript-stats header h2 { margin: 0; }
+.manuscript-stats header button {
+  white-space: nowrap;
+  border: 1px solid var(--line);
+  background: transparent;
+  border-radius: 6px;
+  padding: 7px 12px;
+}
+.manuscript-stats table { border-collapse: collapse; width: 100%; font-size: 14px; }
+.manuscript-stats :is(td, th) { padding: 9px 12px; text-align: end; border-bottom: 1px solid var(--line); }
+.manuscript-stats th:first-child { text-align: start; width: 40%; }
+.manuscript-stats thead { color: var(--muted); font-size: 13px; }
+.manuscript-stats .book-total { background: var(--pine); color: white; font-weight: 700; }
+.manuscript-stats .group-total { background: #edf1e9; font-weight: 600; }
+.manuscript-stats th:has(button) { padding-block: 0; }
+.manuscript-stats th button {
+  padding: 10px 0;
+  border: none;
+  background: transparent;
+  font-weight: 400;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.manuscript-stats th button[aria-current] { font-weight: 700; }
+.manuscript-stats p { margin: 16px; color: var(--muted); font-size: 13px; }
+@media (max-width: 550px) {
+  .manuscript-stats header { padding: 12px 8px; }
+  .manuscript-stats header h2 { font-size: 19px; }
+  .manuscript-stats :is(td, th) { padding-inline: 5px; }
+  .manuscript-stats th:last-child { width: 21%; }
+  .manuscript-stats :is(td, th) { overflow-wrap: normal; }
+  .manuscript-stats th:first-child { overflow-wrap: anywhere; }
+  .manuscript-stats table { font-size: 13px; }
+  .manuscript-stats thead { font-size: 12px; }
+  .manuscript-stats th:first-child { width: 32%; }
 }
 .chapter-title {
   font: normal clamp(29px, 3.6vw, 52px) / 1.22 Georgia, serif;
