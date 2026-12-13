@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Selection, createEditor, insertText, moveNode } from '../src/core';
+import { HTMLAnchorExtension } from '../src/extensions/html-anchors';
 import { CoreExtension, composeExtensions } from '../src/extensions';
 import { createStableNodeIdsExtension } from '../src/node-ids';
 import {
@@ -75,6 +76,24 @@ describe('table of contents', () => {
     expect(navigateTableOfContents(editor, entries[2].anchor)).toBe(true);
     expect(editor.state.selection).toMatchObject({ kind: 'node', nodePath: [2] });
     expect(navigateTableOfContents(editor, 'unknown')).toBe(false);
+    editor.destroy();
+  });
+
+  it('places the caret after an empty bookmark and inside formatted heading text', () => {
+    const kit = composeExtensions([CoreExtension, HTMLAnchorExtension, createStableNodeIdsExtension(), TableOfContentsExtension]);
+    const editor = createEditor({ schema: kit.schema, plugins: kit.plugins, content: { type: 'doc', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'Introduction' }] },
+      { type: 'heading', content: [
+        { type: 'html_anchor', attrs: { id: 'chapter' } },
+        { type: 'html_anchor', attrs: { id: 'title' }, content: [{ type: 'text', text: 'Notes' }] },
+      ] },
+    ] } });
+    const entry = getTableOfContentsState(editor)!.entries[0];
+    expect(navigateTableOfContents(editor, entry.id)).toBe(true);
+    expect(editor.state.selection).toEqual(Selection.cursor([1, 1, 0], 0));
+    expect(insertText(editor, 'Field ')).toBe(true);
+    expect(editor.state.doc.child(1).child(0).attrs.id).toBe('chapter');
+    expect(editor.state.doc.child(1).child(1).textContent).toBe('Field Notes');
     editor.destroy();
   });
 

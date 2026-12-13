@@ -83,7 +83,8 @@ not change the extension.
 ## Navigation and rendering
 
 `navigateTableOfContents(editor, idOrAnchor)` resolves the entry against the
-current snapshot and dispatches a logical selection at the heading start. It
+current snapshot and places the caret at the first text in the heading, skipping
+empty bookmarks. A heading with no text receives a node selection. The command
 returns false when the target is absent. The command never queries a DOM
 node and therefore works for custom renderers.
 

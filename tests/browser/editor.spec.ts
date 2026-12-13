@@ -6731,6 +6731,12 @@ test('navigates repeated headings in the paired React editor without plugins', a
   await expect(destination).toBeInViewport();
   await expect(first.getByRole('heading', { name: 'Notes' }).last()).not.toBeInViewport();
   await expect(first.getByRole('button', { name: 'Notes' }).first()).toHaveAttribute('aria-current', 'location');
+  await second.getByRole('button', { name: 'Resume writing' }).click();
+  await page.keyboard.insertText('Field ');
+  const edited = second.getByRole('heading', { name: 'Field Notes' });
+  await expect(edited).toBeVisible();
+  await expect(edited.locator('a[id="Second"]')).toHaveCount(1);
+  await expect(first.getByRole('heading', { name: 'Notes' })).toHaveCount(2);
 });
 
 test('keeps the public outline stable, hierarchical, active, and navigable', async ({ page }) => {

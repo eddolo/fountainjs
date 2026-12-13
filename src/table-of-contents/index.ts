@@ -12,7 +12,7 @@ import {
   type EditorState,
   type Node,
 } from '../core';
-import { getNodeAtPath } from '../core/transaction/path';
+import { firstTextPath, getNodeAtPath } from '../core/transaction/path';
 import {
   FOUNTAIN_EXTENSION_API_VERSION,
   defineExtension,
@@ -226,22 +226,12 @@ export function getTableOfContentsState(editor: Editor): TableOfContentsState | 
   return tableOfContentsKey.get(editor.state);
 }
 
-function firstTextPath(document: Node, path: readonly number[]): readonly number[] | null {
-  const result = [...path];
-  let node = getNodeAtPath(document, path);
-  while (!node.isText && node.childCount) {
-    result.push(0);
-    node = node.child(0);
-  }
-  return node.isText ? Object.freeze(result) : null;
-}
-
 /** Selects a heading start through the model; a renderer may scroll its exposed anchor. */
 export function navigateTableOfContents(editor: Editor, id: string): boolean {
   const state = getTableOfContentsState(editor) ?? buildTableOfContents(editor.state.doc);
   const entry = state.entries.find((candidate) => candidate.id === id || candidate.anchor === id);
   if (!entry) return false;
-  const path = firstTextPath(editor.state.doc, entry.path);
+  const path = firstTextPath(getNodeAtPath(editor.state.doc, entry.path), [...entry.path]);
   const selection = path
     ? Selection.cursor(path, 0)
     : new NodeSelection(editor.state.doc, entry.path);

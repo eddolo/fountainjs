@@ -11,7 +11,7 @@ import {
   type AnySelection,
 } from './selection';
 import { Mark, Node, Schema } from './schema';
-import { getNodeAtPath } from './transaction/path';
+import { firstTextPath, getNodeAtPath } from './transaction/path';
 import { Transaction } from './transaction';
 
 export interface EditorStateConfig {
@@ -21,18 +21,6 @@ export interface EditorStateConfig {
   plugins?: readonly Plugin<any>[];
   pluginStates?: ReadonlyMap<Plugin<any>, unknown>;
   storedMarks?: readonly Mark[];
-}
-
-function firstTextPath(doc: Node): number[] | undefined {
-  let found: number[] | undefined;
-  doc.descendants((node, path) => {
-    if (found) return false;
-    if (node.isText) {
-      found = path;
-      return false;
-    }
-  });
-  return found;
 }
 
 function defaultSelection(doc: Node): AnySelection {

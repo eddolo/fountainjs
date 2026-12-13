@@ -26,7 +26,7 @@ import { SplitNodeStep } from './transaction/split-node-step';
 import { JoinTextBlocksStep, joinTextBlockContent, TEXT_BLOCK_JOIN_META } from './transaction/text-block-boundary';
 import { blockSelectionRange, selectedBlockPaths } from './block-range';
 import { nodeRangeAtPath, StepMap, textPointToPosition } from './transaction/mapping';
-import { comparePaths, getNodeAtPath, getTextLeaves, getTextRangeSegments } from './transaction/path';
+import { comparePaths, firstTextPath, getNodeAtPath, getTextLeaves, getTextRangeSegments } from './transaction/path';
 import { matchesContentExpression } from './schema/content-expression';
 import { textAlignmentAttribute, textDirectionAttribute } from './text-direction';
 import { isSafeLinkHref } from './url';
@@ -626,18 +626,6 @@ function insertAtTextCaret(editor: Editor, document: Node): boolean {
   if (landing) transaction.setSelection(Selection.cursor([index + blocks.length - 1, ...landing.path], landing.node.text?.length ?? 0));
   editor.dispatch(transaction);
   return true;
-}
-
-function firstTextPath(node: Node): number[] | null {
-  let found: number[] | null = null;
-  node.descendants((child, path) => {
-    if (found) return false;
-    if (child.isText) {
-      found = path;
-      return false;
-    }
-  });
-  return found;
 }
 
 /** Inserts any schema-owned block after the block containing the current selection. */

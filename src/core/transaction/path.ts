@@ -26,6 +26,16 @@ export function getNodeAtPath(doc: Node, path: readonly number[]): Node {
   return node;
 }
 
+/** Find the first text leaf without visiting siblings after the match. */
+export function firstTextPath(node: Node, path: number[] = []): number[] | undefined {
+  if (node.isText) return path;
+  for (let i = 0; i < node.childCount; i++) {
+    path.push(i);
+    if (firstTextPath(node.child(i), path)) return path;
+    path.pop();
+  }
+}
+
 export function replaceNodeAtPath(doc: Node, path: readonly number[], replacement: Node): Node {
   if (path.length === 0) return replacement;
   const [index, ...rest] = path;
