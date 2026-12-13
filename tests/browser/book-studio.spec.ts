@@ -859,6 +859,35 @@ test('updates matching title-page artwork only on request and preserves it throu
   await expect(preview.locator('img')).toHaveCount(1);
 });
 
+test('exports one Kindle cover without editing the illustrated title page', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const source = illustratedReport();
+  await chooseEPUB(page, 'illustrated.epub', source);
+  const image = page.getByRole('img', { name: 'Illustrated cover' });
+  await expect(image).toBeVisible();
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export Kindle EPUB with one cover' }).click();
+  const path = info.outputPath('kindle.epub');
+  await (await pending).saveAs(path);
+  const files = unzipSync(await readFile(path));
+  const opf = strFromU8(files['EPUB/package.opf']!);
+  const cover = /href="([^"]+)"[^>]+properties="cover-image"/u.exec(opf)?.[1];
+  expect(cover).toBeTruthy();
+  expect(files['EPUB/' + cover]).toEqual(unzipSync(source)['OEBPS/Images/discharge chart.png']);
+  const title = strFromU8(files['EPUB/chapter-1.xhtml']!);
+  expect(title).toContain('Creek discharge');
+  expect(title).toContain('Field team');
+  expect(title).not.toContain('<img');
+  await expect(image).toBeVisible();
+  const normal = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  const regular = unzipSync(await readFile(await (await normal).path()));
+  expect(strFromU8(regular['EPUB/chapter-1.xhtml']!)).toContain('Illustrated cover');
+  await page.getByLabel('Open book project file').setInputFiles(path);
+  await expect(page.getByRole('img', { name: 'Manuscript cover' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Export Kindle EPUB with one cover' })).toHaveCount(0);
+});
+
 test('keeps a styled illustrated title page ahead of the contents through EPUB export and reopen', async ({ page }, info) => {
   const epub = illustratedReport();
   const external: string[] = [];

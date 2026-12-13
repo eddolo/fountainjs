@@ -41,6 +41,20 @@ export function matchingArtwork(body: NodeJSON, image: string): NodeJSON | undef
   return matches.length === 1 && !matches[0].attrs?.srcset ? matches[0] : undefined;
 }
 
+// Kindle displays the package cover separately. Only remove an isolated copy
+// from the export, never surrounding text, navigation targets or linked images.
+export function kindleTitleBody(body: NodeJSON, artwork: NodeJSON): NodeJSON | undefined {
+  const blocks = body.content;
+  if (!blocks || blocks.length < 2 || artwork.marks?.some(mark => mark.type === 'link')) return;
+  const index = blocks.findIndex(block =>
+    (block === artwork && !block.content?.length && !block.attrs?.caption) ||
+    (block.type === 'paragraph' && block.content?.includes(artwork) &&
+      block.content.every(child => child === artwork ||
+        (child.type === 'text' && /^[ \t\r\n]*$/u.test(child.text ?? '') && !child.marks?.some(mark => mark.type === 'link')))));
+  if (index < 0) return;
+  return { ...body, content: blocks.filter((_, i) => i !== index) };
+}
+
 export function replaceArtwork(body: NodeJSON, target: NodeJSON, src: string, ratio: number): NodeJSON {
   if (body === target) {
     const width = String(body.attrs?.width);
