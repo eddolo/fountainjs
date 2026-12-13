@@ -28,7 +28,7 @@ interface Subheading { label: string; id: string }
 
 // Generate destinations in the publication copy only. A reopened Studio EPUB
 // can already have anchors, including ones referenced by the author's prose.
-export function outlinedSections(book: Book, existingOnly = false) {
+export function outlinedSections(book: Book, format: 'epub' | 'docx' | 'original' = 'epub') {
   const sections = distinctPublicationFootnotes(inReadingOrder(book));
   const used = sections.some(s => s.listHeadings) ? reservedDestinations(book) : new Set<string>();
   let next = 999999;
@@ -41,11 +41,12 @@ export function outlinedSections(book: Book, existingOnly = false) {
       if (!label) return node;
       const existing = node.content?.[0];
       const anchor = existing?.type === 'html_anchor' && existing.attrs?.id;
-      if (typeof anchor === 'string' && /^epub-bookmark-[1-9]\d{0,5}$/u.test(anchor)) {
+      if (typeof anchor === 'string' && (/^epub-bookmark-[1-9]\d{0,5}$/u.test(anchor)
+          || (format === 'docx' && /^FountainBookmark_\d+$/u.test(anchor)))) {
         subheadings.push({ label, id: anchor });
         return node;
       }
-      if (existingOnly) throw Error('Use Export EPUB to create new subheading destinations.');
+      if (format === 'original') throw Error('Use Export EPUB to create new subheading destinations.');
       while (next && used.has('epub-bookmark-' + next)) next--;
       if (!next) throw Error('No free bookmarks remain for subheadings.');
       const id = 'epub-bookmark-' + next--;
@@ -56,12 +57,12 @@ export function outlinedSections(book: Book, existingOnly = false) {
   });
 }
 
-export function parts(book: Book, positions?: Map<NodeJSON, number>): Array<Pick<BookSection, 'title' | 'language' | 'direction' | 'contentsLabel' | 'omitFromContents'> & { subheadings?: Subheading[]; id?: string; bookmark?: string; content: readonly NodeJSON[] }> {
+export function parts(book: Book, positions?: Map<NodeJSON, number>, format: 'epub' | 'docx' = 'epub'): Array<Pick<BookSection, 'title' | 'language' | 'direction' | 'contentsLabel' | 'omitFromContents'> & { subheadings?: Subheading[]; id?: string; bookmark?: string; content: readonly NodeJSON[] }> {
   const originalTitle = originalTitlePage(book);
   const links = chapterDestinations(book, true);
   return [
     ...(!originalTitle ? [{ title: 'Title page', content: [textBlock('heading', book.title), textBlock('paragraph', bookByline(book))] }] : []),
-    ...outlinedSections(book).map(s => {
+    ...outlinedSections(book, format).map(s => {
       const body = s.body.content ?? [];
       if (positions) body.forEach((node, index) => positions.set(node, index));
       const content = s.titlePage || s.omitTitle || usesBodyHeading(s) ? body : [textBlock('heading', s.title), ...body];
@@ -446,7 +447,7 @@ export function previewHTML(book: Book) {
     '<nav aria-label="Contents"' + (authored ? ' data-fountain-book-contents="authored"' : '') + '><h2>' +
     escape(authored?.title ?? 'Contents') + '</h2><ol>' +
     (authored ? entries(authored.completeEntries)
-      : sections.map((s, i) => s.omitFromContents ? '' : item(s, '#' + ids[i], s.contentsLabel?.trim() || s.title,
+      : sections.map((s, i) => s.titlePage || s.omitFromContents ? '' : item(s, '#' + ids[i], s.contentsLabel?.trim() || s.title,
           s.subheadings.map(child => item(s, '#' + child.id, child.label)).join(''))).join('')) +
     '</ol></nav>';
   const sectionHTML = sections
@@ -641,7 +642,7 @@ export async function reviewExportArtwork(
 export async function publication(book: Book, kind: 'epub' | 'docx', draft = book) {
   if (kind === 'epub') validateBookEPUB(book);
   validatePublication(book);
-  const sections = parts(book);
+  const sections = parts(book, undefined, kind);
   const authored = bookContents(book);
   const hierarchyIssues = authored?.hierarchyChanged ? [contentsHierarchyMessage] : [];
   const original = originalTitlePage(book);

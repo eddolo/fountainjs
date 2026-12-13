@@ -1,14 +1,24 @@
-import type { NodeJSON } from 'fountainjs-editor';
-import { isBookCover, type Book, type BookSection } from './project';
+import type { NodeJSON, ParagraphLayout } from 'fountainjs-editor';
+import { isBookCover, schema, type Book, type BookSection } from './project';
 
-// Only rebuild a generated list when every line is a link to the matching
-// opening heading, in order. Never discard extra text, images or annotations.
+function contentsLink(line: NodeJSON | undefined, id: string) {
+  const text = line?.content?.[0];
+  if (line?.type !== 'paragraph' || line.content?.length !== 1 || text?.type !== 'text'
+      || !text.text?.trim() || /[\r\n]/.test(text.text)
+      || !text.marks?.some(mark => mark.type === 'link' && mark.attrs?.href === '#' + id && !mark.attrs.title)
+      || !text.marks.every(mark => ['link', 'underline', 'font_family', 'font_size'].includes(mark.type))) return;
+  return text.text;
+}
+
+// Only regenerate a complete list of matching destinations in reading order.
+// Extra text, annotations or custom subheading labels keep the page editable.
 function generatedContents(part: BookSection, chapters: BookSection[], firstChapter?: number) {
   const [heading, ...lines] = part.body.content ?? [];
   // Writer moves the next heading's page start to the previous paragraph.
   if (lines.at(-1)?.type === 'page_break') lines.pop();
   if (heading?.type !== 'heading' || heading.content?.length !== 1 || heading.content[0].text !== 'Contents'
       || heading.content[0].marks?.some(mark => !['font_family', 'font_size', 'strong'].includes(mark.type))) return;
+  const indent = (line?: NodeJSON) => (line?.attrs?.layout as ParagraphLayout | undefined)?.indentStart;
   const updates: Partial<BookSection>[] = [];
   let index = 0;
   let body = false;
@@ -25,13 +35,23 @@ function generatedContents(part: BookSection, chapters: BookSection[], firstChap
       updates.push({ kind: 'front', omitFromContents: true });
       continue;
     }
-    const line = lines[index++];
-    const text = line?.content?.[0];
-    if (line?.type !== 'paragraph' || line.content?.length !== 1 || text?.type !== 'text'
-        || !text.text?.trim() || text.text.length > 512 || /[\r\n]/.test(text.text)
-        || !text.marks?.some(mark => mark.type === 'link' && mark.attrs?.href === '#' + id && !mark.attrs.title)
-        || !text.marks.every(mark => ['link', 'underline', 'font_family', 'font_size'].includes(mark.type))) return;
-    updates.push({ kind: front ? 'front' : 'chapter', ...(text.text !== chapter.title && { contentsLabel: text.text }) });
+    const label = contentsLink(lines[index++], id);
+    if (!label || label.length > 512) return;
+    const update: Partial<BookSection> = { kind: front ? 'front' : 'chapter', ...(label !== chapter.title && { contentsLabel: label }) };
+    if (!front && indent(lines[index]) === 14) {
+      for (const block of chapter.body.content?.slice(1) ?? []) {
+        if (block.type !== 'heading' || Number(block.attrs?.level ?? 1) < 2) continue;
+        const title = schema.nodeFromJSON(block).textContent.replace(/\s+/gu, ' ').trim();
+        if (!title) continue;
+        const opening = block.content?.[0];
+        const target = opening?.type === 'html_anchor' && opening.attrs?.id;
+        if (typeof target !== 'string' || !/^FountainBookmark_\d+$/.test(target)
+            || indent(lines[index]) !== 14 || contentsLink(lines[index], target) !== title) return;
+        index++;
+        update.listHeadings = true;
+      }
+    }
+    updates.push(update);
   }
   if (body && index === lines.length) return updates;
 }

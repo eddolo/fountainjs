@@ -2543,7 +2543,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     const file = 'EPUB/nav.xhtml';
     const nav = parser.parseFromString(decoder.decode(archive[file]), 'application/xhtml+xml');
     const { writeGeneratedContents, outlinedSections } = await import('./publication');
-    const outlines = listed ? outlinedSections(book, true) : undefined;
+    const outlines = listed ? outlinedSections(book, 'original') : undefined;
     const rows = sections.map((section, i) => ({
       title: section.titlePage ? 'Title page' : section.title,
       language: section.language, direction: section.direction,

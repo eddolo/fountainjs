@@ -9810,7 +9810,8 @@ test('publishes distinct subheading links in generated chapter contents and rest
     await page.getByRole('button', { name, exact: true }).click();
     return readFile(await (await pending).path());
   };
-  const xml = strFromU8(unzipSync(await download('Export Word document'))['word/document.xml']);
+  const word = await download('Export Word document');
+  const xml = strFromU8(unzipSync(word)['word/document.xml']);
   const anchors = [...xml.matchAll(/w:anchor="([^"]+)"/gu)].map(match => match[1]);
   expect(new Set(anchors).size).toBe(4);
   for (const name of anchors) expect(xml).toContain('w:name="' + name + '"');
@@ -9833,6 +9834,31 @@ test('publishes distinct subheading links in generated chapter contents and rest
   await toggle.uncheck();
   await page.getByRole('button', { name: 'Book preview', exact: true }).click();
   await expect(nav.getByRole('link')).toHaveText(['Field']);
+
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Expedition.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: word,
+  });
+  await expect(page.locator('.section-link bdi')).toHaveText(['Expedition report', 'Field work']);
+  await page.getByRole('button', { name: 'Field work', exact: true }).click();
+  await settings.locator('summary').click();
+  await expect(toggle).toBeChecked();
+  await expect(settings.getByLabel('Contents label')).toHaveValue('Field');
+  await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+  await expect(nav.getByRole('link')).toHaveText(labels);
+  const again = strFromU8(unzipSync(await download('Export Word document'))['word/document.xml']);
+  expect(again.match(/w:name="FountainBookmark_\d+"/gu)).toHaveLength(3);
+
+  // A Word user can rename a contents link independently of the heading.
+  const customized = unzipSync(word);
+  const edited = xml.replace('>Readings</w:t>', '>First survey</w:t>');
+  expect(edited).not.toBe(xml);
+  customized['word/document.xml'] = strToU8(edited);
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Edited.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    buffer: Buffer.from(zipSync(customized)),
+  });
+  await page.locator('.section-link').filter({ hasText: 'Contents' }).click();
+  await expect(page.getByRole('textbox', { name: 'Manuscript text', exact: true })).toContainText('First survey');
 });
 
 test('customizes generated contents without removing front matter or renaming the chapter', async ({ page }, info) => {
