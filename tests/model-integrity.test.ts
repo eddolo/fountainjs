@@ -184,6 +184,26 @@ describe('native model snapshot integrity', () => {
     expect(() => schema.validate(bad)).toThrow('Foreign node at 1.');
   });
 
+  it('reports the exact nested path after siblings and reentrant validation', () => {
+    const foreign = new Schema(CoreSchemaSpec);
+    const schema = new Schema({
+      nodes: {
+        doc: { content: 'paragraph+' },
+        paragraph: { content: 'text*', validate: () => {
+          schema.validate(schema.text('separate validation'));
+          return true;
+        } },
+        text: { inline: true },
+      },
+    });
+    const good = schema.node('paragraph', {}, [schema.text('first')]);
+    const bad = schema.node('paragraph', {}, [schema.text('second'), foreign.text('wrong schema')]);
+    const document = schema.node('doc', {}, [good, bad]);
+    expect(() => schema.validate(document)).toThrow('Foreign node at 1.1.');
+    // A cached first sibling must leave the diagnostic path unchanged.
+    expect(() => schema.validate(document)).toThrow('Foreign node at 1.1.');
+  });
+
   const fields = ['type', 'attrs', 'content', 'text', 'marks'] as const;
   for (const field of fields) {
     it(`locks the node ${field} field against assignment, deletion and redefinition`, () => {

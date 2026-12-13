@@ -97,7 +97,10 @@ export class Schema {
   }
 
   validate(node: Node): void {
-    const visit = (current: Node, path: readonly number[]): boolean => {
+    // Paths only escape as error strings. Each validation (including a
+    // reentrant one from a custom rule) owns its traversal stack.
+    const path: number[] = [];
+    const visit = (current: Node): boolean => {
       // Nodes, their content arrays, marks, and portable attributes are immutable.
       // A structurally shared subtree that passed this schema once cannot become
       // invalid, so transactions only need to revisit their newly-created path.
@@ -140,7 +143,9 @@ export class Schema {
       for (let index = copy?.from ?? 0; index < (copy?.to ?? current.content.length); index += 1) {
         const child = current.content[index] as Node;
         if (this.validatedNodes.has(child)) continue;
-        if (!visit(child, [...path, index])) childrenCacheable = false;
+        path.push(index);
+        if (!visit(child)) childrenCacheable = false;
+        path.pop();
       }
       const cacheable = childrenCacheable
         && isDeeplyImmutable(current.attrs)
@@ -151,6 +156,6 @@ export class Schema {
       }
       return cacheable;
     };
-    visit(node, []);
+    visit(node);
   }
 }
