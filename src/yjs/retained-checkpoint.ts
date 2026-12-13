@@ -42,11 +42,29 @@ const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => {
   return true;
 };
 function stableJSON(value: unknown): string {
-  if (Array.isArray(value)) return '[' + value.map(stableJSON).join(',') + ']';
-  if (value && typeof value === 'object') return '{' + Object.keys(value).sort().map(key => JSON.stringify(key) + ':' + stableJSON((value as Record<string, unknown>)[key])).join(',') + '}';
-  const encoded = JSON.stringify(value);
-  if (encoded === undefined) throw new Error('Checkpoint metadata is not portable JSON.');
-  return encoded;
+  // Share only escaped property names during this checksum. A document
+  // repeats the same few keys across thousands of distinct, mutable values.
+  const names = new Map<string, string>();
+  function encode(item: unknown): string {
+    if (Array.isArray(item)) return '[' + item.map(encode).join(',') + ']';
+    if (item && typeof item === 'object') {
+      let result = '{';
+      for (const key of Object.keys(item).sort()) {
+        let name = names.get(key);
+        if (name === undefined) {
+          name = JSON.stringify(key) + ':';
+          if (names.size < 128) names.set(key, name);
+        }
+        if (result.length > 1) result += ',';
+        result += name + encode((item as Record<string, unknown>)[key]);
+      }
+      return result + '}';
+    }
+    const encoded = JSON.stringify(item);
+    if (encoded === undefined) throw new Error('Checkpoint metadata is not portable JSON.');
+    return encoded;
+  }
+  return encode(value);
 }
 async function digest(bytes: Uint8Array): Promise<string> {
   // Web Crypto takes its own snapshot. Pass the exact byte range rather than

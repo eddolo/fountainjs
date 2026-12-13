@@ -1,5 +1,20 @@
 # Performance and memory contract
 
+## Preparing checkpoint checksums
+
+Checkpoint serialization reuses up to 128 escaped property names per call.
+It sorts keys and reads values for each object, including repeated objects.
+On Chromium 151.0.7922.34, canonical JSON serialization plus UTF-8 encoding
+of a loaded 5,000-paragraph projection measured 8.70 ms median on `c210019a`
+and 5.05 ms with the change. The new path was faster in 26 of 30 alternating
+pairs after four warm-ups. Each sample matched the original 488,916-character
+string from the retained seed with SHA-256 prefix `abd29685`. This excludes
+Yjs update application, hashing and editor setup.
+
+A separate 5,000-paragraph checkpoint verified and saved again with the same
+SHA-256 in Chromium 151.0.7922.34, Firefox 153.0 and WebKit 26.5
+(`88ff13d75c9fbdce994734886124742fa21b43815e0038e0902ff490c089f9e9`).
+
 ## Reading retained placements
 
 For a matching placement, the tree traversal reuses the parent ID and token

@@ -18,6 +18,18 @@ function fixture(gc = true) {
 const wire = (document: Y.Doc) => Y.encodeStateAsUpdate(document);
 const changed = (checkpoint: RetainedCheckpoint, patch: object): RetainedCheckpoint => ({ update: checkpoint.update, manifest: { ...checkpoint.manifest, ...patch } });
 
+it('preserves canonical checkpoint ordering and escaping beyond the property name cache', () => {
+  const encode = checkpointWire.stableJSON;
+  const fields = Object.fromEntries(Array.from({ length: 150 }, (_, i) => ['key' + (149 - i), i]));
+  const ordered = '{' + Object.keys(fields).sort().map(key => JSON.stringify(key) + ':' + fields[key]).join(',') + '}';
+  const entry = { '2': false, '10': null, '': 0, 'a"\n': 'one', '\ud800': 'two' };
+  const item = String.raw`{"":0,"10":null,"2":false,"a\"\n":"one","\ud800":"two"}`;
+  expect(encode([entry, fields, entry, fields])).toBe('[' + item + ',' + ordered + ',' + item + ',' + ordered + ']');
+  entry['a"\n'] = 'changed';
+  expect(encode(entry)).toBe(item.replace('one', 'changed'));
+  expect(() => encode([entry, { '2': undefined }])).toThrow('not portable JSON');
+});
+
 it('hashes only the supplied checkpoint view and snapshots it before awaiting', async () => {
   const expected = await checkpointWire.digest(Uint8Array.of(1, 2, 3));
   for (const buffer of [new ArrayBuffer(5), new SharedArrayBuffer(5)]) {
